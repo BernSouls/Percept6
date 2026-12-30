@@ -45,6 +45,16 @@ from . import partgraph as _partgraph
 from .memory_attention import (AttentionConfig, AttentionVerdict,
                                MemoryAttention, try_snapshot)
 
+#: [Phase A3c] THE frozen sigma convention (px) shared by every
+#: enrollment/reference-uncertainty consumer: the scalar-baseline
+#: calibration in _stage2_enroll (_b), the cov_ref lateral term
+#: (_lat), reference_cov for legacy pins, and the Stage-2 live
+#: sigma floor.  Reference uncertainty is FROZEN at enrollment --
+#: it must not scale with live tracker noise -- while the live
+#: whitener sigma (median tracker residual, floored here) stays
+#: adaptive.  [Z9.5 CP4] recalibrated 2.0 -> 1.0.
+SIGMA_FLOOR_PX = 1.0
+
 
 def _corr_arrays(cloud, corr, kw):
     """(by_id, X, x) aligned cloud/correspondence arrays, or None.
@@ -4829,7 +4839,7 @@ class Stage1Runner:
                             if self._pm is not None else 0.0))
                 if (_sz > 0 and _zz > 0 and _f > 0
                         and np.isfinite([_sz, _zz, _f]).all()):
-                    _b = _zz * _zz * math.sqrt(2.0) * 1.0 / (_f * _sz)
+                    _b = _zz * _zz * math.sqrt(2.0) * SIGMA_FLOOR_PX / (_f * _sz)
                     if np.isfinite(_b) and 1e-3 < _b < 1e4:
                         part["baseline"] = float(_b)
                         part["_baseline_calibrated"] = True
@@ -4871,7 +4881,7 @@ class Stage1Runner:
                                      if self._pm is not None else 0.0))
                     if _f_used > 0:
                         _ray = _P_cam / _P_cam[2]
-                        _lat = (_P_cam[2] * 1.0 / _f_used) ** 2
+                        _lat = (_P_cam[2] * SIGMA_FLOOR_PX / _f_used) ** 2
                         _C_cam = (_sz ** 2) * np.outer(_ray, _ray)
                         _C_cam[0, 0] += _lat
                         _C_cam[1, 1] += _lat
@@ -5195,7 +5205,8 @@ class Stage1Runner:
         zs = np.array([meas[t][1] for t in tids], float)
         res = np.array([float(np.linalg.norm(rec_by_tid[t][1]))
                         for t in tids], float)
-        sigma = float(max(1.0, np.median(res) if len(res) else 1.0))
+        sigma = float(max(SIGMA_FLOOR_PX,
+                          np.median(res) if len(res) else SIGMA_FLOOR_PX))
         R_ref = np.array(part.get("R_ref", np.eye(3)), float)
         t_ref = np.array(part.get("t_ref", np.zeros(3)), float)
         R_cur = getattr(self, "_cur_R", None)
@@ -5228,9 +5239,17 @@ class Stage1Runner:
         # ||C_cur - C_ref|| made X_ref's uncertainty a function of
         # the current viewpoint.
         baseline = float(part.get("baseline", self.stage2_baseline))
+        # [Phase A3c] reference covariance is FROZEN enrollment
+        # uncertainty: feed the shared SIGMA_FLOOR_PX convention
+        # (the same one _b/_lat were calibrated under), NOT the
+        # live sigma -- live sigma belongs only to the whitener's
+        # measurement term inside rigidity_test.  Feeding live
+        # sigma here inflated legacy-pin reference variance by
+        # (live/floor)^2 (9x at sigma=3px) while cov_ref pins
+        # stayed frozen -- two pin populations, two conventions.
         cov = reference_cov(
             X_ref, float(self.focal_px or max(float(pm.extent), 1.0)),
-            baseline, sigma)
+            baseline, SIGMA_FLOOR_PX)
         # [Build V] per-pin enrollment covariances replace the
         # scalar-baseline rows pin by pin (pins enrolled without
         # sigma_z keep the legacy reference_cov row).
