@@ -402,8 +402,7 @@ def _colour_block(patch: _Patch):
     below V2_SNR_ABSTAIN (or valid fraction below V2_VALID_FRAC_MIN)
     invalidates every dim instead of emitting dark-noise chroma.
     """
-    from matching.m70.placemap import (V2_SHADOW_CONF, V2_SNR_ABSTAIN,
-                                       V2_VALID_FRAC_MIN)
+    from matching.m70.placemap_v2_precompute import V2_SHADOW_CONF, V2_SNR_ABSTAIN, V2_VALID_FRAC_MIN
     valid_col = patch.plane("valid_col")
     a_s = patch.plane("a_s").astype(np.float64)
     b_s = patch.plane("b_s").astype(np.float64)
@@ -869,7 +868,7 @@ class MultiScaleV3:
     def precompute(self, radius) -> dict:
         key = float(radius)
         if key not in self._cache:
-            from matching.m70.placemap import _view_precompute
+            from matching.m70.placemap_v2_precompute import _view_precompute
             self._cache[key] = _view_precompute(self.grey, self.rgb, key)
         return self._cache[key]
 

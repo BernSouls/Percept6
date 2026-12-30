@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
+HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -30,15 +30,23 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 16: `ext:perception/chain_flanks.py:planes_from_rgb`
 - block 17: `ext:perception/filters.py:luminance_adapt`
 - block 18: `ext:perception/filters.py:opponent_channels`
-- block 19: `caller:lenses/v4.py:38`
-- block 20: `caller:lenses/v4.py:377`
-- block 21: `caller:lenses/v4.py:413`
-- block 22: `caller:p6ext/figure.py:47`
-- block 23: `caller:p6ext/figure.py:95`
-- block 24: `caller:p6ext/figure.py:415`
-- block 25: `caller:perception/fragment_ownership.py:281`
-- block 26: `caller:perception/fragment_ownership.py:594`
-- block 27: `__PINS__`
+- block 19: `caller:p6ext/runner.py:1582`
+- block 20: `caller:p6ext/runner.py:2657`
+- block 21: `caller:p6ext/runner.py:2731`
+- block 22: `caller:scripts/eval_figure_iou.py:57`
+- block 23: `caller:scripts/eval_figure_iou.py:121`
+- block 24: `caller:scripts/make_xray_z8b.py:20`
+- block 25: `caller:scripts/make_xray_z8b.py:128`
+- block 26: `caller:scripts/make_xray_z8b.py:424`
+- block 27: `caller:lenses/v4.py:38`
+- block 28: `caller:lenses/v4.py:377`
+- block 29: `caller:lenses/v4.py:413`
+- block 30: `caller:p6ext/figure.py:47`
+- block 31: `caller:p6ext/figure.py:94`
+- block 32: `caller:p6ext/figure.py:411`
+- block 33: `caller:perception/fragment_ownership.py:281`
+- block 34: `caller:perception/fragment_ownership.py:594`
+- block 35: `__PINS__`
 
 ### `p6ext/enclosure.py:1-304`
 
@@ -1099,6 +1107,278 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
     ).astype(np.float32)
 ```
 
+### caller `p6ext/runner.py:1582-1610` (references `_enclosure_map`)
+
+```python
+            _r2 = 0.5 * float(_extent)
+            _yy, _xx = np.ogrid[:_img.shape[0], :_img.shape[1]]
+            _m = ((_xx - float(_c[0])) ** 2
+                  + (_yy - float(_c[1])) ** 2) <= _r2 * _r2
+            if 0.02 <= float(_m.mean()) <= 0.85:
+                fgm = _m
+        # gate stays False: the region alone restricts candidates;
+        # the mask only restricts STRUCTURE annulus voting.
+        return region, fgm, False
+
+    def _l8_interior_map(self):
+        """[L8] enclosure interior map for tracked builds.
+
+        [Part 4] unconditional, re-wired to the shared per-frame
+        enclosure cache (``_frame_enc_map`` -> figure._enclosure_map:
+        noise-floored p90-normalised luminance + pre-dilation chroma
+        barrier + texture ridge).  The previous raw
+        interior_field_for(luminance-only) field saturated at
+        frac@1 = 0.80-0.82 on cluttered frames (interior/exterior
+        contrast +0.11..0.15, IoU ~0.23 vs GT fg on dense_harness
+        clutter); the enclosure map measures frac@1 = 0.000,
+        contrast +0.32..0.46, IoU 0.39..0.55 on the same frames
+        (clean frame IoU 0.90 vs 0.46).  Returns None when the
+        current frame (``self._image``) is unavailable or the
+        computation fails -- the placemap then abstains to
+        figure_weight 1.0 on non-uniform borders, exactly like
+        legacy."""
+        try:
+            _img = getattr(self, "_image", None)
+```
+
+### caller `p6ext/runner.py:2657-2685` (references `_enclosure_map`)
+
+```python
+            _claimed_n.add(_bn)
+        return obs_uv
+
+    # ------------------------------------------------------------- one frame
+    def _frame_enc_map(self, arr):
+        """[Build Z8d L7] this frame's enclosure map, computed
+        once and cached identity-keyed on the frame array (the
+        freeze witness and _update_figure_gain share it within
+        the frame; a new frame array always misses).  Raw layers
+        are never mutated (boundary layers are a fresh read)."""
+        _cached = getattr(self, "_enc_cache", None)
+        if _cached is not None and _cached[0] is arr:
+            return _cached[1]
+        from .consensus import compute_boundary_layers
+        from .enclosure import _enclosure_map
+        _layers = compute_boundary_layers(arr)
+        _enc, _ = _enclosure_map(arr, arr.ndim == 3, _layers,
+                                 texture_ridge=True)
+        self._enc_cache = (arr, _enc)
+        return _enc
+
+    def _freeze_enc_contrast(self, snap):
+        """Delegate: see p6ext.freeze_witnesses.freeze_enc_contrast."""
+        return freeze_enc_contrast(self._image, self._frame_enc_map, snap)
+
+    def _freeze_fg_motion_frac(self, snap, prev_pos=None, cur_pos=None):
+        """Delegate: see p6ext.freeze_witnesses.freeze_fg_motion_frac."""
+        return freeze_fg_motion_frac(
+            snap, prev_pos, cur_pos, getattr(self, "_last_ego_T", None))
+```
+
+### caller `p6ext/runner.py:2731-2759` (references `_enclosure_map`)
+
+```python
+        # [p6ext audit] drop last frame's static_matched witness up
+        # front (before every early return): it is re-added below
+        # only when this frame's witnessed points are non-empty --
+        # otherwise a stale entry kept reporting a static
+        # association that no longer exists.
+        _p2d = getattr(self, "_parts2d", None)
+        if _p2d is not None:
+            _p2d.pop("static_matched:%s" % str(
+                getattr(self, "_cur_part_id", "part")), None)
+        import cv2
+        from matching.m70.placemap_v2_precompute import _rgb_to_lab
+        from .consensus import compute_boundary_layers
+        from .figure import (FigureConfig, SeedFilterConfig,
+                             TemporalFigurePersistence,
+                             _enclosure_map, build_figure,
+                             filter_seed_points, rasterize_depth_order,
+                             seeds_from_points)
+        arr = np.asarray(image)
+        if arr.ndim not in (2, 3):
+            return None
+        h, w = arr.shape[:2]
+        prev = getattr(self, "_z7e_prev_image", None)
+        flow = flow_bwd = None
+
+        def _to_u8(a):
+            # [Build Z7f audit fix] cv2 colour conversion and
+            # Farneback require uint8; float frames ([0,1] or
+            # [0,255]) cast safely instead of raising/scaling
+            # silently.  uint8 input passes through bit-identical.
+```
+
+### caller `scripts/eval_figure_iou.py:57-85` (references `_enclosure_map`)
+
+```python
+import json
+import os
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+
+from p6ext.consensus import compute_boundary_layers          # noqa: E402
+from p6ext.figure import (SeedFilterConfig,                   # noqa: E402
+                          TemporalFigurePersistence, build_figure,
+                          filter_seed_points, seeds_from_points)
+from matching.m70.placemap_v2_precompute import _rgb_to_lab
+from p6ext.enclosure import _enclosure_map
+
+
+# ----------------------------------------------------------------------
+# IoU core (pure functions -- unit tested exactly)
+# ----------------------------------------------------------------------
+def mask_iou(pred: np.ndarray, gt: np.ndarray) -> float:
+    """Intersection-over-union of two binary masks.  Two empty
+    masks score 1.0 (perfect agreement on absence); empty vs
+    non-empty scores 0.0."""
+    p = np.asarray(pred, bool)
+    g = np.asarray(gt, bool)
+    if p.shape != g.shape:
+        raise ValueError(f"shape mismatch {p.shape} vs {g.shape}")
+    union = int((p | g).sum())
+```
+
+### caller `scripts/eval_figure_iou.py:121-149` (references `_enclosure_map`)
+
+```python
+def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
+               enc_min, origins=None, link_radius=None):
+    """One F frame through the production seed filter + growth.
+    Returns the FigureRegion (abstains honestly on empty seeds)."""
+    layers = compute_boundary_layers(image, flow=flow)
+    shape = image.shape[:2]
+    kept = np.zeros((0, 2), float)
+    finfo = {"reason": "empty_candidates"}
+    if cand_pts is not None and len(cand_pts):
+        # [Build Z9.5 F16] production parity: the runner's frame
+        # enclosure is computed WITH the texture ridge
+        # (runner._frame_enc_map); the eval previously used the
+        # unridged map, so seed-filter enclosure gating replayed
+        # a different F than production.
+        enc_map, _ = _enclosure_map(image, image.ndim == 3, layers,
+                                    texture_ridge=True)
+        penc = _sample(enc_map, cand_pts, shape)
+        plab = None
+        if image.ndim == 3:
+            # [Build Z7f audit fix] raw input to _rgb_to_lab
+            # (uint8 preserved; _rgb01 owns scale normalisation).
+            lab_img = np.stack(_rgb_to_lab(image), axis=-1)
+            plab = _sample(lab_img, cand_pts, shape)
+        # [Build Z7g] production parity: cold-origin candidates
+        # carry is_cold into the filter (cold re-acquisition).
+        _is_cold = None
+        if origins is not None:
+            _org_arr = np.asarray(origins, dtype=object)
+            if len(_org_arr) == len(np.asarray(cand_pts)):
+```
+
+### caller `scripts/make_xray_z8b.py:20-48` (references `_diffuse_enclosure`)
+
+```python
+are aggregated per clip when the trace generation recorded
+them (Z8a.1+ traces; earlier traces report 0 with
+frames_with_par_report=0)."""
+import sys, os, json, pickle, argparse
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO = os.path.dirname(_HERE)
+sys.path.insert(0, _REPO); sys.path.insert(0, os.path.join(_REPO, 'scripts'))
+import cv2; cv2.setNumThreads(1)
+import numpy as np
+import matplotlib; matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from inspect_channels import load_frames
+from p6ext.consensus import compute_boundary_layers
+from collections import Counter
+from p6ext.enclosure import _diffuse_enclosure, _enclosure_map
+from matching.m70.placemap_v2_precompute import _view_precompute
+
+_ap = argparse.ArgumentParser()
+_ap.add_argument('--trace-prefix', default='/tmp/z8b_trace_')
+_ap.add_argument('--out', default=os.path.join(_REPO, 'docs/verification/xray_z8b'))
+_ap.add_argument('--z7h-stats', default=os.path.join(_REPO, 'docs/verification/xray_z7h/stats.json'))
+_args = _ap.parse_args()
+OUT = _args.out
+os.makedirs(OUT, exist_ok=True)
+PATHS = {'cat1': 'cat1.mov', 'cat5': 'cat5.mov', 'cat3': 'cat3.mov',
+         'white': 'zds_32c2f85789855cc883a8483279c75f99.mp4'}
+SHEETS = {'cat1': [15,26,28,38,40,52,53,54], 'cat5': [51,236,239],
+          'cat3': [100], 'white': [5,60,115]}
+CLIPS = {'cat1': (12,58), 'cat5': (232,244), 'cat3': (90,100), 'white': (0,120)}
+```
+
+### caller `scripts/make_xray_z8b.py:128-156` (references `_enclosure_map`)
+
+```python
+            _ce[_k] += int(_v)
+    stats[f'cue_edges_{tag}'] = {'edge_totals': dict(_ce),
+        'frames_with_any': sum(1 for _f in figs.values()
+                               if any(((_f.get('seed_info') or {}).get('cue_edges', {}) or {}).values())),
+        'frames': len(figs)}
+    # sheets
+    for t in SHEETS[tag]:
+        f = figs.get(t)
+        if f is None:
+            print(f'  !! {tag} t{t} no figure'); continue
+        img = frames[t]
+        lay = compute_boundary_layers(img, flow=flow_of(frames[t-1], img) if t>0 else None)
+        enc = f.get('enclosure')
+        if enc is None:
+            enc, _ = _enclosure_map(img, True, lay)
+        enc = np.asarray(enc, float)
+        mask = f['mask']; frac = float(mask.mean())
+        pl = places.get(t)
+        cap = float(np.mean(mask[pl[:,1].astype(int).clip(0,mask.shape[0]-1),
+                                 pl[:,0].astype(int).clip(0,mask.shape[1]-1)])) if pl is not None and len(pl) else 0.0
+        es = enc_stats(enc, mask if f['abstain_reason'] is None else None)
+        si = f['seed_info'] or {}
+        pooled = np.asarray(lay.colour, float) if getattr(lay,'colour',None) is not None else np.zeros(mask.shape)
+        pre = np.asarray(lay.colour_pre, float) if getattr(lay,'colour_pre',None) is not None else np.zeros(mask.shape)
+        # [Build Z7g] share at the ACTIVE threshold tau: fraction
+        # of pooled-support pixels (colour >= tau) whose pre-pool
+        # value also reaches tau.  (Z7f counted >0, which reads
+        # ~1.00 everywhere because smoothed opponents are rarely
+        # exactly zero.)
+```
+
+### caller `scripts/make_xray_z8b.py:424-452` (references `_diffuse_enclosure`)
+
+```python
+    axs[1].imshow(pc["valid"].astype(float), cmap="gray", vmin=0, vmax=1); axs[1].set_title(f"valid (luminance) centre={bool(pc['valid'][96,128])}", fontsize=9)
+    axs[2].imshow(pc["valid_col"].astype(float), cmap="gray", vmin=0, vmax=1); axs[2].set_title(f"valid_col centre={bool(pc['valid_col'][96,128])}", fontsize=9)
+    axs[3].imshow(pc["mag"], cmap="inferno"); axs[3].set_title(f"DiZenzo mag (lum grads on)\nrim BOUNDARY[16] max={rim_b16:.3f}", fontsize=9)
+    for ax in axs: ax.axis("off")
+    fig.suptitle(f"Z8b L3 decoupling: COLOUR[7]={centre_col7} (blind) | rim BOUNDARY[16]={rim_b16:.3f} | STRUCTURE norm={struct_rim:.3f}", fontsize=10)
+    fig.tight_layout(rect=[0, 0, 1, 0.9])
+    out = f"{OUT}/synthetic_l3_strip.png"
+    fig.savefig(out, dpi=110); plt.close(fig)
+    print(f"  L3 strip -> {out} col7={centre_col7} rimB16={rim_b16:.3f}")
+    return {"centre_valid": bool(pc["valid"][96, 128]), "centre_valid_col": bool(pc["valid_col"][96, 128]),
+            "centre_COLOUR7": centre_col7, "rim_BOUNDARY16_max": rim_b16, "rim_STRUCTURE_max": struct_rim}
+
+def render_enclosure_strip():
+    """[Build Z7h] synthetic screened-Poisson probe strip: edge map
+    (top) and production _diffuse_enclosure output (bottom) for the
+    calibration scenes.  Numbers in stats['synthetic_enclosure_probe']
+    are computed through the production path."""
+    HH, WW = 96, 128
+    yy, xx = np.mgrid[0:HH, 0:WW]
+    rC = np.sqrt((xx - 64) ** 2 + (yy - 48) ** 2)
+    def ring(cx, cy, rad, val=1.0, gap=None):
+        rr = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+        e = np.zeros((HH, WW)); m = np.abs(rr - rad) <= 1.5
+        if gap is not None:
+            ang = np.degrees(np.arctan2(yy - cy, xx - cx))
+            m &= ~((ang > gap[0]) & (ang < gap[1]))
+        e[m] = val
+        return e
+    scenes = {}
+```
+
 ### caller `lenses/v4.py:38-66` (references `interior_field`)
 
 ```python
@@ -1235,9 +1515,10 @@ def _region_shape_measurements(poly, observation, closed):
   spirit of the association field (Field, Hayes & Hess 1993); the
 ```
 
-### caller `p6ext/figure.py:95-123` (references `_SP_FREE_CACHE`)
+### caller `p6ext/figure.py:94-122` (references `_enclosure_map`)
 
 ```python
+from dataclasses import dataclass, field
 from typing import Dict, Optional, Sequence, Tuple
 import warnings
 
@@ -1247,15 +1528,11 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            distance_transform_edt, gaussian_filter, label,
                            sobel, uniform_filter)
 
-from matching.m70.placemap import _rgb_to_lab
-from perception.chain_flanks import planes_from_rgb  # noqa: F401 (re-export; enclosure uses its own)
+from matching.m70.placemap_v2_precompute import _rgb_to_lab
 from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
                              CAUSE_MOTION_ONLY, CAUSE_MULTI,
                              CAUSE_TEXTURE_ONLY, BoundaryLayers)
-from p6ext.enclosure import (_SP_FREE_CACHE, _SP_KAPPA, _SP_K_LAM,  # noqa: F401
-                           _SP_WORK, _diffuse_enclosure,  # noqa: F401
-                           _enclosure_map, _sp_assemble,  # noqa: F401
-                           _texture_ridge)  # noqa: F401  (re-exported; moved Step 1)
+from p6ext.enclosure import _enclosure_map
 
 # cause code -> reporting barrier weight multiplier (luminance down)
 _CAUSE_W = {
@@ -1267,9 +1544,12 @@ _CAUSE_W = {
 }
 
 
+@dataclass(frozen=True)
+class FigureConfig:
+    """All thresholds of F.
 ```
 
-### caller `p6ext/figure.py:415-443` (references `_enclosure_map`)
+### caller `p6ext/figure.py:411-439` (references `_enclosure_map`)
 
 ```python
     off-object candidates survived both gates and locked F onto
@@ -1390,3 +1670,4 @@ def _enclosure_cue(field: Optional[Dict[str, np.ndarray]],
 - `tests/test_z8a_phase1.py`: `test_diffuse_enclosure_bounds_empty_and_ringed`, `test_l12_reinit_clears_witnesses`, `test_l12_score_softens_only_verified_object`, `test_l12_verify_caches_visibility_witness_post_twin`, `test_l14_fg_only_looming_not_drowned_by_background`, `test_l14_gate_cap_reads_tminus1_looming`, `test_l14_looming_subtracts_ego_exactly_once`, `test_l1_pan_sweep_observable_rate`, `test_l1_pure_yaw_abstains`, `test_l1_runner_bg_tracks_feed_parallax_static_set_only`, `test_l1_tilted_plane_preserves_planar_fallback`, `test_l1_two_plane_pan_abstains_without_gyro_witness`, `test_l2a_fuse_gain_gate_and_figure_mask_identity`, `test_l2a_resolved_dag_rasterizes_without_parallax`, `test_l3_clipped_white_paw_keeps_luminance_channels`, `test_sp_assemble_dirichlet_single_count`
 - `tests/test_z8b_phase2a.py`: `test_l2b_moving_disk_sealed_same_appearance`, `test_l2b_moving_tail_same_fur_not_sliced`, `test_l4_cast_shadow_allowance_crosses_when_lstd_ablated`, `test_l4_neutral_and_material_steps_stay_sealed`, `test_l4_smooth_ramp_walks_with_widened_drift`, `test_l5a_ramp_and_step_own_side_not_vetoed`, `test_l6a_ridge_flag_augments_without_flooding`, `test_l8_stays_unwired_after_flood_measurement`, `test_raw_specialist_maps_unmodified_by_build_figure`
 - `tests/test_z8d_phase3.py`: `test_l10_abstains_when_witness_set_would_collapse`, `test_l10_excludes_persist_interior_from_ego_witnesses`, `test_l7_enc_deferral_resets_warmup_streak`, `test_l7_low_enc_contrast_defers_freeze`, `test_l7_runner_contrast_same_frame_and_cached`, `test_l7_unmeasured_or_disabled_never_defers`, `test_l9_static_matched_witness_never_resets_ttl`, `test_p1_border_modes_corners_counted_once`, `test_p1_corroboration_rejects_weak_cold_minority`, `test_p1_depth_order_never_alters_binary_mask`, `test_p1_guardrail_lines_untouched`, `test_p1_parallax_hard_025_seals_diagonal_boundary`, `test_p1_parallax_hard_025_seals_moving_disk`, `test_p1_raw_specialist_maps_never_mutated`, `test_p1_temporal_only_support_never_resets_ttl`, `test_p1_uncorroborated_drift_expires_at_ttl`, `test_p1_vis_zero_positive_llr_keeps_full_weight`
+- `tests/test_z95_checkpoint2.py`: `test_both_achroma_shadow_is_zero_pin`, `test_f10_consensus_uint8_dark_frame_is_dark`, `test_f10_texture_ridge_noise_floor`, `test_f12_derived_visibility_radius_occludes_far_pin`, `test_f12_legacy_dustbin_off_unchanged`, `test_f13_diagonal_neighbours_enter_scan`, `test_f15_common_epoch_cohort_restriction`, `test_f15_outliers_do_not_flip_verdict`, `test_f17_diagonal_barrier_sealed`, `test_f18_opposite_hue_below_eps_scores_zero`, `test_f19_collapsed_dst_returns_none`, `test_f6_parallax_similarity_from_inliers`, `test_f6_static_and_pan_drift_valid`, `test_f6_tilted_plane_fallback_not_drift_trusted`, `test_f8_positional_border_fallback_removed`, `test_f9_chromatic_material_step_stays_sealed`, `test_f9_textured_shadow_grows_across_at_default_gate`

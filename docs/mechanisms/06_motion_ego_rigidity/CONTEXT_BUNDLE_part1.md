@@ -1,15 +1,15 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
+HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
 - `matching/m70/dorsal.py` (1430 lines)
 - `p6ext/accumulate.py` (57 lines)
 - `p6ext/deform.py` (397 lines)
-- `p6ext/ego.py` (299 lines)
+- `p6ext/ego.py` (275 lines)
 - `p6ext/ego_cohort.py` (83 lines)
-- `p6ext/fg_split.py` (183 lines)
+- `p6ext/fg_split.py` (182 lines)
 - `p6ext/keyframe.py` (269 lines)
 - `p6ext/projectors.py` (112 lines)
 - `p6ext/rigidity.py` (337 lines)
@@ -43,32 +43,28 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 19: `ext:matching/m70/contracts.py:PlaceReadouts`
 - block 20: `ext:matching/m70/contracts.py:SharedAlignment`
 - block 21: `ext:matching/m70/geometry_ops.py:size_ratio`
-- block 22: `ext:matching/m70/salience.py:CommonFateSocket`
-- block 23: `ext:perception/local_difference.py:DenseField`
-- block 24: `caller:p6ext/runner.py:1`
-- block 25: `caller:p6ext/runner.py:21`
-- block 26: `caller:p6ext/runner.py:89`
-- block 27: `caller:scripts/inspect_channels.py:147`
-- block 28: `caller:scripts/inspect_memory.py:1`
-- block 29: `caller:scripts/inspect_memory.py:49`
-- block 30: `caller:scripts/inspect_memory.py:1624`
-- block 31: `caller:scripts/make_traces_z8b.py:6`
-- block 32: `caller:scripts/make_traces_z8b.py:35`
-- block 33: `caller:scripts/make_traces_z95.py:20`
-- block 34: `caller:scripts/make_traces_z95.py:98`
-- block 35: `caller:scripts/make_xray_z8b.py:284`
-- block 36: `caller:scripts/make_xray_z8b.py:326`
-- block 37: `caller:scripts/pc_eval_cues_video.py:7`
-- block 38: `caller:scripts/pc_eval_cues_video.py:37`
-- block 39: `caller:scripts/pc_eval_cues_video.py:88`
-- block 40: `caller:scripts/pc_eval_video.py:45`
-- block 41: `caller:scripts/pc_eval_video.py:574`
-- block 42: `caller:scripts/pc_eval_video.py:666`
-- block 43: `caller:scripts/pc_eval_w_trackA_bonn.py:477`
-- block 44: `caller:scripts/pc_eval_w_trackA_bonn.py:584`
-- block 45: `caller:p6ext/adapters.py:1`
-- block 46: `caller:p6ext/adapters.py:23`
-- block 47: `__PINS__`
+- block 22: `ext:matching/m70/placemap_v2_precompute.py:PLACE_MIN`
+- block 23: `ext:matching/m70/salience.py:CommonFateSocket`
+- block 24: `ext:perception/local_difference.py:DenseField`
+- block 25: `caller:p6ext/runner.py:1`
+- block 26: `caller:p6ext/runner.py:22`
+- block 27: `caller:p6ext/runner.py:88`
+- block 28: `caller:scripts/inspect_channels.py:147`
+- block 29: `caller:scripts/inspect_memory.py:1`
+- block 30: `caller:scripts/inspect_memory.py:50`
+- block 31: `caller:scripts/inspect_memory.py:1625`
+- block 32: `caller:scripts/make_traces_z8b.py:6`
+- block 33: `caller:scripts/make_traces_z8b.py:35`
+- block 34: `caller:scripts/make_traces_z95.py:20`
+- block 35: `caller:scripts/make_traces_z95.py:98`
+- block 36: `caller:scripts/make_xray_z8b.py:285`
+- block 37: `caller:scripts/make_xray_z8b.py:327`
+- block 38: `caller:scripts/pc_eval_video.py:45`
+- block 39: `caller:scripts/pc_eval_video.py:574`
+- block 40: `caller:scripts/pc_eval_video.py:666`
+- block 41: `caller:p6ext/adapters.py:1`
+- block 42: `caller:p6ext/adapters.py:23`
+- block 43: `__PINS__`
 
 ### `matching/m70/dorsal.py:1-1430`
 
@@ -1971,7 +1967,7 @@ class DeformGraph:
                                       prior_driven_frac=float((support < 3).mean()))
 ```
 
-### `p6ext/ego.py:1-299`
+### `p6ext/ego.py:1-275`
 
 ```python
 """L0: camera-free background motion. Never fits a transform to noise."""
@@ -2249,30 +2245,6 @@ def filter_tracks_by_mask(prev_xy, cur_xy, bg_mask, tracked_ids, fg_mask, *,
     return TrackSet(prev[i], cur[i], bg[i], tuple(ids[k] for k in i), i)
 
 
-def split_tracks_bg_fg(prev_xy, cur_xy, image_wh, *, noise_px=0.35, fg_mask=None, min_bg=12):
-    """Returns (bg_mask, reason). All-False bg_mask means the split abstained.
-
-    [Build Z9.5] LEGACY/test-only splitter -- NOT canonical.  The
-    canonical production bg/fg split is `p6ext.fg_split.split_bg_fg`
-    (aged-track hypothesis compare, border-texture turntable guard,
-    age==1 classification, empty-bg abstain contract).  This helper
-    survives only for test_new_cues coverage; do not wire new code
-    to it."""
-    prev, cur = np.asarray(prev_xy, float), np.asarray(cur_xy, float)
-    finite = np.isfinite(prev).all(1) & np.isfinite(cur).all(1)
-    if fg_mask is not None:
-        m = np.asarray(fg_mask, bool)
-        fg = _inside(m, cur) if m.ndim == 2 else m    # image mask or per-track mask
-        return finite & ~fg, "caller_mask"
-    none = np.zeros(len(prev), bool)
-    state, T = estimate_ego(prev, cur, finite, image_wh, noise=noise_px, min_n=min_bg,
-                            min_frac=0.5)             # background must be the majority
-    if state == "unobservable":
-        return none, "no_dominant_background_motion"
-    s, R, t = T
-    res = np.linalg.norm(s * prev @ R.T + t - cur, axis=1)
-    bg = finite & (res <= 3 * noise_px)
-    return (bg, "ok") if bg.sum() >= min_bg else (none, "too_few_background_tracks")
 
 ```
 
@@ -2365,7 +2337,7 @@ def _founding_cohort(tids, epochs, founded_at, min_n=8):
 
 ```
 
-### `p6ext/fg_split.py:1-183`
+### `p6ext/fg_split.py:1-182`
 
 ```python
 """[Build Z9 Part 2] Foreground/background track split.
@@ -2376,11 +2348,10 @@ never touched: this module only labels already-tracked 2D points
 as ego witnesses (bg) or foreground tracks.
 
 CANONICAL SPLITTER: this module is the one canonical bg/fg track
-splitter for the harness/traces/runner path.  `p6ext.ego.
-split_tracks_bg_fg` is a legacy test-only helper (no production
-callers; different contract, no hypothesis compare, no border
-guard) -- do not wire new code to it.  `ego.filter_tracks_by_mask`
-is a mask-consistency filter, not a splitter.
+splitter for the harness/traces/runner path.  (The legacy ego-side
+helper was deleted in the Phase 1 shim cleanup; ``ego.
+filter_tracks_by_mask`` is a mask-consistency filter, not a
+splitter.)
 
 Root-cause fix vs the Z8d-era harness: when border texture info
 was supplied and >=12 tracks satisfied disp <= 0.35px across >=4

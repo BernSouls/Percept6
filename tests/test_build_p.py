@@ -36,6 +36,7 @@ from matching.m70 import frontend
 from matching.m70 import pipeline as PIPE
 from matching.m70 import verify3d as V3
 from matching.m70 import variable_similarity as VS
+from matching.m70.correspondence_refine import _refine
 
 
 # ------------------------------------------------------------ helpers
@@ -162,7 +163,7 @@ def test_mutcap_refine_unit_affine_residual():
     # _warp convention: pred = (pa - ca) @ A.T + t, so the pan
     # seed is t = pan + ca (refit recovers exactly this).
     t_seed = np.array([80.0, 30.0]) + ca
-    pairs, _A, _t = COR._refine(pm_a, pm_b, np.eye(2), t_seed, ca, pb,
+    pairs, _A, _t = _refine(pm_a, pm_b, np.eye(2), t_seed, ca, pb,
                                 feature_mat=fm, assign_mode="hungarian",
                                 local_consistency=True)
     pset = set(pairs)

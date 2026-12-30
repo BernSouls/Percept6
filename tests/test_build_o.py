@@ -52,6 +52,8 @@ from matching.m70 import verify3d as V3
 from matching.m70 import bundle3d as B3D
 from matching.m70 import camera_adapter as CA
 from matching.m70.pipeline import fit_channel_weights_from_scores
+from matching.m70.placemap_readouts import _polarity_and_coherence
+from matching.m70.placemap_v2_precompute import _view_precompute
 
 
 # ---------------------------------------------------------------- helpers
@@ -159,11 +161,11 @@ def test_near_coherence_windowed_luminance():
     h = w = 41
     gx = np.ones((h, w))
     gy = np.zeros((h, w))
-    _pol, coh = PM._polarity_and_coherence(gx, gy, 20.0, 20.0, 6.0)
+    _pol, coh = _polarity_and_coherence(gx, gy, 20.0, 20.0, 6.0)
     assert coh > 0.9
     yy, xx = np.mgrid[0:h, 0:w]
     th = xx * 0.35  # direction rotates across the window
-    _pol2, coh2 = PM._polarity_and_coherence(
+    _pol2, coh2 = _polarity_and_coherence(
         np.cos(th), np.sin(th), 20.0, 20.0, 6.0)
     assert coh2 < 0.5
     assert coh2 < coh
@@ -179,7 +181,7 @@ def test_chromatic_edge_opponent_signal_present():
     img[:, 64:] = (50, 144, 50)    # sRGB L ~ 105 (isoluminant)
     from perception.filters import linear_grey
     grey = linear_grey(img)        # build-path convention: linearized
-    pc = PM._view_precompute(grey, img, 10.0)
+    pc = _view_precompute(grey, img, 10.0)
     band = slice(58, 70)
     lum = float(np.hypot(pc["gx_lg"], pc["gy_lg"])[:, band].max())
     chr_ = float((np.hypot(pc["gx_o1"], pc["gy_o1"])
@@ -196,7 +198,7 @@ def test_view_precompute_surface_maps_masked_at_clipped_pixels():
     grey = np.full((h, w), 180.0)
     grey[:, 64:] = 255.0  # clipped region -> invalid
     rgb = np.repeat(grey[:, :, None], 3, axis=2)
-    pc = PM._view_precompute(grey, rgb, 8.0)
+    pc = _view_precompute(grey, rgb, 8.0)
     sm = pc["surface_maps"][0]
     assert np.abs(sm[:, 72:90]).max() == 0.0
     # valid side is finite

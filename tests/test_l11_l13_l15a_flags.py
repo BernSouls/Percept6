@@ -21,6 +21,7 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
+from matching.m70.correspondence_refine import _aniso_d_tilde, _aniso_params, _refine
 
 # ---------------------------------------------------------------- helpers
 
@@ -111,8 +112,8 @@ def test_all_new_flags_default_false():
     assert _p(DeformGraph.step, "aniso_meta").default is None
     assert _p(COR.match_pair, "enable_anisotropic_kp").default is False
     assert _p(COR.match_pair, "kp_meta_a").default is None
-    assert _p(COR._refine, "enable_anisotropic_kp").default is False
-    assert _p(COR._refine, "kp_meta_a").default is None
+    assert _p(_refine, "enable_anisotropic_kp").default is False
+    assert _p(_refine, "kp_meta_a").default is None
     assert _p(MA.score_against, "enable_anisotropic_kp").default is False
     assert _p(MA._greedy_pairs, "enable_anisotropic_kp").default is False
     assert _p(MA._greedy_pairs, "aniso_meta").default is None
@@ -161,7 +162,7 @@ def test_aniso_param_laws_and_fallbacks():
     (_n, _t, _sn, st) = deform_params((0.0, 0.0, 1.0, 2), 1.0)
     assert st / _sn == pytest.approx(math.sqrt(10.0), rel=1e-12)
     # correspondence/memory share the same ratio law.
-    for fn in (COR._aniso_params, MA._aniso_params):
+    for fn in (_aniso_params, MA._aniso_params):
         assert fn((0.3, 0.25, 1.0, 1))[2] == \
             pytest.approx(1.0 / math.sqrt(10.0), rel=1e-12)
         assert fn((0.3, 0.25, 1.0, 2))[2] == pytest.approx(0.5)
@@ -174,19 +175,19 @@ def test_aniso_param_laws_and_fallbacks():
                 (0.0, float("nan"), 1.0, 1), (0.0, -1.0, 1.0, 1),
                 (float("inf"), 1.0, 1.0, 2), "nope"):
         assert deform_params(bad, 1.0) is None, bad
-        assert COR._aniso_params(bad) is None, bad
+        assert _aniso_params(bad) is None, bad
         assert MA._aniso_params(bad) is None, bad
     # pixel-unit distances: parallel (tangent) dim-1 displacement is
     # discounted; a HUGE var_across does NOT shrink anything.
     meta = (math.pi / 2, 0.25, 1.0, 1)      # normal = y, tangent = x
-    assert COR._aniso_d_tilde((10.0, 0.0), meta) == \
+    assert _aniso_d_tilde((10.0, 0.0), meta) == \
         pytest.approx(10.0 / math.sqrt(10.0))
-    assert COR._aniso_d_tilde((0.0, 10.0), meta) == pytest.approx(10.0)
+    assert _aniso_d_tilde((0.0, 10.0), meta) == pytest.approx(10.0)
     assert MA._aniso_distance((10.0, 0.0), meta) == \
         pytest.approx(10.0 / math.sqrt(10.0))
     huge = (math.pi / 2, 1e6, 1e6, 2)
-    assert COR._aniso_d_tilde((0.0, 0.5), huge) == pytest.approx(0.5)
-    assert COR._aniso_d_tilde((8.0, 0.0), huge) == pytest.approx(8.0)
+    assert _aniso_d_tilde((0.0, 0.5), huge) == pytest.approx(0.5)
+    assert _aniso_d_tilde((8.0, 0.0), huge) == pytest.approx(8.0)
     assert MA._aniso_distance((0.0, 0.5), huge) == pytest.approx(0.5)
 
 
@@ -253,14 +254,14 @@ def test_refine_flags_off_identical_and_parallel_preference():
     pbxy = np.array(B, float)
     meta = [None] * len(A)
     meta[0] = (math.pi / 2, 0.25, 1.0, 1)   # A0: edge, tangent = x
-    pairs_off, A_off, t_off = COR._refine(
+    pairs_off, A_off, t_off = _refine(
         pa, pb, np.eye(2), ca.copy(), ca, pbxy)
-    pairs_off2, A_off2, t_off2 = COR._refine(
+    pairs_off2, A_off2, t_off2 = _refine(
         pa, pb, np.eye(2), ca.copy(), ca, pbxy, kp_meta_a=meta)
     assert pairs_off == pairs_off2
     assert np.array_equal(A_off, A_off2) and np.array_equal(t_off, t_off2)
     assert dict(pairs_off)[0] == 8            # tie -> first candidate
-    pairs_on, _A_on, _t_on = COR._refine(
+    pairs_on, _A_on, _t_on = _refine(
         pa, pb, np.eye(2), ca.copy(), ca, pbxy, kp_meta_a=meta)
     assert dict(pairs_on)[0] == 9             # parallel dim-1 preferred
     # Huge var_across must not beat an exact 0.5px candidate (pixel
@@ -269,7 +270,7 @@ def test_refine_flags_off_identical_and_parallel_preference():
     pb2 = _fake_pm(B2, "b")
     meta_huge = [None] * len(A)
     meta_huge[0] = (math.pi / 2, 1e6, 1e6, 2)
-    pairs_h, _Ah, _th = COR._refine(
+    pairs_h, _Ah, _th = _refine(
         pa, pb2, np.eye(2), ca.copy(), ca, np.array(B2, float), kp_meta_a=meta_huge)
     assert dict(pairs_h)[0] == 8
 

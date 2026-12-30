@@ -17,8 +17,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from p6ext.memory_attention import (AttentionConfig, AttentionVerdict,
                                     MemoryAttention, PlaceSnapshot,
                                     snapshot_richness)
-from p6ext.runner import (Stage1Runner, greedy_place_assignment,
-                          tracked_view_input)
+from p6ext.runner import Stage1Runner, greedy_place_assignment
+from p6ext.tracking_view import tracked_view_input
 
 
 # ------------------------------------------------------------------- F1

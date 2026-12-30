@@ -35,7 +35,7 @@ from scipy.spatial.transform import Rotation
 import dense_harness as H
 from matching.m70 import verify3d as V3
 from matching.m70.bundle3d import fuse_chained_points
-from matching.m70.correspondence import _global_scale
+from matching.m70.correspondence_proposals import _global_scale
 from matching.m70.dorsal import Depth
 from p6ext import partgraph as PG
 from p6ext.adapters import require_frame

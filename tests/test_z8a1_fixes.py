@@ -17,7 +17,7 @@ import pytest
 
 from matching.m70 import dorsal
 from matching.m70.contracts import CHANNELS, Place, PlaceMap, PlaceReadouts
-from matching.m70.correspondence import _unified_channel_sum
+from matching.m70.correspondence_score import _unified_channel_sum
 from matching.m70.calibration import LLRCurve
 from matching.m70.dorsal import (Flow, GlobalMotion, MotionField,
                                  motion_parallax_order)

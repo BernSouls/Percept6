@@ -302,7 +302,7 @@ for p in sorted(OUT.iterdir()):
 
 ```
 
-### `scripts/make_xray_z8b.py:1-536`
+### `scripts/make_xray_z8b.py:1-537`
 
 ```python
 """Build Z8b X-Ray renderer (committed generator): sheets (7-panel)
@@ -337,8 +337,9 @@ import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from inspect_channels import load_frames
 from p6ext.consensus import compute_boundary_layers
-from p6ext.figure import _diffuse_enclosure, _enclosure_map
 from collections import Counter
+from p6ext.enclosure import _diffuse_enclosure, _enclosure_map
+from matching.m70.placemap_v2_precompute import _view_precompute
 
 _ap = argparse.ArgumentParser()
 _ap.add_argument('--trace-prefix', default='/tmp/z8b_trace_')
@@ -724,7 +725,7 @@ def render_l3_strip():
         if d <= 10 and centre_col7 is None: centre_col7 = float(r.colour[7])
         if 20 <= d <= 42:
             rim_b16 = max(rim_b16, float(r.boundary[16])); struct_rim = max(struct_rim, float(np.linalg.norm(r.structure)))
-    pc = PM._view_precompute(linear_grey(img), img, 8.0)  # [S2.2-4] bright_uniform_border kwarg removed
+    pc = _view_precompute(linear_grey(img), img, 8.0)  # [S2.2-4] bright_uniform_border kwarg removed
     fig, axs = plt.subplots(1, 4, figsize=(16, 4))
     axs[0].imshow(img); axs[0].set_title("clipped white paw on mid-grey", fontsize=9)
     axs[1].imshow(pc["valid"].astype(float), cmap="gray", vmin=0, vmax=1); axs[1].set_title(f"valid (luminance) centre={bool(pc['valid'][96,128])}", fontsize=9)
@@ -844,112 +845,6 @@ print('ALL RENDER DONE ->', OUT)
 
 ```
 
-### `scripts/make_z8d_scoreboard.py:1-100`
-
-```python
-"""[Build Z8d] side-by-side scoreboard assembler.
-
-Reads per-stage fig-direct eval JSONs (Z7h / Z8a-fixed / Z8a.1 /
-Z8d-Part1 / Z8d-final) from /tmp and writes scoreboard.json +
-stats block for docs/verification/xray_z8d/findings.md.
-
-Reporting contract (Z8d step 3):
-* risk-coverage: coverage = popped/masks; risk reported as
-  popped IoU mean AND wrong-mask count (popped with IoU < 0.10)
-  -- abstentions are never silently averaged into "wrong";
-* whole-frame baseline: IoU of the all-ones mask vs GT (= GT
-  fraction), the do-nothing reference every stage must beat;
-* pre- vs post-freeze split at each stage's freeze frame;
-* all_frames (abstain = IoU 0) vs popped_only aggregations kept
-  separate -- never mixed.
-"""
-import json, os, pickle, sys
-
-STAGES = [
-    ("Z7h", "/tmp/iou_z7h_{tag}.json", "/tmp/z7h_trace_{tag}.pkl"),
-    ("Z8a-fixed", "/tmp/iou_z8af_{tag}.json", "/tmp/z8af_trace_{tag}.pkl"),
-    ("Z8a.1", "/tmp/iou_z8a1_{tag}.json", "/tmp/z8a1_trace_{tag}.pkl"),
-    ("Z8d-Part1", "/tmp/iou_z8d1_{tag}.json", "/tmp/z8d1_trace_{tag}.pkl"),
-    ("Z8d", "/tmp/iou_z8d_{tag}.json", "/tmp/z8d_trace_{tag}.pkl"),
-]
-TAGS = ["cat1", "cat5", "cat3", "white"]
-
-
-def _freeze_frame(pkl):
-    try:
-        with open(pkl, "rb") as f:
-            d = pickle.load(f)
-        ff = d.get("freeze_frame")
-        return int(ff) if ff is not None else None
-    except Exception:
-        return None
-
-
-def _agg(rows):
-    if not rows:
-        return None
-    popped = [r for r in rows if r["status"] == "popped"]
-    wrong = [r for r in popped if r["iou"] < 0.10]
-    return {
-        "n": len(rows),
-        "n_popped": len(popped),
-        "coverage": len(popped) / len(rows),
-        "iou_mean_all_frames": sum(r["iou"] for r in rows) / len(rows),
-        "iou_median_all_frames": sorted(r["iou"] for r in rows)[len(rows) // 2]
-        if len(rows) % 2 else 0.5 * (sorted(r["iou"] for r in rows)[len(rows) // 2 - 1]
-                                     + sorted(r["iou"] for r in rows)[len(rows) // 2]),
-        "iou_mean_popped_only": (sum(r["iou"] for r in popped) / len(popped)
-                                 if popped else None),
-        "n_wrong_masks_iou_lt_0.10": len(wrong),
-        "whole_frame_baseline_iou_mean": sum(r["gt_frac"] for r in rows) / len(rows),
-    }
-
-
-def main(out_path):
-    board = {}
-    for tag in TAGS:
-        board[tag] = {}
-        for stage, jpat, ppat in STAGES:
-            jp, pp = jpat.format(tag=tag), ppat.format(tag=tag)
-            # Z8d-Part1 cat5 was re-evaluated after tier-C (z8d1b)
-            alt = jp.replace("iou_z8d1_", "iou_z8d1b_")
-            if stage == "Z8d-Part1" and os.path.exists(alt):
-                jp = alt
-            if stage == "Z8d-Part1" and tag == "cat5":
-                pp = "/tmp/z8d1b_trace_cat5.pkl"
-            if not os.path.exists(jp):
-                continue
-            rows = json.load(open(jp))["rows"]
-            ff = _freeze_frame(pp)
-            entry = _agg(rows)
-            entry["freeze_frame"] = ff
-            entry["rows"] = {int(r["t"]): r["iou"] for r in rows}
-            if ff is not None:
-                entry["pre_freeze_all_frames"] = _agg(
-                    [r for r in rows if r["t"] < ff])
-                entry["post_freeze_all_frames"] = _agg(
-                    [r for r in rows if r["t"] >= ff])
-            board[tag][stage] = entry
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    json.dump(board, open(out_path, "w"), indent=1)
-    # console table
-    for tag in TAGS:
-        print(f"== {tag}")
-        for stage, e in board[tag].items():
-            print(f"  {stage:10s} freeze={e['freeze_frame']} "
-                  f"all={e['iou_mean_all_frames']:.3f} "
-                  f"popOnly={e['iou_mean_popped_only']} "
-                  f"cov={e['coverage']:.2f} wrong={e['n_wrong_masks_iou_lt_0.10']} "
-                  f"wholeFrame={e['whole_frame_baseline_iou_mean']:.3f}")
-    print(f"wrote {out_path}")
-
-
-if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1
-         else "docs/verification/xray_z8d/scoreboard.json")
-
-```
-
 ### `scripts/make_z95_scoreboard.py:1-127`
 
 ```python
@@ -969,8 +864,8 @@ Reads /tmp/z95_traces/iou_<stage>_<tag>.json (eval_figure_iou.py
 --fig-iou) + trace pkls; writes
 docs/verification/xray_z9_5/scoreboard.json and stats.json
 (freeze_frame / crashes / frames_run / static_matched_total /
-bank_size per tag x stage).  Z9 reference rows live in
-docs/verification/xray_z9/scoreboard.json (read in findings).
+bank_size per tag x stage).  (Z9 reference scoreboard deleted in
+the Phase 1 cleanup; superseded by the z9_5 board written here.)
 """
 import json, os, pickle, sys
 
@@ -1080,110 +975,6 @@ def main(out_path):
 if __name__ == "__main__":
     main(sys.argv[1] if len(sys.argv) > 1
          else "docs/verification/xray_z9_5/scoreboard.json")
-
-```
-
-### `scripts/make_z9_scoreboard.py:1-98`
-
-```python
-"""[Build Z9] scoreboard assembler against CORRECTED Part 1 masks.
-
-Reads per-stage fig-direct eval JSONs (/tmp/z9_traces/iou_<stage>_
-<tag>.json, produced by eval_figure_iou.py --fig-iou on regenerated
-stage traces) + trace pkls for freeze frames, writes
-docs/verification/xray_z9/scoreboard.json with risk-coverage
-(coverage, wrong IoU<0.10), whole-frame baseline, pre/post-freeze
-split, and all_frames vs popped_only aggregations -- never mixed.
-
-Stages: Z7h (40a0fb8), Z8a-fixed (f1f4517), Z8a.1 (04ba97f),
-Z8d_L10on (bdd356a archive; its trace harness hard-enabled the
-L10 ego exclusion -- labeled L10=on per Z9 Part 0.1, production
-default is off).  Prompted-enrollment runs (Z9 Part 3) are merged
-under a separate "prompted_enroll_fgmask" stage key when their
-eval JSONs exist (/tmp/z9_traces/iou_prompted_<tag>.json) --
-unprompted and prompted rows are never mixed.
-"""
-import json, os, pickle, sys
-
-STAGES = [
-    ("Z7h", "/tmp/z9_traces/iou_z7h_{tag}.json", "/tmp/z9_traces/z7h_trace_{tag}.pkl"),
-    ("Z8a-fixed", "/tmp/z9_traces/iou_z8af_{tag}.json", "/tmp/z9_traces/z8af_trace_{tag}.pkl"),
-    ("Z8a.1", "/tmp/z9_traces/iou_z8a1_{tag}.json", "/tmp/z9_traces/z8a1_trace_{tag}.pkl"),
-    ("Z8d_L10on", "/tmp/z9_traces/iou_z8d_{tag}.json", "/tmp/z9_traces/z8d_trace_{tag}.pkl"),
-    ("Z9_unprompted", "/tmp/z9_traces/iou_z9_{tag}.json", "/tmp/z9_traces/z9_trace_{tag}.pkl"),
-    ("prompted_enroll_fgmask", "/tmp/z9_traces/iou_prompted_{tag}.json", "/tmp/z9_traces/prompted_trace_{tag}.pkl"),
-]
-TAGS = ["cat1", "cat5", "cat3", "white"]
-
-
-def _freeze_frame(pkl):
-    try:
-        with open(pkl, "rb") as f:
-            d = pickle.load(f)
-        ff = d.get("freeze_frame")
-        return int(ff) if ff is not None else None
-    except Exception:
-        return None
-
-
-def _agg(rows):
-    if not rows:
-        return None
-    popped = [r for r in rows if r["status"] == "popped"]
-    wrong = [r for r in popped if r["iou"] < 0.10]
-    med = sorted(r["iou"] for r in rows)
-    n = len(med)
-    median = med[n // 2] if n % 2 else 0.5 * (med[n // 2 - 1] + med[n // 2])
-    return {
-        "n": n, "n_popped": len(popped),
-        "coverage": len(popped) / n,
-        "iou_mean_all_frames": sum(r["iou"] for r in rows) / n,
-        "iou_median_all_frames": median,
-        "iou_mean_popped_only": (sum(r["iou"] for r in popped) / len(popped)
-                                 if popped else None),
-        "n_wrong_masks_iou_lt_0.10": len(wrong),
-        "whole_frame_baseline_iou_mean": sum(r["gt_frac"] for r in rows) / n,
-    }
-
-
-def main(out_path):
-    board = {}
-    for tag in TAGS:
-        board[tag] = {}
-        for stage, jpat, ppat in STAGES:
-            jp, pp = jpat.format(tag=tag), ppat.format(tag=tag)
-            if not os.path.exists(jp):
-                continue
-            rows = json.load(open(jp))["rows"]
-            ff = _freeze_frame(pp)
-            entry = _agg(rows)
-            entry["freeze_frame"] = ff
-            entry["rows"] = {int(r["t"]): r["iou"] for r in rows}
-            entry["status"] = {int(r["t"]): r["status"] for r in rows}
-            if ff is not None:
-                entry["pre_freeze_all_frames"] = _agg(
-                    [r for r in rows if r["t"] < ff])
-                entry["post_freeze_all_frames"] = _agg(
-                    [r for r in rows if r["t"] >= ff])
-            board[tag][stage] = entry
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    json.dump(board, open(out_path, "w"), indent=1)
-    for tag in TAGS:
-        print(f"== {tag}")
-        for stage, e in board[tag].items():
-            po = e["iou_mean_popped_only"]
-            print(f"  {stage:24s} freeze={e['freeze_frame']} "
-                  f"all={e['iou_mean_all_frames']:.3f} "
-                  f"popOnly={po if po is None else round(po,3)} "
-                  f"cov={e['coverage']:.2f} "
-                  f"wrong={e['n_wrong_masks_iou_lt_0.10']} "
-                  f"wholeFrame={e['whole_frame_baseline_iou_mean']:.3f}")
-    print(f"wrote {out_path}")
-
-
-if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1
-         else "docs/verification/xray_z9/scoreboard.json")
 
 ```
 
@@ -1592,7 +1383,7 @@ if __name__ == "__main__":
 
 ```
 
-### `scripts/pc_eval_build_f.py:1-827`
+### `scripts/pc_eval_build_f.py:1-828`
 
 ```python
 #!/usr/bin/env python3
@@ -1653,6 +1444,7 @@ from matching.m70 import frontend                                   # noqa: E402
 from matching.m70 import motifs as MO                               # noqa: E402
 from matching.m70 import digests as DG                               # noqa: E402
 from matching.m70 import placemap as PM                             # noqa: E402
+from matching.m70.placemap_v2_precompute import PLACE_MIN
 from matching.m70.recognition import ViewGraph                      # noqa: E402
 
 FIT_FOLDER = "1"
@@ -1810,7 +1602,7 @@ def load_or_build_places(cache_dir: Path, path: Path, label: str,
     pm = PM.build_place_map(
         str(path), view_id="%s:%s" % (label, variant),
         object_id="obj/%s" % label, view_input=view,
-        target=PM.PLACE_MIN, colour_constancy=colour_constancy,
+        target=PLACE_MIN, colour_constancy=colour_constancy,
         surface_lum_only=surface_lum_only,
         descriptor_version=descriptor_version)
     _json_write(fp, pm.to_dict())

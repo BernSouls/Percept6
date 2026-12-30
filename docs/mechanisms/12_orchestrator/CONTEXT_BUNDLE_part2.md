@@ -1,4 +1,4 @@
-### `p6ext/runner.py:1-5386`
+### `p6ext/runner.py:1-5385`
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live
@@ -28,7 +28,8 @@ from matching.m70 import bundle3d as _bundle3d
 from matching.m70 import dorsal as _dorsal
 from matching.m70.continuity import build_channel_geometries, extract_form_cues
 from matching.m70.contracts import CHANNELS, PlaceMap
-from matching.m70.correspondence import NoCorrespondence, _unified_channel_sum, match_pair
+from matching.m70.correspondence import NoCorrespondence, match_pair
+from matching.m70.correspondence_score import _unified_channel_sum
 from matching.m70.placemap import build_place_map
 from matching.m70.verify3d import (cloud_depth_order_edges,
                                    depth_order_agreement, planar_twin,
@@ -48,12 +49,10 @@ from . import partgraph as _partgraph
 from .memory_attention import (AttentionConfig, AttentionVerdict,
                                MemoryAttention, try_snapshot)
 from .attention_cfg import get_attn
-from .ego_cohort import (_ego_similarity_2d, _epoch_order,  # noqa: F401
-                       _founding_cohort)  # noqa: F401
-from .freeze_witnesses import (freeze_enc_contrast,  # noqa: F401
-                               freeze_fg_motion_frac)  # noqa: F401
+from .ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
+from .freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
 from .provisional_seeds import provisional_seed_points
-from .tracking_view import _restrict_graph_nodes, tracked_view_input  # noqa: F401
+from .tracking_view import tracked_view_input
 
 #: [Phase A3c] THE frozen sigma convention (px) shared by every
 #: enrollment/reference-uncertainty consumer: the scalar-baseline
@@ -2276,3 +2275,6 @@ class Stage1Runner:
 
     # --------------------------------------- [Build Z3] internal video depth
     def _video_depth_build(self):
+        """End-of-frame internal lifting for the NEXT frame.
+
+        Window of the last <=3 current PlaceMaps with real caller

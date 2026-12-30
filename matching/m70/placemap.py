@@ -54,8 +54,8 @@ import numpy as np
 
 from matching.m70 import frontend
 from matching.m70 import contracts as CT
-from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES,  # noqa: F401
-                                    Place, PlaceMap, PlaceReadouts)
+from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, Place, PlaceMap,
+                                    PlaceReadouts)
 
 
 # --- Stage 2 Step 3: implementation split behind this facade. ---
@@ -63,37 +63,12 @@ from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOU
 # sibling); frame/anchor selection in placemap_frame; per-place
 # readouts in placemap_readouts.  All names re-exported here so
 # every existing `matching.m70.placemap.<name>` path is unchanged.
-from .placemap_v2_precompute import (TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY)
-from .placemap_v2_precompute import (
-    _uniform_border_stats, _snr_valid_mask, _luminance_snr_conf,
-    _rgb01, _border_illuminant_gains, _lab_from_linear,
-    _illuminant_valid_mask, _rgb_to_lab, colour_fields,
-    _grad2_full, _view_precompute,
-)
-from .placemap_frame import (
-    figure_weight_map, _pixel_figure_frame, _moment_seed,
-    _weighted_object_frame, _place_figure_weight, _in_region,
-    object_frame, _covered_mask, active_anchors,
-    coverage, count_variation, map_gates,
-)
-from .placemap_readouts import (
-    _family, _sig_family, isophote_curvature,
-    smoothed_grey_grad, _polarity_and_coherence, _directed_frame,
-    _box_mean, _sample, surface_activity_map,
-    _polar_offsets, _sample_area, _gabor_wavelengths,
-    _boundary_extended, _structure_extended, _readouts_for,
-    _near_mask, _sidecar_positions, _presence,
-    _graph_flags, _oriented_energy_hist, _nearest_dense_chroma,
-    _pooled_chroma_orientation,
-)
-from .placemap_v2_precompute import (FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC,  # noqa: F401
-                            FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS,
-                            FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO,
-                            FIGURE_RAMP_MIN_HI, GRID_MAX_NODES,
-                            GRID_SCALE_INDEX, GRID_SITE_FACTOR)
-from .placemap_v2_precompute import (V2_LOG_EPS, V2_SHADOW_MIN,  # noqa: F401
-                                    V2_CLIP_MAX, V2_SHADOW_CONF,
-                                    V2_SNR_ABSTAIN, V2_VALID_FRAC_MIN)
+from .placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, _FAMILY_PRIORITY
+from .placemap_v2_precompute import _snr_valid_mask, _rgb_to_lab, colour_fields, _view_precompute
+from .placemap_frame import figure_weight_map, _pixel_figure_frame, _moment_seed, _weighted_object_frame, _place_figure_weight, _in_region, object_frame, coverage
+from .placemap_readouts import _sig_family, isophote_curvature, smoothed_grey_grad, _polarity_and_coherence, _directed_frame, _sample, surface_activity_map, _readouts_for, _near_mask, _sidecar_positions, _graph_flags
+from .placemap_v2_precompute import GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR
+from .placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX
 
 
 def build_place_map(path: str, *, view_id: str, object_id: str,

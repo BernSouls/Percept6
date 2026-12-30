@@ -27,6 +27,8 @@ from matching.m70.continuity import (build_channel_geometries,   # noqa: E402
 from matching.m70.contracts import (CHANNELS, READOUT_SCALES,    # noqa: E402
                                     READOUT_TEMPERATURE, GeometryEdge)
 from matching.m70.correspondence import match_pair               # noqa: E402
+from matching.m70.correspondence_proposals import BEARING_TOL
+from matching.m70.correspondence_score import _bearing_agreement, _edge_agreement, _kinds_compatible, _score
 
 GATE_OBJECTS = ("apple/3", "cup/3", "dog/3", "horse/3", "pear/4",
                 "tomato/3", "tomato/4")
@@ -53,35 +55,35 @@ def test_typed_edge_agreement_rules():
     base = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1)
     #: incompatible kinds (vocabularies are disjoint families)
     smooth = GeometryEdge("C0000", "C0001", "colour_smooth", 1.0, 0.0, 0.1)
-    assert COR._edge_agreement(base, smooth, ratio=1.0) == 0.0
+    assert _edge_agreement(base, smooth, ratio=1.0) == 0.0
     #: identical typed edge, aligned pose -> perfect agreement
     same = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1)
-    assert COR._edge_agreement(base, same, ratio=1.0) == 1.0
+    assert _edge_agreement(base, same, ratio=1.0) == 1.0
     #: compatible family (boundary parallel <-> collinear contour)
     par = GeometryEdge("C0000", "C0001", "parallel_edge", 1.0, 0.0, 0.1)
     col = GeometryEdge("C0000", "C0001", "contour_collinear", 1.0, 0.0, 0.1)
-    assert COR._kinds_compatible(par.kind, col.kind)
-    assert COR._edge_agreement(par, col, ratio=1.0) > 0.5
+    assert _kinds_compatible(par.kind, col.kind)
+    assert _edge_agreement(par, col, ratio=1.0) > 0.5
     #: bearing far outside tolerance -> low agreement
     far = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 1.5, 0.1)
-    assert COR._edge_agreement(base, far, ratio=1.0) < 0.2
+    assert _edge_agreement(base, far, ratio=1.0) < 0.2
     #: [P0-4] weight no longer multiplies inside _edge_agreement: the
     #: salience pairing min(w_a, w_b) is tracked ONCE per A-edge in _score
     #: (w_comp) -- a light B edge must not cap every candidate comparison.
     light = GeometryEdge("C0000", "C0001", "contrast_step", 0.25, 0.0, 0.1)
-    assert COR._edge_agreement(base, light, ratio=1.0) == 1.0
-    assert COR._edge_agreement(base, light, ratio=1.0) == \
-        COR._edge_agreement(base, same, ratio=1.0)
+    assert _edge_agreement(base, light, ratio=1.0) == 1.0
+    assert _edge_agreement(base, light, ratio=1.0) == \
+        _edge_agreement(base, same, ratio=1.0)
     #: distance-ratio mismatch decays continuously (0.15 vs 0.10 = r 1.5)
     long_e = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.15)
-    agr = COR._edge_agreement(base, long_e, ratio=1.0)
+    agr = _edge_agreement(base, long_e, ratio=1.0)
     assert 0.0 < agr < 1.0
     #: extra sign agreement (d_opponent sign flip lowers it)
     e_pos = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1,
                          extra=(("d_opponent_a", 0.5), ("turn_rad", 0.1)))
     e_neg = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1,
                          extra=(("d_opponent_a", -0.5), ("turn_rad", 0.1)))
-    agr = COR._edge_agreement(e_pos, e_neg, ratio=1.0)
+    agr = _edge_agreement(e_pos, e_neg, ratio=1.0)
     assert 0.0 < agr < 1.0, agr                      # sign term contributes 0
     assert KIND_FAMILY["colour_smooth"] == "uniform"
 
@@ -90,7 +92,7 @@ def test_bearing_agreement_wraps_at_the_2pi_seam():
     """[AUDIT 4] bearings are mod-2pi: 0.1 and 6.18 rad are 0.2 rad apart,
     not 6.08."""
     from matching.m70 import correspondence as COR
-    seam = COR._bearing_agreement(0.1, 6.18)
+    seam = _bearing_agreement(0.1, 6.18)
     #: [Part 2C-GEO] BEARING_TOL tightened pi/3 -> 25deg: the true
     #: wrapped separation (0.203 rad) now scores ~0.81 instead of
     #: ~0.96; the seam property (wrapped, not 6.08-rad naive) is what
@@ -98,8 +100,8 @@ def test_bearing_agreement_wraps_at_the_2pi_seam():
     assert seam > 0.75, seam
     _wrapped = 2.0 * math.pi - 6.08       # true wrapped separation
     assert seam == pytest.approx(
-        math.exp(-((_wrapped / COR.BEARING_TOL) ** 2)))
-    far = COR._bearing_agreement(0.0, 1.5)
+        math.exp(-((_wrapped / BEARING_TOL) ** 2)))
+    far = _bearing_agreement(0.0, 1.5)
     assert far < 0.2, far
 
 
@@ -118,8 +120,8 @@ def test_coverage_penalty_caps_lucky_pairs():
     zb = {ch: za[ch] + 0.05 for ch in CHANNELS}          # near-identical
     full = list(zip(range(n), range(n)))
     lucky = list(zip(range(4), range(4)))
-    sc_full = COR._score(full, za, zb, pm_a, pm_b, None, None)
-    sc_lucky = COR._score(lucky, za, zb, pm_a, pm_b, None, None)
+    sc_full = _score(full, za, zb, pm_a, pm_b, None, None)
+    sc_lucky = _score(lucky, za, zb, pm_a, pm_b, None, None)
     assert sc_full["coverage"] == pytest.approx(1.0)
     assert sc_lucky["coverage"] < 0.05, sc_lucky["coverage"]
     assert sc_lucky["combined"] < 0.05, sc_lucky["combined"]
@@ -190,8 +192,8 @@ def test_struct_floor_damps_the_collapse_but_not_a_mid_value():
     za, zb = zb_for(delta_collapse)
     #: [Build F] the hard STRUCTURE floor is OFF by default; test the
     #: opt-in legacy veto explicitly.
-    sc_def = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
-    sc = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+    sc_def = _score(pairs, za, zb, pm_a, pm_b, None, None)
+    sc = _score(pairs, za, zb, pm_a, pm_b, None, None,
                     use_struct_floor=True)
     s = float(np.exp(-4.0))
     assert s < 0.5, s
@@ -206,7 +208,7 @@ def test_struct_floor_damps_the_collapse_but_not_a_mid_value():
     assert sc_def["combined"] == pytest.approx(undamped, abs=1e-9)
     #: boundary: small delta -> s >= 0.5 -> no damping (factor 1.0)
     za, zb = zb_for(delta_mid)
-    sc2 = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
+    sc2 = _score(pairs, za, zb, pm_a, pm_b, None, None)
     s2 = float(np.exp(-0.25))
     assert s2 >= 0.5, s2
     expect2 = np.mean([0.25, 0.25, 0.25, s2 * 0.25])

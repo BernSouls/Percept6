@@ -19,5 +19,6 @@ tests/test_z7h_fixes.py
 tests/test_z8a_phase1.py
 tests/test_z8b_phase2a.py
 tests/test_z8d_phase3.py
+tests/test_z95_checkpoint2.py
 docs/mechanisms/04_enclosure/WIRING.md
 docs/mechanisms/04_enclosure/CONTEXT_BUNDLE.md

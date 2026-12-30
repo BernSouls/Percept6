@@ -26,6 +26,9 @@ sys.path.insert(0, str(ROOT))
 import parameters as P                                                          # noqa: E402
 from matching.m70 import contracts as C                                         # noqa: E402
 from matching.m70 import placemap as PM                                         # noqa: E402
+from matching.m70.placemap_frame import count_variation, coverage, object_frame
+from matching.m70.placemap_readouts import _directed_frame, _family, _nearest_dense_chroma, _polar_offsets, _sample
+from matching.m70.placemap_v2_precompute import N_RINGS, N_SECTORS, PLACE_MAX, PLACE_MIN, RING_RADII, SUPPORT_FRAC, _rgb_to_lab, _view_precompute, colour_fields
 
 
 TWO_PI = 2.0 * math.pi
@@ -35,31 +38,31 @@ def test_readout_dims_and_scales_are_pinned():
     #: [AUDIT 3] COLOUR carries the circular chroma triplet; SURFACE the two
     #: circular fold slots.
     #: [Part 4 extended] BOUNDARY 58 / COLOUR 60 / STRUCTURE 29; [+1D.5a slot 60 -> COLOUR 61]
-    assert PM.READOUT_DIMS == {"BOUNDARY": 58, "COLOUR": 61,
+    assert C.READOUT_DIMS == {"BOUNDARY": 58, "COLOUR": 61,
                                "SURFACE": 33, "STRUCTURE": 29}
-    for ch, dim in PM.READOUT_DIMS.items():
-        assert len(PM.READOUT_SCALES[ch]) == dim, ch
-        assert all(s > 0.0 for s in PM.READOUT_SCALES[ch]), ch
-    assert PM.N_RINGS * PM.N_SECTORS == 24
-    assert 0.10 <= PM.SUPPORT_FRAC <= 0.15                  # spec: 10-15% extent
-    assert PM.PLACE_MIN == 100 and PM.PLACE_MAX == 200
+    for ch, dim in C.READOUT_DIMS.items():
+        assert len(C.READOUT_SCALES[ch]) == dim, ch
+        assert all(s > 0.0 for s in C.READOUT_SCALES[ch]), ch
+    assert N_RINGS * N_SECTORS == 24
+    assert 0.10 <= SUPPORT_FRAC <= 0.15                  # spec: 10-15% extent
+    assert PLACE_MIN == 100 and PLACE_MAX == 200
 
 
 def test_directed_frame_prefers_coherent_polarity_near_the_centroid():
     #: inside the unstable-radius zone with a coherent polarity -> polarity
-    got = PM._directed_frame(5.1, 5.0, 5.0, 5.0, r_norm=0.05,
+    got = _directed_frame(5.1, 5.0, 5.0, 5.0, r_norm=0.05,
                              polarity=1.0, coherence=0.8)
     assert got == pytest.approx(1.0)
     #: low coherence inside the zone falls back to the radial axis
-    got = PM._directed_frame(10.0, 5.0, 5.0, 5.0, r_norm=0.05,
+    got = _directed_frame(10.0, 5.0, 5.0, 5.0, r_norm=0.05,
                              polarity=1.0, coherence=0.1)
     assert got == pytest.approx(0.0)
     #: outside the zone the outward radial always wins (polarity ignored)
-    got = PM._directed_frame(10.0, 5.0, 5.0, 5.0, r_norm=0.4,
+    got = _directed_frame(10.0, 5.0, 5.0, 5.0, r_norm=0.4,
                              polarity=1.0, coherence=0.9)
     assert got == pytest.approx(0.0)
     #: degenerate radial at the centroid falls back to polarity
-    got = PM._directed_frame(5.0, 5.0, 5.0, 5.0, r_norm=0.0,
+    got = _directed_frame(5.0, 5.0, 5.0, 5.0, r_norm=0.0,
                              polarity=2.5, coherence=0.0)
     assert got == pytest.approx(2.5)
 
@@ -70,7 +73,7 @@ def test_chroma_and_fold_slots_are_circularly_encoded():
     (cos 2th, sin 2th) or the 0/pi seam fakes a sign flip."""
     for th in (0.05, 1.0, math.pi - 0.05, math.pi - 1e-9):
         node = type("N", (), {"chroma": (th, 0.7)})()
-        cos, sin, coh = PM._nearest_dense_chroma(np.array([[0.0, 0.0]]),
+        cos, sin, coh = _nearest_dense_chroma(np.array([[0.0, 0.0]]),
                                                  [node], 0.5, 0.5)
         assert cos == pytest.approx(math.cos(2.0 * th))
         assert sin == pytest.approx(math.sin(2.0 * th))
@@ -78,28 +81,28 @@ def test_chroma_and_fold_slots_are_circularly_encoded():
     #: axial seam wraparound: 0.05 and pi - 0.05 are 0.1 rad apart as
     #: orientation LINES (doubled-angle dot = cos 0.2 > 0.9).  The old
     #: single-angle encoding gave dot ~ -1 there -- a false flip.
-    a = PM._nearest_dense_chroma(np.array([[0.0, 0.0]]),
+    a = _nearest_dense_chroma(np.array([[0.0, 0.0]]),
                                  [type("N", (), {"chroma": (0.05, 1.0)})()],
                                  0.5, 0.5)
-    b = PM._nearest_dense_chroma(np.array([[0.0, 0.0]]),
+    b = _nearest_dense_chroma(np.array([[0.0, 0.0]]),
                                  [type("N", (), {"chroma": (math.pi - 0.05,
                                                             1.0)})()],
                                  0.5, 0.5)
     assert a[0] * b[0] + a[1] * b[1] == pytest.approx(math.cos(0.2))
     assert a[0] * b[0] + a[1] * b[1] > 0.9
     #: absent sentinel
-    assert PM._nearest_dense_chroma(np.zeros((0, 2)), [], 0.0, 0.0) == (0.0, 0.0, 0.0)
-    assert PM._family("t") == "junction"
-    assert PM._family("Y") == "junction"
-    assert PM._family("Arrow") == "junction"
-    assert PM._family("RegionShape") == "blob"
-    assert PM._family("region_shape") == "blob"
+    assert _nearest_dense_chroma(np.zeros((0, 2)), [], 0.0, 0.0) == (0.0, 0.0, 0.0)
+    assert _family("t") == "junction"
+    assert _family("Y") == "junction"
+    assert _family("Arrow") == "junction"
+    assert _family("RegionShape") == "blob"
+    assert _family("region_shape") == "blob"
 
 
 def test_object_frame_is_median_based_and_robust():
     pts = np.array([[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0],
                     [500.0, 500.0]])                        # far outlier
-    c, extent, core = PM.object_frame(pts)
+    c, extent, core = object_frame(pts)
     assert np.allclose(c, [10.0, 10.0])                     # median, not mean
     assert extent >= 8.0
     assert core > 0.0
@@ -107,22 +110,22 @@ def test_object_frame_is_median_based_and_robust():
 
 def test_directed_frame_is_radial_and_never_mod_pi():
     #: east of centroid -> 0; north (smaller y in image coords) -> 3*pi/2
-    assert PM._directed_frame(10.0, 5.0, 5.0, 5.0) == pytest.approx(0.0)
-    assert PM._directed_frame(5.0, 0.0, 5.0, 5.0) == pytest.approx(TWO_PI - math.pi / 2)
-    assert PM._directed_frame(5.0, 5.0, 5.0, 5.0) == 0.0     # degenerate anchor
-    for a in (PM._directed_frame(1.0, 2.0, 3.0, 4.0),
-              PM._directed_frame(-7.0, -2.0, 0.0, 0.0)):
+    assert _directed_frame(10.0, 5.0, 5.0, 5.0) == pytest.approx(0.0)
+    assert _directed_frame(5.0, 0.0, 5.0, 5.0) == pytest.approx(TWO_PI - math.pi / 2)
+    assert _directed_frame(5.0, 5.0, 5.0, 5.0) == 0.0     # degenerate anchor
+    for a in (_directed_frame(1.0, 2.0, 3.0, 4.0),
+              _directed_frame(-7.0, -2.0, 0.0, 0.0)):
         assert 0.0 <= a < TWO_PI
 
 
 def test_polar_offsets_are_rings_by_sectors_in_the_directed_frame():
-    ring, sect, (dx, dy) = PM._polar_offsets(0.0)
+    ring, sect, (dx, dy) = _polar_offsets(0.0)
     assert len(ring) == 24 and len(sect) == 24
     assert sorted(set(sect.tolist())) == list(range(8))
     assert sorted(set(ring.tolist())) == list(range(3))
     d = np.hypot(dx, dy)
     for i in range(3):
-        want = PM.RING_RADII[i]                             # unit disk fractions
+        want = RING_RADII[i]                             # unit disk fractions
         assert np.allclose(d[ring == i], want, atol=1e-12)
     # sector 0 centre ray points +x when the frame is 0 (+45deg/step)
     j0 = int(np.flatnonzero((ring == 0) & (sect == 0))[0])
@@ -131,7 +134,7 @@ def test_polar_offsets_are_rings_by_sectors_in_the_directed_frame():
 
 
 def test_rgb_to_lab_known_values():
-    L, A, B = PM._rgb_to_lab(np.array([[[255.0, 0.0, 0.0],
+    L, A, B = _rgb_to_lab(np.array([[[255.0, 0.0, 0.0],
                                         [255.0, 255.0, 255.0],
                                         [0.0, 0.0, 0.0]]]))
     assert L[0, 0] == pytest.approx(53.24, abs=0.5)
@@ -146,10 +149,10 @@ def test_bilinear_sample_is_exact_on_ramps_and_constants():
     const = np.full((5, 7), 3.25)
     xs = np.array([0.0, 3.4, 6.9])
     ys = np.array([0.0, 2.2, 4.1])
-    assert np.allclose(PM._sample(const, xs, ys), 3.25)
+    assert np.allclose(_sample(const, xs, ys), 3.25)
     yy, xx = np.mgrid[0:5, 0:7]
     ramp = (2.0 * xx + 3.0 * yy)
-    got = PM._sample(ramp, np.array([1.5, 4.25]), np.array([2.5, 0.75]))
+    got = _sample(ramp, np.array([1.5, 4.25]), np.array([2.5, 0.75]))
     assert np.allclose(got, [2 * 1.5 + 3 * 2.5, 2 * 4.25 + 3 * 0.75])
 
 
@@ -165,11 +168,11 @@ def test_coverage_and_count_variation_math():
                                     n_rings=3, n_sectors=8),),
                     readouts=(C.PlaceReadouts(place_id="v:0:p000", boundary=(),
                                               colour=(), surface=(), structure=()),))
-    assert PM.coverage(pm, anchors) == pytest.approx(2.0 / 3.0)
-    assert PM.count_variation([150, 150, 150]) == 0.0
-    assert PM.count_variation([150, 120]) == pytest.approx(1.0 / 9.0)   # 15/135
-    assert PM.count_variation([150, 180]) == pytest.approx(1.0 / 11.0)  # 15/165
-    assert PM.count_variation([100, 200]) == pytest.approx(1.0 / 3.0)
+    assert coverage(pm, anchors) == pytest.approx(2.0 / 3.0)
+    assert count_variation([150, 150, 150]) == 0.0
+    assert count_variation([150, 120]) == pytest.approx(1.0 / 9.0)   # 15/135
+    assert count_variation([150, 180]) == pytest.approx(1.0 / 11.0)  # 15/165
+    assert count_variation([100, 200]) == pytest.approx(1.0 / 3.0)
 
 
 def PLACE_IDS_OK(pm) -> bool:
@@ -192,8 +195,8 @@ def test_border_illuminant_mask_excludes_saturated_dark():
         if blue_block:
             img[:6, :30] = (0, 0, 40)   # dark saturated blue border block
         return img
-    for fn in (lambda im: PM.colour_fields(im, "border_illuminant"),
-               lambda im: PM._rgb_to_lab(im, border_illuminant=True)):
+    for fn in (lambda im: colour_fields(im, "border_illuminant"),
+               lambda im: _rgb_to_lab(im, border_illuminant=True)):
         _L, A0, B0 = fn(_frame(False))
         _L, A1, B1 = fn(_frame(True))
         # interior grey pixel untouched by the excluded block:
@@ -221,10 +224,10 @@ def test_constancy_unified_m70_v3_clipped_border_robust():
 
     def _probe(img):
         grey = np.asarray(linear_grey(img), dtype=np.float64)
-        L, A, B = PM.colour_fields(img, "border_illuminant")
-        pre = PM._view_precompute(grey, img, 10.0)
+        L, A, B = colour_fields(img, "border_illuminant")
+        pre = _view_precompute(grey, img, 10.0)
         strip = (slice(0, 6), slice(60, 92))  # right border (valid)
-        _Lr, Ar, _Br = PM._rgb_to_lab(img)
+        _Lr, Ar, _Br = _rgb_to_lab(img)
         return (float(np.median(np.abs(A[strip]))),
                 float(np.median(np.abs(B[strip]))),
                 float(A[48, 48]), float(B[48, 48]),

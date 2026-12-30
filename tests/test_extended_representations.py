@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 from matching.m70 import contracts as C                  # noqa: E402
 from matching.m70 import placemap as PM                  # noqa: E402
+from matching.m70.placemap_readouts import _boundary_extended, _gabor_wavelengths, _readouts_for, _structure_extended
 
 
 def _fields(h=41, w=41):
@@ -52,7 +53,7 @@ def _readout(with_ext=True):
               support_r=10.0, gx=gx, gy=gy)
     if with_ext:
         kw.update(chroma_grad=chroma, hess=hess)
-    return PM._readouts_for(**kw)
+    return _readouts_for(**kw)
 
 
 def test_append_only_old_slots_bit_identical():
@@ -84,14 +85,14 @@ def test_chroma_only_vs_lum_only_edge():
     grey = 1.0 / (1.0 + np.exp(-(xx - 15) / 1.5))
     gy, gx = np.gradient(grey)
     zero = np.zeros_like(grey)
-    lum = PM._boundary_extended(gx, gy, grey, 15.0, 15.0, 10.0, 0.0,
+    lum = _boundary_extended(gx, gy, grey, 15.0, 15.0, 10.0, 0.0,
                                 chroma_grad=(zero, zero, zero, zero),
                                 hess=None)
     # chroma-only edge: luminance flat, opponent o1 steps
     flat_grey = np.full_like(grey, 0.5)
     A = 40.0 / (1.0 + np.exp(-(xx - 15) / 1.5))
     gya, gxa = np.gradient(A)
-    chr_ = PM._boundary_extended(zero, zero, flat_grey, 15.0, 15.0, 10.0,
+    chr_ = _boundary_extended(zero, zero, flat_grey, 15.0, 15.0, 10.0,
                                  0.0, chroma_grad=(gxa, gya, zero, zero),
                                  hess=None)
     assert chr_[8] > lum[8] + 2.0          # log(E_chroma/E_lum) separates
@@ -101,14 +102,14 @@ def test_chroma_only_vs_lum_only_edge():
 
 def test_curvature_circle_vs_straight_edge():
     grey, gx, gy, chroma, hess, A, B = _fields()
-    circ = PM._boundary_extended(gx, gy, grey, 20.0, 20.0, 10.0, 0.0,
+    circ = _boundary_extended(gx, gy, grey, 20.0, 20.0, 10.0, 0.0,
                                  chroma_grad=chroma, hess=hess)
     yy, xx = np.mgrid[0:41, 0:41].astype(np.float64)
     line = 1.0 / (1.0 + np.exp(-(xx - 20) / 1.5))
     gy2, gx2 = np.gradient(line)
     gyy, gyx = np.gradient(gy2)
     gxy, gxx = np.gradient(gx2)
-    straight = PM._boundary_extended(gx2, gy2, line, 20.0, 20.0, 10.0, 0.0,
+    straight = _boundary_extended(gx2, gy2, line, 20.0, 20.0, 10.0, 0.0,
                                      chroma_grad=chroma,
                                      hess=(gxx, 0.5 * (gxy + gyx), gyy))
     # slots 9..12: mean|k|, std k, frac|k|>2, signed imbalance
@@ -123,13 +124,13 @@ def test_texture_phase_stripes_vs_ramp():
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
     stripes = 0.5 + 0.5 * np.sin(2 * np.pi * xx / 8.0)
     gy, gx = np.gradient(stripes)
-    out = PM._boundary_extended(gx, gy, stripes, 20.0, 20.0, 10.0, 0.0)
+    out = _boundary_extended(gx, gy, stripes, 20.0, 20.0, 10.0, 0.0)
     # slots 16..18: lag-1 autocorr, Gabor lambda=4, lambda=8
     assert out[18] > 0.4
     assert out[18] > out[17]
     ramp = xx / 40.0
     gy2, gx2 = np.gradient(ramp)
-    out2 = PM._boundary_extended(gx2, gy2, ramp, 20.0, 20.0, 10.0, 0.0)
+    out2 = _boundary_extended(gx2, gy2, ramp, 20.0, 20.0, 10.0, 0.0)
     assert np.all(np.abs(out2[16:19]) < 0.05)
 
 
@@ -146,7 +147,7 @@ def test_chroma_share_material_vs_shadow():
     flat = np.zeros((h, w))
 
     def readout(L, A, B):
-        return PM._readouts_for(
+        return _readouts_for(
             place=place, grey=L / 100.0, grad_mag=flat, L=L, A=A, B=B,
             act_map=flat, g=SimpleNamespace(sigs={}), gids=[], nodes=[],
             graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
@@ -167,7 +168,7 @@ def test_structure_extended_histograms_sum_to_one():
     grey, gx, gy, chroma, hess, A, B = _fields()
     loc = np.array([[20.0, 20.0], [24.0, 20.0], [16.0, 22.0], [20.0, 26.0]])
     radii = np.linalg.norm(loc - [20.0, 20.0], axis=1)
-    out = PM._structure_extended(loc, radii, 20.0, 20.0, 10.0, 0.0,
+    out = _structure_extended(loc, radii, 20.0, 20.0, 10.0, 0.0,
                                  gx, gy, chroma, np.hypot(gx, gy), 1.0,
                                  grey.shape)
     assert out.shape == (22,)
@@ -183,7 +184,7 @@ def test_boundary_extended_coverage_abstention():
     # disk mostly off-frame (corner place): the module abstains
     # (all zeros) instead of measuring the image border.
     grey, gx, gy, chroma, hess, _A, _B = _fields()
-    out = PM._boundary_extended(gx, gy, grey, 1.0, 1.0, 10.0, 0.0,
+    out = _boundary_extended(gx, gy, grey, 1.0, 1.0, 10.0, 0.0,
                                 chroma_grad=chroma, hess=hess)
     assert np.all(out == 0.0)
 
@@ -200,7 +201,7 @@ def test_boundary_extended_valid_col_gates_chroma_slots():
     gya, gxa = np.gradient(A)
     zero = np.zeros_like(grey)
     none_valid = np.zeros((h, w), dtype=bool)
-    out = PM._boundary_extended(gx, gy, grey, 15.0, 15.0, 10.0, 0.0,
+    out = _boundary_extended(gx, gy, grey, 15.0, 15.0, 10.0, 0.0,
                                 chroma_grad=(gxa, gya, zero, zero),
                                 valid_col=none_valid)
     assert np.all(out[0:9] == 0.0)
@@ -214,10 +215,10 @@ def test_boundary_extended_log_ratio_scale_invariant():
     # absolute 1e-12 floor saturated the ratio at tiny energies.
     grey, gx, gy, chroma, hess, _A, _B = _fields()
     small = tuple(f * 1e-4 for f in chroma)
-    o_small = PM._boundary_extended(gx * 1e-4, gy * 1e-4, grey,
+    o_small = _boundary_extended(gx * 1e-4, gy * 1e-4, grey,
                                     20.0, 20.0, 10.0, 0.0,
                                     chroma_grad=small, hess=None)
-    o_big = PM._boundary_extended(gx, gy, grey, 20.0, 20.0, 10.0, 0.0,
+    o_big = _boundary_extended(gx, gy, grey, 20.0, 20.0, 10.0, 0.0,
                                   chroma_grad=chroma, hess=None)
     assert o_small[8] == pytest.approx(o_big[8], abs=1e-6)
 
@@ -230,7 +231,7 @@ def test_boundary_extended_gabor_tied_to_support():
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
     stripes = 0.5 + 0.5 * np.sin(2 * np.pi * xx / 16.0)
     gy, gx = np.gradient(stripes)
-    out = PM._boundary_extended(gx, gy, stripes, 30.0, 30.0, 20.0, 0.0)
+    out = _boundary_extended(gx, gy, stripes, 30.0, 30.0, 20.0, 0.0)
     assert out[18] > 0.4
     assert out[18] > out[17]
 
@@ -242,7 +243,7 @@ def _centre_surround_readout(L, A, B, valid=None, valid_col=None):
     flat = np.zeros((h, w))
     place = C.Place('p', 'v', 'o', 'sample', (40.0, 40.0), (40.0, 40.0),
                     240.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
-    return PM._readouts_for(
+    return _readouts_for(
         place=place, grey=L / 100.0, grad_mag=flat, L=L, A=A, B=B,
         act_map=flat, g=SimpleNamespace(sigs={}), gids=[], nodes=[],
         graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
@@ -293,7 +294,7 @@ def test_structure_extended_ring_landmark_floor():
                     [25.0, 20.0], [15.0, 20.0], [20.0, 25.0],
                     [20.0, 15.0], [23.5, 23.5]])                    # ring 1
     radii = np.linalg.norm(loc - [20.0, 20.0], axis=1)
-    out = PM._structure_extended(loc, radii, 20.0, 20.0, 10.0, 0.0,
+    out = _structure_extended(loc, radii, 20.0, 20.0, 10.0, 0.0,
                                  gx, gy, chroma, np.hypot(gx, gy), 1.0,
                                  grey.shape)
     assert out[0:4].sum() == 0.0
@@ -308,7 +309,7 @@ def test_structure_extended_valid_col_gates_chroma_hists():
                     [20.0, 16.0], [23.0, 23.0]])
     radii = np.linalg.norm(loc - [20.0, 20.0], axis=1)
     vc = np.zeros(grey.shape, dtype=bool)
-    out = PM._structure_extended(loc, radii, 20.0, 20.0, 10.0, 0.0,
+    out = _structure_extended(loc, radii, 20.0, 20.0, 10.0, 0.0,
                                  gx, gy, chroma, np.hypot(gx, gy), 1.0,
                                  grey.shape, valid_col=vc)
     assert np.all(out[12:20] == 0.0)
@@ -321,7 +322,7 @@ def test_structure_extended_annulus_valid_fraction_counts_valid():
     grey, gx, gy, chroma, _h, _A, _B = _fields()
     valid = np.ones(grey.shape, dtype=bool)
     valid[:, :20] = False
-    out = PM._structure_extended(None, None, 20.0, 20.0, 10.0, 0.0,
+    out = _structure_extended(None, None, 20.0, 20.0, 10.0, 0.0,
                                  gx, gy, chroma, np.hypot(gx, gy), 1.0,
                                  grey.shape, valid=valid)
     yy, xx = np.mgrid[0:41, 0:41]
@@ -370,7 +371,7 @@ def test_colour_edge_sided_contrast_slot60():
     B = np.zeros((h, w))
     grey = 1.0 / (1.0 + np.exp(-(xx - 40) / 1.5))
     gy, gx = np.gradient(grey)
-    r = PM._readouts_for(
+    r = _readouts_for(
         place=place, grey=grey, grad_mag=np.hypot(gx, gy), L=L, A=A, B=B,
         act_map=flat, g=SimpleNamespace(sigs={}), gids=[], nodes=[],
         graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
@@ -378,7 +379,7 @@ def test_colour_edge_sided_contrast_slot60():
     assert len(r.colour) == 61
     assert r.colour[60] > 0.2
     # flat control: no gradient -> incoherent tensor -> abstain 0.0
-    r0 = PM._readouts_for(
+    r0 = _readouts_for(
         place=place, grey=np.full((h, w), 0.5), grad_mag=flat, L=L,
         A=A, B=B, act_map=flat, g=SimpleNamespace(sigs={}), gids=[],
         nodes=[], graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
@@ -402,7 +403,7 @@ def test_structure_annulus_valid_fraction_through_readouts_for():
     def _ro(anchor, valid):
         place = C.Place('p', 'v', 'o', 'sample', anchor, anchor,
                         240.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
-        return PM._readouts_for(
+        return _readouts_for(
             place=place, grey=grey, grad_mag=np.hypot(gx, gy),
             L=grey * 100.0, A=flat, B=flat, act_map=flat,
             g=SimpleNamespace(sigs={}), gids=[], nodes=[],
@@ -427,14 +428,14 @@ def test_gabor_wavelengths_scale_below_r10():
     # [S2.2-5] wavelengths tie to support_r smoothly below r=10
     # (Nyquist floor 2px only); the former 4/8px floors pinned both
     # at fixed periods for all r<=10.  r=10/r=20 values unchanged.
-    assert PM._gabor_wavelengths(10.0) == (4.0, 8.0)
-    assert PM._gabor_wavelengths(20.0) == (8.0, 16.0)
-    _l6 = PM._gabor_wavelengths(6.0)
-    _l12 = PM._gabor_wavelengths(12.0)
+    assert _gabor_wavelengths(10.0) == (4.0, 8.0)
+    assert _gabor_wavelengths(20.0) == (8.0, 16.0)
+    _l6 = _gabor_wavelengths(6.0)
+    _l12 = _gabor_wavelengths(12.0)
     assert _l6 == pytest.approx((2.4, 4.8))
     assert _l12 == pytest.approx((4.8, 9.6))
-    assert PM._gabor_wavelengths(6.0)[1] < PM._gabor_wavelengths(12.0)[1]
-    assert PM._gabor_wavelengths(2.0) == (2.0, 2.0)  # Nyquist floor
+    assert _gabor_wavelengths(6.0)[1] < _gabor_wavelengths(12.0)[1]
+    assert _gabor_wavelengths(2.0) == (2.0, 2.0)  # Nyquist floor
 
 
 def test_boundary_log_ratio_matched_logopp_units():
@@ -451,7 +452,7 @@ def test_boundary_log_ratio_matched_logopp_units():
     def _run(lum, lo):
         gx = np.full((h, w), lum)
         logopp = tuple(np.full((h, w), lo) for _ in range(4))
-        return PM._boundary_extended(
+        return _boundary_extended(
             gx, gx.copy(), grey, 20.0, 20.0, 10.0, 0.0,
             chroma_grad=chroma_none, logopp_grad=logopp)[8]
 
@@ -480,7 +481,7 @@ def test_colour_slot60_isoluminant_edge_fires():
     grey = np.full((h, w), 0.5)
     gyA, gxA = np.gradient(A)
     gyB, gxB = np.gradient(B)
-    r = PM._readouts_for(
+    r = _readouts_for(
         place=place, grey=grey, grad_mag=flat, L=L, A=A, B=B,
         act_map=flat, g=SimpleNamespace(sigs={}), gids=[], nodes=[],
         graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
@@ -490,7 +491,7 @@ def test_colour_slot60_isoluminant_edge_fires():
     assert len(r.colour) == 61
     assert r.colour[60] > 0.2, r.colour[60]
     # flat control through the same fields still abstains
-    r0 = PM._readouts_for(
+    r0 = _readouts_for(
         place=place, grey=grey, grad_mag=flat, L=L,
         A=np.zeros((h, w)), B=B, act_map=flat,
         g=SimpleNamespace(sigs={}), gids=[], nodes=[],
@@ -522,7 +523,7 @@ def test_colour_slot60_lab_fallback_scaled():
     grey = L / 100.0
     gyA, gxA = np.gradient(A)
     gyB, gxB = np.gradient(B)
-    r = PM._readouts_for(
+    r = _readouts_for(
         place=place, grey=grey, grad_mag=flat, L=L, A=A, B=B,
         act_map=flat, g=SimpleNamespace(sigs={}), gids=[], nodes=[],
         graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
@@ -556,7 +557,7 @@ def test_colour_axial_triple_fires_zero_gabor():
     grey = np.full((h, w), 0.5)
     gyA, gxA = np.gradient(A)
     gyB, gxB = np.gradient(B)
-    r = PM._readouts_for(
+    r = _readouts_for(
         place=place, grey=grey, grad_mag=flat, L=L, A=A, B=B,
         act_map=flat, g=SimpleNamespace(sigs={}), gids=[], nodes=[],
         graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
@@ -568,7 +569,7 @@ def test_colour_axial_triple_fires_zero_gabor():
     assert abs(r.colour[49]) < 0.2, r.colour[48:51]
     assert r.colour[50] > 0.5, r.colour[48:51]
     # flat control: no chroma gradient energy -> absent sentinel
-    r0 = PM._readouts_for(
+    r0 = _readouts_for(
         place=place, grey=grey, grad_mag=flat, L=L,
         A=np.zeros((h, w)), B=B, act_map=flat,
         g=SimpleNamespace(sigs={}), gids=[], nodes=[],
@@ -580,7 +581,7 @@ def test_colour_axial_triple_fires_zero_gabor():
     # dense bank present: legacy nearest-node triple untouched
     node = SimpleNamespace(x=40.0, y=40.0, chroma=(0.3, 0.4),
                            theta=0.0, coh=0.0)
-    r1 = PM._readouts_for(
+    r1 = _readouts_for(
         place=place, grey=grey, grad_mag=flat, L=L, A=A, B=B,
         act_map=flat, g=SimpleNamespace(sigs={}), gids=[],
         nodes=[node], graph_pts=np.empty((0, 2)),
@@ -622,7 +623,7 @@ def test_pooled_chroma_orientation_gates_invalid_sites():
                   logopp_grad=(gxA, gyA, gxB, gyB))
         if vc is not None:
             kw["valid_col"] = vc
-        return PM._readouts_for(**kw)
+        return _readouts_for(**kw)
 
     assert list(_run(None).colour[48:51]) != [0.0, 0.0, 0.0]      # legacy
     assert list(_run(np.ones((h, w), bool)).colour[48:51]) != [0.0, 0.0, 0.0]
@@ -645,7 +646,7 @@ def test_structure_lum_hist_gates_by_valid():
             pts.append((_x, _y))
     loc = np.array(pts)
     radii = np.linalg.norm(loc - np.array([40.0, 40.0]), axis=1)
-    out = PM._structure_extended(
+    out = _structure_extended(
         loc, radii, 40.0, 40.0, 24.0, 0.0, gx, gy, None, None, 240.0,
         (h, w), valid=valid)
     hist_all = out[0:12].reshape(3, 4).sum(axis=0)

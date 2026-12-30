@@ -56,6 +56,7 @@ from matching.m70 import frontend                                   # noqa: E402
 from matching.m70 import motifs as MO                               # noqa: E402
 from matching.m70 import digests as DG                               # noqa: E402
 from matching.m70 import placemap as PM                             # noqa: E402
+from matching.m70.placemap_v2_precompute import PLACE_MIN
 from matching.m70.recognition import ViewGraph                      # noqa: E402
 
 FIT_FOLDER = "1"
@@ -213,7 +214,7 @@ def load_or_build_places(cache_dir: Path, path: Path, label: str,
     pm = PM.build_place_map(
         str(path), view_id="%s:%s" % (label, variant),
         object_id="obj/%s" % label, view_input=view,
-        target=PM.PLACE_MIN, colour_constancy=colour_constancy,
+        target=PLACE_MIN, colour_constancy=colour_constancy,
         surface_lum_only=surface_lum_only,
         descriptor_version=descriptor_version)
     _json_write(fp, pm.to_dict())

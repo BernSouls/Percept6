@@ -23,6 +23,9 @@ from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
 from matching.m70 import continuity as CT                          # noqa: E402
 from matching.m70 import correspondence as COR                     # noqa: E402
 from matching.m70 import placemap as PM                            # noqa: E402
+from matching.m70.correspondence_proposals import _geometric_mean
+from matching.m70.correspondence_score import _extra_agreement
+from matching.m70.placemap_readouts import _directed_frame, _graph_flags, _readouts_for
 
 
 def _place(x=10.0, y=10.0):
@@ -58,7 +61,7 @@ def test_junction_type_split_distinguishes_T_from_3d_vertices():
         sigs[k] = (kind, SimpleNamespace(class_=cls,
                                          quantized=(0.0, 7.0, 0.0, 7.0)))
     g = SimpleNamespace(sigs=sigs)
-    flags = PM._graph_flags(g, list(range(1, 8)))
+    flags = _graph_flags(g, list(range(1, 8)))
     import math
     assert flags["t_junction"] == pytest.approx(1.0 - math.exp(-1.0))
     assert flags["vertex_junction"] == pytest.approx(1.0 - math.exp(-3.0))
@@ -72,13 +75,13 @@ def test_junction_type_split_distinguishes_T_from_3d_vertices():
         1: ("JUNCTION", SimpleNamespace(class_="T", quantized=())),
         2: ("JUNCTION", SimpleNamespace(class_="ARROW", quantized=())),
     })
-    f2 = PM._graph_flags(g2, [1, 2])
+    f2 = _graph_flags(g2, [1, 2])
     assert f2["t_junction"] == pytest.approx(1.0 - math.exp(-1.0))
     assert f2["vertex_junction"] == pytest.approx(1.0 - math.exp(-1.0))
     #: wired into BOUNDARY readout slots 28/29
     place = _place()
     zero = np.zeros((20, 20))
-    r = PM._readouts_for(
+    r = _readouts_for(
         place=place, grey=np.full((20, 20), 100.0), grad_mag=zero,
         L=zero, A=zero, B=zero, act_map=None, g=g, gids=list(range(1, 8)),
         nodes=[], graph_pts=np.tile([10.0, 10.0], (7, 1)),
@@ -90,19 +93,19 @@ def test_junction_type_split_distinguishes_T_from_3d_vertices():
 
 
 def test_bend_sign_zero_is_neutral_not_c_curve():
-    assert COR._extra_agreement({"bend_sign": 0.0},
+    assert _extra_agreement({"bend_sign": 0.0},
                                 {"bend_sign": -1.0}) == pytest.approx(0.5)
-    assert COR._extra_agreement({"bend_sign": 0.0},
+    assert _extra_agreement({"bend_sign": 0.0},
                                 {"bend_sign": 1.0}) == pytest.approx(0.5)
-    assert COR._extra_agreement({"bend_sign": -1.0},
+    assert _extra_agreement({"bend_sign": -1.0},
                                 {"bend_sign": 1.0}) == 0.0
-    assert COR._extra_agreement({"bend_sign": 1.0},
+    assert _extra_agreement({"bend_sign": 1.0},
                                 {"bend_sign": 1.0}) == pytest.approx(1.0)
 
 
 def test_comb_geometric_mean_vetoes_one_collapsed_channel():
     scores = [1.0, 1.0, 1.0, 1e-6]
-    geo = COR._geometric_mean(scores)
+    geo = _geometric_mean(scores)
     assert geo < float(np.mean(scores))
     assert geo == pytest.approx(1e-6 ** 0.25, rel=1e-5)
     #: real per-dim agreement of a collapsed channel drives comb down
@@ -110,21 +113,21 @@ def test_comb_geometric_mean_vetoes_one_collapsed_channel():
     b = np.full(5, 100.0)
     collapsed = COR.dim_agreement(a, b, 1.0, "per_dim")
     assert collapsed < 1e-5
-    assert COR._geometric_mean([1.0, 1.0, 1.0, collapsed]) < 0.2
+    assert _geometric_mean([1.0, 1.0, 1.0, collapsed]) < 0.2
 
 
 def test_edge_reciprocity_cue_is_soft_in_extra_agreement():
     #: matching reciprocal flags -> 1.0; mismatch is soft, never a hard 0.0
-    assert COR._extra_agreement({"reciprocal": 1.0},
+    assert _extra_agreement({"reciprocal": 1.0},
                                 {"reciprocal": 1.0}) == pytest.approx(1.0)
-    both0 = COR._extra_agreement({"reciprocal": 0.0},
+    both0 = _extra_agreement({"reciprocal": 0.0},
                                  {"reciprocal": 0.0})
     assert both0 == pytest.approx(1.0)
-    mismatch = COR._extra_agreement({"reciprocal": 1.0},
+    mismatch = _extra_agreement({"reciprocal": 1.0},
                                     {"reciprocal": 0.0})
     assert 0.0 < mismatch < 0.6
     #: one-sided key is skipped (neutral) like every other extra key
-    assert COR._extra_agreement({"reciprocal": 1.0}, {}) == 0.0  # keyless side
+    assert _extra_agreement({"reciprocal": 1.0}, {}) == 0.0  # keyless side
     #: builder writes extra["reciprocal"] for every edge (verified E2E Part A)
 
 
@@ -136,7 +139,7 @@ def test_coarse_colour_dims_are_written_for_low_frequency_stability():
     L = np.tile(np.linspace(40.0, 80.0, 20)[None, :], (20, 1))
     A = np.full((20, 20), 10.0)
     B = np.full((20, 20), 5.0)
-    r = PM._readouts_for(
+    r = _readouts_for(
         place=place, grey=grey, grad_mag=zero, L=L, A=A, B=B,
         act_map=None, g=SimpleNamespace(sigs={}), gids=[],
         nodes=[], graph_pts=np.zeros((0, 2)),
@@ -147,7 +150,7 @@ def test_coarse_colour_dims_are_written_for_low_frequency_stability():
     assert r.colour[56] == pytest.approx(
         float(np.hypot(10.0, 5.0)), abs=1e-6)   # coarse chroma mean
     #: without coarse maps (fallback) the dims are still finite
-    r2 = PM._readouts_for(
+    r2 = _readouts_for(
         place=place, grey=grey, grad_mag=zero, L=L, A=A, B=B,
         act_map=None, g=SimpleNamespace(sigs={}), gids=[],
         nodes=[], graph_pts=np.zeros((0, 2)),
@@ -159,7 +162,7 @@ def test_frame_angle_blend_has_no_180_degree_jump_at_r_norm_012():
     #: polarity opposite to the radial axis (pi away): old hard switch at
     #: r_norm = 0.12 flipped the frame by 180 degrees.
     def frame(rn):
-        return PM._directed_frame(10.0, 5.0, 5.0, 5.0, r_norm=rn,
+        return _directed_frame(10.0, 5.0, 5.0, 5.0, r_norm=rn,
                                   polarity=math.pi, coherence=0.8)
 
     a = frame(0.119)
@@ -173,6 +176,6 @@ def test_frame_angle_blend_has_no_180_degree_jump_at_r_norm_012():
     vals = [frame(rn) for rn in np.linspace(0.06, 0.24, 19)]
     assert all(vals[i] >= vals[i + 1] - 1e-9 for i in range(len(vals) - 1))
     #: low coherence ignores polarity entirely (radial)
-    assert PM._directed_frame(10.0, 5.0, 5.0, 5.0, r_norm=0.15,
+    assert _directed_frame(10.0, 5.0, 5.0, 5.0, r_norm=0.15,
                               polarity=math.pi, coherence=0.1) == \
         pytest.approx(0.0)

@@ -242,7 +242,8 @@ from matching.m70 import frontend as FE
 from matching.m70 import placemap as PM
 from matching.m70 import query_weighting as QW
 from matching.m70.continuity import build_channel_geometries
-from matching.m70.correspondence import _unified_channel_sum, match_pair
+from matching.m70.correspondence import match_pair
+from matching.m70.correspondence_score import _unified_channel_sum
 from matching.m70.dorsal import Depth
 from matching.m70.pipeline import StoredObject
 from matching.m70.recognition import ViewGraph

@@ -30,6 +30,11 @@ from matching.m70 import digests as D                              # noqa: E402
 from matching.m70 import placemap as PM                            # noqa: E402
 from matching.m70 import retrieval as RT                           # noqa: E402
 from matching.m70 import variable_similarity as VS                 # noqa: E402
+from matching.m70.correspondence_proposals import REFINE_ROUNDS, _global_scale, _vote_conflict
+from matching.m70.correspondence_refine import _affine_within_bounds, _refine, _robust_affine
+from matching.m70.correspondence_score import _edge_agreement, _score
+from matching.m70.placemap_frame import object_frame
+from matching.m70.placemap_readouts import _graph_flags, _readouts_for
 
 
 # ------------------------------------------------------------------ helpers
@@ -198,14 +203,14 @@ def test_vote_conflict_metric_behaves_sensibly():
     #: disjoint bins (5 vs 1) conflict.
     key_a, key_b = (1, 0, 0), (5, 0, 0)
     agree = {ch: key_a for ch in CHANNELS}
-    assert COR._vote_conflict(agree, key_a) == 0.0
+    assert _vote_conflict(agree, key_a) == 0.0
     conflict = {ch: (key_a if i < 2 else key_b)
                 for i, ch in enumerate(CHANNELS)}
-    assert COR._vote_conflict(conflict, key_a) == pytest.approx(0.5)
+    assert _vote_conflict(conflict, key_a) == pytest.approx(0.5)
     adjacent = {ch: ((1, 0, 0) if i < 2 else (2, 0, 0))
                 for i, ch in enumerate(CHANNELS)}
-    assert COR._vote_conflict(adjacent, key_a) == 0.0
-    assert COR._vote_conflict({}, key_a) == 0.0
+    assert _vote_conflict(adjacent, key_a) == 0.0
+    assert _vote_conflict({}, key_a) == 0.0
 
 
 def test_per_channel_voting_converges_to_one_shared_alignment():
@@ -244,28 +249,28 @@ def test_robust_affine_downweights_outliers_and_bounds_reject():
     Y[:4] += np.array([[8.0, -6.0], [-7.0, 5.0], [6.0, 6.0], [-5.0, -8.0]])
     sol_ls, *_ = np.linalg.lstsq(X, Y, rcond=None)
     A_ls = sol_ls[:2, :].T
-    A_rob, t_rob = COR._robust_affine(X, Y)
+    A_rob, t_rob = _robust_affine(X, Y)
     assert np.linalg.norm(A_rob - A_true) < np.linalg.norm(A_ls - A_true)
     assert np.allclose(t_rob, t_true, atol=0.1)
     #: shear / condition-number bound
-    assert COR._affine_within_bounds(A_true)
-    assert not COR._affine_within_bounds(np.diag([10.0, 1.0]))    # cond 10 > 4
-    assert not COR._affine_within_bounds(np.array([[1.0, 0.0],
+    assert _affine_within_bounds(A_true)
+    assert not _affine_within_bounds(np.diag([10.0, 1.0]))    # cond 10 > 4
+    assert not _affine_within_bounds(np.array([[1.0, 0.0],
                                                    [0.0, 0.0]]))  # singular
     skewed = np.array([[1.0, 2.5], [0.0, 1.0]])                   # shear ~68deg
-    assert not COR._affine_within_bounds(skewed)
+    assert not _affine_within_bounds(skewed)
     #: _refine returns finite affine; mirror flip is rejected (not returned)
     pm_a = _placemap("o/1:0", "o/1", n=8, seed=5)
     pm_b = _placemap("o/1:1", "o/1", n=8, seed=5)
     pa_xy = np.asarray([p.anchor for p in pm_a.places])
     ca = np.median(pa_xy, axis=0)
-    pairs, A_out, t_out = COR._refine(
+    pairs, A_out, t_out = _refine(
         pm_a, pm_b, np.eye(2), np.median(pa_xy, axis=0), ca,
         np.asarray([p.anchor for p in pm_b.places]),
         geoms_a=None, geoms_b=None, refine_mode="robust")
     assert len(pairs) >= 3
     assert float(np.linalg.det(A_out)) > 0.0
-    assert COR._affine_within_bounds(A_out)
+    assert _affine_within_bounds(A_out)
 
 
 # ------------------------------------- soft kinds, edge modes, co-presence
@@ -278,8 +283,8 @@ def test_soft_edge_kind_compat_and_modes():
     assert CT.kind_affinity("contrast_step", "part_offset") == 0.0
     e_step = C.GeometryEdge("p0", "p1", "contrast_step", 1.0, 0.0, 0.1)
     e_smooth = C.GeometryEdge("p0", "p1", "colour_smooth", 1.0, 0.0, 0.1)
-    assert COR._edge_agreement(e_step, e_smooth, ratio=1.0) == 0.0
-    soft = COR._edge_agreement(e_step, e_smooth, ratio=1.0, kind_mode="soft")
+    assert _edge_agreement(e_step, e_smooth, ratio=1.0) == 0.0
+    soft = _edge_agreement(e_step, e_smooth, ratio=1.0, kind_mode="soft")
     assert 0.0 <= soft < 0.2
     with pytest.raises(ValueError):
         COR.match_pair(_placemap(), _placemap("o/1:1"), kind_mode="bogus")
@@ -311,9 +316,9 @@ def test_geometry_only_edge_weights_and_co_presence_are_selectable():
     za = {ch: CT._normed(pm_a.readouts, ch) for ch in CHANNELS}
     zb = {ch: CT._normed(pm_b.readouts, ch) for ch in CHANNELS}
     pairs = [(k, k) for k in range(6)]
-    sc_c = COR._score(pairs, za, zb, pm_a, pm_b, geoms, geoms_b,
+    sc_c = _score(pairs, za, zb, pm_a, pm_b, geoms, geoms_b,
                       edge_weight_mode="coupled")
-    sc_g = COR._score(pairs, za, zb, pm_a, pm_b, geoms, geoms_b,
+    sc_g = _score(pairs, za, zb, pm_a, pm_b, geoms, geoms_b,
                       edge_weight_mode="geometry_only")
     assert sc_c["edge_weight_mode"] == "coupled"
     assert sc_g["edge_weight_mode"] == "geometry_only"
@@ -322,7 +327,7 @@ def test_geometry_only_edge_weights_and_co_presence_are_selectable():
     assert set(sc_c["co_present_frac"]) == set(CHANNELS)
     #: co-presence now enters the vsim score explicitly
     p = VS.default_params()
-    sc_v = COR._score(pairs, za, zb, pm_a, pm_b, geoms, geoms_b,
+    sc_v = _score(pairs, za, zb, pm_a, pm_b, geoms, geoms_b,
                       vsim=p, vsim_mode="learned_static")
     assert 0.0 <= sc_v["combined"] <= 1.0
     with pytest.raises(ValueError):
@@ -338,27 +343,27 @@ def _fake_graph(bin_index: float):
 
 def test_signed_border_ownership_flips_with_figure_side():
     #: bin 7 -> +0.875 (figure on the directed side); bin 0 -> -0.875
-    pos = PM._graph_flags(_fake_graph(7), [1])["border_own"]
-    neg = PM._graph_flags(_fake_graph(0), [1])["border_own"]
+    pos = _graph_flags(_fake_graph(7), [1])["border_own"]
+    neg = _graph_flags(_fake_graph(0), [1])["border_own"]
     assert pos > 0.5 and neg < -0.5
     assert pos == pytest.approx(-neg, abs=1e-12)
     #: absent sentinel is exactly 0.0 (no ownership detections nearby)
-    assert PM._graph_flags(SimpleNamespace(sigs={}), [1])["border_own"] == 0.0
+    assert _graph_flags(SimpleNamespace(sigs={}), [1])["border_own"] == 0.0
     #: wired into the BOUNDARY readout slot 26 of _readouts_for
     place = _place("v:p000", 10.0, 10.0)
     grey = np.full((20, 20), 100.0)
     zero = np.zeros((20, 20))
     nodes = []
     for graph in (_fake_graph(7), _fake_graph(0)):
-        r = PM._readouts_for(
+        r = _readouts_for(
             place=place, grey=grey, grad_mag=zero, L=zero, A=zero, B=zero,
             act_map=None, g=graph, gids=[1], nodes=nodes,
             graph_pts=np.array([[10.0, 10.0]]), dense_pts=np.zeros((0, 2)),
             support_r=2.0)
-        assert len(r.boundary) == PM.READOUT_DIMS["BOUNDARY"]
+        assert len(r.boundary) == C.READOUT_DIMS["BOUNDARY"]
         assert abs(r.boundary[26]) > 0.5
         assert r.boundary[26] == pytest.approx(
-            PM._graph_flags(graph, [1])["border_own"], abs=1e-12)
+            _graph_flags(graph, [1])["border_own"], abs=1e-12)
 
 
 # ------------------------------------------------------- fovea isolation
@@ -367,12 +372,12 @@ def test_fovea_region_isolates_frame_scale_and_summary():
     outside = np.array([[500.0, 500.0], [520.0, 480.0]])
     allpts = np.vstack([inside, outside])
     region = (15.0, 15.0, 40.0)          # radius 20 covers `inside` only
-    c0, e0, r0 = PM.object_frame(inside)
-    c1, e1, r1 = PM.object_frame(allpts, region=region)
+    c0, e0, r0 = object_frame(inside)
+    c1, e1, r1 = object_frame(allpts, region=region)
     assert np.allclose(c0, c1) and e0 == pytest.approx(e1)
     assert r0 == pytest.approx(r1)
     #: without the region the distractor cloud moves the frame
-    c2, e2, _ = PM.object_frame(allpts)
+    c2, e2, _ = object_frame(allpts)
     assert not np.allclose(c0, c2) or e0 != pytest.approx(e2)
     #: _global_scale: out-of-region distractors cannot move the scale
     pm_a = _placemap("o/1:0", "o/1", n=4, seed=7)
@@ -380,8 +385,8 @@ def test_fovea_region_isolates_frame_scale_and_summary():
     pm_b2 = _placemap("o/1:1", "o/1", n=4, seed=7, offset=(2.0, -1.0),
                       extra=[(900.0, 900.0), (950.0, 20.0)])
     reg = (50.0, 50.0, 120.0)            # keeps the 4 core places
-    s0 = COR._global_scale(pm_a, pm_b, region=(50.0, 50.0, 120.0))
-    s1 = COR._global_scale(pm_a, pm_b2, region=reg)
+    s0 = _global_scale(pm_a, pm_b, region=(50.0, 50.0, 120.0))
+    s1 = _global_scale(pm_a, pm_b2, region=reg)
     assert s0 == pytest.approx(s1)
     #: global_summary(region) equals the summary of an in-region-only map
     only = _placemap("o/1:0", "o/1", n=4, seed=7)
@@ -395,7 +400,7 @@ def test_readouts_for_rejects_mismatched_nodes_and_dense_pts():
     place = _place("v:p000", 10.0, 10.0)
     zero = np.zeros((20, 20))
     with pytest.raises(ValueError, match="length mismatch"):
-        PM._readouts_for(
+        _readouts_for(
             place=place, grey=zero, grad_mag=zero, L=zero, A=zero, B=zero,
             act_map=None, g=SimpleNamespace(sigs={}), gids=[],
             nodes=[SimpleNamespace(x=1.0, y=1.0, theta=0.0, coh=0.0,
@@ -472,7 +477,7 @@ def test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact():
     _fd = C.feature_dims("COLOUR")
     vals = [float(np.mean(np.exp(
         -((za["COLOUR"][i][list(_fd)] - zb["COLOUR"][j][list(_fd)]) ** 2)
-        / COR.READOUT_TEMPERATURE["COLOUR"]))) for i, j in pairs]
+        / C.READOUT_TEMPERATURE["COLOUR"]))) for i, j in pairs]
     raw_plain = float(np.sum(np.asarray(vals) * pw) / max(pw.sum(), 1e-12))
     assert sc["node"]["COLOUR"] == pytest.approx(raw_plain, abs=1e-9)
     assert sc["vsim_node"]["COLOUR"] == pytest.approx(raw, abs=1e-9)
@@ -585,11 +590,11 @@ def test_refine_rollback_keeps_pairs_and_affine_in_sync(monkeypatch):
     t = np.asarray(pm_b.centroid, dtype=np.float64)   # same frame, zero offset
     ca = np.asarray(pm_a.centroid)
     pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
-    orig_rounds = COR.REFINE_ROUNDS
-    orig_robust = COR._robust_affine
+    orig_rounds = REFINE_ROUNDS
+    orig_robust = _robust_affine
     try:
         monkeypatch.setattr(COR, "REFINE_ROUNDS", 1)
-        p1, A1, t1 = COR._refine(pm_a, pm_b, A, t, ca, pb_xy)
+        p1, A1, t1 = _refine(pm_a, pm_b, A, t, ca, pb_xy)
         assert len(p1) >= 3
         calls = {"n": 0}
 
@@ -601,7 +606,7 @@ def test_refine_rollback_keeps_pairs_and_affine_in_sync(monkeypatch):
 
         monkeypatch.setattr(COR, "REFINE_ROUNDS", 2)
         monkeypatch.setattr(COR, "_robust_affine", fake_robust)
-        p2, A2, t2 = COR._refine(pm_a, pm_b, A, t, ca, pb_xy)
+        p2, A2, t2 = _refine(pm_a, pm_b, A, t, ca, pb_xy)
         assert calls["n"] == 2
         assert p2 == p1
         assert np.allclose(A2, A1) and np.allclose(t2, t1)
@@ -678,11 +683,11 @@ def test_vsim_outputs_exposed_separately_and_raw_node_untouched():
     za = {ch: CT._normed(pm_a.readouts, ch) for ch in CHANNELS}
     zb = {ch: CT._normed(pm_b.readouts, ch) for ch in CHANNELS}
     pairs = [(k, k) for k in range(len(pm_a.places))]
-    fixed = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+    fixed = _score(pairs, za, zb, pm_a, pm_b, None, None,
                        vsim=None, vsim_mode="fixed")
-    static = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+    static = _score(pairs, za, zb, pm_a, pm_b, None, None,
                         vsim=params, vsim_mode="learned_static")
-    geo = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+    geo = _score(pairs, za, zb, pm_a, pm_b, None, None,
                      vsim=mod, vsim_mode="structure_modulated")
     assert "vsim_node" not in fixed
     for s in (static, geo):
@@ -734,16 +739,16 @@ def test_border_ownership_opposite_detections_cancel_to_zero():
         return SimpleNamespace(sigs=sigs)
 
     #: opposite figure side at equal strength (bin 7 = +0.875, bin 0 = -0.875)
-    b = PM._graph_flags(_bo_graph([(7, 7), (0, 7)]), [1, 2])["border_own"]
+    b = _graph_flags(_bo_graph([(7, 7), (0, 7)]), [1, 2])["border_own"]
     assert b == pytest.approx(0.0, abs=1e-12)
     #: opposite travel direction across the same physical boundary produces
     #: the same opposite-signed pair -> also cancels to exactly 0.0
-    b2 = PM._graph_flags(_bo_graph([(0, 7), (7, 7)]), [1, 2])["border_own"]
+    b2 = _graph_flags(_bo_graph([(0, 7), (7, 7)]), [1, 2])["border_own"]
     assert b2 == pytest.approx(0.0, abs=1e-12)
     #: agreeing detections do NOT cancel; strength weights dominate
-    b3 = PM._graph_flags(_bo_graph([(7, 7), (7, 3)]), [1, 2])["border_own"]
+    b3 = _graph_flags(_bo_graph([(7, 7), (7, 3)]), [1, 2])["border_own"]
     assert b3 > 0.5
-    b4 = PM._graph_flags(_bo_graph([(7, 7), (0, 1)]), [1, 2])["border_own"]
+    b4 = _graph_flags(_bo_graph([(7, 7), (0, 1)]), [1, 2])["border_own"]
     assert b4 > 0.0
 
 
@@ -955,17 +960,17 @@ def test_geometry_only_weights_ignore_readout_swap_and_coupled_reacts():
                    gb_bear)
     #: coupled weights embed readout salience: changing B's edge weight
     #: changes the coupled topology score
-    c_lo = COR._score(pairs, za, zb, pm_a, pm_b, ga, gb_lo,
+    c_lo = _score(pairs, za, zb, pm_a, pm_b, ga, gb_lo,
                       edge_weight_mode="coupled")
-    c_hi = COR._score(pairs, za, zb, pm_a, pm_b, ga, gb_hi,
+    c_hi = _score(pairs, za, zb, pm_a, pm_b, ga, gb_hi,
                       edge_weight_mode="coupled")
     assert c_lo["topology"]["BOUNDARY"] != pytest.approx(
         c_hi["topology"]["BOUNDARY"], abs=1e-9)
     #: geometry_only weights come ONLY from geometry (decay * alignment):
     #: a readout-weight swap on the edge leaves them identical
-    g_lo = COR._score(pairs, za, zb, pm_a, pm_b, ga, gb_lo,
+    g_lo = _score(pairs, za, zb, pm_a, pm_b, ga, gb_lo,
                       edge_weight_mode="geometry_only")
-    g_hi = COR._score(pairs, za, zb, pm_a, pm_b, ga, gb_hi,
+    g_hi = _score(pairs, za, zb, pm_a, pm_b, ga, gb_hi,
                       edge_weight_mode="geometry_only")
     assert g_lo["topology"]["BOUNDARY"] == pytest.approx(
         g_hi["topology"]["BOUNDARY"], abs=1e-12)

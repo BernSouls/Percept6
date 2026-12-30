@@ -20,6 +20,8 @@ import pytest
 from matching.atoms import learned_atoms
 from matching.atoms import v3_basis as V3
 from matching.m70 import placemap as PM
+from matching.m70.placemap_readouts import smoothed_grey_grad
+from matching.m70.placemap_v2_precompute import _view_precompute
 from matching.m70.contracts import Place
 
 FIXTURE = Path(__file__).parent / "fixtures" / "v2_golden.json"
@@ -42,8 +44,8 @@ def _golden_image(g):
 
 
 def _precompute(img, support_r=SR):
-    grey, _s, _x, _y, grad_mag = PM.smoothed_grey_grad(img, support_r)
-    return PM._view_precompute(grey, img, support_r), grey, grad_mag
+    grey, _s, _x, _y, grad_mag = smoothed_grey_grad(img, support_r)
+    return _view_precompute(grey, img, support_r), grey, grad_mag
 
 
 # ---------------------------------------------------------- 1 golden v2
@@ -96,7 +98,7 @@ def test_form_contracts_and_radii():
 def _uniform_precompute():
     grey = np.full((64, 64), 0.4)
     rgb = np.full((64, 64, 3), 128, np.uint8)
-    return PM._view_precompute(grey, rgb, 8.0)
+    return _view_precompute(grey, rgb, 8.0)
 
 
 # ------------------------------------------- 2 collapsed raw magnitude
@@ -121,7 +123,7 @@ def test_isoluminant_boundary_valid():
     rgb = np.zeros((h, w, 3), np.uint8)
     rgb[:, :48] = (190, 60, 60)
     rgb[:, 48:] = (60, 130, 60)            # pure chroma step at x=48
-    pre = PM._view_precompute(grey, rgb, 10.0)
+    pre = _view_precompute(grey, rgb, 10.0)
     blk = V3.extract_form(pre, (48.0, 48.0), 10.0, "BOUNDARY-full")
     # validity comes from the TOTAL tensor trace (opponent gradients
     # carry it), so the isoluminant edge stays valid with strength.
@@ -133,7 +135,7 @@ def test_isoluminant_boundary_valid():
 def test_flat_colour_valid():
     grey = np.full((64, 64), 0.4)
     rgb = np.full((64, 64, 3), 128, np.uint8)
-    pre = PM._view_precompute(grey, rgb, 8.0)
+    pre = _view_precompute(grey, rgb, 8.0)
     blk = V3.extract_form(pre, (32.0, 32.0), 8.0, "COLOUR")
     # [Audit C5] flat grey is a VALID single-patch measurement
     # (zero vector, chroma recorded); achromatic abstention is a
@@ -152,7 +154,7 @@ def _axial_precompute(amplitude):
     grey = np.exp(logpat)
     rgb = np.clip(np.round(grey * 255.0), 0, 255).astype(np.uint8)
     rgb = np.repeat(rgb[..., None], 3, axis=2)
-    return PM._view_precompute(grey, rgb, 16.0)
+    return _view_precompute(grey, rgb, 16.0)
 
 
 def test_axial_contrast_independent_of_polarity():
@@ -183,7 +185,7 @@ def _polarity_precompute():
     grey = np.exp(logpat)
     rgb = np.clip(np.round(grey * 255.0), 0, 255).astype(np.uint8)
     rgb = np.repeat(rgb[..., None], 3, axis=2)
-    return PM._view_precompute(grey, rgb, 16.0)
+    return _view_precompute(grey, rgb, 16.0)
 
 
 def test_two_sided_form_selection():
@@ -244,7 +246,7 @@ def test_layout_ax_sector_centered_on_ridge():
     grey = np.exp(-0.9 + 0.55 * np.cos(2 * np.pi * (xx - 48.0) / 24.0))
     rgb = np.repeat(np.clip(np.round(grey * 255), 0, 255)
                     .astype(np.uint8)[..., None], 3, axis=2)
-    pre = PM._view_precompute(grey, rgb, 16.0)
+    pre = _view_precompute(grey, rgb, 16.0)
     ax = V3.extract_form(pre, (48.0, 48.0), 16.0, "LAYOUT-ax")
     assert ax.valid is True
     assert int(np.argmax(ax.vec[0:4])) == 2
@@ -267,7 +269,7 @@ def test_layout_separates_junctions():
             img[66:76, 43:76] = 0.85
         rgb = np.repeat(np.clip(img * 255, 0, 255)
                         .astype(np.uint8)[..., None], 3, axis=2)
-        pre = PM._view_precompute(img, rgb, 16.0)
+        pre = _view_precompute(img, rgb, 16.0)
         return V3.extract_form(pre, (48.0, 48.0), 16.0, "LAYOUT-pol")
 
     vecs = {k: np.array(junction(k).vec) for k in ("plus", "T", "L")}
@@ -325,7 +327,7 @@ def test_polar_smooth_cached_per_precompute():
 
 
 def _forms_of(grey, rgb, anchor, radius):
-    return V3.extract_forms(PM._view_precompute(grey, rgb, radius),
+    return V3.extract_forms(_view_precompute(grey, rgb, radius),
                             anchor, radius)
 
 
@@ -348,7 +350,7 @@ def test_surface_band_ratios_present_and_gated():
     grey = 0.45 + 0.2 * np.cos(2 * np.pi * xx / 12.0)
     rgb = np.repeat(np.clip(np.round(grey * 255), 0, 255)
                     .astype(np.uint8)[..., None], 3, axis=2)
-    pre = PM._view_precompute(grey, rgb, 16.0)
+    pre = _view_precompute(grey, rgb, 16.0)
     sf = V3.extract_form(pre, (48.0, 48.0), 16.0, "SURFACE")
     assert len(sf.vec) == 12 and sf.valid
     assert sf.valid_mask[10] and sf.valid_mask[11]
@@ -358,7 +360,7 @@ def test_surface_band_ratios_present_and_gated():
     flat_grey = np.full((h, w), 0.45)
     flat_rgb = np.repeat(np.clip(np.round(flat_grey * 255), 0, 255)
                          .astype(np.uint8)[..., None], 3, axis=2)
-    pre_f = PM._view_precompute(flat_grey, flat_rgb, 16.0)
+    pre_f = _view_precompute(flat_grey, flat_rgb, 16.0)
     sff = V3.extract_form(pre_f, (48.0, 48.0), 16.0, "SURFACE")
     assert not sff.valid_mask[10] and not sff.valid_mask[11]
 
@@ -372,7 +374,7 @@ def test_boundary_chroma_share_isoluminant():
     rgb = np.zeros((h, w, 3), np.uint8)
     rgb[:, :48] = (190, 60, 60)
     rgb[:, 48:] = (60, 130, 60)
-    pre = PM._view_precompute(grey, rgb, 10.0)
+    pre = _view_precompute(grey, rgb, 10.0)
     blk = V3.extract_form(pre, (48.0, 48.0), 10.0, "BOUNDARY-full")
     assert blk.valid and blk.valid_mask[17]
     assert blk.vec[17] > 1.0
@@ -380,7 +382,7 @@ def test_boundary_chroma_share_isoluminant():
                                   - 48) / 1.5)) * 0.8
     rgb2 = np.repeat(np.clip(np.round(grey2 * 255), 0, 255)
                      .astype(np.uint8)[..., None], 3, axis=2)
-    pre2 = PM._view_precompute(grey2, rgb2, 10.0)
+    pre2 = _view_precompute(grey2, rgb2, 10.0)
     blk2 = V3.extract_form(pre2, (48.0, 48.0), 10.0, "BOUNDARY-full")
     assert blk2.valid_mask[17]
     assert blk2.vec[17] < 0.0
@@ -395,7 +397,7 @@ def test_colour_centre_surround_dims():
     yy, xx = np.mgrid[0:224, 0:224]
     rgb = np.clip(np.round(img * 255), 0, 255).astype(np.uint8)
     grey = img[..., 0] * 0.3 + img[..., 1] * 0.6 + img[..., 2] * 0.1
-    pre = PM._view_precompute(grey, rgb, 24.0)
+    pre = _view_precompute(grey, rgb, 24.0)
     blk = V3.extract_form(pre, (112.0, 112.0), 24.0, "COLOUR")
     assert blk.valid and blk.valid_mask[6] and blk.valid_mask[7]
     assert blk.vec[6] > 0.05

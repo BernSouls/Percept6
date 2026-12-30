@@ -5,14 +5,15 @@ import numpy as np
 import pytest
 
 from matching.m70 import correspondence as COR, motifs as M
+from matching.m70.correspondence_proposals import _proposal_matrix
 
 
 def test_proposals_trim_one_channel_without_changing_evidence():
     scores = np.array([.8, .8, .001, .8]).reshape(4, 1, 1)
     original = scores.copy()
     joint = np.prod(scores, axis=0) ** .25
-    assert COR._proposal_matrix(scores, joint, 'joint') is joint
-    assert COR._proposal_matrix(scores, joint, 'trimmed')[0, 0] == pytest.approx(.8)
+    assert _proposal_matrix(scores, joint, 'joint') is joint
+    assert _proposal_matrix(scores, joint, 'trimmed')[0, 0] == pytest.approx(.8)
     np.testing.assert_array_equal(scores, original)
 
 

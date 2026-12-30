@@ -13,9 +13,10 @@ import numpy as np
 
 import p6ext.runner as Rmod
 from p6ext.consensus import compute_boundary_layers
-from p6ext.figure import (TemporalFigurePersistence, _enclosure_map,
-                          _norm01_lum, build_figure)
-from p6ext.runner import Stage1Runner, tracked_view_input
+from p6ext.figure import TemporalFigurePersistence, _norm01_lum, build_figure
+from p6ext.enclosure import _enclosure_map
+from p6ext.runner import Stage1Runner
+from p6ext.tracking_view import tracked_view_input
 
 IMG = np.zeros((128, 128, 3), np.uint8)
 

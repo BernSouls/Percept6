@@ -32,7 +32,7 @@ def _version_from_width(width: int) -> str:
         if sum(dims[ch] for ch in FEATURE_CHANNELS) == int(width):
             return ver
     raise ValueError("unknown feature width %r" % (width,))
-from matching.m70.placemap import _in_region
+from matching.m70.placemap_frame import _in_region
 
 __all__ = ["global_summary", "divisive_normalize", "pre_gate", "soft_pool",
            "place_features", "chamfer_distance", "coarse_gate",

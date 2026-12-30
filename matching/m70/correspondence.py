@@ -31,35 +31,19 @@ from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
                                      dim_agreement, geometry_only_weight,
                                      kind_affinity)
 from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
-                                    READOUT_TEMPERATURE,
                                     ChannelGeometry, GeometryEdge, PlaceMap,
                                     SharedAlignment)
 
 # --- Stage 2 Step 4: pass decomposition behind this facade. ---
 # proposals/assign/score/refine live in correspondence_*.py;
-# match_pair + NoCorrespondence stay here.  All pipeline names
-# re-exported so `matching.m70.correspondence.<name>` is stable.
-from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
-from .correspondence_proposals import (
-    _warp, _geometric_mean, _global_scale,
-    _pose_bins_agree, _vote_conflict, _rot_scale,
-    _place_feature, _proposal_matrix,
-)
-from .correspondence_assign import (
-    _decompose, _pose_ratio, _typed_indexes,
-    _typed_target_indexes,
-)
-from .correspondence_score import (
-    _kinds_compatible, _bearing_agreement, _ratio_agreement,
-    _extra_agreement, _edge_affinity, _edge_agreement,
-    _edge_parts, _relational_term, _unified_channel_sum,
-    _geometry_only_conf, _alignment_reliability, _score,
-)
-from .correspondence_refine import (
-    _aniso_params, _aniso_d_tilde, _aligned_kp_meta,
-    _affine_within_bounds, _robust_affine, _agreement_matrices,
-    _feature_matrix, _pair_topology, _refine,
-)
+# match_pair + NoCorrespondence stay here.  Callers import pass
+# helpers directly from the owning correspondence_* module
+# (Phase 1 shim removal); no pipeline names are re-exported here.
+from .correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
+from .correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
+from .correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
+from .correspondence_score import _relational_term, _score
+from .correspondence_refine import _agreement_matrices, _refine
 
 
 class NoCorrespondence(ValueError):

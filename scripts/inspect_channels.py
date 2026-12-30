@@ -600,7 +600,8 @@ def panel_lenses(view, stats_out, tag, t, outdir):
 
 
 def panel_nodes(view, pm_full, cap, stats_out, tag, t, outdir):
-    from matching.m70.placemap import OBJECT_CORE_FRAC, _sig_family
+    from matching.m70.placemap_v2_precompute import OBJECT_CORE_FRAC
+    from matching.m70.placemap_readouts import _sig_family
     img = cap["image"]
     field = view.fields.dense
     graph = view.graph

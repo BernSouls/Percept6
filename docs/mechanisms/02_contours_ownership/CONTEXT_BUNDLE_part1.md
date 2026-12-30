@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 02_contours_ownership
 
-HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
+HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -140,13 +140,12 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 118: `caller:p6ext/consensus.py:222`
 - block 119: `caller:p6ext/enclosure.py:9`
 - block 120: `caller:p6ext/enclosure.py:254`
-- block 121: `caller:p6ext/figure.py:91`
-- block 122: `caller:perception/local_difference.py:169`
-- block 123: `caller:perception/local_difference.py:464`
-- block 124: `caller:perception/observation_2d.py:22`
-- block 125: `caller:perception/observation_2d.py:274`
-- block 126: `caller:perception/observation_2d.py:333`
-- block 127: `__PINS__`
+- block 121: `caller:perception/local_difference.py:169`
+- block 122: `caller:perception/local_difference.py:464`
+- block 123: `caller:perception/observation_2d.py:22`
+- block 124: `caller:perception/observation_2d.py:274`
+- block 125: `caller:perception/observation_2d.py:333`
+- block 126: `__PINS__`
 
 ### `perception/chain_flanks.py:1-595`
 

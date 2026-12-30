@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT))
 from matching.m70 import contracts as C                    # noqa: E402
 from matching.m70 import correspondence as COR             # noqa: E402
 from matching.m70 import placemap as PM                    # noqa: E402
+from matching.m70.placemap_v2_precompute import _border_illuminant_gains, colour_fields
 
 
 # ------------------------------------------------------------------ helpers
@@ -74,9 +75,9 @@ def test_border_illuminant_applies_no_post_gain_clip():
     img = np.zeros((32, 32, 3), dtype=np.float64)
     img[:] = (30.0, 40.0, 120.0)          # dark blue backdrop -> big R gain
     img[12:20, 12:20] = (255.0, 200.0, 180.0)
-    L, A, B = PM.colour_fields(img, "border_illuminant")
+    L, A, B = colour_fields(img, "border_illuminant")
     lin = srgb_to_linear(img / 255.0)
-    gains = PM._border_illuminant_gains(lin)
+    gains = _border_illuminant_gains(lin)
     assert gains[0] > 2.0                  # gain really amplifies R > 1
     xyz = (lin * gains) @ M_srgb_to_xyz.T  # NO clip
     wp = np.array([0.95047, 1.0, 1.08883])

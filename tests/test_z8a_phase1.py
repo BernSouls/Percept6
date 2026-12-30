@@ -37,10 +37,12 @@ from matching.m70 import contracts as C
 from matching.m70 import dorsal as D
 from matching.m70 import frontend
 from matching.m70 import placemap as PM
+from matching.m70.placemap_v2_precompute import _view_precompute
 from p6ext import ego as EGO
 from p6ext import figure as FIG
 from p6ext.ego import EgoObs, EgoRegime, classify_ego_regime
-from p6ext.figure import _diffuse_enclosure, _fuse_gain, _sp_assemble
+from p6ext.figure import _fuse_gain
+from p6ext.enclosure import _SP_K_LAM, _diffuse_enclosure, _sp_assemble
 
 W0, H0 = 640, 480
 
@@ -83,7 +85,7 @@ def _two_plane(seed=7, noise=0.08, near_flow=12.0, far_flow=4.0, n=30):
 def test_sp_assemble_dirichlet_single_count():
     for n in (7, 16, 33):
         cond = np.ones((n, n))
-        lam = FIG._SP_K_LAM / float(n) ** 2
+        lam = _SP_K_LAM / float(n) ** 2
         A, rhs = _sp_assemble(cond, lam)
         v = spsolve(A, rhs).reshape(n, n)
         assert float(v.min()) >= 0.0
@@ -96,7 +98,7 @@ def test_sp_assemble_dirichlet_single_count():
     # cold top/left borders).  Fixed operator: min == centre ==
     # 0.2624, max == 1.0 (borders), full flip symmetry.
     n = 7
-    A, rhs = _sp_assemble(np.ones((n, n)), FIG._SP_K_LAM / float(n) ** 2)
+    A, rhs = _sp_assemble(np.ones((n, n)), _SP_K_LAM / float(n) ** 2)
     v = spsolve(A, rhs).reshape(n, n)
     assert float(v.min()) == pytest.approx(0.2624, abs=1e-3)
     assert float(v.max()) == pytest.approx(1.0, abs=1e-9)
@@ -435,7 +437,7 @@ def test_l3_clipped_white_paw_keeps_luminance_channels():
     assert struct_ok                # ... and in STRUCTURE
     # validity split at the paw centre: luminance valid, colour not
     from perception.filters import linear_grey
-    pc = PM._view_precompute(linear_grey(img), img, 8.0)
+    pc = _view_precompute(linear_grey(img), img, 8.0)
     assert bool(pc["valid"][96, 128]) is True
     assert bool(pc["valid_col"][96, 128]) is False
 

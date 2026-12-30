@@ -19,6 +19,8 @@ from matching.atoms import fit_artifacts as FA
 from matching.atoms import tracks
 from matching.atoms import v3_basis as V3
 from matching.m70 import placemap as PM
+from matching.m70.placemap_readouts import smoothed_grey_grad
+from matching.m70.placemap_v2_precompute import _rgb_to_lab, _view_precompute
 from matching.m70.calibration import fit_evidence
 from matching.m70.contracts import Place
 from matching.m70.continuity import dim_agreement
@@ -55,9 +57,9 @@ def _u8(imgf):
 
 def _precompute(imgf):
     u8 = _u8(imgf)
-    grey, _s, _x, _y, grad_mag = PM.smoothed_grey_grad(u8, R)
-    pre = PM._view_precompute(grey, u8, R)
-    L, A, B = PM._rgb_to_lab(u8)
+    grey, _s, _x, _y, grad_mag = smoothed_grey_grad(u8, R)
+    pre = _view_precompute(grey, u8, R)
+    L, A, B = _rgb_to_lab(u8)
     return pre, grey, grad_mag, L, A, B, u8
 
 
@@ -303,7 +305,7 @@ def test_invariance_gate_exposure_and_rotation():
     # 0.5x exposure in LINEAR light (sensor photons halved)
     grey_e = grey * 0.5
     rgb_e = _lin_to_srgb(srgb_to_linear(np.clip(fx["img"], 0, 1)) * 0.5)
-    pre_e = PM._view_precompute(grey_e, rgb_e, R)
+    pre_e = _view_precompute(grey_e, rgb_e, R)
     # [S2.2-3] per-dim exposure invariance on COLOUR centre-surround
     # dims directly (not only the aggregate sim above): vec[6] (dAB,
     # per-ring _denom units) and vec[7] (log-luminance contrast)

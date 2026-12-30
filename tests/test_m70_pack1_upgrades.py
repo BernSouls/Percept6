@@ -39,6 +39,8 @@ from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
 from matching.m70 import correspondence as COR                     # noqa: E402
 
 from matching.m70 import dorsal, query_weighting                  # noqa: E402
+from matching.m70.correspondence_proposals import _warp
+from matching.m70.correspondence_score import _bearing_agreement, _ratio_agreement, _relational_term, _score
 
 
 # ---------------------------------------------------------------- helpers
@@ -304,7 +306,7 @@ def test_match_pair_exports_raw_affine_and_uniqueness_margin():
     assert ca == pytest.approx(tuple(np.median(anchors, axis=0)), abs=1e-12)
     # the raw affine really is the refinement transform: the same warp the
     # scorer used reproduces the reported translation at a_center itself
-    assert COR._warp(np.asarray(ca, dtype=float).reshape(1, 2),
+    assert _warp(np.asarray(ca, dtype=float).reshape(1, 2),
                      A, np.asarray(t, dtype=float), np.asarray(ca, dtype=float)
                      )[0] == pytest.approx(np.asarray(t, dtype=float), abs=1e-9)
     # uniqueness margin helper (local vs union_best analysis)
@@ -388,7 +390,7 @@ def _conf_world(seed=5):
 
 
 def _score_with(za, zb, geoms_a, geoms_b, pairs, pm_a, pm_b, **kw):
-    return COR._score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b,
+    return _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b,
                       a_matrix=np.eye(2), **kw)
 
 
@@ -442,7 +444,7 @@ def test_conf_independent_of_edge_weight_mode():
 
 def test_conf_neutral_without_edges():
     pm_a, pm_b, za, zb, pairs, _ = _conf_world()
-    s = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
+    s = _score(pairs, za, zb, pm_a, pm_b, None, None)
     assert s["conf"] == 0.5                      # no typed edges -> neutral
 
 
@@ -457,7 +459,7 @@ def test_relational_term_default_uses_full_pair_set():
     pb = rng.normal(size=(m, 2)) * 40.0
     A = np.array([[0.9, -0.2], [0.2, 0.9]])
     pairs = [(i, i) for i in range(m)]
-    full = COR._relational_term(pairs, pa, pb, A)          # default = None
+    full = _relational_term(pairs, pa, pb, A)          # default = None
     # reference: every pair-of-pairs, no subsample
     R = A
     vals = []
@@ -471,12 +473,12 @@ def test_relational_term_default_uses_full_pair_set():
                 continue
             ba = math.atan2(float(va_[1]), float(va_[0]))
             bb = math.atan2(float(vb_[1]), float(vb_[0]))
-            vals.append(COR._bearing_agreement(ba, bb)
-                        * COR._ratio_agreement(na, nb, 1.0))
+            vals.append(_bearing_agreement(ba, bb)
+                        * _ratio_agreement(na, nb, 1.0))
     assert full == pytest.approx(float(np.mean(vals)), abs=1e-12)
     assert len(vals) == m * (m - 1) // 2 == 4950
     # explicit opt-in cap reproduces the linspace subsample bit-for-bit
-    capped = COR._relational_term(pairs, pa, pb, A, max_pairs=64)
+    capped = _relational_term(pairs, pa, pb, A, max_pairs=64)
     idx = np.linspace(0, m - 1, 64).astype(int)
     sub = [pairs[int(k)] for k in idx]
     vals_sub = []
@@ -491,13 +493,13 @@ def test_relational_term_default_uses_full_pair_set():
                 continue
             ba = math.atan2(float(va_[1]), float(va_[0]))
             bb = math.atan2(float(vb_[1]), float(vb_[0]))
-            vals_sub.append(COR._bearing_agreement(ba, bb)
-                            * COR._ratio_agreement(na, nb, 1.0))
+            vals_sub.append(_bearing_agreement(ba, bb)
+                            * _ratio_agreement(na, nb, 1.0))
     assert capped == pytest.approx(float(np.mean(vals_sub)), abs=1e-12)
     # the cap really is an opt-in: default and capped differ here
     assert abs(full - capped) > 1e-6
     with pytest.raises(ValueError):
-        COR._relational_term(pairs, pa, pb, A, max_pairs=1)
+        _relational_term(pairs, pa, pb, A, max_pairs=1)
 
 
 def test_relational_term_pools_mean_trimmed_median():
@@ -510,16 +512,16 @@ def test_relational_term_pools_mean_trimmed_median():
     pb = pa @ A.T + np.array([3.0, -2.0])       # perfectly consistent
     pb[-1] = pb[-1] + np.array([25.0, 18.0])   # one drifted pin
     pairs = [(i, i) for i in range(m)]
-    mean = COR._relational_term(pairs, pa, pb, A, pool="mean")
-    trimmed = COR._relational_term(pairs, pa, pb, A, pool="trimmed")
-    median = COR._relational_term(pairs, pa, pb, A, pool="median")
+    mean = _relational_term(pairs, pa, pb, A, pool="mean")
+    trimmed = _relational_term(pairs, pa, pb, A, pool="trimmed")
+    median = _relational_term(pairs, pa, pb, A, pool="median")
     for v in (mean, trimmed, median):
         assert 0.0 <= v <= 1.0
     assert mean < trimmed <= median, (mean, trimmed, median)
     # defaults: mean is the shipped behaviour
-    assert COR._relational_term(pairs, pa, pb, A) == mean
+    assert _relational_term(pairs, pa, pb, A) == mean
     with pytest.raises(ValueError):
-        COR._relational_term(pairs, pa, pb, A, pool="mode")
+        _relational_term(pairs, pa, pb, A, pool="mode")
 
 
 def test_relational_term_use_warp_toggle():
@@ -534,16 +536,16 @@ def test_relational_term_use_warp_toggle():
     pa = rng.normal(size=(m, 2)) * 30.0
     pb = pa @ R.T + np.array([5.0, 5.0])        # consistent WITH the warp
     pairs = [(i, i) for i in range(m)]
-    warped = COR._relational_term(pairs, pa, pb, R, use_warp=True)
-    identity = COR._relational_term(pairs, pa, pb, R, use_warp=False)
+    warped = _relational_term(pairs, pa, pb, R, use_warp=True)
+    identity = _relational_term(pairs, pa, pb, R, use_warp=False)
     assert warped > 0.99, warped
     assert identity < 0.3, identity
     # identity pose: both toggles agree exactly
     eye = np.eye(2)
     pb2 = pa @ eye.T
-    assert COR._relational_term(pairs, pa, pb2, eye, use_warp=True) == \
+    assert _relational_term(pairs, pa, pb2, eye, use_warp=True) == \
         pytest.approx(
-            COR._relational_term(pairs, pa, pb2, eye, use_warp=False),
+            _relational_term(pairs, pa, pb2, eye, use_warp=False),
             abs=1e-12)
 
 
@@ -575,9 +577,9 @@ def test_struct_floor_toggle():
     zb = {ch: za[ch].copy() for ch in CHANNELS}
     zb["STRUCTURE"] = za["STRUCTURE"] + delta
     pairs = [(0, 0)]
-    sc_on = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+    sc_on = _score(pairs, za, zb, pm_a, pm_b, None, None,
                        use_struct_floor=True)
-    sc_off = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+    sc_off = _score(pairs, za, zb, pm_a, pm_b, None, None,
                         use_struct_floor=False)
     s = float(np.exp(-4.0))
     assert s < 0.5
@@ -587,7 +589,7 @@ def test_struct_floor_toggle():
     assert sc_off["combined"] == pytest.approx(undamped, abs=1e-9)
     assert sc_off["combined"] > sc_on["combined"]
     # Build F default path: no kwarg == False (no hard veto)
-    sc_default = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
+    sc_default = _score(pairs, za, zb, pm_a, pm_b, None, None)
     assert sc_default["combined"] == pytest.approx(undamped, abs=1e-9)
     assert sc_default["combined"] == sc_off["combined"]
     # above the floor both agree
@@ -595,9 +597,9 @@ def test_struct_floor_toggle():
     za2 = {ch: za[ch].copy() for ch in CHANNELS}
     zb2 = {ch: za2[ch].copy() for ch in CHANNELS}
     zb2["STRUCTURE"] = za2["STRUCTURE"] + delta2
-    on2 = COR._score(pairs, za2, zb2, pm_a, pm_b, None, None,
+    on2 = _score(pairs, za2, zb2, pm_a, pm_b, None, None,
                      use_struct_floor=True)
-    off2 = COR._score(pairs, za2, zb2, pm_a, pm_b, None, None,
+    off2 = _score(pairs, za2, zb2, pm_a, pm_b, None, None,
                       use_struct_floor=False)
     assert on2["combined"] == pytest.approx(off2["combined"], abs=1e-12)
 

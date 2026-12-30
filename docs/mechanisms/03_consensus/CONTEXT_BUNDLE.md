@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
+HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -13,34 +13,35 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 - block 1: `__HEADER__`
 - block 2: `owned:p6ext/consensus.py`
-- block 3: `ext:parameters/_text.py:DENSE_NORMALISER`
-- block 4: `ext:perception/chain_flanks.py:planes_from_rgb`
-- block 5: `ext:perception/filters.py:GaborBank`
-- block 6: `ext:perception/filters.py:compute_responses`
-- block 7: `ext:perception/filters.py:opponent_channels`
-- block 8: `ext:perception/local_difference.py:CENTRE_FRAC`
-- block 9: `ext:perception/local_difference.py:DENOM_FLOOR_FRAC`
-- block 10: `ext:perception/local_difference.py:POOL_FRAC`
-- block 11: `ext:perception/local_difference.py:SURROUND_FRAC`
-- block 12: `ext:perception/local_difference.py:bank_sigma`
-- block 13: `caller:p6ext/runner.py:2657`
-- block 14: `caller:p6ext/runner.py:2729`
-- block 15: `caller:p6ext/runner.py:2767`
-- block 16: `caller:scripts/inspect_channels.py:972`
-- block 17: `caller:scripts/inspect_channels.py:1001`
-- block 18: `caller:scripts/inspect_channels.py:1031`
-- block 19: `caller:scripts/eval_figure_iou.py:52`
-- block 20: `caller:scripts/eval_figure_iou.py:110`
-- block 21: `caller:scripts/eval_figure_iou.py:368`
-- block 22: `caller:scripts/make_xray_z8b.py:18`
-- block 23: `caller:scripts/make_xray_z8b.py:124`
-- block 24: `caller:p6ext/enclosure.py:14`
-- block 25: `caller:p6ext/enclosure.py:188`
-- block 26: `caller:p6ext/enclosure.py:237`
-- block 27: `caller:p6ext/figure.py:92`
-- block 28: `caller:p6ext/figure.py:692`
-- block 29: `caller:p6ext/figure.py:858`
-- block 30: `__PINS__`
+- block 3: `ext:matching/m70/placemap_v2_precompute.py:_rgb_to_lab`
+- block 4: `ext:parameters/_text.py:DENSE_NORMALISER`
+- block 5: `ext:perception/chain_flanks.py:planes_from_rgb`
+- block 6: `ext:perception/filters.py:GaborBank`
+- block 7: `ext:perception/filters.py:compute_responses`
+- block 8: `ext:perception/filters.py:opponent_channels`
+- block 9: `ext:perception/local_difference.py:CENTRE_FRAC`
+- block 10: `ext:perception/local_difference.py:DENOM_FLOOR_FRAC`
+- block 11: `ext:perception/local_difference.py:POOL_FRAC`
+- block 12: `ext:perception/local_difference.py:SURROUND_FRAC`
+- block 13: `ext:perception/local_difference.py:bank_sigma`
+- block 14: `caller:p6ext/runner.py:2656`
+- block 15: `caller:p6ext/runner.py:2728`
+- block 16: `caller:p6ext/runner.py:2766`
+- block 17: `caller:scripts/inspect_channels.py:973`
+- block 18: `caller:scripts/inspect_channels.py:1002`
+- block 19: `caller:scripts/inspect_channels.py:1032`
+- block 20: `caller:scripts/eval_figure_iou.py:52`
+- block 21: `caller:scripts/eval_figure_iou.py:111`
+- block 22: `caller:scripts/eval_figure_iou.py:369`
+- block 23: `caller:scripts/make_xray_z8b.py:18`
+- block 24: `caller:scripts/make_xray_z8b.py:125`
+- block 25: `caller:p6ext/enclosure.py:14`
+- block 26: `caller:p6ext/enclosure.py:188`
+- block 27: `caller:p6ext/enclosure.py:237`
+- block 28: `caller:p6ext/figure.py:91`
+- block 29: `caller:p6ext/figure.py:688`
+- block 30: `caller:p6ext/figure.py:854`
+- block 31: `__PINS__`
 
 ### `p6ext/consensus.py:1-785`
 
@@ -126,7 +127,7 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
 
-from matching.m70.placemap import _rgb_to_lab
+from matching.m70.placemap_v2_precompute import _rgb_to_lab
 from perception.chain_flanks import planes_from_rgb
 from perception.filters import GaborBank, compute_responses, opponent_channels
 from perception.local_difference import (CENTRE_FRAC, DENOM_FLOOR_FRAC,
@@ -833,6 +834,56 @@ def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
 
 ```
 
+### `matching/m70/placemap_v2_precompute.py:299-343` — def `_rgb_to_lab`
+
+```python
+def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
+                border_illuminant: bool = False) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """sRGB (uint8 / float 0-255 / float 0-1) -> CIELAB (D65), vectorized.
+
+    [Build F3 / #3] Input scale is normalised by the single ``_rgb01``
+    helper (integer or float-max>1.5 -> /255; float [0, 1] untouched), so
+    a uint8 frame and its float [0, 1] twin produce identical Lab.
+    After illuminant gains, linear values above 1.0 (possible where a
+    gain > 1 amplifies a bright sample) are kept as-is on the
+    ``border_illuminant`` path [Build H]: clipping them saturates a
+    gain-dependent (hence view-dependent) pixel set and distorts a*, b*
+    asymmetrically between views of one object.  This is deliberately
+    NOT a global ``lin /= lin.max()`` rescale either, which would
+    multiply every (including unsaturated) pixel by 1/max and shift
+    a*, b* exposure-dependently.  [Build F3b doc check] The
+    ``grey_world`` branch below keeps its per-pixel ``np.clip(lin, 0, 1)``
+    saturation handling -- no peak rescale anywhere.
+    [Build L / #14 audit] the asymmetry is intentional and pinned by
+    tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
+    """
+    a = _rgb01(rgb)
+    from perception.filters import M_srgb_to_xyz, srgb_to_linear
+
+    lin = srgb_to_linear(a)
+    if grey_world:
+        # Illuminant gains act on linear light, not gamma-coded samples.
+        means = lin.mean(axis=(0, 1))
+        lin = lin * (float(means.mean()) / np.maximum(means, 1e-4))
+        lin = np.clip(lin, 0.0, 1.0)
+    elif border_illuminant:
+        # No global peak rescale: forcing highlights below 1.0 would
+        # multiply every channel by k and shift a*, b* by ~k^(1/3).
+        # [Build H] NO per-pixel saturation clip after gains: gains are
+        # view-dependent (e.g. R x2.8 on a dark blue backdrop), so clipping
+        # at 1.0 saturates DIFFERENT pixel sets in different views of the
+        # same object -- a view-dependent a*/b* distortion measured on
+        # ETH-80 warm pairs.  Linear light > 1 is legitimate radiance
+        # (scene-referred); the cube-root Lab branch handles t > 1.
+        # Sensor saturation belongs to the image itself, upstream.
+        #: [S2.2-4] gains estimated over measurable border pixels
+        #: only (per-channel linear clip/shadow rule, same family
+        #: as _snr_valid_mask) so a clipped border cannot skew them.
+        lin = lin * _border_illuminant_gains(
+            lin, valid=_illuminant_valid_mask(lin))
+    return _lab_from_linear(lin)
+```
+
 ### `parameters/_text.py:304-304` — const `DENSE_NORMALISER`
 
 ```python
@@ -1050,7 +1101,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
     return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
 ```
 
-### caller `p6ext/runner.py:2657-2685` (references `compute_boundary_layers`)
+### caller `p6ext/runner.py:2656-2684` (references `compute_boundary_layers`)
 
 ```python
             _claimed_t.add(tid3)
@@ -1068,7 +1119,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         if _cached is not None and _cached[0] is arr:
             return _cached[1]
         from .consensus import compute_boundary_layers
-        from .figure import _enclosure_map
+        from .enclosure import _enclosure_map
         _layers = compute_boundary_layers(arr)
         _enc, _ = _enclosure_map(arr, arr.ndim == 3, _layers,
                                  texture_ridge=True)
@@ -1084,7 +1135,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         return freeze_fg_motion_frac(
 ```
 
-### caller `p6ext/runner.py:2729-2757` (references `compute_boundary_layers`)
+### caller `p6ext/runner.py:2728-2756` (references `compute_boundary_layers`)
 
 ```python
         # [Part 4] figure gain unconditional; the RW/FB/log-ratio
@@ -1100,7 +1151,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
             _p2d.pop("static_matched:%s" % str(
                 getattr(self, "_cur_part_id", "part")), None)
         import cv2
-        from matching.m70.placemap import _rgb_to_lab
+        from matching.m70.placemap_v2_precompute import _rgb_to_lab
         from .consensus import compute_boundary_layers
         from .figure import (FigureConfig, SeedFilterConfig,
                              TemporalFigurePersistence,
@@ -1118,7 +1169,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
             # [Build Z7f audit fix] cv2 colour conversion and
 ```
 
-### caller `p6ext/runner.py:2767-2795` (references `compute_boundary_layers`)
+### caller `p6ext/runner.py:2766-2794` (references `compute_boundary_layers`)
 
 ```python
             return np.clip(np.round(af), 0, 255).astype(np.uint8)
@@ -1152,7 +1203,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         if _pairs and pm is not None:
 ```
 
-### caller `scripts/inspect_channels.py:972-1000` (references `CAUSE_COLOUR_ONLY`)
+### caller `scripts/inspect_channels.py:973-1001` (references `CAUSE_COLOUR_ONLY`)
 
 ```python
                              for k in CHANNEL_KINDS[ch]}, cap=120)
@@ -1186,7 +1237,7 @@ def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
             return cv2.cvtColor(a, cv2.COLOR_RGB2GRAY) \
 ```
 
-### caller `scripts/inspect_channels.py:1001-1029` (references `CAUSE_MOTION_ONLY`)
+### caller `scripts/inspect_channels.py:1002-1030` (references `CAUSE_MOTION_ONLY`)
 
 ```python
                 if a.ndim == 3 else a
@@ -1220,7 +1271,7 @@ def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
     fig.suptitle(
 ```
 
-### caller `scripts/inspect_channels.py:1031-1059` (references `CAUSE_MULTI`)
+### caller `scripts/inspect_channels.py:1032-1060` (references `CAUSE_MULTI`)
 
 ```python
         f"two different objects\n"
@@ -1275,7 +1326,8 @@ from p6ext.consensus import compute_boundary_layers          # noqa: E402
 from p6ext.figure import (SeedFilterConfig,                   # noqa: E402
                           TemporalFigurePersistence, build_figure,
                           filter_seed_points, seeds_from_points)
-from p6ext.figure import _enclosure_map, _rgb_to_lab          # noqa: E402
+from matching.m70.placemap_v2_precompute import _rgb_to_lab
+from p6ext.enclosure import _enclosure_map
 
 
 # ----------------------------------------------------------------------
@@ -1285,10 +1337,9 @@ def mask_iou(pred: np.ndarray, gt: np.ndarray) -> float:
     """Intersection-over-union of two binary masks.  Two empty
     masks score 1.0 (perfect agreement on absence); empty vs
     non-empty scores 0.0."""
-    p = np.asarray(pred, bool)
 ```
 
-### caller `scripts/eval_figure_iou.py:110-138` (references `compute_boundary_layers`)
+### caller `scripts/eval_figure_iou.py:111-139` (references `compute_boundary_layers`)
 
 ```python
     return m > 127
@@ -1322,7 +1373,7 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
         if image.ndim == 3:
 ```
 
-### caller `scripts/eval_figure_iou.py:368-396` (references `_bank`)
+### caller `scripts/eval_figure_iou.py:369-397` (references `_bank`)
 
 ```python
 
@@ -1374,8 +1425,9 @@ import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from inspect_channels import load_frames
 from p6ext.consensus import compute_boundary_layers
-from p6ext.figure import _diffuse_enclosure, _enclosure_map
 from collections import Counter
+from p6ext.enclosure import _diffuse_enclosure, _enclosure_map
+from matching.m70.placemap_v2_precompute import _view_precompute
 
 _ap = argparse.ArgumentParser()
 _ap.add_argument('--trace-prefix', default='/tmp/z8b_trace_')
@@ -1387,10 +1439,9 @@ os.makedirs(OUT, exist_ok=True)
 PATHS = {'cat1': 'cat1.mov', 'cat5': 'cat5.mov', 'cat3': 'cat3.mov',
          'white': 'zds_32c2f85789855cc883a8483279c75f99.mp4'}
 SHEETS = {'cat1': [15,26,28,38,40,52,53,54], 'cat5': [51,236,239],
-          'cat3': [100], 'white': [5,60,115]}
 ```
 
-### caller `scripts/make_xray_z8b.py:124-152` (references `compute_boundary_layers`)
+### caller `scripts/make_xray_z8b.py:125-153` (references `compute_boundary_layers`)
 
 ```python
     _ce = Counter()
@@ -1526,9 +1577,10 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     the enclosure clipped to 1.0 across ~95% of real frames.
 ```
 
-### caller `p6ext/figure.py:92-120` (references `CAUSE_COLOUR_ONLY`)
+### caller `p6ext/figure.py:91-119` (references `CAUSE_COLOUR_ONLY`)
 
 ```python
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -1541,15 +1593,11 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            distance_transform_edt, gaussian_filter, label,
                            sobel, uniform_filter)
 
-from matching.m70.placemap import _rgb_to_lab
-from perception.chain_flanks import planes_from_rgb  # noqa: F401 (re-export; enclosure uses its own)
+from matching.m70.placemap_v2_precompute import _rgb_to_lab
 from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
                              CAUSE_MOTION_ONLY, CAUSE_MULTI,
                              CAUSE_TEXTURE_ONLY, BoundaryLayers)
-from p6ext.enclosure import (_SP_FREE_CACHE, _SP_KAPPA, _SP_K_LAM,  # noqa: F401
-                           _SP_WORK, _diffuse_enclosure,  # noqa: F401
-                           _enclosure_map, _sp_assemble,  # noqa: F401
-                           _texture_ridge)  # noqa: F401  (re-exported; moved Step 1)
+from p6ext.enclosure import _enclosure_map
 
 # cause code -> reporting barrier weight multiplier (luminance down)
 _CAUSE_W = {
@@ -1558,9 +1606,12 @@ _CAUSE_W = {
     CAUSE_TEXTURE_ONLY: 0.85,
     CAUSE_MOTION_ONLY: 0.85,
     CAUSE_LUMINANCE_ONLY: 0.25,
+}
+
+
 ```
 
-### caller `p6ext/figure.py:692-720` (references `BoundaryLayers`)
+### caller `p6ext/figure.py:688-716` (references `BoundaryLayers`)
 
 ```python
     if len(kept_idx) < int(cfg.min_kept_points):
@@ -1594,7 +1645,7 @@ def _barrier_weight(layers: BoundaryLayers, cfg: FigureConfig,
         if m.any():
 ```
 
-### caller `p6ext/figure.py:858-886` (references `BoundaryLayers`)
+### caller `p6ext/figure.py:854-882` (references `BoundaryLayers`)
 
 ```python
         # dark uint8 frame with max <= 1 missed the > 1.5 test).

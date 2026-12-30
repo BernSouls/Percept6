@@ -809,7 +809,7 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     if live_ids is not None and anchors is not None:
         _live = set(live_ids)
         _n_keep = sum(1 for _n in anchors if _n in _live)
-        from matching.m70.placemap import PLACE_MIN as _PLACE_MIN
+        from matching.m70.placemap_v2_precompute import PLACE_MIN as _PLACE_MIN
         if _n_keep >= int(_PLACE_MIN):
             _anchored = set(anchors)
             _dead = [n for n in anchors if n not in _live]
@@ -1576,6 +1576,12 @@ def size_ratio(parent_scale: float, child_scale: float,
     return None
 ```
 
+### `matching/m70/placemap_v2_precompute.py:25-25` — const `PLACE_MIN`
+
+```python
+PLACE_MIN: int = 100
+```
+
 ### `matching/m70/salience.py:275-293` — class `CommonFateSocket`
 
 ```python
@@ -1635,17 +1641,17 @@ from collections import deque
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 ```
 
-### caller `p6ext/runner.py:21-49` (references `Evidence`)
+### caller `p6ext/runner.py:22-50` (references `Evidence`)
 
 ```python
-from matching.m70 import frontend
 from matching.m70 import query_weighting as QW
 from matching.m70.camera_adapter import validate_rotation
 from matching.m70 import bundle3d as _bundle3d
 from matching.m70 import dorsal as _dorsal
 from matching.m70.continuity import build_channel_geometries, extract_form_cues
 from matching.m70.contracts import CHANNELS, PlaceMap
-from matching.m70.correspondence import NoCorrespondence, _unified_channel_sum, match_pair
+from matching.m70.correspondence import NoCorrespondence, match_pair
+from matching.m70.correspondence_score import _unified_channel_sum
 from matching.m70.placemap import build_place_map
 from matching.m70.verify3d import (cloud_depth_order_edges,
                                    depth_order_agreement, planar_twin,
@@ -1665,11 +1671,11 @@ from . import partgraph as _partgraph
 from .memory_attention import (AttentionConfig, AttentionVerdict,
                                MemoryAttention, try_snapshot)
 from .attention_cfg import get_attn
-from .ego_cohort import (_ego_similarity_2d, _epoch_order,  # noqa: F401
-                       _founding_cohort)  # noqa: F401
+from .ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
+from .freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
 ```
 
-### caller `p6ext/runner.py:89-117` (references `Lifecycle`)
+### caller `p6ext/runner.py:88-116` (references `Lifecycle`)
 
 ```python
     except Exception:
@@ -1737,13 +1743,14 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
     tmax = min(max(targets) + 1, len(frames) - 1)
 ```
 
-### caller `scripts/inspect_memory.py:1-20` (references `Evidence`)
+### caller `scripts/inspect_memory.py:1-21` (references `Evidence`)
 
 ```python
 """Memory X-ray inspector (READ-ONLY): see what Percept6 holds per frame.
 
-Runs the exact Build-Z3 closed-loop setup of
-``scripts/pc_eval_cues_video.py`` (``closed_loop_on``: ego gate +
+Runs the exact Build-Z3 closed-loop setup (the former
+``scripts/pc_eval_cues_video.py`` harness, deleted Phase 1;
+``closed_loop_on``: ego gate +
 rigidity-2D + ordinal depth edges + top-down feedback + a SEPARATE
 ``accumulate_2d`` Evidence sink; strict 2D contract
 ``depths=None, R_cam_part=None, c_cam=None, fg_mask=None``) over a
@@ -1762,7 +1769,7 @@ plain data, then renders:
 
 ```
 
-### caller `scripts/inspect_memory.py:49-77` (references `Evidence`)
+### caller `scripts/inspect_memory.py:50-78` (references `Evidence`)
 
 ```python
 import numpy as np
@@ -1796,14 +1803,14 @@ COMP_COLORS = ["#ff6b6b", "#4db8ff", "#ffd166", "#7dff6a", "#c792ff",
 
 ```
 
-### caller `scripts/inspect_memory.py:1624-1652` (references `Evidence`)
+### caller `scripts/inspect_memory.py:1625-1653` (references `Evidence`)
 
 ```python
     stored, view0 = PEV.enroll(frames, tag, tmp_root, **_z5_enroll)
     static = _extract_static(view0)
     print(f"[{tag}] dense maps: {sorted(static['maps'])}; graph nodes="
           f"{static['graph_n_nodes']} edges={len(static['graph_edges'])}", flush=True)
-    # exact closed_loop_on setup from pc_eval_cues_video.py
+    # exact closed_loop_on setup (ex-pc_eval_cues_video.py)
     z4_kw = {}
     if args.enable_z4 or args.enable_z5:
         z4_kw = dict()
@@ -1966,7 +1973,7 @@ def run(tag):
             fg = []
 ```
 
-### caller `scripts/make_xray_z8b.py:284-312` (references `EgoObs`)
+### caller `scripts/make_xray_z8b.py:285-313` (references `EgoObs`)
 
 ```python
         'motion_parallax_observable_frames': sum(
@@ -2000,7 +2007,7 @@ def render_parallax_strip():
     far = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
 ```
 
-### caller `scripts/make_xray_z8b.py:326-354` (references `tracked`)
+### caller `scripts/make_xray_z8b.py:327-355` (references `tracked`)
 
 ```python
     cue_bare = motion_parallax_order(pm, field, GlobalMotion((320., 240.)), EgoRegime.TRANSLATION_PARALLAX, fg_weights=fw0)
@@ -2032,108 +2039,6 @@ def render_parallax_strip():
     cue_y = motion_parallax_order(pm_y, field_y, GlobalMotion((320., 240.)), obs_y, fg_weights={p: 0.0 for p in ids_y})
     fig, axs = plt.subplots(1, 4, figsize=(19, 5))
     axs[0].set_facecolor("black")
-```
-
-### caller `scripts/pc_eval_cues_video.py:7-35` (references `Evidence`)
-
-```python
-pyramidal-LK + Shi-Tomasi replenishment machinery as
-pc_eval_video.py (imported, not duplicated; pc_eval_video.py itself
-is untouched).
-
-Modes:
-  --cues off   strict legacy runner (all Build Z/Z2 flags False)
-  --cues on    enable_ego_gate + enable_rigidity_2d +
-               allow_ordinal_depth_edges (optional --ablate <cue>)
-  --cues both  run off then on per video (combined JSON)
-
-Per-run stats: ego regime counts, tracked-map/drift-valid frames,
-ref2d refreshes, rigidity_2d verdicts + top abstain reasons,
-common-fate observability (incl. static_object_hold), per-cue
-observable frames + mean edges (motion_parallax / occlusion /
-texture_gradient / fused), L5 Evidence totals, crash count.
-
-In OFF mode the ego-regime counts come from a driver-side
-classify_ego_regime diagnostic on the same track arrays (read-only;
-the runner's gate stays False and untouched).  In ON mode they come
-from runner.last_ego_obs.
-
-Usage:
-  .venv/bin/python scripts/pc_eval_cues_video.py \
-      --videos cat1.mov cat3.mov cat5.mov --cues both \
-      --out docs/verification/z2-cat-results.json
-"""
-from __future__ import annotations
-
-import argparse
-```
-
-### caller `scripts/pc_eval_cues_video.py:37-65` (references `Evidence`)
-
-```python
-import sys
-import tempfile
-import time
-from collections import Counter
-from pathlib import Path
-
-import cv2
-import numpy as np
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import pc_eval_video as PEV  # noqa: E402
-from p6ext.accumulate import Evidence  # noqa: E402
-from p6ext.ego import EgoRegime, classify_ego_regime  # noqa: E402
-from p6ext.runner import Stage1Runner  # noqa: E402
-
-CUE_NAMES = ("motion_parallax", "occlusion", "texture_gradient",
-             "common_fate")
-
-
-def load_video(path, width, max_frames, stride):
-    cap = cv2.VideoCapture(str(path))
-    if not cap.isOpened():
-        raise SystemExit(f"cannot open video: {path}")
-    frames, idx, total = [], 0, 0
-    while True:
-        ok, fr = cap.read()
-```
-
-### caller `scripts/pc_eval_cues_video.py:88-116` (references `Evidence`)
-
-```python
-    tag = Path(path).stem
-    tmp_root = tempfile.mkdtemp(prefix="z3_cues_")
-    stored, view0 = PEV.enroll(frames, tag, tmp_root)
-    kw = {}
-    if cues_on:
-        kw = dict(enable_ego_gate=True, enable_rigidity_2d=True,
-                  allow_ordinal_depth_edges=True,
-                  ablate_cues=(ablate,) if ablate else ())
-        if mode == "closed_loop_on":
-            kw["enable_top_down_feedback"] = True
-    runner = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
-                          **kw)
-    evidence2d = None
-    if mode == "closed_loop_on":
-        # [Build Z3] SEPARATE 2D Evidence sink: REFRESHED_2D keyframe
-        # activity is logged here, never in 3D Evidence.totals().
-        evidence2d = Evidence(runner._score)
-        runner.controller.ports.accumulate_2d = evidence2d
-    tracker = PEV.LKTracks()
-    tracker.seed_from_graph(view0.graph.subgraph.anchor_of_node)
-    grays = [PEV._track_gray(f) for f in frames]
-    tracks_by_t = [None] * len(frames)
-    for t in range(1, len(frames)):
-        tracks_by_t[t] = tracker.step(grays[t - 1], grays[t])
-
-    ego_counts = Counter({r.name: 0 for r in EgoRegime})
-    legacy_ego = Counter()
-    drift_valid_frames = 0
-    tracked_map_frames = 0
 ```
 
 ### caller `scripts/pc_eval_video.py:45-73` (references `DeformGraph`)
@@ -2236,71 +2141,6 @@ def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
 
     def cu_wrap(by_channel, fuse_channels, curves, combo, weights, conf):
         s = _cu(by_channel, fuse_channels, curves, combo, weights, conf)
-```
-
-### caller `scripts/pc_eval_w_trackA_bonn.py:477-505` (references `fit_similarity_2d`)
-
-```python
-                    ages=[age_hist[t].get(i,0) for i in ids]
-                    wh=(fr.shape[1],fr.shape[0])
-                    _bt,_bstd=_border_textured(grays[t])
-                    if len(ids):
-                        bg_mask,split_mode=split_bg_fg(prev_xy,cur_xy,ages,wh,bg_disp_px=1.0,seed=t,border_textured=_bt,return_mode=True)
-                    else:
-                        bg_mask=np.zeros(0,bool); split_mode="empty"
-                    fg_ids=[i for i,b in zip(ids,bg_mask) if not b]
-                    if isinstance(split_mode, str) and split_mode.startswith("abstain"): fg_ids = []  # [Z9.5 Bug A] abstain: honest unobservable ego, never fg = ~bg
-                depths=None;depth_diag={}
-                R_cam=recs[t].R_wc; c_cam=R_cam@(-recs[t].C); ref_dist=float(np.linalg.norm(recs[t].C))
-                if t>=1 and runner.current_map is not None:
-                    t2=(t-2) if causal else min(t+1,n-1)
-                    if t2>=0 and t2!=t-1 and t2<len(pos_hist):
-                        from p6ext.deform import fit_similarity_2d
-                        pm_cur=runner.current_map
-                        # [Build Y] identity-based association.
-                        # pm_cur places live at epoch t-1: match them
-                        # to tracks AT t-1 (nearest <=3px, same epoch,
-                        # so the threshold is honest), then follow the
-                        # SAME track id to pos_hist[t2] (LKTracks ids
-                        # persist across the stride steps; pos_hist is
-                        # one tracker stepped frame by frame).  Was:
-                        # pm_cur matched directly against pos_hist[t2]
-                        # by raw image distance -- at stride 20 the
-                        # t-1->t2 motion is >>3px, so nearly every
-                        # place was rejected -- and `continue` then
-                        # SKIPPED runner.step_frame entirely, silently
-                        # dropping frames from the runner sequence.
-```
-
-### caller `scripts/pc_eval_w_trackA_bonn.py:584-609` (references `DeformGraph`)
-
-```python
-    out={"stride":a.stride,"n_frames":n,"first_wh":list(first_wh),
-         "focal_px":float(0.5*(K[0,0]+K[1,1])),
-         "frame0_depth_m":{"min":float(v0.min()),"median":float(np.median(v0)),"max":float(v0.max()),"n_valid":int(len(v0))},
-         "intrinsics":{"fx":FX,"fy":FY,"cx":CX,"cy":CY,"dist":DIST.tolist()},
-         "reprojection":rep,
-         "case_diagnostic":diag,
-         "enrollment":{"n_places0":len(pm0.places),"n_fused":len(fused),"n_lifted":n_lifted,"n_obs":n_obs,
-                       "a0":a0,"b0":b0,"fit_n":fit_n},
-         "runs":results}
-    Path(a.out).write_text(json.dumps(out,indent=1,default=str))
-    print("wrote",a.out,flush=True)
-
-_deform_step_log=[]
-def _make_wrapped_deform_step():
-    _orig=_defmod.DeformGraph.step
-    def _wrapped(self, obs):
-        res=_orig(self, obs)
-        info=res[1] if isinstance(res,tuple) and len(res)>1 else {}
-        M=len(getattr(self,"G",[]))
-        _deform_step_log.append({"n_obs":info.get("n_obs"),"prior_driven_frac":info.get("prior_driven_frac"),"M":M})
-        return res
-    return _wrapped
-_defmod.DeformGraph.step=_make_wrapped_deform_step()
-
-if __name__=="__main__":
-    main()
 ```
 
 ### caller `p6ext/adapters.py:1-17` (references `AnchorResult`)

@@ -19,6 +19,9 @@ from matching.m70 import correspondence as COR
 from matching.m70 import frontend
 from matching.m70 import placemap as PM
 from matching.m70 import recognition as REC
+from matching.m70.correspondence_score import _score
+from matching.m70.placemap_frame import figure_weight_map
+from matching.m70.placemap_v2_precompute import FIGURE_BORDER_FRAC, _rgb_to_lab, colour_fields
 
 
 def _reads(pid, version="v1", seed=None, value=0.5, scales=False):
@@ -99,9 +102,9 @@ def test_border_illuminant_beats_grey_world_and_clutter_abstains():
     scene[obj] = (200, 30, 30)
     warm = np.clip(scene.astype(np.float64) * np.array([1.3, 1.0, 0.7]),
                    0, 255).astype(np.uint8)
-    _L0, A0, B0 = PM.colour_fields(scene, "none")
-    _L1, A1, B1 = PM.colour_fields(warm, "border_illuminant")
-    _L2, A2, B2 = PM.colour_fields(warm, "grey_world")
+    _L0, A0, B0 = colour_fields(scene, "none")
+    _L1, A1, B1 = colour_fields(warm, "border_illuminant")
+    _L2, A2, B2 = colour_fields(warm, "grey_world")
     err_border = float(np.hypot(A1[5, 5] - A0[5, 5], B1[5, 5] - B0[5, 5]))
     err_grey = float(np.hypot(A2[5, 5] - A0[5, 5], B2[5, 5] - B0[5, 5]))
     assert err_border < 0.5 * err_grey
@@ -167,9 +170,9 @@ def test_pava_coverage_and_dustbin_llr_hooks():
     za = {ch: np.full((n, C.READOUT_DIMS[ch]), 0.5) for ch in CHANNELS}
     zb = {ch: za[ch].copy() for ch in CHANNELS}
     pairs = [(0, 0), (1, 1), (2, 2)]
-    base = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+    base = _score(pairs, za, zb, pm_a, pm_b, None, None,
                       coverage_mode="separate")
-    got = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+    got = _score(pairs, za, zb, pm_a, pm_b, None, None,
                      coverage_llr=cov)
     assert got["coverage_llr_applied"] is True
     assert got["coverage_base"] == pytest.approx(base["combined"], abs=1e-12)
@@ -215,7 +218,7 @@ def test_pava_coverage_and_dustbin_llr_hooks():
 def test_border_gate_is_one_shared_cielab_rule():
     h = w = 64
     img = np.full((h, w, 3), 60, dtype=np.uint8)
-    bw = max(1, int(round(min(h, w) * PM.FIGURE_BORDER_FRAC)))
+    bw = max(1, int(round(min(h, w) * FIGURE_BORDER_FRAC)))
     border = np.zeros((h, w), dtype=bool)
     border[:bw, :] = True
     border[-bw:, :] = True
@@ -226,10 +229,10 @@ def test_border_gate_is_one_shared_cielab_rule():
     pat = np.where((yy + xx) % 2 == 0, 10, 97).astype(np.uint8)
     img[border] = pat[border][:, None]
     img[20:44, 20:44] = (180, 120, 80)
-    _, uniform = PM.figure_weight_map(img)
+    _, uniform = figure_weight_map(img)
     assert uniform is False
-    Lb, Ab, Bb = PM.colour_fields(img, "border_illuminant")
-    Ln, An, Bn = PM.colour_fields(img, "none")
+    Lb, Ab, Bb = colour_fields(img, "border_illuminant")
+    Ln, An, Bn = colour_fields(img, "none")
     assert Lb == pytest.approx(Ln, abs=1e-12)
     assert Ab == pytest.approx(An, abs=1e-12)
     assert Bb == pytest.approx(Bn, abs=1e-12)
@@ -244,9 +247,9 @@ def test_border_illuminant_does_not_rescale_global_peak():
     target = float(lin_bg.mean())
     enc = np.where(target <= 0.0031308, 12.92 * target,
                    1.055 * target ** (1.0 / 2.4) - 0.055)
-    Lexp, _, _ = PM._rgb_to_lab(
+    Lexp, _, _ = _rgb_to_lab(
         np.full((1, 1, 3), enc * 255.0, dtype=float))
-    L, A, B = PM.colour_fields(scene, "border_illuminant")
+    L, A, B = colour_fields(scene, "border_illuminant")
     assert float(L[2, 2]) == pytest.approx(float(Lexp[0, 0]), abs=0.5)
     assert float(A[2, 2]) == pytest.approx(0.0, abs=1e-3)
     assert float(B[2, 2]) == pytest.approx(0.0, abs=1e-3)

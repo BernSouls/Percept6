@@ -87,7 +87,7 @@ def test_f10_consensus_uint8_dark_frame_is_dark():
 def test_f10_texture_ridge_noise_floor():
     from types import SimpleNamespace
 
-    from p6ext.figure import _texture_ridge
+    from p6ext.enclosure import _texture_ridge
     h, w = 48, 48
     # high-coherence stripes of tiny amplitude: coh ~1, but the
     # texture magnitude (~0.008) is far below the 0.07 floor.

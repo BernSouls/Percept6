@@ -9,6 +9,7 @@ F23 figure active-crop translation invariance (bit-preservation pin)
 """
 import numpy as np
 import pytest
+from matching.m70.correspondence_score import _extra_agreement
 
 cv2 = pytest.importorskip("cv2")
 cv2.setNumThreads(1)
@@ -152,15 +153,15 @@ def test_f21_planar_scene_still_verifies():
 
 # ---------------------------------------------------------------- F22
 def test_f22_extra_dict_cache_bounded():
-    from matching.m70 import correspondence as C
-    C._EXTRA_DICT_CACHE.clear()
+    from matching.m70.correspondence_proposals import _EXTRA_DICT_CACHE
+    _EXTRA_DICT_CACHE.clear()
     ea = (("turn_rad", 0.1),)
     for i in range(5000):
         eb = (("turn_rad", 0.1 + i * 1e-4),)
-        v = C._extra_agreement(ea, eb)
+        v = _extra_agreement(ea, eb)
         assert 0.0 <= v <= 1.0
-    assert len(C._EXTRA_DICT_CACHE) <= 4096
-    C._EXTRA_DICT_CACHE.clear()
+    assert len(_EXTRA_DICT_CACHE) <= 4096
+    _EXTRA_DICT_CACHE.clear()
 
 
 # ---------------------------------------------------------------- F23

@@ -1,5 +1,3 @@
-            "track_ids": {pl.place_id: self.tracks.track_of(pl.place_id)
-                          for pl in self._pm.places
                           if self.tracks.track_of(pl.place_id) is not None},
         })
 
@@ -1054,8 +1052,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
-    from matching.m70.placemap import (_polarity_and_coherence, _view_precompute,
-                                       colour_fields, smoothed_grey_grad)
+    from matching.m70.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
+    from matching.m70.placemap_v2_precompute import _view_precompute, colour_fields
 
     fields = frontend.load_fields(path) if view_fields is None else view_fields
     img, field = fields.image, fields.dense
@@ -1709,7 +1707,7 @@ class PlaceMap:
                    colour_constancy=d.get("colour_constancy", "none"))
 ```
 
-### `matching/m70/correspondence.py:65-66` — class `NoCorrespondence`
+### `matching/m70/correspondence.py:49-50` — class `NoCorrespondence`
 
 ```python
 class NoCorrespondence(ValueError):

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 10_geometry_3d
 
-HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
+HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -21,8 +21,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 6: `ext:matching/m70/contracts.py:READOUT_DIMS`
 - block 7: `ext:matching/m70/contracts.py:descriptor_version_for_dims`
 - block 8: `caller:p6ext/runner.py:9`
-- block 9: `caller:p6ext/runner.py:55`
-- block 10: `caller:p6ext/runner.py:503`
+- block 9: `caller:p6ext/runner.py:54`
+- block 10: `caller:p6ext/runner.py:502`
 - block 11: `caller:scripts/co3d_eval_adapter.py:5`
 - block 12: `caller:scripts/co3d_eval_adapter.py:48`
 - block 13: `caller:scripts/co3d_eval_adapter.py:221`
@@ -2090,7 +2090,8 @@ from matching.m70 import bundle3d as _bundle3d
 from matching.m70 import dorsal as _dorsal
 from matching.m70.continuity import build_channel_geometries, extract_form_cues
 from matching.m70.contracts import CHANNELS, PlaceMap
-from matching.m70.correspondence import NoCorrespondence, _unified_channel_sum, match_pair
+from matching.m70.correspondence import NoCorrespondence, match_pair
+from matching.m70.correspondence_score import _unified_channel_sum
 from matching.m70.placemap import build_place_map
 from matching.m70.verify3d import (cloud_depth_order_edges,
                                    depth_order_agreement, planar_twin,
@@ -2099,10 +2100,9 @@ from perception.local_difference import DenseField
 
 from .accumulate import Evidence
 from .adapters import require_frame, verify_anchor
-from .deform import DeformGraph, fit_similarity_2d
 ```
 
-### caller `p6ext/runner.py:55-83` (references `verify_cloud`)
+### caller `p6ext/runner.py:54-82` (references `verify_cloud`)
 
 ```python
 #: [Phase A3c] THE frozen sigma convention (px) shared by every
@@ -2136,7 +2136,7 @@ def _corr_arrays(cloud, corr, kw):
             pairs = [(by[k], tuple(map(float, v)))
 ```
 
-### caller `p6ext/runner.py:503-531` (references `VerificationResult`)
+### caller `p6ext/runner.py:502-530` (references `VerificationResult`)
 
 ```python
         self._persist2d = {}

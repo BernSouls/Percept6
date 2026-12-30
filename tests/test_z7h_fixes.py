@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
 import p6ext.figure as FIG
 from p6ext.consensus import compute_boundary_layers
-from p6ext.figure import (TemporalFigurePersistence, _diffuse_enclosure,
-                          build_figure, seeds_from_points)
+from p6ext.figure import TemporalFigurePersistence, build_figure, seeds_from_points
+from p6ext.enclosure import _diffuse_enclosure
 from p6ext.memory_attention import PlaceSnapshot, _colour_prototype
 from p6ext.runner import Stage1Runner
 

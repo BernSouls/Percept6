@@ -327,8 +327,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
-    from matching.m70.placemap import (_polarity_and_coherence, _view_precompute,
-                                       colour_fields, smoothed_grey_grad)
+    from matching.m70.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
+    from matching.m70.placemap_v2_precompute import _view_precompute, colour_fields
 
     fields = frontend.load_fields(path) if view_fields is None else view_fields
     img, field = fields.image, fields.dense
@@ -1166,7 +1166,7 @@ def _sample_lab(L_map, A_map, B_map, x, y,
     pixel value is returned (the caller then sees a clipped read and
     the step logic treats it as before).
     """
-    from matching.m70.placemap import _box_mean
+    from matching.m70.placemap_readouts import _box_mean
     h, w = L_map.shape[:2]
     ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
     iy = int(round(np.clip(float(y), 0.0, h - 1.0)))

@@ -21,6 +21,7 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
+from matching.m70.correspondence_score import _score
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 
@@ -177,7 +178,7 @@ def test_unified_skips_coverage_multiply_and_modifiers():
     def run(**over):
         k = dict(kw)
         k.update(over)
-        return COR._score(pairs3, za, zb, pm_a, pm_b, None, None, **k)
+        return _score(pairs3, za, zb, pm_a, pm_b, None, None, **k)
 
     out_u = run(unified_fusion=True, coverage_mode="multiply",
                 coverage_llr=None)

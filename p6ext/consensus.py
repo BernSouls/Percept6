@@ -79,7 +79,7 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
 
-from matching.m70.placemap import _rgb_to_lab
+from matching.m70.placemap_v2_precompute import _rgb_to_lab
 from perception.chain_flanks import planes_from_rgb
 from perception.filters import GaborBank, compute_responses, opponent_channels
 from perception.local_difference import (CENTRE_FRAC, DENOM_FLOOR_FRAC,

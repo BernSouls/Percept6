@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from matching.m70 import frontend, placemap as PM                    # noqa: E402
+from matching.m70.placemap_frame import figure_weight_map
+from matching.m70.placemap_v2_precompute import PLACE_MIN
 
 
 def _synthetic_image(h: int = 96, w: int = 96):
@@ -112,7 +114,7 @@ def _coords(pm, *, rotate=False, h=96, w=96):
 
 def test_a2_uniform_border_soft_figure_weight_prefers_object():
     img, mask = _synthetic_image()
-    wmap, uniform = PM.figure_weight_map(img)
+    wmap, uniform = figure_weight_map(img)
     assert uniform is True
     assert float(wmap[mask].mean()) > 0.75
     # border pixels are the backdrop itself
@@ -134,7 +136,7 @@ def test_a2_uniform_border_soft_figure_weight_prefers_object():
           "weighted", len(weighted), "of", len(pm.places))
     assert frac >= 0.90
     # backdrop-only Places are down-weighted but never deleted
-    assert len(pm.places) >= PM.PLACE_MIN
+    assert len(pm.places) >= PLACE_MIN
     assert min(p.figure_weight for p in pm.places) < 0.5
 
 
@@ -150,7 +152,7 @@ def test_a2_cluttered_border_abstains_with_weight_one():
                                    dtype=np.uint8)
     img[:, -border:] = rng.integers(0, 256, (img.shape[0], border, 3),
                                     dtype=np.uint8)
-    wmap, uniform = PM.figure_weight_map(img)
+    wmap, uniform = figure_weight_map(img)
     assert uniform is False
     assert np.allclose(wmap, 1.0)
     pm = _build(img)

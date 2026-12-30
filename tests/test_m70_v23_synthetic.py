@@ -19,6 +19,9 @@ from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
 from matching.m70 import calibration as CAL                        # noqa: E402
 from matching.m70 import correspondence as COR                     # noqa: E402
 from matching.m70 import variable_similarity as VS                 # noqa: E402
+from matching.m70.correspondence_proposals import _pose_bins_agree, _vote_conflict
+from matching.m70.correspondence_refine import _refine
+from matching.m70.correspondence_score import _score
 
 
 # ---------------------------------------------------------------- helpers
@@ -146,10 +149,10 @@ def test_block_d_displaced_counterpart_found_by_union_best_not_local():
     A = np.eye(2)
     t = np.zeros(2)
     d_union, d_local = {}, {}
-    pairs_u, _A, _t = COR._refine(
+    pairs_u, _A, _t = _refine(
         pm_a, pm_b, A, t, np.array([50.0, 50.0]), pb_xy,
         assign_mode="union_best", diag_out=d_union)
-    pairs_l, _A2, _t2 = COR._refine(
+    pairs_l, _A2, _t2 = _refine(
         pm_a, pm_b, A, t, np.array([50.0, 50.0]), pb_xy,
         assign_mode="local", diag_out=d_local)
     assert (3, 3) in pairs_u
@@ -187,7 +190,7 @@ def test_block_e_coverage_aware_stats_and_relational_without_edges():
     za = {ch: rng.normal(size=(n, 8)) for ch in CHANNELS}
     zb = {ch: za[ch] + 0.05 for ch in CHANNELS}
     pairs = [(k, k) for k in range(n)]
-    sc = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+    sc = _score(pairs, za, zb, pm_a, pm_b, None, None,
                     a_matrix=np.eye(2))
     assert sc["matched_pair_count"] == n
     assert sc["coverage"] == pytest.approx(1.0)
@@ -202,24 +205,24 @@ def test_block_e_coverage_aware_stats_and_relational_without_edges():
         places=[SimpleNamespace(anchor=(1.5 * float(k), 0.0))
                 for k in range(n)],
         place_ids=tuple("q%03d" % k for k in range(n)))
-    sc_mis = COR._score(pairs, za, zb, pm_a, pm_b_mis, None, None,
+    sc_mis = _score(pairs, za, zb, pm_a, pm_b_mis, None, None,
                         a_matrix=np.eye(2))
     assert 0.0 <= sc_mis["relational"] < sc["relational"]
 
 
 # ------------------------------------------------- Block F vote diagnostic
 def test_block_f_adjacent_pose_bins_agree_and_disjoint_conflict():
-    assert COR._pose_bins_agree((0, 0, 0), (1, 0, 0))
-    assert COR._pose_bins_agree((0, 0, 0), (23, 0, 0))
-    assert not COR._pose_bins_agree((0, 0, 0), (2, 0, 0))
-    assert not COR._pose_bins_agree((0, 0, 0), (0, 2, 0))
+    assert _pose_bins_agree((0, 0, 0), (1, 0, 0))
+    assert _pose_bins_agree((0, 0, 0), (23, 0, 0))
+    assert not _pose_bins_agree((0, 0, 0), (2, 0, 0))
+    assert not _pose_bins_agree((0, 0, 0), (0, 2, 0))
     k = (5, 1, 1)
     tops = {ch: ((5, 1, 1) if i < 2 else (7, 1, 1))
             for i, ch in enumerate(CHANNELS)}
-    assert COR._vote_conflict(tops, k) == pytest.approx(0.5)
+    assert _vote_conflict(tops, k) == pytest.approx(0.5)
     adj = {ch: ((5, 1, 1) if i < 2 else (4, 0, 2))
            for i, ch in enumerate(CHANNELS)}
-    assert COR._vote_conflict(adj, k) == 0.0
+    assert _vote_conflict(adj, k) == 0.0
 
 
 def test_block_f_unpruned_proposals_reach_per_channel_diagnostic(monkeypatch):

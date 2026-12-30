@@ -1,6 +1,3 @@
-        """End-of-frame internal lifting for the NEXT frame.
-
-        Window of the last <=3 current PlaceMaps with real caller
         poses; orbit_depth on each window pair reframed into the
         current frame, fused per current place.  Ortho px depths are
         converted with the caller-supplied metric anchor
@@ -394,7 +391,7 @@
         if _cached is not None and _cached[0] is arr:
             return _cached[1]
         from .consensus import compute_boundary_layers
-        from .figure import _enclosure_map
+        from .enclosure import _enclosure_map
         _layers = compute_boundary_layers(arr)
         _enc, _ = _enclosure_map(arr, arr.ndim == 3, _layers,
                                  texture_ridge=True)
@@ -464,7 +461,7 @@
             _p2d.pop("static_matched:%s" % str(
                 getattr(self, "_cur_part_id", "part")), None)
         import cv2
-        from matching.m70.placemap import _rgb_to_lab
+        from matching.m70.placemap_v2_precompute import _rgb_to_lab
         from .consensus import compute_boundary_layers
         from .figure import (FigureConfig, SeedFilterConfig,
                              TemporalFigurePersistence,
@@ -2153,3 +2150,5 @@
             # [Build S] {place_id: track_id} snapshot: TrackIDMap.bind
             # pops old place_ids on rebind, so retroactive keyframe
             # consumers must read identity from HERE, not the live map.
+            "track_ids": {pl.place_id: self.tracks.track_of(pl.place_id)
+                          for pl in self._pm.places

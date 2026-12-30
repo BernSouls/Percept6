@@ -81,3 +81,72 @@ points up to `max_out_frac=0.1` with refit ([Phase A3],
 `p6ext/rigidity.py:188-245`). `perspective_relief_px` similarly
 moved max→p90 ([Build V], rigidity.py:36-58: one z=30 pin had
 inflated the acceptance gate to 26.2px).
+
+## Addendum (Cleanup Phase 1, from `ca50db3`): deletions & shim removal
+
+Whole-repo reference audit (code + tests + scripts; build bundles and
+historical findings prose excluded) before every deletion. Git history
+is the archive; no `_old/` copies made.
+
+**Deleted scripts (zero live callers/test imports after audit):**
+`scripts/make_z8d_scoreboard.py`, `scripts/make_z9_scoreboard.py`
+(only a docstring mention in `make_z95_scoreboard.py`, updated),
+`scripts/z9_grower_ablation.py`, `scripts/trackb_check.py`,
+`scripts/trackb_unmasked.py`, `scripts/runner_only.py`,
+`scripts/ruler_rigorous.py` (referenced nothing live; its only
+`pc_eval_w_trackA_bonn` mention was a comment),
+`scripts/pc_eval_build_g.py`, `scripts/pc_eval_build_j.py`,
+`scripts/pc_eval_build_l.py`, `scripts/pc_eval_w_trackA_bonn.py`
+(only comment mentions in the two deleted scripts above),
+`scripts/pc_eval_w_trackB_animals.py`, `scripts/pc_eval_cues_video.py`
+(only docstring/comment mentions in `inspect_memory.py`).
+
+**Deleted JSON snapshots (superseded by Phase D/E outputs; no live
+readers):** `xray_z8d/scoreboard.json` and `xray_z9/scoreboard.json`
+(superseded by `xray_z9_5/scoreboard.json`), `xray_z9/grower_ablation.json`
+(generator deleted), `xray_z5/channel_stats.json`,
+`xray_z6/channel_stats.json`, `xray_z7a/channel_stats.json`
+(superseded by `xray_channels/channel_stats.json`). Kept baselines:
+`xray_z9_5/scoreboard*.json`, `xray_channels/channel_stats.json` + PNGs,
+`xray_2_5b/summary.json` + `phaseE_analysis.json`, and all per-build
+`stats.json` records (unique historicals, not duplicates).
+
+**Kept scripts with exact live callers (verified):**
+`pc_eval_video.py` — imported by `tests/test_build_t.py`,
+`test_build_u.py`, `test_build_v.py`, `test_z9_phase2.py`; path-loaded
+by `test_z7a_consensus.py`. `pc_eval_build_f.py` — path-loaded by
+`test_build_f2_v2_invariants.py`, `test_build_f3_audit_fixes.py`.
+`pc_eval_build_h.py` — path-loaded by `scripts/co3d_eval_adapter.py`;
+absolute-path string in `tests/test_build_q.py`. `pc_eval_build_i.py` —
+path-loaded by kept `pc_eval_build_k.py` / `pc_eval_build_m.py`.
+`pc_eval_build_k.py` — path-loaded by `tests/test_build_k.py`.
+`pc_eval_build_m.py` — path-loaded by `tests/test_build_m.py`.
+`co3d_eval_adapter.py` — live harness (loads `pc_eval_build_h`).
+`make_z95_scoreboard.py` — live generator of the z9_5 scoreboard.
+`analyze_2_5b_phaseE.py` — Phase 3 fix target.
+
+**Facade re-export shims removed (callers/tests migrated to owning
+modules first):** `p6ext.figure` → `p6ext.enclosure` (figure keeps
+only its internally-used `_enclosure_map` import; `_diffuse_enclosure`,
+`_texture_ridge`, `_sp_assemble`, `_SP_*`, and the unused
+`planes_from_rgb` re-export are gone — `tests/test_l7_l8_l9_l15b_flags.py`
+still patches `p6ext.figure._enclosure_map` because that is where
+`build_figure` looks the name up). `p6ext.runner` → `tracking_view` /
+`ego_cohort` (runner keeps internal imports it actually calls).
+`placemap.py` keeps only `build_place_map` / `build_foveated_place_map`
+(+ genuinely used imports); pass helpers/constants now imported from
+`placemap_v2_precompute` / `placemap_frame` / `placemap_readouts`.
+`correspondence.py` keeps only `match_pair` / `NoCorrespondence`;
+helpers now imported from `correspondence_proposals` / `_assign` /
+`_score` / `_refine`. Unused contracts re-exports (`READOUT_DIMS`,
+`READOUT_SCALES` in placemap; `READOUT_TEMPERATURE` in correspondence)
+also removed; test migrated to `contracts`.
+
+**Legacy helper deleted:** `p6ext.ego.split_tracks_bg_fg` (documented
+legacy/test-only). Sole caller `tests/test_new_cues.py` migrated to
+the canonical `p6ext.fg_split.split_bg_fg` (fixture-verified identical
+mask, mode `static`).
+
+**Wiring baseline:** two deliberate new ALLOWED edges from the direct
+imports — `12_orchestrator -> 04_enclosure` (runner) and
+`13_diagnostics_eval -> 04_enclosure` (`make_xray_z8b.py`).

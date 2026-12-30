@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
+HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -60,13 +60,13 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 26: `ext:graph/recipe.py:ensure_recipe`
 - block 27: `ext:matching/m70/__init__.py:CHANNELS`
 - block 28: `caller:p6ext/runner.py:1`
-- block 29: `caller:p6ext/runner.py:21`
-- block 30: `caller:p6ext/runner.py:83`
+- block 29: `caller:p6ext/runner.py:22`
+- block 30: `caller:p6ext/runner.py:82`
 - block 31: `caller:scripts/inspect_channels.py:32`
 - block 32: `caller:scripts/inspect_channels.py:147`
-- block 33: `caller:scripts/inspect_channels.py:704`
-- block 34: `caller:scripts/make_xray_z8b.py:292`
-- block 35: `caller:scripts/make_xray_z8b.py:336`
+- block 33: `caller:scripts/inspect_channels.py:705`
+- block 34: `caller:scripts/make_xray_z8b.py:293`
+- block 35: `caller:scripts/make_xray_z8b.py:337`
 - block 36: `caller:graph/build.py:14`
 - block 37: `caller:graph/build.py:102`
 - block 38: `caller:graph/build.py:141`
@@ -109,7 +109,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 75: `caller:matching/m70/continuity.py:140`
 - block 76: `caller:matching/m70/correspondence.py:1`
 - block 77: `caller:matching/m70/correspondence.py:19`
-- block 78: `caller:matching/m70/correspondence.py:81`
+- block 78: `caller:matching/m70/correspondence.py:65`
 - block 79: `caller:matching/m70/correspondence_assign.py:11`
 - block 80: `caller:matching/m70/correspondence_assign.py:47`
 - block 81: `caller:matching/m70/correspondence_proposals.py:11`

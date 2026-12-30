@@ -1,10 +1,11 @@
-### `scripts/inspect_memory.py:1-1796`
+### `scripts/inspect_memory.py:1-1797`
 
 ```python
 """Memory X-ray inspector (READ-ONLY): see what Percept6 holds per frame.
 
-Runs the exact Build-Z3 closed-loop setup of
-``scripts/pc_eval_cues_video.py`` (``closed_loop_on``: ego gate +
+Runs the exact Build-Z3 closed-loop setup (the former
+``scripts/pc_eval_cues_video.py`` harness, deleted Phase 1;
+``closed_loop_on``: ego gate +
 rigidity-2D + ordinal depth edges + top-down feedback + a SEPARATE
 ``accumulate_2d`` Evidence sink; strict 2D contract
 ``depths=None, R_cam_part=None, c_cam=None, fg_mask=None``) over a
@@ -1628,7 +1629,7 @@ def main():
     static = _extract_static(view0)
     print(f"[{tag}] dense maps: {sorted(static['maps'])}; graph nodes="
           f"{static['graph_n_nodes']} edges={len(static['graph_edges'])}", flush=True)
-    # exact closed_loop_on setup from pc_eval_cues_video.py
+    # exact closed_loop_on setup (ex-pc_eval_cues_video.py)
     z4_kw = {}
     if args.enable_z4 or args.enable_z5:
         z4_kw = dict()

@@ -17,6 +17,7 @@ from matching.m70 import correspondence as COR                       # noqa: E40
 from matching.m70 import motifs as MOT                               # noqa: E402
 from matching.m70 import query_weighting as QW                       # noqa: E402
 from matching.m70 import variable_similarity as VS                   # noqa: E402
+from matching.m70.correspondence_score import _score
 
 
 def _reads(pid, seed=None, value=0.5, fw=1.0):
@@ -64,9 +65,9 @@ def test_b2_repetition_sharing_does_not_inflate_ten_duplicates():
     pairs = [(k, k) for k in range(12)]
     za = {ch: CT._normed(pma.readouts, ch) for ch in CHANNELS}
     zb = {ch: CT._normed(pmb.readouts, ch) for ch in CHANNELS}
-    raw = COR._score(pairs, za, zb, pma, pmb, None, None,
+    raw = _score(pairs, za, zb, pma, pmb, None, None,
                      repetition_weighting=False)
-    shared = COR._score(pairs, za, zb, pma, pmb, None, None,
+    shared = _score(pairs, za, zb, pma, pmb, None, None,
                         repetition_weighting=True)
     assert shared["combined"] > raw["combined"] + 0.10
     # two informative Places alone set the ceiling; repeats cannot exceed it
@@ -76,7 +77,7 @@ def test_b2_repetition_sharing_does_not_inflate_ten_duplicates():
     solo_b = _map("vb2", coords[:2],
                   [_reads("vb2:p000", 100), _reads("vb2:p001", 101)],
                   landmarks=["corner"] * 2)
-    solo = COR._score([(0, 0), (1, 1)],
+    solo = _score([(0, 0), (1, 1)],
                       {ch: CT._normed(solo_a.readouts, ch) for ch in CHANNELS},
                       {ch: CT._normed(solo_b.readouts, ch) for ch in CHANNELS},
                       solo_a, solo_b, None, None, repetition_weighting=True)
@@ -153,8 +154,8 @@ def test_b2_motif_blend_raises_score_without_overwriting_raw_evidence():
     za = {ch: CT._normed(pma.readouts, ch) for ch in CHANNELS}
     zb = {ch: CT._normed(pmb.readouts, ch) for ch in CHANNELS}
     pairs = [(k, k) for k in range(4)]
-    plain = COR._score(pairs, za, zb, pma, pmb, None, None)
-    boosted = COR._score(pairs, za, zb, pma, pmb, None, None,
+    plain = _score(pairs, za, zb, pma, pmb, None, None)
+    boosted = _score(pairs, za, zb, pma, pmb, None, None,
                          motif_score=0.8, motif_weight=0.25)
     assert boosted["node"] == plain["node"]
     assert boosted["combined"] > plain["combined"]

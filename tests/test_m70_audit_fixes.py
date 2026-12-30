@@ -13,6 +13,9 @@ from matching.m70 import CHANNELS
 from matching.m70 import bundle3d, calibration, digests
 from matching.m70 import dorsal, query_weighting, variable_similarity as VS
 from matching.m70.contracts import Place
+from matching.m70.correspondence_refine import _refine
+from matching.m70.correspondence_score import _extra_agreement, _score
+from matching.m70.placemap_readouts import _graph_flags, _oriented_energy_hist
 
 
 def test_calibration_profile_load_refuses_missing_stale_and_tampered_provenance(
@@ -184,9 +187,9 @@ def test_refine_stable_ties_and_edge_denominators():
     pmb = PlaceMap("vb", "obj", (0.0, 0.0), 10.0, 2.0, places_b, reads_b)
 
     # Run refine twice and verify bit-identical pairs
-    pairs1 = COR._refine(pma, pmb, np.eye(2), np.zeros(2), np.zeros(2),
+    pairs1 = _refine(pma, pmb, np.eye(2), np.zeros(2), np.zeros(2),
                          np.zeros((n, 2)))
-    pairs2 = COR._refine(pma, pmb, np.eye(2), np.zeros(2), np.zeros(2),
+    pairs2 = _refine(pma, pmb, np.eye(2), np.zeros(2), np.zeros(2),
                          np.zeros((n, 2)))
     assert pairs1[0] == pairs2[0]
     assert np.array_equal(pairs1[1], pairs2[1])
@@ -208,7 +211,7 @@ def test_refine_stable_ties_and_edge_denominators():
     pairs = ((0, 0), (1, 1))  # a0->b0, a1->b1. a2 and a3 are not matched!
     za = {ch: np.asarray([r.channel(ch) for r in reads_a], dtype=float) for ch in CHANNELS}
     zb = {ch: np.asarray([r.channel(ch) for r in reads_b], dtype=float) for ch in CHANNELS}
-    sc = COR._score(pairs, za, zb, pma, pmb, geoms_a, geoms_b)
+    sc = _score(pairs, za, zb, pma, pmb, geoms_a, geoms_b)
     for ch in CHANNELS:
         assert sc["edge_asserted_total"][ch] == 3
         assert sc["edge_endpoint_matched"][ch] == 1
@@ -220,8 +223,8 @@ def test_batch3_boundary_upgrades():
     # 1. Fourier vs hist8
     gx = np.ones((20, 20), dtype=float)
     gy = np.zeros((20, 20), dtype=float)
-    h8 = PM._oriented_energy_hist(gx, gy, 10.0, 10.0, 5.0, mode="hist8")
-    four = PM._oriented_energy_hist(gx, gy, 10.0, 10.0, 5.0, mode="fourier")
+    h8 = _oriented_energy_hist(gx, gy, 10.0, 10.0, 5.0, mode="hist8")
+    four = _oriented_energy_hist(gx, gy, 10.0, 10.0, 5.0, mode="fourier")
     assert h8.shape == (8,) and four.shape == (8,)
     assert abs(float(h8.sum()) - 1.0) < 1e-6
     assert abs(four[0] - 1.0) < 1e-6  # horizontal edge has Fourier k=1 magnitude ~1.0
@@ -231,8 +234,8 @@ def test_batch3_boundary_upgrades():
         class_ = "CORNER"
     class DummyGraph:
         sigs = {1: ("Corner", DummySigClass())}
-    flags_k = PM._graph_flags(DummyGraph(), [1], flag_mode="kernel")
-    flags_s = PM._graph_flags(DummyGraph(), [1], flag_mode="soft")
+    flags_k = _graph_flags(DummyGraph(), [1], flag_mode="kernel")
+    flags_s = _graph_flags(DummyGraph(), [1], flag_mode="soft")
     assert flags_k["corner"] == pytest.approx(1.0 - math.exp(-1.0))
     assert flags_s["corner"] == pytest.approx(1.0 - math.exp(-0.25))
 
@@ -245,8 +248,8 @@ def test_batch3_boundary_upgrades():
     #: [Part 4] separate_border_own DELETED: signed [-1, +1] encoding
     #: is the sole form (the legacy [0.33, 1.0] shift is gone).
     with pytest.raises(TypeError):
-        PM._graph_flags(DummyBOGraph(), [1], separate_border_own=True)
-    bo_def = PM._graph_flags(DummyBOGraph(), [1])
+        _graph_flags(DummyBOGraph(), [1], separate_border_own=True)
+    bo_def = _graph_flags(DummyBOGraph(), [1])
     assert bo_def["border_own"] < 0.0  # raw signed value
 
 
@@ -340,8 +343,8 @@ def test_batch3_continuity_knn_and_missing_edges(tmp_path, monkeypatch):
     za = {ch: np.asarray([r.channel(ch) for r in reads[:3]], dtype=float) for ch in CHANNELS}
     zb = {ch: np.asarray([r.channel(ch) for r in reads[:3]], dtype=float) for ch in CHANNELS}
     pm_sub = PlaceMap("v", "obj", (10.0, 5.0), 30.0, 5.0, places[:3], reads[:3])
-    sc_skip = COR._score(pairs, za, zb, pm_sub, pm_sub, geoms_a, geoms_b, count_missing_edges=False)
-    sc_count = COR._score(pairs, za, zb, pm_sub, pm_sub, geoms_a, geoms_b, count_missing_edges=True)
+    sc_skip = _score(pairs, za, zb, pm_sub, pm_sub, geoms_a, geoms_b, count_missing_edges=False)
+    sc_count = _score(pairs, za, zb, pm_sub, pm_sub, geoms_a, geoms_b, count_missing_edges=True)
     for ch in CHANNELS:
         assert sc_count["edge_n"][ch] >= sc_skip["edge_n"][ch]
 
@@ -394,7 +397,7 @@ def test_item2_hungarian_c_out_validation_and_no_drop():
     ca = np.median(pa_xy, axis=0)
     feat_mat_nan = np.ones((n, n), dtype=np.float64)
     feat_mat_nan[0, 0] = float("nan")
-    pairs, _, _ = COR._refine(pma, pmb, np.eye(2), np.zeros(2), ca, pb_xy,
+    pairs, _, _ = _refine(pma, pmb, np.eye(2), np.zeros(2), ca, pb_xy,
                               assign_mode="hungarian", c_out=0.5, feature_mat=feat_mat_nan)
     assert len(pairs) > 0
 
@@ -414,7 +417,7 @@ def test_item2_rel_holdout_guard():
              for ch in CHANNELS}
     za = zb = {ch: np.asarray([r.channel(ch) for r in reads], dtype=float) for ch in CHANNELS}
     pairs_4 = ((0, 0), (1, 1), (2, 2), (3, 3))
-    sc = COR._score(pairs_4, za, zb, pm, pm, geoms, geoms, a_matrix=np.eye(2), rel_holdout=True)
+    sc = _score(pairs_4, za, zb, pm, pm, geoms, geoms, a_matrix=np.eye(2), rel_holdout=True)
     assert sc["relational"] == 0.0
 
     # Test with 6 collinear pairs (rank < 3) -> rel must be 0.0
@@ -428,7 +431,7 @@ def test_item2_rel_holdout_guard():
                for ch in CHANNELS}
     za_6 = zb_6 = {ch: np.asarray([r.channel(ch) for r in reads_6], dtype=float) for ch in CHANNELS}
     pairs_6 = tuple((i, i) for i in range(6))
-    sc_collinear = COR._score(pairs_6, za_6, zb_6, pm_6, pm_6, geoms_6, geoms_6, a_matrix=np.eye(2), rel_holdout=True)
+    sc_collinear = _score(pairs_6, za_6, zb_6, pm_6, pm_6, geoms_6, geoms_6, a_matrix=np.eye(2), rel_holdout=True)
     assert sc_collinear["relational"] == 0.0
 
     # Test with mirror-flipped target (det(A_half) < 0) -> rel must be 0.0
@@ -436,7 +439,7 @@ def test_item2_rel_holdout_guard():
                               (10.0, 5.0), 30.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
                         for i in range(6))
     pm_flip = PlaceMap("v", "obj", (10.0, -5.0), 30.0, 5.0, places_flip, reads_6)
-    sc_flip = COR._score(pairs_6, za_6, zb_6, pm_6, pm_flip, geoms_6, geoms_6, a_matrix=np.diag([1.0, -1.0]), rel_holdout=True)
+    sc_flip = _score(pairs_6, za_6, zb_6, pm_6, pm_flip, geoms_6, geoms_6, a_matrix=np.diag([1.0, -1.0]), rel_holdout=True)
     assert sc_flip["relational"] == 0.0
 
 
@@ -657,7 +660,7 @@ def test_score_zero_agreement_edge_counts_evaluated():
           for ch in CHANNELS}
     zb = {ch: np.asarray([r.channel(ch) for r in pmb.readouts], dtype=float)
           for ch in CHANNELS}
-    sc = COR._score(((0, 0), (1, 1)), za, zb, pma, pmb, geoms_a, geoms_b)
+    sc = _score(((0, 0), (1, 1)), za, zb, pma, pmb, geoms_a, geoms_b)
     for ch in CHANNELS:
         assert sc["edge_evaluated"][ch] == 1
 
@@ -665,15 +668,15 @@ def test_score_zero_agreement_edge_counts_evaluated():
 def test_extra_agreement_dtheta_wrap_and_signed_border_own():
     """Item 6c: d_theta wraps circularly; border_own_i/j are signed keys."""
     from matching.m70 import correspondence as COR
-    wrapped = COR._extra_agreement((("d_theta", -math.pi + 0.1),),
+    wrapped = _extra_agreement((("d_theta", -math.pi + 0.1),),
                                    (("d_theta", math.pi - 0.1),))
     assert wrapped == pytest.approx(math.exp(-((0.2) / (math.pi / 4)) ** 2))
-    assert COR._extra_agreement((("border_own_i", 0.8),),
+    assert _extra_agreement((("border_own_i", 0.8),),
                                 (("border_own_i", -0.8),)) == 0.0
-    assert COR._extra_agreement((("border_own_i", 0.8),),
+    assert _extra_agreement((("border_own_i", 0.8),),
                                 (("border_own_i", 0.3),)) == 1.0
     # zero on either side is uninformative (neutral), like bend_sign
-    assert COR._extra_agreement((("border_own_j", 0.8),),
+    assert _extra_agreement((("border_own_j", 0.8),),
                                 (("border_own_j", 0.0),)) == 0.5
 
 
@@ -842,9 +845,9 @@ def test_score_colour_query_weights_sliced_to_features():
             edge_weights={}, channel_weights={})
 
     pairs = ((0, 0), (1, 1), (2, 2))
-    weighted = COR._score(pairs, za, zb, pma, pmb, None, None,
+    weighted = _score(pairs, za, zb, pma, pmb, None, None,
                           query_self=_qs(qfw))
-    unweighted = COR._score(pairs, za, zb, pma, pmb, None, None)
+    unweighted = _score(pairs, za, zb, pma, pmb, None, None)
     assert weighted["node"]["COLOUR"] != pytest.approx(
         unweighted["node"]["COLOUR"], abs=1e-9)
     za2 = {ch: v.copy() for ch, v in za.items()}
@@ -855,7 +858,7 @@ def test_score_colour_query_weights_sliced_to_features():
     qfw2 = qfw.copy()
     for mslot in meta:
         qfw2[mslot] = 999.0
-    again = COR._score(pairs, za2, zb2, pma, pmb, None, None,
+    again = _score(pairs, za2, zb2, pma, pmb, None, None,
                        query_self=_qs(qfw2))
     assert again["node"]["COLOUR"] == pytest.approx(
         weighted["node"]["COLOUR"], abs=1e-12)
@@ -891,7 +894,7 @@ def test_border_ownership_edge_emits_opposite_signs_only():
 def test_aniso_params_rejects_bool_components():
     # [Audit] bool is an int subclass: float(True) == 1.0 passed
     # the finite/variance guards as a degenerate angle of 1.
-    from matching.m70.correspondence import _aniso_params
+    from matching.m70.correspondence_refine import _aniso_params
     assert _aniso_params((True, 1.0, 1.0, 2)) is None
     assert _aniso_params((0.0, True, 1.0, 2)) is None
     assert _aniso_params((0.0, 1.0, False, 2)) is None

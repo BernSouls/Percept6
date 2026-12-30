@@ -54,6 +54,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
 from matching.atoms import fit_artifacts as FA  # noqa: E402
 from matching.atoms import tracks, v3_basis as V3  # noqa: E402
 from matching.m70 import placemap as PM  # noqa: E402
+from matching.m70.placemap_readouts import smoothed_grey_grad
+from matching.m70.placemap_v2_precompute import _view_precompute
 from matching.m70.calibration import fit_evidence  # noqa: E402
 #: [Part 3] Arm A (placemap v2 readouts + READOUT_SCALES_V2/
 #: READOUT_TEMPERATURE_V2 agreement) deleted with the v2
@@ -172,9 +174,9 @@ def _extract_session(video_path: str, recs: List[dict],
             for (x, y, rad) in pts:
                 by_radius.setdefault(rad, []).append((x, y))
             for rad, xy_list in by_radius.items():
-                grey, _s, _x, _y, _gm = PM.smoothed_grey_grad(
+                grey, _s, _x, _y, _gm = smoothed_grey_grad(
                     rgb, rad)
-                pre = PM._view_precompute(grey, rgb, rad)
+                pre = _view_precompute(grey, rgb, rad)
                 for (x, y) in xy_list:
                     forms = V3.extract_forms(pre, (x, y), rad)
                     key = data.key(frame_idx, x, y, rad)

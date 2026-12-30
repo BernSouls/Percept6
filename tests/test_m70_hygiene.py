@@ -12,6 +12,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 from matching.m70 import CHANNELS, correspondence as COR
 from matching.m70 import geometry_ops as GO, graph_keys as GK
+from matching.m70.correspondence_proposals import _geometric_mean
+from matching.m70.correspondence_refine import _agreement_matrices, _feature_matrix
+from matching.m70.correspondence_score import _bearing_agreement, _ratio_agreement, _relational_term
 from matching.m70.contracts import READOUT_TEMPERATURE
 from matching.m70.continuity import dim_agreement
 
@@ -75,7 +78,7 @@ def test_agreement_matrices_match_scalar_kernel_both_modes(kernel_mode):
     n_a, n_b = 5, 4
     za = {ch: rng.normal(size=(n_a, 3)) for ch in CHANNELS}
     zb = {ch: rng.normal(size=(n_b, 3)) for ch in CHANNELS}
-    ch_mats, feat_mat, comb_mat = COR._agreement_matrices(
+    ch_mats, feat_mat, comb_mat = _agreement_matrices(
         za, zb, kernel_mode)
     assert ch_mats.shape == (len(CHANNELS), n_a, n_b)
     for ci, ch in enumerate(CHANNELS):
@@ -93,10 +96,10 @@ def test_agreement_matrices_match_scalar_kernel_both_modes(kernel_mode):
                         for c in CHANNELS])
                     exp_comb = math.exp(-q)
                 else:
-                    exp_comb = COR._geometric_mean([ch_mats[c, i, j]
+                    exp_comb = _geometric_mean([ch_mats[c, i, j]
                                                     for c in range(len(CHANNELS))])
                 assert comb_mat[i, j] == pytest.approx(exp_comb, abs=1e-12)
-    assert COR._feature_matrix(za, zb, kernel_mode) == pytest.approx(feat_mat)
+    assert _feature_matrix(za, zb, kernel_mode) == pytest.approx(feat_mat)
 
 
 def test_relational_term_vectorized_matches_scalar_formula():
@@ -105,7 +108,7 @@ def test_relational_term_vectorized_matches_scalar_formula():
     pb = rng.normal(size=(6, 2))
     pairs = [(i, i) for i in range(6)]
     A = np.array([[0.9, -0.2], [0.2, 0.9]])
-    got = COR._relational_term(pairs, pa, pb, A)
+    got = _relational_term(pairs, pa, pb, A)
     R = A
     vals = []
     for u in range(6):
@@ -115,8 +118,8 @@ def test_relational_term_vectorized_matches_scalar_formula():
             na, nb = float(np.hypot(*va)), float(np.hypot(*vb))
             ba = math.atan2(float(va[1]), float(va[0]))
             bb = math.atan2(float(vb[1]), float(vb[0]))
-            vals.append(COR._bearing_agreement(ba, bb)
-                        * COR._ratio_agreement(na, nb, 1.0))
+            vals.append(_bearing_agreement(ba, bb)
+                        * _ratio_agreement(na, nb, 1.0))
     assert got == pytest.approx(float(np.mean(vals)), abs=1e-12)
 
 

@@ -56,6 +56,7 @@ from matching.m70 import evaluation as EV                # noqa: E402
 from matching.m70 import placemap as PM                  # noqa: E402
 from matching.m70 import verify3d as V                   # noqa: E402
 from matching.m70.query_weighting import query_weights   # noqa: E402
+from matching.m70.placemap_v2_precompute import PLACE_MIN
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 RING_VIEWS = ["090-%03d" % a for a in
@@ -571,7 +572,7 @@ def step4_scrambled(cache_dir, eth, confirm, chains):
         pm_img = PM.build_place_map(
             str(perm_path), view_id="%s:patchperm" % label,
             object_id="obj/%s" % label, view_input=view,
-            target=PM.PLACE_MIN, descriptor_version="v1",  # [Part 3] was "v2"
+            target=PLACE_MIN, descriptor_version="v1",  # [Part 3] was "v2"
             surface_lum_only=True)
         pm_base = H.load_or_build_places(cache_dir, src_path, label,
                                          "base", size=128,

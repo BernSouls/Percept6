@@ -31,6 +31,9 @@ from matching.m70 import continuity as CT                          # noqa: E402
 from matching.m70 import correspondence as COR                     # noqa: E402
 from matching.m70 import placemap as PM                            # noqa: E402
 from matching.m70 import retrieval as RT                           # noqa: E402
+from matching.m70.correspondence_proposals import _place_feature
+from matching.m70.correspondence_score import _extra_agreement
+from matching.m70.placemap_readouts import _readouts_for, isophote_curvature
 
 
 def _place(x=10.0, y=10.0, extent=100.0):
@@ -54,7 +57,7 @@ def test_single_outlier_dim_does_not_collapse_channel():
     za = {ch: np.zeros((1, C.READOUT_DIMS[ch])) for ch in CHANNELS}
     zb = {ch: np.zeros((1, C.READOUT_DIMS[ch])) for ch in CHANNELS}
     zb["COLOUR"][0, 0] = 20.0
-    pf = COR._place_feature(0, 0, za, zb, "per_dim")
+    pf = _place_feature(0, 0, za, zb, "per_dim")
     expected = float(np.mean([
         CT.dim_agreement(za[ch][0], zb[ch][0],
                          C.READOUT_TEMPERATURE[ch], "per_dim")
@@ -84,24 +87,24 @@ def test_isophote_curvature_distinguishes_curved_contour_and_flat_ramp():
     gxy = 0.5 * (np.gradient(gx, axis=0) + np.gradient(gy, axis=1))
     iy, ix = 32, 40                    # radius 8 on the x axis
 
-    k_curve = PM.isophote_curvature(
+    k_curve = isophote_curvature(
         gx[iy, ix], gy[iy, ix], gxx[iy, ix], gxy[iy, ix], gyy[iy, ix],
         0.8, extent=1.0)
     assert abs(k_curve) > 0.05
     #: inverted concavity flips the sign
-    k_inv = PM.isophote_curvature(
+    k_inv = isophote_curvature(
         -gx[iy, ix], -gy[iy, ix], -gxx[iy, ix], -gxy[iy, ix],
         -gyy[iy, ix], 0.8, extent=1.0)
     assert k_curve * k_inv < 0.0
     #: flat ramp: linear intensity -> zero curvature
-    ramp = PM.isophote_curvature(1.0, 0.0, 0.0, 0.0, 0.0, 0.8, extent=1.0)
+    ramp = isophote_curvature(1.0, 0.0, 0.0, 0.0, 0.0, 0.8, extent=1.0)
     assert ramp == 0.0
     #: coherence gate: flat/low-coherence patch makes no curvature claim
-    assert PM.isophote_curvature(
+    assert isophote_curvature(
         gx[iy, ix], gy[iy, ix], gxx[iy, ix], gxy[iy, ix], gyy[iy, ix],
         0.0, extent=1.0) == 0.0
     #: zero gradient also gated to 0.0
-    assert PM.isophote_curvature(0.0, 0.0, 1.0, 0.0, 1.0, 0.9, extent=1.0) == 0.0
+    assert isophote_curvature(0.0, 0.0, 1.0, 0.0, 1.0, 0.9, extent=1.0) == 0.0
 
 
 def test_flat_patch_emits_no_spurious_boundary_edges():
@@ -275,7 +278,7 @@ def test_roughness_floor_and_count_one_isotropy_shrink():
     act = rng.uniform(0.0, 2e-5, size=(20, 20))       # tiny noisy activity
     node = SimpleNamespace(x=10.0, y=10.0, theta=0.0, coh=1.0,
                            activity=0.5)
-    r = PM._readouts_for(
+    r = _readouts_for(
         place=place, grey=grey, grad_mag=zero, L=zero, A=zero, B=zero,
         act_map=act, g=SimpleNamespace(sigs={}), gids=[1, 2], nodes=[node],
         graph_pts=np.array([[10.0, 10.0], [11.0, 10.0]]),
@@ -289,10 +292,10 @@ def test_opponent_deadband_and_part_offset_survival():
     #: near-zero opponent values -> neutral 0.5, not a hard sign mismatch
     a = {"d_opponent_a": 0.3, "d_opponent_b": 0.2}
     b = {"d_opponent_a": -0.3, "d_opponent_b": -0.2}
-    assert COR._extra_agreement(a, b) == pytest.approx(0.5)
+    assert _extra_agreement(a, b) == pytest.approx(0.5)
     big_a = {"d_opponent_a": 5.0, "d_opponent_b": 5.0}
     big_b = {"d_opponent_a": -5.0, "d_opponent_b": -5.0}
-    assert COR._extra_agreement(big_a, big_b) == 0.0
+    assert _extra_agreement(big_a, big_b) == 0.0
     #: part_offset at gap_n = 5 survives W_MIN thanks to exp(-gap_n / 4)
     z = np.zeros((2, C.READOUT_DIMS["STRUCTURE"]))
     z[:] = 0.5

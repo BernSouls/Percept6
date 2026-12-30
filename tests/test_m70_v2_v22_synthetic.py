@@ -23,6 +23,8 @@ import parameters as P                                             # noqa: E402
 from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
 from matching.m70 import continuity as CT                          # noqa: E402
 from matching.m70 import placemap as PM                            # noqa: E402
+from matching.m70.placemap_readouts import _graph_flags, _oriented_energy_hist, _readouts_for, _sidecar_positions, isophote_curvature
+from matching.m70.placemap_v2_precompute import CURVATURE_GRAD_MIN, ORIENT_BINS
 
 
 def _place(x=10.0, y=10.0):
@@ -39,13 +41,13 @@ def test_sidecar_positions_are_read_without_touching_anchor_of_node():
         subgraph=SimpleNamespace(anchor_of_node=anchor_of_node),
         sigs={1: ("A", None), 2: ("B", None), 3: ("C", None)},
         node_positions={1: (10.0, 10.0), 2: (11.0, 9.0), 3: (12.0, 8.0)})
-    ids, pts = PM._sidecar_positions(g)
+    ids, pts = _sidecar_positions(g)
     assert ids == [1, 2, 3]
     assert np.allclose(pts, [[10.0, 10.0], [11.0, 9.0], [12.0, 8.0]])
     #: read-only: anchor_of_node is untouched and still only has node 1
     assert g.subgraph.anchor_of_node == {1: (10.0, 10.0)}
     #: missing side-car is empty, never an error
-    ids2, pts2 = PM._sidecar_positions(SimpleNamespace(subgraph=SimpleNamespace(
+    ids2, pts2 = _sidecar_positions(SimpleNamespace(subgraph=SimpleNamespace(
         anchor_of_node={})))
     assert ids2 == [] and pts2.shape == (0, 2)
 
@@ -56,7 +58,7 @@ def test_stale_sidecar_ids_without_signature_are_skipped():
         sigs={2: ("ENDSTOPPED", SimpleNamespace(class_="ENDSTOPPED",
                                                 quantized=()))},
         node_positions={1: (11.0, 10.0), 2: (10.5, 10.0), 3: (12.0, 10.0)})
-    ids, pts = PM._sidecar_positions(g)
+    ids, pts = _sidecar_positions(g)
     assert ids == [2]
     assert np.allclose(pts, [[10.5, 10.0]])
 
@@ -73,7 +75,7 @@ def test_sidecar_detections_feed_flags_in_readouts():
     place = _place()
     zero = np.zeros((20, 20))
     side_pts = np.array([[10.0, 10.0], [10.5, 10.0]])
-    r = PM._readouts_for(
+    r = _readouts_for(
         place=place, grey=np.full((20, 20), 100.0), grad_mag=zero,
         L=zero, A=zero, B=zero, act_map=None, g=g, gids=[1],
         nodes=[], graph_pts=np.array([[10.0, 10.0]]),
@@ -93,7 +95,7 @@ def test_flags_use_saturated_presence_not_fraction_of_all_nodes():
             for k in range(1, 5)}
     g = SimpleNamespace(sigs=sigs)
     #: 4 corners among 500 nearby nodes: old fraction = 0.008, new = 1-e^-4
-    flags = PM._graph_flags(g, list(range(1, 501)))
+    flags = _graph_flags(g, list(range(1, 501)))
     assert flags["corner"] == pytest.approx(1.0 - math.exp(-4.0))
     assert flags["corner"] > 0.9
     assert flags["junction"] == 0.0
@@ -299,16 +301,16 @@ def test_oriented_energy_histogram_bins_and_slots():
     #: vertical stripes -> gradient along x (orientation 0 mod pi)
     field = xx.copy()
     gy, gx = np.gradient(field)
-    h = PM._oriented_energy_hist(gx, gy, 10.0, 10.0, support_r=5.0)
-    assert h.shape == (PM.ORIENT_BINS,)
+    h = _oriented_energy_hist(gx, gy, 10.0, 10.0, support_r=5.0)
+    assert h.shape == (ORIENT_BINS,)
     assert h.sum() == pytest.approx(1.0, abs=1e-9)
     assert h[0] > 0.95                         # axial bin 0 (angle ~ 0)
     #: zero gradient -> all-zero absent sentinel
     z = np.zeros((21, 21))
-    assert np.allclose(PM._oriented_energy_hist(z, z, 10.0, 10.0, 5.0), 0.0)
+    assert np.allclose(_oriented_energy_hist(z, z, 10.0, 10.0, 5.0), 0.0)
     #: wired into BOUNDARY slots 31..38
     place = _place()
-    r = PM._readouts_for(
+    r = _readouts_for(
         place=place, grey=np.full((21, 21), 100.0), grad_mag=np.hypot(gx, gy),
         L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}), gids=[],
         nodes=[], graph_pts=np.zeros((0, 2)),
@@ -318,7 +320,7 @@ def test_oriented_energy_histogram_bins_and_slots():
     assert r.boundary[31] > 0.9
     #: the histogram is in the Place's DIRECTED frame: a pi/2 frame rotation
     #: moves the same image gradient into bin 4 (angular slot 35).
-    h_rot = PM._oriented_energy_hist(gx, gy, 10.0, 10.0, 5.0,
+    h_rot = _oriented_energy_hist(gx, gy, 10.0, 10.0, 5.0,
                                      phi=math.pi / 2.0)
     assert int(np.argmax(h_rot)) == 4
     assert h_rot[4] > 0.95
@@ -328,7 +330,7 @@ def test_oriented_energy_histogram_bins_and_slots():
                         extent=100.0, frame_angle=math.pi / 2.0,
                         r_norm=0.0, theta=0.0, curvature_norm=0.0,
                         n_rings=3, n_sectors=8)
-    r_rot = PM._readouts_for(
+    r_rot = _readouts_for(
         place=place_rot, grey=np.full((21, 21), 100.0),
         grad_mag=np.hypot(gx, gy), L=z, A=z, B=z, act_map=None,
         g=SimpleNamespace(sigs={}), gids=[], nodes=[],
@@ -343,11 +345,11 @@ def test_curvature_is_gated_by_gradient_magnitude_floor():
     #: grey scale in [0, 1] (gradients 1e-4 .. 1e-1), so the floor is
     #: CURVATURE_GRAD_MIN = 0.5/255 (~0.00196) in these units -- a 0.5 floor
     #: was above the whole distribution and returned 0.0 at every real anchor.
-    assert PM.CURVATURE_GRAD_MIN == pytest.approx(0.5 / 255.0)
-    weak = PM.isophote_curvature(0.5 / 255.0 * 0.5, 0.0, 1.0, 0.0, 1.0,
+    assert CURVATURE_GRAD_MIN == pytest.approx(0.5 / 255.0)
+    weak = isophote_curvature(0.5 / 255.0 * 0.5, 0.0, 1.0, 0.0, 1.0,
                                  0.9, extent=1.0)
     assert weak == 0.0
-    strong = PM.isophote_curvature(0.1, 0.0, 1.0, 0.0, 1.0, 0.9, extent=1.0)
+    strong = isophote_curvature(0.1, 0.0, 1.0, 0.0, 1.0, 0.9, extent=1.0)
     assert strong != 0.0
 
 
@@ -356,7 +358,7 @@ def test_surface_shading_gradient_magnitude_and_directed_frame():
     z = np.zeros((20, 20))
     gx = np.tile(np.linspace(-2.0, 2.0, 20)[None, :], (20, 1))
     gy = np.zeros((20, 20))
-    r = PM._readouts_for(
+    r = _readouts_for(
         place=place, grey=np.full((20, 20), 100.0), grad_mag=z,
         L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}), gids=[],
         nodes=[], graph_pts=np.zeros((0, 2)),
@@ -372,7 +374,7 @@ def test_surface_shading_gradient_magnitude_and_directed_frame():
                         centroid=(50.0, 50.0), extent=100.0,
                         frame_angle=math.pi / 2.0, r_norm=0.0, theta=0.0,
                         curvature_norm=0.0, n_rings=3, n_sectors=8)
-    r2 = PM._readouts_for(
+    r2 = _readouts_for(
         place=place_rot, grey=np.full((20, 20), 100.0), grad_mag=z,
         L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}), gids=[],
         nodes=[], graph_pts=np.zeros((0, 2)),
@@ -392,12 +394,12 @@ def test_structure_slot3_is_local_landmark_density_not_local_extent():
                            np.full(8, 60.0)])
     pts2 = np.vstack([local2, far])
     pts5 = np.vstack([local5, far[:5]])
-    r2 = PM._readouts_for(
+    r2 = _readouts_for(
         place=place, grey=np.full((20, 20), 100.0), grad_mag=z,
         L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}),
         gids=list(range(len(pts2))), nodes=[], graph_pts=pts2,
         dense_pts=np.zeros((0, 2)), support_r=2.0)
-    r5 = PM._readouts_for(
+    r5 = _readouts_for(
         place=place, grey=np.full((20, 20), 100.0), grad_mag=z,
         L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}),
         gids=list(range(len(pts5))), nodes=[], graph_pts=pts5,
@@ -412,7 +414,7 @@ def test_structure_slot3_is_local_landmark_density_not_local_extent():
     far_dense = np.column_stack([100.0 + np.arange(177, dtype=float),
                                  np.full(177, 100.0)])
     pts_dense = np.vstack([local_dense, far_dense])
-    r_d = PM._readouts_for(
+    r_d = _readouts_for(
         place=place, grey=np.full((20, 20), 100.0), grad_mag=z,
         L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}),
         gids=list(range(len(pts_dense))), nodes=[], graph_pts=pts_dense,

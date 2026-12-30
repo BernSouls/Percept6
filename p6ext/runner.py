@@ -25,7 +25,8 @@ from matching.m70 import bundle3d as _bundle3d
 from matching.m70 import dorsal as _dorsal
 from matching.m70.continuity import build_channel_geometries, extract_form_cues
 from matching.m70.contracts import CHANNELS, PlaceMap
-from matching.m70.correspondence import NoCorrespondence, _unified_channel_sum, match_pair
+from matching.m70.correspondence import NoCorrespondence, match_pair
+from matching.m70.correspondence_score import _unified_channel_sum
 from matching.m70.placemap import build_place_map
 from matching.m70.verify3d import (cloud_depth_order_edges,
                                    depth_order_agreement, planar_twin,
@@ -45,12 +46,10 @@ from . import partgraph as _partgraph
 from .memory_attention import (AttentionConfig, AttentionVerdict,
                                MemoryAttention, try_snapshot)
 from .attention_cfg import get_attn
-from .ego_cohort import (_ego_similarity_2d, _epoch_order,  # noqa: F401
-                       _founding_cohort)  # noqa: F401
-from .freeze_witnesses import (freeze_enc_contrast,  # noqa: F401
-                               freeze_fg_motion_frac)  # noqa: F401
+from .ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
+from .freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
 from .provisional_seeds import provisional_seed_points
-from .tracking_view import _restrict_graph_nodes, tracked_view_input  # noqa: F401
+from .tracking_view import tracked_view_input
 
 #: [Phase A3c] THE frozen sigma convention (px) shared by every
 #: enrollment/reference-uncertainty consumer: the scalar-baseline
@@ -2669,7 +2668,7 @@ class Stage1Runner:
         if _cached is not None and _cached[0] is arr:
             return _cached[1]
         from .consensus import compute_boundary_layers
-        from .figure import _enclosure_map
+        from .enclosure import _enclosure_map
         _layers = compute_boundary_layers(arr)
         _enc, _ = _enclosure_map(arr, arr.ndim == 3, _layers,
                                  texture_ridge=True)
@@ -2739,7 +2738,7 @@ class Stage1Runner:
             _p2d.pop("static_matched:%s" % str(
                 getattr(self, "_cur_part_id", "part")), None)
         import cv2
-        from matching.m70.placemap import _rgb_to_lab
+        from matching.m70.placemap_v2_precompute import _rgb_to_lab
         from .consensus import compute_boundary_layers
         from .figure import (FigureConfig, SeedFilterConfig,
                              TemporalFigurePersistence,

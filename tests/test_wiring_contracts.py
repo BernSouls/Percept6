@@ -76,6 +76,7 @@ ALLOWED_LAYER_EDGES = {
     ("12_orchestrator", "00_contracts"),
     ("12_orchestrator", "01_fixed_features"),
     ("12_orchestrator", "03_consensus"),
+    ("12_orchestrator", "04_enclosure"),  # Phase 1: direct (was via figure)
     ("12_orchestrator", "05_figure"),
     ("12_orchestrator", "06_motion_ego_rigidity"),
     ("12_orchestrator", "07_channels_placemap"),
@@ -85,6 +86,7 @@ ALLOWED_LAYER_EDGES = {
     ("13_diagnostics_eval", "00_contracts"),
     ("13_diagnostics_eval", "01_fixed_features"),
     ("13_diagnostics_eval", "03_consensus"),
+    ("13_diagnostics_eval", "04_enclosure"),  # Phase 1: make_xray_z8b direct
     ("13_diagnostics_eval", "05_figure"),
     ("13_diagnostics_eval", "06_motion_ego_rigidity"),
     ("13_diagnostics_eval", "07_channels_placemap"),

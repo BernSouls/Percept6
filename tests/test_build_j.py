@@ -11,6 +11,7 @@ import math
 
 import numpy as np
 import pytest
+from matching.m70.correspondence_score import _score, _unified_channel_sum
 
 
 def _synthetic_cloud(n=40, seed=7, noise=0.0):
@@ -193,7 +194,7 @@ def test_part1a_coverage_cliff_flip_and_ablation():
     pairs_false = [(0, 0), (1, 1), (2, 2), (3, 3)]      # coverage 1.0
 
     def run(pairs, zb, w):
-        return COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+        return _score(pairs, za, zb, pm_a, pm_b, None, None,
                           coverage_llr=curve, coverage_llr_weight=w)
 
     t1, f1 = run(pairs_true, zb_true, 1.0), run(pairs_false, zb_false, 1.0)
@@ -568,7 +569,7 @@ def test_unified_sum_formula_and_nonstacking():
              "STRUCTURE": 0.9}
 
     def run(vsim=None, qw=None):
-        return COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+        return _score(pairs, za, zb, pm_a, pm_b, None, None,
                           vsim=vsim, query_self=qw,
                           vsim_mode=("learned_static" if vsim is not None
                                      else "fixed"),
@@ -577,7 +578,7 @@ def test_unified_sum_formula_and_nonstacking():
                           condition_confidence=conf)
 
     base = run()
-    expect_s = COR._unified_channel_sum(
+    expect_s = _unified_channel_sum(
         base["by_channel"], base["fuse_channels"], curves, combo, prior,
         conf)
     assert abs(base["unified_sum"] - expect_s) < 1e-12
@@ -601,9 +602,9 @@ def test_unified_sum_formula_and_nonstacking():
     assert s_a["combined"] == s_b["combined"]
     # ...while the same vsim DOES move the legacy score (control: the
     # knob is live in legacy mode, dead in unified mode).
-    leg_a = COR._score(pairs, za, zb, pm_a, pm_b, None, None, vsim=p_a,
+    leg_a = _score(pairs, za, zb, pm_a, pm_b, None, None, vsim=p_a,
                        vsim_mode="learned_static")
-    leg_b = COR._score(pairs, za, zb, pm_a, pm_b, None, None, vsim=p_b,
+    leg_b = _score(pairs, za, zb, pm_a, pm_b, None, None, vsim=p_b,
                        vsim_mode="learned_static")
     assert leg_a["combined"] != leg_b["combined"] or \
         leg_a["by_channel"] != leg_b["by_channel"]

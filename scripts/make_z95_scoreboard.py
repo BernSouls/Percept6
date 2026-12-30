@@ -14,8 +14,8 @@ Reads /tmp/z95_traces/iou_<stage>_<tag>.json (eval_figure_iou.py
 --fig-iou) + trace pkls; writes
 docs/verification/xray_z9_5/scoreboard.json and stats.json
 (freeze_frame / crashes / frames_run / static_matched_total /
-bank_size per tag x stage).  Z9 reference rows live in
-docs/verification/xray_z9/scoreboard.json (read in findings).
+bank_size per tag x stage).  (Z9 reference scoreboard deleted in
+the Phase 1 cleanup; superseded by the z9_5 board written here.)
 """
 import json, os, pickle, sys
 

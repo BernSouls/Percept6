@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 11_learned_atoms
 
-HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
+HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -8,7 +8,7 @@ HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
 - `matching/atoms/detector.py` (165 lines)
 - `matching/atoms/fit_artifacts.py` (559 lines)
 - `matching/atoms/tracks.py` (1050 lines)
-- `matching/atoms/v3_basis.py` (916 lines)
+- `matching/atoms/v3_basis.py` (915 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -23,7 +23,11 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 6: `owned:matching/atoms/v3_basis.py`
 - block 7: `ext:matching/m70/calibration.py:LLRCurve`
 - block 8: `ext:matching/m70/calibration.py:fit_evidence`
-- block 9: `__PINS__`
+- block 9: `ext:matching/m70/placemap_v2_precompute.py:V2_SHADOW_CONF`
+- block 10: `ext:matching/m70/placemap_v2_precompute.py:V2_SNR_ABSTAIN`
+- block 11: `ext:matching/m70/placemap_v2_precompute.py:V2_VALID_FRAC_MIN`
+- block 12: `ext:matching/m70/placemap_v2_precompute.py:_view_precompute`
+- block 13: `__PINS__`
 
 ### `matching/atoms/__init__.py:1-11`
 

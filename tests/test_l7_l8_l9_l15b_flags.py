@@ -23,8 +23,8 @@ def _verdict(action):
 def test_all_new_flags_default_off():
     from p6ext.memory_attention import AttentionConfig
     from p6ext.runner import Stage1Runner, build_tracked_map
-    from matching.m70.placemap import (_place_figure_weight,
-                                      build_place_map)
+    from matching.m70.placemap import build_place_map
+    from matching.m70.placemap_frame import _place_figure_weight
     from lenses.v4 import RegionShapeLens, SurfaceLens
 
     assert AttentionConfig().enable_l7_full_guards is False
@@ -303,7 +303,7 @@ def test_l7_fg_motion_ego_compensation():
 # ------------------------------------------------------------------- L8
 
 def test_l8_place_figure_weight_cluttered():
-    from matching.m70.placemap import _place_figure_weight
+    from matching.m70.placemap_frame import _place_figure_weight
     fig = np.zeros((40, 40))
     interior = np.zeros((40, 40))
     interior[:, :20] = 0.9
@@ -486,7 +486,7 @@ def test_l8_interior_map_helper_contract():
 def test_l8_nonfinite_interior_abstains():
     # [Audit] a NaN-poisoned interior map abstains to legacy 1.0
     # instead of propagating NaN into figure_weight.
-    from matching.m70.placemap import _place_figure_weight
+    from matching.m70.placemap_frame import _place_figure_weight
     fig = np.zeros((40, 40))
     bad = np.full((40, 40), np.nan)
     kw = dict(interior_map=bad)  # [Part 4] L8 unconditional

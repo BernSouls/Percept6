@@ -26,6 +26,10 @@ from matching.m70 import continuity as CT
 from matching.m70 import correspondence as COR
 from matching.m70 import placemap as PM
 from matching.m70 import motifs as MO
+from matching.m70.correspondence_proposals import _proposal_matrix, _vote_conflict
+from matching.m70.correspondence_score import _extra_agreement
+from matching.m70.placemap_readouts import surface_activity_map
+from matching.m70.placemap_v2_precompute import _border_illuminant_gains, _rgb_to_lab, _view_precompute
 
 
 # ------------------------------------------------------------------ #1
@@ -34,7 +38,7 @@ def test_surface_activity_is_pure_log_difference_no_floor():
     # itself (~log(2) = 0.693 for a 2x step), NOT the old ~20x floor divide.
     grey_sm = np.full((32, 32), math.log(0.01))
     grey_sm[:, 16:] = math.log(0.02)
-    act = PM.surface_activity_map(grey_sm, support_r=4.0)
+    act = surface_activity_map(grey_sm, support_r=4.0)
     assert np.isfinite(act).all()
     # away from the step the activity is ~0; at the step it saturates at
     # the log-ratio 0.693 (a pure difference), far below the old ~20x.
@@ -74,22 +78,22 @@ def _v1_map(view, reads, coords=None):
 def test_border_illuminant_abstains_on_black_border():
     lin = np.zeros((24, 24, 3))
     lin[6:18, 6:18] = (0.5, 0.2, 0.1)
-    gains = PM._border_illuminant_gains(lin)
+    gains = _border_illuminant_gains(lin)
     # old code: target/max(means,1e-4) = 0 -> whole image black. Fixed:
     np.testing.assert_allclose(gains, 1.0)
     # a single dead channel also abstains
     lin2 = np.full((24, 24, 3), 0.5)
     lin2[..., 2] = 0.0
-    np.testing.assert_allclose(PM._border_illuminant_gains(lin2), 1.0)
+    np.testing.assert_allclose(_border_illuminant_gains(lin2), 1.0)
 
 
 def test_rgb_to_lab_scale_normalisation_is_unified():
     rng = np.random.default_rng(0)
     rgb255 = rng.integers(0, 256, size=(6, 6, 3)).astype(np.uint8)
     for mode in ({}, {"grey_world": True}, {"border_illuminant": True}):
-        L1 = PM._rgb_to_lab(rgb255, **mode)
-        L2 = PM._rgb_to_lab(rgb255.astype(np.float64), **mode)
-        L3 = PM._rgb_to_lab(rgb255.astype(np.float64) / 255.0, **mode)
+        L1 = _rgb_to_lab(rgb255, **mode)
+        L2 = _rgb_to_lab(rgb255.astype(np.float64), **mode)
+        L3 = _rgb_to_lab(rgb255.astype(np.float64) / 255.0, **mode)
         for a, b in zip(L1, L2):
             np.testing.assert_allclose(a, b, atol=1e-9)
         for a, b in zip(L1, L3):
@@ -182,23 +186,23 @@ def test_dense_field_luminance_orientation_is_chroma_free():
 # ------------------------------------------------------------------ #6
 def test_extra_agreement_allowlist():
     # derived extras are never compared
-    assert COR._extra_agreement(
+    assert _extra_agreement(
         {"figure_weight": 1.0}, {"figure_weight": 0.05}) == 0.0
-    assert COR._extra_agreement(
+    assert _extra_agreement(
         {"photo_continuity": 1.0}, {"photo_continuity": 0.0}) == 0.0
-    assert COR._extra_agreement(
+    assert _extra_agreement(
         {"geom_continuity": 1.0}, {"geom_continuity": 0.0}) == 0.0
-    assert COR._extra_agreement(
+    assert _extra_agreement(
         {"long_range": 1.0}, {"long_range": 0.0}) == 0.0
     # both-zero v2 flags are not evidence; a one-sided flag still reads
-    assert COR._extra_agreement(
+    assert _extra_agreement(
         {"t_junction": 0.0}, {"t_junction": 0.0}) == 0.0
-    assert COR._extra_agreement(
+    assert _extra_agreement(
         {"t_junction": 0.8}, {"t_junction": 0.8}) == pytest.approx(1.0)
     # structural cues still compare (pinned semantics preserved)
-    assert COR._extra_agreement(
+    assert _extra_agreement(
         {"reciprocal": 1.0}, {"reciprocal": 1.0}) == pytest.approx(1.0)
-    assert COR._extra_agreement(
+    assert _extra_agreement(
         {"reciprocal": 1.0}, {}) == 0.0
 
 
@@ -221,7 +225,7 @@ def test_view_precompute_equivalence_and_speed():
     grey = np.clip(0.2 + 0.05 * rng.random((64, 64)), 0, 1)
     rgb = np.dstack([grey, grey * 0.9, grey * 0.8])
     t0 = time.perf_counter()
-    pc = PM._view_precompute(grey, rgb, 10.0)
+    pc = _view_precompute(grey, rgb, 10.0)
     t1 = time.perf_counter() - t0
     assert set(("log_lum_s", "gx_lg", "gy_lg", "mag", "ang0",
                 "gx_raw", "gy_raw", "surface_maps",
@@ -233,7 +237,7 @@ def test_view_precompute_equivalence_and_speed():
     # log_lum_s (masked convolution), values stay finite everywhere.
     grey2 = grey.copy()
     grey2[:, :32] = 0.0
-    pc2 = PM._view_precompute(grey2, rgb, 10.0)
+    pc2 = _view_precompute(grey2, rgb, 10.0)
     assert np.isfinite(pc2["log_lum_s"]).all()
     assert float(pc2["valid"][:, :32].sum()) == 0.0
 
@@ -402,18 +406,18 @@ def test_f3b_proposal_matrix_ignores_masked_colour():
     scores = np.array([0.9, 0.8, np.nan, 0.7]).reshape(4, 1, 1)
     joint = np.array([[0.5]])
     # linear: mean of finite three
-    assert COR._proposal_matrix(scores, joint, "linear")[0, 0] == \
+    assert _proposal_matrix(scores, joint, "linear")[0, 0] == \
         pytest.approx((0.9 + 0.8 + 0.7) / 3.0)
     # trimmed: drop lowest finite (0.7), geometric mean of the rest
-    assert COR._proposal_matrix(scores, joint, "trimmed")[0, 0] == \
+    assert _proposal_matrix(scores, joint, "trimmed")[0, 0] == \
         pytest.approx(math.sqrt(0.9 * 0.8))
     # joint with NaNs: masked geometric mean (recomputed, not the object)
-    pj = COR._proposal_matrix(scores, joint, "joint")
+    pj = _proposal_matrix(scores, joint, "joint")
     assert pj is not joint
     assert pj[0, 0] == pytest.approx((0.9 * 0.8 * 0.7) ** (1.0 / 3.0))
     # finite path preserves the identity contract
     finite_scores = np.array([0.8, 0.8, 0.8, 0.8]).reshape(4, 1, 1)
-    assert COR._proposal_matrix(finite_scores, joint, "joint") is joint
+    assert _proposal_matrix(finite_scores, joint, "joint") is joint
     # never mutates inputs
     assert np.isnan(scores[2, 0, 0])
 
@@ -422,13 +426,13 @@ def test_f3b_vote_conflict_denominator_excludes_removed_colour():
     key = (1, 0, 0)
     others = {ch: key for ch in CHANNELS if ch != "COLOUR"}
     # COLOUR removed entirely (no valid pairs -> no vote): denominator 3
-    assert COR._vote_conflict(others, key) == 0.0
+    assert _vote_conflict(others, key) == 0.0
     one_bad = dict(others)
     one_bad["STRUCTURE"] = (5, 0, 0)
-    assert COR._vote_conflict(one_bad, key) == pytest.approx(1.0 / 3.0)
+    assert _vote_conflict(one_bad, key) == pytest.approx(1.0 / 3.0)
     # COLOUR present-but-None still counts as missing (F3b semantics pin)
     present_none = dict(others)
     present_none["COLOUR"] = None
-    assert COR._vote_conflict(present_none, key) == pytest.approx(0.25)
+    assert _vote_conflict(present_none, key) == pytest.approx(0.25)
 
 

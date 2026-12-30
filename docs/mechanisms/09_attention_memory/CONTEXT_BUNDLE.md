@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 09_attention_memory
 
-HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
+HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -29,10 +29,10 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 10: `ext:p6ext/keyframe.py:AnchorResult`
 - block 11: `ext:p6ext/keyframe.py:Status`
 - block 12: `ext:p6ext/projectors.py:Ortho`
-- block 13: `caller:p6ext/runner.py:22`
-- block 14: `caller:p6ext/runner.py:412`
-- block 15: `caller:p6ext/runner.py:1052`
-- block 16: `caller:scripts/eval_figure_iou.py:359`
+- block 13: `caller:p6ext/runner.py:23`
+- block 14: `caller:p6ext/runner.py:411`
+- block 15: `caller:p6ext/runner.py:1051`
+- block 16: `caller:scripts/eval_figure_iou.py:360`
 - block 17: `__PINS__`
 
 ### `matching/m70/attention_wiring.py:1-229`
@@ -2038,16 +2038,16 @@ class Ortho:
         return J
 ```
 
-### caller `p6ext/runner.py:22-50` (references `require_frame`)
+### caller `p6ext/runner.py:23-51` (references `require_frame`)
 
 ```python
-from matching.m70 import query_weighting as QW
 from matching.m70.camera_adapter import validate_rotation
 from matching.m70 import bundle3d as _bundle3d
 from matching.m70 import dorsal as _dorsal
 from matching.m70.continuity import build_channel_geometries, extract_form_cues
 from matching.m70.contracts import CHANNELS, PlaceMap
-from matching.m70.correspondence import NoCorrespondence, _unified_channel_sum, match_pair
+from matching.m70.correspondence import NoCorrespondence, match_pair
+from matching.m70.correspondence_score import _unified_channel_sum
 from matching.m70.placemap import build_place_map
 from matching.m70.verify3d import (cloud_depth_order_edges,
                                    depth_order_agreement, planar_twin,
@@ -2067,12 +2067,12 @@ from . import partgraph as _partgraph
 from .memory_attention import (AttentionConfig, AttentionVerdict,
                                MemoryAttention, try_snapshot)
 from .attention_cfg import get_attn
-from .ego_cohort import (_ego_similarity_2d, _epoch_order,  # noqa: F401
-                       _founding_cohort)  # noqa: F401
-from .freeze_witnesses import (freeze_enc_contrast,  # noqa: F401
+from .ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
+from .freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
+from .provisional_seeds import provisional_seed_points
 ```
 
-### caller `p6ext/runner.py:412-440` (references `require_frame`)
+### caller `p6ext/runner.py:411-439` (references `require_frame`)
 
 ```python
         used_k.add(k)
@@ -2106,7 +2106,7 @@ class Stage1Runner:
                  accept_median_px: float = 2.0,
 ```
 
-### caller `p6ext/runner.py:1052-1080` (references `verify_anchor`)
+### caller `p6ext/runner.py:1051-1079` (references `verify_anchor`)
 
 ```python
             return True
@@ -2140,7 +2140,7 @@ class Stage1Runner:
         if res.status is Status.ACCEPTED:
 ```
 
-### caller `scripts/eval_figure_iou.py:359-387` (references `AttentionConfig`)
+### caller `scripts/eval_figure_iou.py:360-388` (references `AttentionConfig`)
 
 ```python
                 np.full(len(pts), "temporal")

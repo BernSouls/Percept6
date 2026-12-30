@@ -273,27 +273,3 @@ def filter_tracks_by_mask(prev_xy, cur_xy, bg_mask, tracked_ids, fg_mask, *,
     return TrackSet(prev[i], cur[i], bg[i], tuple(ids[k] for k in i), i)
 
 
-def split_tracks_bg_fg(prev_xy, cur_xy, image_wh, *, noise_px=0.35, fg_mask=None, min_bg=12):
-    """Returns (bg_mask, reason). All-False bg_mask means the split abstained.
-
-    [Build Z9.5] LEGACY/test-only splitter -- NOT canonical.  The
-    canonical production bg/fg split is `p6ext.fg_split.split_bg_fg`
-    (aged-track hypothesis compare, border-texture turntable guard,
-    age==1 classification, empty-bg abstain contract).  This helper
-    survives only for test_new_cues coverage; do not wire new code
-    to it."""
-    prev, cur = np.asarray(prev_xy, float), np.asarray(cur_xy, float)
-    finite = np.isfinite(prev).all(1) & np.isfinite(cur).all(1)
-    if fg_mask is not None:
-        m = np.asarray(fg_mask, bool)
-        fg = _inside(m, cur) if m.ndim == 2 else m    # image mask or per-track mask
-        return finite & ~fg, "caller_mask"
-    none = np.zeros(len(prev), bool)
-    state, T = estimate_ego(prev, cur, finite, image_wh, noise=noise_px, min_n=min_bg,
-                            min_frac=0.5)             # background must be the majority
-    if state == "unobservable":
-        return none, "no_dominant_background_motion"
-    s, R, t = T
-    res = np.linalg.norm(s * prev @ R.T + t - cur, axis=1)
-    bg = finite & (res <= 3 * noise_px)
-    return (bg, "ok") if bg.sum() >= min_bg else (none, "too_few_background_tracks")

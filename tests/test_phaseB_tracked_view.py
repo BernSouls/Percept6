@@ -1,3 +1,4 @@
+from matching.m70.placemap_frame import active_anchors
 """[Phase B / Addendum-1] tracked_view_input position validity.
 
 - Measured updates landing out of frame are marked stale and
@@ -16,7 +17,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from p6ext.runner import tracked_view_input  # noqa: E402
+from p6ext.tracking_view import tracked_view_input
 
 IMG = np.zeros((128, 128, 3), np.uint8)
 EGO_X5 = (1.0, np.eye(2), np.array([5.0, 0.0]))
@@ -189,7 +190,7 @@ def test_active_anchors_region_only_proposers_guarded():
     orig = fe.load_view
     fe.load_view = _fake_load_view
     try:
-        out = pm.active_anchors("unused", region=(50.0, 50.0, 20.0))
+        out = active_anchors("unused", region=(50.0, 50.0, 20.0))
     finally:
         fe.load_view = orig
     assert len(out) >= 1  # no ValueError; proposer-only region survives

@@ -22,6 +22,8 @@ sys.path.insert(0, str(ROOT))
 from matching.m70 import evaluation as EV                               # noqa: E402
 from matching.m70 import frontend                                       # noqa: E402
 from matching.m70 import placemap as PM                                 # noqa: E402
+from matching.m70.placemap_readouts import _graph_flags
+from matching.m70.placemap_v2_precompute import PLACE_MIN
 from perception import observation_2d as OBS_MOD                        # noqa: E402
 from perception import rich as R                                        # noqa: E402
 from perception.contour_structure import _detect_vertex_junctions       # noqa: E402
@@ -48,7 +50,7 @@ def test_real_128_place_stability_and_scale_normalized_drift(tmp_path):
         outs[name] = PM.build_place_map(
             str(path), view_id="real:" + name, object_id="obj/real")
     base_pm = outs["base"]
-    assert len(base_pm.places) >= PM.PLACE_MIN
+    assert len(base_pm.places) >= PLACE_MIN
     base_xy = np.asarray([p.anchor for p in base_pm.places], dtype=np.float64)
     sr = float(base_pm.support_radius)
     assert sr > 0.0
@@ -125,9 +127,9 @@ def test_graph_flags_reads_junction_sidecar_within_support():
         vertex_junction_positions=[("Y", 10.0, 10.0, 0.9),
                                    ("L", 10.5, 10.0, 0.8),
                                    ("ARROW", 60.0, 60.0, 0.9)])
-    near = PM._graph_flags(g, [], flag_mode="soft",
+    near = _graph_flags(g, [], flag_mode="soft",
                            place_xy=(10.0, 10.0), support_r=3.0)
-    far = PM._graph_flags(g, [], flag_mode="soft",
+    far = _graph_flags(g, [], flag_mode="soft",
                           place_xy=(100.0, 100.0), support_r=3.0)
     assert near["t_junction"] == pytest.approx(1.0 - math.exp(-0.25))
     assert near["vertex_junction"] == pytest.approx(1.0 - math.exp(-0.5))

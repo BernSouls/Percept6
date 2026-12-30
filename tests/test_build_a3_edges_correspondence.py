@@ -19,6 +19,9 @@ from matching.m70 import correspondence as COR                       # noqa: E40
 from matching.m70 import frontend                                    # noqa: E402
 from matching.m70 import placemap as PM                              # noqa: E402
 from matching.m70 import variable_similarity as VS                   # noqa: E402
+from matching.m70.correspondence_refine import _refine
+from matching.m70.correspondence_score import _alignment_reliability, _geometry_only_conf, _score
+from matching.m70.placemap_readouts import _graph_flags, _sig_family
 
 
 def _boundary(**kw):
@@ -65,10 +68,10 @@ def test_a3_collinear_corner_junction_and_graded_single_flag():
 def test_a3_t_junction_and_vertex_reach_place_flags_and_family():
     sig_t = ("T", types.SimpleNamespace(class_="JUNCTION"))
     sig_y = ("Y", types.SimpleNamespace(class_="JUNCTION"))
-    assert PM._sig_family(sig_t) == "junction"
-    assert PM._sig_family(sig_y) == "junction"
+    assert _sig_family(sig_t) == "junction"
+    assert _sig_family(sig_y) == "junction"
     g = types.SimpleNamespace(sigs={1: sig_t, 2: sig_y})
-    flags = PM._graph_flags(g, [1, 2])
+    flags = _graph_flags(g, [1, 2])
     assert flags["junction"] >= 1.0 - math.exp(-2.0)
     assert flags["t_junction"] > 0.0
     assert flags["vertex_junction"] > 0.0
@@ -261,10 +264,10 @@ def test_a3_r_geom_drops_on_noisy_alignment_and_conf_is_independent():
     pma = _map("va", coords)
     pmb = _map("vb", coords)
     pairs = [(k, k) for k in range(6)]
-    exact = COR._alignment_reliability(pairs, pma, pmb, np.eye(2),
+    exact = _alignment_reliability(pairs, pma, pmb, np.eye(2),
                                        np.array([20.0, 20.0]),
                                        np.array([20.0, 20.0]))
-    noisy = COR._alignment_reliability(pairs, pma, pmb, np.eye(2),
+    noisy = _alignment_reliability(pairs, pma, pmb, np.eye(2),
                                        np.array([35.0, 35.0]),
                                        np.array([20.0, 20.0]))
     assert 0.0 <= noisy < exact <= 1.0
@@ -291,12 +294,12 @@ def test_a3_r_geom_drops_on_noisy_alignment_and_conf_is_independent():
         gb[ch] = C.ChannelGeometry(ch, "vb", ids_b, es_b)
     za = {ch: np.zeros((6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
     zb = {ch: np.zeros((6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
-    sc1 = COR._score(pairs, za, zb, pma, pmb, ga, gb,
+    sc1 = _score(pairs, za, zb, pma, pmb, ga, gb,
                      a_matrix=np.eye(2))
     rng = np.random.default_rng(13)
     za2 = {ch: rng.normal(size=(6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
     zb2 = {ch: rng.normal(size=(6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
-    sc2 = COR._score(pairs, za2, zb2, pma, pmb, ga, gb,
+    sc2 = _score(pairs, za2, zb2, pma, pmb, ga, gb,
                      a_matrix=np.eye(2))
     assert sc1["conf"] == sc2["conf"]
     assert isinstance(sc1["conf"], float)
@@ -311,11 +314,11 @@ def test_a3_local_consistency_beats_single_global_affine_on_piecewise_depth():
     pma = _map("va", coords_a, extent=100.0, support=4.0, unique=True)
     pmb = _map("vb", coords_b, extent=100.0, support=4.0, unique=True)
     # start from identity; local residual field should recover more pairs
-    pairs_l, A_l, t_l = COR._refine(
+    pairs_l, A_l, t_l = _refine(
         pma, pmb, np.eye(2), np.zeros(2), np.array([0.0, 0.0]),
         np.asarray(coords_b), assign_mode="hungarian", c_out=0.5,
         local_consistency=True)
-    pairs_g, _, _ = COR._refine(
+    pairs_g, _, _ = _refine(
         pma, pmb, np.eye(2), np.zeros(2), np.array([0.0, 0.0]),
         np.asarray(coords_b), assign_mode="hungarian", c_out=0.5,
         local_consistency=False)
@@ -387,15 +390,15 @@ def test_a3_figure_weight_modulates_edges_and_pair_score():
     zb_bad = {ch: np.vstack([zb[ch], bad_b[ch]]) for ch in CHANNELS}
     pma = _map_fw("va", coords, [1.0] * 6)
     pmb = _map_fw("vb", coords, [1.0] * 6)
-    good = COR._score(pairs, za, zb, pma, pmb, None, None)
+    good = _score(pairs, za, zb, pma, pmb, None, None)
     bad_pairs = pairs + [(6, 6)]
     pma_low = _map_fw("va", coords + [(50.0, 50.0)], [1.0] * 6 + [0.05])
     pmb_low = _map_fw("vb", coords + [(50.0, 50.0)], [1.0] * 6 + [0.05])
     pma_clut = _map_fw("va", coords + [(50.0, 50.0)], [1.0] * 7)
     pmb_clut = _map_fw("vb", coords + [(50.0, 50.0)], [1.0] * 7)
-    low = COR._score(bad_pairs, za_bad, zb_bad, pma_low, pmb_low,
+    low = _score(bad_pairs, za_bad, zb_bad, pma_low, pmb_low,
                      None, None)
-    clut = COR._score(bad_pairs, za_bad, zb_bad, pma_clut, pmb_clut,
+    clut = _score(bad_pairs, za_bad, zb_bad, pma_clut, pmb_clut,
                       None, None)
     assert low["node"]["COLOUR"] > good["node"]["COLOUR"] - 0.05
     assert low["node"]["COLOUR"] > clut["node"]["COLOUR"] + 0.05
@@ -428,18 +431,18 @@ def test_a3_geometry_only_conf_is_rotation_tolerant_and_feature_independent():
     pma = _map("va", coords_a)
     pmb = _map("vb", coords_b)
     ga, gb = _geom_fixture(pma, pmb, bearing=0.3)
-    conf = COR._geometry_only_conf(pma, pmb, ga, gb)
+    conf = _geometry_only_conf(pma, pmb, ga, gb)
     print("A3 rotated geometry-only conf:", round(conf, 4))
     assert conf > 0.8
     pairs = [(k, k) for k in range(6)]
     za = {ch: np.zeros((6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
     zb = {ch: np.zeros((6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
     R = np.array([[0.0, -1.0], [1.0, 0.0]])
-    sc1 = COR._score(pairs, za, zb, pma, pmb, ga, gb, a_matrix=R)
+    sc1 = _score(pairs, za, zb, pma, pmb, ga, gb, a_matrix=R)
     rng = np.random.default_rng(31)
     za2 = {ch: rng.normal(size=(6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
     zb2 = {ch: rng.normal(size=(6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
-    sc2 = COR._score(pairs, za2, zb2, pma, pmb, ga, gb, a_matrix=R)
+    sc2 = _score(pairs, za2, zb2, pma, pmb, ga, gb, a_matrix=R)
     assert sc1["conf"] > 0.8
     assert sc1["conf"] == pytest.approx(sc2["conf"])
 

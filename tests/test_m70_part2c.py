@@ -22,6 +22,8 @@ from matching.m70 import continuity as CT                          # noqa: E402
 from matching.m70 import correspondence as COR                     # noqa: E402
 from matching.m70 import placemap as PM                            # noqa: E402
 from matching.m70 import query_weighting as QW                     # noqa: E402
+from matching.m70.correspondence_proposals import BEARING_TOL, _place_feature
+from matching.m70.correspondence_refine import _agreement_matrices, _pair_topology
 
 
 # ------------------------------------------------- pooled tensor (2C-GEO)
@@ -84,12 +86,12 @@ def _zmats(boundary16=0.0, boundary0=0.0, colour51=0.0):
 
 def test_agreement_matrices_metadata_never_enters_distance():
     za, zb = _zmats(boundary16=5.0, colour51=5.0)
-    ch_mats, _feat, _comb = COR._agreement_matrices(za, zb, "per_dim")
+    ch_mats, _feat, _comb = _agreement_matrices(za, zb, "per_dim")
     chans = tuple(CHANNELS)
     assert ch_mats[chans.index("BOUNDARY"), 0, 0] == pytest.approx(1.0)
     assert ch_mats[chans.index("COLOUR"), 0, 0] == pytest.approx(1.0)
     za, zb = _zmats(boundary0=5.0)
-    ch_mats, _f, _c = COR._agreement_matrices(za, zb, "per_dim")
+    ch_mats, _f, _c = _agreement_matrices(za, zb, "per_dim")
     assert ch_mats[chans.index("BOUNDARY"), 0, 0] < 0.99
 
 
@@ -114,15 +116,15 @@ def test_pair_topology_per_channel_averaging():
     idx_b["COLOUR"]["q0"] = [_edge("q0", "b2", "contour_collinear"),
                              _edge("q0", "b3", "contour_collinear"),
                              _edge("q0", "b4", "contour_collinear")]
-    got = COR._pair_topology(0, 0, match_ids, ["p0"], ["q0"],
+    got = _pair_topology(0, 0, match_ids, ["p0"], ["q0"],
                              idx_a, idx_b, ratio=1.0)
     assert got == pytest.approx(0.5, abs=1e-9)
 
 
 # ------------------------------------------------ bearing tol (2C-GEO)
 def test_bearing_tol_tightened():
-    assert COR.BEARING_TOL < math.pi / 6.0
-    off45 = math.exp(-((math.radians(45.0) / COR.BEARING_TOL) ** 2))
+    assert BEARING_TOL < math.pi / 6.0
+    off45 = math.exp(-((math.radians(45.0) / BEARING_TOL) ** 2))
     assert off45 < 0.1
 
 
@@ -317,5 +319,5 @@ def test_place_channel_scores_and_place_feature_ignore_metadata():
     za = {ch: np.array([getattr(ra[0], ch.lower())]) for ch in CHANNELS}
     zb1 = {ch: np.array([getattr(rb[1], ch.lower())]) for ch in CHANNELS}
     zb2 = {ch: np.array([getattr(rb2[1], ch.lower())]) for ch in CHANNELS}
-    assert COR._place_feature(0, 0, za, zb1) == pytest.approx(
-        COR._place_feature(0, 0, za, zb2))
+    assert _place_feature(0, 0, za, zb1) == pytest.approx(
+        _place_feature(0, 0, za, zb2))

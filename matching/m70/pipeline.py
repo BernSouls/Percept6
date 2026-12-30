@@ -29,8 +29,8 @@ from matching.m70 import query_weighting as QW
 from matching.m70 import retrieval as RT
 from matching.m70 import salience as SAL
 from matching.m70 import variable_similarity as VS
-from matching.m70.correspondence import (
-    NoCorrespondence, _unified_channel_sum, match_pair)
+from matching.m70.correspondence import NoCorrespondence, match_pair
+from matching.m70.correspondence_score import _unified_channel_sum
 from matching.m70.recognition import ViewGraph
 
 

@@ -1,2546 +1,2204 @@
-### `scripts/pc_eval_build_l.py:1-1117`
+### `matching/m70/correspondence.py:79-849` — def `match_pair`
 
 ```python
-"""Build L evaluation: clean re-eval after the Part A audit fixes.
+def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
+               geoms_a: Optional[Dict[str, ChannelGeometry]] = None,
+               geoms_b: Optional[Dict[str, ChannelGeometry]] = None,
+               selection: str = "blended",
+               coverage_mode: str = "multiply",
+               vote_mode: str = "per_channel",
+               edge_weight_mode: str = "coupled",
+               refine_mode: str = "robust",
+               kind_mode: str = "strict",
+               assign_mode: str = "hungarian",
+               c_out: Optional[float] = 0.5,
+               llr_profile=None,
+               vsim: Optional[VS.VariableSimilarity] = None,
+               vsim_mode: Optional[str] = None,
+               diagnostics: bool = False,
+               region: Optional[Sequence[float]] = None,
+               region_a: Optional[Sequence[float]] = None,
+               region_b: Optional[Sequence[float]] = None,
+               kernel_mode: str = KERNEL_MODE,
+               temperature_override: Optional[Dict[str, float]] = None,
+               sharpening: float = 1.0,
+               gate_frac: Optional[float] = None,
+               use_struct_floor: bool = False,
+               rel_pool: str = "mean",
+               rel_use_warp: bool = True,
+               rel_max_pairs: Optional[int] = None,
+               count_missing_edges: bool = False,
+               rel_holdout: bool = False,
+               channel_fuse_mode: str = "linear",
+               local_consistency: bool = True,
+               repetition_weighting: bool = True,
+               query_weighting: bool = False,
+               query_self: Optional[QW.QuerySelfWeights] = None,
+               motif_model: Optional[Any] = None,
+               motif_weight: float = 0.25,
+               motif_max_edges: int = 8,
+               active_channels: Optional[Sequence[str]] = None,
+               proposal_pool: str = "trimmed",
+               orbit_views: Optional[Sequence[Any]] = None,
+               pose_known_views: Optional[Sequence[Any]] = None,
+               pose_band_width_extent_frac: float = 0.05,
+               unified_fusion: bool = False,
+               unified_coverage: bool = False,
+               model_channel_weights=None,
+               condition_confidence=None,
+               coverage_llr_weight: float = 1.0,
+               kp_meta_a=None
+               ) -> Dict[str, Any]:
+    """The one shared correspondence for (pm_a -> pm_b).
 
-No checkpoint seeding from Builds J/K: FIT pass A/B, CONFIRM records,
-L3 enrollment scores and multi-view results are all recomputed fresh
-under l_* checkpoints (the COLOUR metadata fixes change the vsim fit
-and every downstream record).  Places/geoms caches in the shared
-cache dir are reused (they are pure functions of the images + code
-digests).
+    [Build A3] default assignment is one-to-one Hungarian with dustbin
+    ``c_out=0.5`` (abstains on occluded/infeasible Places).  ``selection":
+    * ``selection="blended"`` -- non-negative cost = distance +
+      FEAT_LAMBDA * (1 - readout feature) + topology mismatch; ``"geom_first"``
+      -- geometry+typed edges decide the pair, readout is a tiny tie-break.
+    ``active_channels`` limits score fusion AND proposal generation:
+    pose-Hough votes and the refinement feature matrix are computed
+    over the included channels only [1C.2]. Proper subsets disable
+    cross-channel motif scoring.
+    ``proposal_pool`` selects the proposal-vote matrix: ``"trimmed"``
+    (build-F default; drops the single weakest channel per pair so one
+    collapsed channel cannot veto proposals), ``"linear"`` (plain channel
+    mean), or ``"joint"`` (legacy geometric mean, kept only for A/B).
+    ``region=(cx, cy, extent)`` (fovea disk) restricts matching itself
+    to in-region Places on both sides [Build O] (index masks into
+    _refine; places/geoms are never sliced so ids stay aligned);
+    ``region=None`` (default) keeps every Place a candidate.
+    [Build P] ``region_a`` / ``region_b`` override the legacy
+    both-sides ``region`` per side (a side's effective region is its
+    ``region_*`` if given, else ``region``); pass ``region_a=region,
+    region_b=None`` semantics via ``region=None, region_a=region``
+    when the region lives in map A's frame only (pipeline).
 
-Single-axis CONFIRM chain (n=24, rot90/warm/oop):
-  L0  v2 frontend, no coverage LLR, FIXED similarity (no learned
-      vsim), geoms everywhere;
-  L1  + clean vsim_v1 (COLOUR slots [6,7] masked/zeroed);
-  L2  + smoothed L2 curves + bounded L-BFGS-B combo weights;
-  L3  + zero-overlap normalized model priors (enrollment views
-      {022,045,068,090}-000 ONLY -- never the query-side
-      000-000/warm/rot90/090-022 views);
-  L4a + reliability_only condition confidence;
-  L4b + smoothed_agreement condition confidence.
-Strict non-stacking throughout: prior * conf * combo * LLR.
+    [Build H] ``pose_known_views=(view_a, view_b)`` (elev-azim specs) is an
+    explicit ORACLE upper-bound diagnostic: candidate pairs are restricted
+    upstream via ``bundle3d.filter_candidates`` (epipolar bands) before
+    proposals/pose/assignment.  It is never part of the camera-free
+    headline metric; invalid angles raise ``ValueError``.
+    [Build M] each entry may instead be a ``camera_adapter.CameraPose``
+    or raw 3x3 SO(3) matrix (arbitrary calibrated cameras, opaque
+    string view IDs); the ``pairs ⊆ allowed`` hard gate is identical.
 
-Fair n=24 multi-view benchmark (three separate conditions, same
-pool + same top-8 BAG shortlist for verify3d and multi-view BAG):
-pure verify3d is reported at the extent-ratio scale AND at the
-ablation scale=1.0, with handedness depth_order where multi-view
-depths exist (wide_delta90 enrols a single fronto-parallel z=0
-view, so depth edges are 0 by construction -- honestly labelled).
-Combined appearance+3D re-ranking adds logit(BAG pool score) to the
-verify LLR sum.  Wide delta90 is compared against Build K's broken
-saddle (rank1 0.208, resid_med 6.04px).
-"""
-from __future__ import annotations
+    [Build F] ``channel_fuse_mode="linear"`` and ``use_struct_floor=False"
+    are the defaults: no Tukey outlier discard and no STRUCTURE hard veto.
 
-import argparse
-import gc
-import importlib.util
-import json
-import math
-import multiprocessing as mp
-import sys
-import time
-from pathlib import Path
+    [P0-6] ablation knobs:
+    * ``assign_mode`` may be set to ``"union_best"`` or ``"local"``.
+    * ``coverage_mode="multiply"`` -- coverage multiplies every channel
+      score (shipped).  ``"separate"`` -- coverage is reported only, never
+      multiplied into the similarity.
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+    [M70 Pack 1] additive knobs (defaults preserve baseline):
+    * ``use_struct_floor`` -- the STRUCT_FLOOR pose-collapse damp (default
+      False; True opts back into the old hard veto ablation).
+    * ``rel_pool`` -- pooling of ``_relational_term`` over pair-of-pairs:
+      "mean" (shipped) | "trimmed" (10% each tail) | "median".
+    * ``rel_use_warp`` -- True warps the A inter-place vector by the fitted
+      rotation R (shipped); False compares in the identity frame.
+    * ``rel_max_pairs`` -- None (shipped default) uses the FULL pair set;
+      an int opts back into the explicit linspace cap.
 
-spec = importlib.util.spec_from_file_location(
-    "pc_eval_build_h", str(ROOT / "scripts" / "pc_eval_build_h.py"))
-H = importlib.util.module_from_spec(spec)
-sys.modules["pc_eval_build_h"] = H
-spec.loader.exec_module(H)
-
-spec_i = importlib.util.spec_from_file_location(
-    "pc_eval_build_i", str(ROOT / "scripts" / "pc_eval_build_i.py"))
-I = importlib.util.module_from_spec(spec_i)
-sys.modules["pc_eval_build_i"] = I
-spec_i.loader.exec_module(I)
-
-import numpy as np  # noqa: E402
-
-from matching.m70 import bounded_knobs as BK  # noqa: E402
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import correspondence as COR  # noqa: E402
-from matching.m70 import evaluation as EV  # noqa: E402
-from matching.m70 import pipeline as PL  # noqa: E402
-from matching.m70 import query_weighting as QW  # noqa: E402
-from matching.m70 import variable_similarity as VS  # noqa: E402
-from matching.m70 import verify3d as V3  # noqa: E402
-from matching.m70.recognition import ViewGraph  # noqa: E402
-
-CHANNELS = H.CHANNELS
-SIZE = 128
-CONDITIONS = [("rot90", "inplane"), ("warm", "warm"), ("oop", "oop")]
-
-#: [Build K] multi-view benchmark conditions.  ``pool_tags`` is the
-#: EXACT enrolled view set seen by BOTH verify3d matching/BAG and the
-#: multi-view BAG baseline; the query tag is never in the pool.
-MV_CONDITIONS = {
-    "interpolation": dict(
-        query_tag="045-000",
-        pool_tags=("000-000", "022-000", "068-000", "090-000"),
-        segment=tuple(I.CHAIN_SEGMENT),
-        exclude_tags=frozenset({"045-000"})),
-    "extrapolation_4view": dict(
-        query_tag="090-000",
-        pool_tags=("000-000", "022-000", "045-000", "068-000"),
-        segment=tuple(I.CHAIN_SEGMENT),
-        exclude_tags=frozenset({"090-000"})),
-    "wide_delta90": dict(
-        query_tag="090-000",
-        pool_tags=("000-000",),
-        segment=("000-000",),
-        exclude_tags=frozenset({"022-000", "045-000", "068-000",
-                                "090-000"})),
-}
-SHORTLIST_K = 8
-
-#: [Build L] zero-overlap L3 enrollment views: ring tags that are
-#: never used as CONFIRM queries (queries are the base/oop/inplane/
-#: warm variants; 000-000 is the chain reference and is excluded).
-ENROLL_TAGS = ("022-000", "045-000", "068-000", "090-000")
-
-
-def _pool_tags(cond_name):
-    return tuple(MV_CONDITIONS[cond_name]["pool_tags"])
-
-
-def _log(msg):
-    print("[%s] %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
-
-
-# --------------------------------------------------------- term scoring
-_WV: dict = {}
-_WP = None
-_WV2 = None
-
-
-def _terms_of(res, ga, gb):
-    sc = res["scores"]
-    return dict(
-        ok=True,
-        combined=float(sc["combined"]),
-        coverage_base=float(sc["coverage_base"]),
-        coverage=float(sc.get("coverage", 0.0)),
-        by_channel={ch: float(sc["by_channel"][ch]) for ch in CHANNELS},
-        abstained=list(sc.get("abstained_channels") or ()),
-        fuse=list(sc.get("fuse_channels") or ()),
-        matched=int(sc.get("matched_pair_count", 0)),
-        bag=float(EV.bag_score(ga.places, gb.places)),
-    )
-
-
-def _match(ga, gb, use_vsim, diagnostics=False):
-    """H._match_pair semantics + optional vsim/diagnostics."""
-    kw = dict(vote_mode="per_channel", llr_profile=_WP,
-              c_out=(0.0 if _WP is not None else None),
-              pose_band_width_extent_frac=H.POSE_WIDTH_EXTENT_FRAC,
-              diagnostics=bool(diagnostics))
-    if use_vsim:
-        kw.update(vsim=_WV2, vsim_mode="learned_static")
-    try:
-        return COR.match_pair(ga.places, gb.places, geoms_a=ga.channels,
-                              geoms_b=gb.channels, **kw)
-    except COR.NoCorrespondence:
-        return None
-
-
-def _score_arm(task):
-    (la, va, lb, vb, use_vsim) = task
-    ga = _WV[(la, va)]
-    gb = _WV[(lb, vb)]
-    res = _match(ga, gb, use_vsim)
-    if res is None:
-        return dict(ok=False, a=la, b=lb)
-    out = _terms_of(res, ga, gb)
-    out.update(a=la, b=lb)
-    return out
-
-
-def _score_fit(task):
-    (la, va, lb, vb, use_vsim, same) = task
-    ga = _WV[(la, va)]
-    gb = _WV[(lb, vb)]
-    try:
-        res = _match(ga, gb, use_vsim, diagnostics=True)
-    except Exception:
-        res = None
-    if res is None:
-        return dict(ok=False, a=la, b=lb, va=va, vb=vb, same=bool(same))
-    out = _terms_of(res, ga, gb)
-    sc = res["scores"]
-    mse = sc.get("feature_mse") or {}
-    row = []
-    for ch in CHANNELS:
-        row.extend(float(x) for x in mse.get(ch, []))
-    out.update(a=la, b=lb, va=va, vb=vb, same=bool(same),
-               objects=[la, lb], mse=row)
-    return out
-
-
-def _score_enroll(task):
-    """L3 enrollment pair scoring (worker): raw by_channel agreements."""
-    (ka, kb) = task
-    ga = _EV[ka]
-    gb = _EV[kb]
-    s = PL._by_channel_scorer(ga, gb)
-    return (ka, kb, s)
-
-
-def _pool(fn, tasks, workers):
-    if workers and int(workers) > 1 and len(tasks) > 1 \
-            and mp.get_start_method() == "fork":
-        with mp.Pool(processes=int(workers)) as pool:
-            return pool.map(fn, list(tasks), chunksize=4)
-    return [fn(t) for t in tasks]
-
-
-def _pool_log(fn, tasks, workers, label, every=24):
-    """_pool with progress logging (multi-view phases are long; the
-    operator must be able to see phase rates, not just completions)."""
-    tasks = list(tasks)
-    t0 = time.time()
-    if workers and int(workers) > 1 and len(tasks) > 1 \
-            and mp.get_start_method() == "fork":
-        out = []
-        with mp.Pool(processes=int(workers)) as pool:
-            for i, r in enumerate(
-                    pool.imap_unordered(fn, tasks, chunksize=2), 1):
-                out.append(r)
-                if i % every == 0 or i == len(tasks):
-                    _log("  %s progress %d/%d (%.0fs)"
-                         % (label, i, len(tasks), time.time() - t0))
-        return out
-    out = []
-    for i, t in enumerate(tasks, 1):
-        out.append(fn(t))
-        if i % every == 0 or i == len(tasks):
-            _log("  %s progress %d/%d (%.0fs)"
-                 % (label, i, len(tasks), time.time() - t0))
-    return out
-
-
-def _ckpt(cache_dir, name, data):
-    p = cache_dir / name
-    p.write_text(json.dumps(data, indent=1, default=str), "utf-8")
-    return p
-
-
-def _load_ckpt(cache_dir, name):
-    p = cache_dir / name
-    if p.exists():
-        try:
-            return json.loads(p.read_text("utf-8"))
-        except Exception:
-            return None
-    return None
-
-
-def _load_seed(cache_dir, names):
-    for n in names:
-        got = _load_ckpt(cache_dir, n)
-        if got is not None:
-            return got, n
-    return None, None
-
-
-def _top1(labels, score_of):
-    """Build H wins semantics: strict all-pos>neg; missing pos loses."""
-    wins = []
-    for q in labels:
-        pos = score_of(q, q)
-        negs = [score_of(q, c) for c in labels if c != q]
-        pos_ok = [x for x in negs if x is not None]
-        wins.append(bool(pos is not None
-                         and all(pos > x for x in pos_ok))
-                    if pos is not None else False)
-    return float(np.mean(wins)) if wins else None
-
-
-# ------------------------------------------------------------------- FIT
-def _fit_pairs_from_views(fit_views):
-    labels = sorted({lab for lab, _v in fit_views})
-    by_cat = {}
-    for lab in labels:
-        by_cat.setdefault(lab.split("_")[1], []).append(lab)
-    tasks = []
-    for lab in labels:
-        for va, vb in (("base", "oop"), ("base", "inplane"),
-                       ("oop", "inplane")):
-            tasks.append((lab, va, lab, vb, True))
-    for cat, labs in sorted(by_cat.items()):
-        for i in range(len(labs)):
-            for j in range(i + 1, len(labs)):
-                a, b = labs[i], labs[j]
-                for v in ("base", "oop", "inplane"):
-                    tasks.append((a, v, b, v, False))
-    rng = np.random.default_rng(1234)
-    cross = 0
-    while cross < 48:
-        a = labels[int(rng.integers(len(labels)))]
-        b = labels[int(rng.integers(len(labels)))]
-        if a.split("_")[1] == b.split("_")[1] or a == b:
-            continue
-        va = ("base", "oop", "inplane")[int(rng.integers(3))]
-        vb = ("base", "oop", "inplane")[int(rng.integers(3))]
-        tasks.append((a, va, b, vb, False))
-        cross += 1
-    return tasks
-
-
-def _fit_pass(cache_dir, fit_views, profile, vsim, use_vsim, workers,
-              ckname):
-    got = _load_ckpt(cache_dir, ckname)
-    if got is not None:
-        _log("fit pass cache-hit %s (%d)" % (ckname, len(got)))
-        return got
-    global _WV, _WP, _WV2
-    _WV = fit_views
-    _WP = profile
-    _WV2 = vsim
-    tasks = [(a, va, b, vb, use_vsim, same)
-             for (a, va, b, vb, same) in _fit_pairs_from_views(fit_views)]
-    recs = _pool(_score_fit, tasks, workers)
-    _ckpt(cache_dir, ckname, recs)
-    return recs
-
-
-def _build_fit_views(cache_dir, eth, fit):
-    global _WP
-    jobs = []
-    for lab, folder in sorted(fit.items()):
-        cat = lab.split("_")[1]
-        for vn in ("base", "oop", "inplane"):
-            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
-            jobs.append((str(cache_dir), str(pth), lab, vn))
-    I._prewarm(cache_dir, jobs, [], 2)
-    fit_views = {}
-    for lab, folder in sorted(fit.items()):
-        cat = lab.split("_")[1]
-        for vn in ("base", "oop", "inplane"):
-            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
-            fit_views[(lab, vn)] = H.load_or_build_view(
-                cache_dir, pth, lab, vn, size=SIZE,
-                descriptor_version="v1")  # [Part 3] was "v2"
-    return fit_views
-
-
-# ------------------------------------------------------------------ arms
-def _fused_score(rec, curves, combo, prior=None, conf=None):
-    if not rec or not rec.get("ok"):
-        return None
-    total = 0.0
-    for ch in rec["fuse"]:
-        w = float(combo.get(ch, 1.0))
-        if prior is not None:
-            w *= float(prior.get(ch, 1.0))
-        if conf is not None:
-            w *= float(conf.get(ch, 1.0))
-        total += w * float(curves[ch].score(rec["by_channel"][ch]))
-    return 1.0 / (1.0 + math.exp(-max(min(total, 60.0), -60.0)))
-
-
-def _cohort_rows(recs_by_qc, labels, curves):
-    cohort = {}
-    for q in labels:
-        rows = []
-        for c in labels:
-            rec = recs_by_qc.get((q, c))
-            if rec and rec.get("ok"):
-                rows.append({ch: float(curves[ch].score(
-                    rec["by_channel"][ch])) for ch in CHANNELS})
-        cohort[q] = rows
-    return cohort
-
-
-# ------------------------------------------------------- multi-view bench
-def _knn_pin_pairs(chain, view_tag, k=4):
-    vg = chain["views"][view_tag]
-    pm = I._pm(vg)
-    pts = []
-    for p in pm.places:
-        pin = chain["membership"].get(p.place_id)
-        if pin is not None and pin in chain["cloud"]:
-            pts.append((pin, np.asarray(p.anchor, dtype=float)))
-    pairs = []
-    if len(pts) < 2:
-        return pairs
-    arr = np.array([a for _pin, a in pts])
-    ext = float(pm.extent) or 1.0
-    for i, (pin, a) in enumerate(pts):
-        d = np.linalg.norm(arr - a, axis=1)
-        for j in np.argsort(d)[1:k + 1]:
-            if d[j] <= 0.45 * ext:
-                pairs.append((pin, pts[int(j)][0]))
-    return pairs
-
-
-def _flat_chain(vg_ref):
-    """Single enrolled view (wide_delta90): pins at z=0 in the ref
-    frame -- no orbit pair exists, so depth order is unobservable by
-    construction (reported honestly, not fabricated)."""
-    pm = I._pm(vg_ref)
-    membership = {p.place_id: p.place_id for p in pm.places}
-    cloud = {}
-    for p in pm.places:
-        a = p.anchor
-        cloud[p.place_id] = (float(a[0]), float(a[1]), 0.0)
-    return dict(views={I.REF_TAG: vg_ref}, cloud=cloud,
-                membership=membership, ref=I.REF_TAG)
-
-
-def _bag_pool_score(chain, query_vg, pool_tags):
-    """Multi-view BAG: max bag_score over the enrolled pool."""
-    q_pm = I._pm(query_vg)
-    vals = [EV.bag_score(I._pm(chain["views"][t]), q_pm)
-            for t in pool_tags if t in chain["views"]]
-    return float(max(vals)) if vals else None
-
-
-def _verify_mv_k(chain, query_vg, pool_tags):
-    """verify3d over the enrolled pool with the clean L1 v2 vsim.
-
-    Pool parity is asserted: the candidate view set used here is
-    EXACTLY ``pool_tags`` (the same set _bag_pool_score enumerates).
-    [Build L / #1] the enrolled-view pose fit receives canonical-z
-    depth edges + points_by_id so near-planar clouds resolve their
-    +-tilt twin by depth order instead of cost alone; verify_cloud
-    likewise receives the pose-transported edges for the query pose.
-    Pure verify3d is scored at the extent-ratio scale (primary) and
-    at the ablation scale=1.0; the free-scale pose fit on the
-    correspondences reports the data-driven scale for comparison.
+    ``scores["conf"]`` is geometry-only **conditional on the correspondence
+    selected by this match**: its metrics/weights do not use readout values,
+    but changing readouts may change the selected pairs and hence the
+    conditional statistic. It is not a marginal geometry-only re-match.
     """
-    assert set(pool_tags) <= set(chain["views"]), "pool/view mismatch"
-    if not chain.get("cloud"):
-        return None
-    q_pm = I._pm(query_vg)
-    tags = [t for t in pool_tags if t in chain["views"]]
-    if not tags:
-        return None
-    chosen = max(tags, key=lambda t: EV.bag_score(
-        I._pm(chain["views"][t]), q_pm))
-    vg = chain["views"][chosen]
-    res = _match(vg, query_vg, use_vsim=True)
-    if res is None:
-        return None
-    align = res["alignment"]
-    amap = {p.place_id: p.anchor for p in q_pm.places}
-    corr = {}
-    for pid, qpid in dict(align.pairs).items():
-        root = chain["membership"].get(pid)
-        if root is not None and root not in corr \
-                and root in chain["cloud"] and qpid in amap:
-            corr[root] = amap[qpid]
-    assert all(k in chain["cloud"] for k in corr)   # pairs subset of cloud
-    ref_pm = I._pm(chain["views"][I.REF_TAG])
-    knn = _knn_pin_pairs(chain, chosen)
-    # canonical-z depth edges first (pose=None): transport ordering
-    # for the enrolled-view pose fit; multi-view clouds have real dz,
-    # the wide flat cloud has none (edges == [] by construction).
-    edges0 = V3.cloud_depth_order_edges(chain["cloud"], knn,
-                                        pose=None, min_dz=1.0)
-    pose_v = None
-    try:
-        sel_pm = I._pm(vg)
-        xs, ys = [], []
-        for p in sel_pm.places:
-            pin = chain["membership"].get(p.place_id)
-            if pin is not None and pin in chain["cloud"]:
-                xs.append(chain["cloud"][pin])
-                ys.append(p.anchor)
-        if len(xs) >= 4:
-            pose_v = V3.estimate_orthographic_pose(
-                xs, ys, scale=float(sel_pm.extent) / float(ref_pm.extent),
-                depth_order_edges=edges0 or None,
-                points_by_id=chain["cloud"])
-    except Exception:
-        pose_v = None
-    edges = V3.cloud_depth_order_edges(
-        chain["cloud"], knn, pose=pose_v, min_dz=1.0)
-    # free-scale fit on the actual query correspondences: the
-    # data-driven scale vs the extent ratio (reported, not used).
-    est_scale = None
-    if len(corr) >= 4:
-        try:
-            _xs = [chain["cloud"][k] for k in corr]
-            _ys = [corr[k] for k in corr]
-            est_scale = float(V3.estimate_orthographic_pose(
-                _xs, _ys, scale=None,
-                depth_order_edges=edges or None,
-                points_by_id=chain["cloud"]).scale)
-        except Exception:
-            est_scale = None
-    extent_ratio = float(q_pm.extent) / float(ref_pm.extent)
-    bag_pool = _bag_pool_score(chain, query_vg, pool_tags)
-    _bag_logit = 0.0
-    if bag_pool is not None:
-        _b = min(max(float(bag_pool), 1e-6), 1.0 - 1e-6)
-        _bag_logit = math.log(_b / (1.0 - _b))
-    out = dict(chosen_tag=chosen, n_edges=int(len(edges)),
-               n_corr=int(len(corr)), pose_from_enrolled=pose_v is not None,
-               est_scale=est_scale, extent_ratio=extent_ratio,
-               bag_pool=bag_pool)
-    for label, scale in (("extent", extent_ratio), ("scale1", 1.0)):
-        vr = V3.verify_cloud(
-            chain["cloud"], corr, scale=scale,
-            visibility_radius_px=float(q_pm.extent) / 32.0,
-            dustbin_llr=_WP.dustbin,
-            depth_order_edges=edges, accept_median_px=3.0)
-        out[label] = dict(
-            accepted=bool(vr.accepted), score=float(vr.score),
-            median_residual_px=(float(vr.median_residual_px)
-                                if vr.median_residual_px is not None
-                                else None),
-            depth_order=[int(x) for x in vr.depth_order],
-            flipped_depth_order=[int(x) for x in vr.flipped_depth_order])
-    # combined appearance+3D: verify LLR sum + appearance log-odds
-    out["combined_score"] = float(out["extent"]["score"] + _bag_logit)
-    # headline fields mirror the primary (extent-ratio) verification
-    _e = out["extent"]
-    out.update(accepted=_e["accepted"], score=_e["score"],
-               median_residual_px=_e["median_residual_px"],
-               depth_order=_e["depth_order"],
-               flipped_depth_order=_e["flipped_depth_order"])
-    return out
-
-_EV: dict = {}
-_MV_CHAINS: dict = {}
-_MV_QUERIES: dict = {}
-_MV_TAG: str = ""
-
-
-def _mv_bag_task(task):
-    (qlab, clab) = task
-    chain = _MV_CHAINS[clab]
-    qvg = _MV_QUERIES[qlab]
-    return dict(q=qlab, c=clab,
-                bag_pool=_bag_pool_score(chain, qvg,
-                                         MV_CONDITIONS[_MV_TAG]["pool_tags"]))
-
-
-def _mv_verify_task(task):
-    (qlab, clab) = task
-    chain = _MV_CHAINS[clab]
-    qvg = _MV_QUERIES[qlab]
-    pool = MV_CONDITIONS[_MV_TAG]["pool_tags"]
-    try:
-        vr = _verify_mv_k(chain, qvg, pool)
-    except AssertionError:
-        return dict(q=qlab, c=clab, verify=None, parity_violation=True)
-    return dict(q=qlab, c=clab, verify=vr, parity_violation=False)
-
-
-def multiview_bench(cache_dir, objects, profile, vsim, workers):
-    """Full n=24 apples-to-apples benchmark over the three separate
-    MV conditions.  ``objects`` = [(cat, folder, label), ...] CONFIRM."""
-    global _MV_CHAINS, _MV_QUERIES, _MV_TAG, _WP, _WV2
-    _WP = profile
-    _WV2 = vsim
-    labels = [o[2] for o in objects]
-    folder_of = {lab: folder for _cat, folder, lab in objects}
-    out = {}
-    for cond_name, spec_c in MV_CONDITIONS.items():
-        _MV_TAG = cond_name
-        pool = spec_c["pool_tags"]
-        qtag = spec_c["query_tag"]
-        # [Build L] the query view must be excluded from enrollment
-        # by the chain builder AND absent from the candidate pool.
-        assert qtag in spec_c["exclude_tags"], (cond_name, qtag)
-        assert qtag not in pool, (cond_name, qtag)
-        # ---- enrolled chains (pool parity by construction) ----------
-        chains = {}
-        queries = {}
-        for _cat, folder, lab in objects:
-            queries[lab] = I._load_ring(cache_dir, folder, lab, qtag,
-                                        geoms=True)
-            if cond_name == "wide_delta90":
-                chains[lab] = _flat_chain(
-                    I._load_ring(cache_dir, folder, lab, I.REF_TAG,
-                                 geoms=True))
-            else:
-                chains[lab] = I._chain_object(
-                    cache_dir, folder, lab, profile,
-                    segment=list(spec_c["segment"]),
-                    exclude_tags=spec_c["exclude_tags"])
-            # pool parity: every pool tag present, query tag's pins
-            # never enrolled (chain views may CONTAIN the query view
-            # object for loading, but the pool handed to both methods
-            # is exactly pool_tags -- asserted in _verify_mv_k and in
-            # _bag_pool_score's enumeration).
-            assert set(pool) <= set(chains[lab]["views"]), \
-                (cond_name, lab, "pool tags missing from chain")
-        _MV_CHAINS = chains
-        _MV_QUERIES = queries
-        _log("  mv %s chains built (cloud pins: min=%d max=%d)"
-             % (cond_name,
-                min(len(c["cloud"]) for c in chains.values()),
-                max(len(c["cloud"]) for c in chains.values())))
-
-        ck = "l_mv_%s.json" % cond_name
-        got = _load_ckpt(cache_dir, ck)
-        if got is not None:
-            _log("mv %s cache-hit %s" % (cond_name, ck))
-            entry = got
-            out[cond_name] = entry
-            continue
-
-        # ---- phase 1: multi-view BAG over the full gallery ----------
-        # NOTE: multi-view phases run SERIAL (workers=1) deliberately:
-        # forked workers inherit every chain/view dict (multi-GB RSS
-        # by this point in main) and thrash a 4 GB host -- measured
-        # in Build K run 2 (worker parked in match_pair topology
-        # refinement under page-fault pressure; serial verify is
-        # ~1.2 s/task at ~200 MB).  Correctness/timeout safety wins.
-        bag_tasks = [(q, c) for q in labels for c in labels]
-        bag_recs = _pool_log(_mv_bag_task, bag_tasks, 1,
-                             "%s bag" % cond_name)
-        bag_by = {(r["q"], r["c"]): r["bag_pool"] for r in bag_recs}
-
-        def bag_top1(cands_by_q):
-            wins = []
-            for q in labels:
-                pos = bag_by.get((q, q))
-                negs = [bag_by.get((q, c)) for c in cands_by_q[q] if c != q]
-                ok = [x for x in negs if x is not None]
-                wins.append(bool(pos is not None and all(pos > x for x in ok))
-                            if pos is not None else False)
-            return float(np.mean(wins))
-
-        full_cands = {q: list(labels) for q in labels}
-        shortlists = {}
-        for q in labels:
-            ranked = sorted(labels,
-                            key=lambda c: (-(bag_by.get((q, c)) or -1.0), c))
-            shortlists[q] = ranked[:SHORTLIST_K]
-        bag_full = bag_top1(full_cands)
-        bag_short = bag_top1(shortlists)
-
-        # ---- phase 2: verify3d on the SAME shortlist -----------------
-        v_tasks = [(q, c) for q in labels for c in shortlists[q]]
-        v_recs = _pool_log(_mv_verify_task, v_tasks, 1,
-                           "%s verify" % cond_name)
-        ver_by = {(r["q"], r["c"]): r for r in v_recs}
-        parity_violations = int(sum(1 for r in v_recs
-                                    if r.get("parity_violation")))
-
-        rows = []
-        for q in labels:
-            cand_recs = {c: ver_by[(q, c)]["verify"]
-                         for c in shortlists[q]
-                         if ver_by[(q, c)].get("verify") is not None}
-            ranked = sorted(cand_recs, key=lambda c: (
-                not cand_recs[c]["accepted"], -cand_recs[c]["score"]))
-            ranked_s1 = sorted(cand_recs, key=lambda c: (
-                not cand_recs[c]["scale1"]["accepted"],
-                -cand_recs[c]["scale1"]["score"]))
-            ranked_comb = sorted(cand_recs, key=lambda c: (
-                -cand_recs[c]["combined_score"]))
-            tr = cand_recs.get(q)
-            rows.append(dict(
-                query=q,
-                true_in_shortlist=q in shortlists[q],
-                true_object_rank=(ranked.index(q) + 1) if q in ranked
-                else None,
-                true_object_rank_scale1=(
-                    (ranked_s1.index(q) + 1) if q in ranked_s1 else None),
-                true_object_rank_combined=(
-                    (ranked_comb.index(q) + 1) if q in ranked_comb
-                    else None),
-                est_scale_ratio=(
-                    (tr["est_scale"] / tr["extent_ratio"])
-                    if tr and tr.get("est_scale") else None),
-                true_accepted=(bool(tr["accepted"]) if tr else None),
-                true_median_residual_px=(tr["median_residual_px"]
-                                         if tr else None),
-                chosen_tag_true=(tr["chosen_tag"] if tr else None),
-                n_edges_true=(tr["n_edges"] if tr else None),
-                depth_order_true=(tr["depth_order"] if tr else None),
-                flipped_depth_order_true=(
-                    tr["flipped_depth_order"] if tr else None),
-                bag_pool_true=bag_by.get((q, q)),
-                bag_pool_rank_full=1 + sum(
-                    1 for c in labels
-                    if c != q and (bag_by.get((q, c)) or -1e18)
-                    > (bag_by.get((q, q)) or -1e18))))
-        residuals = [r["true_median_residual_px"] for r in rows
-                     if r["true_median_residual_px"] is not None]
-        entry = dict(
-            query_tag=qtag, pool_tags=list(pool),
-            shortlist_k=SHORTLIST_K,
-            shortlist_recall=float(np.mean(
-                [r["true_in_shortlist"] for r in rows])),
-            verify_rank1_rate=float(np.mean(
-                [r["true_object_rank"] == 1 for r in rows])),
-            verify_accepted_rate=float(np.mean(
-                [bool(r["true_accepted"]) for r in rows])),
-            verify_rank1_rate_scale1=float(np.mean(
-                [r["true_object_rank_scale1"] == 1 for r in rows])),
-            combined_rank1_rate=float(np.mean(
-                [r["true_object_rank_combined"] == 1 for r in rows])),
-            est_scale_ratio_median=(
-                float(np.median([r["est_scale_ratio"] for r in rows
-                                 if r["est_scale_ratio"] is not None]))
-                if any(r["est_scale_ratio"] is not None for r in rows)
-                else None),
-            true_median_residual_px_median=(
-                float(np.median(residuals)) if residuals else None),
-            bag_top1_shortlist=bag_short,
-            bag_top1_full_gallery=bag_full,
-            mean_edges_true=float(np.mean(
-                [r["n_edges_true"] or 0 for r in rows])),
-            depth_order_agree_total=[
-                int(sum((r["depth_order_true"] or [0, 0])[0] for r in rows)),
-                int(sum((r["depth_order_true"] or [0, 0])[1] for r in rows))],
-            flipped_agree_total=[
-                int(sum((r["flipped_depth_order_true"] or [0, 0])[0]
-                        for r in rows)),
-                int(sum((r["flipped_depth_order_true"] or [0, 0])[1]
-                        for r in rows))],
-            pool_parity_violations=parity_violations,
-            depth_order_note=(
-                "pose handedness consistency check: sign agreement of "
-                "the SAME enrolled cloud under the enrolled view's "
-                "fitted pose_v vs its flipped (Necker) twin; NOT "
-                "independent monocular depth.  wide_delta90 enrols a "
-                "single fronto-parallel view (z=0 cloud), so depth "
-                "edges are unobservable there by construction."),
-            queries=rows)
-        _ckpt(cache_dir, ck, entry)
-        out[cond_name] = entry
-        _MV_CHAINS = {}
-        _MV_QUERIES = {}
-        chains = {}
-        gc.collect()
-        _log("  mv %s: verify rank1=%.3f acc=%.3f resid_med=%s | "
-             "BAG short=%.3f full=%.3f | edges=%.1f parity_viol=%d"
-             % (cond_name, entry["verify_rank1_rate"],
-                entry["verify_accepted_rate"],
-                ("%.2f" % entry["true_median_residual_px_median"])
-                if entry["true_median_residual_px_median"] is not None
-                else "n/a",
-                bag_short, bag_full, entry["mean_edges_true"],
-                parity_violations))
-        _log("  mv %s: verify scale1 rank1=%.3f | combined rank1=%.3f "
-             "| est/extent scale med=%s"
-             % (cond_name, entry["verify_rank1_rate_scale1"],
-                entry["combined_rank1_rate"],
-                entry["est_scale_ratio_median"]))
-    return out
-
-
-# ------------------------------------------------------------------- main
-def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--workers", type=int, default=2)
-    ap.add_argument("--cache-dir", default="/tmp/pc_eval_j_cache")
-    ap.add_argument("--eth-path", default=None)
-    ap.add_argument("--out", default=None)
-    ap.add_argument("--skip-multiview", action="store_true")
-    args = ap.parse_args(argv)
-    t0 = time.time()
-    try:
-        eth = H._find_eth80(args.eth_path)
-    except FileNotFoundError:
-        fb = Path("/tmp/ETH-80-master")
-        if not fb.is_dir():
-            raise
-        eth = fb
-    cache_dir = Path(args.cache_dir)
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    fit, confirm = H._split_selection(eth, 3)
-    fc = json.loads((ROOT / "docs" / "verification"
-                     / "h-results.json").read_text("utf-8"))["fit_calibration"]
-    profile_h = H._apply_v2_fit(fc)
-    _log("Build H fit profile loaded (scales/temps/curves as recorded)")
-
-    results: dict = dict(
-        build="L", eth80=str(eth), size=SIZE,
-        source_note=(
-            "FIT objects 1-3 (L1 clean vsim + smoothed L2/L-BFGS-B "
-            "combo fits, strictly FIT-only), CONFIRM objects 4-6 per "
-            "category (24 labels, cats 1-8); maps/ excluded. H-fit "
-            "profile verbatim from h-results.json. Fresh l_* "
-            "checkpoints only (no J/K record reuse: the COLOUR "
-            "metadata fixes change the vsim fit and all records). "
-            "geoms=True on every view. L0 = v2 no-coverage fixed "
-            "similarity; L1 = +clean vsim; L2 = +smoothed L2; "
-            "L3 = +zero-overlap normalized priors; L4a/L4b = "
-            "reliability_only / smoothed_agreement confidence. "
-            "Legacy coverage_llr_weight=1.0 retained behind the flag "
-            "(L1_combined_reference)."),
-        code_digests=H._code_digests())
-    out_path = Path(args.out) if args.out else (
-        ROOT / "docs" / "verification" / "l-results.json")
-
-    def _save():
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(results, indent=1, default=str),
-                            "utf-8")
-
-    # ---- FIT pass A (L1) -------------------------------------------------
-    recs_a = _load_ckpt(cache_dir, "l_fitA.json")
-    if recs_a is None:
-        fit_views = _build_fit_views(cache_dir, eth, fit)
-        recs_a = _fit_pass(cache_dir, fit_views, profile_h, None, False,
-                           args.workers, "l_fitA.json")
-    else:
-        _log("fit pass A cache-hit l_fitA.json (%d)" % len(recs_a))
-    oks = [r for r in recs_a if r.get("ok")]
-    X = np.array([r["mse"] for r in oks], dtype=np.float64)
-    y = [bool(r["same"]) for r in oks]
-    objs = [o for r in oks for o in r["objects"]]
-    vsim_v1 = VS.fit_variable_similarity(
-        X, y, objs, higher_is_more_similar=False, descriptor_version="v1",  # [Part 3] was "v2"
-        mode="learned_static", structure_gain=0.25)
-    _log("L1 (v2 vsim) ready: n=%d pos=%d neg=%d (%.0fs)"
-         % (len(oks), sum(y), len(y) - sum(y), time.time() - t0))
-
-    # ---- FIT pass B (under L1) + L2 legacy & smoothed --------------------
-    recs_b = _load_ckpt(cache_dir, "l_fitB.json")
-    if recs_b is None:
-        fit_views = _build_fit_views(cache_dir, eth, fit)
-        recs_b = _fit_pass(cache_dir, fit_views, profile_h, vsim_v1, True,
-                           args.workers, "l_fitB.json")
-    else:
-        _log("fit pass B cache-hit l_fitB.json (%d)" % len(recs_b))
-    okb = [r for r in recs_b if r.get("ok")]
-    ch_vals = {ch: [r["by_channel"][ch] for r in okb] for ch in CHANNELS}
-    yb = [bool(r["same"]) for r in okb]
-    oa = [r["a"] for r in okb]
-    ob = [r["b"] for r in okb]
-    curves_raw = CAL.fit_channel_llrs(ch_vals, yb, oa, ob)
-    curves_sm = CAL.fit_channel_llrs(ch_vals, yb, oa, ob)
-    combo_raw = CAL.fit_combo_weights(
-        [[curves_raw[ch].score(r["by_channel"][ch]) for ch in CHANNELS]
-         for r in okb], yb)
-    combo_sm = CAL.fit_combo_weights(
-        [[curves_sm[ch].score(r["by_channel"][ch]) for ch in CHANNELS]
-         for r in okb], yb)
-    hn = [r for r in okb if not r["same"]
-          and r["a"].split("_")[1] == r["b"].split("_")[1]]
-    bs_corr = float(np.corrcoef([r["by_channel"]["BOUNDARY"] for r in hn],
-                                [r["by_channel"]["SURFACE"]
-                                 for r in hn])[0, 1]) if len(hn) > 2 else None
-    pc_sm, sk_sm, cap_sm = CAL._smooth_defaults(yb, None, None, None)
-    results["fit"] = dict(
-        n_pairs_passA=len(oks), n_pairs_passB=len(okb),
-        l1=dict(descriptor_version=vsim_v1.descriptor_version,
-                mode=vsim_v1.mode,
-                colour_weights=[float(x) for x in
-                                vsim_v1.weights["COLOUR"]],
-                weight_range={ch: [min(vsim_v1.weights[ch]),
-                                   max(vsim_v1.weights[ch])]
-                              for ch in CHANNELS}),
-        l2=dict(
-            boundary_surface_corr_samecat_fit=bs_corr,
-            n_hardneg_samecat=len(hn),
-            legacy=dict(combo_weights=combo_raw,
-                        curve_max_abs={ch: curves_raw[ch].max_abs
-                                       for ch in CHANNELS}),
-            smoothed=dict(pseudo_count=pc_sm, shrink_k=sk_sm,
-                          max_abs_llr_cap=cap_sm,
-                          combo_weights=combo_sm,
-                          curve_max_abs={ch: curves_sm[ch].max_abs
-                                         for ch in CHANNELS},
-                          curves={ch: curves_sm[ch].as_dict()
-                                  for ch in CHANNELS})))
-    _save()
-    _log("L2 smoothed fitted: combo=%s max_abs=%s B<->S corr=%.3f (%.0fs)"
-         % ({k: round(v, 3) for k, v in combo_sm.items()},
-            {k: round(v, 3) for k, v in
-             results["fit"]["l2"]["smoothed"]["curve_max_abs"].items()},
-            bs_corr if bs_corr is not None else float("nan"),
-            time.time() - t0))
-
-    # [Build L] free FIT views before CONFIRM loads (4 GB host:
-    # fit_views + CONFIRM views + enrollment views resident at once
-    # thrash -- Build K run-2 lesson; checkpoints make this safe).
-    fit_views = {}
-    gc.collect()
-
-    # ---- CONFIRM views + reliabilities -----------------------------------
-    labels24 = []
-    folder_of = {}
-    jobs_p, jobs_v = [], []
-    for cat in sorted(confirm):
-        for folder in confirm[cat]:
-            lab = "eth_%s_%s" % (cat, folder.name)
-            labels24.append(lab)
-            folder_of[lab] = (cat, folder)
-            for vn, dest in (("oop", jobs_v), ("inplane", jobs_v),
-                             ("warm", jobs_p)):
-                pth, _ = H._variant_image(eth, cat, folder, vn, SIZE,
-                                          cache_dir)
-                dest.append((str(cache_dir), str(pth), lab, vn))
-    # ring views for L3 enrollment + the multi-view benchmark (all 24)
-    for lab in labels24:
-        cat, folder = folder_of[lab]
-        for tag in I.CHAIN_SEGMENT:
-            p128 = I._ring128_path(cache_dir, folder, lab, tag)
-            jobs_v.append((str(cache_dir), str(p128), lab, "%s@128" % tag))
-    I._prewarm(cache_dir, jobs_p, jobs_v, args.workers)
-    views = {}
-    for lab in labels24:
-        cat, folder = folder_of[lab]
-        for vn in ("base", "oop", "inplane"):
-            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
-            views[(lab, vn)] = H.load_or_build_view(
-                cache_dir, pth, lab, vn, size=SIZE, descriptor_version="v1")  # [Part 3] was "v2"
-        pth, _ = H._variant_image(eth, cat, folder, "warm", SIZE, cache_dir)
-        views[(lab, "warm")] = H.load_or_build_view(
-            cache_dir, pth, lab, "warm", size=SIZE,
-            descriptor_version="v1")  # [Part 3] was "v2"
-    _log("CONFIRM views ready (%.0fs)" % (time.time() - t0))
-
-    rel_by_q = {}
-    knob_by_q = {}
-    for lab in labels24:
-        vg = views[(lab, "base")]
-        rel_by_q[lab] = dict(QW.query_self_weights(
-            vg.places, vg.channels).reliability)
-        dec = BK.decide_channel_scales(rel_by_q[lab], params=vsim_v1)
-        knob_by_q[lab] = {ch: float(d.scale) for ch, d in dec.items()}
-
-    # ---- L3 refit: ring-enrolled views, normalized, counts audited -------
-    global _EV
-    _EV = {}
-    ring_views = {}
-    for lab in labels24:
-        cat, folder = folder_of[lab]
-        # [Build L] ZERO-OVERLAP enrollment: only ENROLL_TAGS ring
-        # views (never 000-000 base / warm / rot90 / 090-022 queries).
-        ring_views[lab] = tuple(
-            I._load_ring(cache_dir, folder, lab, tag, geoms=True)
-            for tag in ENROLL_TAGS)
-        for tag, vg in zip(ENROLL_TAGS, ring_views[lab]):
-            _EV[(lab, tag)] = vg
-    enroll_tasks = []
-    for lab in labels24:
-        views5 = list(zip(ENROLL_TAGS, ring_views[lab]))
-        for i in range(len(views5)):
-            for j in range(i + 1, len(views5)):
-                enroll_tasks.append(((lab, views5[i][0]),
-                                     (lab, views5[j][0])))
-        cat = lab.split("_")[1]
-        for other in labels24:
-            if other == lab or other.split("_")[1] != cat:
-                continue
-            for ta in ENROLL_TAGS:
-                for tb in ENROLL_TAGS:
-                    enroll_tasks.append(((lab, ta), (other, tb)))
-    enroll_tasks = sorted(set(enroll_tasks))
-    enroll_recs = _load_ckpt(cache_dir, "l_enroll.json")
-    if enroll_recs is not None:
-        enroll_recs = [(tuple(r[0]), tuple(r[1]), r[2])
-                       for r in enroll_recs]
-        _log("L3 enrollment scores cache-hit l_enroll.json (%d)"
-             % len(enroll_recs))
-    else:
-        # SERIAL enrollment scoring: forked workers inherit _EV +
-      # views (multi-GB) and page-fault thrash on this host.
-        enroll_recs = _pool(_score_enroll, enroll_tasks, 1)
-        _ckpt(cache_dir, "l_enroll.json", enroll_recs)
-    score_cache = {}
-    for ka, kb, s in enroll_recs:
-        score_cache[(tuple(ka), tuple(kb))] = s
-    _log("L3 enrollment pair scoring done: %d tasks (%.0fs)"
-         % (len(enroll_tasks), time.time() - t0))
-
-    id_key = {id(vg): key for key, vg in _EV.items()}
-
-    def _cached_scorer(a, b):
-        return score_cache.get((id_key.get(id(a)), id_key.get(id(b))))
-
-    model_priors = {}
-    l3_counts = {}
-    for lab in labels24:
-        cat, _f = folder_of[lab]
-        obj = PL.StoredObject(lab, ring_views[lab], category=cat)
-        negs = [PL.StoredObject(o, ring_views[o],
-                                 category=o.split("_")[1])
-                for o in labels24
-                if o != lab and o.split("_")[1] == cat]
-        counts = {}
-        fitted = PL.fit_stored_object_weights(
-            obj, negs, scorer=_cached_scorer,
-            max_neg_pairs=100000, max_pos_pairs=100000,
-            mean_normalize=True, counts_out=counts)
-        model_priors[lab] = dict(fitted.channel_weights)
-        l3_counts[lab] = counts
-    l3_stats = {}
-    for ch in CHANNELS:
-        vals = np.array([model_priors[lab][ch] for lab in labels24])
-        l3_stats[ch] = dict(min=float(vals.min()), mean=float(vals.mean()),
-                            max=float(vals.max()), std=float(vals.std()))
-    results["l3"] = dict(
-        enrollment_views=list(ENROLL_TAGS),
-        zero_overlap_note=("enrollment ring views exclude the "
-                           "000-000 base, warm, rot90 (inplane) and "
-                           "090-022 (oop) query views by construction"),
-        hard_negatives="same-category other-objects (ring views)",
-        per_object_counts=l3_counts,
-        channel_stats_across_models=l3_stats,
-        weights=model_priors)
-    _save()
-    _log("L3 normalized enrollment done (%.0fs); channel std=%s"
-         % (time.time() - t0,
-            {ch: round(l3_stats[ch]["std"], 3) for ch in CHANNELS}))
-
-    # ---- condition arms L0..L4b (single-axis chain) ---------------------
-    # enrollment view dict no longer needed once priors are fitted
-    _EV.clear()
-    gc.collect()
-    global _WV, _WP, _WV2
-    _WV = views
-    _WP = profile_h
-    _WV2 = vsim_v1
-    arms_out = {}
-    diag_out = {}
-    for cond_name, variant in CONDITIONS:
-        entry = {}
-        # pass B records (clean vsim) -> L1..L4b
-        recs_b_c = _load_ckpt(cache_dir, "l_recs_%s_B.json" % cond_name)
-        if recs_b_c is None:
-            tasks = [(q, "base", c, variant, True)
-                     for q in labels24 for c in labels24]
-            recs_b_c = _pool(_score_arm, tasks, args.workers)
-        _ckpt(cache_dir, "l_recs_%s_B.json" % cond_name, recs_b_c)
-        by_qc = {(r.get("a"), r.get("b")): r for r in recs_b_c}
-        # no-vsim records -> L0 (fixed similarity, no-coverage)
-        recs_n = _load_ckpt(cache_dir, "l_recs_%s_N.json" % cond_name)
-        if recs_n is None:
-            tasks = [(q, "base", c, variant, False)
-                     for q in labels24 for c in labels24]
-            recs_n = _pool(_score_arm, tasks, args.workers)
-        _ckpt(cache_dir, "l_recs_%s_N.json" % cond_name, recs_n)
-        by_qc_n = {(r.get("a"), r.get("b")): r for r in recs_n}
-
-        def sc(q, c, key, by=by_qc):
-            r = by.get((q, c))
-            return float(r[key]) if r and r.get("ok") else None
-
-        def scn(q, c, key, by=by_qc_n):
-            r = by.get((q, c))
-            return float(r[key]) if r and r.get("ok") else None
-
-        entry["BAG"] = _top1(labels24, lambda q, c: sc(q, c, "bag"))
-        entry["L0"] = _top1(labels24,
-                            lambda q, c: scn(q, c, "coverage_base"))
-        entry["L1_combined_reference"] = _top1(
-            labels24, lambda q, c: sc(q, c, "combined"))
-        # L1 = clean vsim, no coverage (coverage_base == J1-style)
-        entry["L1"] = _top1(labels24, lambda q, c: sc(q, c, "coverage_base"))
-        entry["L2"] = _top1(
-            labels24, lambda q, c: _fused_score(
-                by_qc.get((q, c)), curves_sm, combo_sm))
-        entry["L3"] = _top1(
-            labels24, lambda q, c: _fused_score(
-                by_qc.get((q, c)), curves_sm, combo_sm,
-                prior=model_priors.get(c)))
-        cohort_sm = _cohort_rows(by_qc, labels24, curves_sm)
-        conf_l4a = {q: QW.condition_confidence(rel_by_q[q],
-                                              mode="reliability_only")
-                    for q in labels24}
-        conf_l4b = {q: QW.condition_confidence(
-            rel_by_q[q], cohort_llrs=cohort_sm[q],
-            knob_scales=knob_by_q[q], mode="smoothed_agreement")
-            for q in labels24}
-        conf_leg = {q: QW.condition_confidence(
-            rel_by_q[q], cohort_llrs=_cohort_rows(by_qc, labels24,
-                                                  curves_raw)[q],
-            knob_scales=knob_by_q[q], mode="cohort")
-            for q in labels24}
-        entry["L4a"] = _top1(
-            labels24, lambda q, c: _fused_score(
-                by_qc.get((q, c)), curves_sm, combo_sm,
-                prior=model_priors.get(c), conf=conf_l4a.get(q)))
-        entry["L4b"] = _top1(
-            labels24, lambda q, c: _fused_score(
-                by_qc.get((q, c)), curves_sm, combo_sm,
-                prior=model_priors.get(c), conf=conf_l4b.get(q)))
-        if cond_name == "warm":
-            def _cmean(conf_by):
-                return {ch: float(np.mean([conf_by[q][ch]
-                                           for q in labels24]))
-                        for ch in CHANNELS}
-
-            def _csupp(conf_by):
-                return int(sum(
-                    1 for q in labels24
-                    if conf_by[q]["COLOUR"]
-                    < 0.1 * max(conf_by[q]["BOUNDARY"], 1e-9)))
-
-            diag_out["warm_condition_confidence"] = dict(
-                note=("synthetic sRGB-clipping caveat: warm COLOUR "
-                      "reliability path may stay finite; suppression "
-                      "counts use the Build J definition "
-                      "(conf_COLOUR < 0.1*conf_BOUNDARY)."),
-                reliability_only=_cmean(conf_l4a),
-                smoothed_agreement=_cmean(conf_l4b),
-                legacy_cohort_rawLLR=_cmean(conf_leg),
-                colour_suppressed_queries=dict(
-                    L4b=_csupp(conf_l4b), legacy=_csupp(conf_leg)))
-        arms_out[cond_name] = entry
-        _log("cond %s: BAG=%.3f L0=%.3f L1=%.3f L2=%.3f L3=%.3f "
-             "L4a=%.3f L4b=%.3f (%.0fs)"
-             % (cond_name, entry["BAG"], entry["L0"], entry["L1"],
-                entry["L2"], entry["L3"], entry["L4a"], entry["L4b"],
-                time.time() - t0))
-        results["arms"] = arms_out
-        results["diagnostics"] = diag_out
-        _save()
-
-    # ---- full n=24 multi-view benchmark -----------------------------------
-    if not args.skip_multiview:
-        # Free the accumulated enrollment/arm view dicts before the
-        # benchmark builds its own chains (4 GB host; see note in
-        # multiview_bench).  Arms/L3 results are already saved above.
-        _EV.clear()
-        views.clear()
-        ring_views.clear()
-        _WV.clear()
-        gc.collect()
-        objects = [(cat, folder_of["eth_%s_%s" % (cat, folder.name)][1],
-                    "eth_%s_%s" % (cat, folder.name))
-                   for cat in sorted(confirm) for folder in confirm[cat]]
-        results["multiview"] = multiview_bench(
-            cache_dir, objects, profile_h, vsim_v1, args.workers)
-        _save()
-
-    results["runtime_s"] = float(time.time() - t0)
-    _save()
-    _log("done (%.0fs) -> %s" % (time.time() - t0,
-                                 args.out or "docs/verification/l-results.json"))
-
-
-if __name__ == "__main__":
-    main()
-
-```
-
-### `scripts/pc_eval_build_m.py:1-1036`
-
-```python
-"""Build M evaluation: fair multi-view scale + calibrated
-appearance+3D fusion cleanup on top of Build L.
-
-Primary scale for fixed-camera-distance ETH-80 matching is now
-scale=1.0 (Build L showed the extent ratio is a ~+-4% estimate and
-scale=1.0 beat it on all three conditions); extent_ratio and the
-free-scale est_scale are reported side by side as ablations, with
-est_scale_ratio outlier stats per condition.
-
-Fusion arms (zero CONFIRM leakage): pure verify3d (sum LLR),
-mean-pair verify3d (score/n_terms), a calibrated fusion
-w_verify*mean_pair + w_bag*logit(bag) + bias FIT strictly on FIT
-objects 1-3 (primary), and a fixed-prior sweep.  Every arm is
-ranked BOTH with the accepted-primary key and plain score-descending
-so comparisons are apples-to-apples.  Reports rank1/top3/median
-rank/accepted/residual/BAG parity for interpolation,
-extrapolation_4view and wide_delta90, plus a Build L side-by-side.
-
-Reuses l_fitA/l_fitB FIT records from the shared cache (refits are
-deterministic and verified against l-results.json); new m_*
-checkpoints for the FIT-fusion and CONFIRM multi-view benches.
-Historical l-results.json is never overwritten.
-"""
-from __future__ import annotations
-
-import argparse
-import gc
-import importlib.util
-import json
-import math
-import multiprocessing as mp
-import sys
-import time
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-spec = importlib.util.spec_from_file_location(
-    "pc_eval_build_h", str(ROOT / "scripts" / "pc_eval_build_h.py"))
-H = importlib.util.module_from_spec(spec)
-sys.modules["pc_eval_build_h"] = H
-spec.loader.exec_module(H)
-
-spec_i = importlib.util.spec_from_file_location(
-    "pc_eval_build_i", str(ROOT / "scripts" / "pc_eval_build_i.py"))
-I = importlib.util.module_from_spec(spec_i)
-sys.modules["pc_eval_build_i"] = I
-spec_i.loader.exec_module(I)
-
-import numpy as np  # noqa: E402
-
-from matching.m70 import bounded_knobs as BK  # noqa: E402
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import correspondence as COR  # noqa: E402
-from matching.m70 import evaluation as EV  # noqa: E402
-from matching.m70 import pipeline as PL  # noqa: E402
-from matching.m70 import query_weighting as QW  # noqa: E402
-from matching.m70 import variable_similarity as VS  # noqa: E402
-from matching.m70 import verify3d as V3  # noqa: E402
-from matching.m70.recognition import ViewGraph  # noqa: E402
-
-CHANNELS = H.CHANNELS
-SIZE = 128
-CONDITIONS = [("rot90", "inplane"), ("warm", "warm"), ("oop", "oop")]
-
-#: [Build K] multi-view benchmark conditions.  ``pool_tags`` is the
-#: EXACT enrolled view set seen by BOTH verify3d matching/BAG and the
-#: multi-view BAG baseline; the query tag is never in the pool.
-MV_CONDITIONS = {
-    "interpolation": dict(
-        query_tag="045-000",
-        pool_tags=("000-000", "022-000", "068-000", "090-000"),
-        segment=tuple(I.CHAIN_SEGMENT),
-        exclude_tags=frozenset({"045-000"})),
-    "extrapolation_4view": dict(
-        query_tag="090-000",
-        pool_tags=("000-000", "022-000", "045-000", "068-000"),
-        segment=tuple(I.CHAIN_SEGMENT),
-        exclude_tags=frozenset({"090-000"})),
-    "wide_delta90": dict(
-        query_tag="090-000",
-        pool_tags=("000-000",),
-        segment=("000-000",),
-        exclude_tags=frozenset({"022-000", "045-000", "068-000",
-                                "090-000"})),
-}
-SHORTLIST_K = 8
-
-#: [Build L] zero-overlap L3 enrollment views: ring tags that are
-#: never used as CONFIRM queries (queries are the base/oop/inplane/
-#: warm variants; 000-000 is the chain reference and is excluded).
-ENROLL_TAGS = ("022-000", "045-000", "068-000", "090-000")
-
-
-def _pool_tags(cond_name):
-    return tuple(MV_CONDITIONS[cond_name]["pool_tags"])
-
-
-def _log(msg):
-    print("[%s] %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
-
-
-# --------------------------------------------------------- term scoring
-_WV: dict = {}
-_WP = None
-_WV2 = None
-
-
-def _terms_of(res, ga, gb):
-    sc = res["scores"]
-    return dict(
-        ok=True,
-        combined=float(sc["combined"]),
-        coverage_base=float(sc["coverage_base"]),
-        coverage=float(sc.get("coverage", 0.0)),
-        by_channel={ch: float(sc["by_channel"][ch]) for ch in CHANNELS},
-        abstained=list(sc.get("abstained_channels") or ()),
-        fuse=list(sc.get("fuse_channels") or ()),
-        matched=int(sc.get("matched_pair_count", 0)),
-        bag=float(EV.bag_score(ga.places, gb.places)),
-    )
-
-
-def _match(ga, gb, use_vsim, diagnostics=False):
-    """H._match_pair semantics + optional vsim/diagnostics."""
-    kw = dict(vote_mode="per_channel", llr_profile=_WP,
-              c_out=(0.0 if _WP is not None else None),
-              pose_band_width_extent_frac=H.POSE_WIDTH_EXTENT_FRAC,
-              diagnostics=bool(diagnostics))
-    if use_vsim:
-        kw.update(vsim=_WV2, vsim_mode="learned_static")
-    try:
-        return COR.match_pair(ga.places, gb.places, geoms_a=ga.channels,
-                              geoms_b=gb.channels, **kw)
-    except COR.NoCorrespondence:
-        return None
-
-
-def _score_arm(task):
-    (la, va, lb, vb, use_vsim) = task
-    ga = _WV[(la, va)]
-    gb = _WV[(lb, vb)]
-    res = _match(ga, gb, use_vsim)
-    if res is None:
-        return dict(ok=False, a=la, b=lb)
-    out = _terms_of(res, ga, gb)
-    out.update(a=la, b=lb)
-    return out
-
-
-def _score_fit(task):
-    (la, va, lb, vb, use_vsim, same) = task
-    ga = _WV[(la, va)]
-    gb = _WV[(lb, vb)]
-    try:
-        res = _match(ga, gb, use_vsim, diagnostics=True)
-    except Exception:
-        res = None
-    if res is None:
-        return dict(ok=False, a=la, b=lb, va=va, vb=vb, same=bool(same))
-    out = _terms_of(res, ga, gb)
-    sc = res["scores"]
-    mse = sc.get("feature_mse") or {}
-    row = []
-    for ch in CHANNELS:
-        row.extend(float(x) for x in mse.get(ch, []))
-    out.update(a=la, b=lb, va=va, vb=vb, same=bool(same),
-               objects=[la, lb], mse=row)
-    return out
-
-
-def _score_enroll(task):
-    """L3 enrollment pair scoring (worker): raw by_channel agreements."""
-    (ka, kb) = task
-    ga = _EV[ka]
-    gb = _EV[kb]
-    s = PL._by_channel_scorer(ga, gb)
-    return (ka, kb, s)
-
-
-def _pool(fn, tasks, workers):
-    if workers and int(workers) > 1 and len(tasks) > 1 \
-            and mp.get_start_method() == "fork":
-        with mp.Pool(processes=int(workers)) as pool:
-            return pool.map(fn, list(tasks), chunksize=4)
-    return [fn(t) for t in tasks]
-
-
-def _pool_log(fn, tasks, workers, label, every=24):
-    """_pool with progress logging (multi-view phases are long; the
-    operator must be able to see phase rates, not just completions)."""
-    tasks = list(tasks)
-    t0 = time.time()
-    if workers and int(workers) > 1 and len(tasks) > 1 \
-            and mp.get_start_method() == "fork":
-        out = []
-        with mp.Pool(processes=int(workers)) as pool:
-            for i, r in enumerate(
-                    pool.imap_unordered(fn, tasks, chunksize=2), 1):
-                out.append(r)
-                if i % every == 0 or i == len(tasks):
-                    _log("  %s progress %d/%d (%.0fs)"
-                         % (label, i, len(tasks), time.time() - t0))
-        return out
-    out = []
-    for i, t in enumerate(tasks, 1):
-        out.append(fn(t))
-        if i % every == 0 or i == len(tasks):
-            _log("  %s progress %d/%d (%.0fs)"
-                 % (label, i, len(tasks), time.time() - t0))
-    return out
-
-
-def _ckpt(cache_dir, name, data):
-    p = cache_dir / name
-    p.write_text(json.dumps(data, indent=1, default=str), "utf-8")
-    return p
-
-
-def _load_ckpt(cache_dir, name):
-    p = cache_dir / name
-    if p.exists():
-        try:
-            return json.loads(p.read_text("utf-8"))
-        except Exception:
-            return None
-    return None
-
-
-def _load_seed(cache_dir, names):
-    for n in names:
-        got = _load_ckpt(cache_dir, n)
-        if got is not None:
-            return got, n
-    return None, None
-
-
-def _top1(labels, score_of):
-    """Build H wins semantics: strict all-pos>neg; missing pos loses."""
-    wins = []
-    for q in labels:
-        pos = score_of(q, q)
-        negs = [score_of(q, c) for c in labels if c != q]
-        pos_ok = [x for x in negs if x is not None]
-        wins.append(bool(pos is not None
-                         and all(pos > x for x in pos_ok))
-                    if pos is not None else False)
-    return float(np.mean(wins)) if wins else None
-
-
-# ------------------------------------------------------------------- FIT
-def _fit_pairs_from_views(fit_views):
-    labels = sorted({lab for lab, _v in fit_views})
-    by_cat = {}
-    for lab in labels:
-        by_cat.setdefault(lab.split("_")[1], []).append(lab)
-    tasks = []
-    for lab in labels:
-        for va, vb in (("base", "oop"), ("base", "inplane"),
-                       ("oop", "inplane")):
-            tasks.append((lab, va, lab, vb, True))
-    for cat, labs in sorted(by_cat.items()):
-        for i in range(len(labs)):
-            for j in range(i + 1, len(labs)):
-                a, b = labs[i], labs[j]
-                for v in ("base", "oop", "inplane"):
-                    tasks.append((a, v, b, v, False))
-    rng = np.random.default_rng(1234)
-    cross = 0
-    while cross < 48:
-        a = labels[int(rng.integers(len(labels)))]
-        b = labels[int(rng.integers(len(labels)))]
-        if a.split("_")[1] == b.split("_")[1] or a == b:
-            continue
-        va = ("base", "oop", "inplane")[int(rng.integers(3))]
-        vb = ("base", "oop", "inplane")[int(rng.integers(3))]
-        tasks.append((a, va, b, vb, False))
-        cross += 1
-    return tasks
-
-
-def _fit_pass(cache_dir, fit_views, profile, vsim, use_vsim, workers,
-              ckname):
-    got = _load_ckpt(cache_dir, ckname)
-    if got is not None:
-        _log("fit pass cache-hit %s (%d)" % (ckname, len(got)))
-        return got
-    global _WV, _WP, _WV2
-    _WV = fit_views
-    _WP = profile
-    _WV2 = vsim
-    tasks = [(a, va, b, vb, use_vsim, same)
-             for (a, va, b, vb, same) in _fit_pairs_from_views(fit_views)]
-    recs = _pool(_score_fit, tasks, workers)
-    _ckpt(cache_dir, ckname, recs)
-    return recs
-
-
-def _build_fit_views(cache_dir, eth, fit):
-    global _WP
-    jobs = []
-    for lab, folder in sorted(fit.items()):
-        cat = lab.split("_")[1]
-        for vn in ("base", "oop", "inplane"):
-            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
-            jobs.append((str(cache_dir), str(pth), lab, vn))
-    I._prewarm(cache_dir, jobs, [], 2)
-    fit_views = {}
-    for lab, folder in sorted(fit.items()):
-        cat = lab.split("_")[1]
-        for vn in ("base", "oop", "inplane"):
-            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
-            fit_views[(lab, vn)] = H.load_or_build_view(
-                cache_dir, pth, lab, vn, size=SIZE,
-                descriptor_version="v1")  # [Part 3] was "v2"
-    return fit_views
-
-
-# ------------------------------------------------------------------ arms
-def _fused_score(rec, curves, combo, prior=None, conf=None):
-    if not rec or not rec.get("ok"):
-        return None
-    total = 0.0
-    for ch in rec["fuse"]:
-        w = float(combo.get(ch, 1.0))
-        if prior is not None:
-            w *= float(prior.get(ch, 1.0))
-        if conf is not None:
-            w *= float(conf.get(ch, 1.0))
-        total += w * float(curves[ch].score(rec["by_channel"][ch]))
-    return 1.0 / (1.0 + math.exp(-max(min(total, 60.0), -60.0)))
-
-
-def _cohort_rows(recs_by_qc, labels, curves):
-    cohort = {}
-    for q in labels:
-        rows = []
-        for c in labels:
-            rec = recs_by_qc.get((q, c))
-            if rec and rec.get("ok"):
-                rows.append({ch: float(curves[ch].score(
-                    rec["by_channel"][ch])) for ch in CHANNELS})
-        cohort[q] = rows
-    return cohort
-
-
-# ------------------------------------------------------- multi-view bench
-def _knn_pin_pairs(chain, view_tag, k=4):
-    vg = chain["views"][view_tag]
-    pm = I._pm(vg)
-    pts = []
-    for p in pm.places:
-        pin = chain["membership"].get(p.place_id)
-        if pin is not None and pin in chain["cloud"]:
-            pts.append((pin, np.asarray(p.anchor, dtype=float)))
-    pairs = []
-    if len(pts) < 2:
-        return pairs
-    arr = np.array([a for _pin, a in pts])
-    ext = float(pm.extent) or 1.0
-    for i, (pin, a) in enumerate(pts):
-        d = np.linalg.norm(arr - a, axis=1)
-        for j in np.argsort(d)[1:k + 1]:
-            if d[j] <= 0.45 * ext:
-                pairs.append((pin, pts[int(j)][0]))
-    return pairs
-
-
-def _flat_chain(vg_ref):
-    """Single enrolled view (wide_delta90): pins at z=0 in the ref
-    frame -- no orbit pair exists, so depth order is unobservable by
-    construction (reported honestly, not fabricated)."""
-    pm = I._pm(vg_ref)
-    membership = {p.place_id: p.place_id for p in pm.places}
-    cloud = {}
-    for p in pm.places:
-        a = p.anchor
-        cloud[p.place_id] = (float(a[0]), float(a[1]), 0.0)
-    return dict(views={I.REF_TAG: vg_ref}, cloud=cloud,
-                membership=membership, ref=I.REF_TAG)
-
-
-def _bag_pool_score(chain, query_vg, pool_tags):
-    """Multi-view BAG: max bag_score over the enrolled pool."""
-    q_pm = I._pm(query_vg)
-    vals = [EV.bag_score(I._pm(chain["views"][t]), q_pm)
-            for t in pool_tags if t in chain["views"]]
-    return float(max(vals)) if vals else None
-
-
-def _verify_mv_k(chain, query_vg, pool_tags):
-    """verify3d over the enrolled pool with the clean L1 v2 vsim.
-
-    Pool parity is asserted: the candidate view set used here is
-    EXACTLY ``pool_tags`` (the same set _bag_pool_score enumerates).
-    [Build L / #1] the enrolled-view pose fit receives canonical-z
-    depth edges + points_by_id so near-planar clouds resolve their
-    +-tilt twin by depth order instead of cost alone; verify_cloud
-    likewise receives the pose-transported edges for the query pose.
-    Pure verify3d is scored at the extent-ratio scale (primary) and
-    at the ablation scale=1.0; the free-scale pose fit on the
-    correspondences reports the data-driven scale for comparison.
-    """
-    assert set(pool_tags) <= set(chain["views"]), "pool/view mismatch"
-    if not chain.get("cloud"):
-        return None
-    q_pm = I._pm(query_vg)
-    tags = [t for t in pool_tags if t in chain["views"]]
-    if not tags:
-        return None
-    chosen = max(tags, key=lambda t: EV.bag_score(
-        I._pm(chain["views"][t]), q_pm))
-    vg = chain["views"][chosen]
-    res = _match(vg, query_vg, use_vsim=True)
-    if res is None:
-        return None
-    align = res["alignment"]
-    amap = {p.place_id: p.anchor for p in q_pm.places}
-    corr = {}
-    for pid, qpid in dict(align.pairs).items():
-        root = chain["membership"].get(pid)
-        if root is not None and root not in corr \
-                and root in chain["cloud"] and qpid in amap:
-            corr[root] = amap[qpid]
-    assert all(k in chain["cloud"] for k in corr)   # pairs subset of cloud
-    ref_pm = I._pm(chain["views"][I.REF_TAG])
-    knn = _knn_pin_pairs(chain, chosen)
-    # canonical-z depth edges first (pose=None): transport ordering
-    # for the enrolled-view pose fit; multi-view clouds have real dz,
-    # the wide flat cloud has none (edges == [] by construction).
-    edges0 = V3.cloud_depth_order_edges(chain["cloud"], knn,
-                                        pose=None, min_dz=1.0)
-    pose_v = None
-    try:
-        sel_pm = I._pm(vg)
-        xs, ys = [], []
-        for p in sel_pm.places:
-            pin = chain["membership"].get(p.place_id)
-            if pin is not None and pin in chain["cloud"]:
-                xs.append(chain["cloud"][pin])
-                ys.append(p.anchor)
-        if len(xs) >= 4:
-            pose_v = V3.estimate_orthographic_pose(
-                xs, ys, scale=float(sel_pm.extent) / float(ref_pm.extent),
-                depth_order_edges=edges0 or None,
-                points_by_id=chain["cloud"])
-    except Exception:
-        pose_v = None
-    edges = V3.cloud_depth_order_edges(
-        chain["cloud"], knn, pose=pose_v, min_dz=1.0)
-    # free-scale fit on the actual query correspondences: the
-    # data-driven scale vs the extent ratio (reported, not used).
-    est_scale = None
-    if len(corr) >= 4:
-        try:
-            _xs = [chain["cloud"][k] for k in corr]
-            _ys = [corr[k] for k in corr]
-            est_scale = float(V3.estimate_orthographic_pose(
-                _xs, _ys, scale=None,
-                depth_order_edges=edges or None,
-                points_by_id=chain["cloud"]).scale)
-        except Exception:
-            est_scale = None
-    extent_ratio = float(q_pm.extent) / float(ref_pm.extent)
-    bag_pool = _bag_pool_score(chain, query_vg, pool_tags)
-    _bag_logit = 0.0
-    if bag_pool is not None:
-        _b = min(max(float(bag_pool), 1e-6), 1.0 - 1e-6)
-        _bag_logit = math.log(_b / (1.0 - _b))
-    out = dict(chosen_tag=chosen, n_edges=int(len(edges)),
-               n_corr=int(len(corr)), pose_from_enrolled=pose_v is not None,
-               est_scale=est_scale, extent_ratio=extent_ratio,
-               bag_pool=bag_pool)
-    for label, scale in (("extent", extent_ratio), ("scale1", 1.0)):
-        vr = V3.verify_cloud(
-            chain["cloud"], corr, scale=scale,
-            visibility_radius_px=float(q_pm.extent) / 32.0,
-            dustbin_llr=_WP.dustbin,
-            depth_order_edges=edges, accept_median_px=3.0)
-        _nt = int(vr.n_correspondences + vr.n_visible_unmatched)
-        out[label] = dict(
-            accepted=bool(vr.accepted), score=float(vr.score),
-            n_terms=_nt,
-            mean_score=float(vr.score) / max(_nt, 1),
-            median_residual_px=(float(vr.median_residual_px)
-                                if vr.median_residual_px is not None
-                                else None),
-            depth_order=[int(x) for x in vr.depth_order],
-            flipped_depth_order=[int(x) for x in vr.flipped_depth_order])
-    # combined appearance+3D: verify LLR sum + appearance log-odds
-    out["combined_score"] = float(out["extent"]["score"] + _bag_logit)
-    # headline fields mirror the primary (extent-ratio) verification
-    _e = out["extent"]
-    out.update(accepted=_e["accepted"], score=_e["score"],
-               median_residual_px=_e["median_residual_px"],
-               depth_order=_e["depth_order"],
-               flipped_depth_order=_e["flipped_depth_order"])
-    return out
-
-def bag_logit_of(bag):
-    """logit of a BAG pool score in (0, 1), clipped away from poles."""
-    if bag is None:
-        return 0.0
-    b = min(max(float(bag), 1e-6), 1.0 - 1e-6)
-    return math.log(b / (1.0 - b))
-
-
-def fit_fusion_weights(feats, labels, *, ridge=1.0):
-    """[Build M] Calibrated fusion weights (w_verify, w_bag, bias) by
-    bounded L-BFGS-B logistic regression on summed NLL + ridge on the
-    two weights (bias unpenalized).  Features are (mean_pair_verify,
-    logit_bag) -- dimensionless, comparable scales (the Build L bug
-    added an unscaled logit(bag) onto a sum of hundreds of LLRs).
-    Fit STRICTLY on the caller's training split (FIT objects 1-3);
-    this function never sees CONFIRM data."""
-    from scipy.optimize import minimize
-    X = np.asarray(feats, dtype=np.float64)
-    y = np.asarray(labels, dtype=np.float64)
-    _fin = np.isfinite(X).all(axis=1) & np.isfinite(y)
-    _n_dropped = int((~_fin).sum())
-    if _n_dropped:
-        X, y = X[_fin], y[_fin]
-    if y.size == 0 or y.sum() == 0 or y.sum() == y.size:
-        raise ValueError("degenerate fusion training labels")
-
-    def obj(beta):
-        z = X @ beta[:2] + beta[2]
-        nll = float(np.sum(np.logaddexp(0.0, z) - y * z)
-                    + 0.5 * ridge * float(np.sum(beta[:2] ** 2)))
-        pr = 1.0 / (1.0 + np.exp(-np.clip(z, -60.0, 60.0)))
-        g = np.empty(3)
-        g[:2] = X.T @ (pr - y) + ridge * beta[:2]
-        g[2] = float(np.sum(pr - y))
-        return nll, g
-
-    res = minimize(obj, np.array([1.0, 1.0, 0.0]), jac=True,
-                   method="L-BFGS-B",
-                   bounds=[(0.0, 50.0), (0.0, 50.0), (None, None)],
-                   options={"ftol": 1e-12, "gtol": 1e-10,
-                            "maxiter": 200})
-    w_v, w_b, bias = (float(res.x[0]), float(res.x[1]), float(res.x[2]))
-    if not bool(res.success) or not np.isfinite(res.x).all():
-        raise RuntimeError("fusion fit failed: %s" % (res.message,))
-    return dict(w_verify=w_v, w_bag=w_b, bias=bias,
-                ridge=float(ridge), success=True,
-                nll=float(res.fun), n=int(y.size),
-                n_pos=int(y.sum()),
-                n_dropped_nonfinite=_n_dropped)
-
-
-def fusion_score(weights, mean_verify, bag):
-    """Scale-matched fused score: w_v * mean_pair_llr + w_b *
-    logit(bag) + bias.  `weights` may be a fit dict or (wv, wb, bias)."""
-    if isinstance(weights, dict):
-        w_v = float(weights.get("w_verify", 1.0))
-        w_b = float(weights.get("w_bag", 1.0))
-        bias = float(weights.get("bias", 0.0))
-    else:
-        w_v, w_b, bias = (float(weights[0]), float(weights[1]),
-                          float(weights[2]))
-    return float(w_v * float(mean_verify)
-                 + w_b * bag_logit_of(bag) + bias)
-
-
-_SWEEP = [(1.0, 1.0, 0.0), (2.0, 1.0, 0.0), (1.0, 2.0, 0.0),
-          (3.0, 1.0, 0.0), (1.0, 0.5, 0.0)]
-
-
-def _rank_metrics(ranks):
-    r = np.asarray(ranks, dtype=float)
-    return dict(rank1=float(np.mean(r == 1)),
-                top3=float(np.mean(r <= 3)),
-                median_rank=float(np.median(r)))
-
-
-def _arm_ranks(rows_cands, labels, score_fn, acc_fn=None):
-    """True-object ranks per query.  rows_cands[q] = {cand: rec}.
-    Missing verify rec -> score -inf (ranks last).  True candidate
-    outside the shortlist -> rank SHORTLIST_K+1 (penalty)."""
-    ranks = []
-    for q in labels:
-        cands = rows_cands.get(q, {})
-
-        def key(c, _c=cands):
-            rec = _c.get(c)
-            s = score_fn(rec) if rec is not None else -math.inf
-            a = bool(acc_fn(rec)) if (acc_fn is not None
-                                      and rec is not None) else False
-            return (not a, -s) if acc_fn is not None else (-s,)
-
-        ranked = sorted(cands.keys(), key=lambda c: (key(c), c))
-        if q in ranked:
-            ranks.append(ranked.index(q) + 1)
+    if selection not in ("blended", "geom_first"):
+        raise ValueError("unknown selection %r" % (selection,))
+    if coverage_mode not in ("multiply", "separate"):
+        raise ValueError("unknown coverage_mode %r" % (coverage_mode,))
+    if vote_mode not in ("joint", "per_channel"):
+        raise ValueError("unknown vote_mode %r" % (vote_mode,))
+    if edge_weight_mode not in ("coupled", "geometry_only"):
+        raise ValueError("unknown edge_weight_mode %r" % (edge_weight_mode,))
+    if refine_mode not in ("robust", "ls"):
+        raise ValueError("unknown refine_mode %r" % (refine_mode,))
+    if kind_mode not in ("strict", "soft"):
+        raise ValueError("unknown kind_mode %r" % (kind_mode,))
+    if assign_mode not in ("union_best", "local", "hungarian"):
+        raise ValueError("unknown assign_mode %r" % (assign_mode,))
+    #: [Build F2] calibrated PAVA hooks: a supplied dustbin LLR curve
+    #: replaces the uncalibrated 0.5/0.25/0.25 cost against c_out=0.
+    coverage_llr, dustbin_llr = _resolve_llr_profile(llr_profile)
+    #: [Build J / L4] unified fusion consumes the profile's per-channel
+    #: curves + combo weights; fail loud without them (no silent legacy
+    #: fallback that would mask a misconfigured caller).
+    _ch_curves, _combo_w = None, None
+    if unified_fusion:
+        _prof = llr_profile
+        if isinstance(_prof, CAL.CalibratedLLRProfile):
+            _ch_curves, _combo_w = _prof.channels, _prof.combo_weights
+        elif isinstance(_prof, Mapping):
+            _ch_curves = _prof.get("channels")
+            _combo_w = _prof.get("combo_weights")
+        elif _prof is not None:
+            _ch_curves = getattr(_prof, "channels", None)
+            _combo_w = getattr(_prof, "combo_weights", None)
+        if not _ch_curves:
+            raise ValueError(
+                "unified_fusion requires an LLR profile with per-channel "
+                "curves")
+    if c_out is None:
+        c_out = 0.5
+    c_out = float(c_out)
+    if not math.isfinite(c_out):
+        raise ValueError("c_out must be finite")
+    #: [Build F2] calibrated dustbin profile ALWAYS uses c_out = 0 (the
+    #: LLR zero-crossing); a caller cannot silently keep the uncalibrated
+    #: 0.5 threshold or another value.
+    if dustbin_llr is not None:
+        c_out = 0.0
+    elif c_out <= 0.0:
+        raise ValueError("c_out must be finite and > 0")
+    if channel_fuse_mode not in ("tukey", "linear"):
+        raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
+    if not (math.isfinite(float(coverage_llr_weight))
+            and float(coverage_llr_weight) >= 0.0):
+        raise ValueError("coverage_llr_weight must be finite and >= 0")
+    if proposal_pool not in ("joint", "trimmed", "linear"):
+        raise ValueError("unknown proposal_pool %r" % (proposal_pool,))
+    # [Part 4] Build-G bounded local_warp DELETED (unused by the
+    # runner; the legacy local_consistency residual field in _refine
+    # -- sigma=2R, elementwise clip -- is the sole local warp).
+    if orbit_views is not None and len(tuple(orbit_views)) != 2:
+        raise ValueError("orbit_views must be a (view_a, view_b) pair")
+    #: [Build H] pose-known candidate restriction (ORACLE diagnostic only,
+    #: default OFF): known camera angles (elev-azim view specs) restrict
+    #: the correspondence candidate set via bundle3d.filter_candidates
+    #: BEFORE any proposal/pose step.  Invalid angles fail loudly here --
+    #: an explicit opt-in must never silently degrade to unfiltered.
+    _pose_known_diag: Optional[Dict[str, Any]] = None
+    if pose_known_views is not None:
+        _pk = tuple(pose_known_views)
+        if len(_pk) != 2:
+            raise ValueError("pose_known_views must be a (view_a, view_b) pair")
+        _pw = float(pose_band_width_extent_frac)
+        if not (math.isfinite(_pw) and _pw >= 0.0):
+            raise ValueError("pose_band_width_extent_frac must be finite >= 0")
+        from matching.m70 import bundle3d as _B3D
+        #: [Build M] validate via the resolver: elev-azim tags take the
+        #: verbatim legacy path; CameraPose / raw SO(3) matrices are
+        #: accepted directly (opaque IDs only via CameraPose).
+        _B3D._resolve_camera(_pk[0]); _B3D._resolve_camera(_pk[1])
+    #: [Build B1] vsim=None stays backward-compatible (fixed kernel); a
+    #: supplied fitted profile uses its own active mode unless the caller
+    #: explicitly overrides vsim_mode.
+    if vsim_mode is None:
+        vsim_mode = vsim.mode if vsim is not None else "fixed"
+    if vsim_mode not in VS.VSIM_MODES:
+        raise ValueError("unknown vsim_mode %r" % (vsim_mode,))
+    if kernel_mode not in KERNEL_MODES:
+        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
+    if not (math.isfinite(float(sharpening)) and float(sharpening) > 0.0):
+        raise ValueError("sharpening must be finite and > 0")
+    if gate_frac is not None and not (math.isfinite(float(gate_frac))
+                                      and float(gate_frac) > 0.0):
+        raise ValueError("gate_frac must be finite and > 0")
+    if rel_pool not in REL_POOLS:
+        raise ValueError("unknown rel_pool %r" % (rel_pool,))
+    if rel_max_pairs is not None and int(rel_max_pairs) < 2:
+        raise ValueError("rel_max_pairs must be >= 2 or None, got %r"
+                         % (rel_max_pairs,))
+    if temperature_override is not None:
+        bad = [ch for ch, t in temperature_override.items()
+               if ch not in CHANNELS or not (math.isfinite(float(t)) and float(t) > 0.0)]
+        if bad:
+            raise ValueError("invalid temperature override: %r" % (bad,))
+    descriptor_version = CT.descriptor_version_of_readouts(pm_a.readouts)
+    if CT.descriptor_version_of_readouts(pm_b.readouts) != descriptor_version:
+        raise ValueError("descriptor version mismatch between views")
+    version_temps = CT.readout_temperature_for(descriptor_version)
+    temps = {ch: float((temperature_override or {}).get(
+        ch, version_temps[ch])) for ch in CHANNELS}
+    t0 = time.perf_counter()
+    za = {ch: _normed(pm_a.readouts, ch, descriptor_version)
+          for ch in CHANNELS}
+    zb = {ch: _normed(pm_b.readouts, ch, descriptor_version)
+          for ch in CHANNELS}
+    pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
+    pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
+    #: [Build O] `region` (fovea disk) restricts MATCHING to in-region
+    #: places on both sides via index masks threaded into _refine
+    #: (pm places/geoms are never sliced, so place_ids and geoms keys
+    #: stay aligned with the full anchor arrays).  It previously only
+    #: moved _global_scale's percentiles.
+    #: [Build P] per-side region resolution (see docstring).
+    _reg_a = region_a if region_a is not None else region
+    _reg_b = region_b if region_b is not None else region
+    keep_a = _in_region(pa_xy, _reg_a) if _reg_a is not None else None
+    keep_b = _in_region(pb_xy, _reg_b) if _reg_b is not None else None
+    #: [Build O, clarified Build P] degenerate-region fallback: a
+    #: side keeping fewer than 4 places cannot determine any
+    #: correspondence family (4 is the codebase's pose/
+    #: correspondence floor), so that side is non-restrictive
+    #: instead of collapsing matching to NoCorrespondence.  Still
+    #: triggers on the B3 fixture (2/6 kept: its 32x32 salience
+    #: image is scale-mismatched to the synthetic placemap); after
+    #: Build P's per-side scoping it no longer triggers on the
+    #: wiring-smoke fixture (candidate side unrestricted).
+    if keep_a is not None and int(keep_a.sum()) < 4:
+        keep_a = np.ones(len(pa_xy), dtype=bool)
+    if keep_b is not None and int(keep_b.sum()) < 4:
+        keep_b = np.ones(len(pb_xy), dtype=bool)
+    ca = (np.median(pa_xy[keep_a], axis=0) if (keep_a is not None
+          and keep_a.any()) else np.median(pa_xy, axis=0))
+    cb = (np.median(pb_xy[keep_b], axis=0) if (keep_b is not None
+          and keep_b.any()) else np.median(pb_xy, axis=0))
+    rs_a = np.asarray([p.r_norm for p in pm_a.places])
+    rs_b = np.asarray([p.r_norm for p in pm_b.places])
+    fam_a = [p.landmark for p in pm_a.places]
+    fam_b = [p.landmark for p in pm_b.places]
+    n_a, n_b = len(pm_a.places), len(pm_b.places)
+    sx, sy = _global_scale(pm_a, pm_b, region_a=_reg_a, region_b=_reg_b)
+    if vsim is not None and vsim_mode != "fixed" and vsim.mode != vsim_mode:
+        #: [P0 fix] the EXPLICIT vsim_mode wins over the mode stored in the
+        #: profile.  Without this, a learned_static profile passed with
+        #: vsim_mode="structure_modulated" left params.mode="learned_static",
+        #: so _dim_scale / modulation_scale silently returned 1.0 while
+        #: scores reported modulated=True (silent no-op).
+        from dataclasses import replace as _dc_replace
+        vsim = _dc_replace(vsim, mode=vsim_mode)
+    #: [Build O] the vsim=None default takes the INPUTS' descriptor
+    #: version -- v1-dim params on v2 readouts silently mis-scored.
+    P0 = VS.default_params(descriptor_version) \
+        if vsim_mode == "fixed" else (
+            vsim if vsim is not None
+            else VS.default_params(descriptor_version))
+    #: [Build B2] within-view repetition weights (fit-free, query/own view
+    #: only), optional query-only weights, and optional fitted motif model.
+    rep_a = (QW.repetition_weights_by_channel(pm_a)
+             if repetition_weighting else None)
+    rep_b = (QW.repetition_weights_by_channel(pm_b)
+             if repetition_weighting else None)
+    qw_self = (query_self if query_self is not None else
+               QW.query_self_weights(pm_a, geoms_a)) if (query_weighting or query_self is not None) else None
+    query_motifs, cand_motifs = (), ()
+    # [1C.2] This is a scoring ablation: score fusion AND proposal
+    # generation (pose-Hough votes + refinement feature matrix) are
+    # restricted to `included`; the shared correspondence machinery
+    # (families, refinement, assignment) is reused, not duplicated.
+    included = tuple(CHANNELS if active_channels is None else active_channels)
+    if not included or len(set(included)) != len(included) or set(included) - set(CHANNELS):
+        raise ValueError("active_channels must be a nonempty subset of CHANNELS")
+    if set(included) != set(CHANNELS):
+        motif_model = None
+    if motif_model is not None and geoms_a is not None and geoms_b is not None:
+        from matching.m70 import motifs as MOT
+        query_motifs = MOT.extract_motifs(pm_a, geoms_a,
+                                          max_edges_per_center=motif_max_edges)
+        cand_motifs = MOT.extract_motifs(pm_b, geoms_b,
+                                         max_edges_per_center=motif_max_edges)
+
+    # --- combined separable similarity (cached pairwise) --------------------
+    def comb(i: int, j: int) -> float:
+        """GEOMETRIC mean of temperature-scaled channel agreements.
+
+        [root-cause fix] The arithmetic mean let three saturated generic
+        channels (BOUNDARY/COLOUR on smooth green objects) drown a STRUCTURE
+        collapse, flattening the proposal weights so the pose Hough had no
+        signal and a noise/antipodal cell won.  exp(-mean_c(d_c / T_c))
+        penalises any-channel disagreement, restoring true-pair dominance in
+        the vote.
+
+        [M13] WHY GEOMETRIC HERE BUT ARITHMETIC ELSEWHERE -- the means are
+        not mixed casually, they serve different roles:
+        * ``comb`` weights a PROPOSAL in a Hough vote: one collapsed
+          channel must veto the cell, i.e. a soft-min (geometric mean of
+          exp(-d) == exp(-mean d)); averaging would let three saturated
+          channels outvote the collapse (the root-cause fix above).
+        * ``_score``'s node blend and ``by_channel`` REPORT a match
+          quality: channels are complementary evidence there, so the
+          unbiased arithmetic mean of per-channel agreements is the
+          honest average (coverage/typed terms then modulate it).
+        * ``view_evidence`` averages per-channel CALIBRATED LLRs: under the
+          working independence approximation, mean of log-likelihood
+          ratios == sum/k, i.e. arithmetic in log space is the product of
+          likelihood ratios with a k-scaled exponent -- the standard,
+          transparent pooling of evidence.
+        * ``_place_feature`` averages per-dim z-differences: a plain
+          feature mean, no probabilistic claim.
+        No other averaging rule is introduced anywhere in Phase A."""
+        return float(prop_mat[int(i), int(j)])
+
+    #: [v2.3 Block D / v2.3.1] full vectorized A x B channel-agreement
+    #: matrices, feature matrix and proposal-vote matrix, computed once per
+    #: pair and shared by every pose-family assignment refinement.
+    #: [Part 3] v2 COLOUR abstention masks deleted with v2: v1 has no
+    #: abstention flag, so _agreement_matrices always sees None
+    #: (all-False semantics) for the only remaining descriptor version.
+    col_abst_a = col_abst_b = None
+    _allowed = None  #: [Build I] hard gate handed to _refine (pose-known)
+    channel_mats, feat_mat, comb_mat = _agreement_matrices(
+        za, zb, kernel_mode, temperatures=temps,
+        col_abst_a=col_abst_a, col_abst_b=col_abst_b)
+    if pose_known_views is not None:
+        #: [Build H] restrict candidates UPSTREAM: every agreement matrix
+        #: (per-channel, combined, feature) is zeroed outside the epipolar
+        #: bands, so proposals, Hough votes, pose fits and assignment costs
+        #: all see only pose-feasible pairs.  NaN abstention semantics
+        #: INSIDE the bands are preserved (np.where keeps them).
+        _allowed_map = _B3D.filter_candidates(
+            pm_a, pm_b, _pk[0], _pk[1],
+            width_extent_frac=_pw) if _pw > 0 else _B3D.filter_candidates(
+            pm_a, pm_b, _pk[0], _pk[1])
+        _idx_b = {p.place_id: j for j, p in enumerate(pm_b.places)}
+        _allowed = np.zeros((len(pm_a.places), len(pm_b.places)), dtype=bool)
+        for _i, _p in enumerate(pm_a.places):
+            for _qid in _allowed_map.get(_p.place_id, ()):
+                _j = _idx_b.get(_qid)
+                if _j is not None:
+                    _allowed[_i, _j] = True
+        channel_mats = np.where(_allowed[None, :, :], channel_mats, 0.0)
+        comb_mat = np.where(_allowed, comb_mat, 0.0)
+        #: [Build I] NaN (not 0.0) outside the bands: _refine treats only
+        #: non-finite feat as abstention; a finite 0.0 scored
+        #: pair_q = 0.5*(1-dj) and could beat the dustbin (Step 0 leak).
+        feat_mat = np.where(_allowed, feat_mat, np.nan)
+        _n_tot = int(_allowed.size)
+        _n_all = int(_allowed.sum())
+        #: [Build M] JSON-safe view labels: opaque view_id strings for
+        #: CameraPose inputs (never a dataclass repr), str() for tags.
+        _pose_known_diag = dict(
+            view_a=_B3D._view_label(_pk[0]), view_b=_B3D._view_label(_pk[1]),
+            width_extent_frac=float(_pw),
+            n_allowed_pairs=_n_all, n_total_pairs=_n_tot,
+            allowed_frac=(float(_n_all / _n_tot) if _n_tot else 0.0),
+            mean_candidates_per_query=(
+                float(_n_all / len(pm_a.places)) if len(pm_a.places) else 0.0))
+    if set(included) != set(CHANNELS):
+        #: [1C.2 ablation honesty] a strict ``active_channels`` subset
+        #: gates PROPOSAL generation too, not only final score fusion:
+        #: inactive channels may not vote in the pose Hough
+        #: (prop_mat) nor steer refinement through the feature matrix
+        #: (feat_mat).  The full-channel default path below is
+        #: untouched (bit-identical).
+        _idx = [CHANNELS.index(c) for c in included]
+        _sub = channel_mats[_idx]
+        _fin = np.isfinite(_sub)
+        _cnt = _fin.sum(axis=0)
+        _sub_comb = np.where(
+            _cnt > 0,
+            np.exp(np.where(_fin, np.log(np.maximum(_sub, 1e-6)), 0.0
+                            ).sum(axis=0) / np.maximum(_cnt, 1)),
+            0.0)
+        if _allowed is not None:
+            _sub_comb = np.where(_allowed, _sub_comb, 0.0)
+        if len(_idx) == 1:
+            #: "trimmed" would drop the only channel and zero every
+            #: proposal; a single included channel votes as itself.
+            prop_mat = np.where(_fin[0], _sub[0], 0.0)
         else:
-            ranks.append(SHORTLIST_K + 1)
-    return ranks
+            prop_mat = _proposal_matrix(_sub, _sub_comb, proposal_pool)
+        _sub_feat = np.where(
+            _cnt > 0,
+            np.where(_fin, _sub, 0.0).sum(axis=0) / np.maximum(_cnt, 1),
+            0.0)
+        #: preserve NaN abstention semantics of the original feat_mat
+        #: (pose-band exterior stays NaN, never a finite 0.0 that
+        #: could beat the dustbin inside _refine).
+        feat_mat = np.where(np.isfinite(feat_mat), _sub_feat, feat_mat)
+    else:
+        prop_mat = _proposal_matrix(channel_mats, comb_mat, proposal_pool)
 
+    # --- sparse proposals ---------------------------------------------------
+    fam_b_idx: Dict[str, List[int]] = {}
+    for j, f in enumerate(fam_b):
+        fam_b_idx.setdefault(f, []).append(j)
 
-_EV: dict = {}
-_MV_CHAINS: dict = {}
-_MV_QUERIES: dict = {}
-_MV_TAG: str = ""
-
-
-def _mv_bag_task(task):
-    (qlab, clab) = task
-    chain = _MV_CHAINS[clab]
-    qvg = _MV_QUERIES[qlab]
-    return dict(q=qlab, c=clab,
-                bag_pool=_bag_pool_score(chain, qvg,
-                                         MV_CONDITIONS[_MV_TAG]["pool_tags"]))
-
-
-def _mv_verify_task(task):
-    (qlab, clab) = task
-    chain = _MV_CHAINS[clab]
-    qvg = _MV_QUERIES[qlab]
-    pool = MV_CONDITIONS[_MV_TAG]["pool_tags"]
-    try:
-        vr = _verify_mv_k(chain, qvg, pool)
-    except AssertionError:
-        return dict(q=qlab, c=clab, verify=None, parity_violation=True)
-    return dict(q=qlab, c=clab, verify=vr, parity_violation=False)
-
-
-def _cand_compact(vr):
-    """JSON-safe per-candidate record for ranking arms + checkpoints."""
-    if vr is None:
-        return None
-    return dict(
-        s_ext=float(vr["extent"]["score"]),
-        s_s1=float(vr["scale1"]["score"]),
-        m_ext=float(vr["extent"]["mean_score"]),
-        m_s1=float(vr["scale1"]["mean_score"]),
-        acc_ext=bool(vr["extent"]["accepted"]),
-        acc_s1=bool(vr["scale1"]["accepted"]),
-        resid_ext=vr["extent"]["median_residual_px"],
-        resid_s1=vr["scale1"]["median_residual_px"],
-        bag=vr.get("bag_pool"),
-        combined_L=float(vr["combined_score"]),
-        est_scale=vr.get("est_scale"),
-        extent_ratio=vr.get("extent_ratio"))
-
-
-def _pct(vals, q):
-    v = np.asarray([x for x in vals if x is not None], dtype=float)
-    if v.size == 0:
-        return None
-    return float(np.percentile(v, q))
-
-
-def mv_bench(cache_dir, objects, profile, vsim, prefix, fused_weights=None):
-    """Multi-view benchmark over the three separate conditions.
-
-    ``objects`` = [(cat, folder, label), ...].  Primary scale is 1.0
-    (fixed camera distance); extent_ratio is the ablation.  Returns
-    (entries_by_cond, train_feats, train_labels) where the training
-    pairs are (mean_scale1_verify, logit_bag) per shortlist candidate
-    -- collected for FIT-side fusion fitting, never fitted here.
-    """
-    global _MV_CHAINS, _MV_QUERIES, _MV_TAG, _WP, _WV2
-    _WP = profile
-    _WV2 = vsim
-    labels = [o[2] for o in objects]
-    out = {}
-    train_feats, train_labels = [], []
-    for cond_name, spec_c in MV_CONDITIONS.items():
-        _MV_TAG = cond_name
-        pool = spec_c["pool_tags"]
-        qtag = spec_c["query_tag"]
-        assert qtag in spec_c["exclude_tags"], (cond_name, qtag)
-        assert qtag not in pool, (cond_name, qtag)
-        chains = {}
-        queries = {}
-        for _cat, folder, lab in objects:
-            queries[lab] = I._load_ring(cache_dir, folder, lab, qtag,
-                                        geoms=True)
-            if cond_name == "wide_delta90":
-                chains[lab] = _flat_chain(
-                    I._load_ring(cache_dir, folder, lab, I.REF_TAG,
-                                 geoms=True))
-            else:
-                chains[lab] = I._chain_object(
-                    cache_dir, folder, lab, profile,
-                    segment=list(spec_c["segment"]),
-                    exclude_tags=spec_c["exclude_tags"])
-            assert set(pool) <= set(chains[lab]["views"]), \
-                (cond_name, lab, "pool tags missing from chain")
-        _MV_CHAINS = chains
-        _MV_QUERIES = queries
-        _log("  mv %s chains built (cloud pins: min=%d max=%d)"
-             % (cond_name,
-                min(len(c["cloud"]) for c in chains.values()),
-                max(len(c["cloud"]) for c in chains.values())))
-
-        ck = "%s_%s.json" % (prefix, cond_name)
-        got = _load_ckpt(cache_dir, ck)
-        if got is not None:
-            _log("mv %s cache-hit %s" % (cond_name, ck))
-            out[cond_name] = got["entry"]
-            # training feats recoverable from stored cands
-            for q, cmap in (got.get("cands") or {}).items():
-                for c, rec in cmap.items():
-                    if rec is not None:
-                        train_feats.append([rec["m_s1"],
-                                            bag_logit_of(rec["bag"])])
-                        train_labels.append(bool(c == q))
-            _MV_CHAINS = {}
-            _MV_QUERIES = {}
-            gc.collect()
-            continue
-
-        # ---- phase 1: multi-view BAG over the full gallery ----------
-        # SERIAL (workers=1): forked workers inherit multi-GB dicts
-        # (Build K run-2 lesson, carried into L/M).
-        bag_tasks = [(q, c) for q in labels for c in labels]
-        bag_recs = _pool_log(_mv_bag_task, bag_tasks, 1,
-                             "%s bag" % cond_name)
-        bag_by = {(r["q"], r["c"]): r["bag_pool"] for r in bag_recs}
-
-        def bag_top1(cands_by_q):
-            wins = []
-            for q in labels:
-                pos = bag_by.get((q, q))
-                negs = [bag_by.get((q, c)) for c in cands_by_q[q] if c != q]
-                ok = [x for x in negs if x is not None]
-                wins.append(bool(pos is not None and all(pos > x for x in ok))
-                            if pos is not None else False)
-            return float(np.mean(wins))
-
-        full_cands = {q: list(labels) for q in labels}
-        shortlists = {}
-        for q in labels:
-            ranked = sorted(labels,
-                            key=lambda c: (-(bag_by.get((q, c)) or -1.0), c))
-            shortlists[q] = ranked[:SHORTLIST_K]
-        bag_full = bag_top1(full_cands)
-        bag_short = bag_top1(shortlists)
-
-        # ---- phase 2: verify3d on the SAME shortlist -----------------
-        v_tasks = [(q, c) for q in labels for c in shortlists[q]]
-        v_recs = _pool_log(_mv_verify_task, v_tasks, 1,
-                           "%s verify" % cond_name)
-        ver_by = {(r["q"], r["c"]): r for r in v_recs}
-        parity_violations = int(sum(1 for r in v_recs
-                                    if r.get("parity_violation")))
-
-        rows_cands = {}
-        cands_store = {}
-        rows = []
-        for q in labels:
-            cmap = {}
-            for c in shortlists[q]:
-                vr = ver_by[(q, c)].get("verify")
-                cmap[c] = vr
-                cands_store.setdefault(q, {})[c] = _cand_compact(vr)
-                if vr is not None:
-                    train_feats.append([float(vr["scale1"]["mean_score"]),
-                                        bag_logit_of(vr.get("bag_pool"))])
-                    train_labels.append(bool(c == q))
-            rows_cands[q] = cmap
-            tr = cmap.get(q)
-            rows.append(dict(
-                query=q,
-                true_in_shortlist=q in shortlists[q],
-                est_scale_ratio=((tr["est_scale"] / tr["extent_ratio"])
-                                 if tr and tr.get("est_scale") else None),
-                est_scale=(tr.get("est_scale") if tr else None),
-                extent_ratio=(tr.get("extent_ratio") if tr else None),
-                bag_pool_rank_full=1 + sum(
-                    1 for c in labels
-                    if c != q and (bag_by.get((q, c)) or -1e18)
-                    > (bag_by.get((q, q)) or -1e18))))
-
-        # ---- ranking arms: same candidate pool, two sort rules -------
-        def _arm(score_fn, acc_fn=None):
-            gated = (_rank_metrics(_arm_ranks(
-                rows_cands, labels, score_fn, acc_fn))
-                if acc_fn is not None else None)
-            plain = _rank_metrics(_arm_ranks(
-                rows_cands, labels, score_fn, None))
-            return dict(gated=gated, plain=plain)
-
-        arms = dict(
-            pure_extent_sum=_arm(lambda r: r["extent"]["score"],
-                                 lambda r: r["extent"]["accepted"]),
-            pure_scale1_sum=_arm(lambda r: r["scale1"]["score"],
-                                 lambda r: r["scale1"]["accepted"]),
-            mean_extent=_arm(lambda r: r["extent"]["mean_score"],
-                             lambda r: r["extent"]["accepted"]),
-            mean_scale1=_arm(lambda r: r["scale1"]["mean_score"],
-                             lambda r: r["scale1"]["accepted"]),
-            Lstyle_combined=_arm(lambda r: r["combined_score"], None),
-        )
-        if fused_weights is not None:
-            arms["fused_fit"] = _arm(
-                lambda r: fusion_score(fused_weights,
-                                       r["scale1"]["mean_score"],
-                                       r.get("bag_pool")),
-                lambda r: r["scale1"]["accepted"])
-        for (wv, wb, _b) in _SWEEP:
-            _tag = "sweep_wv%g_wb%g" % (wv, wb)
-            arms[_tag] = _arm(
-                lambda r, _wv=wv, _wb=wb: fusion_score(
-                    (_wv, _wb, 0.0), r["scale1"]["mean_score"],
-                    r.get("bag_pool")),
-                lambda r: r["scale1"]["accepted"])
-
-        def _acc_rate(scale_key):
-            vals = []
-            for q in labels:
-                tr = rows_cands[q].get(q)
-                vals.append(bool(tr[scale_key]["accepted"]) if tr else False)
-            return float(np.mean(vals))
-
-        def _resid_med(scale_key):
-            vals = []
-            for q in labels:
-                tr = rows_cands[q].get(q)
-                if tr is not None and tr[scale_key]["median_residual_px"] \
-                        is not None:
-                    vals.append(tr[scale_key]["median_residual_px"])
-            return float(np.median(vals)) if vals else None
-
-        est_ratios = [r["est_scale_ratio"] for r in rows
-                      if r["est_scale_ratio"] is not None]
-        worst = sorted([r for r in rows if r["est_scale_ratio"] is not None],
-                       key=lambda r: (abs(math.log(max(r["est_scale_ratio"],
-                                                      1e-9)))),
-                       reverse=True)[:5]
-        entry = dict(
-            query_tag=qtag, pool_tags=list(pool),
-            shortlist_k=SHORTLIST_K,
-            shortlist_recall=float(np.mean(
-                [r["true_in_shortlist"] for r in rows])),
-            bag_top1_shortlist=bag_short,
-            bag_top1_full_gallery=bag_full,
-            pool_parity_violations=parity_violations,
-            primary_scale=1.0,
-            arms=arms,
-            # Build L comparability fields (extent-primary, gated)
-            verify_rank1_rate=arms["pure_extent_sum"]["gated"]["rank1"],
-            verify_rank1_rate_scale1=(
-                arms["pure_scale1_sum"]["gated"]["rank1"]),
-            combined_rank1_rate_Lstyle=arms["Lstyle_combined"]["plain"]["rank1"],
-            accepted_rate_scale1=_acc_rate("scale1"),
-            accepted_rate_extent=_acc_rate("extent"),
-            median_residual_px_scale1=_resid_med("scale1"),
-            median_residual_px_extent=_resid_med("extent"),
-            est_scale_ratio_stats=dict(
-                min=_pct(est_ratios, 0), p10=_pct(est_ratios, 10),
-                med=_pct(est_ratios, 50), p90=_pct(est_ratios, 90),
-                max=_pct(est_ratios, 100), n=len(est_ratios)),
-            est_scale_worst_queries=[
-                dict(query=r["query"], ratio=r["est_scale_ratio"],
-                     est_scale=r["est_scale"],
-                     extent_ratio=r["extent_ratio"]) for r in worst],
-            depth_order_note=(
-                "pose handedness consistency check: sign agreement of "
-                "the SAME enrolled cloud under the enrolled view's "
-                "fitted pose_v vs its flipped (Necker) twin; NOT "
-                "independent monocular depth.  wide_delta90 enrols a "
-                "single fronto-parallel view (z=0 cloud), so depth "
-                "edges are unobservable there by construction."),
-            queries=rows)
-        _ckpt(cache_dir, ck, dict(entry=entry, cands=cands_store))
-        out[cond_name] = entry
-        _MV_CHAINS = {}
-        _MV_QUERIES = {}
-        chains = {}
-        gc.collect()
-        _log("  mv %s: pure_s1 rank1=%.3f mean_s1 rank1=%.3f "
-             "pure_ext rank1=%.3f | BAG short=%.3f full=%.3f | "
-             "parity_viol=%d"
-             % (cond_name,
-                arms["pure_scale1_sum"]["gated"]["rank1"],
-                arms["mean_scale1"]["gated"]["rank1"],
-                arms["pure_extent_sum"]["gated"]["rank1"],
-                bag_short, bag_full, parity_violations))
-    return out, train_feats, train_labels
-
-
-# ------------------------------------------------------------------- main
-def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--workers", type=int, default=2,
-                    help="(kept for CLI compatibility; multi-view "
-                         "phases run serially by design)")
-    ap.add_argument("--cache-dir", default="/tmp/pc_eval_j_cache")
-    ap.add_argument("--eth-path", default=None)
-    ap.add_argument("--out", default=None)
-    args = ap.parse_args(argv)
-    t0 = time.time()
-    try:
-        eth = H._find_eth80(args.eth_path)
-    except FileNotFoundError:
-        fb = Path("/tmp/ETH-80-master")
-        if not fb.is_dir():
-            raise
-        eth = fb
-    cache_dir = Path(args.cache_dir)
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    fit, confirm = H._split_selection(eth, 3)
-    fc = json.loads((ROOT / "docs" / "verification"
-                     / "h-results.json").read_text("utf-8"))["fit_calibration"]
-    profile_h = H._apply_v2_fit(fc)
-    _log("Build H fit profile loaded (scales/temps/curves as recorded)")
-
-    out_path = Path(args.out) if args.out else (
-        ROOT / "docs" / "verification" / "m-results.json")
-
-    def _save(res):
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(res, indent=1, default=str),
-                            "utf-8")
-
-    # ---- FIT refit from Build L l_* records (deterministic) -------------
-    recs_a = _load_ckpt(cache_dir, "l_fitA.json")
-    recs_b = _load_ckpt(cache_dir, "l_fitB.json")
-    if recs_a is None or recs_b is None:
-        raise FileNotFoundError(
-            "l_fitA/l_fitB checkpoints required (run Build L eval first)")
-    oks = [r for r in recs_a if r.get("ok")]
-    X = np.array([r["mse"] for r in oks], dtype=np.float64)
-    y = [bool(r["same"]) for r in oks]
-    objs = [o for r in oks for o in r["objects"]]
-    vsim_v1 = VS.fit_variable_similarity(
-        X, y, objs, higher_is_more_similar=False, descriptor_version="v1",  # [Part 3] was "v2"
-        mode="learned_static", structure_gain=0.25)
-    okb = [r for r in recs_b if r.get("ok")]
-    ch_vals = {ch: [r["by_channel"][ch] for r in okb] for ch in CHANNELS}
-    yb = [bool(r["same"]) for r in okb]
-    oa = [r["a"] for r in okb]
-    ob = [r["b"] for r in okb]
-    curves_raw = CAL.fit_channel_llrs(ch_vals, yb, oa, ob)
-    curves_sm = CAL.fit_channel_llrs(ch_vals, yb, oa, ob)
-    combo_raw = CAL.fit_combo_weights(
-        [[curves_raw[ch].score(r["by_channel"][ch]) for ch in CHANNELS]
-         for r in okb], yb)
-    combo_sm = CAL.fit_combo_weights(
-        [[curves_sm[ch].score(r["by_channel"][ch]) for ch in CHANNELS]
-         for r in okb], yb)
-    _log("L1/L2 refit from l_* records done (%.0fs)" % (time.time() - t0))
-
-    # reproduction check against recorded Build L fits
-    repro = {}
-    lres_path = ROOT / "docs" / "verification" / "l-results.json"
-    if lres_path.exists():
-        lfit = json.loads(lres_path.read_text("utf-8"))["fit"]
-        repro["combo_sm_max_abs_diff"] = float(max(
-            abs(combo_sm[ch] - lfit["l2"]["smoothed"]["combo_weights"][ch])
-            for ch in CHANNELS))
-        repro["combo_raw_max_abs_diff"] = float(max(
-            abs(combo_raw[ch] - lfit["l2"]["legacy"]["combo_weights"][ch])
-            for ch in CHANNELS))
-        repro["colour_weights_max_abs_diff"] = float(max(
-            abs(float(a) - float(b)) for a, b in zip(
-                vsim_v1.weights["COLOUR"], lfit["l1"]["colour_weights"])))
-        _log("L-fit reproduction diffs: %s" % repro)
-
-    results = dict(
-        build="M", eth80=str(eth), size=SIZE,
-        source_note=(
-            "Multi-view scale/fusion cleanup on Build L. FIT refits "
-            "reproduced deterministically from l_fitA/l_fitB records; "
-            "fusion weights FIT strictly on FIT objects 1-3 multi-view "
-            "records (m_fitmv_*), never CONFIRM. Primary scale = 1.0 "
-            "(fixed camera distance); extent_ratio + est_scale are "
-            "ablations. Historical l-results.json untouched."),
-        code_digests=H._code_digests(),
-        fit_reproduction=repro,
-        fit=dict(
-            l1_colour_weights=[float(x) for x in
-                               vsim_v1.weights["COLOUR"]],
-            l2_legacy_combo=combo_raw, l2_smoothed_combo=combo_sm))
-
-    # ---- FIT multi-view bench -> fusion weights (FIT only) --------------
-    fit_objects = [(lab.split("_")[1], folder, lab)
-                   for lab, folder in sorted(fit.items())]
-    # prewarm FIT ring views+geoms in parallel (chain building would
-    # otherwise serialize ~120 frontend builds in the main process)
-    _jobs_v = []
-    for lab, folder in sorted(fit.items()):
-        for tag in I.CHAIN_SEGMENT:
-            _p128 = I._ring128_path(cache_dir, folder, lab, tag)
-            _jobs_v.append((str(cache_dir), str(_p128), lab,
-                            "%s@128" % tag))
-    I._prewarm(cache_dir, [], _jobs_v, args.workers)
-    _fit_entries, feats, flabels = mv_bench(
-        cache_dir, fit_objects, profile_h, vsim_v1, "m_fitmv",
-        fused_weights=None)
-    fused = fit_fusion_weights(feats, flabels)
-    _ckpt(cache_dir, "m_fusion.json", fused)
-    _log("fusion fitted on FIT: %s (n=%d pos=%d)"
-         % ({k: fused[k] for k in ("w_verify", "w_bag", "bias")},
-            fused["n"], fused["n_pos"]))
-    results["fusion"] = dict(
-        primary="fit_fitted_on_FIT_objects_1-3",
-        fit_weights=fused,
-        sweep=[dict(w_verify=wv, w_bag=wb, bias=0.0)
-               for (wv, wb, _b) in _SWEEP],
-        train_note=("features (mean_scale1_verify, logit_bag) over "
-                    "BAG-shortlist candidates of FIT queries; labels "
-                    "same-object. CONFIRM never used for fitting."),
-        fit_multiview=_fit_entries)
-    _save(results)
-    gc.collect()
-
-    # ---- CONFIRM multi-view bench ----------------------------------------
-    confirm_objects = [(cat, folder, "eth_%s_%s" % (cat, folder.name))
-                       for cat in sorted(confirm) for folder in confirm[cat]]
-    conf_entries, _f, _l = mv_bench(
-        cache_dir, confirm_objects, profile_h, vsim_v1, "m_mv",
-        fused_weights=fused)
-    results["multiview"] = conf_entries
-    if lres_path.exists():
-        lm = json.loads(lres_path.read_text("utf-8"))["multiview"]
-        results["build_L_reference"] = {
-            cn: {k: e.get(k) for k in (
-                "verify_rank1_rate", "verify_rank1_rate_scale1",
-                "combined_rank1_rate", "verify_accepted_rate",
-                "true_median_residual_px_median", "bag_top1_shortlist",
-                "bag_top1_full_gallery", "mean_edges_true",
-                "depth_order_agree_total", "pool_parity_violations",
-                "est_scale_ratio_median")}
-            for cn, e in lm.items()}
-    results["runtime_s"] = float(time.time() - t0)
-    _save(results)
-    _log("done (%.0fs) -> %s" % (time.time() - t0,
-                                 args.out
-                                 or "docs/verification/m-results.json"))
-
-
-if __name__ == "__main__":
-    main()
-
-```
-
-### `scripts/pc_eval_cues_video.py:1-376`
-
-```python
-"""Build Z2: real-video cue evaluation driver (cat1/cat3/cat5).
-
-Runs the Stage1Runner over real 2D-only video files (OpenCV decode in
-scripts/ only) with strict honest contract: depths=None,
-R_cam_part=None, c_cam=None, ref_dist=None, fg_mask=None -- no
-fabricated poses or depths, no GT masks.  Tracks are the same REAL
-pyramidal-LK + Shi-Tomasi replenishment machinery as
-pc_eval_video.py (imported, not duplicated; pc_eval_video.py itself
-is untouched).
-
-Modes:
-  --cues off   strict legacy runner (all Build Z/Z2 flags False)
-  --cues on    enable_ego_gate + enable_rigidity_2d +
-               allow_ordinal_depth_edges (optional --ablate <cue>)
-  --cues both  run off then on per video (combined JSON)
-
-Per-run stats: ego regime counts, tracked-map/drift-valid frames,
-ref2d refreshes, rigidity_2d verdicts + top abstain reasons,
-common-fate observability (incl. static_object_hold), per-cue
-observable frames + mean edges (motion_parallax / occlusion /
-texture_gradient / fused), L5 Evidence totals, crash count.
-
-In OFF mode the ego-regime counts come from a driver-side
-classify_ego_regime diagnostic on the same track arrays (read-only;
-the runner's gate stays False and untouched).  In ON mode they come
-from runner.last_ego_obs.
-
-Usage:
-  .venv/bin/python scripts/pc_eval_cues_video.py \
-      --videos cat1.mov cat3.mov cat5.mov --cues both \
-      --out docs/verification/z2-cat-results.json
-"""
-from __future__ import annotations
-
-import argparse
-import json
-import sys
-import tempfile
-import time
-from collections import Counter
-from pathlib import Path
-
-import cv2
-import numpy as np
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import pc_eval_video as PEV  # noqa: E402
-from p6ext.accumulate import Evidence  # noqa: E402
-from p6ext.ego import EgoRegime, classify_ego_regime  # noqa: E402
-from p6ext.runner import Stage1Runner  # noqa: E402
-
-CUE_NAMES = ("motion_parallax", "occlusion", "texture_gradient",
-             "common_fate")
-
-
-def load_video(path, width, max_frames, stride):
-    cap = cv2.VideoCapture(str(path))
-    if not cap.isOpened():
-        raise SystemExit(f"cannot open video: {path}")
-    frames, idx, total = [], 0, 0
-    while True:
-        ok, fr = cap.read()
-        if not ok:
-            break
-        total += 1
-        if idx % stride == 0:
-            fr = cv2.cvtColor(fr, cv2.COLOR_BGR2RGB)
-            h, w = fr.shape[:2]
-            nh = max(1, round(h * width / w))
-            frames.append(cv2.resize(fr, (width, nh),
-                                     interpolation=cv2.INTER_AREA))
-            if max_frames and len(frames) >= max_frames:
+    def _stratified(ids: List[int], k: int) -> List[int]:
+        """[root-cause fix] round-robin over a 4x4 grid of B's anchor bbox --
+        the old `[:BRIDGE_SAMPLE]` took the first k in salience order, which
+        clustered in one map region and starved proposals elsewhere."""
+        if len(ids) <= k:
+            return list(ids)
+        xy = pb_xy[np.asarray(ids, dtype=int)]
+        lo = pb_xy.min(axis=0)
+        span = np.maximum(pb_xy.max(axis=0) - lo, 1e-6)
+        g = np.clip(((xy - lo) / span * 4.0).astype(int), 0, 3)
+        buckets: Dict[Tuple[int, int], List[int]] = {}
+        for slot, j in enumerate(ids):
+            buckets.setdefault((int(g[slot, 0]), int(g[slot, 1])),
+                               []).append(int(j))
+        out: List[int] = []
+        while len(out) < k:
+            grew = False
+            for key in sorted(buckets):
+                if buckets[key]:
+                    out.append(buckets[key].pop(0))
+                    grew = True
+                    if len(out) >= k:
+                        break
+            if not grew:
                 break
-        idx += 1
-    cap.release()
-    return frames, total
+        return out
 
+    #: [Build L / audit #17-note] "sample" bridges only TOP-UP small
+    #: families: when a family already has >= BRIDGE_SAMPLE (=50)
+    #: candidates the bridge sample is skipped for that row — bridges
+    #: exist to give sparse families cross-family proposals, not to
+    #: dilute well-populated ones.  (Verified: this guard is the
+    #: existing `len(cands) < BRIDGE_SAMPLE` condition; unchanged.)
+    bridges = _stratified(fam_b_idx.get("sample", []), BRIDGE_SAMPLE)
+    prop: List[Tuple[float, int, int]] = []        # coarse, i, j
+    for i in range(n_a):
+        cands = list(fam_b_idx.get(fam_a[i], ()))
+        if len(cands) < BRIDGE_SAMPLE:
+            cands = cands + [j for j in bridges if j not in set(cands)]
+        for j in cands:
+            dr = abs(float(rs_a[i] - rs_b[j]))
+            fam_bonus = 1.0 if fam_a[i] == fam_b[j] else 0.7
+            coarse = fam_bonus * math.exp(-(dr / 0.25) ** 2) * comb(i, j)
+            prop.append((coarse, i, j))
+    prop.sort(key=lambda t: (-t[0], t[1], t[2]))
+    #: [v2.3 Block F] keep the FULL proposal list for the per-channel vote
+    #: diagnostic; the joint Hough vote still uses only the top COARSE_KEEP.
+    all_prop = list(prop)
+    prop = prop[:COARSE_KEEP]
+    if not prop:                                                     # pragma: no cover
+        raise NoCorrespondence("no proposals for %r -> %r" % (pm_a.view_id, pm_b.view_id))
 
-def _top(counter, n=5):
-    return dict(counter.most_common(n))
+    # --- vote pose families (rotation x translation, global aniso scale) ----
+    #: [Audit] translation votes live in MAP-B coordinates (tx, ty are
+    #: differences of B-frame positions), so the bin width uses map B's
+    #: support radius (falling back to A's only when B's is degenerate),
+    #: not A's -- with very different map scales the old A-scale bin
+    #: smeared/shrank the B-frame translation vote.
+    sr_b = (pm_b.support_radius if float(pm_b.support_radius) > 0.0
+            else pm_a.support_radius)
+    bin_t = max(TRANS_BIN_FRAC * sr_b, 1e-6)
+    #: [root-cause fix] vote rotation from ANGLE-SIDE positions warped by the
+    #: same model the affine uses (A_mat = R @ diag(sx, sy)): the old frame-
+    #: angle difference th_b - th_a ignored the anisotropic scale, so true
+    #: upright pairs spread across quadrants and smeared the 0-degree Hough
+    #: peak below the noise floor.  Near-centroid levers (unstable angles)
+    #: are skipped, mirroring the placemap r_norm guard.
+    #: [Build A3] the old code overwrote the median ``cb`` with a mean at
+    #: line ~348, mixing a median ca with a mean cb.  Use the median centre
+    #: consistently for pose voting and the upright seed (robust to
+    #: occluded/outlier Places); ``cb`` is never overwritten.
+    va_s = (pa_xy - ca) * np.array([sx, sy])       # A offsets -> B aspect
+    vb_o = pb_xy - cb
+    ang_a = np.arctan2(va_s[:, 1], va_s[:, 0])
+    ang_b = np.arctan2(vb_o[:, 1], vb_o[:, 0])
+    #: [Audit] levers gate B-frame offsets by B's scale (vb_o), A-frame
+    #: offsets by A's scale (va_s): a single A-scale lever wrongly
+    #: rejected near-centroid B partners on a much larger B map.
+    lever_min_a = 0.15 * pm_a.support_radius
+    lever_min_b = 0.15 * sr_b
+    #: [v2 / section 4.2] JOINT vote (shipped) or PER-CHANNEL vote:
+    #: each typed channel casts its own Hough votes over its own readout
+    #: agreement, and the per-channel vote maps both seed candidate pose
+    #: families AND measure cross-channel vote agreement/conflict.  Every
+    #: surviving family is still refined into ONE SharedAlignment.
+    def _cell_of(i: int, j: int) -> Optional[Tuple[int, int, int]]:
+        if (float(np.hypot(va_s[i, 0], va_s[i, 1])) < lever_min_a
+                or float(np.hypot(vb_o[j, 0], vb_o[j, 1])) < lever_min_b):
+            return None
+        rot = _wrap(float(ang_b[j] - ang_a[i]))
+        r_bin = int(rot / ROT_BIN) % 24
+        A0 = _rot_scale(float(rot), sx, sy)
+        pred = _warp(pa_xy[i:i + 1], A0, np.zeros(2), ca)[0]
+        tx, ty = pb_xy[j] - pred
+        tb = (int(math.floor(tx / bin_t)), int(math.floor(ty / bin_t)))
+        return (r_bin, tb[0], tb[1])
 
-
-def run_one(path, frames, total_read, *, mode, ablate, seed):
-    cues_on = mode != "off"
-    tag = Path(path).stem
-    tmp_root = tempfile.mkdtemp(prefix="z3_cues_")
-    stored, view0 = PEV.enroll(frames, tag, tmp_root)
-    kw = {}
-    if cues_on:
-        kw = dict(enable_ego_gate=True, enable_rigidity_2d=True,
-                  allow_ordinal_depth_edges=True,
-                  ablate_cues=(ablate,) if ablate else ())
-        if mode == "closed_loop_on":
-            kw["enable_top_down_feedback"] = True
-    runner = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
-                          **kw)
-    evidence2d = None
-    if mode == "closed_loop_on":
-        # [Build Z3] SEPARATE 2D Evidence sink: REFRESHED_2D keyframe
-        # activity is logged here, never in 3D Evidence.totals().
-        evidence2d = Evidence(runner._score)
-        runner.controller.ports.accumulate_2d = evidence2d
-    tracker = PEV.LKTracks()
-    tracker.seed_from_graph(view0.graph.subgraph.anchor_of_node)
-    grays = [PEV._track_gray(f) for f in frames]
-    tracks_by_t = [None] * len(frames)
-    for t in range(1, len(frames)):
-        tracks_by_t[t] = tracker.step(grays[t - 1], grays[t])
-
-    ego_counts = Counter({r.name: 0 for r in EgoRegime})
-    legacy_ego = Counter()
-    drift_valid_frames = 0
-    tracked_map_frames = 0
-    verdicts = Counter()
-    rig_abstain = Counter()
-    split_ready_frames = 0
-    cf_evaluated = cf_observable = cf_hold = 0
-    cue_eval = Counter()
-    cue_obs = Counter()
-    cue_edges = {n: [] for n in CUE_NAMES}
-    cue_abstain = {n: Counter() for n in CUE_NAMES}
-    fused_edges = []
-    crashes = 0
-    crash_msgs = []
-    td_active_frames = 0
-    ord_checked = ord_agree = 0
-    vid_max = 0
-    t0 = time.time()
-    for t, fr in enumerate(frames):
-        if t == 0:
-            prev_xy = cur_xy = np.zeros((0, 2))
-            bg_mask = np.zeros(0, bool)
-            fg_ids = []
-        else:
-            ids, prev_xy, cur_xy, ages = tracks_by_t[t]
-            wh = (fr.shape[1], fr.shape[0])
-            _bt, _bstd = PEV._border_textured(grays[t])
-            if len(ids):
-                bg_mask, _mode = PEV.split_bg_fg(
-                    prev_xy, cur_xy, ages, wh, bg_disp_px=1.0,
-                    seed=seed + t, border_textured=_bt, return_mode=True)
-            else:
-                bg_mask = np.zeros(0, bool)
-            fg_ids = [i for i, b in zip(ids, bg_mask) if not b]
-            if isinstance(_mode, str) and _mode.startswith("abstain"): fg_ids = []  # [Z9.5 Bug A] abstain: honest unobservable ego, never fg = ~bg
-        # OFF-mode regime diagnostic (read-only; runner untouched).
-        diag_obs = None
-        if not cues_on and t > 0 and len(prev_xy):
-            try:
-                diag_obs = classify_ego_regime(
-                    prev_xy, cur_xy, bg_mask,
-                    (fr.shape[1], fr.shape[0]))
-            except Exception:
-                diag_obs = None
-        try:
-            runner.step_frame(
-                image=fr, prev_xy=prev_xy, cur_xy=cur_xy,
-                bg_mask=bg_mask, tracked_ids=fg_ids,
-                view_id=f"tracked:{t}", object_id=tag, depths=None,
-                prev_graph=view0.graph if t == 0 else None,
-                fg_mask=None, R_cam_part=None, c_cam=None,
-                ref_dist=None, part_id="part")
-        except Exception as e:  # counted honestly, run continues
-            crashes += 1
-            if len(crash_msgs) < 20:
-                crash_msgs.append(f"t={t}: {type(e).__name__}: {e}")
+    cells: Dict[Tuple[int, int, int], float] = {}
+    cells_ch: Dict[str, Dict[Tuple[int, int, int], float]] = {
+        ch: {} for ch in CHANNELS}
+    cells_all_ch: Dict[str, Dict[Tuple[int, int, int], float]] = {
+        ch: {} for ch in CHANNELS}
+    for coarse, i, j in prop:
+        key = _cell_of(i, j)
+        if key is None:
             continue
-        fl = runner.frame_log[-1] if runner.frame_log else {}
-        legacy_ego[str(fl.get("ego"))] += 1
-        if fl.get("tracked_map"):
-            tracked_map_frames += 1
-        obs = diag_obs if not cues_on else getattr(
-            runner, "last_ego_obs", None)
-        if obs is not None:
-            ego_counts[obs.regime.name] += 1
-            if obs.drift_valid:
-                drift_valid_frames += 1
-        r2 = getattr(runner, "last_rigidity_2d", None)
-        if cues_on and r2 is not None:
-            verdicts[r2.verdict] += 1
-            if not r2.observable:
-                rig_abstain[r2.abstain_reason] += 1
-            if r2.split_ready:
-                split_ready_frames += 1
-        cf = getattr(runner, "last_common_fate", None)
-        if cues_on and cf is not None:
-            cf_evaluated += 1
-            if cf.observable:
-                cf_observable += 1
-            if cf.abstain_reason == "static_object_hold":
-                cf_hold += 1
-        if mode == "closed_loop_on":
-            _b = getattr(runner, "last_top_down_belief", None)
-            if _b is not None and _b.active:
-                td_active_frames += 1
-            _oc = getattr(runner, "last_ordinal_consistency", {}) or {}
-            ord_checked += int(_oc.get("checked", 0))
-            ord_agree += int(_oc.get("agree", 0))
-            vid_max = max(vid_max, int(getattr(
-                runner, "last_video_depths", 0) or 0))
-        if cues_on:
-            for c in getattr(runner, "last_cue_results", ()) or ():
-                cue_eval[c.source_cue] += 1
-                if c.observable:
-                    cue_obs[c.source_cue] += 1
-                else:
-                    cue_abstain[c.source_cue][c.abstain_reason] += 1
-                if c.source_cue in cue_edges:
-                    cue_edges[c.source_cue].append(len(c.ordinal_edges))
-            fused_edges.append(len(getattr(runner, "_ordinal_pairs", ())))
-    per_cue = {}
-    for n in CUE_NAMES:
-        per_cue[n] = {
-            "evaluated_frames": int(cue_eval.get(n, 0)),
-            "observable_frames": int(cue_obs.get(n, 0)),
-            "mean_edges": (float(np.mean(cue_edges[n]))
-                           if cue_edges[n] else 0.0),
-            "top_abstain_reasons": _top(cue_abstain[n]),
-        }
-    per_cue["fused_ordinal_edges"] = {
-        "mean_edges": (float(np.mean(fused_edges)) if fused_edges else 0.0),
-        "frames_with_edges": int(sum(1 for e in fused_edges if e > 0)),
-        "evaluated_frames": int(len(fused_edges)),
-    }
+        cells[key] = cells.get(key, 0.0) + coarse
+        if vote_mode == "per_channel":
+            #: [v2 fix] INDEPENDENT channel votes: weight by this channel's
+            #: own fam/dr/agreement term ONLY -- never by the joint all-channel
+            #: ``coarse``/``comb``, which pre-suppressed a channel that
+            #: disagreed with the others before voting.
+            base = ((1.0 if fam_a[i] == fam_b[j] else 0.7)
+                    * math.exp(-(abs(float(rs_a[i] - rs_b[j])) / 0.25) ** 2))
+            for ci, ch in enumerate(CHANNELS):
+                ch_comb = float(channel_mats[ci, i, j])
+                if not math.isfinite(ch_comb):
+                    #: [Build F3b] abstained COLOUR pair: no COLOUR vote
+                    continue
+                cells_ch[ch][key] = (cells_ch[ch].get(key, 0.0)
+                                     + base * ch_comb)
+    if vote_mode == "per_channel":
+        #: [v2.3 Block F] per-channel vote DIAGNOSTIC sees ALL proposals, not
+        #: just the joint-filtered top COARSE_KEEP.
+        for coarse, i, j in all_prop:
+            key = _cell_of(i, j)
+            if key is None:
+                continue
+            base = ((1.0 if fam_a[i] == fam_b[j] else 0.7)
+                    * math.exp(-(abs(float(rs_a[i] - rs_b[j])) / 0.25) ** 2))
+            for ci, ch in enumerate(CHANNELS):
+                ch_comb = float(channel_mats[ci, i, j])
+                if not math.isfinite(ch_comb):
+                    #: [Build F3b] abstained COLOUR pair: no COLOUR vote
+                    continue
+                cells_all_ch[ch][key] = (cells_all_ch[ch].get(key, 0.0)
+                                         + base * ch_comb)
+    top_cells = sorted(cells.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_FAMILIES]
+    #: [root-cause fix] ALWAYS evaluate an upright (rot ~ 0) hypothesis
+    #: centred on the two centroids, so a split/low-vote 0-degree peak is
+    #: never dropped in favour of an antipodal or noise cell.
+    seed_key = (0, int(math.floor(cb[0] / bin_t)),
+                int(math.floor(cb[1] / bin_t)))
+    cand_cells = list(top_cells)
+    if seed_key not in [key for key, _v in cand_cells]:
+        cand_cells.append((seed_key, cells.get(seed_key, 0.0)))
+    channel_top: Dict[str, Optional[Tuple[int, int, int]]] = {}
+    if vote_mode == "per_channel":
+        seen_keys = {k for k, _v in cand_cells}
+        for ch in CHANNELS:
+            ranked = sorted(cells_ch[ch].items(),
+                            key=lambda kv: (-kv[1], kv[0]))[:2]
+            #: diagnostic top comes from ALL proposals; family seeding still
+            #: uses the joint-filtered cells_ch for backward behavior.
+            ranked_all = sorted(cells_all_ch[ch].items(),
+                                key=lambda kv: (-kv[1], kv[0]))
+            channel_top[ch] = ranked_all[0][0] if ranked_all else None
+            for key, val in ranked:
+                if key not in seen_keys:
+                    cand_cells.append((key, float(cells.get(key, val))))
+                    seen_keys.add(key)
+
+    #: [Part 3] the v2 all-abstained-COLOUR vote removal died with
+    #: v2 (v1 COLOUR always votes).
+    idx_a = _typed_indexes(geoms_a)
+    idx_b = _typed_indexes(geoms_b)
+    target_b = _typed_target_indexes(geoms_b)
+    edge_cache: Dict[Any, float] = {}
+    best: Dict[str, Any] = None
+    families: List[Dict[str, Any]] = []
+    best_key = None
+    best_diag: Dict[str, float] = {}
+    for (r_bin, bx, by), votes in cand_cells:
+        rot = (r_bin + 0.5) * ROT_BIN
+        A = _rot_scale(rot, sx, sy)
+        t0v = np.array([(bx + 0.5) * bin_t, (by + 0.5) * bin_t])
+        fam_diag: Dict[str, float] = {}
+        pairs, A, t = _refine(pm_a, pm_b, A, t0v, ca, pb_xy,
+                              geoms_a=geoms_a, geoms_b=geoms_b,
+                              selection=selection, refine_mode=refine_mode,
+                              kind_mode=kind_mode, kernel_mode=kernel_mode,
+                              assign_mode=assign_mode, c_out=c_out,
+                              dustbin_llr=dustbin_llr,
+                              feature_mat=feat_mat,
+                              allowed=_allowed,
+                              keep_a=keep_a, keep_b=keep_b,
+                              local_consistency=local_consistency,
+                              idx_a=idx_a, idx_b=idx_b, target_b=target_b,
+                              edge_cache=edge_cache, gate_frac=gate_frac,
+                              diag_out=fam_diag,
+                              kp_meta_a=kp_meta_a)
+        if len(pairs) < 3:                                          # pragma: no cover
+            families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
+                             "n": len(pairs), "combined": 0.0})
+            continue
+        if float(np.linalg.det(A)) <= 0.0:
+            families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
+                             "n": len(pairs), "combined": 0.0})
+            continue                        #: [audit 1C] mirror flip
+        _pa = pa_xy[np.asarray([p[0] for p in pairs], dtype=int)]
+        _pb = pb_xy[np.asarray([p[1] for p in pairs], dtype=int)]
+        _res = np.linalg.norm(_warp(_pa, A, t, ca) - _pb, axis=1)
+        _med_res = float(np.median(_res)) if len(_res) else float("inf")
+        fam_r_geom = float(np.exp(-_med_res / max(float(pm_a.support_radius), 1e-9)))
+        #: [Build D3] score motifs AFTER pairs form and require matched
+        #: motif centers to agree with the shared correspondence.
+        if motif_model is not None and query_motifs and cand_motifs:
+            fam_pair_map = {pm_a.place_ids[i]: pm_b.place_ids[j]
+                            for i, j in pairs}
+            fam_motif_score = float(motif_model.match_score(
+                query_motifs, cand_motifs, vsim=P0, pair_map=fam_pair_map))
+        else:
+            fam_motif_score = 0.0
+        score = _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, A,
+                       coverage_mode=coverage_mode, r_geom=fam_r_geom,
+                       edge_weight_mode=edge_weight_mode, kind_mode=kind_mode,
+                       vsim=P0, vsim_mode=vsim_mode, diagnostics=diagnostics,
+                       kernel_mode=kernel_mode, temperatures=temps,
+                       sharpening=float(sharpening),
+                       use_struct_floor=bool(use_struct_floor),
+                       rel_pool=rel_pool,
+                       rel_use_warp=bool(rel_use_warp),
+                       rel_max_pairs=rel_max_pairs,
+                       count_missing_edges=count_missing_edges,
+                       rel_holdout=rel_holdout,
+                       channel_fuse_mode=channel_fuse_mode,
+                       idx_a=idx_a, idx_b=idx_b, target_b=target_b,
+                       repetition_a=rep_a, repetition_b=rep_b,
+                       repetition_weighting=bool(repetition_weighting),
+                       query_self=qw_self, motif_score=fam_motif_score,
+                       motif_weight=float(motif_weight), active_channels=included,
+                       coverage_llr=coverage_llr,
+                       unified_fusion=bool(unified_fusion),
+                       unified_coverage=bool(unified_coverage),
+                       channel_curves=_ch_curves, combo_weights=_combo_w,
+                       model_prior=model_channel_weights,
+                       condition_confidence=condition_confidence,
+                       coverage_llr_weight=float(coverage_llr_weight))
+        families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
+                         "n": len(pairs),
+                         "combined": float(score["combined"])})
+        if best is None or score["combined"] > best["score"]:
+            best = {"pairs": pairs, "A": A, "t": t, "score": score["combined"],
+                    "scores": score, "votes": float(votes), "rot": rot,
+                    #: [Audit] report the r_geom _score ACTUALLY used for
+                    #: topology modulation (the independent geometry-only
+                    #: reliability when that pass ran; fam_r_geom only as
+                    #: the no-geometry fallback it was passed in as), so
+                    #: the exposed value is not a second, readout-coupled
+                    #: number under the same name.  Pinned behaviour
+                    #: (test_build_b1) is on _score's own r_geom.
+                    "r_geom": float(score.get("r_geom", fam_r_geom)),
+                    "family_key": (r_bin, bx, by)}
+            best_key = (r_bin, bx, by)
+            best_diag = dict(fam_diag)
+    if best is None:                                                # pragma: no cover
+        raise NoCorrespondence("no correspondence family survived for %r -> %r"
+                         % (pm_a.view_id, pm_b.view_id))
+
+    pairs = tuple(sorted((pm_a.place_ids[i], pm_b.place_ids[j])
+                         for i, j in best["pairs"]))
+    rot_final, sx_f, sy_f = _decompose(best["A"])
+    tilt = math.degrees(math.acos(min(max(min(sx_f, sy_f) / max(sx_f, sy_f),
+                                          0.0), 1.0)))
+    if sy_f < sx_f:
+        tilt = -tilt
+    ts = best["t"]
+    alignment = SharedAlignment(
+        query_view=pm_a.view_id, stored_view=pm_b.view_id, pairs=pairs,
+        rotation=rot_final % TWO_PI, scale_x=max(sx_f, 1e-3),
+        scale_y=max(sy_f, 1e-3), translation=(float(ts[0]), float(ts[1])),
+        tilt_deg=float(tilt), combined_score=float(best["score"]),
+        channel_scores=tuple((ch, float(best["scores"]["by_channel"][ch]))
+                             for ch in CHANNELS))
+    #: [Build G] bounded-warp diagnostics + optional orbit depth.  Both
+    #: are opt-in: legacy calls (no flags) see neither key.
+    _extra_result: Dict[str, Any] = {}
+    if _pose_known_diag is not None:
+        #: [Build H] oracle-diagnostic provenance (pose-known arm only).
+        _extra_result["pose_known"] = dict(_pose_known_diag)
+    if orbit_views is not None:
+        try:
+            from matching.m70 import dorsal as _dorsal
+            _lifted, _depths, _meta = _dorsal.orbit_depth(
+                pm_a, pm_b, alignment, orbit_views[0], orbit_views[1])
+            _obs = [bool(d.observable) for d in _depths]
+            _extra_result["orbit_depth"] = {
+                "observable_frac": (float(np.mean(_obs)) if _obs else 0.0),
+                "n_observable": int(sum(_obs)),
+                "n_places": int(len(_obs)),
+                "depths": [d.to_dict() for d in _depths],
+                "meta": {k: (list(v) if isinstance(v, tuple) else v)
+                         for k, v in _meta.items()},
+            }
+        except (ValueError, TypeError, KeyError, IndexError,
+                AttributeError) as exc:  # graceful abstention, never fabricated z
+            _extra_result["orbit_depth"] = {
+                "observable_frac": 0.0, "n_observable": 0,
+                "n_places": int(len(pm_a.places)),
+                "depths": [], "reason": "abstain: %s" % (exc,),
+            }
     return {
-        "video": str(path), "tag": tag,
-        "cues": mode,
-        "ablate": ablate if cues_on else None,
-        "frames_in_file_read": int(total_read),
-        "frames_processed": int(len(frames)),
-        "seconds": round(time.time() - t0, 1),
-        "ego_regime_counts": dict(ego_counts),
-        "ego_source": ("runner.last_ego_obs" if cues_on else
-                       "driver-side classify_ego_regime diagnostic "
-                       "(runner gate OFF, read-only)"),
-        "legacy_ego_counts": dict(legacy_ego),
-        "tracked_map_frames": int(tracked_map_frames),
-        "drift_valid_frames": int(drift_valid_frames),
-        "ref2d_refreshes": int(getattr(runner, "ref2d_refreshes", 0)),
-        "rigidity_2d": {
-            "verdict_counts": dict(verdicts),
-            "split_ready_frames": int(split_ready_frames),
-            "top_abstain_reasons": _top(rig_abstain),
-        },
-        "common_fate": {
-            "evaluated_frames": int(cf_evaluated),
-            "observable_frames": int(cf_observable),
-            "static_object_hold": int(cf_hold),
-        },
-        "per_cue": per_cue,
-        "evidence_totals": {k: float(v) for k, v in runner.totals().items()},
-        "evidence_n": int(runner.evidence.n_total),
-        "anchor_status": dict(runner.counters.get("anchor_status", {})),
-        "reinit_reasons": list(runner.reinit_reasons),
-        "top_down": {
-            "active_frames": int(td_active_frames),
-            "decay_events": int(getattr(runner, "top_down_decay_events", 0)),
-            "final_active": bool(
-                (getattr(runner, "last_top_down_belief", None) is not None
-                 and runner.last_top_down_belief.active)),
-            "final_confidence": float(
-                runner.last_top_down_belief.confidence)
-            if getattr(runner, "last_top_down_belief", None) is not None
-            else 0.0,
-        },
-        "accumulate_2d_n": int(evidence2d.n_total) if evidence2d else 0,
-        "stage3_2d": {
-            "scores": {k: float(v) for k, v in
-                       getattr(runner, "stage3_2d_scores", {}).items()},
-            "matches": int(sum(1 for e in runner.stage3_log
-                                if e.get("kind") == "stage3_2d")),
-        },
-        "ref2d_grace_hits": int(getattr(runner, "ref2d_grace_hits", 0)),
-        "parts_2d": sorted(getattr(runner, "_parts2d", {}) or {}),
-        "object_model_2d": {
-            "present": getattr(runner, "last_object_model_2d", None)
-            is not None,
-            "parts": list(runner.last_object_model_2d.parts)
-            if getattr(runner, "last_object_model_2d", None) is not None
-            else [],
-        },
-        "video_depth": {
-            "abstain": getattr(runner, "video_depth_abstain", None),
-            "max_observable_built": int(vid_max),
-        },
-        "ordinal_consistency": {
-            "checked": int(ord_checked), "agree": int(ord_agree),
-            "frac": (ord_agree / ord_checked) if ord_checked else None,
-        },
-        "crashes": int(crashes),
-        "crash_messages": crash_msgs,
+        **_extra_result,
+        "alignment": alignment,
+        "seconds": float(time.perf_counter() - t0),
+        "n_matched": len(pairs),
+        "assign_mode": assign_mode,
+        "c_out": float(c_out),
+        "local_consistency": bool(local_consistency),
+        "assignment_efficiency": float(best_diag.get(
+            "assignment_efficiency", 0.0)),
+        "in_gate_frac": float(best_diag.get("in_gate_frac", 1.0)),
+        #: [M70 Pack 1] raw affine exports of the winning family: the exact
+        #: matrices ``_warp`` refined (``x_b = A (x_a - a_center) + t``),
+        #: with ``a_center`` = median of map A's anchors -- no polar
+        #: decomposition, so shear survives for post_affine_residual_report
+        #: / ARAP decisions.  Additive: every pre-Pack-1 key is preserved.
+        "a_matrix": np.asarray(best["A"], dtype=np.float64),
+        "translation": (float(ts[0]), float(ts[1])),
+        "a_center": (float(ca[0]), float(ca[1])),
+        #: [M70 Pack 1] uniqueness margin of the winning assignment:
+        #: per matched A place, best feature minus the second-best feature
+        #: in the SAME A row (local vs union_best analysis).
+        "uniqueness_margin_mean": float(best_diag.get(
+            "uniqueness_margin_mean", 0.0)),
+        "uniqueness_margin_min": float(best_diag.get(
+            "uniqueness_margin_min", 0.0)),
+        #: [Item 6] pre-warp global extent ratios: the aspect-mismatch
+        #: feature for the GEOM LLR curve (sx != sy = foreshortening).
+        "global_scale": (float(sx), float(sy)),
+        #: [Build A3] explicit geometry reliability from alignment residual.
+        "r_geom": float(best.get("r_geom", 0.0)),
+        "family_votes": best["votes"],
+        "topology": {ch: float(best["scores"]["topology"][ch])
+                     for ch in CHANNELS},
+        #: [audit 1A] node + typed summaries exposed for Item-6 LLR
+        #: calibration (blend weights both; never max()).
+        "scores": best["scores"],
+        #: [Build B2] query-only weights and motif evidence (auditable).
+        "query_weights": (qw_self.to_dict() if qw_self is not None else None),
+        "repetition_weighting": bool(repetition_weighting),
+        "motif_score": float(best["scores"].get("motif_score", 0.0)),
+        "motif_weight": float(motif_weight),
+        #: every evaluated pose family (diagnostics / Item-6 analysis).
+        "families": families,
+        #: [v2] selectable knobs reported for auditability
+        "vote_mode": vote_mode, "proposal_pool": proposal_pool,
+        "edge_weight_mode": edge_weight_mode,
+        "refine_mode": refine_mode, "kind_mode": kind_mode,
+        "vsim_mode": vsim_mode, "kernel_mode": kernel_mode,
+        #: [v2 / section 4.2] per-channel voting verdict
+        "channel_votes": {ch: (list(channel_top.get(ch))
+                               if channel_top.get(ch) is not None else None)
+                          for ch in CHANNELS} if vote_mode == "per_channel"
+        else {},
+        "vote_conflict": _vote_conflict(channel_top, best_key)
+        if vote_mode == "per_channel" else None,
+        "llr_profile": bool(llr_profile is not None),
+        "coverage_llr": bool(coverage_llr is not None),
+        "dustbin_llr": bool(dustbin_llr is not None),
+        "pair_qualities": list(best_diag.get("pair_qualities", ())),
+        "candidate_qualities": list(best_diag.get("candidate_qualities", ())),
     }
+```
 
+### `matching/m70/dorsal.py:220-265` — class `Flow`
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--videos", nargs="+", action="append", required=True,
-                    help="video files (repeatable/list): "
-                         "--videos cat1.mov cat3.mov cat5.mov")
-    ap.add_argument("--cues", default="off", choices=["off", "on", "both"],
-                    help="off=strict legacy; on=ego gate + rigidity2d "
-                         "+ ordinal edges; both=off then on")
-    ap.add_argument("--top-down", default="off", choices=["off", "on"],
-                    help="on adds closed_loop_on mode (cues + top-down "
-                         "feedback + separate accumulate_2d Evidence)")
-    ap.add_argument("--ablate", default=None,
-                    help="single cue name to ablate in ON mode "
-                         "(e.g. motion_parallax)")
-    ap.add_argument("--max-frames", type=int, default=0,
-                    help="0 = all selected frames")
-    ap.add_argument("--stride", type=int, default=1)
-    ap.add_argument("--width", type=int, default=128)
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default=None)
-    a = ap.parse_args()
-    videos = [v for grp in a.videos for v in grp]
-    if a.cues == "both":
-        modes = ["off", "cues_on"]
-        if a.top_down == "on":
-            modes.append("closed_loop_on")
-    elif a.cues == "on":
-        modes = ["closed_loop_on" if a.top_down == "on" else "cues_on"]
+```python
+class Flow:
+    place_id: str
+    vx: float = 0.
+    vy: float = 0.
+    coherence: float = 0.
+    normal_only: bool = False
+    confidence: float = 0.
+    state: str = ''
+    reason: str = ''
+
+    def __post_init__(self):
+        c = _clip(self.confidence)
+        if not isfinite(self.speed) or not isfinite(self.coherence):
+            raise ValueError('nonfinite flow')
+        coherence = max(0., min(1., float(self.coherence)))
+        object.__setattr__(self, 'coherence', coherence)
+        state = self.state or ('aperture_1d' if self.normal_only else
+                               'measured' if c else 'unmeasurable')
+        if state not in ('measured', 'aperture_1d', 'unmeasurable') or (state == 'measured' and not c):
+            raise ValueError('invalid flow state or confidence')
+        normal = state == 'aperture_1d'
+        reason = ('measured_zero' if not self.speed else 'ok') if state == 'measured' else (
+            'aperture_1d' if normal else self.reason or 'missing')
+        object.__setattr__(self, 'state', state)
+        object.__setattr__(self, 'reason', reason)
+        object.__setattr__(self, 'normal_only', normal)
+        object.__setattr__(self, 'confidence', min(c, .1) if normal else 0. if state == 'unmeasurable' else c)
+
+    @property
+    def speed(self):
+        return hypot(self.vx, self.vy)
+
+    @property
+    def direction(self):
+        return angle(self.vy, self.vx)
+
+    @property
+    def observable(self):
+        return self.state == 'measured'
+
+    def to_dict(self):
+        return vars(self).copy()
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls(**d)
+```
+
+### `matching/m70/dorsal.py:416-449` — class `GlobalMotion`
+
+```python
+class GlobalMotion:
+    center: Point
+    translation: Point = (0., 0.)
+    expansion: float = 0.
+    spin: float = 0.
+    confidence: float = 0.
+
+    def __post_init__(self):
+        object.__setattr__(self, 'confidence', _clip(self.confidence))
+
+    def to_dict(self):
+        return vars(self).copy()
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls(**dict(d, center=tuple(d['center']), translation=tuple(d['translation'])))
+
+    def predict(self, point):
+        x, y = (a-b for a, b in zip(point, self.center))
+        return (self.translation[0]+self.expansion*x-self.spin*y,
+                self.translation[1]+self.spin*x+self.expansion*y)
+
+    @property
+    def divergence(self):
+        return 2*self.expansion
+
+    @property
+    def curl(self):
+        return 2*self.spin
+
+    @property
+    def ttc(self):
+        rate = hypot(1+self.expansion, self.spin)-1
+        return 1/rate if self.confidence and rate > .001 else None
+```
+
+### `matching/m70/dorsal.py:269-281` — class `MotionField`
+
+```python
+class MotionField:
+    samples: Tuple[Flow, ...]
+
+    @property
+    def place_ids(self):
+        return tuple(f.place_id for f in self.samples)
+
+    def to_dict(self):
+        return {'samples': [f.to_dict() for f in self.samples]}
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls(tuple(map(Flow.from_dict, d['samples'])))
+```
+
+### `matching/m70/dorsal.py:1083-1197` — def `motion_parallax_order`
+
+```python
+def motion_parallax_order(pm, field, global_motion, ego_regime, *, fg_weights=None,
+                          noise_px=0.5, k_sigma=2.5, max_pairs_per_node=4,
+                          gyro_omega=None) -> CueResult:
+    """`field` must be RAW image flow, not ego-compensated or residual flow."""
+    name, regime = "motion_parallax", _cue_regime(ego_regime)
+
+    def no(reason):
+        return _cue_abstain(name, reason, regime=regime)
+
+    if regime != "TRANSLATION_PARALLAX":
+        return no("no_translation_parallax")
+    if gyro_omega is not None and np.linalg.norm(gyro_omega) > 1e-3:
+        return no("rotation_compensation_needs_focal_length")
+    # [Build Z8a.1 #1] parallel-flow shortcut CLOSED.  The Z8a L1
+    # "verified-parallel" unlock (||R-I||_F < 0.02) was unsafe: a
+    # yaw rotation and a translation produce IDENTICAL flow on a
+    # near-frontal plane, and the ego fit's R is not an independent
+    # witness -- on the synthetic yaw case (128px translate+yaw,
+    # near subject centred) the near-parallel branch projected
+    # rho signs that INVERTED the true depth order.  The shortcut
+    # now stays OFF entirely: parallel flow without a gyro
+    # witness abstains "yaw_translation_ambiguity" honestly.  It
+    # may only reopen when an INDEPENDENT occlusion witness (an
+    # occlusion-order edge between the same pair of places)
+    # resolves the near side; when the two disagree the cue
+    # abstains (never an inverted edge).  Neighbouring places
+    # only -- cross-frame pairing of distant places is not a
+    # witness.
+    no_rotation = gyro_omega is not None
+
+    pos = {p.place_id: p.anchor for p in pm.places}
+    rows = [(s.place_id, pos[s.place_id], (s.vx, s.vy)) for s in field.samples
+            if s.place_id in pos and s.confidence > 0 and not s.normal_only
+            and np.isfinite([s.vx, s.vy]).all()
+            and (fg_weights or {}).get(s.place_id, 0.0) <= 0.5]
+    if len(rows) < 6:
+        return no("insufficient_static_points")
+    ids = [r[0] for r in rows]
+    P = np.array([r[1] for r in rows], float)
+    V = np.array([r[2] for r in rows], float)
+    speed = np.linalg.norm(V, axis=1)
+    fit = speed > 2 * noise_px
+    if fit.sum() < 6:
+        return no("insufficient_motion")
+
+    N = np.c_[-V[:, 1], V[:, 0]] / np.maximum(speed, 1e-9)[:, None]
+    sv = np.linalg.svd(N[fit], compute_uv=False)
+    foe = None
+    if sv[-1] / sv[0] >= 0.2:                        # flow lines meet at a finite FOE
+        use = fit.copy()
+        for _ in range(5):
+            #: [Audit] the IRLS inlier set can collapse onto near-
+            #: parallel normals (one flow direction survives): the FOE
+            #: lstsq is then rank-deficient.  Re-check the SVD rank on
+            #: the CURRENT inliers and stop with the previous foe.
+            _svu = np.linalg.svd(N[use], compute_uv=False)
+            if len(_svu) < 2 or _svu[0] <= 0 or _svu[-1] / _svu[0] < 0.2:
+                break
+            foe = np.linalg.lstsq(N[use], (N[use] * P[use]).sum(1), rcond=None)[0]
+            r = P - foe
+            dist = np.maximum(np.linalg.norm(r, axis=1), 1e-9)
+            radial = (V * r).sum(1) / dist
+            perp = np.linalg.norm(V - radial[:, None] * r / dist[:, None], axis=1)
+            inl = perp <= k_sigma * noise_px
+            use = inl & fit
+            if use.sum() < 6:
+                break
+        sign = np.sign(np.median(radial[use])) if use.any() else 0
+        bad = use.sum() < 6 or inl.mean() < 0.7 or np.mean(radial[use] * sign > 0) < 0.9
+        if bad:
+            return no("inconsistent_epipolar_flow" if no_rotation
+                      else "yaw_translation_ambiguity")
+        rho, sig = sign * radial / dist, noise_px / dist
     else:
-        modes = ["off"]
-    out_videos = {}
-    for vp in videos:
-        frames, total = load_video(vp, a.width, a.max_frames, a.stride)
-        if not frames:
-            raise SystemExit(f"no frames decoded from {vp}")
-        tag = Path(vp).stem
-        per_mode = {}
-        for m in modes:
-            res = run_one(vp, frames, total, mode=m,
-                          ablate=a.ablate, seed=a.seed)
-            per_mode[m] = res
-            print(json.dumps({
-                "tag": tag, "cues": m, "frames": res["frames_processed"],
-                "seconds": res["seconds"],
-                "ego": res["ego_regime_counts"],
-                "tracked_map": res["tracked_map_frames"],
-                "drift_valid": res["drift_valid_frames"],
-                "ref2d_refreshes": res["ref2d_refreshes"],
-                "rigidity": res["rigidity_2d"]["verdict_counts"],
-                "split_ready": res["rigidity_2d"]["split_ready_frames"],
-                "cf_obs": res["common_fate"]["observable_frames"],
-                "cf_hold": res["common_fate"]["static_object_hold"],
-                "fused_mean_edges": round(
-                    res["per_cue"]["fused_ordinal_edges"]["mean_edges"], 3),
-                "evidence": res["evidence_totals"],
-                "evidence_n": res["evidence_n"],
-                "td_active": res["top_down"]["active_frames"],
-                "acc2d": res["accumulate_2d_n"],
-                "stage3_2d_matches": res["stage3_2d"]["matches"],
-                "crashes": res["crashes"]}, default=str), flush=True)
-        out_videos[tag] = (per_mode if len(modes) > 1
-                           else per_mode[modes[0]])
-    out = {
-        "config": {"videos": videos, "cues": a.cues,
-                   "top_down": a.top_down,
-                   "ablate": a.ablate, "max_frames": a.max_frames,
-                   "stride": a.stride, "width": a.width,
-                   "seed": a.seed,
-                   "contract": "depths=None R_cam_part=None c_cam=None "
-                               "ref_dist=None fg_mask=None (2D-only)"},
-        "videos": out_videos,
+        if not no_rotation:
+            return no("yaw_translation_ambiguity")
+        d = np.linalg.svd(V[fit], full_matrices=False)[2][0]
+        d = d if np.median(V[fit] @ d) > 0 else -d
+        rho = V @ d
+        #: [Audit] allow rho within noise of zero: a point whose flow
+        #: along d is a hair negative is parallel-flow-consistent, not
+        #: counter-flow evidence (the hard rho > 0 gate dropped valid
+        #: near-zero-depth-rate inliers).
+        inl = (np.linalg.norm(V - rho[:, None] * d, axis=1) <= k_sigma * noise_px) \
+            & (rho >= -k_sigma * noise_px)
+        if inl.mean() < 0.7:
+            return no("inconsistent_epipolar_flow")
+        sig = np.full(len(V), noise_px)
+
+    edges, degree, seen = [], np.zeros(len(ids), int), set()
+    good = np.flatnonzero(inl)
+    scale = max(float(np.abs(rho[good]).max()), 1e-12)
+    for i in good:
+        for j in good[np.argsort(np.linalg.norm(P[good] - P[i], axis=1))]:
+            if degree[i] >= max_pairs_per_node:
+                break
+            key = frozenset((i, j))
+            if i == j or key in seen or degree[j] >= max_pairs_per_node:
+                continue
+            z = abs(rho[i] - rho[j]) / np.hypot(sig[i], sig[j])
+            if z <= k_sigma:
+                continue
+            near, far = (i, j) if rho[i] > rho[j] else (j, i)
+            edges.append(OrdinalEdge(ids[near], ids[far], name,
+                                     float(min(1.0, z / (2 * k_sigma))),
+                                     float(abs(rho[i] - rho[j]) / scale)))
+            degree[i] += 1
+            degree[j] += 1
+            seen.add(key)
+    if not edges:
+        return no("no_significant_depth_separation")
+    return CueResult(name, True, float(inl.mean()), regime=regime,
+                     values={"foe_xy": None if foe is None else tuple(map(float, foe)),
+                             "n_static": int(inl.sum())},
+                     ordinal_edges=tuple(edges))
+```
+
+### `matching/m70/dorsal.py:289-326` — def `tracked`
+
+```python
+def tracked(pm, source, alignment=None, *, confidence=None):
+    """Tracks: (vx,vy[,confidence]), dicts or get_velocity(id), or next map.
+    Optional confidence mapping keyed by (a,b) or a, parallel sequence, or callable(a,b).
+    """
+    pairs = dict(alignment.pairs) if alignment is not None else None
+    targets = {p.place_id: p for p in source.places} if hasattr(source, 'places') else None
+
+    def read(i, p):
+        k = p.place_id
+        try:
+            j = pairs[k] if pairs is not None else k
+            if targets is not None:
+                v = np.subtract(targets[j].anchor, p.anchor)
+            else:
+                v = source.get_velocity(k) if hasattr(source, 'get_velocity') else source[k]
+            if v is None:
+                return Flow(k)
+            if isinstance(v, dict):
+                v = (v['vx'], v['vy'], v.get('confidence', 1.))
+            if len(v) == 2 and not np.isscalar(v[0]):
+                v = (*v[0], v[1])
+            x, y, c = map(float, v if len(v) == 3 else (*v, 1.))
+            if confidence is not None:
+                if callable(confidence):
+                    c = confidence(k, j)
+                elif hasattr(confidence, 'get'):
+                    c = confidence.get((k, j), confidence.get(k, c))
+                else:
+                    c = confidence[i]
+            elif hasattr(source, 'get_confidence'):
+                c = source.get_confidence(k)
+            c = float(c)
+        except KeyError:
+            return Flow(k)
+        if not (isfinite(hypot(x, y)) and isfinite(c)):
+            return Flow(k, reason='nonfinite')
+        return Flow(k, x, y, confidence=c) if c > 0 else Flow(k, reason='zero_confidence')
+    return MotionField(tuple(read(i, p) for i, p in enumerate(pm.places)))
+```
+
+### `matching/m70/pipeline.py:44-69` — class `StoredObject`
+
+```python
+class StoredObject:
+    object_id: str
+    views: Tuple[ViewGraph, ...]
+    #: [Build J / L3] per-model channel weights, learned AT ENROLLMENT
+    #: (see :func:`fit_stored_object_weights`); None = uniform 1.0
+    #: (legacy behaviour).  Test-time scoring uses the CANDIDATE's own
+    #: weights -- the query's identity/labels are never read.
+    channel_weights: Optional[Mapping[str, float]] = None
+    #: Optional enrollment-time category tag used ONLY as a shrinkage
+    #: prior source at enrollment; never guessed at test time.
+    category: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if self.channel_weights is not None:
+            cw: dict = {}
+            for k, v in dict(self.channel_weights).items():
+                if str(k) not in QW.CHANNELS:
+                    raise ValueError("unknown channel weight %r" % (k,))
+                fv = float(v)
+                if not np.isfinite(fv) or not (
+                        ENROLL_WEIGHT_MIN <= fv <= ENROLL_WEIGHT_MAX):
+                    raise ValueError(
+                        "stored channel weight %s=%r out of bounds"
+                        % (k, fv))
+                cw[str(k)] = fv
+            object.__setattr__(self, "channel_weights", cw)
+```
+
+### `matching/m70/placemap.py:74-677` — def `build_place_map`
+
+```python
+def build_place_map(path: str, *, view_id: str, object_id: str,
+                    target: int = PLACE_TARGET,
+                    region: Optional[Sequence[float]] = None,
+                    pool_mode: str = "point",
+                    frame_mode: str = "radial",
+                    boundary_orient_mode: str = "hist8",
+                    boundary_flag_mode: str = "soft",
+                                        colour_constancy: Optional[str] = None,
+                    surface_lum_only: bool = True,
+                    frame_source: str = "anchors",
+                    structure_mode: str = "canonical_moments",
+                    descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
+                    view_input: Optional[frontend.ViewInput] = None,
+                    support_radius: Optional[float] = None,
+                    coverage_fill: bool = True,  # [Part 4] sole path (param kept for call-site compat; value ignored)
+                    interior_map: Optional[np.ndarray] = None) -> PlaceMap:
+    """One view image -> its shared Place map + four-slot readouts.
+
+    Sources are strictly
+    ``frontend.load_view``: graph anchors, signatures and dense measurements,
+    with no masks. A caller may supply that snapshot as ``view_input``.
+
+    Readout and region options:
+    * ``region`` -- fovea ROI ``(cx, cy, extent)``; only anchors inside it
+      enter candidates and ``object_frame``.
+    * ``pool_mode`` -- "point" (bilinear at the 24 polar sites, default) or
+      "area" (true small box/disk area mean at each site, M5).
+    * ``frame_mode`` -- "radial" (default) or "polarity_gated" (gradient
+      polarity wins at every radius when local coherence clears the floor).
+    * ``boundary_orient_mode`` -- "hist8" (default) or "fourier" (Fourier magnitudes).
+    * ``boundary_flag_mode`` -- "soft" (default, graded presence scaling
+      matching FLAG_PRESENT_MIN=0.20) or "kernel" (saturated 1-exp(-count)).
+    * ``colour_constancy`` -- None -> "border_illuminant" [1B.2 aligned
+      default: same uniform-border-gated illuminant policy as the v3
+      basis], or explicitly "none", "grey_world", "retinex",
+      "border_illuminant".
+      [Build F] Illuminant correction is applied ONLY on a uniform border;
+      on a cluttered / non-uniform border it abstains (raw Lab is used).
+    * ``surface_lum_only`` -- True (default; SURFACE never reads chromatic
+      activity) or False for the old coupling ablation.
+    * ``frame_source`` -- "anchors" (default) or "objectness".
+    * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
+    * ``descriptor_version`` -- "v1" only (58/60/33/29).  The compact
+      v2 descriptor, its fg_mask/typed_structure gating and the
+      FgMaskAbstain candidate gate were deleted in Part 3 (superseded
+      by the atoms v3 basis); other values raise fail-closed.
+    * ``support_radius`` -- [Build Z5 opt-in] explicit pooling support
+      (px) overriding ``SUPPORT_FRAC * extent``; ``None`` (default) is
+      bit-identical.  The tracked lane pins this to the enrollment
+      scale so region-gated rebuilds pool descriptors at the same
+      scale as enrollment instead of the region-shrunk extent scale.
+    * ``coverage_fill`` -- [Build Z5 opt-in] when True, the grid-site
+      phase may pick from ALL candidates (not only the top-activity
+      ``GRID_MAX_NODES`` pool), so low-texture interior regions get
+      their nearest candidates instead of only high-contrast peaks.
+    """
+    if pool_mode not in ("point", "area"):
+        raise ValueError("unknown pool_mode %r" % (pool_mode,))
+    if frame_mode not in ("radial", "polarity_gated"):
+        raise ValueError("unknown frame_mode %r" % (frame_mode,))
+    if boundary_orient_mode not in ("hist8", "fourier"):
+        raise ValueError("unknown boundary_orient_mode %r" % (boundary_orient_mode,))
+    if boundary_flag_mode not in ("kernel", "soft"):
+        raise ValueError("unknown boundary_flag_mode %r" % (boundary_flag_mode,))
+    if (colour_constancy is not None
+            and colour_constancy not in COLOUR_CONSTANCY_MODES):
+        raise ValueError("unknown colour_constancy %r" % (colour_constancy,))
+    if frame_source not in ("anchors", "objectness"):
+        raise ValueError("unknown frame_source %r" % (frame_source,))
+    if structure_mode not in ("image_polar", "canonical_moments"):
+        raise ValueError("unknown structure_mode %r" % (structure_mode,))
+    if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
+        raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
+    #: [Part 3] v1 keeps the historical explicit default "none"
+    #: (the v2 border_illuminant default died with the v2 descriptor).
+    #: [1B.2 aligned photometry] ONE default policy for m70 COLOUR
+    #: and the v3 basis (_view_precompute): border-illuminant
+    #: correction whenever the shared uniform-border gate supports
+    #: it, raw Lab otherwise.  (Was "none" here vs unconditional
+    #: correction in v3 -- the same frame measured under two
+    #: photometries depending on the consumer.)
+    if colour_constancy is None:
+        colour_constancy = "border_illuminant"
+    if colour_constancy not in COLOUR_CONSTANCY_MODES:
+        raise ValueError("unknown colour_constancy %r" % (colour_constancy,))
+    view = frontend.load_view(path) if view_input is None else view_input
+    img, field, g = view.fields.image, view.fields.dense, view.graph
+    nodes = getattr(field, "nodes", ())
+    maps = dict(getattr(field, "maps", {}) or {})
+
+    # --- active structure (the ONLY populations anchors/coverage read) -------
+    anchors_u = getattr(g.subgraph, "anchor_of_node", {}) or {}
+    gids = sorted(int(u) for u in anchors_u)
+    graph_pts = np.asarray([(float(anchors_u[u][0]), float(anchors_u[u][1]))
+                            for u in gids], dtype=np.float64)
+    #: [v2.2] READ-ONLY side-car: positions of higher-tier detections that
+    #: are present in the graph/node_positions but have no anchor_of_node entry
+    #: (border ownership, contour peaks, corners, junctions, end-stopped,
+    #: colour/texture boundaries, region shape).  anchor_of_node is untouched.
+    _sc_ids, _sc_pts = _sidecar_positions(g)
+    _anchor_set = set(gids)
+    _keep_sc = [k for k, u in enumerate(_sc_ids) if u not in _anchor_set]
+    side_ids = [_sc_ids[k] for k in _keep_sc]
+    side_pts = (_sc_pts[_keep_sc] if _keep_sc
+                else np.zeros((0, 2), dtype=np.float64))
+    dense_pts = np.asarray([(float(n.x), float(n.y)) for n in nodes],
+                           dtype=np.float64).reshape(-1, 2)
+    if len(graph_pts) == 0:
+        raise ValueError("view %r has no perception anchors" % (view_id,))
+    #: [v2 fovea] filter the active populations to the ROI before the frame
+    nodes = list(nodes)
+    if region is not None:
+        keep_g = _in_region(graph_pts, region)
+        gids = [u for u, k in zip(gids, keep_g) if k]
+        graph_pts = graph_pts[keep_g]
+        if len(dense_pts):
+            keep_d = _in_region(dense_pts, region)
+            dense_pts = dense_pts[keep_d]
+            nodes = [n for n, k in zip(nodes, keep_d) if k]
+        if len(side_pts):
+            keep_s = _in_region(side_pts, region)
+            side_ids = [u for u, k in zip(side_ids, keep_s) if k]
+            side_pts = side_pts[keep_s]
+        if len(graph_pts) == 0:
+            raise ValueError("view %r region has no perception anchors"
+                             % (view_id,))
+    #: [Build A2] mask-free soft figure map (uniform-border gated).
+    fig_map, uniform_border = figure_weight_map(img)
+
+    def _fig_vals(pts: np.ndarray) -> np.ndarray:
+        pts = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+        if not len(pts):
+            return np.zeros(0, dtype=np.float64)
+        return np.clip(_sample(fig_map, pts[:, 0], pts[:, 1]), 0.0, 1.0)
+
+    #: [Phase B/Addendum-2] colour-continuity PROPOSALS (graph
+    #: b2_proposers, stamped by tracked_view_input) may become
+    #: places but must NOT steer this frame: centroid / extent /
+    #: core / seed orientation are computed from measured anchors
+    #: only (helped results never count back as evidence).
+    _b2_prop = getattr(g, "b2_proposers", None) or {}
+    _b2_str = {str(k) for k in _b2_prop}
+    if _b2_str and len(graph_pts):
+        _frame_mask = np.array([str(u) not in _b2_str for u in gids])
+        frame_pts = (graph_pts[_frame_mask]
+                     if _frame_mask.any() else graph_pts)
+    else:
+        frame_pts = graph_pts
+    pixel_frame = None
+    if frame_source == "objectness":
+        if len(dense_pts):
+            all_pts = np.vstack([frame_pts, dense_pts])
+            d_acts = np.asarray([max(float(n.activity), 0.0) for n in nodes], dtype=np.float64)
+            g_acts = np.ones(len(frame_pts), dtype=np.float64) * (float(d_acts.mean()) if len(d_acts) else 1.0)
+            w_obj = np.concatenate([g_acts, d_acts])
+        else:
+            all_pts = frame_pts
+            w_obj = np.ones(len(frame_pts), dtype=np.float64)
+        if uniform_border:
+            w_obj = w_obj * _fig_vals(all_pts)
+        w_sum = float(w_obj.sum())
+        if w_sum > 1e-12:
+            centroid = np.sum(all_pts * w_obj[:, None], axis=0) / w_sum
+            r_all = np.linalg.norm(all_pts - centroid, axis=1)
+            sort_idx = np.argsort(r_all)
+            cum_w = np.cumsum(w_obj[sort_idx]) / w_sum
+            p90_idx = np.searchsorted(cum_w, 0.90)
+            p90 = float(r_all[sort_idx[min(p90_idx, len(sort_idx) - 1)]])
+            extent = max(2.0 * p90, 8.0)
+            core_r = p90 * OBJECT_CORE_FRAC
+        else:
+            centroid, extent, core_r = object_frame(frame_pts)
+        seed_orientation = _moment_seed(frame_pts, centroid)
+    else:
+        #: [Build C1] prefer the pixel-level figure frame when the border gate
+        #: produced real figure mass: it is invariant under a 90 deg turn and
+        #: a 0.7x dim instead of riding the anchor-cloud sampling.
+        pixel_frame = _pixel_figure_frame(
+            img, fig_map, uniform_border, region=region)
+        if pixel_frame is not None:
+            centroid, extent, core_r, seed_orientation = pixel_frame
+        else:
+            if uniform_border:
+                centroid, extent, core_r = _weighted_object_frame(
+                    frame_pts, _fig_vals(frame_pts))
+            else:
+                centroid, extent, core_r = object_frame(frame_pts)
+            seed_orientation = _moment_seed(frame_pts, centroid)
+    support_r = SUPPORT_FRAC * extent
+    if support_radius is not None:
+        #: [Build Z5] pinned pooling support (enrollment scale); every
+        #: downstream consumer reads ``support_r``, so this single
+        #: assignment rescales pooling without touching selection.
+        _sr_pin = float(support_radius)
+        if not (math.isfinite(_sr_pin) and _sr_pin > 0.0):
+            raise ValueError("support_radius must be finite and > 0, "
+                             "got %r" % (support_radius,))
+        support_r = _sr_pin
+
+    #: [Build C1] rotation-covariant seed orientation (already pixel-moment
+    #: when the pixel frame is active, graph-moment otherwise).
+    if structure_mode == "canonical_moments":
+        canonical_orientation = seed_orientation
+    else:
+        canonical_orientation = 0.0
+
+    core_graph = graph_pts[np.linalg.norm(graph_pts - centroid, axis=1) <= core_r]
+    if len(dense_pts):
+        dense_core_mask = np.linalg.norm(dense_pts - centroid, axis=1) <= core_r
+    else:
+        dense_core_mask = np.zeros(0, dtype=bool)
+    dense_core = dense_pts[dense_core_mask] if len(dense_pts) else dense_pts
+    #: the coverage population: active perception + dense-field anchors in core
+    active = (np.vstack([core_graph, dense_core]) if len(dense_core)
+              else core_graph)
+
+    # --- per-view measurement fields ---------------------------------------
+    #: [Build F] Illuminant correction is only trusted on a uniform border;
+    #: cluttered borders make the estimate unreliable, so it abstains.
+    effective_constancy = (colour_constancy if (colour_constancy == "none"
+                                                or uniform_border) else "none")
+    raw_L, raw_A, raw_B = _rgb_to_lab(img)
+    L_map, A_map, B_map = ((raw_L, raw_A, raw_B)
+                           if effective_constancy == "none"
+                           else colour_fields(img, effective_constancy))
+    #: [AUDIT 3] scale-proportional smoothing: gradients/Hessians over
+    #: sigma = support_r/8 grey, not raw 1-px noise.
+    # Illuminant correction is for colour evidence only. Geometry and
+    # shading measure the original scene luminance, without chromatic gains.
+    grey, grey_sm, gx, gy, grad_mag = smoothed_grey_grad(img, support_r)
+    gxx_map = np.gradient(gx, axis=1)               # d(gx)/dx on smoothed grey
+    gyy_map = np.gradient(gy, axis=0)               # d(gy)/dy
+    gxy_map = 0.5 * (np.gradient(gx, axis=0) + np.gradient(gy, axis=1))
+    #: [v2.1] coarse low-frequency colour pass (sigma = support_r / 2) for
+    #: stable L* identity / contrast and coarse chroma (fast gaussian_filter).
+    from scipy.ndimage import gaussian_filter as _gfilter
+    if surface_lum_only:
+        #: [Build F3 / #1] PURE log-difference (see `surface_activity_map`):
+        #: `grey_sm` is log-luminance (<= ~0), so the old Weber division by
+        #: max(grey_bg, 0.05-floor) was ~1/0.05 = 20x almost everywhere.
+        act_map = surface_activity_map(grey_sm, support_r, gaussian=_gfilter)
+    coarse_sigma = max(1.0, 0.5 * float(support_r))
+    coarse_L = _gfilter(L_map, sigma=coarse_sigma)
+    coarse_chroma = _gfilter(np.hypot(A_map, B_map), sigma=coarse_sigma)
+    #: [Build F] smooth-shading gradient is ALWAYS raw luminance.
+    shade_L = _gfilter(raw_L, sigma=coarse_sigma)
+    _shade_gy, _shade_gx = np.gradient(shade_L)
+    #: [Part 4 extended + 1D.1] Lab opponent gradient fields
+    #: (o1 = A, o2 = B) for the chromatic BOUNDARY/STRUCTURE contour
+    #: modules: RAW (never constancy-corrected -- illuminant
+    #: correction is colour evidence only; BOUNDARY/STRUCTURE stay
+    #: bit-identical under colour_constancy, pinned by
+    #: test_m70_frontend_isolation) but SMOOTHED + valid_col-masked
+    #: (normalized convolution at sigma = support_r/8, mirroring the
+    #: luminance path in _view_precompute): the old raw 1-px
+    #: gradients amplified chroma noise and bled clipped/shadow
+    #: pixels into every disk.  ``valid``/``valid_col`` follow the
+    #: _view_precompute definitions exactly (lum validity waives
+    #: the upper clip; valid_col stays strict [S2.2-6]).
+    _vc_raw, _lin = _snr_valid_mask(grey, img)
+    valid = (grey > V2_SHADOW_MIN) & (grey <= 1.0)
+    #: [S2.2-6] valid_col strictly intersects the luminance range
+    #: unconditionally -- identical definition to _view_precompute
+    #: (the former uniform-border waiver was a no-op: grey <=
+    #: max channel, so _vc_raw already implies grey < V2_CLIP_MAX).
+    valid_col = _vc_raw & (grey > V2_SHADOW_MIN) & (grey < V2_CLIP_MAX)
+    _sig_c = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
+    _den_c = _gfilter(valid_col.astype(np.float64), sigma=_sig_c)
+
+    def _msmooth_c(_vals):
+        _num = _gfilter(np.where(valid_col, _vals, 0.0), sigma=_sig_c)
+        return np.where(_den_c > 1e-8,
+                        _num / np.maximum(_den_c, 1e-8), _vals)
+
+    _gy_a_map, _gx_a_map = np.gradient(
+        _msmooth_c(np.asarray(raw_A, dtype=np.float64)))
+    _gy_b_map, _gx_b_map = np.gradient(
+        _msmooth_c(np.asarray(raw_B, dtype=np.float64)))
+    #: [S2.2-6] log-opponent gradient fields for the BOUNDARY
+    #: log-ratio's matched dimensionless units, mirroring
+    #: _view_precompute exactly: o1 = log(R/G), o2 = log((R+G)/2/B)
+    #: over linear RGB, masked-smoothed over valid_col (fallback
+    #: 0.0), gradients zeroed outside eroded valid_col.
+    from scipy.ndimage import binary_erosion as _erode_c
+    _vc_grad_c = (_erode_c(valid_col, iterations=1, border_value=1)
+                  if valid_col.size else valid_col)
+    _eps_o = V2_LOG_EPS
+    _o1p = (np.log(np.maximum(_lin[..., 0], 0.0) + _eps_o)
+            - np.log(np.maximum(_lin[..., 1], 0.0) + _eps_o))
+    _o2p = (np.log(np.maximum(0.5 * (_lin[..., 0] + _lin[..., 1]), 0.0)
+                   + _eps_o)
+            - np.log(np.maximum(_lin[..., 2], 0.0) + _eps_o))
+
+    def _msmooth_o(_vals):
+        _num = _gfilter(np.where(valid_col, _vals, 0.0), sigma=_sig_c)
+        return np.where(_den_c > 1e-8,
+                        _num / np.maximum(_den_c, 1e-8), 0.0)
+
+    _gy_o1, _gx_o1 = np.gradient(_msmooth_o(_o1p))
+    _gy_o2, _gx_o2 = np.gradient(_msmooth_o(_o2p))
+    _gx_o1 = np.where(_vc_grad_c, _gx_o1, 0.0)
+    _gy_o1 = np.where(_vc_grad_c, _gy_o1, 0.0)
+    _gx_o2 = np.where(_vc_grad_c, _gx_o2, 0.0)
+    _gy_o2 = np.where(_vc_grad_c, _gy_o2, 0.0)
+    if not surface_lum_only:
+        act_key = "activity_2" if "activity_2" in maps else next(
+            (k for k in sorted(maps) if k.startswith("activity_")), None)
+        act_map = np.asarray(maps[act_key], dtype=np.float64) if act_key else None
+    #: [Build F2] brightness-only local activity for Place ranking, in
+    #: log-luminance so 0.7x dimming/exposure is a constant offset and the
+    #: ranking is invariant (never chromatic dense activity).
+    _lg_rank = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
+    _lum_bg = _gfilter(_lg_rank, sigma=max(1.0, float(support_r)))
+    lum_act_map = np.abs(_lg_rank - _lum_bg)
+    # --- candidates ---------------------------------------------------------
+    if len(dense_pts) and len(dense_pts) == len(nodes):
+        _dix = np.clip(np.rint(dense_pts[:, 0]).astype(int), 0,
+                       lum_act_map.shape[1] - 1)
+        _diy = np.clip(np.rint(dense_pts[:, 1]).astype(int), 0,
+                       lum_act_map.shape[0] - 1)
+        dense_acts = np.asarray(lum_act_map[_diy, _dix], dtype=np.float64)
+    else:
+        dense_acts = np.zeros(len(nodes), dtype=np.float64)
+    act_scale = float(dense_acts.max()) if len(dense_acts) and dense_acts.max() > 0 else 1.0
+    cands: List[Tuple[float, float, float, str, str]] = []   # x, y, salience, family, src
+    cand_node: List[int] = []                # dense node list index or -1
+    gids_set = set(gids)
+    for u in sorted(anchors_u):
+        a = anchors_u[u]
+        x, y = float(a[0]), float(a[1])
+        if u not in gids_set:
+            continue
+        if math.hypot(x - centroid[0], y - centroid[1]) > core_r:
+            continue
+        s = g.sigs.get(u)
+        fam = _sig_family(s)
+        cands.append((x, y, _FAMILY_PRIORITY[fam], fam, "graph"))
+        cand_node.append(-1)
+    p90_act = (float(np.percentile(dense_acts[dense_core_mask], 90))
+               if len(dense_acts) and dense_core_mask.any() else None)
+    for k, n in enumerate(nodes):
+        if len(dense_core_mask) and not dense_core_mask[k]:
+            continue
+        act = float(dense_acts[k])
+        fam = "peak" if (p90_act is not None and act >= p90_act) else "sample"
+        sal = _FAMILY_PRIORITY[fam] - 3.0 + 1.0 + act / act_scale   # dense vs graph
+        cands.append((float(n.x), float(n.y), sal, fam, "dense"))
+        cand_node.append(k)
+    #: [v2.2] higher-tier side-car detections become candidates too (where
+    #: appropriate: only inside the active object core).
+    for u, (sx, sy) in zip(side_ids, side_pts):
+        if math.hypot(float(sx) - centroid[0], float(sy) - centroid[1]) > core_r:
+            continue
+        s = g.sigs.get(int(u))
+        if s is None:
+            continue
+        fam = _sig_family(s)
+        cands.append((float(sx), float(sy), _FAMILY_PRIORITY[fam], fam,
+                      "sidecar"))
+        cand_node.append(-1)
+    if len(cands) < PLACE_MIN:
+        raise ValueError("view %r has only %d in-core candidates (< %d)"
+                         % (view_id, len(cands), PLACE_MIN))
+
+    # --- non-redundant salience selection ----------------------------------
+    #: [Build A2] rotation-covariant deterministic tie-break: identical
+    #: salience is ordered by object-centered radius, then angle relative to
+    #: the moment principal axis (invariant under a 90 deg turn), never by
+    #: raster y/x order which changed the selected subset under rotation.
+    def _seed_key(c: Tuple[float, float, float, str, str]):
+        dx, dy = c[0] - float(centroid[0]), c[1] - float(centroid[1])
+        rr = math.hypot(dx, dy)
+        ra = (math.atan2(dy, dx) - seed_orientation) % TWO_PI
+        return (-round(c[2], 9), round(rr, 6), round(ra, 6),
+                c[3], c[4])
+
+    order_c = sorted(range(len(cands)),
+                     key=lambda j: _seed_key(cands[j]))
+    cands = [cands[j] for j in order_c]
+    cand_node = [cand_node[j] for j in order_c]
+    xs = np.asarray([c[0] for c in cands])
+    ys = np.asarray([c[1] for c in cands])
+    n = len(cands)
+    accepted: List[int] = []
+    acc_xy: List[Tuple[float, float]] = []
+
+    def _far_enough(i: int, sep: float) -> bool:
+        if not acc_xy:
+            return True
+        d = np.hypot(np.asarray([a[0] for a in acc_xy]) - xs[i],
+                     np.asarray([a[1] for a in acc_xy]) - ys[i])
+        return bool(d.min() >= sep)
+
+    want = int(min(max(target, PLACE_MIN), PLACE_MAX))
+
+    # Use the same rotation-aligned site selection regardless of whether the
+    # border classifier supplied a pixel frame. Sites select measured
+    # candidates only; the anchor frame is used when the border abstains.
+    # Preserve dense activity in un-clipped views. As selective channel
+    # clipping increases, blend toward median per-channel local contrast
+    # so a clipped channel cannot dominate the candidate cutoff.
+    #: [Build F] ranking contrast and saturation fallback use raw scene
+    #: luminance only (never RGB chroma / chromatic dense activity).
+    smooth = _gfilter(_lg_rank, sigma=1.0)
+    local = _gfilter(_lg_rank, sigma=3.0)
+    contrast = np.abs(smooth - local)
+    px = np.clip(np.rint(xs).astype(int), 0, grey.shape[1] - 1)
+    py = np.clip(np.rint(ys).astype(int), 0, grey.shape[0] - 1)
+    dense_ids = [i for i, k in enumerate(cand_node)
+                 if k >= 0 and getattr(nodes[k], "scale_index", None) == GRID_SCALE_INDEX]
+    #: [Build F3 / #14] `grey` here is LINEAR light: the 248/255 and 7/255
+    #: sRGB-code thresholds must be converted with `srgb_to_linear`
+    #: BEFORE comparing against it (the old raw comparison treated
+    #: 248/255 = 0.9725 as a linear value, starting the ramp at sRGB
+    #: ~251 instead of 248 and compressing the blend window).
+    from perception.filters import srgb_to_linear
+    _clip_lo = float(srgb_to_linear(np.array([248.0 / 255.0]))[0])
+    _clip_hi = float(srgb_to_linear(np.array([255.0 / 255.0]))[0])
+    high = np.clip((grey - _clip_lo) / max(_clip_hi - _clip_lo, 1e-9),
+                   0.0, 1.0)
+    selective_clip = high
+    # A small saturated highlight should not switch the whole rank policy.
+    robust_mix = min(1., 12. * float(selective_clip.mean()))
+    if robust_mix == 0.:
+        rank = dense_acts
+    else:
+        fallback = contrast[py, px]
+        fallback = fallback / max(float(fallback.max()), 1e-12)
+        rank = (1. - robust_mix) * dense_acts / act_scale
+    def grid_key(i):
+        strength = rank[cand_node[i]]
+        if robust_mix:
+            strength += robust_mix * fallback[i]
+        return (-round(float(strength), 9), *_seed_key(cands[i])[1:3],
+                round(float(ys[i]), 6), round(float(xs[i]), 6), cand_node[i])
+    dense_ids.sort(key=grid_key)
+    #: [Part 4] coverage fill sole path (was the [Build Z5] opt-in):
+    #: grid sites keep their coverage role but may pick the nearest
+    #: candidate of ANY salience: low-activity interior candidates
+    #: (smooth object parts) are no longer starved by the
+    #: top-``GRID_MAX_NODES`` activity pool.
+    pool = list(range(n))
+    pool = np.asarray(pool, dtype=np.int64)
+    spacing = math.sqrt(math.pi / (want * GRID_SITE_FACTOR)) * core_r
+    if spacing > 1e-6:
+        ca, sa = math.cos(seed_orientation), math.sin(seed_orientation)
+        limit = int(math.ceil(core_r / spacing))
+        sites = sorted((i*i + j*j, i, j)
+                       for i in range(-limit, limit + 1)
+                       for j in range(-limit, limit + 1)
+                       if (i*i + j*j) * spacing**2 <= core_r**2 + 1e-9)
+        available = np.ones(len(pool), dtype=bool)
+        for _, i, j in sites:
+            if len(accepted) >= want or not available.any():
+                break
+            sx = centroid[0] + spacing * (i * ca - j * sa)
+            sy = centroid[1] + spacing * (i * sa + j * ca)
+            dist = np.where(available, np.hypot(xs[pool] - sx, ys[pool] - sy), np.inf)
+            k = int(np.argmin(dist))
+            ci = int(pool[k])
+            available[k] = False
+            accepted.append(ci)
+            acc_xy.append((xs[ci], ys[ci]))
+    taken = set(accepted)
+    for step in MIN_SEP_LADDER:
+        for i in range(n):
+            if len(accepted) >= want:
+                break
+            if i not in taken and _far_enough(i, step * support_r):
+                taken.add(i)
+                accepted.append(i)
+                acc_xy.append((xs[i], ys[i]))
+    #: coverage repair: greedily add the candidate covering the most still-
+    #: uncovered active anchors until COVERAGE_GATE or no progress (relaxed
+    #: separation).  Distances are precomputed once -- active x candidates.
+    if len(active):
+        D = np.hypot(active[:, None, 0] - xs[None, :],
+                     active[:, None, 1] - ys[None, :])       # (A, N)
+        near_act = D <= support_r                            # bool (A, N)
+        covered = (near_act[:, np.asarray(accepted, dtype=np.int64)].any(axis=1)
+                   if accepted else np.zeros(len(active), dtype=bool))
+        repair_sep = MIN_SEP_RELAXED_FRAC * support_r
+        taken = set(accepted)
+        while covered.mean() < COVERAGE_GATE and len(accepted) < PLACE_MAX:
+            gains = (near_act & (~covered)[:, None]).sum(axis=0).astype(np.float64)
+            ok = np.ones(n, dtype=bool)
+            if taken:
+                ok[list(taken)] = False
+                ax = np.asarray([a[0] for a in acc_xy])
+                ay = np.asarray([a[1] for a in acc_xy])
+                sep_ok = np.min(np.hypot(xs[None, :] - ax[:, None],
+                                         ys[None, :] - ay[:, None]), axis=0) >= repair_sep
+                ok &= sep_ok
+            gains[~ok] = -1.0
+            best = int(np.argmax(gains))
+            if gains[best] <= 0.0:
+                break
+            accepted.append(best)
+            acc_xy.append((xs[best], ys[best]))
+            taken.add(best)
+            covered = covered | near_act[:, best]
+
+    # --- contracts ----------------------------------------------------------
+    places: List[Place] = []
+    reads: List[PlaceReadouts] = []
+    gh, gw = grey.shape
+    for idx, i in enumerate(accepted):
+        x, y = xs[i], ys[i]
+        fam = cands[i][3]
+        r_norm = float(math.hypot(x - centroid[0], y - centroid[1]) / extent)
+        #: [AUDIT 3 / v2 frame_mode] radial (default) or polarity-gated at
+        #: every radius (opt-in ablation; polarity is noisy on smooth patches)
+        polarity, coherence = _polarity_and_coherence(gx, gy, x, y, support_r)
+        if frame_mode == "polarity_gated":
+            phi = (float(polarity) % TWO_PI if
+                   (polarity is not None
+                    and coherence >= POLARITY_COHERENCE_MIN)
+                   else _directed_frame(x, y, float(centroid[0]),
+                                        float(centroid[1]), r_norm=r_norm,
+                                        polarity=polarity,
+                                        coherence=coherence))
+        else:
+            phi = _directed_frame(x, y, float(centroid[0]),
+                                  float(centroid[1]), r_norm=r_norm,
+                                  polarity=polarity, coherence=coherence)
+        #: scale-normalized curvature of the supporting structure at the anchor
+        #: (mean Hessian principal response x extent; dimensionless, bounded).
+        ix = int(round(np.clip(x, 0, gw - 1)))
+        iy = int(round(np.clip(y, 0, gh - 1)))
+        #: [v2.1] REAL signed isophote curvature (replaces the Laplacian
+        #: trace, which mixed edge contrast/width with curvature):
+        #:   kappa = -(gy^2*gxx - 2*gx*gy*gxy + gx^2*gyy) / |grad|^3
+        #: gated to 0.0 where gradient magnitude or local coherence is below
+        #: the floor, scaled by extent, clipped to [-5, 5].  Distinguishes
+        #: convex/concave contour bends; same sign on a C-curve, opposite
+        #: sign on an S-curve.
+        curv_norm = isophote_curvature(
+            float(gx[iy, ix]), float(gy[iy, ix]),
+            float(gxx_map[iy, ix]), float(gxy_map[iy, ix]),
+            float(gyy_map[iy, ix]), float(coherence), float(extent))
+        pid = "%s:p%03d" % (view_id, idx)
+        near_ids = [gids[k] for k in np.flatnonzero(
+            _near_mask(graph_pts, x, y, support_r))]
+        if side_pts is not None and len(side_pts) and side_ids:
+            near_ids.extend(u for u, k in zip(side_ids,
+                                             _near_mask(side_pts, x, y,
+                                                        support_r)) if k)
+        _flags = _graph_flags(g, near_ids, flag_mode=boundary_flag_mode,
+                              place_xy=(float(x), float(y)),
+                              support_r=support_r)
+        fw = _place_figure_weight(fig_map, uniform_border, x, y,
+                                   support_r, _flags["border_own"],
+                                   interior_map=interior_map)
+        #: [audit 1B] theta is the OBJECT-CENTERED angle everywhere; only
+        #: frame_angle may fall back to gradient polarity near the centroid.
+        #: Overwriting theta with phi there corrupted STRUCTURE's
+        #: (cos theta, sin theta) plus radial_layout/bilateral_symmetry.
+        dx_c, dy_c = x - float(centroid[0]), y - float(centroid[1])
+        if dx_c == 0.0 and dy_c == 0.0:
+            theta = phi                        #: exact-centre degenerate
+        else:
+            theta = math.atan2(dy_c, dx_c) % TWO_PI
+        #: [Part 3] edge_flags were populated only on the deleted v2
+        #: path; v1 places carry none (continuity derives its typed
+        #: flags from landmark families instead).
+        edge_flags = tuple()
+        place = Place(place_id=pid, view_id=view_id, object_id=object_id,
+                      landmark=fam, anchor=(x, y),
+                      centroid=(float(centroid[0]), float(centroid[1])),
+                      extent=extent, frame_angle=phi, r_norm=r_norm,
+                      theta=theta, curvature_norm=curv_norm,
+                      n_rings=N_RINGS, n_sectors=N_SECTORS,
+                      figure_weight=fw, edge_flags=edge_flags)
+        reads.append(_readouts_for(
+            place=place, grey=grey, grad_mag=grad_mag,
+            L=L_map, A=A_map, B=B_map, act_map=act_map,
+            g=g, gids=gids, nodes=nodes, graph_pts=graph_pts,
+            dense_pts=dense_pts, support_r=support_r, pool_mode=pool_mode,
+            coarse_L=coarse_L, coarse_chroma=coarse_chroma,
+            side_ids=side_ids, side_pts=side_pts,
+            gx=gx, gy=gy,
+            shade_grad=(_shade_gx, _shade_gy),
+            #: [Part 4 extended] Lab-opponent gradients (o1=A, o2=B)
+            #: + smoothed-grey Hessian fields for the BOUNDARY/
+            #: STRUCTURE modules (computed once per view).
+            chroma_grad=(_gx_a_map, _gy_a_map, _gx_b_map, _gy_b_map),
+            #: [S2.2-6] matched-units log-opponent gradients for
+            #: the BOUNDARY[47] log-ratio (v3 vec[17] formulation).
+            logopp_grad=(_gx_o1, _gy_o1, _gx_o2, _gy_o2),
+            hess=(gxx_map, gxy_map, gyy_map),
+            raw_lab=(raw_L, raw_A, raw_B),
+            valid=valid, valid_col=valid_col,
+            boundary_orient_mode=boundary_orient_mode,
+            boundary_flag_mode=boundary_flag_mode,
+            surface_lum_only=surface_lum_only,
+            structure_mode=structure_mode,
+            canonical_orientation=canonical_orientation,
+            precomputed_flags=_flags))
+        places.append(place)
+    return PlaceMap(view_id=view_id, object_id=object_id,
+                    centroid=(float(centroid[0]), float(centroid[1])),
+                    extent=extent, support_radius=support_r,
+                    places=tuple(places), readouts=tuple(reads),
+                    colour_constancy=effective_constancy)
+```
+
+### `matching/m70/placemap_readouts.py:29-50` — def `_sig_family`
+
+```python
+def _sig_family(sig) -> str:
+    """Family from a graph signature ``(Detection.k, TypedSignature)``.
+
+    [Build A3] Junction/vertex detections carry their subtype in ``k`` (T,
+    Y, L, Arrow) while ``class_`` may stay generic JUNCTION; read both so
+    T-junctions and 3D vertices reliably reach Place candidates.
+    """
+    raw = ""
+    cls = ""
+    if sig is not None:
+        try:
+            raw = str(sig[0]).upper() if sig[0] is not None else ""
+            cls = str(getattr(sig[1], "class_", "")).upper() if len(sig) > 1 else ""
+        except (TypeError, IndexError):
+            pass
+    if cls:
+        fam = _family(cls)
+        if fam != "sample":
+            return fam
+    if raw in _JUNCTION_RAW:
+        return "junction"
+    return _family(raw)
+```
+
+### `matching/m70/placemap_readouts.py:76-95` — def `smoothed_grey_grad`
+
+```python
+def smoothed_grey_grad(img, support_r):
+    """[Build F2] log-luminance Gaussian-smoothed at sigma = support_r/8.
+
+    Computes log(linear_grey + eps) so multiplicative dimming/exposure
+    changes become additive constants and gradients are exposure invariant.
+    A shadow/clip SNR mask zeros gradients in ultra-dark or clipped pixels
+    (no explosion of dark noise, no fake edges from clipped highlights).
+    Returns ``(grey, log_sm, gx, gy, grad_mag)``.
+    """
+    from scipy.ndimage import gaussian_filter
+    from perception.filters import linear_grey
+    grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
+    sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
+    log_g = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
+    sm = gaussian_filter(log_g, sigma=sigma)
+    valid, _lin = _snr_valid_mask(grey, img)
+    gy, gx = np.gradient(sm)
+    gx = np.where(valid, gx, 0.0)
+    gy = np.where(valid, gy, 0.0)
+    return grey, sm, gx, gy, np.hypot(gx, gy)
+```
+
+### `matching/m70/placemap_v2_precompute.py:35-35` — const `OBJECT_CORE_FRAC`
+
+```python
+OBJECT_CORE_FRAC: float = 1.15
+```
+
+### `matching/m70/placemap_v2_precompute.py:25-25` — const `PLACE_MIN`
+
+```python
+PLACE_MIN: int = 100
+```
+
+### `matching/m70/placemap_v2_precompute.py:299-343` — def `_rgb_to_lab`
+
+```python
+def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
+                border_illuminant: bool = False) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """sRGB (uint8 / float 0-255 / float 0-1) -> CIELAB (D65), vectorized.
+
+    [Build F3 / #3] Input scale is normalised by the single ``_rgb01``
+    helper (integer or float-max>1.5 -> /255; float [0, 1] untouched), so
+    a uint8 frame and its float [0, 1] twin produce identical Lab.
+    After illuminant gains, linear values above 1.0 (possible where a
+    gain > 1 amplifies a bright sample) are kept as-is on the
+    ``border_illuminant`` path [Build H]: clipping them saturates a
+    gain-dependent (hence view-dependent) pixel set and distorts a*, b*
+    asymmetrically between views of one object.  This is deliberately
+    NOT a global ``lin /= lin.max()`` rescale either, which would
+    multiply every (including unsaturated) pixel by 1/max and shift
+    a*, b* exposure-dependently.  [Build F3b doc check] The
+    ``grey_world`` branch below keeps its per-pixel ``np.clip(lin, 0, 1)``
+    saturation handling -- no peak rescale anywhere.
+    [Build L / #14 audit] the asymmetry is intentional and pinned by
+    tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
+    """
+    a = _rgb01(rgb)
+    from perception.filters import M_srgb_to_xyz, srgb_to_linear
+
+    lin = srgb_to_linear(a)
+    if grey_world:
+        # Illuminant gains act on linear light, not gamma-coded samples.
+        means = lin.mean(axis=(0, 1))
+        lin = lin * (float(means.mean()) / np.maximum(means, 1e-4))
+        lin = np.clip(lin, 0.0, 1.0)
+    elif border_illuminant:
+        # No global peak rescale: forcing highlights below 1.0 would
+        # multiply every channel by k and shift a*, b* by ~k^(1/3).
+        # [Build H] NO per-pixel saturation clip after gains: gains are
+        # view-dependent (e.g. R x2.8 on a dark blue backdrop), so clipping
+        # at 1.0 saturates DIFFERENT pixel sets in different views of the
+        # same object -- a view-dependent a*/b* distortion measured on
+        # ETH-80 warm pairs.  Linear light > 1 is legitimate radiance
+        # (scene-referred); the cube-root Lab branch handles t > 1.
+        # Sensor saturation belongs to the image itself, upstream.
+        #: [S2.2-4] gains estimated over measurable border pixels
+        #: only (per-channel linear clip/shadow rule, same family
+        #: as _snr_valid_mask) so a clipped border cannot skew them.
+        lin = lin * _border_illuminant_gains(
+            lin, valid=_illuminant_valid_mask(lin))
+    return _lab_from_linear(lin)
+```
+
+### `matching/m70/placemap_v2_precompute.py:393-546` — def `_view_precompute`
+
+```python
+def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
+    """[Build F3 / #8 PERF_TRAP] Per-view masked maps, computed ONCE.
+
+    [Part 3] formerly the v2 descriptor's per-view precompute
+    (``_readouts_v2_for`` consumed these slices); the v2 readout is
+    deleted, but the atoms v3 basis + fit scripts consume this helper
+    directly, so its bit-identity contract is pinned by the golden
+    precompute test.  Computes, once on the full frame: masked
+    (normalized-convolution over ``valid``) ``log_lum_s`` at sigma,
+    sigma*2 and sigma*4; log-opponent planes smoothed over
+    ``valid_col``; their gradients; the Di Zenzo tensor components
+    with ``mag`` and the dominant gradient angle ``ang0``; and the
+    raw-gradient pair.
+
+    Masking: dark (log ~ -9.21) pixels are excluded by normalized
+    convolution instead of bleeding across sigma into valid disks.
+    ``valid_col`` (per-channel clip, strict) gates only the chromatic
+    gradients.  [Build Z8a L3] LUMINANCE validity waives the upper
+    clip UNCONDITIONALLY (``g > V2_SHADOW_MIN & g <= 1.0``): clipped
+    highlights are blind for COLOUR but keep their silhouette in
+    BOUNDARY/SURFACE/STRUCTURE -- the 1-px erosion of ``valid_grad``
+    must not erase a clipped-white object against mid-grey clutter.
+    [S2.2-4] ``valid_col`` intersects the SNR mask with the
+    luminance range UNCONDITIONALLY (clipped/shadow chroma is not
+    evidence); the former ``bright_uniform_border`` waiver is
+    removed -- it was never passed True by any caller, and the
+    Z9.5 F22 retention rationale does not survive a clipped-pixel
+    poisoning audit.
+    """
+    from scipy.ndimage import gaussian_filter as _gf
+    from scipy.ndimage import binary_erosion as _erode
+    g = np.nan_to_num(np.asarray(grey, dtype=np.float64),
+                      nan=0.0, posinf=0.0, neginf=0.0)
+    sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
+    rgb_arr = None
+    if rgb is not None:
+        arr = np.asarray(rgb)
+        if arr.ndim == 3 and arr.shape[:2] == g.shape[:2]:
+            rgb_arr = arr
+    valid_col, lin = _snr_valid_mask(g, rgb_arr)
+    # [Build Z8a L3] decouple luminance validity from colour
+    # validity UNCONDITIONALLY: clipped highlights (g at/above
+    # V2_CLIP_MAX) are blind for COLOUR (valid_col stays strict:
+    # chroma of a clipped channel is meaningless) but NOT for
+    # luminance -- BOUNDARY/SURFACE/STRUCTURE keep the silhouette
+    # of a clipped-white object (e.g. the white cat) against
+    # mid-grey clutter.  Previously the upper clip gated `valid`
+    # too unless the whole frame had a bright uniform border, so
+    # clipped objects vanished from every luminance channel.
+    valid = (g > V2_SHADOW_MIN) & (g <= 1.0)
+    valid_col = valid_col & (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX)
+    valid_grad = (_erode(valid, iterations=1, border_value=1)
+                  if valid.size else valid)
+    valid_col_grad = (_erode(valid_col, iterations=1, border_value=1)
+                      if valid_col.size else valid_col)
+
+    def _masked_smooth(vals, mask, sig, fallback):
+        den = _gf(mask.astype(np.float64), sigma=sig)
+        safe = den > 1e-8
+        num = _gf(np.where(mask, vals, 0.0), sigma=sig)
+        return np.where(safe, num / np.maximum(den, 1e-8), fallback)
+
+    log_raw = np.log(np.maximum(g, 0.0) + V2_LOG_EPS)
+    log_lum_s = _masked_smooth(log_raw, valid, sigma, log_raw)
+    m2 = _masked_smooth(log_raw, valid, 2.0 * sigma, log_lum_s)
+    m3 = _masked_smooth(log_raw, valid, 4.0 * sigma, log_lum_s)
+    surface_maps = (np.abs(np.where(valid, log_raw, log_lum_s) - log_lum_s),
+                    np.abs(log_lum_s - m2),
+                    np.abs(m2 - m3))
+    # [Build Z8b L5a] frozen-contract alignment guard: the 3-band
+    # DoG spectrum consumer (figure.py) relies on exactly three
+    # (H, W)-aligned band maps; assert here at the source.
+    assert len(surface_maps) == 3 and all(
+        m.shape == log_raw.shape for m in surface_maps), \
+        "surface_maps contract: 3-band (H, W) alignment"
+    gy_lg, gx_lg = _grad2_full(log_lum_s)
+    gx_lg = np.where(valid_grad, gx_lg, 0.0)
+    gy_lg = np.where(valid_grad, gy_lg, 0.0)
+    eps = V2_LOG_EPS
+    r_ch, g_ch, b_ch = lin[..., 0], lin[..., 1], lin[..., 2]
+    o1 = (np.log(np.maximum(r_ch, 0.0) + eps)
+          - np.log(np.maximum(g_ch, 0.0) + eps))
+    o2 = (np.log(np.maximum(0.5 * (r_ch + g_ch), 0.0) + eps)
+          - np.log(np.maximum(b_ch, 0.0) + eps))
+    o1_s = _masked_smooth(o1, valid_col, sigma, 0.0)
+    o2_s = _masked_smooth(o2, valid_col, sigma, 0.0)
+    #: [Atoms 2.5a-audit] smoothed CIELAB planes, exposed for the v3
+    #: COLOUR form (luminance-normalized Lab opponents).  Purely
+    #: additive: no v2 consumer reads these keys (golden-pinned).
+    #: When no usable rgb was supplied the planes are zeros (the v3
+    #: COLOUR block then abstains via its SNR/validity gates downstream
+    #: only if masks say so; values are simply uninformative).
+    if rgb_arr is not None:
+        #: [S2.2-4/-15] frame-level colour constancy UNIFIED with the
+        #: m70 colour_fields rule over the lin already computed
+        #: above (no second _rgb_to_lab pass): shared uniform-border
+        #: gate over valid_col border pixels only (clipped/shadow
+        #: border pixels cannot poison the estimate), then the
+        #: shared multiplicative linear-light gains.  valid_col
+        #: carries the same _illuminant_valid_mask definition
+        #: (_snr_valid_mask core, ANDed with the grey SNR terms).
+        #: (The former subtractive smoothed-Lab median rule gated
+        #: on mask-filled planes ignoring valid_col and diverged
+        #: from m70 on the same frame.)
+        _L_lab, _A_lab, _B_lab = _lab_from_linear(lin)
+        _uniform, _mL, _mA, _mB = _uniform_border_stats(
+            _L_lab, _A_lab, _B_lab, valid=valid_col)
+        if _uniform:
+            _L_lab, _A_lab, _B_lab = _lab_from_linear(
+                lin * _border_illuminant_gains(lin, valid=valid_col))
+        l_s = _masked_smooth(_L_lab, valid_col, sigma, 0.0)
+        a_s = _masked_smooth(_A_lab, valid_col, sigma, 0.0)
+        b_s = _masked_smooth(_B_lab, valid_col, sigma, 0.0)
+        a_raw = np.where(valid_col, _A_lab, 0.0)
+        b_raw = np.where(valid_col, _B_lab, 0.0)
+    else:
+        l_s = np.zeros_like(log_raw)
+        a_s = np.zeros_like(log_raw)
+        b_s = np.zeros_like(log_raw)
+        a_raw = np.zeros_like(log_raw)
+        b_raw = np.zeros_like(log_raw)
+    gy_o1, gx_o1 = _grad2_full(o1_s)
+    gy_o2, gx_o2 = _grad2_full(o2_s)
+    gx_o1 = np.where(valid_col_grad, gx_o1, 0.0)
+    gy_o1 = np.where(valid_col_grad, gy_o1, 0.0)
+    gx_o2 = np.where(valid_col_grad, gx_o2, 0.0)
+    gy_o2 = np.where(valid_col_grad, gy_o2, 0.0)
+    jxx = gx_lg * gx_lg + gx_o1 * gx_o1 + gx_o2 * gx_o2
+    jyy = gy_lg * gy_lg + gy_o1 * gy_o1 + gy_o2 * gy_o2
+    jxy = gx_lg * gy_lg + gx_o1 * gy_o1 + gx_o2 * gy_o2
+    disc = np.sqrt(np.maximum((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+    lam_max = 0.5 * (jxx + jyy + disc)
+    mag = np.sqrt(np.maximum(lam_max, 0.0))
+    ang0 = 0.5 * np.arctan2(2.0 * jxy, jxx - jyy)
+    log_struct = np.where(valid, log_raw, log_lum_s)
+    gy_raw, gx_raw = _grad2_full(log_struct)
+    gx_raw = np.where(valid_grad, gx_raw, 0.0)
+    gy_raw = np.where(valid_grad, gy_raw, 0.0)
+    return {
+        "valid": valid, "valid_col": valid_col,
+        "valid_grad": valid_grad, "valid_col_grad": valid_col_grad,
+        "log_raw": log_raw, "log_lum_s": log_lum_s,
+        "gx_lg": gx_lg, "gy_lg": gy_lg,
+        "gx_o1": gx_o1, "gy_o1": gy_o1, "gx_o2": gx_o2, "gy_o2": gy_o2,
+        #: [Atoms Part 1] smoothed log-opponent planes, exposed for
+        #: the v3 basis (matching/atoms).  Purely additive: no v2
+        #: consumer reads these keys (golden-pinned).
+        "o1_s": o1_s, "o2_s": o2_s,
+        "l_s": l_s, "a_s": a_s, "b_s": b_s,
+        "a_raw": a_raw, "b_raw": b_raw,
+        "mag": mag, "ang0": ang0,
+        "gx_raw": gx_raw, "gy_raw": gy_raw,
+        "surface_maps": surface_maps, "sigma": sigma,
     }
-    if a.out:
-        Path(a.out).write_text(json.dumps(out, indent=1, default=str))
-        print(f"wrote {a.out}")
+```
 
+### `matching/m70/query_weighting.py:91-213` — def `query_weights`
 
-if __name__ == "__main__":
-    main()
+```python
+def query_weights(candidates, reliabilities, *, N_min=10, alpha=.5,
+                  w_min=.25, w_max=2.5, eps=1e-12, alpha_mode='fixed',
+                  shrink_k=10.0, reliability_mode='standard'):
+    """Input {object_id or (object_id, view_id): {channel: log_lr}},
+    or rows with object_id, optional view_id and llrs. Repeated rows for
+    one view are averaged before taking one mean per distinct object.
 
+    ``alpha_mode='cohort_scaled'`` shrinks alpha_eff =
+    alpha * (n - N_min) / (n - N_min + shrink_k), so small cohorts shrink
+    harder than large ones.  At exact ``n == N_min`` this yields
+    ``alpha_eff = 0.0`` (zero lean right at the floor).  Mixing named view
+    IDs with view_id=None for one object is refused as ``invalid_cohort``.
+
+    [Pack 1] reliability modes (see RELIABILITY_MODES):
+      * ``reliabilities="uniform"`` -- the shorthand for (a): 1.0 for all
+        four channels, isolating the pure per-query spread term.
+      * ``reliabilities`` should come from SAME-SCHEME 2-fold OOF AUCs
+        (``variable_similarity.reliability_from_auc`` fed with the fusion
+        folds' OOF AUCs) -- NEVER stale LOO-21 AUCs (option b).
+      * ``reliability_mode='veto_below_chance'`` -- option (c),
+        experimental only: channels with reliability <= 0.5 are clamped to
+        the weight floor ``w_min`` after weighting.  Not the default:
+        STRUCTURE rescued cow/4 & horse/9 on hard fit32 quadrupeds.
+    """
+    if not (N_min >= 1 and 0 <= alpha <= 1 and 0 <= w_min <= 1 <= w_max
+            and eps >= 0 and np.isfinite([eps, w_max]).all()
+            and alpha_mode in ('fixed', 'cohort_scaled')
+            and np.isfinite(shrink_k) and shrink_k >= 0
+            and reliability_mode in RELIABILITY_MODES):
+        raise ValueError('invalid controls')
+    groups = {}
+    rows = candidates.items() if isinstance(candidates, Mapping) else (
+        ((r['object_id'], r.get('view_id')), r.get('llrs', r)) for r in candidates)
+    for key, row in rows:
+        obj, view = key if isinstance(key, tuple) else (key, None)
+        groups.setdefault(obj, {}).setdefault(view, []).append(row)
+    n = len(groups)
+    spread = {}
+    def abstain(reason):
+        return QueryWeights(dict.fromkeys(CHANNELS, 1.), n, spread, reason, True)
+    if n < N_min:
+        return abstain('insufficient_cohort')
+    if any(None in views and any(v is not None for v in views)
+           for views in groups.values()):
+        return abstain('invalid_cohort')
+    def vector(row):
+        return [float(row[ch]) for ch in CHANNELS]
+    try:
+        cohort = np.array([np.mean([np.mean([vector(row) for row in rows], axis=0)
+                                    for rows in views.values()], axis=0)
+                           for views in groups.values()])
+    except (KeyError, TypeError, ValueError):
+        return abstain('invalid_llr')
+    if not np.isfinite(cohort).all():
+        return abstain('invalid_llr')
+    scale = np.max(np.abs(cohort), axis=0)
+    sd = np.std(cohort/np.where(scale > 0, scale, 1.), axis=0)*scale
+    spread = dict(zip(CHANNELS, map(float, sd)))
+    if sd.max() <= eps:
+        return abstain('zero_spread')
+    if isinstance(reliabilities, str):
+        # [Pack 1 option a] "uniform" shorthand: 1.0 for all four channels,
+        # isolating the pure per-query spread term.
+        if reliabilities != 'uniform':
+            raise ValueError('unknown reliabilities shorthand %r'
+                             % (reliabilities,))
+        rel = np.ones(len(CHANNELS))
+    elif reliability_mode == 'uniform':
+        # Same isolation, selectable via the mode instead of the shorthand.
+        rel = np.ones(len(CHANNELS))
+    else:
+        try:
+            rel = np.maximum(0., vector(reliabilities))
+        except (KeyError, TypeError, ValueError):
+            return abstain('invalid_reliability')
+    if not np.isfinite(rel).all() or not rel.max():
+        return abstain('invalid_reliability')
+    # Common factors cancel in mean normalization; avoid overflow.
+    raw = (rel/rel.max()) * (sd/sd.max())
+    if not raw.max():
+        return abstain('no_reliable_spread')
+    if reliability_mode == 'agreement_scaled':
+        #: [Build I] scale rel*spread by relative top-candidate agreement
+        #: (max positive LLR over the cohort rows).  Clean abstention when
+        #: every channel has collapsed to non-positive LLRs.
+        try:
+            _all = np.array([vector(r) for _views in groups.values()
+                             for _rows in _views.values() for r in _rows])
+        except (KeyError, TypeError, ValueError):
+            return abstain('invalid_llr')
+        _pos = np.clip(_all.max(axis=0), 0.0, None)
+        if not _pos.max():
+            return abstain('all_channels_collapsed')
+        raw = raw * (_pos/_pos.max())
+        if not raw.max():
+            return abstain('no_reliable_spread')
+    normed = raw/raw.mean()
+    alpha_eff = alpha
+    if alpha_mode == 'cohort_scaled':
+        excess = max(0, n - N_min)
+        alpha_eff = alpha * excess / (excess + shrink_k) if excess + shrink_k > 0 else 0.0
+    w = _cap((1-alpha_eff) + alpha_eff*normed, w_min, w_max)
+    if reliability_mode == 'veto_below_chance':
+        # [Pack 1 option c -- EXPERIMENTAL, never default] a channel at or
+        # below chance is vetoed down to the weight floor after weighting.
+        below = rel <= 0.5
+        if bool(below.all()):
+            return abstain('all_channels_below_chance')
+        floor = min(float(w_min), float(w_max))
+        active = ~below
+        w[below] = floor
+        # Preserve the mean-one contract while vetoed channels stay pinned
+        # to the floor. Project active weights onto the remaining sum budget.
+        budget = len(w) - float(w[below].sum())
+        if budget < int(active.sum()) * float(w_min) - 1e-12 or \
+                budget > int(active.sum()) * float(w_max) + 1e-12:
+            return abstain('veto_budget_infeasible')
+        if active.any():
+            w[active] = _cap(w[active], float(w_min), float(w_max),
+                             target_sum=budget)
+        if abs(float(w.mean()) - 1.0) > 1e-9:
+            return abstain('veto_budget_infeasible')
+    return QueryWeights(dict(zip(CHANNELS, map(float, w))), n, spread, 'ok', False)
+```
+
+### `matching/m70/recognition.py:46-48` — class `ViewGraph`
+
+```python
+class ViewGraph:
+    places: PlaceMap
+    channels: dict[str, ChannelGeometry]
+```
+
+### `matching/m70/retrieval.py:70-70` — const `STAGE1_CUTOFF`
+
+```python
+STAGE1_CUTOFF: int = 64
+```
+
+### `p6ext/accumulate.py:4-57` — class `Evidence`
+
+```python
+class Evidence:
+    """score(part_id, {track_id: quality}) -> {object_id: llr or None}.
+    Your scorer applies model_prior and condition_confidence, once."""
+
+    def __init__(self, score):
+        self.score, self.log = score, []
+        # [Build W] finalized segments archived by _reinit: entries
+        # already scored into a dead segment stay countable in
+        # totals() forever (they were real observations), while the
+        # live log restarts clean with the new segment.  Entries are
+        # MOVED (never copied), so archive + log always partition
+        # the full history -- no double-counting across reinit.
+        self.archive = []
+
+    def __call__(self, part_id, bin_key, info, place_map=None):
+        # [Build V] place_map is forwarded only when explicitly
+        # supplied (split-keyframe replay scoring a masked per-child
+        # map); legacy 2-arg scorers and callers are untouched.
+        _kw = {} if place_map is None else {"place_map": place_map}
+        for obj, llr in self.score(part_id, info, **_kw).items():
+            if llr is not None and np.isfinite(llr):
+                self.log.append((part_id, bin_key, obj, float(llr)))
+
+    @property
+    def n_total(self):
+        """Entries across archived segments + the live segment."""
+        return len(self.archive) + len(self.log)
+
+    def totals(self):
+        out = {}
+        for _, _, obj, llr in self.archive + self.log:
+            out[obj] = out.get(obj, 0.0) + llr
+        return out
+
+    def archive_segment(self):
+        """Finalize the live segment across a tracking reinit
+        [Build W]: move (not copy) log entries into the archive so
+        totals() keeps them while the new segment starts empty.
+        Archived entries are immutable from here on -- drop_part
+        prunes only the live log, so recycled part ids after a
+        reinit can never delete or double-count a dead segment's
+        evidence."""
+        if self.log:
+            self.archive.extend(self.log)
+            self.log = []
+
+    def drop_part(self, part_id):          # before re-slicing after a split
+        # Live segment only: archived (finalized) entries belong to
+        # dead segments and must survive part-id recycling [Build W].
+        self.log = [e for e in self.log if e[0] != part_id]
+
+    def reset(self):
+        self.log.clear()
+        self.archive.clear()
+```
+
+### `p6ext/consensus.py:91-91` — const `CAUSE_COLOUR_ONLY`
+
+```python
+CAUSE_COLOUR_ONLY = 2
+```
+
+### `p6ext/consensus.py:90-90` — const `CAUSE_LUMINANCE_ONLY`
+
+```python
+CAUSE_LUMINANCE_ONLY = 1
+```
+
+### `p6ext/consensus.py:93-93` — const `CAUSE_MOTION_ONLY`
+
+```python
+CAUSE_MOTION_ONLY = 4
+```
+
+### `p6ext/consensus.py:94-94` — const `CAUSE_MULTI`
+
+```python
+CAUSE_MULTI = 5
+```
+
+### `p6ext/consensus.py:92-92` — const `CAUSE_TEXTURE_ONLY`
+
+```python
+CAUSE_TEXTURE_ONLY = 3
+```
+
+### `p6ext/consensus.py:777-785` — def `cause_summary`
+
+```python
+def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
+    """Pixel counts per cause code (honest inventory for reports)."""
+    counts = {name: 0 for name in CAUSE_NAMES.values()}
+    codes, freq = np.unique(layers.cause, return_counts=True)
+    for code, n in zip(codes.tolist(), freq.tolist()):
+        name = CAUSE_NAMES.get(int(code))
+        if name is not None:
+            counts[name] = int(n)
+    return counts
 ```

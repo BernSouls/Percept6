@@ -13,8 +13,9 @@ from types import SimpleNamespace as NS
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from p6ext.ego import (EgoRegime, classify_ego_regime, filter_tracks_by_mask,
-                       split_tracks_bg_fg)
+from p6ext.ego import (EgoRegime, classify_ego_regime,
+                       filter_tracks_by_mask)
+from p6ext.fg_split import split_bg_fg
 from p6ext.rigidity import Persist, rigidity_2d_test
 from p6ext.partgraph import build_2d, match
 from matching.m70.contracts import (ChannelGeometry, GeometryEdge, Place, PlaceMap,
@@ -86,8 +87,9 @@ def test_track_mask_and_split():
     p = np.random.default_rng(0).uniform(5, 123, (60, 2))
     q = p.copy()
     q[:15] += 6
-    got, why = split_tracks_bg_fg(p, q, WH)
-    assert why == "ok" and not got[:15].any() and got[15:].all()
+    got, mode = split_bg_fg(p, q, np.full(len(p), 3), WH, return_mode=True)
+    assert not mode.startswith("abstain")
+    assert not got[:15].any() and got[15:].all()
 
 
 def test_parallax_order_and_yaw_ambiguity():

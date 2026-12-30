@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
+HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
 - `matching/m70/continuity.py` (1653 lines)
-- `matching/m70/placemap.py` (740 lines)
+- `matching/m70/placemap.py` (715 lines)
 - `matching/m70/placemap_frame.py` (377 lines)
 - `matching/m70/placemap_readouts.py` (1233 lines)
 - `matching/m70/placemap_v2_precompute.py` (548 lines)
@@ -39,42 +39,56 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 22: `ext:perception/filters.py:linear_grey`
 - block 23: `ext:perception/filters.py:srgb_to_linear`
 - block 24: `caller:p6ext/runner.py:12`
-- block 25: `caller:p6ext/runner.py:187`
-- block 26: `caller:p6ext/runner.py:1268`
+- block 25: `caller:p6ext/runner.py:160`
+- block 26: `caller:p6ext/runner.py:199`
 - block 27: `caller:scripts/inspect_channels.py:1`
 - block 28: `caller:scripts/inspect_channels.py:250`
-- block 29: `caller:scripts/pc_eval_video.py:41`
-- block 30: `caller:scripts/pc_eval_video.py:375`
-- block 31: `caller:scripts/pc_eval_video.py:525`
-- block 32: `caller:scripts/pc_eval_w_trackA_bonn.py:17`
-- block 33: `caller:scripts/pc_eval_w_trackA_bonn.py:174`
-- block 34: `caller:scripts/pc_eval_w_trackA_bonn.py:422`
-- block 35: `caller:scripts/pc_eval_w_trackB_animals.py:13`
-- block 36: `caller:scripts/pc_eval_w_trackB_animals.py:93`
-- block 37: `caller:scripts/ruler_rigorous.py:6`
-- block 38: `caller:scripts/ruler_rigorous.py:116`
-- block 39: `caller:scripts/runner_only.py:1`
-- block 40: `caller:scripts/runner_only.py:106`
-- block 41: `caller:scripts/trackb_check.py:8`
-- block 42: `caller:scripts/trackb_check.py:37`
-- block 43: `caller:scripts/trackb_unmasked.py:8`
-- block 44: `caller:scripts/trackb_unmasked.py:37`
-- block 45: `caller:matching/m70/correspondence.py:15`
-- block 46: `caller:matching/m70/correspondence.py:295`
-- block 47: `caller:matching/m70/correspondence.py:578`
-- block 48: `caller:matching/m70/correspondence_assign.py:7`
-- block 49: `caller:matching/m70/correspondence_proposals.py:7`
-- block 50: `caller:matching/m70/correspondence_proposals.py:217`
-- block 51: `caller:matching/m70/correspondence_refine.py:6`
-- block 52: `caller:matching/m70/correspondence_refine.py:375`
-- block 53: `caller:matching/m70/correspondence_score.py:6`
-- block 54: `caller:matching/m70/correspondence_score.py:35`
-- block 55: `caller:matching/m70/correspondence_score.py:113`
-- block 56: `caller:matching/m70/recognition.py:1`
-- block 57: `caller:matching/m70/recognition.py:41`
-- block 58: `caller:p6ext/tracking_view.py:56`
-- block 59: `caller:p6ext/tracking_view.py:110`
-- block 60: `__PINS__`
+- block 29: `caller:scripts/inspect_channels.py:589`
+- block 30: `caller:scripts/build_atoms_fit.py:43`
+- block 31: `caller:scripts/build_atoms_fit.py:163`
+- block 32: `caller:scripts/eval_figure_iou.py:56`
+- block 33: `caller:scripts/eval_figure_iou.py:126`
+- block 34: `caller:scripts/make_xray_z8b.py:21`
+- block 35: `caller:scripts/make_xray_z8b.py:407`
+- block 36: `caller:scripts/pc_eval_build_f.py:45`
+- block 37: `caller:scripts/pc_eval_build_f.py:203`
+- block 38: `caller:scripts/pc_eval_build_h.py:42`
+- block 39: `caller:scripts/pc_eval_build_h.py:233`
+- block 40: `caller:scripts/pc_eval_build_i.py:45`
+- block 41: `caller:scripts/pc_eval_build_i.py:561`
+- block 42: `caller:scripts/pc_eval_video.py:41`
+- block 43: `caller:scripts/pc_eval_video.py:375`
+- block 44: `caller:scripts/pc_eval_video.py:525`
+- block 45: `caller:matching/atoms/v3_basis.py:1`
+- block 46: `caller:matching/atoms/v3_basis.py:387`
+- block 47: `caller:matching/atoms/v3_basis.py:417`
+- block 48: `caller:matching/m70/correspondence.py:15`
+- block 49: `caller:matching/m70/correspondence.py:279`
+- block 50: `caller:matching/m70/correspondence.py:562`
+- block 51: `caller:matching/m70/correspondence_assign.py:7`
+- block 52: `caller:matching/m70/correspondence_proposals.py:7`
+- block 53: `caller:matching/m70/correspondence_proposals.py:217`
+- block 54: `caller:matching/m70/correspondence_refine.py:6`
+- block 55: `caller:matching/m70/correspondence_refine.py:375`
+- block 56: `caller:matching/m70/correspondence_score.py:6`
+- block 57: `caller:matching/m70/correspondence_score.py:35`
+- block 58: `caller:matching/m70/correspondence_score.py:113`
+- block 59: `caller:matching/m70/evaluation.py:22`
+- block 60: `caller:matching/m70/evaluation.py:438`
+- block 61: `caller:matching/m70/recognition.py:1`
+- block 62: `caller:matching/m70/recognition.py:41`
+- block 63: `caller:matching/m70/retrieval.py:21`
+- block 64: `caller:matching/m70/retrieval.py:101`
+- block 65: `caller:matching/m70/retrieval.py:304`
+- block 66: `caller:p6ext/consensus.py:9`
+- block 67: `caller:p6ext/consensus.py:68`
+- block 68: `caller:p6ext/consensus.py:634`
+- block 69: `caller:p6ext/figure.py:90`
+- block 70: `caller:p6ext/figure.py:820`
+- block 71: `caller:p6ext/figure.py:888`
+- block 72: `caller:p6ext/tracking_view.py:99`
+- block 73: `caller:p6ext/tracking_view.py:276`
+- block 74: `__PINS__`
 
 ### `matching/m70/continuity.py:1-1653`
 
@@ -408,8 +422,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
-    from matching.m70.placemap import (_polarity_and_coherence, _view_precompute,
-                                       colour_fields, smoothed_grey_grad)
+    from matching.m70.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
+    from matching.m70.placemap_v2_precompute import _view_precompute, colour_fields
 
     fields = frontend.load_fields(path) if view_fields is None else view_fields
     img, field = fields.image, fields.dense
@@ -1247,7 +1261,7 @@ def _sample_lab(L_map, A_map, B_map, x, y,
     pixel value is returned (the caller then sees a clipped read and
     the step logic treats it as before).
     """
-    from matching.m70.placemap import _box_mean
+    from matching.m70.placemap_readouts import _box_mean
     h, w = L_map.shape[:2]
     ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
     iy = int(round(np.clip(float(y), 0.0, h - 1.0)))

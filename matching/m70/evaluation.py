@@ -33,6 +33,7 @@ from matching.m70 import motifs as MO
 from matching.m70 import placemap as PM
 from matching.m70 import retrieval as RT
 from matching.m70 import variable_similarity as VS
+from matching.m70.placemap_v2_precompute import PLACE_MIN
 
 SIZE = 128
 FIT_OBJECTS = ("fit_ellipse", "fit_oval", "fit_square", "fit_triangle",
@@ -448,7 +449,7 @@ def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
               colour_constancy: Optional[str] = None,
               surface_lum_only: bool = True,
               descriptor_version: str = "v1") -> Any:
-    return _cached_view(root, label, vname, img.shape, img.tobytes(), PM.PLACE_MIN,
+    return _cached_view(root, label, vname, img.shape, img.tobytes(), PLACE_MIN,
                         "hybrid", colour_constancy, surface_lum_only,
                         descriptor_version)
 

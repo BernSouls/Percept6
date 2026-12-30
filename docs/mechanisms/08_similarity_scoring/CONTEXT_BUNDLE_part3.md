@@ -394,8 +394,8 @@ from matching.m70 import query_weighting as QW
 from matching.m70 import retrieval as RT
 from matching.m70 import salience as SAL
 from matching.m70 import variable_similarity as VS
-from matching.m70.correspondence import (
-    NoCorrespondence, _unified_channel_sum, match_pair)
+from matching.m70.correspondence import NoCorrespondence, match_pair
+from matching.m70.correspondence_score import _unified_channel_sum
 from matching.m70.recognition import ViewGraph
 
 
@@ -1779,7 +1779,7 @@ def _version_from_width(width: int) -> str:
         if sum(dims[ch] for ch in FEATURE_CHANNELS) == int(width):
             return ver
     raise ValueError("unknown feature width %r" % (width,))
-from matching.m70.placemap import _in_region
+from matching.m70.placemap_frame import _in_region
 
 __all__ = ["global_summary", "divisive_normalize", "pre_gate", "soft_pool",
            "place_features", "chamfer_distance", "coarse_gate",

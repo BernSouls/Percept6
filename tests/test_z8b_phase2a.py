@@ -18,7 +18,8 @@ cv2.setNumThreads(1)
 from scipy.ndimage import binary_dilation, binary_erosion, gaussian_filter
 
 from p6ext.consensus import (CAUSE_TEXTURE_ONLY, compute_boundary_layers)
-from p6ext.figure import (FigureConfig, _enclosure_map, build_figure)
+from p6ext.figure import FigureConfig, build_figure
+from p6ext.enclosure import _enclosure_map
 from p6ext.runner import build_tracked_map
 from matching.m70 import placemap as _pm
 

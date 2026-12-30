@@ -23,6 +23,7 @@ from matching.m70 import continuity as CT                            # noqa: E40
 from matching.m70 import correspondence as COR                       # noqa: E402
 from matching.m70 import frontend                                    # noqa: E402
 from matching.m70 import variable_similarity as VS                   # noqa: E402
+from matching.m70.correspondence_score import _score
 
 
 def _fit_features():
@@ -174,12 +175,12 @@ def test_b1_conf_and_r_geom_do_not_depend_on_readout_weights():
     prof = VS.active_params()
     za = {ch: CT._normed(pma.readouts, ch) for ch in CHANNELS}
     zb = {ch: CT._normed(pmb.readouts, ch) for ch in CHANNELS}
-    sc1 = COR._score(pairs, za, zb, pma, pmb, ga, gb, vsim=prof,
+    sc1 = _score(pairs, za, zb, pma, pmb, ga, gb, vsim=prof,
                      vsim_mode="structure_modulated")
     rng = np.random.default_rng(99)
     za2 = {ch: rng.normal(size=za[ch].shape) for ch in CHANNELS}
     zb2 = {ch: rng.normal(size=zb[ch].shape) for ch in CHANNELS}
-    sc2 = COR._score(pairs, za2, zb2, pma, pmb, ga, gb, vsim=prof,
+    sc2 = _score(pairs, za2, zb2, pma, pmb, ga, gb, vsim=prof,
                      vsim_mode="structure_modulated")
     assert sc1["conf"] == pytest.approx(sc2["conf"], abs=1e-12)
     assert sc1["r_geom"] == pytest.approx(sc2["r_geom"], abs=1e-12)

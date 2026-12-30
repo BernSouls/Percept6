@@ -15,8 +15,8 @@ import pytest
 
 from perception.ownership import ownership_logodds, ownership_probability
 from p6ext.consensus import compute_boundary_layers
-from p6ext.figure import (_enclosure_map, _fuse_gain, build_figure,
-                          filter_seed_points, seeds_from_points)
+from p6ext.figure import _fuse_gain, build_figure, filter_seed_points, seeds_from_points
+from p6ext.enclosure import _enclosure_map
 
 
 # ----------------------------------------------------------------------

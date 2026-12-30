@@ -287,7 +287,7 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     if live_ids is not None and anchors is not None:
         _live = set(live_ids)
         _n_keep = sum(1 for _n in anchors if _n in _live)
-        from matching.m70.placemap import PLACE_MIN as _PLACE_MIN
+        from matching.m70.placemap_v2_precompute import PLACE_MIN as _PLACE_MIN
         if _n_keep >= int(_PLACE_MIN):
             _anchored = set(anchors)
             _dead = [n for n in anchors if n not in _live]

@@ -101,15 +101,11 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            distance_transform_edt, gaussian_filter, label,
                            sobel, uniform_filter)
 
-from matching.m70.placemap import _rgb_to_lab
-from perception.chain_flanks import planes_from_rgb  # noqa: F401 (re-export; enclosure uses its own)
+from matching.m70.placemap_v2_precompute import _rgb_to_lab
 from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
                              CAUSE_MOTION_ONLY, CAUSE_MULTI,
                              CAUSE_TEXTURE_ONLY, BoundaryLayers)
-from p6ext.enclosure import (_SP_FREE_CACHE, _SP_KAPPA, _SP_K_LAM,  # noqa: F401
-                           _SP_WORK, _diffuse_enclosure,  # noqa: F401
-                           _enclosure_map, _sp_assemble,  # noqa: F401
-                           _texture_ridge)  # noqa: F401  (re-exported; moved Step 1)
+from p6ext.enclosure import _enclosure_map
 
 # cause code -> reporting barrier weight multiplier (luminance down)
 _CAUSE_W = {

@@ -858,17 +858,17 @@ from collections import deque
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 ```
 
-### caller `p6ext/runner.py:21-49` (references `Evidence`)
+### caller `p6ext/runner.py:22-50` (references `Evidence`)
 
 ```python
-from matching.m70 import frontend
 from matching.m70 import query_weighting as QW
 from matching.m70.camera_adapter import validate_rotation
 from matching.m70 import bundle3d as _bundle3d
 from matching.m70 import dorsal as _dorsal
 from matching.m70.continuity import build_channel_geometries, extract_form_cues
 from matching.m70.contracts import CHANNELS, PlaceMap
-from matching.m70.correspondence import NoCorrespondence, _unified_channel_sum, match_pair
+from matching.m70.correspondence import NoCorrespondence, match_pair
+from matching.m70.correspondence_score import _unified_channel_sum
 from matching.m70.placemap import build_place_map
 from matching.m70.verify3d import (cloud_depth_order_edges,
                                    depth_order_agreement, planar_twin,
@@ -888,11 +888,11 @@ from . import partgraph as _partgraph
 from .memory_attention import (AttentionConfig, AttentionVerdict,
                                MemoryAttention, try_snapshot)
 from .attention_cfg import get_attn
-from .ego_cohort import (_ego_similarity_2d, _epoch_order,  # noqa: F401
-                       _founding_cohort)  # noqa: F401
+from .ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
+from .freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
 ```
 
-### caller `p6ext/runner.py:83-111` (references `Place`)
+### caller `p6ext/runner.py:82-110` (references `Place`)
 
 ```python
             pairs = [(by[k], tuple(map(float, v)))
@@ -994,7 +994,7 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
     tmax = min(max(targets) + 1, len(frames) - 1)
 ```
 
-### caller `scripts/inspect_channels.py:704-732` (references `READOUT_DIMS_V1`)
+### caller `scripts/inspect_channels.py:705-733` (references `READOUT_DIMS_V1`)
 
 ```python
 
@@ -1028,7 +1028,7 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
                 ang = fa[i] + k * math.pi / 8
 ```
 
-### caller `scripts/make_xray_z8b.py:292-320` (references `Place`)
+### caller `scripts/make_xray_z8b.py:293-321` (references `Place`)
 
 ```python
             'frames_with_par_report': sum(1 for t in range(lo,hi+1) if 'par_hard_px' in (figs.get(t,{}).get('seed_info') or {}))}}
@@ -1062,7 +1062,7 @@ def render_parallax_strip():
     pm = PlaceMap("v", "o", (320., 240.), 200., 30., places, ro)
 ```
 
-### caller `scripts/make_xray_z8b.py:336-364` (references `PlaceMap`)
+### caller `scripts/make_xray_z8b.py:337-365` (references `PlaceMap`)
 
 ```python
     cur_r = prev.copy()
@@ -2452,23 +2452,23 @@ from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
                                      dim_agreement, geometry_only_weight,
                                      kind_affinity)
 from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
-                                    READOUT_TEMPERATURE,
                                     ChannelGeometry, GeometryEdge, PlaceMap,
                                     SharedAlignment)
 
 # --- Stage 2 Step 4: pass decomposition behind this facade. ---
 # proposals/assign/score/refine live in correspondence_*.py;
-# match_pair + NoCorrespondence stay here.  All pipeline names
-# re-exported so `matching.m70.correspondence.<name>` is stable.
-from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
-from .correspondence_proposals import (
-    _warp, _geometric_mean, _global_scale,
-    _pose_bins_agree, _vote_conflict, _rot_scale,
-    _place_feature, _proposal_matrix,
-)
+# match_pair + NoCorrespondence stay here.  Callers import pass
+# helpers directly from the owning correspondence_* module
+# (Phase 1 shim removal); no pipeline names are re-exported here.
+from .correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
+from .correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
+from .correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
+from .correspondence_score import _relational_term, _score
+from .correspondence_refine import _agreement_matrices, _refine
+
 ```
 
-### caller `matching/m70/correspondence.py:81-109` (references `PlaceMap`)
+### caller `matching/m70/correspondence.py:65-93` (references `PlaceMap`)
 
 ```python
     def _coerce(obj, ch, rel):
@@ -3040,8 +3040,8 @@ import numpy as np
 
 from matching.m70 import frontend
 from matching.m70 import contracts as CT
-from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES,  # noqa: F401
-                                    Place, PlaceMap, PlaceReadouts)
+from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, Place, PlaceMap,
+                                    PlaceReadouts)
 
 
 # --- Stage 2 Step 3: implementation split behind this facade. ---
@@ -3049,21 +3049,21 @@ from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOU
 # sibling); frame/anchor selection in placemap_frame; per-place
 # readouts in placemap_readouts.  All names re-exported here so
 # every existing `matching.m70.placemap.<name>` path is unchanged.
-from .placemap_v2_precompute import (TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY)
-from .placemap_v2_precompute import (
-    _uniform_border_stats, _snr_valid_mask, _luminance_snr_conf,
-    _rgb01, _border_illuminant_gains, _lab_from_linear,
-    _illuminant_valid_mask, _rgb_to_lab, colour_fields,
-    _grad2_full, _view_precompute,
-)
-from .placemap_frame import (
-    figure_weight_map, _pixel_figure_frame, _moment_seed,
-    _weighted_object_frame, _place_figure_weight, _in_region,
-    object_frame, _covered_mask, active_anchors,
-    coverage, count_variation, map_gates,
-)
-from .placemap_readouts import (
-    _family, _sig_family, isophote_curvature,
+from .placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, _FAMILY_PRIORITY
+from .placemap_v2_precompute import _snr_valid_mask, _rgb_to_lab, colour_fields, _view_precompute
+from .placemap_frame import figure_weight_map, _pixel_figure_frame, _moment_seed, _weighted_object_frame, _place_figure_weight, _in_region, object_frame, coverage
+from .placemap_readouts import _sig_family, isophote_curvature, smoothed_grey_grad, _polarity_and_coherence, _directed_frame, _sample, surface_activity_map, _readouts_for, _near_mask, _sidecar_positions, _graph_flags
+from .placemap_v2_precompute import GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR
+from .placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX
+
+
+def build_place_map(path: str, *, view_id: str, object_id: str,
+                    target: int = PLACE_TARGET,
+                    region: Optional[Sequence[float]] = None,
+                    pool_mode: str = "point",
+                    frame_mode: str = "radial",
+                    boundary_orient_mode: str = "hist8",
+                    boundary_flag_mode: str = "soft",
 ```
 
 ### caller `matching/m70/placemap_frame.py:3-31` (references `COLOUR_CONSTANCY_MODES`)

@@ -23,6 +23,11 @@ from matching.m70 import placemap as PM
 from matching.m70 import query_weighting as QW
 from matching.m70 import retrieval as RT
 from matching.m70 import variable_similarity as VS
+from matching.m70.correspondence_proposals import _proposal_matrix
+from matching.m70.correspondence_refine import _agreement_matrices
+from matching.m70.correspondence_score import _score
+from matching.m70.placemap_frame import figure_weight_map, map_gates
+from matching.m70.placemap_readouts import _readouts_for
 
 
 # --------------------------------------------------------------- helpers
@@ -116,7 +121,7 @@ def _direct_readout(place, grey, gx, gy, grad_mag, L, A, B, act_map,
         sg = np.gradient(L)
     else:
         sg = [np.zeros_like(L), np.zeros_like(L)]
-    return PM._readouts_for(
+    return _readouts_for(
         place=place, grey=grey, grad_mag=grad_mag, L=L, A=A, B=B,
         act_map=act_map, g=g, gids=[], nodes=[], graph_pts=np.zeros((0, 2)),
         dense_pts=np.zeros((0, 2)), support_r=10.0,
@@ -174,11 +179,11 @@ def test_struct_floor_does_not_damp_other_channels_by_default():
     zb = {ch: za[ch].copy() for ch in CHANNELS}
     zb["STRUCTURE"] = za["STRUCTURE"] + delta
     pairs = [(0, 0)]
-    sc = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
+    sc = _score(pairs, za, zb, pm_a, pm_b, None, None)
     expected = float(np.mean(list(sc["by_channel"].values())))
     assert sc["combined"] == pytest.approx(expected, abs=1e-12)
     # opt-in legacy veto still available explicitly
-    sc_on = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+    sc_on = _score(pairs, za, zb, pm_a, pm_b, None, None,
                        use_struct_floor=True)
     assert sc_on["combined"] < sc["combined"]
 
@@ -187,8 +192,8 @@ def test_struct_floor_does_not_damp_other_channels_by_default():
 def test_collapsed_channel_does_not_collapse_default_proposals():
     scores = np.array([0.0, 0.8, 0.8, 0.8]).reshape(4, 1, 1)
     joint = np.prod(scores, axis=0) ** 0.25
-    trimmed = COR._proposal_matrix(scores, joint, "trimmed")
-    linear = COR._proposal_matrix(scores, joint, "linear")
+    trimmed = _proposal_matrix(scores, joint, "trimmed")
+    linear = _proposal_matrix(scores, joint, "linear")
     assert trimmed[0, 0] == pytest.approx(0.8)
     assert linear[0, 0] == pytest.approx(0.6)
     assert inspect.signature(COR.match_pair).parameters[
@@ -197,11 +202,11 @@ def test_collapsed_channel_does_not_collapse_default_proposals():
     za = {ch: np.zeros((2, C.READOUT_DIMS[ch])) for ch in CHANNELS}
     zb = {ch: np.zeros((2, C.READOUT_DIMS[ch])) for ch in CHANNELS}
     zb["COLOUR"] = np.full((2, C.READOUT_DIMS["COLOUR"]), 1e6)
-    ch_mats, _feat, comb = COR._agreement_matrices(za, zb, "per_dim",
+    ch_mats, _feat, comb = _agreement_matrices(za, zb, "per_dim",
                                                    C.READOUT_TEMPERATURE)
     assert float(ch_mats[1].max()) < 1e-6
     assert float(comb.max()) < 0.05
-    prop = COR._proposal_matrix(ch_mats, comb, "trimmed")
+    prop = _proposal_matrix(ch_mats, comb, "trimmed")
     assert float(prop.min()) > 0.5
 
 
@@ -240,7 +245,7 @@ def test_colour_constancy_is_clutter_gated():
     uniform = np.full((h, w, 3), (225, 205, 175), dtype=np.uint8)
     obj = ((xx - 20) ** 2 + (yy - 20) ** 2) <= 8 ** 2
     uniform[obj] = (70, 130, 190)
-    wmap, is_uniform = PM.figure_weight_map(uniform)
+    wmap, is_uniform = figure_weight_map(uniform)
     assert is_uniform is True
     vu = _fake_view(uniform)
     #: [1B.2 aligned photometry] default (None) is now
@@ -265,7 +270,7 @@ def test_colour_constancy_is_clutter_gated():
                                        dtype=np.uint8)
     clutter[:, -border:] = rng.integers(0, 256, (h, border, 3),
                                         dtype=np.uint8)
-    _wm2, is_uniform2 = PM.figure_weight_map(clutter)
+    _wm2, is_uniform2 = figure_weight_map(clutter)
     assert is_uniform2 is False
     vc = _fake_view(clutter)
     pm_c = PM.build_place_map("unused", view_id="c:gw", object_id="o/1",
@@ -337,7 +342,7 @@ def test_build_place_map_v1_dims_and_gates():
                    for v in ch)
     anchors = np.asarray(list(view.graph.subgraph.anchor_of_node.values()),
                          dtype=float)
-    gates = PM.map_gates(pm, anchors)
+    gates = map_gates(pm, anchors)
     assert gates["dims"] == {"BOUNDARY": 58, "COLOUR": 61, "SURFACE": 33,
                              "STRUCTURE": 29}
     assert gates["dims_ok"] is True

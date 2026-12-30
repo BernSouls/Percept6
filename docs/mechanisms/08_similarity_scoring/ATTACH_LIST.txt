@@ -77,4 +77,3 @@ docs/mechanisms/08_similarity_scoring/CONTEXT_BUNDLE_part2.md
 docs/mechanisms/08_similarity_scoring/CONTEXT_BUNDLE_part3.md
 docs/mechanisms/08_similarity_scoring/CONTEXT_BUNDLE_part4.md
 docs/mechanisms/08_similarity_scoring/CONTEXT_BUNDLE_part5.md
-docs/mechanisms/08_similarity_scoring/CONTEXT_BUNDLE_part6.md

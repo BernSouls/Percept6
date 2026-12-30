@@ -76,7 +76,7 @@ def test_f15_winsorize_bounds_gross_outliers():
 
 # ------------------------------------------------- founding cohort helper
 def test_founding_cohort_restriction():
-    from p6ext.runner import _founding_cohort
+    from p6ext.ego_cohort import _founding_cohort
     tids = [f"t{i}" for i in range(12)] + [f"u{i}" for i in range(10)]
     ep = {**{f"t{i}": 1 for i in range(12)},
           **{f"u{i}": 20 for i in range(10)}}

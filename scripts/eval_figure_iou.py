@@ -67,7 +67,8 @@ from p6ext.consensus import compute_boundary_layers          # noqa: E402
 from p6ext.figure import (SeedFilterConfig,                   # noqa: E402
                           TemporalFigurePersistence, build_figure,
                           filter_seed_points, seeds_from_points)
-from p6ext.figure import _enclosure_map, _rgb_to_lab          # noqa: E402
+from matching.m70.placemap_v2_precompute import _rgb_to_lab
+from p6ext.enclosure import _enclosure_map
 
 
 # ----------------------------------------------------------------------

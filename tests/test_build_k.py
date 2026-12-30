@@ -13,6 +13,7 @@ import math
 
 import numpy as np
 import pytest
+from matching.m70.correspondence_score import _score, _unified_channel_sum
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 
@@ -250,7 +251,7 @@ def test_l4_nonstacking_invariant_k3_modes():
     cohort = [{ch: ({2.0 if ch == "BOUNDARY" else -0.4}) for ch in CHANNELS}]
 
     def run(conf, vsim=None, qw=None):
-        return COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+        return _score(pairs, za, zb, pm_a, pm_b, None, None,
                           vsim=vsim, query_self=qw,
                           vsim_mode=("learned_static" if vsim is not None
                                      else "fixed"),
@@ -276,7 +277,7 @@ def test_l4_nonstacking_invariant_k3_modes():
     for mode in ("reliability_only", "smoothed_agreement"):
         conf = QW.condition_confidence(rel, cohort_llrs=cohort, mode=mode)
         base = run(conf)
-        expect_s = COR._unified_channel_sum(
+        expect_s = _unified_channel_sum(
             base["by_channel"], base["fuse_channels"], curves, combo,
             prior, conf)
         assert abs(base["unified_sum"] - expect_s) < 1e-12

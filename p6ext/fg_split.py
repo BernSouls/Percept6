@@ -6,11 +6,10 @@ never touched: this module only labels already-tracked 2D points
 as ego witnesses (bg) or foreground tracks.
 
 CANONICAL SPLITTER: this module is the one canonical bg/fg track
-splitter for the harness/traces/runner path.  `p6ext.ego.
-split_tracks_bg_fg` is a legacy test-only helper (no production
-callers; different contract, no hypothesis compare, no border
-guard) -- do not wire new code to it.  `ego.filter_tracks_by_mask`
-is a mask-consistency filter, not a splitter.
+splitter for the harness/traces/runner path.  (The legacy ego-side
+helper was deleted in the Phase 1 shim cleanup; ``ego.
+filter_tracks_by_mask`` is a mask-consistency filter, not a
+splitter.)
 
 Root-cause fix vs the Z8d-era harness: when border texture info
 was supplied and >=12 tracks satisfied disp <= 0.35px across >=4

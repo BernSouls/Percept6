@@ -17,7 +17,7 @@ import pytest
 from matching.m70 import query_weighting as QW
 from matching.m70.calibration import LLRCurve
 from matching.m70.contracts import CHANNELS
-from matching.m70.correspondence import _unified_channel_sum
+from matching.m70.correspondence_score import _unified_channel_sum
 from p6ext.figure import (SeedFilterConfig, TemporalFigurePersistence,
                          border_appearance_modes, corroboration_ok)
 
@@ -249,8 +249,8 @@ def test_p1_raw_specialist_maps_never_mutated():
     cv2 = pytest.importorskip("cv2")
     cv2.setNumThreads(1)
     from p6ext.consensus import compute_boundary_layers
-    from p6ext.figure import (_enclosure_map, _rgb_to_lab, FigureConfig,
-                              build_figure, filter_seed_points)
+    from p6ext.figure import _rgb_to_lab, FigureConfig, build_figure, filter_seed_points
+    from p6ext.enclosure import _enclosure_map
     img = _two_region_scene()
     h, w = img.shape[:2]
     flow = np.zeros((h, w, 2))

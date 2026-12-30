@@ -1,40 +1,31 @@
-### `scripts/pc_eval_build_g.py:1-1209`
+### `scripts/pc_eval_build_h.py:1-1309`
 
 ```python
 #!/usr/bin/env python3
-"""Build G PC runner: multi-object FIT-only v2 calibration + real top-1.
+"""Build H PC runner: warm dilution fix, pose-known oracle, decouple check.
 
-One atomic FIT-only v2 calibration on objects 1-3 of every ETH-80 category
-(strictly disjoint from CONFIRM objects 4-6): fits READOUT_SCALES /
-READOUT_TEMPERATURE, then weighted-PAVA LLR(coverage) and LLR(dustbin)
-at c_out = 0.  Positives are same-object cross-view pairs; negatives are
-same-category different-object pairs (the hard lookalikes the F3b fit
-never saw) plus seeded cross-category pairs.
+Reuses the Build G disjoint split (FIT objects 1-3, CONFIRM objects 4-6,
+size=128) and the G FIT calibration (refit automatic on code-digest
+change; STRUCTURE temperature is never touched -- see contracts).
 
-Then, on CONFIRM objects only:
-1. Motif |LLR| diagnostic with ROTATED strata (base->inplane and
-   base->090-022 same-instance vs cross-object) -- motifs are parked by
-   default when rotated same-instance Jaccard fails to beat cross-object.
-2. Post-affine residual diagnostic on base -> 090-022 turns.
-3. Real top-1 retrieval (object-level): query = base view, candidates =
-   every confirm object in the turn variant (inplane-90, warm cast,
-   090-022 out-of-plane).  Reports top-1 accuracy + margins for the v2
-   combined score, each channel, and the BAG baseline.
-4. Before/after: the same top-1 with bounded local warp + orbit_depth
-   (inplane / out-of-plane turns), including post-refinement residuals.
-5. Label-conditioned channel correlations (same-instance pairs only,
-   cross pairs only, same-category-different-object only) -- the honest
-   leakage test the pooled F3b matrix conflated -- plus base->warm
-   per-channel shifts.
+On CONFIRM objects only, single clean arms (no knob sweeps):
+  A. camera-free v2 (query_weighting=False) -- baseline + correlations.
+  B. camera-free v2 + query_weighting=True (query_self_weights) -- the
+     warm-dilution before/after.
+  C. B + bounded local warp (inplane/oop).
+  D. POSE-KNOWN ORACLE upper bound (clearly labelled, NEVER the headline):
+     bundle3d.filter_candidates upstream + local warp + orbit_depth on
+     000-000 -> 090-022.  In-plane rot90 has no elev-azim camera pose
+     (roll is outside the model), so D is oop-only by construction.
+  E. SURFACE[4:7]-neutralized diagnostic (scales -> inf for dims 4:7):
+     within-class BOUNDARY<->SURFACE correlation + SURFACE top-1 check.
+
+Also reports: warm effective_constancy counts, per-arm query channel
+weights, pose-known allowed-pair statistics, orbit observable fractions.
 
 Example:
-    python scripts/pc_eval_build_g.py --eth-path /tmp/ETH-80-master \
-        --cache-dir /tmp/pc_eval_g_cache --size 128 --workers 2
-
-All image-derived views/geometries are cached under --cache-dir; repeated
-runs reuse them and reuse fit.json unless --refit.  Map building can
-be parallelized with a separate prewarm process (see --workers for the
-match-scoring pool).
+    python scripts/pc_eval_build_h.py --eth-path /tmp/ETH-80-master \
+        --cache-dir /tmp/pc_eval_h_cache --size 128 --workers 2
 """
 from __future__ import annotations
 
@@ -65,6 +56,7 @@ from matching.m70 import frontend                                   # noqa: E402
 from matching.m70 import motifs as MO                               # noqa: E402
 from matching.m70 import digests as DG                               # noqa: E402
 from matching.m70 import placemap as PM                             # noqa: E402
+from matching.m70.placemap_v2_precompute import PLACE_MIN
 from matching.m70.recognition import ViewGraph                      # noqa: E402
 
 # [Build G] strictly disjoint multi-object split: FIT objects 1-3,
@@ -218,31 +210,44 @@ def _places_cache_key(label: str, variant: str, size: int,
                       colour_constancy: Optional[str],
                       surface_lum_only: bool,
                       descriptor_version: str,
-                      code_digests: Optional[Dict[str, str]] = None) -> str:
-    return _sha1(dict(label=label, variant=variant, size=size,
-                      colour_constancy=colour_constancy,
-                      surface_lum_only=bool(surface_lum_only),
-                      descriptor_version=descriptor_version,
-                      code_digests=(code_digests
-                                    if code_digests is not None
-                                    else _code_digests())))
+                      code_digests: Optional[Dict[str, str]] = None,
+                      load_size: Optional[int] = None) -> str:
+    _d = dict(label=label, variant=variant, size=size,
+              colour_constancy=colour_constancy,
+              surface_lum_only=bool(surface_lum_only),
+              descriptor_version=descriptor_version,
+              code_digests=(code_digests
+                            if code_digests is not None
+                            else _code_digests()))
+    if load_size is not None:
+        #: [Build P] resized pixels are different evidence: the key
+        #: must distinguish them (omitted when None so historical
+        #: cache keys -- and ETH-80 behaviour -- are untouched).
+        _d["load_size"] = int(load_size)
+    return _sha1(_d)
 
 
 def load_or_build_places(cache_dir: Path, path: Path, label: str,
                          variant: str, *, size: int,
                          colour_constancy: Optional[str] = None,
                          surface_lum_only: bool = True,
-                         descriptor_version: str = "v1") -> PM.PlaceMap:
+                         descriptor_version: str = "v1",
+                         load_size: Optional[int] = None) -> PM.PlaceMap:
+    #: [Build P] `load_size` (opt-in): resize pixels at load_view
+    #: time.  Default None = historical native-res path, so ETH-80
+    #: eval callers stay bit-identical; the CO3D adapter passes
+    #: load_size=size to bound native-res memory.
     key = _places_cache_key(label, variant, size, colour_constancy,
-                            surface_lum_only, descriptor_version)
+                            surface_lum_only, descriptor_version,
+                            load_size=load_size)
     fp = cache_dir / "maps" / (key + ".json")
     if fp.exists():
         return CT.PlaceMap.from_dict(json.loads(fp.read_text("utf-8")))
-    view = frontend.load_view(str(path))
+    view = frontend.load_view(str(path), size=load_size)
     pm = PM.build_place_map(
         str(path), view_id="%s:%s" % (label, variant),
         object_id="obj/%s" % label, view_input=view,
-        target=PM.PLACE_MIN, colour_constancy=colour_constancy,
+        target=PLACE_MIN, colour_constancy=colour_constancy,
         surface_lum_only=surface_lum_only,
         descriptor_version=descriptor_version)
     _json_write(fp, pm.to_dict())
@@ -253,31 +258,36 @@ def load_or_build_view(cache_dir: Path, path: Path, label: str,
                        variant: str, *, size: int,
                        colour_constancy: Optional[str] = None,
                        surface_lum_only: bool = True,
-                       descriptor_version: str = "v1") -> ViewGraph:
+                       descriptor_version: str = "v1",
+                       load_size: Optional[int] = None) -> ViewGraph:
     pm = load_or_build_places(
         cache_dir, path, label, variant, size=size,
         colour_constancy=colour_constancy,
         surface_lum_only=surface_lum_only,
-        descriptor_version=descriptor_version)
+        descriptor_version=descriptor_version,
+        load_size=load_size)
     scales = CT.readout_scales_for(descriptor_version)
     temps = CT.readout_temperature_for(descriptor_version)
     #: [Build F3 / #9] geoms key carries the edge-graph mode + descriptor
     #: version + code digests (was: scales/temps only -- stale geometries
     #: survived continuity/perception edits).
-    key = _sha1(dict(label=label, variant=variant, size=size,
-                     edge_graph_mode="hybrid",
-                     colour_constancy=colour_constancy,
-                     surface_lum_only=bool(surface_lum_only),
-                     descriptor_version=descriptor_version,
-                     scales=scales, temps=temps,
-                     code_digests=_code_digests()))
+    _gd = dict(label=label, variant=variant, size=size,
+               edge_graph_mode="hybrid",
+               colour_constancy=colour_constancy,
+               surface_lum_only=bool(surface_lum_only),
+               descriptor_version=descriptor_version,
+               scales=scales, temps=temps,
+               code_digests=_code_digests())
+    if load_size is not None:
+        _gd["load_size"] = int(load_size)
+    key = _sha1(_gd)
     fp = cache_dir / "geoms" / (key + ".json")
     if fp.exists():
         raw = json.loads(fp.read_text("utf-8"))
         geoms = {ch: CT.ChannelGeometry.from_dict(raw["channels"][ch])
                  for ch in CHANNELS}
         return ViewGraph(pm, geoms)
-    view = frontend.load_view(str(path))
+    view = frontend.load_view(str(path), size=load_size)
     geoms = CON.build_channel_geometries(
         pm, str(path), edge_graph_mode="hybrid", view_fields=view.fields)
     _json_write(fp, {"channels": {ch: geoms[ch].to_dict()
@@ -308,13 +318,25 @@ def _dim_agreement_mean(d2: np.ndarray, temp: float) -> float:
     return float(np.mean(np.exp(-d2 / max(temp, 1e-12))))
 
 
+#: [Build H] epipolar band half-width as an extent fraction for the
+#: pose-known oracle arm.  Calibrated on FIT same-object pairs: the
+#: smallest width containing geometrically-consistent camera-free pairs
+#: (containment -> 1.00 on eth_3_3/eth_4_3/eth_4_6); narrower (0.05)
+#: excludes true mates through percept-centroid shift (top1 0.167).
+POSE_WIDTH_EXTENT_FRAC = 0.2
+
+
 def _match_pair(ga: ViewGraph, gb: ViewGraph, *,
-                   llr_profile=None, orbit_views=None) -> Optional[Dict[str, Any]]:
+                   llr_profile=None, orbit_views=None, query_weighting: bool = False,
+                   pose_known_views=None) -> Optional[Dict[str, Any]]:
     try:
         return COR.match_pair(
             ga.places, gb.places, geoms_a=ga.channels, geoms_b=gb.channels,
             vote_mode="per_channel", llr_profile=llr_profile,
-            c_out=(0.0 if llr_profile is not None else None), orbit_views=orbit_views)
+            c_out=(0.0 if llr_profile is not None else None), orbit_views=orbit_views,
+            query_weighting=bool(query_weighting),
+            pose_known_views=pose_known_views,
+            pose_band_width_extent_frac=POSE_WIDTH_EXTENT_FRAC)
     except COR.NoCorrespondence:
         return None
 
@@ -328,12 +350,14 @@ _WORKER_PROFILE = None
 
 
 def _score_one(task) -> Dict[str, Any]:
-    la, va, lb, vb, warp, orbit_views = task
+    (la, va, lb, vb, warp, orbit_views, pose_views, qw) = task
     ga = _WORKER_VIEWS[(la, va)]
     gb = _WORKER_VIEWS[(lb, vb)]
     prof = _WORKER_PROFILE
     res = _match_pair(ga, gb, llr_profile=prof,
-                         orbit_views=orbit_views)
+                         orbit_views=orbit_views,
+                         query_weighting=bool(qw),
+                         pose_known_views=pose_views)
     if res is None:
         return dict(ok=False)
     sc = res["scores"]
@@ -371,6 +395,11 @@ def _score_one(task) -> Dict[str, Any]:
     rec["orbit"] = (None if not od else {
         "observable_frac": float(od.get("observable_frac", 0.0)),
         "n_observable": int(od.get("n_observable", 0))})
+    qw = res.get("query_weights")
+    _qwmap = (qw.get("channel_weights") or qw.get("weights") or {}) if qw else {}
+    rec["query_weights"] = (None if not _qwmap else {
+        ch: float(_qwmap.get(ch, 1.0)) for ch in CHANNELS})
+    rec["pose_known"] = res.get("pose_known")
     return rec
 
 
@@ -509,7 +538,8 @@ def calibrate_fit(eth: Path, cache_dir: Path, size: int,
         cross_specs.append((la, va, lb, vb, False, "cross_category"))
     specs.extend(cross_specs)
 
-    tasks = [(la, va, lb, vb, False, None) for la, va, lb, vb, _s, _t in specs]
+    tasks = [(la, va, lb, vb, False, None, None, False)
+             for la, va, lb, vb, _s, _t in specs]
     records = _score_tasks(tasks, views, None, workers)
     cov_vals: List[float] = []
     cov_labels: List[bool] = []
@@ -892,7 +922,9 @@ def evaluate_top1(views: Dict[Tuple[str, str], ViewGraph],
                   confirm: Dict[str, List[Path]], *,
                   profile, workers: int,
                   warp: bool,
-                  conditions: Sequence[str]) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+                  conditions: Sequence[str],
+                  query_weighting: bool = False,
+                  pose_known: bool = False) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     """Object-level top-1 retrieval per turn condition (Build G).
 
     Query = base view of each CONFIRM object; candidates = every CONFIRM
@@ -928,11 +960,14 @@ def evaluate_top1(views: Dict[Tuple[str, str], ViewGraph],
             orbit_views = ("000-000", "000-000")
         else:
             orbit_views = None
-        tasks = [(q, "base", c, cond, bool(warp), orbit_views)
+        pose_views = (("000-000", "090-022")
+                      if (pose_known and cond == "oop") else None)
+        tasks = [(q, "base", c, cond, bool(warp), orbit_views,
+                  pose_views, bool(query_weighting))
                  for q in labels for c in labels]
         recs = _score_tasks(tasks, views, profile, workers)
         score: Dict[Tuple[str, str], Dict[str, Any]] = {}
-        for (q, _va, c, _vb, _w, _o), rec in zip(tasks, recs):
+        for (q, _va, c, _vb, _w, _o, _p, _qw), rec in zip(tasks, recs):
             relation = ("same_instance" if q == c else
                         "samecat_diffobj" if cat_of[q] == cat_of[c]
                         else "crosscat")
@@ -1032,10 +1067,29 @@ def evaluate_top1(views: Dict[Tuple[str, str], ViewGraph],
                                     if all_conflicts else None),
             colour_abstained_frac_pairs=float(np.mean([
                 1.0 if "COLOUR" in (r.get("abstained_channels") or ())
-                else 0.0 for r in score.values() if r.get("ok")] or [0.0])))
+                else 0.0 for r in score.values() if r.get("ok")] or [0.0])),
+            query_weights_mean_channels={
+                ch: (float(np.mean([r["query_weights"][ch] for r in pos_recs
+                                    if r.get("ok") and r.get("query_weights")]))
+                     if any(r.get("ok") and r.get("query_weights")
+                            for r in pos_recs) else None)
+                for ch in CHANNELS},
+            pose_known_allowed_frac_mean=(
+                float(np.mean([r["pose_known"]["allowed_frac"]
+                               for r in score.values()
+                               if r.get("ok") and r.get("pose_known")]))
+                if any(r.get("ok") and r.get("pose_known")
+                       for r in score.values()) else None),
+            pose_known_mean_candidates_per_query=(
+                float(np.mean([r["pose_known"]["mean_candidates_per_query"]
+                               for r in score.values()
+                               if r.get("ok") and r.get("pose_known")]))
+                if any(r.get("ok") and r.get("pose_known")
+                       for r in score.values()) else None))
         out_conditions[cond] = cond_out
         print("[top1%s] cond=%s COMBINED top1=%s margin=%s" % (
-            "+warp" if warp else "", cond,
+            ("+warp" if warp else "") + ("+pose_known" if pose_known else "")
+            + ("+qw" if query_weighting else ""), cond,
             cond_out["COMBINED"]["top1_accuracy"],
             cond_out["COMBINED"]["margin_mean"]))
     abstention = {}
@@ -1045,7 +1099,8 @@ def evaluate_top1(views: Dict[Tuple[str, str], ViewGraph],
             colour_abstained_frac_mean=float(np.mean(vals)) if vals else None,
             colour_abstained_frac_max=float(np.max(vals)) if vals else None)
     summary = dict(
-        warp=bool(warp),
+        warp=bool(warp), query_weighting=bool(query_weighting),
+        pose_known=bool(pose_known),
         conditions=out_conditions,
         colour_abstained_frac_by_variant=abstention,
         n_queries_per_condition=len(labels),
@@ -1131,6 +1186,18 @@ def label_conditioned_correlations(records: Sequence[Dict[str, Any]],
                                 "averaged over CONFIRM objects")))
 
 
+def _bnd_surf_samecat(records, conditions_):
+    pool = [r for r in records
+            if r.get("relation") == "samecat_diffobj"
+            and r.get("condition") in conditions_ and r.get("ok")]
+    m = _corr_matrix(pool)
+    return dict(
+        n_pairs=m["n_pairs"],
+        BOUNDARY_SURFACE_abs_corr=m["checks"]["BOUNDARY_vs_SURFACE_abs_corr"],
+        COLOUR_SURFACE_abs_corr=m["checks"]["COLOUR_vs_SURFACE_abs_corr"],
+        matrix=m["matrix"])
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = _parse_args(argv)
     eth = _find_eth80(args.eth_path)
@@ -1143,51 +1210,76 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     fit_data = calibrate_fit(eth, cache_dir, args.size, fit,
                                 args.refit, workers=args.workers)
     profile = _apply_fit(fit_data)
-    print("[fit] coverage LLR |knots|=%d dustbin LLR |knots|=%d c_out=0"
+    print("[fit] coverage LLR |knots|=%d dustbin LLR |knots|=%d c_out=0 "
+          "temps=%s"
           % (len(fit_data["coverage_llr"]["llr"]),
-             len(fit_data["dustbin_llr"]["llr"])))
-
-    motif_diag = diagnose_motif_llr(eth, cache_dir, args.size, fit, fit_data)
-    rv = motif_diag["rotated_verdict"]
-    print("[diag1] motif |LLR| median=%.4f p95=%.4f max=%.4f park=%s "
-          "rotated_park=%s (inplane_same=%.4f vs cross_base=%.4f)"
-          % (motif_diag["abs_llr_distribution"]["median"],
-             motif_diag["abs_llr_distribution"]["p95"],
-             motif_diag["abs_llr_distribution"]["max"],
-             motif_diag["recommend_park_motif"],
-             rv["park_rotated_motifs"],
-             rv["base_inplane_same_mean_jaccard"] or -1,
-             rv["base_base_cross_mean_jaccard"] or -1))
+             len(fit_data["dustbin_llr"]["llr"]),
+             {k: round(v, 4) for k, v in fit_data["temps"].items()}))
 
     views = _confirm_views(cache_dir, eth, confirm, args.size)
     confirm_labels = sorted({lab for lab, _v in views})
-    residual_diag, _ = diagnose_post_affine_residual(
-        views, confirm_labels, llr_profile=profile)
-    print("[diag2] post-affine residual classes=%s norm_median=%.4f "
-          "norm_p90=%.4f"
-          % (residual_diag["class_fractions"],
-             residual_diag["residual_norm_distribution"]["median"],
-             residual_diag["residual_norm_distribution"]["p90"]))
+    const_counts = {}
+    for (lab, variant), vg in sorted(views.items()):
+        if variant == "warm":
+            const_counts[vg.places.colour_constancy] = \
+                const_counts.get(vg.places.colour_constancy, 0) + 1
+    print("[warm] effective_constancy counts on CONFIRM warm views: %s"
+          % const_counts)
 
-    top1_base, base_records = evaluate_top1(
+    # Arm A: camera-free baseline (qw off)
+    top1_a, recs_a = evaluate_top1(
         views, confirm, profile=profile, workers=args.workers, warp=False,
-        conditions=("inplane", "warm", "oop"))
-    # base->base positives for the warm-shift score level
-    bb_tasks = [(q, "base", q, "base", False, None) for q in confirm_labels]
+        conditions=("inplane", "warm", "oop"), query_weighting=False)
+    bb_tasks = [(q, "base", q, "base", False, None, None, False)
+                for q in confirm_labels]
     bb_recs_raw = _score_tasks(bb_tasks, views, profile, args.workers)
     basebase_pos = []
-    for (q, _a, _c, _b, _w, _o), rec in zip(bb_tasks, bb_recs_raw):
+    for (q, _a, _c, _b, _w, _o, _p, _qw), rec in zip(bb_tasks, bb_recs_raw):
         r = dict(rec)
         r["q"] = q
         basebase_pos.append(r)
-    corr = label_conditioned_correlations(base_records, views,
-                                          basebase_pos, confirm_labels)
-    top1_warp, _warp_records = evaluate_top1(
+    corr_a = label_conditioned_correlations(recs_a, views, basebase_pos,
+                                            confirm_labels)
+    # Arm B: query_weighting=True
+    top1_b, recs_b = evaluate_top1(
+        views, confirm, profile=profile, workers=args.workers, warp=False,
+        conditions=("inplane", "warm", "oop"), query_weighting=True)
+    # Arm C: qw + bounded local warp (camera-free)
+    top1_c, _recs_c = evaluate_top1(
         views, confirm, profile=profile, workers=args.workers, warp=True,
-        conditions=("inplane", "oop"))
+        conditions=("inplane", "oop"), query_weighting=True)
+    # Arm D: POSE-KNOWN ORACLE (oop only; rot90 has no elev-azim pose)
+    top1_d, _recs_d = evaluate_top1(
+        views, confirm, profile=profile, workers=args.workers, warp=True,
+        conditions=("oop",), query_weighting=True, pose_known=True)
+    # Arm E: SURFACE[4:7] neutralized (scales -> inf); qw off, warm+inplane
+    surf_before = CT.READOUT_SCALES["SURFACE"]
+    CT.READOUT_SCALES["SURFACE"] = tuple(
+        (1e9 if i in (4, 5, 6) else float(v))
+        for i, v in enumerate(surf_before))
+    try:
+        top1_e, recs_e = evaluate_top1(
+            views, confirm, profile=profile, workers=args.workers, warp=False,
+            conditions=("warm", "inplane"), query_weighting=False)
+    finally:
+        CT.READOUT_SCALES["SURFACE"] = surf_before
+    surf_check = dict(
+        definition=("SURFACE dims 4:7 (log-luminance structure tensor over "
+                    "BOUNDARY's disk) neutralized by infinite scale "
+                    "(similarity-equivalent to zeroing the dims); same maps, "
+                    "same FIT, qw off; correlations restricted to the "
+                    "warm+inplane same-category-different-object pool."),
+        before=_bnd_surf_samecat(recs_a, ("warm", "inplane")),
+        after=_bnd_surf_samecat(recs_e, ("warm", "inplane")),
+        surface_top1_before={
+            cond: top1_a["conditions"][cond]["SURFACE"]["top1_accuracy"]
+            for cond in ("warm", "inplane")},
+        surface_top1_after={
+            cond: top1_e["conditions"][cond]["SURFACE"]["top1_accuracy"]
+            for cond in ("warm", "inplane")})
 
     out = dict(
-        schema="pc_eval_build_g_v1",
+        schema="pc_eval_build_h_v1",
         engine=dict(descriptor_version="v1", dims=dict(CT.READOUT_DIMS_V1),
                     c_out_for_profile=0.0,
                     fit_path=str(cache_dir / "fit.json")),
@@ -1198,13 +1290,903 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             confirm_folders_used=list(CONFIRM_FOLDERS[:args.per_category]),
             note="strictly disjoint; maps/ excluded; objects 7-10 unused"),
         fit_calibration=fit_data,
-        diagnostic_1_motif_llr=motif_diag,
-        diagnostic_2_post_affine_residual=residual_diag,
-        top1_baseline=top1_base,
-        top1_local_warp_orbit=top1_warp,
-        correlations_label_conditioned=corr)
+        warm_effective_constancy_counts=const_counts,
+        arm_A_camera_free_qw_off=top1_a,
+        arm_B_camera_free_qw_on=top1_b,
+        arm_C_qw_on_local_warp=top1_c,
+        arm_D_pose_known_oracle=dict(
+            top1=top1_d,
+            note=("ORACLE UPPER BOUND ONLY: known camera angles restrict "
+                  "candidates upstream via bundle3d.filter_candidates. "
+                  "oop-only: in-plane rot90 is a camera roll, outside the "
+                  "elev-azim model, so no pose_known arm exists for it.")),
+        arm_E_surface47_neutralized=top1_e,
+        surface47_check=surf_check,
+        correlations_label_conditioned_armA=corr_a)
     _json_write(out_path, out)
     print("[done] wrote %s" % out_path)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+```
+
+### `scripts/pc_eval_build_i.py:1-876`
+
+```python
+"""Build I evaluation (Steps 0-6).  Run:
+
+    .venv/bin/python scripts/pc_eval_build_i.py [--workers 2]
+
+Reuses the Build H harness helpers (pools, cache, profile) by import so
+the split (FIT 1-3 / CONFIRM 4-6 per category), image variants and the
+v2 calibration are identical to Build H.  Writes
+``docs/verification/i-results.json``.
+
+Arms (reported separately, never blended):
+  Step 0  Arm D re-verification (pose-known oracle, oop) post leak-fix,
+          plus a hard ``pairs subseteq allowed`` check on positive pairs.
+  Step 1  summary_sig shortlist Recall@1/3/5/8 on CONFIRM ring views.
+  Step 2  canonical-frame chaining over adjacent ~22deg orbit pairs:
+          rigidity-residual distribution, fused-pin counts, adjacent
+          orbit_depth observable_frac vs Build G blind-90deg 0.053.
+  Step 3  coarse-to-fine verification: (a) held-out intermediate angle
+          (090-045) interpolation; (b) wide-baseline (090-090 query vs
+          090-000 gallery) BAG head-to-head.  Reported separately.
+  Step 4  two-tier scrambled-parts controls (descriptor-level anchor
+          permutation; image-level patch permutation, features
+          re-measured by a full placemap build): BAG vs 3D separately.
+  Step 5  measured rigidity floor (Step 2 p99) for the dorsal hook.
+  Step 6  isolated warm corruption-aware weighting (cohort
+          query_weights): equal / standard / agreement_scaled fused
+          top-1 vs COMBINED / STRUCTURE / COLOUR / BAG.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import math
+import sys
+import time
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+_spec = importlib.util.spec_from_file_location(
+    "pc_eval_build_h", ROOT / "scripts" / "pc_eval_build_h.py")
+H = importlib.util.module_from_spec(_spec)
+sys.modules["pc_eval_build_h"] = H   # so fork-pool pickling finds _score_one
+_spec.loader.exec_module(H)
+
+from matching.m70 import bundle3d as B3D                 # noqa: E402
+from matching.m70 import correspondence as COR           # noqa: E402
+from matching.m70 import dorsal as D                     # noqa: E402
+from matching.m70 import evaluation as EV                # noqa: E402
+from matching.m70 import placemap as PM                  # noqa: E402
+from matching.m70 import verify3d as V                   # noqa: E402
+from matching.m70.query_weighting import query_weights   # noqa: E402
+from matching.m70.placemap_v2_precompute import PLACE_MIN
+
+CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
+RING_VIEWS = ["090-%03d" % a for a in
+              (0, 22, 45, 68, 90, 112, 135, 158, 180, 202, 225, 248, 270,
+               292, 315, 338)]
+CHAIN_SEGMENT = ["000-000", "022-000", "045-000", "068-000", "090-000"]
+# ^ azimuth-0 meridian, adjacent ~22deg elevation steps (parallax sin~0.37).
+# Elevation-90 azimuth steps are roll-only under bundle3d._camera
+# (sin_angle ~ 0, orbit_depth can never observe) -- not a usable orbit.
+REF_TAG = CHAIN_SEGMENT[0]
+HELD_OUT_TAG = "045-000"
+WIDE_QUERY_TAG = "090-000"
+GALLERY_TAGS = ["000-000", "022-000", "045-000", "068-000", "090-000",
+                "022-090", "045-090", "068-090",
+                "022-180", "045-180", "068-180",
+                "035-045", "035-135"]
+# ^ 13 hemisphere-spanning views/object (meridian + azimuth-90/180 columns
+# + elevation-35 pair).  Trimmed from 24 for cold-build cost; documented.
+PHASE_OOP = ("000-000", "090-022")       # Build H Arm D pose-known oracle pair
+
+
+def _log(msg):
+    print("[%s] %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
+
+
+def _pm(vg):
+    """ViewGraph -> its PlaceMap (PlaceMaps pass through)."""
+    return vg if hasattr(vg, "readouts") else vg.places
+
+
+# --------------------------------------------------------------------- views
+def _ring_path(folder: Path, tag: str) -> Path:
+    hits = sorted(folder.glob("-%s.png" % tag)) or sorted(
+        folder.glob("*%s.png" % tag))
+    if not hits:
+        raise FileNotFoundError("no %s view in %s" % (tag, folder))
+    return hits[0]
+
+
+def _load_ring(cache_dir, folder, label, tag, *, geoms):
+    """Ring views at 128x128 (the Build H/G working scale: orbit_depth's
+    sigma_px / max_rigidity_px gates are tuned there; native 256px builds
+    are ~100x slower and trip the 3px rigidity gate -> zero pins)."""
+    img_dir = Path(cache_dir) / "images"
+    img_dir.mkdir(parents=True, exist_ok=True)
+    f128 = img_dir / ("%s_%s@128_128x128.png" % (label, tag))
+    if not f128.exists():
+        from PIL import Image
+        with Image.open(_ring_path(folder, tag)) as im:
+            Image.fromarray(
+                np.asarray(im.convert("RGB").resize((128, 128)))).save(f128)
+    variant = "%s@128" % tag
+    if geoms:
+        return H.load_or_build_view(cache_dir, f128, label, variant,
+                                    size=128, descriptor_version="v1")  # [Part 3] was "v2"
+    return H.load_or_build_places(cache_dir, f128, label, variant, size=128,
+                                  descriptor_version="v1")  # [Part 3] was "v2"
+
+
+def _view_summary(pm):
+    """View-level summary_sig: per-slot mean of pin summary mean/stds over
+    slots available in >= half the pins (retrieval-only, Step 1)."""
+    sigs, masks = [], []
+    for r in pm.readouts:
+        avail = tuple(not (ch == "COLOUR" and r.colour[7] > 0.5)
+                      for ch in CHANNELS)
+        sig = []
+        for ch, ok in zip(CHANNELS, avail):
+            v = getattr(r, ch.lower())
+            sig.extend((float(np.mean(v)), float(np.std(v))) if ok
+                       else (0.0, 0.0))
+        sigs.append(sig)
+        masks.append(avail)
+    sigs = np.asarray(sigs, dtype=float)
+    masks = np.asarray(masks, dtype=bool)
+    out = np.zeros(8)
+    for c in range(4):
+        rows = masks[:, c]
+        if rows.mean() >= 0.5:
+            out[2 * c:2 * c + 2] = sigs[rows][:, 2 * c:2 * c + 2].mean(axis=0)
+    return out, tuple(bool((masks[:, c].mean() >= 0.5)) for c in range(4))
+
+
+def _summary_distance(sa, ma, sb, mb):
+    dims = []
+    for c in range(4):
+        if ma[c] and mb[c]:
+            dims.extend((2 * c, 2 * c + 1))
+    if not dims:
+        return math.inf
+    d = np.asarray(sa)[dims] - np.asarray(sb)[dims]
+    return float(np.sqrt(np.mean(d ** 2)))
+
+
+# ------------------------------------------------------------------- Step 0
+def step0_arm_d(cache_dir, views, confirm, profile, workers):
+    _log("Step 0: Arm D re-verification (pose-known oracle, oop)")
+    out, recs = H.evaluate_top1(
+        views, confirm, profile=profile, workers=workers, warp=True,
+        conditions=("oop",), query_weighting=True, pose_known=True)
+    cond = out["conditions"]["oop"]
+    pos = [r for r in recs if r.get("relation") == "same_instance"
+           and r.get("ok")]
+    orbit_fracs = [r["orbit"]["observable_frac"] for r in pos
+                   if r.get("orbit") is not None]
+    vote_conf = [r["vote_conflict"] for r in pos
+                 if r.get("vote_conflict") is not None]
+    violations, checked = 0, 0
+    for r in pos:
+        lab = r["q"]
+        ga, gb = views[(lab, "base")], views[(lab, "oop")]
+        res = H._match_pair(ga, gb, llr_profile=profile, local_warp=True,
+                               query_weighting=True,
+                               pose_known_views=PHASE_OOP)
+        if res is None:
+            continue
+        allowed = B3D.filter_candidates(_pm(ga), _pm(gb), *PHASE_OOP,
+                                        width_extent_frac=0.2)
+        checked += 1
+        for qa, qb in dict(res["alignment"].pairs).items():
+            if qb not in allowed.get(qa, ()):
+                violations += 1
+    _log("Step 0: Arm D COMBINED top1=%.3f orbit=%.3f subset violations=%d/%d"
+         % (cond["COMBINED"]["top1_accuracy"],
+            float(np.mean(orbit_fracs)) if orbit_fracs else -1, violations,
+            checked))
+    return dict(
+        arm_d_post_fix={m: cond[m] for m in ("COMBINED", "BAG")},
+        orbit_depth_observable_frac_mean=(
+            cond["_pairs"]["orbit_observable_frac_pos_mean"]),
+        orbit_depth_observable_frac_per_query=orbit_fracs,
+        vote_conflict_mean=cond["_pairs"]["vote_conflict_pos_mean"],
+        pairs_subset_violations=violations,
+        pairs_subset_pairs_checked=checked,
+        build_h_pre_fix=dict(top1_combined=0.292,
+                             orbit_observable_frac=0.153,
+                             vote_conflict_pos=0.333),
+        note=("Build H Arm D numbers were computed WITH the Step 0 leak "
+              "(finite-0.0 masked features inside _refine); deltas here "
+              "are leak-fix effects, not matcher changes."))
+
+
+# ------------------------------------------------------------------- Step 1
+def step1_recall(cache_dir, eth, confirm, cats):
+    _log("Step 1: summary_sig shortlist recall on CONFIRM ring views")
+    gallery = []
+    for cat in cats:
+        for folder in confirm[cat]:
+            label = "eth_%s_%s" % (cat, folder.name)
+            for tag in GALLERY_TAGS:
+                try:
+                    pm = _load_ring(cache_dir, folder, label, tag,
+                                    geoms=False)
+                except FileNotFoundError:
+                    continue
+                sig, mask = _view_summary(pm)
+                gallery.append((label, tag, sig, mask))
+    hits = {k: [] for k in (1, 3, 5, 8)}
+    first_rank = []
+    for i, (lab, tag, sig, mask) in enumerate(gallery):
+        dists = sorted(
+            ((_summary_distance(sig, mask, g[2], g[3]), j)
+             for j, g in enumerate(gallery) if j != i))
+        rank = next((r + 1 for r, (_, j) in enumerate(dists)
+                     if gallery[j][0] == lab), None)
+        first_rank.append(rank if rank is not None else len(dists) + 1)
+        for k in hits:
+            hits[k].append(1.0 if (rank is not None and rank <= k) else 0.0)
+    out = dict(gallery_views=len(gallery),
+               objects=sorted({g[0] for g in gallery}),
+               views_per_object=len(GALLERY_TAGS),
+               recall_at={("K%d" % k): float(np.mean(v))
+                          for k, v in hits.items()},
+               mean_first_hit_rank=float(np.mean(first_rank)),
+               median_first_hit_rank=float(np.median(first_rank)))
+    _log("Step 1: recall=%s mean_rank=%.2f" % (out["recall_at"],
+                                               out["mean_first_hit_rank"]))
+    return out
+
+
+# ------------------------------------------------------------------- Step 2
+class _UnionFind:
+    def __init__(self):
+        self.parent = {}
+
+    def find(self, x):
+        p = self.parent.setdefault(x, x)
+        if p != x:
+            self.parent[x] = p = self.find(p)
+        return p
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.parent[rb] = ra
+
+
+def _chain_object(cache_dir, folder, label, profile, *, segment,
+                  exclude_tags=frozenset()):
+    """Canonical-frame cloud for one object from adjacent orbit pairs
+    (pose-known gallery construction).  Returns cloud keyed by pin root,
+    place->root membership, rigidity residuals, camera-free adjacent
+    orbit_depth observable fractions."""
+    views = {tag: _load_ring(cache_dir, folder, label, tag, geoms=True)
+             for tag in segment}
+    ref = segment[0]
+    uf = _UnionFind()
+    raw_obs: List[Tuple[str, str, Any]] = []   # (place_id, tag, observation)
+    residuals: List[float] = []
+    orbit_fracs_cf: List[float] = []
+    pairs = [(segment[i], segment[i + 1]) for i in range(len(segment) - 1)]
+    for va, vb in pairs:
+        if va in exclude_tags or vb in exclude_tags:
+            continue
+        ga, gb = views[va], views[vb]
+        ma, mb = _pm(ga), _pm(gb)
+        res = H._match_pair(ga, gb, llr_profile=profile,
+                               pose_known_views=(va, vb))
+        if res is None:
+            continue
+        align = res["alignment"]
+        for a, b in dict(align.pairs).items():
+            uf.union(a, b)
+        rev = SimpleNamespace(
+            pairs={b: a for a, b in dict(align.pairs).items()})
+        for mx, my, al, vx, vy in ((ma, mb, align, va, vb),
+                                   (mb, ma, rev, vb, va)):
+            _lifted, depths, _meta = D.orbit_depth(mx, my, al, vx, vy)
+            pmap = {p.place_id: p for p in mx.places}
+            for dep in depths:
+                if dep.reason in ("ok", "high_rigidity_residual"):
+                    residuals.append(float(dep.rigidity_err))
+                if not dep.observable:
+                    continue
+                place = pmap[dep.place_id]
+                obs = B3D.reframe_depth(dep, place.anchor, mx.centroid,
+                                        vx, ref)
+                raw_obs.append((dep.place_id, "aux:%s/%s" % (va, vb), obs))
+    for va, vb in pairs:
+        if va in exclude_tags or vb in exclude_tags:
+            continue
+        ga, gb = views[va], views[vb]
+        res_cf = H._match_pair(ga, gb, llr_profile=profile,
+                                  orbit_views=(va, vb))
+        if res_cf is not None and res_cf.get("orbit_depth") is not None:
+            orbit_fracs_cf.append(
+                float(res_cf["orbit_depth"]["observable_frac"]))
+    obs_by_pin: Dict[str, List[Tuple[str, Any]]] = {}
+    for pid, tag, obs in raw_obs:
+        root = uf.find(pid)
+        # fuse_depths requires ONE place_id per call: pin-level fusion
+        # rewrites source place ids to the pin root (documented).
+        obs_by_pin.setdefault(root, []).append(
+            (tag, replace(obs, place_id=root)))
+    membership = {pid: uf.find(pid) for pid in uf.parent}
+    cloud: Dict[str, tuple] = {}
+    fused_ok = 0
+    for pin, obs_list in obs_by_pin.items():
+        fused = B3D.fuse_depths(obs_list, overlap_inflation=math.sqrt(2.0))
+        if fused.observable:
+            fused_ok += 1
+        #: [Build O] information-form fusion over the reframed
+        #: observations (full cov_ref weighting; clean fallbacks
+        #: inside) -- replaces the unweighted point mean.
+        cloud[pin] = B3D.fuse_chained_points([o for _t, o in obs_list])[0]
+    return dict(views=views, cloud=cloud, membership=membership,
+                residuals=residuals, orbit_fracs_cf=orbit_fracs_cf,
+                n_pins=len(obs_by_pin), n_fused_observable=fused_ok,
+                ref=ref)
+
+
+def step2_chaining(cache_dir, eth, confirm, cats, profile):
+    _log("Step 2: canonical-frame chaining (adjacent ~22deg pairs)")
+    all_res, all_frac, per_object, chains = [], [], {}, {}
+    for cat in cats:
+        for folder in confirm[cat]:
+            label = "eth_%s_%s" % (cat, folder.name)
+            ch = _chain_object(cache_dir, folder, label, profile,
+                               segment=CHAIN_SEGMENT)
+            chains[label] = ch
+            all_res.extend(ch["residuals"])
+            all_frac.extend(ch["orbit_fracs_cf"])
+            per_object[label] = dict(
+                n_pins=ch["n_pins"],
+                n_fused_observable=ch["n_fused_observable"],
+                n_rigidity_residuals=len(ch["residuals"]),
+                orbit_frac_cf_mean=(float(np.mean(ch["orbit_fracs_cf"]))
+                                    if ch["orbit_fracs_cf"] else None))
+            _log("  %s pins=%d fused=%d orbit_cf=%.3f"
+                 % (label, ch["n_pins"], ch["n_fused_observable"],
+                    per_object[label]["orbit_frac_cf_mean"] or -1))
+    arr = np.asarray(all_res, dtype=float)
+    out = dict(
+        segment=CHAIN_SEGMENT, ref_frame=CHAIN_SEGMENT[0],
+        overlap_inflation=math.sqrt(2.0),
+        rigidity_residual_px=dict(
+            n=int(len(arr)), median=float(np.median(arr)),
+            p90=float(np.percentile(arr, 90)),
+            p99=float(np.percentile(arr, 99)), max=float(arr.max())),
+        adjacent_orbit_depth_observable_frac_mean=(
+            float(np.mean(all_frac)) if all_frac else None),
+        build_g_blind_90deg_observable_frac=0.053,
+        per_object=per_object, chains=chains,
+        note=("Residuals are epipolar-perpendicular triangulation errors "
+              "(matcher noise + correspondence error floor), NOT object "
+              "non-rigidity: ETH-80 objects are rigid.  Cloud pin xyz = "
+              "mean of reframed point_ref observations; fused z from "
+              "fuse_depths(overlap_inflation=sqrt(2)) in the ref frame."))
+    _log("Step 2: residual median=%.3f p90=%.3f p99=%.3f orbit_cf=%.3f"
+         % (out["rigidity_residual_px"]["median"],
+            out["rigidity_residual_px"]["p90"],
+            out["rigidity_residual_px"]["p99"],
+            out["adjacent_orbit_depth_observable_frac_mean"] or -1))
+    return out
+
+
+# ------------------------------------------------------------------- Step 3
+def _depth_order_edges(ref_pm, query_pm, align):
+    try:
+        field = D.tracked(ref_pm, query_pm, align)
+        scene = D.analyze(ref_pm, field)
+        return [(e.a, e.b) for e in scene.geometry.edges
+                if e.kind == "depth_order"]
+    except Exception:
+        return []
+
+
+def _verify_with_membership(chain, query_vg, ref_vg, profile):
+    if not chain.get("cloud"):
+        return None
+    res = H._match_pair(ref_vg, query_vg, llr_profile=profile)
+    if res is None:
+        return None
+    align = res["alignment"]
+    q_pm, r_pm = _pm(query_vg), _pm(ref_vg)
+    amap = {p.place_id: p.anchor for p in q_pm.places}
+    corr = {}
+    for ref_pid, q_pid in dict(align.pairs).items():
+        root = chain["membership"].get(ref_pid)
+        if root is not None and root not in corr and root in chain["cloud"]:
+            corr[root] = amap[q_pid]
+    edges = []
+    for a, b in _depth_order_edges(r_pm, q_pm, align):
+        ra = chain["membership"].get(a)
+        rb = chain["membership"].get(b)
+        if ra and rb and ra != rb:
+            edges.append((ra, rb))
+    scale = float(q_pm.extent) / float(r_pm.extent)
+    return V.verify_cloud(
+        chain["cloud"], corr, scale=scale,
+        visibility_radius_px=float(q_pm.extent) / 32.0,
+        dustbin_llr=profile.dustbin,
+        depth_order_edges=edges, accept_median_px=3.0)
+
+
+def step3_verification(cache_dir, eth, confirm, cats, profile, chains):
+    _log("Step 3: coarse-to-fine verification arms")
+    objects = []
+    for cat in cats:
+        for folder in confirm[cat]:
+            objects.append((cat, folder, "eth_%s_%s" % (cat, folder.name)))
+    summaries = {}
+    for cat, folder, label in objects:
+        pm = _load_ring(cache_dir, folder, label, REF_TAG, geoms=False)
+        summaries[label] = (pm,) + _view_summary(pm)
+
+    def shortlist(query_pm, k=8):
+        sig, mask = _view_summary(query_pm)
+        ranked = sorted(objects, key=lambda o: _summary_distance(
+            sig, mask, summaries[o[2]][1], summaries[o[2]][2]))
+        return [o[2] for o in ranked[:k]]
+
+    # held-out chains: NO pair touches 090-045 (interpolation honesty)
+    _log("Step 3: building held-out chains (%s excluded)" % HELD_OUT_TAG)
+    held = {}
+    for cat, folder, label in objects:
+        held[label] = _chain_object(
+            cache_dir, folder, label, profile, segment=CHAIN_SEGMENT,
+            exclude_tags=frozenset({HELD_OUT_TAG}))
+
+    interp = []
+    for cat, folder, label in objects:
+        query_vg = held[label]["views"][HELD_OUT_TAG]
+        cand = shortlist(_pm(query_vg))
+        results = {}
+        for clab in cand:
+            vr = _verify_with_membership(
+                held[clab], query_vg, held[clab]["views"][REF_TAG],
+                profile)
+            if vr is not None:
+                results[clab] = vr
+        ranked = sorted(results, key=lambda c: (
+            not results[c].accepted, -results[c].score))
+        true_res = results.get(label)
+        interp.append(dict(
+            query=label, shortlist=cand,
+            true_object_rank=(ranked.index(label) + 1)
+            if label in ranked else None,
+            true_accepted=(bool(true_res.accepted) if true_res else None),
+            true_median_residual_px=(true_res.median_residual_px
+                                     if true_res else None),
+            true_depth_order=(list(true_res.depth_order) if true_res
+                              else None)))
+        _log("  interp %s rank=%s accepted=%s resid=%s"
+             % (label, interp[-1]["true_object_rank"],
+                interp[-1]["true_accepted"],
+                interp[-1]["true_median_residual_px"]))
+
+    wide = []
+    bag_wins = ver_wins = 0
+    for cat, folder, label in objects:
+        query_vg = chains[label]["views"][WIDE_QUERY_TAG]
+        q_pm = _pm(query_vg)
+        bag_scores = {clab: EV.bag_score(q_pm, summaries[clab][0])
+                      for clab in summaries}
+        bag_top = max(bag_scores, key=bag_scores.get)
+        cand = shortlist(q_pm)
+        results = {}
+        for clab in cand:
+            vr = _verify_with_membership(
+                chains[clab], query_vg, chains[clab]["views"][REF_TAG],
+                profile)
+            if vr is not None:
+                results[clab] = vr
+        ranked = sorted(results, key=lambda c: (
+            not results[c].accepted, -results[c].score))
+        ver_top = ranked[0] if ranked else None
+        bag_wins += int(bag_top == label)
+        ver_wins += int(ver_top == label)
+        wide.append(dict(query=label, bag_top1=bag_top,
+                         verify_top1=ver_top,
+                         true_in_shortlist=label in cand,
+                         true_accepted=(bool(results[label].accepted)
+                                        if label in results else None),
+                         true_median_residual_px=(
+                             results[label].median_residual_px
+                             if label in results else None)))
+        _log("  wide %s BAG=%s VERIFY=%s" % (label, bag_top, ver_top))
+    out = dict(
+        interpolation=dict(
+            held_out_view=HELD_OUT_TAG,
+            queries=interp,
+            true_object_rank1_rate=float(np.mean(
+                [q["true_object_rank"] == 1 for q in interp])),
+            accepted_rate=float(np.mean(
+                [bool(q["true_accepted"]) for q in interp]))),
+        wide_baseline=dict(
+            query_view=WIDE_QUERY_TAG, gallery_ref_view=REF_TAG,
+            queries=wide, n=len(wide),
+            bag_top1_accuracy=bag_wins / len(wide),
+            verify_top1_accuracy=ver_wins / len(wide)),
+        note=("Interpolation (held-out intermediate angle, cloud built "
+              "without any pair touching the held-out view) and "
+              "wide-baseline camera-free verification are reported "
+              "separately from BAG and from each other; never blended."))
+    _log("Step 3: interp rank1=%.3f accepted=%.3f | wide BAG=%.3f VERIFY=%.3f"
+         % (out["interpolation"]["true_object_rank1_rate"],
+            out["interpolation"]["accepted_rate"],
+            out["wide_baseline"]["bag_top1_accuracy"],
+            out["wide_baseline"]["verify_top1_accuracy"]))
+    return out
+
+
+# ------------------------------------------------------------------- Step 4
+def step4_scrambled(cache_dir, eth, confirm, chains):
+    _log("Step 4: two-tier scrambled-parts controls")
+    rng = np.random.default_rng(20261223)
+    out = dict(descriptor_level=[], image_level=[])
+    for cat in ("1", "2", "3"):
+        folder = confirm[cat][0]
+        label = "eth_%s_%s" % (cat, folder.name)
+        chain = chains[label]
+        pm = _pm(chain["views"][REF_TAG])
+        anchors = [p.anchor for p in pm.places]
+        perm = list(rng.permutation(len(anchors)))
+        pm_perm = replace(pm, places=tuple(
+            replace(p, anchor=anchors[perm[i]])
+            for i, p in enumerate(pm.places)))
+        bag_delta = abs(EV.bag_score(pm, pm_perm) - EV.bag_score(pm, pm))
+        corr = {}
+        for p in pm.places:
+            root = chain["membership"].get(p.place_id)
+            if root is not None and root in chain["cloud"]:
+                corr[root] = next(q.anchor for q in pm_perm.places
+                                  if q.place_id == p.place_id)
+        vr = (V.verify_cloud(chain["cloud"], corr, scale=1.0,
+                             accept_median_px=3.0)
+              if chain.get("cloud") else None)
+        out["descriptor_level"].append(dict(
+            label=label, bag_delta=float(bag_delta),
+            verify_accepted=bool(vr.accepted) if vr else None,
+            verify_median_residual_px=(vr.median_residual_px
+                                       if vr else None)))
+
+        from PIL import Image
+        src_path, _lab = H._variant_image(eth, cat, folder, "base", 128,
+                                          cache_dir)
+        with Image.open(src_path) as im:
+            arr = np.asarray(im.convert("RGB"))
+        B = arr.shape[0] // 4
+        blocks = [arr[i * B:(i + 1) * B, j * B:(j + 1) * B].copy()
+                  for i in range(4) for j in range(4)]
+        perm16 = rng.permutation(16)
+        arr2 = np.zeros_like(arr)
+        for dst, src_i in enumerate(perm16):
+            dy, dx = divmod(int(dst), 4)
+            arr2[dy * B:(dy + 1) * B, dx * B:(dx + 1) * B] = blocks[src_i]
+        perm_path = cache_dir / "images" / (
+            "eth_%s_%s_patchperm_128x128.png" % (cat, folder.name))
+        Image.fromarray(arr2).save(perm_path)
+        from matching.m70 import frontend as FE
+        view = FE.load_view(str(perm_path))
+        pm_img = PM.build_place_map(
+            str(perm_path), view_id="%s:patchperm" % label,
+            object_id="obj/%s" % label, view_input=view,
+            target=PLACE_MIN, descriptor_version="v1",  # [Part 3] was "v2"
+            surface_lum_only=True)
+        pm_base = H.load_or_build_places(cache_dir, src_path, label,
+                                         "base", size=128,
+                                         descriptor_version="v1")  # [Part 3] was "v2"
+        entry = dict(label=label,
+                     bag=float(EV.bag_score(pm_base, pm_img)))
+        try:
+            res = COR.match_pair(pm_base, pm_img)
+        except Exception as exc:
+            entry.update(verify_accepted=False,
+                         verify_reason=type(exc).__name__)
+            out["image_level"].append(entry)
+            continue
+        cloud = {p.place_id: (p.anchor[0] - pm_base.centroid[0],
+                              p.anchor[1] - pm_base.centroid[1], 0.0)
+                 for p in pm_base.places}
+        amap = {q.place_id: q.anchor for q in pm_img.places}
+        corr2 = {a: amap[b] for a, b in dict(res["alignment"].pairs).items()
+                 if b in amap}
+        vr2 = V.verify_cloud(cloud, corr2, scale=1.0, accept_median_px=3.0)
+        entry.update(verify_accepted=bool(vr2.accepted),
+                     verify_median_residual_px=vr2.median_residual_px,
+                     n_correspondences=vr2.n_correspondences)
+        out["image_level"].append(entry)
+        _log("  %s desc:BAGd=%.2e/ver_acc=%s img:BAG=%.3f/ver_acc=%s"
+             % (label, bag_delta, vr.accepted if vr else None,
+                entry["bag"], vr2.accepted))
+    out["note"] = ("Tier 1 asserts BAG delta ~= 0 with 3D rejection; "
+                   "tier 2 reports BAG vs 3D verification separately "
+                   "(features re-measured at moved locations).")
+    return out
+
+
+# ------------------------------------------------------------------- Step 6
+def step6_warm(views, profile, workers):
+    _log("Step 6: warm cohort weighting arm")
+    labels = sorted({lab for lab, _v in views})
+    tasks = [(q, "base", c, "warm", False, None, None, False)
+             for q in labels for c in labels]
+    recs = H._score_tasks(tasks, views, profile, workers)
+    by_qc = {}
+    for (q, _a, c, _b, *_rest), rec in zip(tasks, recs):
+        by_qc[(q, c)] = rec
+
+    def top1(score_fn):
+        wins = []
+        for q in labels:
+            vals = {c: score_fn(q, c) for c in labels}
+            vals = {c: v for c, v in vals.items() if v is not None}
+            if q not in vals:
+                wins.append(False)
+                continue
+            wins.append(all(vals[q] > v for c, v in vals.items() if c != q))
+        return float(np.mean(wins))
+
+    def agr(q, c, ch=None):
+        rec = by_qc.get((q, c))
+        if not rec or not rec.get("ok"):
+            return None
+        return float(rec["combined"] if ch is None
+                     else rec["by_channel"][ch])
+
+    def bag(q, c):
+        rec = by_qc.get((q, c))
+        return float(rec["bag"]) if rec and rec.get("ok") else None
+
+    def fused(q, c, weights):
+        rec = by_qc.get((q, c))
+        if not rec or not rec.get("ok"):
+            return None
+        return float(sum(weights[ch] * rec["by_channel"][ch]
+                         for ch in CHANNELS))
+
+    def weighted_top1(mode):
+        wins = []
+        w_by_q = {}
+        for q in labels:
+            rows = {}
+            for c in labels:
+                rec = by_qc.get((q, c))
+                if rec and rec.get("ok"):
+                    rows[c] = {ch: float(rec["by_channel"][ch])
+                               for ch in CHANNELS}
+            if q not in rows:
+                wins.append(False)
+                continue
+            if mode == "equal":
+                w = {ch: 1.0 for ch in CHANNELS}
+            else:
+                qw = query_weights(rows, "uniform", reliability_mode=mode)
+                w = {ch: (1.0 if qw.abstained else float(qw.weights[ch]))
+                     for ch in CHANNELS}
+            w_by_q[q] = w
+            vals = {c: fused(q, c, w) for c in rows}
+            wins.append(all(vals[q] > v for c, v in vals.items() if c != q))
+        return float(np.mean(wins)), w_by_q
+
+    eq, _ = weighted_top1("equal")
+    std, w_std = weighted_top1("standard")
+    agr_s, w_agr = weighted_top1("agreement_scaled")
+    out = dict(
+        n_queries=len(labels),
+        bag_top1=top1(bag),
+        build_h_bag_top1=0.917,
+        combined_top1=top1(lambda q, c: agr(q, c)),
+        structure_top1=top1(lambda q, c: agr(q, c, "STRUCTURE")),
+        colour_top1=top1(lambda q, c: agr(q, c, "COLOUR")),
+        equal_weight_agreement_fused_top1=eq,
+        standard_query_weights_top1=std,
+        agreement_scaled_top1=agr_s,
+        mean_weights_standard={ch: float(np.mean(
+            [w[ch] for w in w_std.values()])) for ch in CHANNELS},
+        mean_weights_agreement_scaled={ch: float(np.mean(
+            [w[ch] for w in w_agr.values()])) for ch in CHANNELS},
+        note=("Warm matches run WITHOUT channel geometries (isolated "
+              "weighting arm; BAG is geometry-free and reproduces the "
+              "Build H pool exactly).  Cohort rows are per-candidate "
+              "by_channel agreements "
+              "(no per-channel LLR curves are shipped; the mode's "
+              "max-positive-agreement scaling is what is isolated here). "
+              "Synthetic sRGB-clipping caveat applies to warm COLOUR "
+              "(Build H s1: residual distortion is in the cast itself)."))
+    _log("Step 6: BAG=%.3f COMBINED=%.3f eq=%.3f std=%.3f agr=%.3f"
+         % (out["bag_top1"], out["combined_top1"], eq, std, agr_s))
+    return out
+
+
+# ------------------------------------------------------------ cache prewarm
+def _build_places_job(job):
+    cache_dir, path, label, variant = job
+    H.load_or_build_places(Path(cache_dir), Path(path), label, variant,
+                           size=128, descriptor_version="v1")  # [Part 3] was "v2"
+    return label
+
+
+def _build_view_job(job):
+    cache_dir, path, label, variant = job
+    H.load_or_build_view(Path(cache_dir), Path(path), label, variant,
+                         size=128, descriptor_version="v1")  # [Part 3] was "v2"
+    return label
+
+
+def _prewarm(cache_dir, jobs_places, jobs_views, workers):
+    """Parallel cold builds (fork pool; cache files are the result)."""
+    import multiprocessing as mp
+    t0 = time.time()
+    for name, fn, jobs in (("places", _build_places_job, jobs_places),
+                           ("views+geoms", _build_view_job, jobs_views)):
+        jobs = sorted(set(jobs))
+        if not jobs:
+            continue
+        _log("prewarm %s: %d jobs" % (name, len(jobs)))
+        if workers and int(workers) > 1 and len(jobs) > 1 \
+                and mp.get_start_method() == "fork":
+            with mp.Pool(processes=int(workers)) as pool:
+                for _ in pool.imap_unordered(fn, jobs, chunksize=2):
+                    pass
+        else:
+            for job in jobs:
+                fn(job)
+        _log("prewarm %s done (%.1fs)" % (name, time.time() - t0))
+
+
+def _ring128_path(cache_dir, folder, label, tag):
+    img_dir = Path(cache_dir) / "images"
+    img_dir.mkdir(parents=True, exist_ok=True)
+    f128 = img_dir / ("%s_%s@128_128x128.png" % (label, tag))
+    if not f128.exists():
+        from PIL import Image
+        with Image.open(_ring_path(folder, tag)) as im:
+            Image.fromarray(
+                np.asarray(im.convert("RGB").resize((128, 128)))).save(f128)
+    return f128
+
+
+# ----------------------------------------------------------------------- main
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--cache-dir", default="/tmp/pc_eval_h_cache")
+    ap.add_argument("--eth-path", default=None)
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args(argv)
+    t0 = time.time()
+    try:
+        eth = H._find_eth80(args.eth_path)
+    except FileNotFoundError:
+        fb = Path("/tmp/ETH-80-master")
+        if not fb.is_dir():
+            raise
+        eth = fb
+    cache_dir = Path(args.cache_dir)
+    fit, confirm = H._split_selection(eth, 3)
+    fit_data = json.loads((cache_dir / "fit_v2.json").read_text("utf-8"))
+    profile = H._apply_v2_fit(fit_data)
+    _log("profile applied: temps=%s" % {
+        k: round(v, 4) for k, v in fit_data["temps"].items()})
+
+    results: Dict[str, Any] = dict(
+        build="I", eth80=str(eth), size=128,
+        source_note=("Build H fit reused (FIT objects 1-3); CONFIRM "
+                     "objects 4-6; maps/ excluded by the H split."))
+
+    # parallel cold-cache prewarm, then serial cache-hit loads below
+    _jobs_p, _jobs_v = [], []
+    _labels24 = []
+    _folder_of = {}
+    for _cat, _folders in sorted(confirm.items()):
+        for _folder in _folders:
+            _lab = "eth_%s_%s" % (_cat, _folder.name)
+            _labels24.append(_lab)
+            _folder_of[_lab] = (_cat, _folder)
+            for _variant, _dest in (("base", _jobs_v), ("oop", _jobs_v),
+                                    ("warm", _jobs_p)):
+                _path, _ = H._variant_image(eth, _cat, _folder, _variant,
+                                            128, cache_dir)
+                _dest.append((str(cache_dir), str(_path), _lab, _variant))
+    _cats13 = ["1", "2", "3"]
+    for _cat in _cats13:
+        for _folder in confirm[_cat]:
+            _lab = "eth_%s_%s" % (_cat, _folder.name)
+            for _tag in GALLERY_TAGS:
+                try:
+                    _p128 = _ring128_path(cache_dir, _folder, _lab, _tag)
+                except FileNotFoundError:
+                    continue
+                _jobs_p.append((str(cache_dir), str(_p128), _lab,
+                                "%s@128" % _tag))
+            for _tag in CHAIN_SEGMENT:
+                _p128 = _ring128_path(cache_dir, _folder, _lab, _tag)
+                _jobs_v.append((str(cache_dir), str(_p128), _lab,
+                                "%s@128" % _tag))
+    _jobs_p = [j for j in _jobs_p
+               if (j[2], j[3]) not in {(x[2], x[3]) for x in _jobs_v}]
+    _prewarm(cache_dir, _jobs_p, _jobs_v, args.workers)
+    views = {}
+    for _lab in _labels24:
+        _cat, _folder = _folder_of[_lab]
+        for _variant in ("base", "warm", "oop"):
+            _path, _ = H._variant_image(eth, _cat, _folder, _variant,
+                                        128, cache_dir)
+            if _variant == "warm":
+                # Step 6 isolation: no channel geometries (see step6 note);
+                # BAG and the weighting comparison are geometry-free.
+                _pmw = H.load_or_build_places(cache_dir, _path, _lab,
+                                              _variant, size=128,
+                                              descriptor_version="v1")  # [Part 3] was "v2"
+                views[(_lab, _variant)] = H.ViewGraph(_pmw, None)
+            else:
+                views[(_lab, _variant)] = H.load_or_build_view(
+                    cache_dir, _path, _lab, _variant, size=128,
+                    descriptor_version="v1")  # [Part 3] was "v2"
+    _ckpt = Path(args.out) if args.out else (
+        ROOT / "docs" / "verification" / "i-results.json")
+
+    def _save():
+        _ckpt.parent.mkdir(parents=True, exist_ok=True)
+        _ckpt.write_text(json.dumps(results, indent=1, default=str),
+                         "utf-8")
+
+    results["step0_leak_fix"] = step0_arm_d(cache_dir, views, confirm,
+                                            profile, args.workers)
+    _save()
+
+    cats13 = ["1", "2", "3"]
+    results["step1_recall"] = step1_recall(cache_dir, eth, confirm, cats13)
+    _save()
+
+    s2 = step2_chaining(cache_dir, eth, confirm, cats13, profile)
+    chains = s2.pop("chains")
+    results["step2_chaining"] = s2
+    _save()
+
+    results["step3_verification"] = step3_verification(
+        cache_dir, eth, confirm, cats13, profile, chains)
+    _save()
+
+    results["step4_scrambled"] = step4_scrambled(cache_dir, eth, confirm,
+                                                 chains)
+    _save()
+    results["step5_rigidity"] = dict(
+        measured_floor_px_step2_p99=s2["rigidity_residual_px"]["p99"],
+        hook="dorsal.analyze(rigidity_split=True, rigidity_floor=<floor>)",
+        synthetic_outcomes=("unit tests: rigid whole-object -> "
+                            "components==[] (len<=1 asserted); 2-part "
+                            "hinged -> exactly 2 components, hook off -> 1"))
+
+    results["step6_warm_weighting"] = step6_warm(views, profile,
+                                                 args.workers)
+
+    out_path = Path(args.out) if args.out else (
+        ROOT / "docs" / "verification" / "i-results.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    results["runtime_s"] = time.time() - t0
+    out_path.write_text(json.dumps(results, indent=1, default=str), "utf-8")
+    _log("wrote %s (%.1fs)" % (out_path, results["runtime_s"]))
     return 0
 
 

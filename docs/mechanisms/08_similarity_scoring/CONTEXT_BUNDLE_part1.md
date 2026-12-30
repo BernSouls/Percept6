@@ -1,12 +1,12 @@
 # CONTEXT BUNDLE — 08_similarity_scoring
 
-HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
+HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
 - `matching/m70/bounded_knobs.py` (180 lines)
 - `matching/m70/calibration.py` (695 lines)
-- `matching/m70/correspondence.py` (867 lines)
+- `matching/m70/correspondence.py` (851 lines)
 - `matching/m70/correspondence_assign.py` (88 lines)
 - `matching/m70/correspondence_proposals.py` (276 lines)
 - `matching/m70/correspondence_refine.py` (832 lines)
@@ -60,59 +60,41 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 34: `ext:matching/m70/contracts.py:READOUT_TEMPERATURE`
 - block 35: `ext:matching/m70/contracts.py:SharedAlignment`
 - block 36: `ext:matching/m70/placemap.py:build_place_map`
-- block 37: `caller:p6ext/runner.py:14`
-- block 38: `caller:p6ext/runner.py:117`
-- block 39: `caller:p6ext/runner.py:417`
-- block 40: `caller:scripts/build_atoms_fit.py:43`
-- block 41: `caller:scripts/build_atoms_fit.py:480`
-- block 42: `caller:scripts/build_atoms_fit.py:551`
-- block 43: `caller:scripts/co3d_eval_adapter.py:49`
-- block 44: `caller:scripts/diag_atoms_curves.py:6`
-- block 45: `caller:scripts/diag_atoms_curves.py:65`
-- block 46: `caller:scripts/pc_eval_build_f.py:45`
-- block 47: `caller:scripts/pc_eval_build_f.py:213`
-- block 48: `caller:scripts/pc_eval_build_f.py:242`
-- block 49: `caller:scripts/pc_eval_build_g.py:51`
-- block 50: `caller:scripts/pc_eval_build_g.py:239`
-- block 51: `caller:scripts/pc_eval_build_g.py:268`
-- block 52: `caller:scripts/pc_eval_build_h.py:42`
-- block 53: `caller:scripts/pc_eval_build_h.py:244`
-- block 54: `caller:scripts/pc_eval_build_h.py:277`
-- block 55: `caller:scripts/pc_eval_build_i.py:11`
-- block 56: `caller:scripts/pc_eval_build_i.py:44`
-- block 57: `caller:scripts/pc_eval_build_i.py:650`
-- block 58: `caller:scripts/pc_eval_build_j.py:54`
-- block 59: `caller:scripts/pc_eval_build_j.py:490`
-- block 60: `caller:scripts/pc_eval_build_j.py:569`
-- block 61: `caller:scripts/pc_eval_build_k.py:52`
-- block 62: `caller:scripts/pc_eval_build_k.py:302`
-- block 63: `caller:scripts/pc_eval_build_k.py:785`
-- block 64: `caller:scripts/pc_eval_build_l.py:55`
-- block 65: `caller:scripts/pc_eval_build_m.py:47`
-- block 66: `caller:scripts/pc_eval_video.py:42`
-- block 67: `caller:scripts/pc_eval_video.py:247`
-- block 68: `caller:scripts/pc_eval_video.py:388`
-- block 69: `caller:scripts/pc_eval_w_trackA_bonn.py:18`
-- block 70: `caller:scripts/pc_eval_w_trackA_bonn.py:423`
-- block 71: `caller:scripts/pc_eval_w_trackB_animals.py:14`
-- block 72: `caller:scripts/pc_eval_w_trackB_animals.py:98`
-- block 73: `caller:scripts/ruler_rigorous.py:7`
-- block 74: `caller:scripts/ruler_rigorous.py:135`
-- block 75: `caller:scripts/runner_only.py:2`
-- block 76: `caller:scripts/runner_only.py:109`
-- block 77: `caller:scripts/trackb_check.py:9`
-- block 78: `caller:scripts/trackb_check.py:40`
-- block 79: `caller:scripts/trackb_unmasked.py:9`
-- block 80: `caller:scripts/trackb_unmasked.py:40`
-- block 81: `caller:matching/atoms/fit_artifacts.py:5`
-- block 82: `caller:matching/atoms/fit_artifacts.py:58`
-- block 83: `caller:matching/atoms/fit_artifacts.py:273`
-- block 84: `caller:matching/m70/diagnostics.py:1`
-- block 85: `caller:matching/m70/diagnostics.py:44`
-- block 86: `caller:matching/m70/dorsal.py:1323`
-- block 87: `caller:matching/m70/dorsal.py:1368`
-- block 88: `caller:matching/m70/evaluation.py:420`
-- block 89: `__PINS__`
+- block 37: `ext:matching/m70/placemap_frame.py:_in_region`
+- block 38: `caller:p6ext/runner.py:14`
+- block 39: `caller:p6ext/runner.py:116`
+- block 40: `caller:p6ext/runner.py:416`
+- block 41: `caller:scripts/build_atoms_fit.py:45`
+- block 42: `caller:scripts/build_atoms_fit.py:482`
+- block 43: `caller:scripts/build_atoms_fit.py:553`
+- block 44: `caller:scripts/co3d_eval_adapter.py:49`
+- block 45: `caller:scripts/diag_atoms_curves.py:6`
+- block 46: `caller:scripts/diag_atoms_curves.py:65`
+- block 47: `caller:scripts/pc_eval_build_f.py:46`
+- block 48: `caller:scripts/pc_eval_build_f.py:214`
+- block 49: `caller:scripts/pc_eval_build_f.py:243`
+- block 50: `caller:scripts/pc_eval_build_h.py:43`
+- block 51: `caller:scripts/pc_eval_build_h.py:245`
+- block 52: `caller:scripts/pc_eval_build_h.py:278`
+- block 53: `caller:scripts/pc_eval_build_i.py:11`
+- block 54: `caller:scripts/pc_eval_build_i.py:44`
+- block 55: `caller:scripts/pc_eval_build_i.py:651`
+- block 56: `caller:scripts/pc_eval_build_k.py:52`
+- block 57: `caller:scripts/pc_eval_build_k.py:302`
+- block 58: `caller:scripts/pc_eval_build_k.py:785`
+- block 59: `caller:scripts/pc_eval_build_m.py:47`
+- block 60: `caller:scripts/pc_eval_video.py:42`
+- block 61: `caller:scripts/pc_eval_video.py:247`
+- block 62: `caller:scripts/pc_eval_video.py:388`
+- block 63: `caller:matching/atoms/fit_artifacts.py:5`
+- block 64: `caller:matching/atoms/fit_artifacts.py:58`
+- block 65: `caller:matching/atoms/fit_artifacts.py:273`
+- block 66: `caller:matching/m70/diagnostics.py:1`
+- block 67: `caller:matching/m70/diagnostics.py:44`
+- block 68: `caller:matching/m70/dorsal.py:1323`
+- block 69: `caller:matching/m70/dorsal.py:1368`
+- block 70: `caller:matching/m70/evaluation.py:421`
+- block 71: `__PINS__`
 
 ### `matching/m70/bounded_knobs.py:1-180`
 
@@ -1001,7 +983,7 @@ class CalibratedLLRProfile:
 
 ```
 
-### `matching/m70/correspondence.py:1-867`
+### `matching/m70/correspondence.py:1-851`
 
 ```python
 """[M70 / Item 4] ONE shared Place A -> Place B correspondence for a view pair.
@@ -1037,35 +1019,19 @@ from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
                                      dim_agreement, geometry_only_weight,
                                      kind_affinity)
 from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
-                                    READOUT_TEMPERATURE,
                                     ChannelGeometry, GeometryEdge, PlaceMap,
                                     SharedAlignment)
 
 # --- Stage 2 Step 4: pass decomposition behind this facade. ---
 # proposals/assign/score/refine live in correspondence_*.py;
-# match_pair + NoCorrespondence stay here.  All pipeline names
-# re-exported so `matching.m70.correspondence.<name>` is stable.
-from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
-from .correspondence_proposals import (
-    _warp, _geometric_mean, _global_scale,
-    _pose_bins_agree, _vote_conflict, _rot_scale,
-    _place_feature, _proposal_matrix,
-)
-from .correspondence_assign import (
-    _decompose, _pose_ratio, _typed_indexes,
-    _typed_target_indexes,
-)
-from .correspondence_score import (
-    _kinds_compatible, _bearing_agreement, _ratio_agreement,
-    _extra_agreement, _edge_affinity, _edge_agreement,
-    _edge_parts, _relational_term, _unified_channel_sum,
-    _geometry_only_conf, _alignment_reliability, _score,
-)
-from .correspondence_refine import (
-    _aniso_params, _aniso_d_tilde, _aligned_kp_meta,
-    _affine_within_bounds, _robust_affine, _agreement_matrices,
-    _feature_matrix, _pair_topology, _refine,
-)
+# match_pair + NoCorrespondence stay here.  Callers import pass
+# helpers directly from the owning correspondence_* module
+# (Phase 1 shim removal); no pipeline names are re-exported here.
+from .correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
+from .correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
+from .correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
+from .correspondence_score import _relational_term, _score
+from .correspondence_refine import _agreement_matrices, _refine
 
 
 class NoCorrespondence(ValueError):

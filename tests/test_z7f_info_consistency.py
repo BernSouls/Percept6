@@ -365,7 +365,7 @@ def test_fuse_gain_exterior_plateau_no_glow_interior_no_holes():
 
 
 def test_single_ridge_enclosure_no_clip1_ring_contrast_kept():
-    from p6ext.figure import _diffuse_enclosure
+    from p6ext.enclosure import _diffuse_enclosure
     # one open ridge pixel-line at e=0.5 must not saturate to clip1
     edge = np.zeros((96, 128))
     edge[:, 64] = 0.5
@@ -396,7 +396,7 @@ def test_sample_bilinear_outside_domain_zero():
 
 
 def test_grey_normalization_float_uint8_and_dark():
-    from matching.m70.placemap import _rgb_to_lab
+    from matching.m70.placemap_v2_precompute import _rgb_to_lab
     # dark uint8 level 1 is near-black in L*, not L=1 on a 255 scale
     dark = np.full((4, 4, 3), 1, np.uint8)
     assert float(_rgb_to_lab(dark)[0][0, 0]) < 5.0

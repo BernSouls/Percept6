@@ -1624,10 +1624,9 @@ def ownership_signed(det: Any) -> float:
     return (float(q[1]) + 0.5) / BO_BINS * 2.0 - 1.0
 ```
 
-### caller `p6ext/runner.py:19-47` (references `DenseField`)
+### caller `p6ext/runner.py:20-48` (references `DenseField`)
 
 ```python
-import numpy as np
 
 from matching.m70 import frontend
 from matching.m70 import query_weighting as QW
@@ -1636,7 +1635,8 @@ from matching.m70 import bundle3d as _bundle3d
 from matching.m70 import dorsal as _dorsal
 from matching.m70.continuity import build_channel_geometries, extract_form_cues
 from matching.m70.contracts import CHANNELS, PlaceMap
-from matching.m70.correspondence import NoCorrespondence, _unified_channel_sum, match_pair
+from matching.m70.correspondence import NoCorrespondence, match_pair
+from matching.m70.correspondence_score import _unified_channel_sum
 from matching.m70.placemap import build_place_map
 from matching.m70.verify3d import (cloud_depth_order_edges,
                                    depth_order_agreement, planar_twin,
@@ -1658,7 +1658,7 @@ from .memory_attention import (AttentionConfig, AttentionVerdict,
 from .attention_cfg import get_attn
 ```
 
-### caller `p6ext/runner.py:534-562` (references `coverage`)
+### caller `p6ext/runner.py:533-561` (references `coverage`)
 
 ```python
         self.last_dorsal_scene = None
@@ -1692,7 +1692,7 @@ from .attention_cfg import get_attn
         # legacy bg_eff bit-for-bit).
 ```
 
-### caller `p6ext/runner.py:2056-2084` (references `coverage`)
+### caller `p6ext/runner.py:2055-2083` (references `coverage`)
 
 ```python
         boundary = geoms.get("BOUNDARY")
@@ -1726,7 +1726,7 @@ from .attention_cfg import get_attn
             _why = ""
 ```
 
-### caller `scripts/make_xray_z8b.py:382-410` (references `linear_grey`)
+### caller `scripts/make_xray_z8b.py:383-411` (references `linear_grey`)
 
 ```python
             "radial_observable": bool(cue_rad.observable),
@@ -1820,41 +1820,7 @@ def verify(stored: Mapping[str, str], pkg_root: Path | None = None,
         raise ValueError(f"stale M70 {kind} provenance: {', '.join(changed)}")
 ```
 
-### caller `matching/m70/placemap.py:55-83` (references `_rgb01`)
-
-```python
-from matching.m70 import frontend
-from matching.m70 import contracts as CT
-from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES,  # noqa: F401
-                                    Place, PlaceMap, PlaceReadouts)
-
-
-# --- Stage 2 Step 3: implementation split behind this facade. ---
-# Constants + v2 precompute live in placemap_v2_precompute (lowest
-# sibling); frame/anchor selection in placemap_frame; per-place
-# readouts in placemap_readouts.  All names re-exported here so
-# every existing `matching.m70.placemap.<name>` path is unchanged.
-from .placemap_v2_precompute import (TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY)
-from .placemap_v2_precompute import (
-    _uniform_border_stats, _snr_valid_mask, _luminance_snr_conf,
-    _rgb01, _border_illuminant_gains, _lab_from_linear,
-    _illuminant_valid_mask, _rgb_to_lab, colour_fields,
-    _grad2_full, _view_precompute,
-)
-from .placemap_frame import (
-    figure_weight_map, _pixel_figure_frame, _moment_seed,
-    _weighted_object_frame, _place_figure_weight, _in_region,
-    object_frame, _covered_mask, active_anchors,
-    coverage, count_variation, map_gates,
-)
-from .placemap_readouts import (
-    _family, _sig_family, isophote_curvature,
-    smoothed_grey_grad, _polarity_and_coherence, _directed_frame,
-    _box_mean, _sample, surface_activity_map,
-    _polar_offsets, _sample_area, _gabor_wavelengths,
-```
-
-### caller `matching/m70/placemap.py:496-524` (references `srgb_to_linear`)
+### caller `matching/m70/placemap.py:471-499` (references `srgb_to_linear`)
 
 ```python
     # candidates only; the anchor frame is used when the border abstains.
@@ -2099,7 +2065,7 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
 
-from matching.m70.placemap import _rgb_to_lab
+from matching.m70.placemap_v2_precompute import _rgb_to_lab
 from perception.chain_flanks import planes_from_rgb
 from perception.filters import GaborBank, compute_responses, opponent_channels
 from perception.local_difference import (CENTRE_FRAC, DENOM_FLOOR_FRAC,

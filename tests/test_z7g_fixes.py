@@ -21,13 +21,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 from matching.m70.contracts import Place, PlaceMap, PlaceReadouts
 from matching.m70.dorsal import (Flow, GlobalMotion, MotionField,
                                  motion_parallax_order)
-from matching.m70.placemap import _rgb_to_lab
+from matching.m70.placemap_v2_precompute import _rgb_to_lab
 from p6ext.consensus import compute_boundary_layers
 from p6ext.ego import EgoRegime, classify_ego_regime
-from p6ext.figure import (FigureConfig, SeedFilterConfig, _bilateral_lstd,
-                          _diffuse_enclosure, build_figure,
-                          filter_seed_points, rasterize_depth_order,
-                          seeds_from_points)
+from p6ext.figure import FigureConfig, SeedFilterConfig, _bilateral_lstd, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
+from p6ext.enclosure import _diffuse_enclosure
 from p6ext.memory_attention import (AttentionConfig, MemoryAttention,
                                     PlaceSnapshot, _colour_pair_valid,
                                     _colour_prototype, snapshot_richness,

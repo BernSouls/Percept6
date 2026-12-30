@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from matching.m70 import continuity as CT, contracts as C, motifs as M
+from matching.m70.placemap_readouts import _readouts_for
 
 
 def test_structure_relations_coexist_and_cover_middle_gap():
@@ -40,7 +41,7 @@ def test_canonical_readout_quarter_turn():
     def read(x, ps, theta, axis):
         place = C.Place('p', 'v', 'o', 'sample', tuple(x), tuple(centroid),
                         40., theta, .15, theta, 0., 1, 8.)
-        return np.array(PM._readouts_for(
+        return np.array(_readouts_for(
             place=place, grey=flat, grad_mag=flat, L=flat, A=flat, B=flat,
             act_map=flat, g=graph, gids=list(range(len(ps))), nodes=[],
             graph_pts=ps, dense_pts=np.empty((0, 2)), support_r=8.,
