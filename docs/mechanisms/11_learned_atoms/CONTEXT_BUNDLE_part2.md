@@ -1388,13 +1388,13 @@ Reads atoms_mining/atoms_fit_full.{json,report.json} (build via
 build_atoms_fit.py --full after mine_atom_tracks.py).  Writes
 docs/verification/xray_2_5b/phaseE_analysis.json and prints tables.
 tier_agreement is NOT wired (report-only, unchanged).
-"""
-import importlib.util
-import json
-import sys
+
+[Phase 3.3] bootstrap honesty fix.  The legacy "cluster" bootstrap
+resampled POSITIVE recs only, with the 1%-quantile threshold fixed
+at its full-sample value, and rec ids were bare per-stem indices
 ```
 
-### caller `scripts/analyze_2_5b_phaseE.py:46-74` (references `dz2_vector`)
+### caller `scripts/analyze_2_5b_phaseE.py:80-108` (references `dz2_vector`)
 
 ```python
 SEED = 20261223
@@ -1428,38 +1428,38 @@ def classify_abstain(artifact, form, fa, fb):
     return "scored"
 ```
 
-### caller `scripts/analyze_2_5b_phaseE.py:82-110` (references `FORMS`)
+### caller `scripts/analyze_2_5b_phaseE.py:118-146` (references `tpr_at_fpr`)
 
 ```python
-    rng = np.random.default_rng(SEED)
-    sessions, negs = {}, {}
-    for stem in sorted(VIDEOS):
-        recs = BAF._load_pairs(str(MINING), stem)
-        negs[stem] = BAF._make_negatives(recs, rng)
-        sessions[stem] = (recs, BAF._extract_session(
-            str(VIDEOS[stem]), recs, cache_dir=CACHE))
-    print("sessions extracted", file=sys.stderr)
 
-    # Per (form, split): distance lists WITH rec ids + abstain causes.
-    data = {}
-    for split in ("dev", "test", "fit"):
-        forms = {f: {"pos": [], "neg": [], "pos_rec": [], "neg_rec": [],
-                     "abs_pos": {}, "abs_neg": {}}
-                 for f in FA.FORMS}
-        for stem in sorted(VIDEOS):
-            if SPLIT_MAP[stem] != split:
-                continue
-            recs, sess = sessions[stem]
-            for i, r in enumerate(recs):
-                if not r.get("use_for_identity"):
-                    continue
-                for ch in (r.get("channels") or ()):
-                    fa, fb = BAF._endpoints_of(sess, r, None, recs)
-                    form, d = artifact.form_distance(ch, fa, fb)
-                    if d is not None and artifact.curves_raw.get(form) is not None:
-                        forms[form]["pos"].append(float(d))
-                        forms[form]["pos_rec"].append(i)
-                    elif d is not None:
+
+def _boot_ci(boots):
+    if not boots:
+        return None
+    return [float(np.quantile(boots, 0.025)),
+            float(np.quantile(boots, 0.975))]
+
+
+def _draw_counts(rng, n):
+    return np.bincount(rng.integers(0, n, size=n), minlength=n)
+
+
+def exact_budget_stats(pos, neg, fpr=0.01):
+    """Production tpr_at_fpr semantics in distance space: largest
+    threshold with FP <= fpr * n_neg (strict <), returned as
+    (thr, tpr, fpr_actual, fp_budget).  At small n_neg the budget
+    is 0 FP -- the interpolated-quantile rule silently admits
+    1 FP instead (FPR 0.0303 at n_neg=33)."""
+    pos = np.asarray(pos, float)
+    neg = np.asarray(neg, float)
+    max_fp = int(fpr * len(neg))
+    thr = float(np.sort(neg)[max_fp])
+    return (thr, float((pos < thr).mean()),
+            float((neg < thr).mean()), int(max_fp))
+
+
+def boot_tpr_option_a(pos, pos_rec, thr, rng, n_boot=1000):
+    """[Phase 3.3 Option A, legacy] resample POSITIVE rec-clusters
 ```
 
 ### caller `scripts/build_atoms_fit.py:1-21` (references `assign_splits`)
@@ -1878,6 +1878,7 @@ def mine_video(path: str, *, gap: int = 8, stride: int = 1,
 - `tests/test_new_cues.py`: `test_build_2d`, `test_common_fate_pause_holds`, `test_ego_gate_unblocks_parallax_map_build`, `test_ego_regimes`, `test_form_cues_segregated`, `test_fusion_conflict_and_ablation`, `test_looming`, `test_occlusion_and_accretion`, `test_ordinal_pairs_populated_and_ablated`, `test_parallax_order_and_yaw_ambiguity`, `test_ref2d_refresh_on_overlap_drop`, `test_rigidity_2d`, `test_track_mask_and_split`
 - `tests/test_p6ext_audit_fixes.py`: `test_belief_uses_live_evidence_only`, `test_enclosure_colour_fallback_is_2d`, `test_greedy_assignment_nan_row_cannot_steal_place`, `test_greyscale_store_prototype_is_Lstar`, `test_greyscale_texture_on_Lstar_scale`, `test_par_hard_stripping_all_seeds_abstains`, `test_ref2d_population_frame1_stamps`, `test_refresh_2d_inherits_ids_and_reuses_gate`, `test_refresh_2d_stub_maps_without_places`, `test_reinit_clears_positions_and_freeze_state`, `test_scale_helpers_dark_uint8_and_float01_agree`, `test_split_transfers_founded_and_canon_epoch`, `test_static_matched_entry_popped_on_early_return`, `test_step_frame_nan_bg_row`, `test_step_frame_nan_fg_row_alignment`, `test_tracked_view_input_legacy_str_keys`, `test_tracked_view_input_live_prune_keeps_sidecars`, `test_tracked_view_input_moves_unanchored_sidecars`, `test_verify_undercued_slot0_cannot_veto`
 - `tests/test_phaseB_tracked_view.py`: `test_active_anchors_region_only_proposers_guarded`, `test_b2_proposal_cap_never_exceeds_live`, `test_distant_sidecar_follows_ego_not_neighbour_drag`, `test_distant_sidecar_stale_when_ego_abstains`, `test_freeze_enc_contrast_excludes_border_abstain`, `test_no_proposal_when_ego_abstains`, `test_out_of_frame_measured_anchor_dropped_not_clipped`, `test_provisional_motion_seeds_pre_bank`, `test_still_part_proposed_by_colour_continuity`
+- `tests/test_provisional_starve_rescue.py`: `test_all_bg_tracks_rescued_by_enclosure`, `test_fg_enclosure_path_unchanged_when_sufficient`, `test_motion_branch_sufficient_unchanged`, `test_motion_enc_strong_subset_returned`, `test_motion_enc_weak_prefers_enclosure_rescue`, `test_no_enclosure_map_no_unranked_dump`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z4_flags.py`: `test_cf_smoothing_pulls_isolated_mover`, `test_local_ordinal_locality_gate`, `test_motion_gate_off_is_legacy_passthrough`, `test_motion_gate_region_and_disjoint_rejection`, `test_ref2d_population_admits_new_tracks_without_refresh`, `test_ref2d_population_retires_stale_tracks`, `test_robust_fg_keep_dominant_cluster`, `test_robust_fg_keep_small_or_connected`, `test_z4_flags_default_off`, `test_z4_flags_opt_in`

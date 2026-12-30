@@ -1,11 +1,11 @@
 {
- "provenance": "Post Addenda 1-7 + Cleanup 1-5 traces (make_traces_z95.py, HEAD 76c344c for 6 cells; pro_cat1/unp_cat1 re-measured post Cleanup-5 at 3819ba0; pro_cat5 re-measured post Cleanup-5 identical). Scored with eval_figure_iou --fig-iou + make_z95_scoreboard._agg semantics (all_frames mean/median, coverage = popped/GT-frames, wrong = popped with IoU<0.10). Baselines: CP4-era protocol (flags since removed) -- NOT directly comparable; 1ba854f pure-protocol baselines measured for pro cells: cat1-pro mean 0.415/freeze5, cat3-pro mean 0.000/freeze3, cat5-pro mean 0.121/freeze12.",
+ "provenance": "Phase 3.2(b)/(c) post-fix regen (make_traces_z95.py unp/pro x 4 tags, stride-1 windows cat1 59 / cat5 245 / cat3 101 / white 121; HEAD 4aa0033 + cold-start gate/starve-rescue changes). Scored with eval_figure_iou --fig-iou + make_z95_scoreboard._agg semantics (all_frames mean/median, coverage = popped/GT-frames, wrong = popped with IoU<0.10). Pre-fix 8-cell values (post Addenda 1-7 + Cleanup 1-5 traces, HEAD 76c344c/3819ba0 era): cat1_unp 0.542/0.75, cat1_pro 0.448/cov-None, cat3_unp 0.225/0.50, cat3_pro 0.000/0.0, cat5_unp 0.088/0.38, cat5_pro 0.089/0.50 wrong=3, white_unp 0.667/1.0, white_pro 0.650/1.0. CP4-era protocol baselines (flags since removed) -- NOT directly comparable; 1ba854f pure-protocol baselines measured for pro cells: cat1-pro mean 0.415/freeze5, cat3-pro mean 0.000/freeze3, cat5-pro mean 0.121/freeze12.",
  "cells": {
   "cat1_unp": {
-   "coverage": 0.75,
-   "iou_mean": 0.542,
-   "iou_median": 0.692,
-   "iou_popped_only": 0.722,
+   "coverage": 1.0,
+   "iou_mean": 0.712,
+   "iou_median": 0.734,
+   "iou_popped_only": 0.712,
    "wrong": 0,
    "freeze": 25,
    "cp4_era_baseline": {
@@ -14,12 +14,13 @@
    }
   },
   "cat1_pro": {
-   "coverage": null,
-   "iou_mean": 0.448,
+   "coverage": 0.75,
+   "iou_mean": 0.508,
    "iou_median": 0.626,
+   "iou_popped_only": 0.677,
    "wrong": 0,
    "freeze": 5,
-   "note": "post Cleanup-5 (coverage not re-scored; median 0.626 implies >=4/8 GT frames popped); pre-fix freeze loss gave mean 0.262 cov 0.38; 1ba854f baseline mean 0.415 freeze5"
+   "note": "coverage re-scored 0.75 (6/8 popped) in the Phase 3.2(b)/(c) regen; median 0.626 matches the pre-fix implication exactly"
   },
   "cat3_unp": {
    "coverage": 0.5,
@@ -31,41 +32,44 @@
    "cp4_era_baseline": {
     "coverage": 0.0,
     "iou_mean": 0.0
-   }
+   },
+   "note": "t100 starve rescue engages (provisional 0 -> 150 enclosure-ranked pts, 75% on-GT) but border witness + coldstart flood gate still abstain (growth leaked mf 0.604 offline); cell unchanged 0.225/0.50. See final report."
   },
   "cat3_pro": {
    "coverage": 0.0,
    "iou_mean": 0.0,
    "iou_median": 0.0,
+   "iou_popped_only": null,
    "wrong": 0,
-   "freeze": 4,
-   "note": "identical at 1ba854f pure protocol (mean 0.000, t50 abstains both eras); CP4-era 0.291 not comparable"
+   "freeze": 3
   },
   "cat5_unp": {
-   "coverage": 0.38,
-   "iou_mean": 0.088,
+   "coverage": 0.125,
+   "iou_mean": 0.015,
    "iou_median": 0.0,
-   "iou_popped_only": 0.236,
+   "iou_popped_only": 0.117,
    "wrong": 0,
    "freeze": 104,
    "cp4_era_baseline": {
     "coverage": 0.25,
     "iou_mean": 0.051
-   }
+   },
+   "note": "mean 0.088 -> 0.015: pre-fix GT pops at t236/t239 (0.271/0.282) descended from stored cold floods (mf 0.65-0.83, gated post-fix); t100 provisional pop preserved (0.117)"
   },
   "cat5_pro": {
-   "coverage": 0.5,
-   "iou_mean": 0.089,
-   "iou_median": 0.018,
-   "iou_popped_only": 0.178,
-   "wrong": 3,
+   "coverage": 0.0,
+   "iou_mean": 0.0,
+   "iou_median": 0.0,
+   "iou_popped_only": null,
+   "wrong": 0,
    "freeze": 17,
-   "note": "1ba854f pure-protocol baseline mean 0.121 freeze12; modest pro-mode shift, Cleanup-5-independent (re-measured identical)"
+   "note": "wrong 3 -> 0: t100 cold pocket pop (IoU 0.036) now coldstart_sparse-abstained; t236/t239 temporal locks (0.079/0.092) eliminated at birth (t231 cold flood mf 0.829 gated before persist store). Cell mean 0.089 -> 0.000: the surviving pre-fix pops were flood-descended (see final report Phase 3.2); honest abstention replaces them."
   },
   "white_unp": {
    "coverage": 1.0,
    "iou_mean": 0.667,
    "iou_median": 0.667,
+   "iou_popped_only": 0.667,
    "wrong": 0,
    "freeze": 5,
    "cp4_era_baseline": {
@@ -77,6 +81,7 @@
    "coverage": 1.0,
    "iou_mean": 0.65,
    "iou_median": 0.65,
+   "iou_popped_only": 0.65,
    "wrong": 0,
    "freeze": 5,
    "cp4_era_baseline": {

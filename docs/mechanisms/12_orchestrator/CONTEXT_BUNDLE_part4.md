@@ -1,3 +1,61 @@
+                    # test ran, e.g. an empty frame-0 anchor) so the
+                    # overlap refresh can always fire later.
+                    self._ref2d_age[_part] = \
+                        int(self._ref2d_age.get(_part, 0)) + 1
+        # [Build Z3] internal depth build (pending for next frame),
+        # 2.5D object model summary, top-down belief update -- all
+        # flag-gated internally, no-ops when their flags are off.
+        self._video_depth_build()
+        self._build_object_model_2d()
+        self._update_top_down_belief()
+        # [Build Z9.5 F7] 2D-only liveness: with no depths the
+        # controller can never anchor (n_anchored == 0 forever),
+        # so its "never acquired" watchdog would spuriously
+        # reinit after 90 quiet frames despite a valid tracked
+        # map.  In 2D-only mode a valid current-frame map IS
+        # liveness; keyframe.py's contract stays untouched.
+        if not getattr(self, "_depths", None) \
+                and getattr(self, "_pm", None) is not None \
+                and getattr(self._pm, "view_id", None) == view_id:
+            try:
+                self.controller.live.alive()
+            except Exception:
+                pass
+        why = self.controller.step(obs_list)
+        if self.enable_stage2:
+            self._stage2_check(view_id, z_by_place, _records)
+        if self.enable_stage3:
+            self._stage3_update(str(view_id))
+        # [Build Z7e] read-only F gain layer (flag-gated no-op when
+        # off; never feeds the controller/maps above).
+        self._update_figure_gain(image)
+        return why
+
+    # ------------------------------------------------------------ accessors
+    @property
+    def current_map(self) -> Optional[PlaceMap]:
+        return self._pm
+
+    @property
+    def current_geoms(self) -> Optional[Dict[str, Any]]:
+        return self._geoms
+
+    def totals(self) -> Dict[str, float]:
+        return self.evidence.totals()
+    # ================= [Build R Stage 2] =================
+    # Opt-in articulated-rigidity wiring. Everything here is gated on
+    # enable_stage2 (constructor); with the default OFF these methods are
+    # never called and Stage-1 behaviour is bit-identical.
+
+    def _retain_keyframe(self) -> None:
+        """Retain a bounded deque(8) of stored L4 keyframes. Called on
+        ACCEPTED anchors only; each keyframe stores its PlaceMap,
+        observable Depth slots and (R_cam_part, c_cam) camera. Bounded:
+        deque(maxlen=...) evicts oldest; an unbounded store would grow
+        with sequence length."""
+        if self._pm is None:
+            return
+        self._keyframes.append({
             "view_id": self._pm.view_id,
             "place_map": self._pm,
             "depths": copy.deepcopy(self._depths),
@@ -1815,7 +1873,44 @@ def try_snapshot(pm, gated: bool,
         return None
 ```
 
-### `mechanisms/attention_memory/provisional_seeds.py:11-86` — def `provisional_seed_points`
+### `mechanisms/attention_memory/provisional_seeds.py:27-58` — def `provisional_pop_is_flood`
+
+```python
+def provisional_pop_is_flood(mask, kept_pts, link_radius):
+    """(is_flood, info) for a provisional-source grown mask.
+
+    Flood signature: the grown region covers a large frame
+    fraction while the kept seed points support only a small part
+    of it (seeds clustered on enclosed background; growth leaked
+    through stripped exterior walls).  ``info`` carries the
+    measured maskfrac + seed-coverage for seed_info reporting.
+    """
+    m = np.asarray(mask, bool)
+    h, w = m.shape
+    frac = float(m.mean()) if m.size else 0.0
+    info = {"mask_frac": frac, "seed_cov": None}
+    if frac <= PROVISIONAL_SPARSE_FRAC:
+        return False, info
+    cov = 0.0
+    pts = np.asarray(kept_pts, float) if kept_pts is not None \
+        else np.zeros((0, 2))
+    if len(pts):
+        from scipy.ndimage import binary_dilation
+        sm = np.zeros((h, w), bool)
+        xi = np.clip(np.round(pts[:, 0]).astype(int), 0, w - 1)
+        yi = np.clip(np.round(pts[:, 1]).astype(int), 0, h - 1)
+        sm[yi, xi] = True
+        dil = binary_dilation(
+            sm, iterations=max(1, int(round(float(link_radius)))))
+        cov = float((m & dil).sum()) / max(int(m.sum()), 1)
+    info["seed_cov"] = cov
+    flood = bool(frac > PROVISIONAL_MASK_FRAC_MAX
+                 or (frac > PROVISIONAL_SPARSE_FRAC
+                     and cov < PROVISIONAL_SPARSE_COV_MAX))
+    return flood, info
+```
+
+### `mechanisms/attention_memory/provisional_seeds.py:78-196` — def `provisional_seed_points`
 
 ```python
 def provisional_seed_points(bg_tracks, enc_map, w, h):
@@ -1825,7 +1920,10 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
     frame median (ego proxy) is >= 1.5px (top-250); if fewer than
     3, fall back to fg rows ranked by enclosure (top-150, enc > 0.5
     STRICT — B5's neutral 0.5 abstain must not count as positive
-    enclosure evidence [Cleanup-1]).  Returns the (N, 2) point set
+    enclosure evidence [Cleanup-1]); if that also yields < 3 and an
+    enclosure map exists, fall back further to ALL finite rows
+    ranked by the same bar [Phase 3.2(c) starve rescue].  Returns
+    the (N, 2) point set
     when >= 3 in-frame points survive, else None; any failure
     returns None (never raises), matching the original inline
     try/except-pass.
@@ -1849,6 +1947,27 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                 if len(_pts_p) > 250:
                     _top = np.argsort(-_res_p)[:250]
                     _pts_p = _pts_p[_top]
+                _motion_pts = _pts_p.copy()
+                if enc_map is not None and len(_pts_p) >= 3:
+                    # [Phase 3.2(c) refinement] motion-selected fg
+                    # rows can sit on open background (split
+                    # mislabels, camera residual): cat3 t100 had
+                    # 41 motion pts but only 1 passed the seed
+                    # filter's enclosure gate.  Require enclosure
+                    # support (STRICT > 0.5, the Cleanup-1 bar)
+                    # when it exists; the fg/all-rows enclosure
+                    # fallbacks below then engage, with the legacy
+                    # motion set kept as last resort.
+                    _mx = np.clip(np.round(
+                        _pts_p[:, 0]).astype(int), 0, w - 1)
+                    _my = np.clip(np.round(
+                        _pts_p[:, 1]).astype(int), 0, h - 1)
+                    _mev = np.asarray(enc_map, float)[_my, _mx]
+                    _strong = _pts_p[_mev > 0.5]
+                    if len(_strong) >= 3:
+                        _pts_p = _strong
+                    else:
+                        _pts_p = _strong
                 if len(_pts_p) < 3:
                     # [Phase B/Addendum-3 fix] no
                     # independent motion this frame (cat1
@@ -1884,6 +2003,25 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                         _pts_p = _rows.copy()
                     else:
                         _pts_p = _rows.copy()
+                if len(_pts_p) < 3 and enc_map is not None:
+                    # [Phase 3.2(c)] starve rescue: the fg identity
+                    # can be empty while tracks exist (split
+                    # abstained / no fg-matched overlap -- cat3
+                    # t100 fg_empty with 48 matched places).
+                    # Rank ALL finite rows by the same STRICT
+                    # enclosure bar; seed filter + cold-start gate
+                    # downstream re-check everything.  Only
+                    # replaces a <3 fg selection (legacy fg path
+                    # untouched when it yields >= 3).
+                    _ranked_all = _enc_ranked_rows(_cv[_fin], enc_map,
+                                                   w, h)
+                    if len(_ranked_all) > len(_pts_p):
+                        _pts_p = _ranked_all
+                if len(_pts_p) < 3:
+                    # last resort: legacy motion set (enclosure
+                    # alternatives starved; the seed filter still
+                    # judges enclosure on its own).
+                    _pts_p = _motion_pts
                 if len(_pts_p):
                     _inb = ((_pts_p[:, 0] >= 0)
                             & (_pts_p[:, 0] < w)

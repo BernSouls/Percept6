@@ -1,3 +1,57 @@
+        sig = tuple(sorted((pid, len(part.get("canon", {}) or {}))
+                           for pid, part in self._parts.items()))
+        if sig == self._stage3_sig:
+            return
+        self._stage3_sig = sig
+        clouds, pids = [], []
+        for pid in sorted(self._parts):
+            pts = self._parts[pid].get("canon") or {}
+            if len(pts) < 2:
+                continue
+            X = np.array(list(pts.values()), float)
+            if X.ndim == 2 and X.shape[1] == 3 and np.isfinite(X).all():
+                # [Build V] canon clouds live in SPLIT-EPOCH part
+                # frames (part:a pinned at t_split_1, part:b:a at
+                # t_split_2) -- feeding them raw collapsed centroid
+                # separations and compared rotated axes across
+                # camera epochs.  Express every cloud in the common
+                # root/world frame first.
+                X = np.array([self._frame_to_world(x, self._parts[pid])
+                              for x in X], float)
+                clouds.append(X)
+                pids.append(pid)
+        if len(clouds) < 2:
+            if not self._stage3_abstained:
+                self.stage3_log.append({"kind": "partgraph_abstain",
+                                        "why": "fewer_than_2_parts",
+                                        "view_id": view_id,
+                                        "functional": None})
+                self._stage3_abstained = True
+            self._stage3_prev_graph = None
+            self._stage3_prev_pids = None
+            return
+        self._stage3_abstained = False
+        top = self._stage3_top(clouds)
+        graph = _partgraph.build(clouds, top=top)
+        entry: Dict[str, Any] = {"kind": "partgraph", "view_id": view_id,
+                                 "parts": list(pids), "top": top,
+                                 "score": None, "pairs": None,
+                                 "functional": None}
+        if self._stage3_prev_graph is not None:
+            try:
+                score, pairs = _partgraph.match(
+                    self._stage3_prev_graph, graph, self.stage3_z,
+                    gamma=self.stage3_gamma)
+                entry["score"] = float(score)
+                entry["pairs"] = [list(map(int, pr)) for pr in pairs]
+                entry["prev_parts"] = list(self._stage3_prev_pids or [])
+                self.stage3_scores[view_id] = float(score)
+            except Exception as exc:  # graph abstention, never crash
+                entry["error"] = repr(exc)
+        self.stage3_log.append(entry)
+        self._stage3_prev_graph = graph
+        self._stage3_prev_pids = list(pids)
+
     def _stage2_check(self, view_id: str, z_by_place: Dict[str, float],
                       records) -> None:
         """Run the rigidity + seam + Persist machinery for step_frame.

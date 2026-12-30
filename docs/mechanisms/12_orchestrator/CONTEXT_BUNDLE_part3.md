@@ -738,13 +738,23 @@
         # provisional_no_store guard at the persist block below
         # stays in this method, visible at the call site's flow.
         _stage_provisional = 0
-        if not pools and (attn is None or not attn.has_anchor):
+        # [Phase 3.2(c)] engage whenever every verified pool is
+        # empty -- pre-bank OR post-bank fg_empty/no_match (cat3
+        # t100: banked, 48 matched, zero fg identity -> honest
+        # abstain forever).  Provisional pops stay render-only
+        # (provisional_no_store) and the cold-start gate above the
+        # persist block bounds any bad rescue pop.
+        if not pools:
             _pts_p = provisional_seed_points(
                 getattr(self, "_last_bg_tracks", None), enc_map, w, h)
             if _pts_p is not None:
                 _stage_provisional = int(len(_pts_p))
                 pools.append((_pts_p, None, "provisional"))
         kept = np.zeros((0, 2), float)
+        # [Phase 3.2(b)] cold-start flag for the flood/sparse gate
+        # at the persist block: True unless a warped belief mask
+        # actually gated the seed filter this frame.
+        _belief_absent = True
         finfo: Dict[str, object] = {"reason": "empty_candidates"}
         origins_kept = set()
         cold_kept_pts = np.zeros((0, 2), float)
@@ -768,12 +778,14 @@
             plab = _at(lab_img, pts) if lab_img is not None else None
             bmask = None
             blab = None
+            _belief_absent = True
             if persist.active and warped is not None:
                 from scipy.ndimage import binary_erosion as _erode
                 _core = _erode(warped, structure=np.ones((3, 3), bool),
                                iterations=2)
                 bmask = _core if _core.any() else warped
                 blab = persist.lab
+                _belief_absent = False
             # [Build Z7f audit fix] bind the seed filter's linkage
             # radius to this map's support scale (adjacent places
             # sit ~one support radius apart; the 28px library
@@ -976,6 +988,40 @@
         # so cold-only pops omitted it).
         region.seed_info["cue_edges"] = dict(
             getattr(self, "last_cue_edge_counts", {}) or {})
+        # [Phase 3.2(b)] cold-start credibility gate: with no
+        # warped belief mask gating the seed filter, a pop is
+        # unverified cold-start evidence (provisional or cold
+        # anchors).  Two measured failure modes (unp/pro cat5
+        # traces): floods -- maskfrac 0.43-0.83 from clustered
+        # seeds (t231 cold flood 0.829 stored and temporally
+        # carried into the t236/t239 wrong locks, IoU 0.079/0.092
+        # -- two of cat5_pro's wrong=3); sparse locks -- <6 kept
+        # seeds on an enclosed background pocket (t100 cold pop
+        # kept=5, IoU 0.036 -- the third wrong).  Hollow either to
+        # an honest abstention before it can be stored/scored.
+        if region.abstain_reason is None and _belief_absent:
+            from mechanisms.attention_memory.provisional_seeds import \
+                provisional_pop_is_flood as _prov_flood
+            _is_flood, _flood_info = _prov_flood(
+                region.mask, kept,
+                float(getattr(_seed_cfg, "link_radius", 12.0)))
+            # Sparse-pocket rule: <6 kept seeds AND a small mask
+            # (enclosed background pocket, cat5_pro t100: kept=5,
+            # maskfrac 0.074).  Object-scale pops with few seeds
+            # (cat1 t26/t54: kept=4, maskfrac 0.38-0.42, coverage
+            # 0.16-0.37) are legit and must survive.
+            _sparse = (len(kept) < 6
+                       and float(_flood_info.get("mask_frac", 0.0)) < 0.15)
+            if _is_flood or _sparse:
+                region.seed_info["coldstart_gate"] = {
+                    "flood": _flood_info, "sparse_kept": int(len(kept))}
+                _zh, _zw = np.asarray(region.mask).shape
+                region.mask = np.zeros((_zh, _zw), bool)
+                region.prob = np.zeros((_zh, _zw), np.float32)
+                region.contour = np.zeros((_zh, _zw), bool)
+                region.abstain_reason = "coldstart_flood" if _is_flood \
+                    else "coldstart_sparse"
+                region.mask_pixels = 0
         if seed_source == "provisional":
             # [Phase B/Addendum-3] provisional pops are render-only:
             # never update persist memory or the colour prototype.
@@ -2090,61 +2136,3 @@
                             self._persist2d[_part] = Persist(3)
                             self.ref2d_refreshes += 1
                     # age advances every hook frame (even when no
-                    # test ran, e.g. an empty frame-0 anchor) so the
-                    # overlap refresh can always fire later.
-                    self._ref2d_age[_part] = \
-                        int(self._ref2d_age.get(_part, 0)) + 1
-        # [Build Z3] internal depth build (pending for next frame),
-        # 2.5D object model summary, top-down belief update -- all
-        # flag-gated internally, no-ops when their flags are off.
-        self._video_depth_build()
-        self._build_object_model_2d()
-        self._update_top_down_belief()
-        # [Build Z9.5 F7] 2D-only liveness: with no depths the
-        # controller can never anchor (n_anchored == 0 forever),
-        # so its "never acquired" watchdog would spuriously
-        # reinit after 90 quiet frames despite a valid tracked
-        # map.  In 2D-only mode a valid current-frame map IS
-        # liveness; keyframe.py's contract stays untouched.
-        if not getattr(self, "_depths", None) \
-                and getattr(self, "_pm", None) is not None \
-                and getattr(self._pm, "view_id", None) == view_id:
-            try:
-                self.controller.live.alive()
-            except Exception:
-                pass
-        why = self.controller.step(obs_list)
-        if self.enable_stage2:
-            self._stage2_check(view_id, z_by_place, _records)
-        if self.enable_stage3:
-            self._stage3_update(str(view_id))
-        # [Build Z7e] read-only F gain layer (flag-gated no-op when
-        # off; never feeds the controller/maps above).
-        self._update_figure_gain(image)
-        return why
-
-    # ------------------------------------------------------------ accessors
-    @property
-    def current_map(self) -> Optional[PlaceMap]:
-        return self._pm
-
-    @property
-    def current_geoms(self) -> Optional[Dict[str, Any]]:
-        return self._geoms
-
-    def totals(self) -> Dict[str, float]:
-        return self.evidence.totals()
-    # ================= [Build R Stage 2] =================
-    # Opt-in articulated-rigidity wiring. Everything here is gated on
-    # enable_stage2 (constructor); with the default OFF these methods are
-    # never called and Stage-1 behaviour is bit-identical.
-
-    def _retain_keyframe(self) -> None:
-        """Retain a bounded deque(8) of stored L4 keyframes. Called on
-        ACCEPTED anchors only; each keyframe stores its PlaceMap,
-        observable Depth slots and (R_cam_part, c_cam) camera. Bounded:
-        deque(maxlen=...) evicts oldest; an unbounded store would grow
-        with sequence length."""
-        if self._pm is None:
-            return
-        self._keyframes.append({

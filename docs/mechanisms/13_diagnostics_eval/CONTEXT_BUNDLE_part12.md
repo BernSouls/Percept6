@@ -1,4 +1,4 @@
-### `mechanisms/orchestrator/runner.py:411-5380` — class `Stage1Runner`
+### `mechanisms/orchestrator/runner.py:411-5426` — class `Stage1Runner`
 
 ```python
 class Stage1Runner:

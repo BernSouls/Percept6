@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 09_attention_memory
 
-HEAD: 25c189c84e51c01e496ff6298e2d67cd8eb4ecf6  (commit date 2026-12-30)
+HEAD: 4aa0033896452e0720f45a47e645ea8fc9f2d096  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -11,7 +11,7 @@ HEAD: 25c189c84e51c01e496ff6298e2d67cd8eb4ecf6  (commit date 2026-12-30)
 - `mechanisms/attention_memory/freeze_witnesses.py` (159 lines)
 - `mechanisms/attention_memory/memory_attention.py` (1202 lines)
 - `mechanisms/attention_memory/partgraph.py` (160 lines)
-- `mechanisms/attention_memory/provisional_seeds.py` (86 lines)
+- `mechanisms/attention_memory/provisional_seeds.py` (196 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -1920,7 +1920,7 @@ def build_2d(clouds_2d, plane_ratio=0.2) -> Graph:
 
 ```
 
-### `mechanisms/attention_memory/provisional_seeds.py:1-86`
+### `mechanisms/attention_memory/provisional_seeds.py:1-196`
 
 ```python
 """Pre-bank provisional seed proposals (extracted from runner).
@@ -1929,8 +1929,75 @@ Stage-2 Step 2: verbatim move of the [Phase B/Addendum-3]
 provisional-seed block out of ``Stage1Runner._update_figure_gain``.
 The caller keeps the ``provisional_no_store`` guard at the persist
 block in runner.py — visible, untouched.  Zero behaviour change.
+
+[Phase 3.2(b)] ``provisional_pop_is_flood`` is the outcome gate
+for provisional-only pops (see runner persist block): cold-start
+growth that covers most of the frame from a handful of clustered
+seeds is background leakage, not object evidence.
 """
 import numpy as np
+
+#: Provisional-pop credibility caps [Phase 3.2(b), measured on the
+#: unp_cat5 trace: legit pops maskfrac <= 0.293 with seed-dilation
+#: coverage mostly >= 0.06; floods maskfrac >= 0.428 (18 frames,
+#: 0.43-0.79) with coverage <= 0.08 except the dense-seed t20
+#: flood caught by the absolute cap.  Scored GT mask fractions
+#: across all clips top out at 0.42 (white), hence the 0.45
+#: absolute cap plus the joint sparse-support rule below it.
+PROVISIONAL_MASK_FRAC_MAX = 0.45
+PROVISIONAL_SPARSE_FRAC = 0.35
+PROVISIONAL_SPARSE_COV_MAX = 0.06
+
+
+def provisional_pop_is_flood(mask, kept_pts, link_radius):
+    """(is_flood, info) for a provisional-source grown mask.
+
+    Flood signature: the grown region covers a large frame
+    fraction while the kept seed points support only a small part
+    of it (seeds clustered on enclosed background; growth leaked
+    through stripped exterior walls).  ``info`` carries the
+    measured maskfrac + seed-coverage for seed_info reporting.
+    """
+    m = np.asarray(mask, bool)
+    h, w = m.shape
+    frac = float(m.mean()) if m.size else 0.0
+    info = {"mask_frac": frac, "seed_cov": None}
+    if frac <= PROVISIONAL_SPARSE_FRAC:
+        return False, info
+    cov = 0.0
+    pts = np.asarray(kept_pts, float) if kept_pts is not None \
+        else np.zeros((0, 2))
+    if len(pts):
+        from scipy.ndimage import binary_dilation
+        sm = np.zeros((h, w), bool)
+        xi = np.clip(np.round(pts[:, 0]).astype(int), 0, w - 1)
+        yi = np.clip(np.round(pts[:, 1]).astype(int), 0, h - 1)
+        sm[yi, xi] = True
+        dil = binary_dilation(
+            sm, iterations=max(1, int(round(float(link_radius)))))
+        cov = float((m & dil).sum()) / max(int(m.sum()), 1)
+    info["seed_cov"] = cov
+    flood = bool(frac > PROVISIONAL_MASK_FRAC_MAX
+                 or (frac > PROVISIONAL_SPARSE_FRAC
+                     and cov < PROVISIONAL_SPARSE_COV_MAX))
+    return flood, info
+
+
+def _enc_ranked_rows(rows, enc_map, w, h):
+    """Rows whose enclosure exceeds 0.5 STRICT (top-150 by
+    enclosure) -- the [Cleanup-1] evidence bar shared by the fg
+    enclosure fallback.  Empty in -> empty out."""
+    rows = np.asarray(rows, float)
+    if not len(rows) or enc_map is None:
+        return np.zeros((0, 2))
+    _rx = np.clip(np.round(rows[:, 0]).astype(int), 0, w - 1)
+    _ry = np.clip(np.round(rows[:, 1]).astype(int), 0, h - 1)
+    _ev = np.asarray(enc_map, float)[_ry, _rx]
+    _keep = _ev > 0.5
+    rows, _ev = rows[_keep], _ev[_keep]
+    if len(rows) > 150:
+        rows = rows[np.argsort(-_ev)[:150]]
+    return rows.copy()
 
 
 def provisional_seed_points(bg_tracks, enc_map, w, h):
@@ -1940,7 +2007,10 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
     frame median (ego proxy) is >= 1.5px (top-250); if fewer than
     3, fall back to fg rows ranked by enclosure (top-150, enc > 0.5
     STRICT — B5's neutral 0.5 abstain must not count as positive
-    enclosure evidence [Cleanup-1]).  Returns the (N, 2) point set
+    enclosure evidence [Cleanup-1]); if that also yields < 3 and an
+    enclosure map exists, fall back further to ALL finite rows
+    ranked by the same bar [Phase 3.2(c) starve rescue].  Returns
+    the (N, 2) point set
     when >= 3 in-frame points survive, else None; any failure
     returns None (never raises), matching the original inline
     try/except-pass.
@@ -1964,6 +2034,27 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                 if len(_pts_p) > 250:
                     _top = np.argsort(-_res_p)[:250]
                     _pts_p = _pts_p[_top]
+                _motion_pts = _pts_p.copy()
+                if enc_map is not None and len(_pts_p) >= 3:
+                    # [Phase 3.2(c) refinement] motion-selected fg
+                    # rows can sit on open background (split
+                    # mislabels, camera residual): cat3 t100 had
+                    # 41 motion pts but only 1 passed the seed
+                    # filter's enclosure gate.  Require enclosure
+                    # support (STRICT > 0.5, the Cleanup-1 bar)
+                    # when it exists; the fg/all-rows enclosure
+                    # fallbacks below then engage, with the legacy
+                    # motion set kept as last resort.
+                    _mx = np.clip(np.round(
+                        _pts_p[:, 0]).astype(int), 0, w - 1)
+                    _my = np.clip(np.round(
+                        _pts_p[:, 1]).astype(int), 0, h - 1)
+                    _mev = np.asarray(enc_map, float)[_my, _mx]
+                    _strong = _pts_p[_mev > 0.5]
+                    if len(_strong) >= 3:
+                        _pts_p = _strong
+                    else:
+                        _pts_p = _strong
                 if len(_pts_p) < 3:
                     # [Phase B/Addendum-3 fix] no
                     # independent motion this frame (cat1
@@ -1999,6 +2090,25 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                         _pts_p = _rows.copy()
                     else:
                         _pts_p = _rows.copy()
+                if len(_pts_p) < 3 and enc_map is not None:
+                    # [Phase 3.2(c)] starve rescue: the fg identity
+                    # can be empty while tracks exist (split
+                    # abstained / no fg-matched overlap -- cat3
+                    # t100 fg_empty with 48 matched places).
+                    # Rank ALL finite rows by the same STRICT
+                    # enclosure bar; seed filter + cold-start gate
+                    # downstream re-check everything.  Only
+                    # replaces a <3 fg selection (legacy fg path
+                    # untouched when it yields >= 3).
+                    _ranked_all = _enc_ranked_rows(_cv[_fin], enc_map,
+                                                   w, h)
+                    if len(_ranked_all) > len(_pts_p):
+                        _pts_p = _ranked_all
+                if len(_pts_p) < 3:
+                    # last resort: legacy motion set (enclosure
+                    # alternatives starved; the seed filter still
+                    # judges enclosure on its own).
+                    _pts_p = _motion_pts
                 if len(_pts_p):
                     _inb = ((_pts_p[:, 0] >= 0)
                             & (_pts_p[:, 0] < w)

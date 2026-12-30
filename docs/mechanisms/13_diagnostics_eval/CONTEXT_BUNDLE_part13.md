@@ -343,13 +343,23 @@
         # provisional_no_store guard at the persist block below
         # stays in this method, visible at the call site's flow.
         _stage_provisional = 0
-        if not pools and (attn is None or not attn.has_anchor):
+        # [Phase 3.2(c)] engage whenever every verified pool is
+        # empty -- pre-bank OR post-bank fg_empty/no_match (cat3
+        # t100: banked, 48 matched, zero fg identity -> honest
+        # abstain forever).  Provisional pops stay render-only
+        # (provisional_no_store) and the cold-start gate above the
+        # persist block bounds any bad rescue pop.
+        if not pools:
             _pts_p = provisional_seed_points(
                 getattr(self, "_last_bg_tracks", None), enc_map, w, h)
             if _pts_p is not None:
                 _stage_provisional = int(len(_pts_p))
                 pools.append((_pts_p, None, "provisional"))
         kept = np.zeros((0, 2), float)
+        # [Phase 3.2(b)] cold-start flag for the flood/sparse gate
+        # at the persist block: True unless a warped belief mask
+        # actually gated the seed filter this frame.
+        _belief_absent = True
         finfo: Dict[str, object] = {"reason": "empty_candidates"}
         origins_kept = set()
         cold_kept_pts = np.zeros((0, 2), float)
@@ -373,12 +383,14 @@
             plab = _at(lab_img, pts) if lab_img is not None else None
             bmask = None
             blab = None
+            _belief_absent = True
             if persist.active and warped is not None:
                 from scipy.ndimage import binary_erosion as _erode
                 _core = _erode(warped, structure=np.ones((3, 3), bool),
                                iterations=2)
                 bmask = _core if _core.any() else warped
                 blab = persist.lab
+                _belief_absent = False
             # [Build Z7f audit fix] bind the seed filter's linkage
             # radius to this map's support scale (adjacent places
             # sit ~one support radius apart; the 28px library
@@ -581,6 +593,40 @@
         # so cold-only pops omitted it).
         region.seed_info["cue_edges"] = dict(
             getattr(self, "last_cue_edge_counts", {}) or {})
+        # [Phase 3.2(b)] cold-start credibility gate: with no
+        # warped belief mask gating the seed filter, a pop is
+        # unverified cold-start evidence (provisional or cold
+        # anchors).  Two measured failure modes (unp/pro cat5
+        # traces): floods -- maskfrac 0.43-0.83 from clustered
+        # seeds (t231 cold flood 0.829 stored and temporally
+        # carried into the t236/t239 wrong locks, IoU 0.079/0.092
+        # -- two of cat5_pro's wrong=3); sparse locks -- <6 kept
+        # seeds on an enclosed background pocket (t100 cold pop
+        # kept=5, IoU 0.036 -- the third wrong).  Hollow either to
+        # an honest abstention before it can be stored/scored.
+        if region.abstain_reason is None and _belief_absent:
+            from mechanisms.attention_memory.provisional_seeds import \
+                provisional_pop_is_flood as _prov_flood
+            _is_flood, _flood_info = _prov_flood(
+                region.mask, kept,
+                float(getattr(_seed_cfg, "link_radius", 12.0)))
+            # Sparse-pocket rule: <6 kept seeds AND a small mask
+            # (enclosed background pocket, cat5_pro t100: kept=5,
+            # maskfrac 0.074).  Object-scale pops with few seeds
+            # (cat1 t26/t54: kept=4, maskfrac 0.38-0.42, coverage
+            # 0.16-0.37) are legit and must survive.
+            _sparse = (len(kept) < 6
+                       and float(_flood_info.get("mask_frac", 0.0)) < 0.15)
+            if _is_flood or _sparse:
+                region.seed_info["coldstart_gate"] = {
+                    "flood": _flood_info, "sparse_kept": int(len(kept))}
+                _zh, _zw = np.asarray(region.mask).shape
+                region.mask = np.zeros((_zh, _zw), bool)
+                region.prob = np.zeros((_zh, _zw), np.float32)
+                region.contour = np.zeros((_zh, _zw), bool)
+                region.abstain_reason = "coldstart_flood" if _is_flood \
+                    else "coldstart_sparse"
+                region.mask_pixels = 0
         if seed_source == "provisional":
             # [Phase B/Addendum-3] provisional pops are render-only:
             # never update persist memory or the colour prototype.
@@ -2041,57 +2087,3 @@
         Abstentions are logged, never forced: <2 usable parts (each
         >=2 finite canon points, so np.cov is never NaN from a
         singleton) -> no graph; first graph -> no match yet."""
-        sig = tuple(sorted((pid, len(part.get("canon", {}) or {}))
-                           for pid, part in self._parts.items()))
-        if sig == self._stage3_sig:
-            return
-        self._stage3_sig = sig
-        clouds, pids = [], []
-        for pid in sorted(self._parts):
-            pts = self._parts[pid].get("canon") or {}
-            if len(pts) < 2:
-                continue
-            X = np.array(list(pts.values()), float)
-            if X.ndim == 2 and X.shape[1] == 3 and np.isfinite(X).all():
-                # [Build V] canon clouds live in SPLIT-EPOCH part
-                # frames (part:a pinned at t_split_1, part:b:a at
-                # t_split_2) -- feeding them raw collapsed centroid
-                # separations and compared rotated axes across
-                # camera epochs.  Express every cloud in the common
-                # root/world frame first.
-                X = np.array([self._frame_to_world(x, self._parts[pid])
-                              for x in X], float)
-                clouds.append(X)
-                pids.append(pid)
-        if len(clouds) < 2:
-            if not self._stage3_abstained:
-                self.stage3_log.append({"kind": "partgraph_abstain",
-                                        "why": "fewer_than_2_parts",
-                                        "view_id": view_id,
-                                        "functional": None})
-                self._stage3_abstained = True
-            self._stage3_prev_graph = None
-            self._stage3_prev_pids = None
-            return
-        self._stage3_abstained = False
-        top = self._stage3_top(clouds)
-        graph = _partgraph.build(clouds, top=top)
-        entry: Dict[str, Any] = {"kind": "partgraph", "view_id": view_id,
-                                 "parts": list(pids), "top": top,
-                                 "score": None, "pairs": None,
-                                 "functional": None}
-        if self._stage3_prev_graph is not None:
-            try:
-                score, pairs = _partgraph.match(
-                    self._stage3_prev_graph, graph, self.stage3_z,
-                    gamma=self.stage3_gamma)
-                entry["score"] = float(score)
-                entry["pairs"] = [list(map(int, pr)) for pr in pairs]
-                entry["prev_parts"] = list(self._stage3_prev_pids or [])
-                self.stage3_scores[view_id] = float(score)
-            except Exception as exc:  # graph abstention, never crash
-                entry["error"] = repr(exc)
-        self.stage3_log.append(entry)
-        self._stage3_prev_graph = graph
-        self._stage3_prev_pids = list(pids)
-

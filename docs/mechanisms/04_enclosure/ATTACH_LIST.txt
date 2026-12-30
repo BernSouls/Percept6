@@ -24,6 +24,8 @@ tests/test_m63_p0_chroma_wiring.py
 tests/test_m64_phase2_2_chroma_polarity.py
 tests/test_p6ext_audit_fixes.py
 tests/test_phaseB_figure.py
+tests/test_provisional_flood_gate.py
+tests/test_provisional_starve_rescue.py
 tests/test_rw_fb_logratio_flags.py
 tests/test_wiring_contracts.py
 tests/test_z7c_reconcile.py

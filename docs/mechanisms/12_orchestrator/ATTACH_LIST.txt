@@ -33,6 +33,8 @@ tests/test_p6ext_audit_fixes.py
 tests/test_periodic_wall_separation.py
 tests/test_phaseB_figure.py
 tests/test_phaseB_tracked_view.py
+tests/test_provisional_flood_gate.py
+tests/test_provisional_starve_rescue.py
 tests/test_rw_fb_logratio_flags.py
 tests/test_wiring_contracts.py
 tests/test_z4_flags.py

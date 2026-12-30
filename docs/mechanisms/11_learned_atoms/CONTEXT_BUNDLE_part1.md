@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 11_learned_atoms
 
-HEAD: 25c189c84e51c01e496ff6298e2d67cd8eb4ecf6  (commit date 2026-12-30)
+HEAD: 4aa0033896452e0720f45a47e645ea8fc9f2d096  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -28,8 +28,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 11: `ext:mechanisms/similarity_scoring/calibration.py:LLRCurve`
 - block 12: `ext:mechanisms/similarity_scoring/calibration.py:fit_evidence`
 - block 13: `caller:scripts/analyze_2_5b_phaseE.py:1`
-- block 14: `caller:scripts/analyze_2_5b_phaseE.py:46`
-- block 15: `caller:scripts/analyze_2_5b_phaseE.py:82`
+- block 14: `caller:scripts/analyze_2_5b_phaseE.py:80`
+- block 15: `caller:scripts/analyze_2_5b_phaseE.py:118`
 - block 16: `caller:scripts/build_atoms_fit.py:1`
 - block 17: `caller:scripts/build_atoms_fit.py:62`
 - block 18: `caller:scripts/build_atoms_fit.py:168`
