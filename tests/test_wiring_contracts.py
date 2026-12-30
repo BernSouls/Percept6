@@ -50,6 +50,8 @@ ALLOWED_LAYER_EDGES = {
     ("03_consensus", "01_fixed_features"),
     ("03_consensus", "02_contours_ownership"),
     ("04_enclosure", "01_fixed_features"),
+    ("04_enclosure", "02_contours_ownership"),  # planes_from_rgb
+    ("04_enclosure", "03_consensus"),  # TYPE_CHECKING BoundaryLayers
     ("05_figure", "02_contours_ownership"),
     ("05_figure", "03_consensus"),
     ("05_figure", "04_enclosure"),
@@ -126,10 +128,13 @@ def _live_py():
         if p.startswith("tests/"):
             continue
         files.append(p)
-    # Untracked-but-present builder/test are part of the deliverable.
-    for extra in ("scripts/build_wiring_bundles.py",):
-        if (ROOT / extra).exists() and extra not in files:
-            files.append(extra)
+    # Untracked-but-present deliverables (builder; newly extracted
+    # Stage-2 modules before their first commit) are part of the tree.
+    man = _manifest()
+    for folder, spec in man["folders"].items():
+        for f in spec["files"]:
+            if (ROOT / f).exists() and f not in files:
+                files.append(f)
     return sorted(files)
 
 

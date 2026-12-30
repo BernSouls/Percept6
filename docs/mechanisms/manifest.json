@@ -80,29 +80,16 @@
   },
   "04_enclosure": {
    "files": [
-    "perception/interior_field.py"
+    "perception/interior_field.py",
+    "p6ext/enclosure.py"
    ],
-   "slices": [
-    {
-     "path": "p6ext/figure.py",
-     "start": 779,
-     "end": 1052,
-     "label": "screened-Poisson setup + _sp_assemble + _diffuse_enclosure + _texture_ridge + _enclosure_map"
-    }
-   ]
+   "slices": []
   },
   "05_figure": {
    "files": [
     "p6ext/figure.py"
    ],
-   "slices": [
-    {
-     "path": "p6ext/figure.py",
-     "start": 1055,
-     "end": 1107,
-     "label": "_fuse_gain (enclosure+growth -> figure prob fusion)"
-    }
-   ]
+   "slices": []
   },
   "06_motion_ego_rigidity": {
    "files": [

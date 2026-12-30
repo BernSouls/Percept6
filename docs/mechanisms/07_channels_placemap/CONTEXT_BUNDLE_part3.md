@@ -2364,7 +2364,7 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            sobel, uniform_filter)
 ```
 
-### caller `p6ext/figure.py:1099-1127` (references `_rgb_to_lab`)
+### caller `p6ext/figure.py:823-851` (references `_rgb_to_lab`)
 
 ```python
             0.0)
@@ -2398,7 +2398,7 @@ def _lab_of(image) -> Optional[np.ndarray]:
 def _norm01_lum(a) -> Optional[np.ndarray]:
 ```
 
-### caller `p6ext/figure.py:1167-1195` (references `_rgb_to_lab`)
+### caller `p6ext/figure.py:891-919` (references `_rgb_to_lab`)
 
 ```python
     ``enclosure``: optional precomputed [0,1] dense enclosure map

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: 06cf2f574e57689dadb8c65e2fb23e6b772827a4  (commit date 2026-12-30)
+HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -70,8 +70,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 56: `caller:p6ext/consensus.py:68`
 - block 57: `caller:p6ext/consensus.py:547`
 - block 58: `caller:p6ext/figure.py:74`
-- block 59: `caller:p6ext/figure.py:1099`
-- block 60: `caller:p6ext/figure.py:1167`
+- block 59: `caller:p6ext/figure.py:823`
+- block 60: `caller:p6ext/figure.py:891`
 - block 61: `__PINS__`
 
 ### `matching/m70/continuity.py:1-1653`

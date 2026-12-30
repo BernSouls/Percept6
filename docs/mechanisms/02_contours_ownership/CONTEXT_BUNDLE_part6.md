@@ -805,41 +805,41 @@ def _validate_flow(flow, shape: Tuple[int, int]) -> np.ndarray:
             f"flow must have shape (H,W,2)={shape + (2,)}, got {arr.shape}")
 ```
 
-### caller `p6ext/figure.py:94-122` (references `planes_from_rgb`)
+### caller `p6ext/enclosure.py:9-37` (references `planes_from_rgb`)
 
 ```python
-from dataclasses import dataclass, field
-from typing import Dict, Optional, Sequence, Tuple
+
+The B5 border-abstain encoding lives in ``_diffuse_enclosure``
+(``enc[_vf_full >= 0.9] = 0.5``) and moves with it.
+"""
+from __future__ import annotations
+
 import warnings
+from typing import TYPE_CHECKING, Dict, Tuple
 
 import numpy as np
-from scipy.ndimage import (binary_closing, binary_dilation,
-                           binary_erosion, binary_fill_holes,
-                           distance_transform_edt, gaussian_filter, label,
-                           sobel, uniform_filter)
-
+from scipy.ndimage import maximum_filter
 from scipy.sparse import csc_matrix
 from scipy.sparse.linalg import MatrixRankWarning, spsolve
 
-from matching.m70.placemap import _rgb_to_lab
 from perception.chain_flanks import planes_from_rgb
 from perception.interior_field import (_downsample, _edge_magnitude,
                                        _normalise_magnitude, _upsample)
-from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
-                             CAUSE_MOTION_ONLY, CAUSE_MULTI,
-                             CAUSE_TEXTURE_ONLY, BoundaryLayers)
 
-# cause code -> reporting barrier weight multiplier (luminance down)
-_CAUSE_W = {
-    CAUSE_MULTI: 1.0,
-    CAUSE_COLOUR_ONLY: 0.85,
-    CAUSE_TEXTURE_ONLY: 0.85,
-    CAUSE_MOTION_ONLY: 0.85,
-    CAUSE_LUMINANCE_ONLY: 0.25,
-}
+if TYPE_CHECKING:
+    from p6ext.consensus import BoundaryLayers
+
+
+# [Build Z7h] screened-Poisson enclosure constants, dedicated to
+# this solver -- deliberately NOT perception.interior_field's
+# INTERIOR_EDGE_PENALTY / INTERIOR_ENCLOSURE_SCALE, whose chamfer
+# cost/scale semantics they do not share (interior_field itself is
+# untouched).  Calibration (synthetics only, probe table in
+# docs/verification/xray_z7h/findings.md): at kappa=60, k_lam=36 --
+# empty max 0; single-bar behind-region p95 0.000; closed rings
 ```
 
-### caller `p6ext/figure.py:1002-1030` (references `planes_from_rgb`)
+### caller `p6ext/enclosure.py:254-282` (references `planes_from_rgb`)
 
 ```python
     retained — never collapsed to a scalar here; see

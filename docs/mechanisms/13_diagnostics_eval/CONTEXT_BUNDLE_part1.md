@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: 06cf2f574e57689dadb8c65e2fb23e6b772827a4  (commit date 2026-12-30)
+HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -124,21 +124,19 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 76: `ext:p6ext/figure.py:FigureConfig`
 - block 77: `ext:p6ext/figure.py:SeedFilterConfig`
 - block 78: `ext:p6ext/figure.py:TemporalFigurePersistence`
-- block 79: `ext:p6ext/figure.py:_diffuse_enclosure`
-- block 80: `ext:p6ext/figure.py:_enclosure_map`
-- block 81: `ext:p6ext/figure.py:border_appearance_modes`
-- block 82: `ext:p6ext/figure.py:build_figure`
-- block 83: `ext:p6ext/figure.py:filter_seed_points`
-- block 84: `ext:p6ext/figure.py:mask_bbox`
-- block 85: `ext:p6ext/figure.py:place_capture_rate`
-- block 86: `ext:p6ext/figure.py:rasterize_depth_order`
-- block 87: `ext:p6ext/figure.py:seeds_from_points`
-- block 88: `ext:p6ext/memory_attention.py:AttentionConfig`
-- block 89: `ext:p6ext/memory_attention.py:MemoryAttention`
-- block 90: `ext:p6ext/runner.py:Stage1Runner`
-- block 91: `ext:p6ext/runner.py:build_tracked_map`
-- block 92: `ext:perception/filters.py:linear_grey`
-- block 93: `__PINS__`
+- block 79: `ext:p6ext/figure.py:border_appearance_modes`
+- block 80: `ext:p6ext/figure.py:build_figure`
+- block 81: `ext:p6ext/figure.py:filter_seed_points`
+- block 82: `ext:p6ext/figure.py:mask_bbox`
+- block 83: `ext:p6ext/figure.py:place_capture_rate`
+- block 84: `ext:p6ext/figure.py:rasterize_depth_order`
+- block 85: `ext:p6ext/figure.py:seeds_from_points`
+- block 86: `ext:p6ext/memory_attention.py:AttentionConfig`
+- block 87: `ext:p6ext/memory_attention.py:MemoryAttention`
+- block 88: `ext:p6ext/runner.py:Stage1Runner`
+- block 89: `ext:p6ext/runner.py:build_tracked_map`
+- block 90: `ext:perception/filters.py:linear_grey`
+- block 91: `__PINS__`
 
 ### `matching/m70/diagnostics.py:1-168`
 

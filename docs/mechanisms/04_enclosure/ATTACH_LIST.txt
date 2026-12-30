@@ -1,13 +1,23 @@
 # ATTACH_LIST for 04_enclosure — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
+p6ext/enclosure.py
 perception/interior_field.py
-p6ext/figure.py  # slice :779-1052
 tests/test_build_f3_audit_fixes.py
+tests/test_l7_l8_l9_l15b_flags.py
+tests/test_lenses_audit_fixes.py
 tests/test_m38_b_fixes.py
 tests/test_m53_part_a.py
+tests/test_p6ext_audit_fixes.py
+tests/test_phaseB_figure.py
+tests/test_wiring_contracts.py
 tests/test_z7c_reconcile.py
 tests/test_z7d_enclosure_seeding.py
+tests/test_z7e_runner_persistence.py
 tests/test_z7f_info_consistency.py
+tests/test_z7g_fixes.py
+tests/test_z7h_fixes.py
+tests/test_z8a_phase1.py
 tests/test_z8b_phase2a.py
+tests/test_z8d_phase3.py
 docs/mechanisms/04_enclosure/WIRING.md
 docs/mechanisms/04_enclosure/CONTEXT_BUNDLE.md

@@ -1,7 +1,6 @@
 # ATTACH_LIST for 05_figure — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
 p6ext/figure.py
-p6ext/figure.py  # slice :1055-1107
 tests/test_build_a2_place.py
 tests/test_build_a3_edges_correspondence.py
 tests/test_build_b2_repetition_motifs_query.py
@@ -42,4 +41,3 @@ tests/test_z95_checkpoint3.py
 docs/mechanisms/05_figure/WIRING.md
 docs/mechanisms/05_figure/CONTEXT_BUNDLE_part1.md
 docs/mechanisms/05_figure/CONTEXT_BUNDLE_part2.md
-docs/mechanisms/05_figure/CONTEXT_BUNDLE_part3.md

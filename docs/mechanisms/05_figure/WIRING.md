@@ -6,9 +6,9 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `p6ext/figure.py` (minus slice 863-1107 → 04) | 2363 total | `build_figure(image, layers, seeds, ...)` :1147 — THE entry; `FigureRegion` :235; `FigureConfig` :126; `TemporalFigurePersistence` :2126; `filter_seed_points` :405; `rasterize_depth_order` :2285 |
+| `p6ext/figure.py` | 2087 (Step 1: enclosure stack extracted to p6ext/enclosure.py, re-exported) | `build_figure(image, layers, seeds, ...)` :871 — THE entry; `TemporalFigurePersistence` ~1850; `filter_seed_points` :405; `rasterize_depth_order` ~2009 |
 
-(Enclosure diffusion helpers `_diffuse_enclosure` :863 / `_texture_ridge` :949 / `_enclosure_map` :998 / `_fuse_gain` :1055 belong to 04_enclosure; they are consumed here.)
+(Enclosure diffusion helpers `_diffuse_enclosure`/`_texture_ridge`/`_enclosure_map` live in p6ext/enclosure.py (04) and are re-exported here; `_fuse_gain` :779 stays in this file.)
 
 ## Purpose & 3-State Semantics
 
@@ -16,9 +16,9 @@
 
 - **YES**: grown mask + prob map.
 - **NO**: grown region excludes a pixel (measured consistency failure).
-- **CAN'T-TELL (explicit abstain)**: `n_seed < min_seed_pixels` → `_abstain("insufficient_seeds")` with zero mask, `ownership=None`, all-zero prob (:1259). Measured live: cat3_t0100 X-ray abstained `insufficient_seeds` — check seeds before debugging growth.
+- **CAN'T-TELL (explicit abstain)**: `n_seed < min_seed_pixels` → `_abstain("insufficient_seeds")` with zero mask, `ownership=None`, all-zero prob (:983). Measured live: cat3_t0100 X-ray abstained `insufficient_seeds` — check seeds before debugging growth.
 - ⚠ **Abstain collapses**: the abstain mask is all-False/all-0.0 — identical shape to "grew nothing". Only `abstain_reason` distinguishes. `parallax=None` / `depth_order=None` abstain per-cue (docstring :1156-1163) but growth proceeds — the fused prob then mixes measured and abstained cues; `contributions`/`available` dicts record which.
-- ⚠ **Fusion discipline** (`_fuse_gain` :1055, Z7f audit fix): enclosure is UNIPOLAR-positive support only (clipped [0,0.85]×2, never negative); consistency is the bipolar backbone clipped to ±0.95 logit so **no single cue can veto the grown region**; depth_order modulates only where growth>0.05. Exterior plateau now reads ≈0.05, enclosed-but-ungrown ≈0.05, grown interior at enc=0 ≈0.95. The old symmetric log-odds fusion (enc=+7.60 cancelling cons=−7.60 → whole enclosed background at 0.50, "the orange glow") is dead — do not reintroduce.
+- ⚠ **Fusion discipline** (`_fuse_gain` :779, Z7f audit fix): enclosure is UNIPOLAR-positive support only (clipped [0,0.85]×2, never negative); consistency is the bipolar backbone clipped to ±0.95 logit so **no single cue can veto the grown region**; depth_order modulates only where growth>0.05. Exterior plateau now reads ≈0.05, enclosed-but-ungrown ≈0.05, grown interior at enc=0 ≈0.95. The old symmetric log-odds fusion (enc=+7.60 cancelling cons=−7.60 → whole enclosed background at 0.50, "the orange glow") is dead — do not reintroduce.
 
 ## Input Signals
 
@@ -39,9 +39,9 @@
 
 ## Formulas, Thresholds & Constants
 
-- Exterior wall cap (Cleanup-4 interaction point): strong un-shadowed MULTI/COLOUR_ONLY typed walls masked out of completion additions — `_wall = isin(cause,(MULTI,COLOUR_ONLY)) & strength≥strength_norm & shadow<0.5 & ~region` (:1886-1892); applied after hole-fill within `close_radius` bbox; already-grown pixels never removed by the cap.
-- Material consistency uses bilateral local L* std (5×5, Lab σ=20) — NOT B.texture (two-sided difference field walks across material steps; measured leak 0.99) (:1262-1280).
-- `_fuse_gain` clips: cons ±0.95 logit, enc [0,0.85]×2, growth gates 0.01 (enclosure) / 0.05 (depth) (:1055-1107).
+- Exterior wall cap (Cleanup-4 interaction point): strong un-shadowed MULTI/COLOUR_ONLY typed walls masked out of completion additions — `_wall = isin(cause,(MULTI,COLOUR_ONLY)) & strength≥strength_norm & shadow<0.5 & ~region` (:1609); applied after hole-fill within `close_radius` bbox; already-grown pixels never removed by the cap.
+- Material consistency uses bilateral local L* std (5×5, Lab σ=20) — NOT B.texture (two-sided difference field walks across material steps; measured leak 0.99) (build_figure material test).
+- `_fuse_gain` clips: cons ±0.95 logit, enc [0,0.85]×2, growth gates 0.01 (enclosure) / 0.05 (depth) (:779-831).
 - `FigureConfig` (:126-231) carries `min_seed_pixels`, `strength_norm`, `close_radius`, cause weights `_CAUSE_W` :116.
 
 ## Cross-Talk: Lateral & Top-Down
@@ -53,7 +53,7 @@
 
 ## Known Bugs, Legacy & Compromises
 
-- **Wall-cap flood coupling (Cleanup-4)**: periodic suppression in 03 removes fur responses that are load-bearing WALL pixels for this exterior wall cap → enabling floods growth (IoU 0.542→0.340). The cap at :1886 is why consensus typing must not suppress luminance walls blindly.
+- **Wall-cap flood coupling (Cleanup-4)**: periodic suppression in 03 removes fur responses that are load-bearing WALL pixels for this exterior wall cap → enabling floods growth (IoU 0.542→0.340). The cap at :1609 is why consensus typing must not suppress luminance walls blindly.
 - **Orange-glow fusion legacy** (fixed Z7f): symmetric log-odds painted enclosed background at prob 0.50. Any 0.5-prob plateau in old artifacts is this bug, not data.
 - **Consistency-gate stalls** (measured): plain windowed std spiked ≤2px from strong edges and vetoed own-side candidates (61% of stalled frontier; coverage capped ~0.58-0.75) — bilateral fix in place; stalls near edges remain possible.
 - **`insufficient_seeds` abstain** is silent-shaped (all-zero mask) — downstream FG fractions read 0.0, indistinguishable from true-negative without `abstain_reason`.
@@ -74,4 +74,4 @@ Check:
 6. Enclosure passed in verbatim vs recomputed — same frame?
 7. Growth stalls within 2px of strong edges?
 
-- **Effective intra-folder vetoes** (Step-0 expansion; see CROSS_TALK_MATRIX §4): par_hard frontier veto (:1824-1841), colour∧texture claim intersection with dispute_enc_min=0.65 arbitration (:1698-1728), energy-gated high-coherence ridge block (:1730). Growth stalls near strong edges are usually one of these three, not seed failure.
+- **Effective intra-folder vetoes** (Step-0 expansion; see CROSS_TALK_MATRIX §4): par_hard frontier veto (:1565), colour∧texture claim intersection with dispute_enc_min=0.65 arbitration (:1422+), energy-gated high-coherence ridge block (in build_figure). Growth stalls near strong edges are usually one of these three, not seed failure.

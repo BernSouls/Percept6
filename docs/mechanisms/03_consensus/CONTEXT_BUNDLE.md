@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 06cf2f574e57689dadb8c65e2fb23e6b772827a4  (commit date 2026-12-30)
+HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -35,10 +35,13 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 22: `caller:scripts/eval_figure_iou.py:368`
 - block 23: `caller:scripts/make_xray_z8b.py:18`
 - block 24: `caller:scripts/make_xray_z8b.py:124`
-- block 25: `caller:p6ext/figure.py:97`
-- block 26: `caller:p6ext/figure.py:693`
-- block 27: `caller:p6ext/figure.py:936`
-- block 28: `__PINS__`
+- block 25: `caller:p6ext/enclosure.py:14`
+- block 26: `caller:p6ext/enclosure.py:188`
+- block 27: `caller:p6ext/enclosure.py:237`
+- block 28: `caller:p6ext/figure.py:91`
+- block 29: `caller:p6ext/figure.py:691`
+- block 30: `caller:p6ext/figure.py:857`
+- block 31: `__PINS__`
 
 ### `p6ext/consensus.py:1-785`
 
@@ -1472,9 +1475,117 @@ SHEETS = {'cat1': [15,26,28,38,40,52,53,54], 'cat5': [51,236,239],
         # of pooled-support pixels (colour >= tau) whose pre-pool
 ```
 
-### caller `p6ext/figure.py:97-125` (references `CAUSE_COLOUR_ONLY`)
+### caller `p6ext/enclosure.py:14-42` (references `BoundaryLayers`)
 
 ```python
+
+import warnings
+from typing import TYPE_CHECKING, Dict, Tuple
+
+import numpy as np
+from scipy.ndimage import maximum_filter
+from scipy.sparse import csc_matrix
+from scipy.sparse.linalg import MatrixRankWarning, spsolve
+
+from perception.chain_flanks import planes_from_rgb
+from perception.interior_field import (_downsample, _edge_magnitude,
+                                       _normalise_magnitude, _upsample)
+
+if TYPE_CHECKING:
+    from p6ext.consensus import BoundaryLayers
+
+
+# [Build Z7h] screened-Poisson enclosure constants, dedicated to
+# this solver -- deliberately NOT perception.interior_field's
+# INTERIOR_EDGE_PENALTY / INTERIOR_ENCLOSURE_SCALE, whose chamfer
+# cost/scale semantics they do not share (interior_field itself is
+# untouched).  Calibration (synthetics only, probe table in
+# docs/verification/xray_z7h/findings.md): at kappa=60, k_lam=36 --
+# empty max 0; single-bar behind-region p95 0.000; closed rings
+# r6/r15/r28 interior means 0.69/0.83/0.86 with p95-p5 plateau
+# spread <= 0.01 and outside max 0.000; off-centre ring flat with
+# out mean 0.004 / out p95 0.021; open-C clearly below closed;
+# soft rings (e=0.5/0.25) contrasts 0.67/0.49; 3px-gap and
+# border-touch rings honest with no cliff; speckle clutter
+```
+
+### caller `p6ext/enclosure.py:188-216` (references `BoundaryLayers`)
+
+```python
+    # enclosure evidence -- a contour touching the frame edge is
+    # indistinguishable from open space there.  Encode can't-tell
+    # as the neutral midpoint 0.5 (signed field 0.0): threshold
+    # gates calibrated below/above abstain-pass / witness-absent
+    # respectively instead of voting "open" (0.0).
+    _vf_full = v_free
+    if _vf_full.shape != (h, w):
+        _vf_full = _upsample(_vf_full, ycen, xcen, h, w)
+    enc = np.asarray(enc, np.float64)
+    enc[_vf_full >= 0.9] = 0.5
+    return enc.astype(np.float32)
+
+
+def _texture_ridge(arr: np.ndarray,
+                     layers: BoundaryLayers) -> np.ndarray:
+    """[Build Z8b L6a] high-coherence NMS ridge on ``layers.texture``
+    in [0, 1]: texture magnitude (p99.5-normalised) gated by the
+    luminance structure-tensor coherence (x1.5 ramp) and thinned to
+    local maxima.  Raw ``layers.texture`` is never mutated; this is
+    a derived specialist view for the enclosure barrier only.
+    Measured: isoluminant stripe ring closes with or without it
+    (inside 0.969 raw / 0.971 ridge); uniform tabby field rises to
+    mean 0.087 (bounded, no flooding); cat1_t53 enclosure mean
+    +0.051 when augmented -- hence the explicit opt-in flag."""
+    tex = getattr(layers, "texture", None)
+    # [p6ext audit] capture uint8 BEFORE the float cast: a dark
+    # uint8 frame (max <= 1) defeated the max > 1.5 heuristic and
+    # its luminance ridge was computed on the raw 0-255 scale.
+    is_u8 = np.asarray(arr).dtype == np.uint8
+```
+
+### caller `p6ext/enclosure.py:237-265` (references `BoundaryLayers`)
+
+```python
+    # on a near-flat frame a 2/255 ripple (tex ~0.039, far below
+    # the consensus texture threshold 0.7 L*/px) became a 1.0
+    # enclosure wall.  Gate at 1/10 of that threshold (0.07).
+    _tex_floor = 0.07
+    tn = np.where(tex >= _tex_floor,
+                  np.clip(tex / max(float(np.percentile(tex, 99.5)),
+                                    1e-9), 0.0, 1.0),
+                  0.0)
+    ridge = tn * np.clip(coh * 1.5, 0.0, 1.0)
+    nms = ridge >= _mf(ridge, size=3, mode="nearest") - 1e-12
+    return np.where(nms, ridge, 0.0)
+
+
+def _enclosure_map(arr: np.ndarray, is_colour: bool,
+                   layers: BoundaryLayers,
+                   texture_ridge: bool = True) -> Tuple[np.ndarray, np.ndarray]:
+    """Dense enclosure from a *normalised* composed barrier (HxW
+    retained — never collapsed to a scalar here; see
+    :func:`_diffuse_enclosure` for why the diffusion is driven
+    directly).  Returns (interior [0,1], signed [-1,1]).
+
+    Barrier = max(luminance edge, chroma edge), each normalised to
+    [0,1] against the frame's own noise floor + p90 scale:
+    ``_edge_magnitude(lum)`` for luminance, and — colour frames —
+    ``_normalise_magnitude`` over the *pre-dilation* ``act_col`` map
+    (``layers.colour_pre``; pooled ``layers.colour`` only as a
+    pre-Z7d fallback).  The Z7c version fed the pooled act_col map
+    clipped to [0,1], bypassing all normalisation: cost flooded and
+    the enclosure clipped to 1.0 across ~95% of real frames.
+```
+
+### caller `p6ext/figure.py:91-119` (references `CAUSE_COLOUR_ONLY`)
+
+```python
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, Optional, Sequence, Tuple
+import warnings
 
 import numpy as np
 from scipy.ndimage import (binary_closing, binary_dilation,
@@ -1482,16 +1593,14 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            distance_transform_edt, gaussian_filter, label,
                            sobel, uniform_filter)
 
-from scipy.sparse import csc_matrix
-from scipy.sparse.linalg import MatrixRankWarning, spsolve
-
 from matching.m70.placemap import _rgb_to_lab
-from perception.chain_flanks import planes_from_rgb
-from perception.interior_field import (_downsample, _edge_magnitude,
-                                       _normalise_magnitude, _upsample)
 from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
                              CAUSE_MOTION_ONLY, CAUSE_MULTI,
                              CAUSE_TEXTURE_ONLY, BoundaryLayers)
+from p6ext.enclosure import (_SP_FREE_CACHE, _SP_KAPPA, _SP_K_LAM,  # noqa: F401
+                           _SP_WORK, _diffuse_enclosure,  # noqa: F401
+                           _enclosure_map, _sp_assemble,  # noqa: F401
+                           _texture_ridge)  # noqa: F401  (re-exported; moved Step 1)
 
 # cause code -> reporting barrier weight multiplier (luminance down)
 _CAUSE_W = {
@@ -1500,13 +1609,9 @@ _CAUSE_W = {
     CAUSE_TEXTURE_ONLY: 0.85,
     CAUSE_MOTION_ONLY: 0.85,
     CAUSE_LUMINANCE_ONLY: 0.25,
-}
-
-
-@dataclass(frozen=True)
 ```
 
-### caller `p6ext/figure.py:693-721` (references `BoundaryLayers`)
+### caller `p6ext/figure.py:691-719` (references `BoundaryLayers`)
 
 ```python
     if len(kept_idx) < int(cfg.min_kept_points):
@@ -1540,38 +1645,38 @@ def _barrier_weight(layers: BoundaryLayers, cfg: FigureConfig,
         if m.any():
 ```
 
-### caller `p6ext/figure.py:936-964` (references `BoundaryLayers`)
+### caller `p6ext/figure.py:857-885` (references `BoundaryLayers`)
 
 ```python
-    # enclosure evidence -- a contour touching the frame edge is
-    # indistinguishable from open space there.  Encode can't-tell
-    # as the neutral midpoint 0.5 (signed field 0.0): threshold
-    # gates calibrated below/above abstain-pass / witness-absent
-    # respectively instead of voting "open" (0.0).
-    _vf_full = v_free
-    if _vf_full.shape != (h, w):
-        _vf_full = _upsample(_vf_full, ycen, xcen, h, w)
-    enc = np.asarray(enc, np.float64)
-    enc[_vf_full >= 0.9] = 0.5
-    return enc.astype(np.float32)
+        # dark uint8 frame with max <= 1 missed the > 1.5 test).
+        is_u8 = np.asarray(a).dtype == np.uint8
+        arr = np.asarray(a, np.float64)
+    except (TypeError, ValueError):
+        return None
+    if arr.ndim != 2 or arr.size == 0:
+        return None
+    if not np.isfinite(arr).all():
+        return None
+    if is_u8 or float(arr.max()) > 1.5:
+        arr = arr / 255.0
+    return np.clip(arr, 0.0, 1.0)
 
 
-def _texture_ridge(arr: np.ndarray,
-                     layers: BoundaryLayers) -> np.ndarray:
-    """[Build Z8b L6a] high-coherence NMS ridge on ``layers.texture``
-    in [0, 1]: texture magnitude (p99.5-normalised) gated by the
-    luminance structure-tensor coherence (x1.5 ramp) and thinned to
-    local maxima.  Raw ``layers.texture`` is never mutated; this is
-    a derived specialist view for the enclosure barrier only.
-    Measured: isoluminant stripe ring closes with or without it
-    (inside 0.969 raw / 0.971 ridge); uniform tabby field rises to
-    mean 0.087 (bounded, no flooding); cat1_t53 enclosure mean
-    +0.051 when augmented -- hence the explicit opt-in flag."""
-    tex = getattr(layers, "texture", None)
-    # [p6ext audit] capture uint8 BEFORE the float cast: a dark
-    # uint8 frame (max <= 1) defeated the max > 1.5 heuristic and
-    # its luminance ridge was computed on the raw 0-255 scale.
-    is_u8 = np.asarray(arr).dtype == np.uint8
+def build_figure(image, layers: BoundaryLayers, seeds,
+                 parallax: Optional[np.ndarray] = None,
+                 depth_order: Optional[np.ndarray] = None, *,
+                 cfg: Optional[FigureConfig] = None,
+                 seed_source: str = "cold_anchors",
+                 seed_info: Optional[Dict[str, object]] = None,
+                 enclosure: Optional[np.ndarray] = None,
+                 parallax_eroded_mask: Optional[np.ndarray] = None,
+                 parallax_corroborated: Optional[np.ndarray] = None
+                 ) -> FigureRegion:
+    """Grow the figure region F from verified seeds.
+
+    ``image``: (H,W,3) RGB or (H,W) grey (same conventions as B).
+    ``layers``: BoundaryLayers for the same frame.
+    ``seeds``: bool HxW verified-seed mask (see module contract).
 ```
 
 ## Pin tests (index only — bodies live in tests/)

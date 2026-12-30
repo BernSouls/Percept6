@@ -508,7 +508,7 @@ def split_bg_fg(prev_xy, cur_xy, ages, wh, bg_disp_px=1.0, seed=0,
     return _ret(empty, "abstain_unobservable")
 ```
 
-### `p6ext/figure.py:126-231` — class `FigureConfig`
+### `p6ext/figure.py:124-229` — class `FigureConfig`
 
 ```python
 class FigureConfig:
@@ -619,7 +619,7 @@ class FigureConfig:
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 ```
 
-### `p6ext/figure.py:297-354` — class `SeedFilterConfig`
+### `p6ext/figure.py:295-352` — class `SeedFilterConfig`
 
 ```python
 class SeedFilterConfig:
@@ -682,7 +682,7 @@ class SeedFilterConfig:
     border_fill_share: float = 0.75
 ```
 
-### `p6ext/figure.py:2126-2282` — class `TemporalFigurePersistence`
+### `p6ext/figure.py:1850-2006` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:
@@ -844,156 +844,7 @@ class TemporalFigurePersistence:
         return True
 ```
 
-### `p6ext/figure.py:863-946` — def `_diffuse_enclosure`
-
-```python
-def _diffuse_enclosure(shape: Tuple[int, int],
-                       edge: np.ndarray) -> np.ndarray:
-    """Screened-Poisson enclosure over a caller-composed barrier.
-
-    [Build Z7h] replaces the Z7f nearest-border chamfer difference
-    and the Z7g 4-wall chamfer excess.  Both propagated geodesic
-    cost on the block-MAX coarse grid; the 4-wall min removed the
-    midline wall-switch cliff but its axis-aligned propagation
-    painted sharp rectangular "Mondrian" box shadows on real
-    frames (Panel 4, cat1 t40/52/53, cat3 t100, cat5 t236/239 in
-    xray_z7g) at 8 chamfer passes per frame.  Here the border is a
-    heat source (``v = 1`` on all four frame borders) screened by
-    ``-div(c . grad v) + lam*v = 0`` with conductivity
-    ``c = 1/(1 + _SP_KAPPA*clip(edge,0,1))`` (mapped edges are
-    near-insulating) and ``lam = _SP_K_LAM/min(Hw,Ww)^2`` (diffusion
-    length ``min(Hw,Ww)/6``).  A sealed interior keeps ``v_edge``
-    low; open space matches the free-space solve (``c = 1``,
-    cached by ``(Hw, Ww, lam)`` -- one sparse solve per frame in
-    steady state).  The output ``clip(1 - v_edge/max(v_free,1e-9),
-    0, 1)`` divides out the border-distance decay; by the maximum
-    principle ``v_edge <= v_free`` pointwise, so the field is
-    bounded and smooth -- no Voronoi switch, no box shadow, no
-    wake behind a bar beyond the screening length.
-
-    [Build Z7d, retained] F drives the diffusion directly from a
-    barrier composed through the module's noise-floor
-    normalisation (luminance + chroma only), never via
-    ``interior_field(edge=...)``, which unconditionally maxes in
-    the raw texture-orientation barrier that floods textured
-    frames (see :func:`_enclosure_map`).  Down/upsampling reuses
-    ``perception.interior_field``'s block-MAX ``_downsample`` and
-    bilinear ``_upsample`` verbatim; the work floor is local
-    (``_SP_WORK``), not ``INTERIOR_WORK_SIZE``.
-    """
-    h, w = int(shape[0]), int(shape[1])
-    if h < 3 or w < 3:
-        return np.zeros((h, w), np.float32)
-    e, ycen, xcen, _f = _downsample(np.asarray(edge, np.float64),
-                                    _SP_WORK)
-    hw, ww = e.shape
-    if min(hw, ww) < 3:
-        return np.zeros((h, w), np.float32)
-    lam = _SP_K_LAM / float(min(hw, ww)) ** 2
-    cond = 1.0 / (1.0 + _SP_KAPPA * np.clip(e, 0.0, 1.0))
-    cond[0, :] = cond[-1, :] = cond[:, 0] = cond[:, -1] = 1.0
-    A, rhs = _sp_assemble(cond, lam)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", MatrixRankWarning)
-        v_edge = spsolve(A, rhs)
-    if not np.isfinite(v_edge).all():
-        return np.zeros((h, w), np.float32)
-    v_edge = v_edge.reshape(hw, ww)
-    key = (hw, ww, float(lam))
-    v_free = _SP_FREE_CACHE.get(key)
-    if v_free is None:
-        Af, rhsf = _sp_assemble(np.ones((hw, ww)), lam)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", MatrixRankWarning)
-            _vf = spsolve(Af, rhsf)
-        if not np.isfinite(_vf).all():
-            return np.zeros((h, w), np.float32)
-        v_free = _vf.reshape(hw, ww)
-        # [Build Z9.5 F22] bound the free-solve cache (pure memo;
-        # keys are work-grid shapes x lam, practically a handful).
-        if len(_SP_FREE_CACHE) >= 32:
-            _SP_FREE_CACHE.clear()
-        _SP_FREE_CACHE[key] = v_free
-    enc = np.clip(1.0 - v_edge / np.maximum(v_free, 1e-9), 0.0, 1.0)
-    if enc.shape != (h, w):
-        enc = np.clip(_upsample(enc, ycen, xcen, h, w), 0.0, 1.0)
-    # [Phase B/Addendum-5] frame-border ABSTENTION: where the free
-    # solve is border-dominated (v_free >= 0.9, ~4px at cat1 scale,
-    # scaling with the diffusion length) the ratio carries no
-    # enclosure evidence -- a contour touching the frame edge is
-    # indistinguishable from open space there.  Encode can't-tell
-    # as the neutral midpoint 0.5 (signed field 0.0): threshold
-    # gates calibrated below/above abstain-pass / witness-absent
-    # respectively instead of voting "open" (0.0).
-    _vf_full = v_free
-    if _vf_full.shape != (h, w):
-        _vf_full = _upsample(_vf_full, ycen, xcen, h, w)
-    enc = np.asarray(enc, np.float64)
-    enc[_vf_full >= 0.9] = 0.5
-    return enc.astype(np.float32)
-```
-
-### `p6ext/figure.py:998-1052` — def `_enclosure_map`
-
-```python
-def _enclosure_map(arr: np.ndarray, is_colour: bool,
-                   layers: BoundaryLayers,
-                   texture_ridge: bool = True) -> Tuple[np.ndarray, np.ndarray]:
-    """Dense enclosure from a *normalised* composed barrier (HxW
-    retained — never collapsed to a scalar here; see
-    :func:`_diffuse_enclosure` for why the diffusion is driven
-    directly).  Returns (interior [0,1], signed [-1,1]).
-
-    Barrier = max(luminance edge, chroma edge), each normalised to
-    [0,1] against the frame's own noise floor + p90 scale:
-    ``_edge_magnitude(lum)`` for luminance, and — colour frames —
-    ``_normalise_magnitude`` over the *pre-dilation* ``act_col`` map
-    (``layers.colour_pre``; pooled ``layers.colour`` only as a
-    pre-Z7d fallback).  The Z7c version fed the pooled act_col map
-    clipped to [0,1], bypassing all normalisation: cost flooded and
-    the enclosure clipped to 1.0 across ~95% of real frames.
-    Greyscale frames have no chroma barrier: luminance edge only."""
-    if is_colour:
-        pl = planes_from_rgb(arr, linear_chroma=True)
-        if pl is not None and "lum" in pl:
-            lum = np.asarray(pl["lum"], float)
-        else:
-            # [p6ext audit] fallback: reduce RGB to 2D luminance
-            # (_edge_magnitude takes 2D) and scale by dtype BEFORE
-            # dividing -- unconditional /255 crushed [0, 1] floats.
-            _fb = np.asarray(arr, float)
-            if _fb.ndim == 3:
-                _fb = _fb.mean(axis=-1)
-            if np.asarray(arr).dtype == np.uint8 or \
-                    (_fb.size and float(_fb.max()) > 1.5):
-                _fb = _fb / 255.0
-            lum = _fb
-        lum = np.asarray(lum, float)
-        edge = _edge_magnitude(lum)
-        act = getattr(layers, "colour_pre", None)
-        if act is None:
-            act = layers.colour  # pre-Z7d layers: pooled fallback
-        if act is not None:
-            e_col = _normalise_magnitude(np.asarray(act, float))
-            edge = np.maximum(edge, e_col)
-    else:
-        lum = np.asarray(arr, float)
-        if np.asarray(arr).dtype == np.uint8 or \
-                (lum.size and float(lum.max()) > 1.5):
-            lum = lum / 255.0
-        edge = _edge_magnitude(lum)
-    if texture_ridge:
-        # [Build Z8b L6a] ridge-gated texture barrier augmentation.
-        # Explicit flag: callers can compute/inspect raw (False) and
-        # augmented (True) enclosures independently; raw layers are
-        # never mutated.  NEVER raw texture/lstd into the barrier.
-        edge = np.maximum(edge, _texture_ridge(arr, layers))
-    interior = _diffuse_enclosure(arr.shape[:2], np.clip(edge, 0.0, 1.0))
-    signed = (2.0 * interior - 1.0).astype(np.float32)
-    return interior, signed
-```
-
-### `p6ext/figure.py:357-402` — def `border_appearance_modes`
+### `p6ext/figure.py:355-400` — def `border_appearance_modes`
 
 ```python
 def border_appearance_modes(lab_img, shape, cfg=None):
@@ -1044,7 +895,7 @@ def border_appearance_modes(lab_img, shape, cfg=None):
     return modes or None
 ```
 
-### `p6ext/figure.py:1147-2027` — def `build_figure`
+### `p6ext/figure.py:871-1751` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -1930,7 +1781,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `p6ext/figure.py:405-704` — def `filter_seed_points`
+### `p6ext/figure.py:403-702` — def `filter_seed_points`
 
 ```python
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
@@ -2235,7 +2086,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     return out.astype(np.float64), info
 ```
 
-### `p6ext/figure.py:2044-2050` — def `mask_bbox`
+### `p6ext/figure.py:1768-1774` — def `mask_bbox`
 
 ```python
 def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
@@ -2247,7 +2098,7 @@ def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
     return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
 ```
 
-### `p6ext/figure.py:2030-2041` — def `place_capture_rate`
+### `p6ext/figure.py:1754-1765` — def `place_capture_rate`
 
 ```python
 def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
@@ -2262,4 +2113,206 @@ def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
     xs = np.clip(np.round(a[:, 0]).astype(int), 0, w - 1)
     ys = np.clip(np.round(a[:, 1]).astype(int), 0, h - 1)
     return float(np.mean(m[ys, xs]))
+```
+
+### `p6ext/figure.py:2009-2087` — def `rasterize_depth_order`
+
+```python
+def rasterize_depth_order(cue, places, shape,
+                          support_radius: Optional[float] = None
+                          ) -> Optional[np.ndarray]:
+    """Rasterize a dorsal ordinal-depth ``CueResult`` onto a signed
+    [-1, 1] HxW map (+1 = near side of the ordinal edges).
+
+    Returns None whenever the cue abstains (unobservable ego sign,
+    inconsistent epipolar flow, too few static points, ...) -- the
+    caller then passes ``depth_order=None`` and F abstains on the
+    parallax cue honestly.  Place depths come from a weighted
+    least-squares solve over the ordinal edges (near > far by the
+    edge margin, weighted by edge confidence, weakly anchored at
+    0), normalised by max |depth|; the dense map is the
+    nearest-place (Voronoi) fill, lightly smoothed.  The result
+    modulates ownership gain only -- it never labels the figure
+    mask (``near != figure``)."""
+    if cue is None or not getattr(cue, "observable", False):
+        return None
+    edges = getattr(cue, "ordinal_edges", ()) or ()
+    plist = list(places) if places is not None else []
+    if len(plist) < 2 or not edges:
+        return None
+    idx = {}
+    anchors = []
+    for i, p in enumerate(plist):
+        pid = getattr(p, "place_id", None)
+        if pid is None:
+            return None
+        idx[pid] = i
+        anchors.append(tuple(map(float, p.anchor)))
+    rows, rhs, wts = [], [], []
+    for e in edges:
+        ni = idx.get(getattr(e, "near_id", None))
+        fi = idx.get(getattr(e, "far_id", None))
+        if ni is None or fi is None or ni == fi:
+            continue
+        conf = float(getattr(e, "confidence", 0.5) or 0.0)
+        margin = float(getattr(e, "margin", 0.0) or 0.0)
+        w = max(conf, 1e-3)
+        row = np.zeros(len(plist))
+        row[ni] = w
+        row[fi] = -w
+        rows.append(row)
+        rhs.append(w * margin)
+        wts.append(w)
+    if not rows:
+        return None
+    A = np.vstack(rows + [0.05 * np.eye(len(plist))])
+    b = np.array(rhs + [0.0] * len(plist))
+    try:
+        d, *_ = np.linalg.lstsq(A, b, rcond=None)
+    except np.linalg.LinAlgError:
+        return None
+    scale = float(np.abs(d).max()) if len(d) else 0.0
+    if not np.isfinite(scale) or scale <= 1e-12:
+        return None
+    d = d / scale
+    h, w = int(shape[0]), int(shape[1])
+    seed = np.ones((h, w), bool)
+    aval = np.zeros((h, w), float)
+    used = np.zeros((h, w), bool)
+    for (ax, ay), dv in zip(anchors, d):
+        xi = int(np.clip(round(ax), 0, w - 1))
+        yi = int(np.clip(round(ay), 0, h - 1))
+        if not used[yi, xi]:
+            seed[yi, xi] = False
+            aval[yi, xi] = dv
+            used[yi, xi] = True
+    # [Build Z7f audit fix] the guard is "no place landed in-frame"
+    # (nothing to rasterize), not "every pixel was landed on" --
+    # the latter wrongly nulled dense-but-valid depth maps.
+    if not used.any():
+        return None
+    _, inds = distance_transform_edt(seed, return_indices=True)
+    out = aval[tuple(inds)]
+    sigma = max(1.0, 0.35 * float(support_radius)) \
+        if support_radius else 2.0
+    out = gaussian_filter(out, sigma=sigma, mode="nearest")
+    return np.clip(out, -1.0, 1.0).astype(np.float32)
+```
+
+### `p6ext/figure.py:279-291` — def `seeds_from_points`
+
+```python
+def seeds_from_points(points: Sequence[Tuple[float, float]],
+                      shape: Tuple[int, int], radius: int = 2) -> np.ndarray:
+    """Rasterise (x, y) seed points into a bool mask of small discs."""
+    h, w = shape
+    mask = np.zeros((h, w), bool)
+    r = int(radius)
+    for (x, y) in points:
+        xi, yi = int(round(float(x))), int(round(float(y)))
+        for yy in range(max(0, yi - r), min(h, yi + r + 1)):
+            for xx in range(max(0, xi - r), min(w, xi + r + 1)):
+                if (xx - xi) ** 2 + (yy - yi) ** 2 <= r * r:
+                    mask[yy, xx] = True
+    return mask
+```
+
+### `p6ext/memory_attention.py:80-174` — class `AttentionConfig`
+
+```python
+class AttentionConfig:
+    """Every knob of the memory-attention rule (Z5 literals retired
+    to here: relax 0.66 -> tau_relax_median, veto 0.50 ->
+    tau_veto_median, coast horizon 90 stays a runner gate-age
+    concern, pair floor 8 -> min_pairs)."""
+    min_places: int = 8
+    min_pairs: int = 8
+    coast_horizon_calls: int = 90
+    min_cues: int = 3
+    tau_relax_median: float = 0.62
+    tau_relax_mean: float = 0.645
+    # [Build Z7b] half-width of the borderline abstain band around
+    # tau_relax_median: entry medians inside
+    # [tau_relax_median - abstain_band, tau_relax_median + abstain_band]
+    # abstain ("borderline_band") instead of knife-edge relaxing or
+    # blindly holding.  Default 0.0 = disabled (Z6 contract preserved
+    # bit-for-bit); the runner enables 0.04.  Width evidence (Z7a
+    # traces, slot-0-relative): healthy-hold minima cat1 0.706 /
+    # cat5 0.655, historical wrong-pm point 0.61; untouched cat3 was
+    # NOT used to tune this (its 0.607 minimum is a check, not a fit).
+    abstain_band: float = 0.0
+    # [Build Z7f] bottom-up information-content floor for slot-0
+    # freezing: freeze_anchor defers (returns False, counted on
+    # MemoryAttention.deferred_low_info) while the candidate gated
+    # build's snapshot_richness is below this floor, instead of
+    # permanently locking slot 0 onto the first gated build even
+    # when it spans a flat, low-information uniform surface.
+    # Default 0.0 = disabled (Z6/Z7e contract preserved bit-for-bit:
+    # richness is below 0.0 never); the live runner opts in.
+    # Threshold evidence (fitted on synthetic archetypes + cat1/
+    # cat5 gated builds ONLY; cat3/white measured afterwards as
+    # untouched checks): with the audit-revised metric (stripped
+    # COLOUR MAD + local BOUNDARY variation) accepted freeze
+    # builds score cat1 t41 3.43 / cat5 t5 3.24; full gated-series
+    # minima 2.86 (cat1) / 2.44 (cat5).  The runner floor sits
+    # between the textured-flat synthetic archetype and the
+    # weakest gated cat build (see tests for the archetype values
+    # under this metric).
+    freeze_min_info: float = 0.0
+    # [Build Z7f audit revision] provisional warm-up: when the
+    # floor is enabled, slot 0 freezes only after this many
+    # CONSECUTIVE gated, richness-clearing frames whose stripped-
+    # COLOUR prototypes stay within freeze_proto_gate of the
+    # streak's first frame (common-fate/fg coherence proxy from
+    # existing mats).  A low-info gated frame or a prototype jump
+    # restarts the streak.  [Build Z7g bug #5] an UNGATED frame
+    # also resets it (note_ungated_frame, called by the runner):
+    # Z7f's neutral ungated handling let non-consecutive gated
+    # builds complete the streak.  Inert when freeze_min_info == 0
+    # (legacy).
+    # Consecutive-frame prototype distances on cat1/cat5 gated
+    # series: median ~0.9, p90 ~4-5, max 13.7 -- gate 15.0 sits
+    # just above the genuine-motion max.
+    freeze_warmup_frames: int = 3
+    freeze_proto_gate: float = 15.0
+    # [Build Z8d L7] pre-pop enclosure-contrast floor for slot-0
+    # freezing: when > 0, freeze_anchor additionally defers while
+    # the same-frame enclosure contrast at the candidate snapshot
+    # anchors (median enc_map at anchors minus frame-border
+    # median, measured by the RUNNER on the current frame -- never
+    # a stale t-1 map, never an F-mask enc-delta that cannot exist
+    # before the first pop) is below this floor.  Default 0.0 =
+    # disabled (legacy bit-for-bit); the live runner opts in at
+    # 0.05, calibrated from measured freeze-attempt contrasts:
+    # cat1 attempts 0.063-0.161 (its gated-snapshot contrast p50
+    # is ~0.01, so any floor >= ~0.1 would block slot 0
+    # indefinitely), cat5 >= 0.318, cat3 >= 0.485, white >= 0.912.
+    # The witness only ever DEFERS (streak reset, counted on
+    # deferred_low_enc); it never loosens the richness floor or
+    # the gating/warm-up guards, and an unmeasured contrast
+    # (None) never defers.
+    freeze_min_enc_contrast: float = 0.0
+    # [L7 completion; Part 4 split] the fg-motion enclosure rescue
+    # and the 10-frame provisional revocation (note_slot0_verdict)
+    # are UNCONDITIONAL.  The border-fraction deferral and the
+    # periodic-regularity (``median_reg``/L5c) deferral are DELETED:
+    # both blocked legitimate freezes (border-touching subjects;
+    # tabby fur rating 0.99 periodic).
+    tau_veto_median: float = 0.55
+    tau_veto_mean: float = 0.60
+    min_low_cues: int = 2
+    warn_floors: Tuple[Tuple[str, float], ...] = (
+        ("COLOUR", 0.80), ("SURFACE", 0.70), ("BOUNDARY", 0.60),
+        ("STRUCTURE", 0.55), ("COVERAGE", 0.62))
+    slot0_floor_median: float = 0.50
+    nonanchor_hold_median: float = 0.72
+    # keyframe bank
+    max_keyframes: int = 5
+    admit_median_min: float = 0.80
+    admit_mean_min: float = 0.78
+    admit_slot0_median_min: float = 0.65
+    admit_distinct_min: float = 0.15
+    # memory-verified region expansion (defect-2 repair)
+    expand_min_median: float = 0.60
+    expand_pair_structure_min: float = 0.30
 ```

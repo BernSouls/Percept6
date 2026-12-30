@@ -457,7 +457,7 @@ def estimate_ego(prev, cur, background, image_wh, noise=0.35, min_n=12,
     return "moving", T
 ```
 
-### `p6ext/figure.py:126-231` — class `FigureConfig`
+### `p6ext/figure.py:124-229` — class `FigureConfig`
 
 ```python
 class FigureConfig:
@@ -568,7 +568,7 @@ class FigureConfig:
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 ```
 
-### `p6ext/figure.py:297-354` — class `SeedFilterConfig`
+### `p6ext/figure.py:295-352` — class `SeedFilterConfig`
 
 ```python
 class SeedFilterConfig:
@@ -631,7 +631,7 @@ class SeedFilterConfig:
     border_fill_share: float = 0.75
 ```
 
-### `p6ext/figure.py:2126-2282` — class `TemporalFigurePersistence`
+### `p6ext/figure.py:1850-2006` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:
@@ -793,67 +793,7 @@ class TemporalFigurePersistence:
         return True
 ```
 
-### `p6ext/figure.py:998-1052` — def `_enclosure_map`
-
-```python
-def _enclosure_map(arr: np.ndarray, is_colour: bool,
-                   layers: BoundaryLayers,
-                   texture_ridge: bool = True) -> Tuple[np.ndarray, np.ndarray]:
-    """Dense enclosure from a *normalised* composed barrier (HxW
-    retained — never collapsed to a scalar here; see
-    :func:`_diffuse_enclosure` for why the diffusion is driven
-    directly).  Returns (interior [0,1], signed [-1,1]).
-
-    Barrier = max(luminance edge, chroma edge), each normalised to
-    [0,1] against the frame's own noise floor + p90 scale:
-    ``_edge_magnitude(lum)`` for luminance, and — colour frames —
-    ``_normalise_magnitude`` over the *pre-dilation* ``act_col`` map
-    (``layers.colour_pre``; pooled ``layers.colour`` only as a
-    pre-Z7d fallback).  The Z7c version fed the pooled act_col map
-    clipped to [0,1], bypassing all normalisation: cost flooded and
-    the enclosure clipped to 1.0 across ~95% of real frames.
-    Greyscale frames have no chroma barrier: luminance edge only."""
-    if is_colour:
-        pl = planes_from_rgb(arr, linear_chroma=True)
-        if pl is not None and "lum" in pl:
-            lum = np.asarray(pl["lum"], float)
-        else:
-            # [p6ext audit] fallback: reduce RGB to 2D luminance
-            # (_edge_magnitude takes 2D) and scale by dtype BEFORE
-            # dividing -- unconditional /255 crushed [0, 1] floats.
-            _fb = np.asarray(arr, float)
-            if _fb.ndim == 3:
-                _fb = _fb.mean(axis=-1)
-            if np.asarray(arr).dtype == np.uint8 or \
-                    (_fb.size and float(_fb.max()) > 1.5):
-                _fb = _fb / 255.0
-            lum = _fb
-        lum = np.asarray(lum, float)
-        edge = _edge_magnitude(lum)
-        act = getattr(layers, "colour_pre", None)
-        if act is None:
-            act = layers.colour  # pre-Z7d layers: pooled fallback
-        if act is not None:
-            e_col = _normalise_magnitude(np.asarray(act, float))
-            edge = np.maximum(edge, e_col)
-    else:
-        lum = np.asarray(arr, float)
-        if np.asarray(arr).dtype == np.uint8 or \
-                (lum.size and float(lum.max()) > 1.5):
-            lum = lum / 255.0
-        edge = _edge_magnitude(lum)
-    if texture_ridge:
-        # [Build Z8b L6a] ridge-gated texture barrier augmentation.
-        # Explicit flag: callers can compute/inspect raw (False) and
-        # augmented (True) enclosures independently; raw layers are
-        # never mutated.  NEVER raw texture/lstd into the barrier.
-        edge = np.maximum(edge, _texture_ridge(arr, layers))
-    interior = _diffuse_enclosure(arr.shape[:2], np.clip(edge, 0.0, 1.0))
-    signed = (2.0 * interior - 1.0).astype(np.float32)
-    return interior, signed
-```
-
-### `p6ext/figure.py:1055-1107` — def `_fuse_gain`
+### `p6ext/figure.py:779-831` — def `_fuse_gain`
 
 ```python
 def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
@@ -911,7 +851,7 @@ def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
     return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
 ```
 
-### `p6ext/figure.py:357-402` — def `border_appearance_modes`
+### `p6ext/figure.py:355-400` — def `border_appearance_modes`
 
 ```python
 def border_appearance_modes(lab_img, shape, cfg=None):
@@ -962,7 +902,7 @@ def border_appearance_modes(lab_img, shape, cfg=None):
     return modes or None
 ```
 
-### `p6ext/figure.py:1147-2027` — def `build_figure`
+### `p6ext/figure.py:871-1751` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -1848,7 +1788,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `p6ext/figure.py:2084-2122` — def `corroboration_ok`
+### `p6ext/figure.py:1808-1846` — def `corroboration_ok`
 
 ```python
 def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
@@ -1892,7 +1832,7 @@ def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
     return True
 ```
 
-### `p6ext/figure.py:405-704` — def `filter_seed_points`
+### `p6ext/figure.py:403-702` — def `filter_seed_points`
 
 ```python
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
@@ -2197,7 +2137,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     return out.astype(np.float64), info
 ```
 
-### `p6ext/figure.py:2285-2363` — def `rasterize_depth_order`
+### `p6ext/figure.py:2009-2087` — def `rasterize_depth_order`
 
 ```python
 def rasterize_depth_order(cue, places, shape,
@@ -2281,7 +2221,7 @@ def rasterize_depth_order(cue, places, shape,
     return np.clip(out, -1.0, 1.0).astype(np.float32)
 ```
 
-### `p6ext/figure.py:281-293` — def `seeds_from_points`
+### `p6ext/figure.py:279-291` — def `seeds_from_points`
 
 ```python
 def seeds_from_points(points: Sequence[Tuple[float, float]],
@@ -2305,4 +2245,104 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
 class AnchorResult:
     status: Status
     anchored_ids: tuple = ()
+```
+
+### `p6ext/keyframe.py:175-269` — class `KeyframeController`
+
+```python
+class KeyframeController:
+    def __init__(self, ports, sigma_px, patch_radius, P0=None, tau_res=1.0, tau_mi=0.5,
+                 min_parallax=np.radians(2), cooldown=3, max_reject=5):
+        self.ports, self.sigma = ports, sigma_px
+        self.P0 = np.eye(6) if P0 is None else P0
+        self.tau_res, self.tau_mi = tau_res, tau_mi
+        self.min_parallax, self.cooldown, self.max_reject = min_parallax, cooldown, max_reject
+        self.bins, self.patches = ViewBins(), PatchMap(patch_radius)
+        self.ledger, self.life, self.live = NoveltyLedger(), Lifecycle(), Liveness()
+        self.reset()
+
+    def reset(self):
+        for x in (self.bins, self.patches, self.ledger, self.live):
+            x.reset()
+        self.life = Lifecycle(self.life.ttl)
+        self.drift, self.pose, self.wait, self.rejects = {}, {}, {}, {}
+
+    def _patch_info(self, o):
+        info, members = {}, {}
+        for pid, q in o.info.items():
+            if pid in o.canon:
+                k = self.patches.key(o.part_id, o.canon[pid])
+                if k is not None and np.isfinite(q):
+                    info[k] = max(q, info.get(k, 0.0))
+                    members.setdefault(k, []).append(pid)
+        return info, members
+
+    def step(self, parts):
+        tracked = {p for o in parts for p in o.info}
+        gone = self.life.tick(tracked)
+        for d in self.drift.values():
+            d.forget(gone)
+
+        for o in parts:
+            p = o.part_id
+            for pid in o.info:
+                if pid not in self.life.state:
+                    self.life.born(pid, o.parents.get(pid))
+            key, settled = None, False
+            if o.R_cam_part is not None and o.c_cam is not None:
+                key, settled = self.bins.observe(p, o.R_cam_part, o.c_cam, o.ref_dist)
+            drift = self.drift.setdefault(p, Drift())
+            pose = self.pose.setdefault(p, PoseInfo(self.P0))
+            info, members = self._patch_info(o)
+            novel = self.ledger.novel(p, key, info) if settled else set()
+
+            reasons = []
+            _dres = getattr(o, "drift_residual_px", None)
+            if drift.update(_dres if _dres is not None
+                            else o.residual_px) >= self.tau_res * self.sigma:
+                reasons.append("drift")
+            if pose.mi(o.J_new, self.sigma) >= self.tau_mi:
+                reasons.append("information")
+            if novel:
+                reasons.append("novel_view")
+            if self.wait.get(p, 0) > 0:
+                self.wait[p] -= 1
+                continue
+            if not reasons:
+                continue
+
+            res = self.ports.anchor(o, reasons, o.parallax_rad >= self.min_parallax)
+            if res.status is Status.ACCEPTED:
+                self.rejects[p] = 0
+                self.life.anchor(res.anchored_ids)
+                drift.m.clear()
+                pose.commit(o.J_new, self.sigma)
+                if novel:
+                    ids = {i: o.info[i] for k in novel for i in members[k]}
+                    self.ports.accumulate(p, key, ids)
+                    self.ledger.commit(p, key, info, novel)
+            elif res.status is Status.REFRESHED_2D:
+                drift.m.clear()
+                self.live.alive()
+                # [Build Z hook] opt-in 2D sink: log novel-view info
+                # WITHOUT ledger/pose commit, so a later 3D anchor
+                # may still count this view.  The same view may be
+                # logged repeatedly -- treat as a log, not evidence.
+                if novel and self.ports.accumulate_2d:
+                    self.ports.accumulate_2d(
+                        p, key, {i: o.info[i] for k in novel for i in members[k]})
+            else:
+                self.wait[p] = self.cooldown
+                if res.status is Status.REJECTED:
+                    self.rejects[p] = self.rejects.get(p, 0) + 1
+
+        st = [self.life.state[i] for i in tracked]
+        failing = sum(len(o.info) for o in parts
+                      if self.rejects.get(o.part_id, 0) >= self.max_reject)
+        why = self.live.update(st.count(Birth.ANCHORED), st.count(Birth.UNATTACHED),
+                               len(tracked), failing / max(len(tracked), 1))
+        if why:
+            self.reset()
+            self.ports.reinit(why)
+        return why
 ```
