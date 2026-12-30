@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: 297ff2ac8169b8c5ca85c99c0bde48d9c8d0dddb  (commit date 2026-12-30)
+HEAD: 25c189c84e51c01e496ff6298e2d67cd8eb4ecf6  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -906,7 +906,7 @@ def interior_field_for(observation: Any = None,
 
 ```
 
-### `mechanisms/consensus/consensus.py:170-208` — class `BoundaryLayers`
+### `mechanisms/consensus/consensus.py:172-220` — class `BoundaryLayers`
 
 ```python
 class BoundaryLayers:
@@ -948,6 +948,16 @@ class BoundaryLayers:
     # without this mask can't-tell is indistinguishable from a
     # measured zero gradient.
     motion_valid: Optional[np.ndarray] = None
+    # [Phase 3] unsuppressed typing exports: cause/strength recomputed
+    # from the RAW pooled luminance map (periodic suppression off).
+    # Figure's exterior wall cap reads these when present, so
+    # periodic suppression (typing/display only) cannot demote
+    # walls.  None when periodic_strength == 0 (cause/strength are
+    # already the raw typing then).  periodic_mask marks pixels
+    # where suppression was applied (ridge groups >= min_groups).
+    cause_raw: Optional[np.ndarray] = None
+    strength_raw: Optional[np.ndarray] = None
+    periodic_mask: Optional[np.ndarray] = None
 ```
 
 ### `mechanisms/contours_ownership/chain_flanks.py:107-146` — def `planes_from_rgb`

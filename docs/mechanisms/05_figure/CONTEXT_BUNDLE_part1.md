@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 297ff2ac8169b8c5ca85c99c0bde48d9c8d0dddb  (commit date 2026-12-30)
+HEAD: 25c189c84e51c01e496ff6298e2d67cd8eb4ecf6  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
 - `mechanisms/figure/__init__.py` (0 lines)
-- `mechanisms/figure/figure.py` (2082 lines)
+- `mechanisms/figure/figure.py` (2090 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -44,7 +44,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `mechanisms/figure/figure.py:1-2082`
+### `mechanisms/figure/figure.py:1-2090`
 
 ```python
 """[Build Z7b] Object-level figure region ``F(x,y)``.
@@ -1647,12 +1647,20 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     #     wall mask is intersected with ``~region`` and the grown
     #     region is unioned back below.
     _close_r = int(cfg.close_radius)
-    _cause = np.asarray(layers.cause)
+    # [Phase 3] wall-cap evidence reads the UNSUPPRESSED typing when
+    # consensus exported it (periodic suppression is then free to
+    # serve typing/display only -- it no longer demotes fur
+    # MULTI-walls here; cf. the measured cat1 0.542 -> 0.340 flood).
+    _cause = np.asarray(layers.cause_raw
+                        if getattr(layers, 'cause_raw', None) is not None
+                        else layers.cause)
+    _strength_w = np.asarray(layers.strength_raw
+                             if getattr(layers, 'strength_raw', None) is not None
+                             else layers.strength, float)
     _shadow = (np.zeros(shape, float) if layers.shadow is None
                else np.asarray(layers.shadow, float))
     _wall = ((np.isin(_cause, (CAUSE_MULTI, CAUSE_COLOUR_ONLY)))
-             & (np.asarray(layers.strength, float)
-                >= float(cfg.strength_norm))
+             & (_strength_w >= float(cfg.strength_norm))
              & (_shadow < 0.5)
              & (~region))
     if _close_r > 0 and region.any():
@@ -2182,7 +2190,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     return _lab_from_linear(lin)
 ```
 
-### `mechanisms/consensus/consensus.py:170-208` — class `BoundaryLayers`
+### `mechanisms/consensus/consensus.py:172-220` — class `BoundaryLayers`
 
 ```python
 class BoundaryLayers:
@@ -2224,6 +2232,16 @@ class BoundaryLayers:
     # without this mask can't-tell is indistinguishable from a
     # measured zero gradient.
     motion_valid: Optional[np.ndarray] = None
+    # [Phase 3] unsuppressed typing exports: cause/strength recomputed
+    # from the RAW pooled luminance map (periodic suppression off).
+    # Figure's exterior wall cap reads these when present, so
+    # periodic suppression (typing/display only) cannot demote
+    # walls.  None when periodic_strength == 0 (cause/strength are
+    # already the raw typing then).  periodic_mask marks pixels
+    # where suppression was applied (ridge groups >= min_groups).
+    cause_raw: Optional[np.ndarray] = None
+    strength_raw: Optional[np.ndarray] = None
+    periodic_mask: Optional[np.ndarray] = None
 ```
 
 ### `mechanisms/consensus/consensus.py:89-89` — const `CAUSE_COLOUR_ONLY`

@@ -928,8 +928,16 @@
                     else:
                         _par_eroded = np.zeros((h, w), bool)
                     from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY as _CCO, CAUSE_MULTI as _CMU, CAUSE_TEXTURE_ONLY as _CTO
-                    _par_corr = np.isin(np.asarray(layers.cause),
-                                        (_CMU, _CCO, _CTO))
+                    # [Phase 3] parallax corroboration is
+                    # evidence gating figure's veto exemption, so
+                    # it reads the UNSUPPRESSED typing when
+                    # consensus exported it (periodic suppression
+                    # must not strip corroboration).
+                    _par_corr = np.isin(
+                        np.asarray(layers.cause_raw
+                                   if getattr(layers, 'cause_raw', None)
+                                   is not None else layers.cause),
+                        (_CMU, _CCO, _CTO))
             except Exception:
                 _par_map = None
                 _par_eroded = None
@@ -2140,11 +2148,3 @@
         if self._pm is None:
             return
         self._keyframes.append({
-            "view_id": self._pm.view_id,
-            "place_map": self._pm,
-            "depths": copy.deepcopy(self._depths),
-            "R_cam_part": (None if getattr(self, "_cur_R", None) is None
-                           else self._cur_R.copy()),
-            "c_cam": (None if getattr(self, "_cur_t", None) is None
-                      else self._cur_t.copy()),
-            "ref_dist": (float(self._cur_ref_dist)

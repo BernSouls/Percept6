@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: 297ff2ac8169b8c5ca85c99c0bde48d9c8d0dddb  (commit date 2026-12-30)
+HEAD: 25c189c84e51c01e496ff6298e2d67cd8eb4ecf6  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -95,7 +95,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 61: `caller:mechanisms/channels_placemap/placemap_v2_precompute.py:3`
 - block 62: `caller:mechanisms/channels_placemap/placemap_v2_precompute.py:34`
 - block 63: `caller:mechanisms/channels_placemap/placemap_v2_precompute.py:66`
-- block 64: `caller:mechanisms/consensus/consensus.py:245`
+- block 64: `caller:mechanisms/consensus/consensus.py:257`
 - block 65: `caller:mechanisms/contours_ownership/chain_formation.py:542`
 - block 66: `caller:mechanisms/contours_ownership/chain_formation.py:580`
 - block 67: `caller:mechanisms/contours_ownership/chain_formation.py:693`

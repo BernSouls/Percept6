@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 02_contours_ownership
 
-HEAD: 297ff2ac8169b8c5ca85c99c0bde48d9c8d0dddb  (commit date 2026-12-30)
+HEAD: 25c189c84e51c01e496ff6298e2d67cd8eb4ecf6  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -113,7 +113,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 90: `caller:lenses/derived_base.py:127`
 - block 91: `caller:mechanisms/consensus/consensus.py:3`
 - block 92: `caller:mechanisms/consensus/consensus.py:69`
-- block 93: `caller:mechanisms/consensus/consensus.py:220`
+- block 93: `caller:mechanisms/consensus/consensus.py:232`
 - block 94: `caller:mechanisms/enclosure/enclosure.py:9`
 - block 95: `caller:mechanisms/enclosure/enclosure.py:253`
 - block 96: `caller:mechanisms/fixed_features/chain_lens.py:1`

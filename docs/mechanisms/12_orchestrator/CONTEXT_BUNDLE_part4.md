@@ -1,3 +1,11 @@
+            "view_id": self._pm.view_id,
+            "place_map": self._pm,
+            "depths": copy.deepcopy(self._depths),
+            "R_cam_part": (None if getattr(self, "_cur_R", None) is None
+                           else self._cur_R.copy()),
+            "c_cam": (None if getattr(self, "_cur_t", None) is None
+                      else self._cur_t.copy()),
+            "ref_dist": (float(self._cur_ref_dist)
                          if getattr(self, "_cur_ref_dist", None) else None),
             "focal_px": self.focal_px,
             # [Build S] {place_id: track_id} snapshot: TrackIDMap.bind

@@ -34,6 +34,7 @@ tests/test_m64_phase2_2_chroma_polarity.py
 tests/test_m70_audit_fixes.py
 tests/test_m70_v2_synthetic.py
 tests/test_p6ext_audit_fixes.py
+tests/test_periodic_wall_separation.py
 tests/test_phaseB_figure.py
 tests/test_phaseB_tracked_view.py
 tests/test_rw_fb_logratio_flags.py

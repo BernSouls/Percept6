@@ -1,3 +1,11 @@
+    def _stage2_check(self, view_id: str, z_by_place: Dict[str, float],
+                      records) -> None:
+        """Run the rigidity + seam + Persist machinery for step_frame.
+
+        Abstention discipline (never force a split): unknown
+        observable_z, n<4, degenerate scatter, or orthographic with
+        relief_px None or exceeding sigma -> 'unknown'. A split only
+        fires once Persist(n=3) confirms 'non_rigid' AND seam_test
         returns 'hinge'. On split: Evidence.drop_part(old), distinct
         child IDs, persistent track_ids, canonical frames pinned via
         require_frame, child 2D hull part_fg_mask re-slicing, and

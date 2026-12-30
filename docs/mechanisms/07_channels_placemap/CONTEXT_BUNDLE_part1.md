@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: 297ff2ac8169b8c5ca85c99c0bde48d9c8d0dddb  (commit date 2026-12-30)
+HEAD: 25c189c84e51c01e496ff6298e2d67cd8eb4ecf6  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -66,7 +66,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 48: `caller:scripts/pc_eval_video.py:525`
 - block 49: `caller:mechanisms/consensus/consensus.py:9`
 - block 50: `caller:mechanisms/consensus/consensus.py:68`
-- block 51: `caller:mechanisms/consensus/consensus.py:632`
+- block 51: `caller:mechanisms/consensus/consensus.py:661`
 - block 52: `caller:mechanisms/diagnostics_eval/evaluation.py:22`
 - block 53: `caller:mechanisms/diagnostics_eval/evaluation.py:425`
 - block 54: `caller:mechanisms/figure/figure.py:90`

@@ -857,7 +857,7 @@ CAUSE_NAMES: Dict[int, str] = {
     CAUSE_LUMINANCE_ONLY: "luminance_only",
 ```
 
-### caller `mechanisms/consensus/consensus.py:632-660` (references `_rgb_to_lab`)
+### caller `mechanisms/consensus/consensus.py:661-689` (references `_rgb_to_lab`)
 
 ```python
     unverifiable at the border ([Phase B/Addendum-6]); when None
@@ -868,7 +868,7 @@ CAUSE_NAMES: Dict[int, str] = {
     h, w = arr.shape[:2]
     scales = tuple(int(s) for s in cfg.activity_scales)
     lum01 = _lum01(arr, is_colour)
-    g_lum, g_lum_pre = _activity_lum_both(
+    g_lum, g_lum_pre, g_lum_raw, _periodic_grp = _activity_lum_both(
         lum01, scales, periodic_strength=float(cfg.periodic_strength),
         periodic_min_groups=int(cfg.periodic_min_groups))
     opp = None

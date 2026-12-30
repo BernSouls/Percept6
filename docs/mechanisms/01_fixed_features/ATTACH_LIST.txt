@@ -136,6 +136,7 @@ tests/test_m70_wiring_smoke.py
 tests/test_new_cues.py
 tests/test_p6ext.py
 tests/test_p6ext_audit_fixes.py
+tests/test_periodic_wall_separation.py
 tests/test_phaseB_figure.py
 tests/test_phaseB_tracked_view.py
 tests/test_rw_fb_logratio_flags.py

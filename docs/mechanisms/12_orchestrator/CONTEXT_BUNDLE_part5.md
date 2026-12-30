@@ -1269,7 +1269,7 @@ CAUSE_MULTI = 5
 CAUSE_TEXTURE_ONLY = 3
 ```
 
-### `mechanisms/consensus/consensus.py:621-772` — def `compute_boundary_layers`
+### `mechanisms/consensus/consensus.py:650-815` — def `compute_boundary_layers`
 
 ```python
 def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
@@ -1291,7 +1291,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     h, w = arr.shape[:2]
     scales = tuple(int(s) for s in cfg.activity_scales)
     lum01 = _lum01(arr, is_colour)
-    g_lum, g_lum_pre = _activity_lum_both(
+    g_lum, g_lum_pre, g_lum_raw, _periodic_grp = _activity_lum_both(
         lum01, scales, periodic_strength=float(cfg.periodic_strength),
         periodic_min_groups=int(cfg.periodic_min_groups))
     opp = None
@@ -1369,43 +1369,53 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
             _motion_valid = ~_bad
             g_mot = np.where(_bad, 0.0, g_mot)
 
-    lum_hi = g_lum >= cfg.lum_thr
     col_hi = (g_col >= cfg.chroma_thr) if g_col is not None \
         else np.zeros((h, w), bool)
     tex_hi = g_tex >= cfg.texture_thr
     mot_hi = (g_mot >= cfg.motion_thr) if g_mot is not None \
         else np.zeros((h, w), bool)
-
     cap = float(cfg.ratio_cap)
-    strength = np.clip(g_lum / cfg.lum_thr, 0.0, cap).astype(np.float64)
-    strength += np.clip(g_tex / cfg.texture_thr, 0.0, cap)
-    if g_col is not None:
-        strength += np.clip(g_col / cfg.chroma_thr, 0.0, cap)
-    if g_mot is not None:
-        strength += np.clip(g_mot / cfg.motion_thr, 0.0, cap)
 
-    # Typing with independent cue *groups*: colour and motion are
-    # independent physical channels; luminance (activity_lum) and
-    # texture (two-sided local-std) are both functionals of the same
-    # L* channel, so they form ONE group — counting them as two
-    # independent cues would double-count one channel (a material
-    # step's energy contrast firing activity_lum is a byproduct of
-    # the texture change itself).  multi_cue requires >= 2 groups.
-    # Within the luminance group, texture takes the single label
-    # when it fires (material change dominates its energy shadow
-    # signature); a pure luminance step stays luminance_only.
-    grp_col = col_hi
-    grp_mot = mot_hi
-    grp_lumfam = lum_hi | tex_hi
-    n_groups = (grp_col.astype(np.int8) + grp_mot.astype(np.int8)
-                + grp_lumfam.astype(np.int8))
-    cause = np.zeros((h, w), np.int8)
-    only_lumfam = grp_lumfam & (n_groups == 1)
-    cause[only_lumfam & tex_hi] = CAUSE_TEXTURE_ONLY
-    cause[only_lumfam & ~tex_hi] = CAUSE_LUMINANCE_ONLY
-    cause[grp_col & (n_groups == 1)] = CAUSE_COLOUR_ONLY
-    cause[grp_mot & (n_groups == 1)] = CAUSE_MOTION_ONLY
-    cause[n_groups >= 2] = CAUSE_MULTI
+    def _type_maps(g_lum_):
+        # Typing with independent cue *groups*: colour and motion are
+        # independent physical channels; luminance (activity_lum) and
+        # texture (two-sided local-std) are both functionals of the
+        # same L* channel, so they form ONE group — counting them as
+        # two independent cues would double-count one channel (a
+        # material step's energy contrast firing activity_lum is a
+        # byproduct of the texture change itself).  multi_cue
+        # requires >= 2 groups.  Within the luminance group, texture
+        # takes the single label when it fires (material change
+        # dominates its energy shadow signature); a pure luminance
+        # step stays luminance_only.
+        lum_hi = g_lum_ >= cfg.lum_thr
+        strength_ = np.clip(g_lum_ / cfg.lum_thr, 0.0, cap).astype(np.float64)
+        strength_ += np.clip(g_tex / cfg.texture_thr, 0.0, cap)
+        if g_col is not None:
+            strength_ += np.clip(g_col / cfg.chroma_thr, 0.0, cap)
+        if g_mot is not None:
+            strength_ += np.clip(g_mot / cfg.motion_thr, 0.0, cap)
+        grp_lumfam = lum_hi | tex_hi
+        n_groups = (col_hi.astype(np.int8) + mot_hi.astype(np.int8)
+                    + grp_lumfam.astype(np.int8))
+        cause_ = np.zeros((h, w), np.int8)
+        only_lumfam = grp_lumfam & (n_groups == 1)
+        cause_[only_lumfam & tex_hi] = CAUSE_TEXTURE_ONLY
+        cause_[only_lumfam & ~tex_hi] = CAUSE_LUMINANCE_ONLY
+        cause_[col_hi & (n_groups == 1)] = CAUSE_COLOUR_ONLY
+        cause_[mot_hi & (n_groups == 1)] = CAUSE_MOTION_ONLY
+        cause_[n_groups >= 2] = CAUSE_MULTI
+        return cause_, strength_
+
+    cause, strength = _type_maps(g_lum)
+    # [Phase 3] unsuppressed duplicates for wall evidence (only when
+    # suppression actually ran; otherwise cause/strength ARE raw).
+    if _periodic_grp is not None:
+        cause_raw, strength_raw = _type_maps(g_lum_raw)
+        periodic_mask = (_periodic_grp
+                         >= int(cfg.periodic_min_groups))
+    else:
+        cause_raw = strength_raw = periodic_mask = None
 
     return BoundaryLayers(
         cause=cause,
@@ -1423,6 +1433,10 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         colour_pre=None if g_col_pre is None
         else g_col_pre.astype(np.float32),
         motion_valid=_motion_valid,
+        cause_raw=cause_raw,
+        strength_raw=None if strength_raw is None
+        else strength_raw.astype(np.float32),
+        periodic_mask=periodic_mask,
     )
 ```
 
@@ -1758,7 +1772,7 @@ class SeedFilterConfig:
     border_fill_share: float = 0.75
 ```
 
-### `mechanisms/figure/figure.py:1845-2001` — class `TemporalFigurePersistence`
+### `mechanisms/figure/figure.py:1853-2009` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:

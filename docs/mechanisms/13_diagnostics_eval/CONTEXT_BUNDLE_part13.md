@@ -533,8 +533,16 @@
                     else:
                         _par_eroded = np.zeros((h, w), bool)
                     from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY as _CCO, CAUSE_MULTI as _CMU, CAUSE_TEXTURE_ONLY as _CTO
-                    _par_corr = np.isin(np.asarray(layers.cause),
-                                        (_CMU, _CCO, _CTO))
+                    # [Phase 3] parallax corroboration is
+                    # evidence gating figure's veto exemption, so
+                    # it reads the UNSUPPRESSED typing when
+                    # consensus exported it (periodic suppression
+                    # must not strip corroboration).
+                    _par_corr = np.isin(
+                        np.asarray(layers.cause_raw
+                                   if getattr(layers, 'cause_raw', None)
+                                   is not None else layers.cause),
+                        (_CMU, _CCO, _CTO))
             except Exception:
                 _par_map = None
                 _par_eroded = None
@@ -2087,11 +2095,3 @@
         self._stage3_prev_graph = graph
         self._stage3_prev_pids = list(pids)
 
-    def _stage2_check(self, view_id: str, z_by_place: Dict[str, float],
-                      records) -> None:
-        """Run the rigidity + seam + Persist machinery for step_frame.
-
-        Abstention discipline (never force a split): unknown
-        observable_z, n<4, degenerate scatter, or orthographic with
-        relief_px None or exceeding sigma -> 'unknown'. A split only
-        fires once Persist(n=3) confirms 'non_rigid' AND seam_test

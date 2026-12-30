@@ -1,4 +1,4 @@
-### `mechanisms/figure/figure.py:866-1746` — def `build_figure`
+### `mechanisms/figure/figure.py:866-1754` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -736,12 +736,20 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     #     wall mask is intersected with ``~region`` and the grown
     #     region is unioned back below.
     _close_r = int(cfg.close_radius)
-    _cause = np.asarray(layers.cause)
+    # [Phase 3] wall-cap evidence reads the UNSUPPRESSED typing when
+    # consensus exported it (periodic suppression is then free to
+    # serve typing/display only -- it no longer demotes fur
+    # MULTI-walls here; cf. the measured cat1 0.542 -> 0.340 flood).
+    _cause = np.asarray(layers.cause_raw
+                        if getattr(layers, 'cause_raw', None) is not None
+                        else layers.cause)
+    _strength_w = np.asarray(layers.strength_raw
+                             if getattr(layers, 'strength_raw', None) is not None
+                             else layers.strength, float)
     _shadow = (np.zeros(shape, float) if layers.shadow is None
                else np.asarray(layers.shadow, float))
     _wall = ((np.isin(_cause, (CAUSE_MULTI, CAUSE_COLOUR_ONLY)))
-             & (np.asarray(layers.strength, float)
-                >= float(cfg.strength_norm))
+             & (_strength_w >= float(cfg.strength_norm))
              & (_shadow < 0.5)
              & (~region))
     if _close_r > 0 and region.any():
@@ -884,7 +892,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `mechanisms/figure/figure.py:1803-1841` — def `corroboration_ok`
+### `mechanisms/figure/figure.py:1811-1849` — def `corroboration_ok`
 
 ```python
 def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
@@ -1233,7 +1241,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     return out.astype(np.float64), info
 ```
 
-### `mechanisms/figure/figure.py:2004-2082` — def `rasterize_depth_order`
+### `mechanisms/figure/figure.py:2012-2090` — def `rasterize_depth_order`
 
 ```python
 def rasterize_depth_order(cue, places, shape,

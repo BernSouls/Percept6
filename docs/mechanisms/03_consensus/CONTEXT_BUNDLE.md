@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 297ff2ac8169b8c5ca85c99c0bde48d9c8d0dddb  (commit date 2026-12-30)
+HEAD: 25c189c84e51c01e496ff6298e2d67cd8eb4ecf6  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
 - `mechanisms/consensus/__init__.py` (0 lines)
-- `mechanisms/consensus/consensus.py` (783 lines)
+- `mechanisms/consensus/consensus.py` (826 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -50,7 +50,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `mechanisms/consensus/consensus.py:1-783`
+### `mechanisms/consensus/consensus.py:1-826`
 
 ```python
 """[Build Z7a→Z7b] Dense typed cross-channel boundary layer ``B(x,y)``.
@@ -202,13 +202,15 @@ class ConsensusConfig:
     # [Cleanup-4] periodic-field suppression strength: fraction of
     # the luminance response removed where the along-gradient
     # profile contains >= periodic_min_groups distinct ridge groups
-    # (see _periodic_suppress).  DEFAULT 0 (disabled): enabling at
-    # 0.85 measured cat1-unp mean figure IoU 0.542 -> 0.340 -- the
-    # suppressed fur responses are load-bearing WALL pixels for
-    # figure's exterior wall cap (cause MULTI/COLOUR_ONLY &
-    # strength), so typing-level suppression floods growth.  The
-    # lever is kept (pinned on synthetics) for a future wall-aware
-    # redesign; do not enable without re-measuring traces.
+    # (see _periodic_groups).  DEFAULT 0 (disabled).
+    # [Phase 3.2] typing suppression is now separated from wall
+    # evidence: compute_boundary_layers exports cause_raw /
+    # strength_raw (unsuppressed typing) + periodic_mask, and
+    # figure's exterior wall cap + the runner's parallax
+    # corroboration read the raw maps, so enabling suppression no
+    # longer demotes fur MULTI-walls (the measured cat1 figure
+    # IoU 0.542 -> 0.340 flood under the old shared typing).
+    # Still default-off: re-measure traces before enabling.
     periodic_strength: float = 0.0
     periodic_min_groups: int = 4
     ratio_cap: float = 2.0        # per-cue strength-ratio cap
@@ -261,6 +263,16 @@ class BoundaryLayers:
     # without this mask can't-tell is indistinguishable from a
     # measured zero gradient.
     motion_valid: Optional[np.ndarray] = None
+    # [Phase 3] unsuppressed typing exports: cause/strength recomputed
+    # from the RAW pooled luminance map (periodic suppression off).
+    # Figure's exterior wall cap reads these when present, so
+    # periodic suppression (typing/display only) cannot demote
+    # walls.  None when periodic_strength == 0 (cause/strength are
+    # already the raw typing then).  periodic_mask marks pixels
+    # where suppression was applied (ridge groups >= min_groups).
+    cause_raw: Optional[np.ndarray] = None
+    strength_raw: Optional[np.ndarray] = None
+    periodic_mask: Optional[np.ndarray] = None
 
 
 def _grad_mag(channel: np.ndarray) -> np.ndarray:
@@ -376,11 +388,13 @@ def _thin_ridge_assign(out: np.ndarray, gx: np.ndarray,
     return _best
 
 
-def _periodic_suppress(out: np.ndarray, sig: np.ndarray,
-                       strength: float,
-                       min_groups: int) -> np.ndarray:
-    """[Cleanup-4] suppress PERODIC interior firing at response
-    level (separate from ridge assignment).  Dense periodic fields
+def _periodic_groups(out: np.ndarray, sig: np.ndarray) -> np.ndarray:
+    """[Cleanup-4/Phase 3] distinct ridge-group count per pixel along
+    the signal gradient (the discriminator _activity_lum_both scales
+    the luminance response by where the count reaches
+    periodic_min_groups; exported via BoundaryLayers.periodic_mask
+    so consumers can separate typing suppression from wall
+    evidence).  Dense periodic fields
     (stripes/fur) make the centre-surround response fire on every
     period -- measured pre-6b: 52-67% of square-stripe fields above
     threshold before any pooling.  Discriminator: sample the
@@ -394,8 +408,6 @@ def _periodic_suppress(out: np.ndarray, sig: np.ndarray,
     p12 0.99->0.27, p16 0.92->0.22, p24 0.91->0.25; isolated step
     unchanged.  (min_groups=3 suppressed stripes further but broke
     the z7a texture-seam contract, fam_frac 0.583 < 0.6.)"""
-    if strength <= 0:
-        return out
     _gs = gaussian_filter(sig, 1.0, mode="nearest")
     _gy, _gx = np.gradient(_gs)
     _dirs = ((1, 0), (1, 1), (0, 1), (-1, 1),
@@ -426,19 +438,23 @@ def _periodic_suppress(out: np.ndarray, sig: np.ndarray,
         _take = _pk[_j] & (_blocked == 0)
         _grp += _take.astype(int)
         _blocked = np.where(_take, 7, np.maximum(_blocked - 1, 0))
-    return out * np.where(_grp >= int(min_groups),
-                          1.0 - float(strength), 1.0)
+    return _grp
 
 
 def _activity_lum_both(lum01: np.ndarray,
                        scales: Tuple[int, ...],
                        periodic_strength: float = 0.0,
                        periodic_min_groups: int = 4
-                       ) -> Tuple[np.ndarray, np.ndarray]:
-    """(pooled, pre-pool) activity_lum maps.  The pooled map applies
-    the 5x5 ridge assignment (see _activity_lum); the pre-pool map is
-    the raw centre-surround ratio with flank peaks nulling on the
-    ridge ([Build Z7d] exposed for F's enclosure barrier)."""
+                       ) -> Tuple[np.ndarray, np.ndarray,
+                                      np.ndarray, Optional[np.ndarray]]:
+    """(typed pooled, pre-pool raw, raw pooled, periodic groups)
+    activity_lum maps.  The typed pooled map applies the ridge
+    assignment on the (optionally periodic-suppressed) response;
+    the pre-pool map is the raw centre-surround ratio with flank
+    peaks nulling on the ridge ([Build Z7d] exposed for F's
+    enclosure barrier); the raw pooled map is the ridge assignment
+    of the UNSUPPRESSED response ([Phase 3] wall evidence);
+    groups is None when suppression is disabled."""
     h, w = lum01.shape
     bank = _bank(h, w)
     energy_all = np.asarray(
@@ -478,15 +494,28 @@ def _activity_lum_both(lum01: np.ndarray,
     # _thin_ridge_assign): uphill points at the flank peaks.
     # [Cleanup-4] periodic-field response suppression applies to
     # the POOLED typing map only; the returned `pre` map always
-    # stays the RAW centre-surround response.  NOTE (measured):
-    # even pooled-only suppression at strength 0.85 flooded figure
-    # growth (cat1 mean IoU 0.542 -> 0.340) by demoting fur
-    # MULTI-walls in the exterior wall cap -- hence cfg default 0.
-    _sup = _periodic_suppress(out, lum01, periodic_strength,
-                              periodic_min_groups)
+    # stays the RAW centre-surround response.  [Phase 3] the raw
+    # ridge-assigned pooled map is ALSO returned so typing can be
+    # duplicated unsuppressed (BoundaryLayers.cause_raw /
+    # strength_raw): figure's exterior wall cap reads the raw
+    # typing, so enabling suppression for display no longer demotes
+    # fur MULTI-walls (the measured cat1 IoU 0.542 -> 0.340 flood).
+    _grp = _periodic_groups(out, lum01) if periodic_strength > 0 else None
+    if _grp is not None:
+        _sup = out * np.where(_grp >= int(periodic_min_groups),
+                              1.0 - float(periodic_strength), 1.0)
+    else:
+        _sup = out
     _gs = gaussian_filter(_sup, 2.0, mode="nearest")
     _gy, _gx = np.gradient(_gs)
-    return _thin_ridge_assign(_sup, _gx, _gy), out
+    _typed = _thin_ridge_assign(_sup, _gx, _gy)
+    if _grp is None:
+        _raw_pooled = _typed
+    else:
+        _gs0 = gaussian_filter(out, 2.0, mode="nearest")
+        _gy0, _gx0 = np.gradient(_gs0)
+        _raw_pooled = _thin_ridge_assign(out, _gx0, _gy0)
+    return _typed, out, _raw_pooled, _grp
 
 
 _RIDGE_POOL = (np.mgrid[-2:3, -2:3][0] ** 2
@@ -692,7 +721,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     h, w = arr.shape[:2]
     scales = tuple(int(s) for s in cfg.activity_scales)
     lum01 = _lum01(arr, is_colour)
-    g_lum, g_lum_pre = _activity_lum_both(
+    g_lum, g_lum_pre, g_lum_raw, _periodic_grp = _activity_lum_both(
         lum01, scales, periodic_strength=float(cfg.periodic_strength),
         periodic_min_groups=int(cfg.periodic_min_groups))
     opp = None
@@ -770,43 +799,53 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
             _motion_valid = ~_bad
             g_mot = np.where(_bad, 0.0, g_mot)
 
-    lum_hi = g_lum >= cfg.lum_thr
     col_hi = (g_col >= cfg.chroma_thr) if g_col is not None \
         else np.zeros((h, w), bool)
     tex_hi = g_tex >= cfg.texture_thr
     mot_hi = (g_mot >= cfg.motion_thr) if g_mot is not None \
         else np.zeros((h, w), bool)
-
     cap = float(cfg.ratio_cap)
-    strength = np.clip(g_lum / cfg.lum_thr, 0.0, cap).astype(np.float64)
-    strength += np.clip(g_tex / cfg.texture_thr, 0.0, cap)
-    if g_col is not None:
-        strength += np.clip(g_col / cfg.chroma_thr, 0.0, cap)
-    if g_mot is not None:
-        strength += np.clip(g_mot / cfg.motion_thr, 0.0, cap)
 
-    # Typing with independent cue *groups*: colour and motion are
-    # independent physical channels; luminance (activity_lum) and
-    # texture (two-sided local-std) are both functionals of the same
-    # L* channel, so they form ONE group — counting them as two
-    # independent cues would double-count one channel (a material
-    # step's energy contrast firing activity_lum is a byproduct of
-    # the texture change itself).  multi_cue requires >= 2 groups.
-    # Within the luminance group, texture takes the single label
-    # when it fires (material change dominates its energy shadow
-    # signature); a pure luminance step stays luminance_only.
-    grp_col = col_hi
-    grp_mot = mot_hi
-    grp_lumfam = lum_hi | tex_hi
-    n_groups = (grp_col.astype(np.int8) + grp_mot.astype(np.int8)
-                + grp_lumfam.astype(np.int8))
-    cause = np.zeros((h, w), np.int8)
-    only_lumfam = grp_lumfam & (n_groups == 1)
-    cause[only_lumfam & tex_hi] = CAUSE_TEXTURE_ONLY
-    cause[only_lumfam & ~tex_hi] = CAUSE_LUMINANCE_ONLY
-    cause[grp_col & (n_groups == 1)] = CAUSE_COLOUR_ONLY
-    cause[grp_mot & (n_groups == 1)] = CAUSE_MOTION_ONLY
-    cause[n_groups >= 2] = CAUSE_MULTI
+    def _type_maps(g_lum_):
+        # Typing with independent cue *groups*: colour and motion are
+        # independent physical channels; luminance (activity_lum) and
+        # texture (two-sided local-std) are both functionals of the
+        # same L* channel, so they form ONE group — counting them as
+        # two independent cues would double-count one channel (a
+        # material step's energy contrast firing activity_lum is a
+        # byproduct of the texture change itself).  multi_cue
+        # requires >= 2 groups.  Within the luminance group, texture
+        # takes the single label when it fires (material change
+        # dominates its energy shadow signature); a pure luminance
+        # step stays luminance_only.
+        lum_hi = g_lum_ >= cfg.lum_thr
+        strength_ = np.clip(g_lum_ / cfg.lum_thr, 0.0, cap).astype(np.float64)
+        strength_ += np.clip(g_tex / cfg.texture_thr, 0.0, cap)
+        if g_col is not None:
+            strength_ += np.clip(g_col / cfg.chroma_thr, 0.0, cap)
+        if g_mot is not None:
+            strength_ += np.clip(g_mot / cfg.motion_thr, 0.0, cap)
+        grp_lumfam = lum_hi | tex_hi
+        n_groups = (col_hi.astype(np.int8) + mot_hi.astype(np.int8)
+                    + grp_lumfam.astype(np.int8))
+        cause_ = np.zeros((h, w), np.int8)
+        only_lumfam = grp_lumfam & (n_groups == 1)
+        cause_[only_lumfam & tex_hi] = CAUSE_TEXTURE_ONLY
+        cause_[only_lumfam & ~tex_hi] = CAUSE_LUMINANCE_ONLY
+        cause_[col_hi & (n_groups == 1)] = CAUSE_COLOUR_ONLY
+        cause_[mot_hi & (n_groups == 1)] = CAUSE_MOTION_ONLY
+        cause_[n_groups >= 2] = CAUSE_MULTI
+        return cause_, strength_
+
+    cause, strength = _type_maps(g_lum)
+    # [Phase 3] unsuppressed duplicates for wall evidence (only when
+    # suppression actually ran; otherwise cause/strength ARE raw).
+    if _periodic_grp is not None:
+        cause_raw, strength_raw = _type_maps(g_lum_raw)
+        periodic_mask = (_periodic_grp
+                         >= int(cfg.periodic_min_groups))
+    else:
+        cause_raw = strength_raw = periodic_mask = None
 
     return BoundaryLayers(
         cause=cause,
@@ -824,6 +863,10 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         colour_pre=None if g_col_pre is None
         else g_col_pre.astype(np.float32),
         motion_valid=_motion_valid,
+        cause_raw=cause_raw,
+        strength_raw=None if strength_raw is None
+        else strength_raw.astype(np.float32),
+        periodic_mask=periodic_mask,
     )
 
 
@@ -1671,6 +1714,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
 - `tests/test_m63_p0_chroma_wiring.py`: `test_chroma_credit_combined_with_luminance`
 - `tests/test_m64_phase2_2_chroma_polarity.py`: `test_polarity_uses_rich_summary_before_field`
 - `tests/test_p6ext_audit_fixes.py`: `test_belief_uses_live_evidence_only`, `test_enclosure_colour_fallback_is_2d`, `test_greedy_assignment_nan_row_cannot_steal_place`, `test_greyscale_store_prototype_is_Lstar`, `test_greyscale_texture_on_Lstar_scale`, `test_par_hard_stripping_all_seeds_abstains`, `test_ref2d_population_frame1_stamps`, `test_refresh_2d_inherits_ids_and_reuses_gate`, `test_refresh_2d_stub_maps_without_places`, `test_reinit_clears_positions_and_freeze_state`, `test_scale_helpers_dark_uint8_and_float01_agree`, `test_split_transfers_founded_and_canon_epoch`, `test_static_matched_entry_popped_on_early_return`, `test_step_frame_nan_bg_row`, `test_step_frame_nan_fg_row_alignment`, `test_tracked_view_input_legacy_str_keys`, `test_tracked_view_input_live_prune_keeps_sidecars`, `test_tracked_view_input_moves_unanchored_sidecars`, `test_verify_undercued_slot0_cannot_veto`
+- `tests/test_periodic_wall_separation.py`: `test_default_off_exports_none_and_bitidentical`, `test_figure_mask_identical_with_suppression_separated`, `test_isolated_step_untouched`, `test_legacy_layers_without_raw_fallback`, `test_suppressed_exports_raw_bitidentical_to_off`, `test_wall_evidence_raw_equals_off_typed_demoted`
 - `tests/test_phaseB_figure.py`: `test_b3_fallback_excludes_neutral_abstain`, `test_disputed_head_admitted_by_enclosure_witness`, `test_disputed_witness_border_abstain_is_neutral`, `test_enclosure_abstains_at_frame_borders`, `test_fb_consistency_abstains_motion`, `test_motion_valid_mask_distinguishes_abstain`, `test_periodic_suppression_synthetic_and_default_off`, `test_phaseD_white_skip_and_stats_flush`, `test_phaseD_xray_harness_titles_axes_white`, `test_thin_ridge_assign_no_isotropic_widening`, `test_wall_blocks_disputed_head`, `test_xray_figure_panel_renders_runner_region`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
