@@ -1,4 +1,4 @@
-### `lenses/base.py:1-2562`
+### `mechanisms/fixed_features/base.py:1-2540`
 
 ```python
 """Image lens execution, homeostasis, and polarity measurements."""
@@ -9,37 +9,16 @@ import math
 from collections import defaultdict
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
-from core.hashing import (  # noqa: F401
-    clamp,
-    hash_64,
-    hash_64_signed,
-    serialize_bytes,
-    serialize_float,
-    serialize_int,
-    serialize_set,
-    serialize_tuple,
-    serialize_value,
-)
-from core.registries import (  # noqa: F401
-    ABSENT,
-    CONSTITUTIONAL_RANGES,
-    population_from_values,
-    population_values_in_span,
-)
-from core.slots import slot_value  # noqa: F401
-from core.slots import slot_names, slot_slice, slot_value  # noqa: F401
-from core.schema import UNKNOWN  # noqa: F401
-from core.quantize import (  # noqa: F401
-    _MAX_BINS,
-    _q_linear_safe,
-    _q_signed,
-    _q_unsigned,
-    q_linear,
-)
+from mechanisms.contracts.hashing import clamp, hash_64, hash_64_signed, serialize_bytes, serialize_float, serialize_int, serialize_set, serialize_tuple, serialize_value
+from mechanisms.contracts.registries import ABSENT, CONSTITUTIONAL_RANGES, population_from_values, population_values_in_span
+from mechanisms.contracts.slots import slot_value
+from mechanisms.contracts.slots import slot_names, slot_slice, slot_value
+from mechanisms.contracts.schema import UNKNOWN
+from mechanisms.contracts.quantize import _MAX_BINS, _q_linear_safe, _q_signed, _q_unsigned, q_linear
 import numpy as np
-import parameters as P
+import mechanisms.contracts._text as P
 
-from core.types import TypedSignature, Detection
+from mechanisms.contracts.types import TypedSignature, Detection
 from perception.polar import polar_boundary_fragments
 from scipy.ndimage import gaussian_filter
 
@@ -2362,8 +2341,7 @@ class PolarityLens:
         _f = getattr(observation, "_contour_field_cache", None)
         if not isinstance(_f, dict):
             try:
-                from lenses.peak_lens import (
-                    field_for_observation)
+                from mechanisms.fixed_features.peak_lens import field_for_observation
                 _f = field_for_observation(observation, None)
             except Exception:
                 _f = None
@@ -2533,3 +2511,4 @@ class PolarityLens:
             return 1, 0.0
         # [Audit] the POLARITY axis is declared [-1, 1]: the
         # |even|-weighted mean over the unweighted rms can exceed it
+        # on spiky arrays (one dominant sample), and a hand-built

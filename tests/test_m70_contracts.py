@@ -13,10 +13,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import parameters as P                                                          # noqa: E402
-from matching.m70 import CHANNELS                                      # noqa: E402
-from matching.m70 import contracts as C                                         # noqa: E402
-from matching.m70 import digests as D                                           # noqa: E402
+import mechanisms.contracts._text as P
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as C
+import mechanisms.contracts.m70_digests as D
 
 TWO_PI = 2.0 * math.pi
 

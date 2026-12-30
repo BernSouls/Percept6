@@ -24,8 +24,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import parameters as P  # noqa: E402
-from lenses.derived_common import _contour_measurements  # noqa: E402
+import mechanisms.contracts._text as P
+from mechanisms.fixed_features.derived_common import _contour_measurements
 
 
 def test_the_threshold_is_a_fraction_of_pi_not_a_fraction_of_a_count():

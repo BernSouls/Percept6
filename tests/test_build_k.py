@@ -13,7 +13,7 @@ import math
 
 import numpy as np
 import pytest
-from matching.m70.correspondence_score import _score, _unified_channel_sum
+from mechanisms.similarity_scoring.correspondence_score import _score, _unified_channel_sum
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 
@@ -32,7 +32,7 @@ def _saturated_fixture(seed=0, n_pos=72, n_neg=120):
 
 # ------------------------------------------------------------------- L2
 def test_smoothed_llr_monotone_bounded_and_ramped():
-    from matching.m70 import calibration as CAL
+    import mechanisms.similarity_scoring.calibration as CAL
     vals, labs, objs = _saturated_fixture()
     #: [Part 4] smoothed fit is the sole path (``smooth`` opt-in and
     #: the legacy cliff curve are deleted).
@@ -63,7 +63,7 @@ def test_smoothed_llr_monotone_bounded_and_ramped():
 
 
 def test_smoothed_llr_zero_signal_neutral_and_legacy_default():
-    from matching.m70 import calibration as CAL
+    import mechanisms.similarity_scoring.calibration as CAL
     rng = np.random.default_rng(1)
     shared = np.clip(rng.normal(0.5, 0.1, 96), 0, 1)
     vals = list(shared) + list(shared)          # identical distributions
@@ -102,7 +102,7 @@ def _channel_scores(profile, n, seed, sigma=0.15):
 
 
 def test_l3_mean_one_normalization_and_differentiation():
-    from matching.m70 import pipeline as PL
+    import mechanisms.similarity_scoring.pipeline as PL
     # object A: BOUNDARY discriminative (gap .18); object B: COLOUR.
     # Other channels gap .06 -- d's stay below the clip so the
     # weights differentiate instead of saturating.
@@ -133,7 +133,7 @@ def test_l3_mean_one_normalization_and_differentiation():
 
 def test_l3_saturation_guard_and_counts_audit():
     from types import SimpleNamespace as NS
-    from matching.m70 import pipeline as PL
+    import mechanisms.similarity_scoring.pipeline as PL
     # every channel saturates identically (huge d everywhere): legacy
     # blends to one shared constant; normalized guard -> exact uniform
     pos = _channel_scores({ch: 0.99 for ch in CHANNELS}, 30, 30)
@@ -162,7 +162,7 @@ def test_l3_saturation_guard_and_counts_audit():
 
 # ------------------------------------------------------------------- L4
 def test_l4_reliability_only_and_smoothed_agreement():
-    from matching.m70 import query_weighting as QW
+    import mechanisms.similarity_scoring.query_weighting as QW
     rel = {ch: 0.8 for ch in CHANNELS}
     # corrupted channel: high spread, low max LLR; clean channel: high
     cohort = [
@@ -213,10 +213,10 @@ def test_l4_nonstacking_invariant_k3_modes():
     weights (vsim channel_weights / query-self channel_weights)
     cannot move it."""
     from types import SimpleNamespace as NS
-    from matching.m70 import calibration as CAL
-    from matching.m70 import correspondence as COR
-    from matching.m70 import query_weighting as QW
-    from matching.m70 import variable_similarity as VS
+    import mechanisms.similarity_scoring.calibration as CAL
+    import mechanisms.similarity_scoring.correspondence as COR
+    import mechanisms.similarity_scoring.query_weighting as QW
+    import mechanisms.similarity_scoring.variable_similarity as VS
 
     curves = {ch: CAL.fit_channel_llr(
         [0.1 + 0.05 * i for i in range(10)] + [0.6 + 0.04 * i

@@ -14,13 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 #: production source trees that must NEVER read masks
 PRODUCTION_DIRS = [
-    "graph",
+    "mechanisms",
     "perception",
     "lenses",
-    "matching",
     "core",
-    "orchestration",
-    "concept_graph.py",
     "dynamics",
     "parameters",
 ]

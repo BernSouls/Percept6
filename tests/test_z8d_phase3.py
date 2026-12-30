@@ -14,12 +14,11 @@ Part 1 (Z8b polish):
 import numpy as np
 import pytest
 
-from matching.m70 import query_weighting as QW
-from matching.m70.calibration import LLRCurve
-from matching.m70.contracts import CHANNELS
-from matching.m70.correspondence_score import _unified_channel_sum
-from p6ext.figure import (SeedFilterConfig, TemporalFigurePersistence,
-                         border_appearance_modes, corroboration_ok)
+import mechanisms.similarity_scoring.query_weighting as QW
+from mechanisms.similarity_scoring.calibration import LLRCurve
+from mechanisms.contracts.contracts import CHANNELS
+from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
+from mechanisms.figure.figure import SeedFilterConfig, TemporalFigurePersistence, border_appearance_modes, corroboration_ok
 
 
 # ------------------------------------------------------------------ #1
@@ -166,8 +165,8 @@ def test_p1_parallax_hard_025_seals_moving_disk():
     cv2 = pytest.importorskip("cv2")
     cv2.setNumThreads(1)
     from scipy.ndimage import binary_dilation, binary_erosion
-    from p6ext.consensus import compute_boundary_layers
-    from p6ext.figure import FigureConfig, build_figure
+    from mechanisms.consensus.consensus import compute_boundary_layers
+    from mechanisms.figure.figure import FigureConfig, build_figure
     h = w = 96
     yy, xx = np.mgrid[0:h, 0:w]
     bg = _structured(5, 2.0, 25)
@@ -201,8 +200,8 @@ def test_p1_parallax_hard_025_seals_diagonal_boundary():
     cv2 = pytest.importorskip("cv2")
     cv2.setNumThreads(1)
     from scipy.ndimage import binary_dilation, binary_erosion
-    from p6ext.consensus import compute_boundary_layers
-    from p6ext.figure import FigureConfig, build_figure
+    from mechanisms.consensus.consensus import compute_boundary_layers
+    from mechanisms.figure.figure import FigureConfig, build_figure
     h = w = 96
     yy, xx = np.mgrid[0:h, 0:w]
     bg = _structured(11, 2.0, 25)
@@ -248,9 +247,9 @@ def test_p1_raw_specialist_maps_never_mutated():
     are bit-identical after build_figure + filter_seed_points."""
     cv2 = pytest.importorskip("cv2")
     cv2.setNumThreads(1)
-    from p6ext.consensus import compute_boundary_layers
-    from p6ext.figure import _rgb_to_lab, FigureConfig, build_figure, filter_seed_points
-    from p6ext.enclosure import _enclosure_map
+    from mechanisms.consensus.consensus import compute_boundary_layers
+    from mechanisms.figure.figure import _rgb_to_lab, FigureConfig, build_figure, filter_seed_points
+    from mechanisms.enclosure.enclosure import _enclosure_map
     img = _two_region_scene()
     h, w = img.shape[:2]
     flow = np.zeros((h, w, 2))
@@ -286,8 +285,8 @@ def test_p1_depth_order_never_alters_binary_mask():
     """dord is gain-only: identical binary mask with/without it."""
     cv2 = pytest.importorskip("cv2")
     cv2.setNumThreads(1)
-    from p6ext.consensus import compute_boundary_layers
-    from p6ext.figure import FigureConfig, build_figure
+    from mechanisms.consensus.consensus import compute_boundary_layers
+    from mechanisms.figure.figure import FigureConfig, build_figure
     img = _two_region_scene()
     h, w = img.shape[:2]
     layers = compute_boundary_layers(img)
@@ -324,9 +323,9 @@ def test_p1_guardrail_lines_untouched():
     calibration stay verbatim (do-not-touch pins)."""
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
-    cons = (root / "p6ext" / "consensus.py").read_text()
+    cons = (root / "mechanisms" / "consensus" / "consensus.py").read_text()
     assert "np.where(both_achroma, 0.0, part1)" in cons
-    contracts = (root / "matching" / "m70" / "contracts.py").read_text()
+    contracts = (root / "mechanisms" / "contracts" / "contracts.py").read_text()
     #: [Part 3] was the v2 STRUCTURE temperature 0.0241346, deleted
     #: with the v2 tables; the surviving v1 calibration is the pin.
     assert '"STRUCTURE": 0.3593578805181601' in contracts
@@ -335,7 +334,7 @@ def test_p1_guardrail_lines_untouched():
 # ------------------------------------------------------------------ L7
 
 def _snap_stub(rng, n=100, gated=True):
-    from p6ext.memory_attention import PlaceSnapshot
+    from mechanisms.attention_memory.memory_attention import PlaceSnapshot
     col = np.tile([20., 10., 18., 9., 2., 3., 0.9, 0.0], (n, 1)) \
         + rng.normal(0, 0.5, (n, 8))
     col[:, 4] = np.abs(col[:, 4])
@@ -350,7 +349,7 @@ def _snap_stub(rng, n=100, gated=True):
 
 
 def test_l7_low_enc_contrast_defers_freeze():
-    from p6ext.memory_attention import AttentionConfig, MemoryAttention
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
     rng = np.random.default_rng(2)
     snap = _snap_stub(rng)
     attn = MemoryAttention(AttentionConfig(freeze_min_enc_contrast=0.05))
@@ -363,7 +362,7 @@ def test_l7_low_enc_contrast_defers_freeze():
 
 
 def test_l7_unmeasured_or_disabled_never_defers():
-    from p6ext.memory_attention import AttentionConfig, MemoryAttention
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
     rng = np.random.default_rng(3)
     snap = _snap_stub(rng)
     # witness absent (None) -> never defers
@@ -378,7 +377,7 @@ def test_l7_unmeasured_or_disabled_never_defers():
 
 
 def test_l7_enc_deferral_resets_warmup_streak():
-    from p6ext.memory_attention import AttentionConfig, MemoryAttention
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
     rng = np.random.default_rng(5)
     attn = MemoryAttention(AttentionConfig(
         freeze_min_info=1.8, freeze_warmup_frames=3,
@@ -399,7 +398,7 @@ def test_l7_runner_contrast_same_frame_and_cached():
     (identity cache)."""
     cv2 = pytest.importorskip("cv2")
     cv2.setNumThreads(1)
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     yy, xx = np.mgrid[0:96, 0:96]
     img = np.full((96, 96, 3), 200, np.uint8)
     img[np.hypot(xx - 48, yy - 48) <= 20] = (70, 70, 70)
@@ -436,9 +435,8 @@ def test_l9_static_matched_witness_never_resets_ttl():
     cv2 = pytest.importorskip("cv2")
     cv2.setNumThreads(1)
     from types import SimpleNamespace
-    from p6ext.memory_attention import (AttentionConfig, MemoryAttention,
-                                        PlaceSnapshot)
-    from p6ext.runner import Stage1Runner
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention, PlaceSnapshot
+    from mechanisms.orchestrator.runner import Stage1Runner
     h = w = 96
     yy, xx = np.mgrid[0:h, 0:w]
     img = np.full((h, w, 3), 215, np.uint8)
@@ -521,8 +519,8 @@ def test_l9_static_matched_witness_never_resets_ttl():
 # ------------------------------------------------------------------ L10
 
 def _l10_runner(exclude):
-    from p6ext.figure import TemporalFigurePersistence
-    from p6ext.runner import Stage1Runner
+    from mechanisms.figure.figure import TemporalFigurePersistence
+    from mechanisms.orchestrator.runner import Stage1Runner
     img = np.full((96, 96, 3), 180, np.uint8)
     yy, xx = np.mgrid[0:96, 0:96]
     disc = np.hypot(xx - 30, yy - 48) <= 16

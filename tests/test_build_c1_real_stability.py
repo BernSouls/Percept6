@@ -19,13 +19,13 @@ from scipy.spatial import cKDTree
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from matching.m70 import evaluation as EV                               # noqa: E402
-from matching.m70 import frontend                                       # noqa: E402
-from matching.m70 import placemap as PM                                 # noqa: E402
-from matching.m70.placemap_readouts import _graph_flags
-from matching.m70.placemap_v2_precompute import PLACE_MIN
-from perception import observation_2d as OBS_MOD                        # noqa: E402
-from perception import rich as R                                        # noqa: E402
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_readouts import _graph_flags
+from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+import mechanisms.fixed_features.observation_2d as OBS_MOD
+import mechanisms.fixed_features.rich as R
 from perception.contour_structure import _detect_vertex_junctions       # noqa: E402
 
 

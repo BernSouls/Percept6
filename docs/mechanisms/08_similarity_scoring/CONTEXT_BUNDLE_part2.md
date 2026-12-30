@@ -1,4 +1,4 @@
-### `matching/m70/correspondence_refine.py:1-832`
+### `mechanisms/similarity_scoring/correspondence_refine.py:1-825`
 
 ```python
 """Alignment refinement incl. assignment stage (extracted Step 4).
@@ -15,24 +15,17 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import contracts as CT
-from matching.m70 import calibration as CAL
-from matching.m70 import variable_similarity as VS
-from matching.m70 import query_weighting as QW
-from matching.m70.placemap import _in_region
-from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
-                                     _wrap_signed_pi, W_MIN,
-                                     dim_agreement, geometry_only_weight,
-                                     kind_affinity)
-from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
-                                    READOUT_TEMPERATURE,
-                                    ChannelGeometry, GeometryEdge, PlaceMap,
-                                    SharedAlignment)
-from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
-from .correspondence_proposals import _warp
-from .correspondence_assign import (_pose_ratio, _typed_indexes,
-                                    _typed_target_indexes)
-from .correspondence_score import _edge_agreement
+import mechanisms.contracts.contracts as CT
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.similarity_scoring.variable_similarity as VS
+import mechanisms.similarity_scoring.query_weighting as QW
+from mechanisms.channels_placemap.placemap import _in_region
+from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+from mechanisms.similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
+from mechanisms.similarity_scoring.correspondence_proposals import _warp
+from mechanisms.similarity_scoring.correspondence_assign import _pose_ratio, _typed_indexes, _typed_target_indexes
+from mechanisms.similarity_scoring.correspondence_score import _edge_agreement
 def _aniso_params(meta):
     """[L11] Validate one anisotropy side-car tuple
     ``(theta, var_across, var_along, dim)`` (``theta`` = NORMAL
@@ -836,7 +829,7 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
 
 ```
 
-### `matching/m70/correspondence_score.py:1-1233`
+### `mechanisms/similarity_scoring/correspondence_score.py:1-1226`
 
 ```python
 """Channel scoring at the shared alignment (extracted Step 4).
@@ -853,23 +846,16 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import contracts as CT
-from matching.m70 import calibration as CAL
-from matching.m70 import variable_similarity as VS
-from matching.m70 import query_weighting as QW
-from matching.m70.placemap import _in_region
-from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
-                                     _wrap_signed_pi, W_MIN,
-                                     dim_agreement, geometry_only_weight,
-                                     kind_affinity)
-from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
-                                    READOUT_TEMPERATURE,
-                                    ChannelGeometry, GeometryEdge, PlaceMap,
-                                    SharedAlignment)
-from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
-from .correspondence_proposals import _warp
-from .correspondence_assign import (_decompose, _pose_ratio, _typed_indexes,
-                                    _typed_target_indexes)
+import mechanisms.contracts.contracts as CT
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.similarity_scoring.variable_similarity as VS
+import mechanisms.similarity_scoring.query_weighting as QW
+from mechanisms.channels_placemap.placemap import _in_region
+from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+from mechanisms.similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
+from mechanisms.similarity_scoring.correspondence_proposals import _warp
+from mechanisms.similarity_scoring.correspondence_assign import _decompose, _pose_ratio, _typed_indexes, _typed_target_indexes
 def _kinds_compatible(kind_a: str, kind_b: str) -> bool:
     if kind_a == kind_b:
         return True

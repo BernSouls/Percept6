@@ -1,4 +1,4 @@
-### `p6ext/runner.py:1-5385`
+### `mechanisms/orchestrator/runner.py:1-5373`
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live
@@ -21,38 +21,33 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import frontend
-from matching.m70 import query_weighting as QW
-from matching.m70.camera_adapter import validate_rotation
-from matching.m70 import bundle3d as _bundle3d
-from matching.m70 import dorsal as _dorsal
-from matching.m70.continuity import build_channel_geometries, extract_form_cues
-from matching.m70.contracts import CHANNELS, PlaceMap
-from matching.m70.correspondence import NoCorrespondence, match_pair
-from matching.m70.correspondence_score import _unified_channel_sum
-from matching.m70.placemap import build_place_map
-from matching.m70.verify3d import (cloud_depth_order_edges,
-                                   depth_order_agreement, planar_twin,
-                                   verify_cloud)
-from perception.local_difference import DenseField
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.similarity_scoring.query_weighting as QW
+from mechanisms.geometry_3d.camera_adapter import validate_rotation
+import mechanisms.geometry_3d.bundle3d as _bundle3d
+import mechanisms.motion_ego_rigidity.dorsal as _dorsal
+from mechanisms.channels_placemap.continuity import build_channel_geometries, extract_form_cues
+from mechanisms.contracts.contracts import CHANNELS, PlaceMap
+from mechanisms.similarity_scoring.correspondence import NoCorrespondence, match_pair
+from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
+from mechanisms.channels_placemap.placemap import build_place_map
+from mechanisms.geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
+from mechanisms.fixed_features.local_difference import DenseField
 
-from .accumulate import Evidence
-from .adapters import require_frame, verify_anchor
-from .deform import DeformGraph, fit_similarity_2d
-from .ego import EgoRegime, classify_ego_regime, estimate_ego
-from .keyframe import (AnchorResult, KeyframeController, PartObs, Ports,
-                       Status, TopDownBelief)
-from .projectors import Ortho, Pinhole, fit_pose
-from .rigidity import (Persist, reference_cov, rigidity_2d_test,
-                       rigidity_test, seam_test, perspective_relief_px)
-from . import partgraph as _partgraph
-from .memory_attention import (AttentionConfig, AttentionVerdict,
-                               MemoryAttention, try_snapshot)
-from .attention_cfg import get_attn
-from .ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
-from .freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
-from .provisional_seeds import provisional_seed_points
-from .tracking_view import tracked_view_input
+from mechanisms.motion_ego_rigidity.accumulate import Evidence
+from mechanisms.attention_memory.adapters import require_frame, verify_anchor
+from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
+from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
+from mechanisms.motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
+from mechanisms.motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
+import mechanisms.attention_memory.partgraph as _partgraph
+from mechanisms.attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
+from mechanisms.attention_memory.attention_cfg import get_attn
+from mechanisms.motion_ego_rigidity.ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
+from mechanisms.attention_memory.freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
+from mechanisms.attention_memory.provisional_seeds import provisional_seed_points
+from mechanisms.motion_ego_rigidity.tracking_view import tracked_view_input
 
 #: [Phase A3c] THE frozen sigma convention (px) shared by every
 #: enrollment/reference-uncertainty consumer: the scalar-baseline
@@ -2268,13 +2263,3 @@ class Stage1Runner:
                        else str(getattr(self, "_cur_part_id", "part"))),
             confidence=float(np.clip(conf, 0.0, 1.0)),
             expected_fg_points=pts if active else (),
-            expected_fg_bbox=bbox if active else None,
-            part_labels=labels,
-            suppress_from_ego=tuple(fg_tids) if active else ())
-        self._td_stale = 0
-
-    # --------------------------------------- [Build Z3] internal video depth
-    def _video_depth_build(self):
-        """End-of-frame internal lifting for the NEXT frame.
-
-        Window of the last <=3 current PlaceMaps with real caller

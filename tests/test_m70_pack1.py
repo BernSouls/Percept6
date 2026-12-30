@@ -17,19 +17,18 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from matching.m70 import bundle3d as b                          # noqa: E402
-from matching.m70 import salience as s                          # noqa: E402
-from matching.m70.bounded_knobs import decide_knob, SecondaryEvidence  # noqa: E402
-from matching.m70.query_weighting import query_weights          # noqa: E402
-from matching.m70.diagnostics import (stage1_recall_report,   # noqa: E402
-                                        post_affine_residual_report)
+import mechanisms.geometry_3d.bundle3d as b
+import mechanisms.similarity_scoring.salience as s
+from mechanisms.similarity_scoring.bounded_knobs import decide_knob, SecondaryEvidence
+from mechanisms.similarity_scoring.query_weighting import query_weights
+from mechanisms.diagnostics_eval.diagnostics import stage1_recall_report, post_affine_residual_report
 
 try:
-    from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, CHANNELS
+    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, CHANNELS
 except ModuleNotFoundError as exc:
-    if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
+    if exc.name not in ('mechanisms', 'mechanisms.contracts', 'mechanisms.contracts.contracts'):
         raise
-    from matching.m70.bundle3d import PlaceReadouts, READOUT_DIMS, CHANNELS
+    from mechanisms.geometry_3d.bundle3d import PlaceReadouts, READOUT_DIMS, CHANNELS
 
     @dataclass(frozen=True)
     class Place:
@@ -285,9 +284,9 @@ def test_projection():
     far = pm([(500, 500)], center, vb)
     assert b.filter_candidates(a, far, va, vb) == {'p000': ()}
     try:
-        from matching.m70.dorsal import orbit_depth
+        from mechanisms.motion_ego_rigidity.dorsal import orbit_depth
     except ModuleNotFoundError as exc:
-        if exc.name not in ('matching', 'matching.m70', 'matching.m70.dorsal'):
+        if exc.name not in ('mechanisms', 'mechanisms.motion_ego_rigidity', 'mechanisms.motion_ego_rigidity.dorsal'):
             raise
     else:
         pair = NS(pairs=(('p000', 'p000'),))
@@ -356,7 +355,7 @@ def test_knob():
 
 
 def test_dorsal_fixes():
-    from matching.m70 import dorsal
+    import mechanisms.motion_ego_rigidity.dorsal as dorsal
     m = pm([(1., 2.)])
     prior = replace(m.places[0], z=7., sigma_z=.4)
     m_prior = replace(m, places=(prior,))

@@ -19,13 +19,13 @@ import types
 import numpy as np
 import pytest
 
-from p6ext.projectors import Pinhole, fit_pose
-from p6ext.views import ViewBins
-from p6ext.adapters import verify_anchor
-from p6ext.keyframe import AnchorResult, Status
-from p6ext.rigidity import seam_test
-from p6ext.partgraph import Graph, _scramble, build as pg_build, match as pg_match, calibrate
-from p6ext.deform import DeformGraph
+from mechanisms.motion_ego_rigidity.projectors import Pinhole, fit_pose
+from mechanisms.motion_ego_rigidity.views import ViewBins
+from mechanisms.attention_memory.adapters import verify_anchor
+from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, Status
+from mechanisms.motion_ego_rigidity.rigidity import seam_test
+from mechanisms.attention_memory.partgraph import Graph, _scramble, build as pg_build, match as pg_match, calibrate
+from mechanisms.motion_ego_rigidity.deform import DeformGraph
 
 
 # ------------------------------------------------------- fit_pose guards
@@ -237,22 +237,21 @@ import types as _types
 
 from scipy.ndimage import gaussian_filter as _gf
 
-from matching.m70 import calibration as CAL
-from matching.m70 import frontend as FE
-from matching.m70 import placemap as PM
-from matching.m70 import query_weighting as QW
-from matching.m70.continuity import build_channel_geometries
-from matching.m70.correspondence import match_pair
-from matching.m70.correspondence_score import _unified_channel_sum
-from matching.m70.dorsal import Depth
-from matching.m70.pipeline import StoredObject
-from matching.m70.recognition import ViewGraph
-from matching.m70.verify3d import OrthographicPose
-from p6ext.adapters import ortho_from_pose, require_frame
-from p6ext.accumulate import Evidence
-from p6ext.keyframe import (AnchorResult, KeyframeController, PartObs,
-                            Ports, Status)
-from p6ext.runner import Stage1Runner, TrackIDMap, build_tracked_map
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.fixed_features.frontend as FE
+import mechanisms.channels_placemap.placemap as PM
+import mechanisms.similarity_scoring.query_weighting as QW
+from mechanisms.channels_placemap.continuity import build_channel_geometries
+from mechanisms.similarity_scoring.correspondence import match_pair
+from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
+from mechanisms.motion_ego_rigidity.dorsal import Depth
+from mechanisms.similarity_scoring.pipeline import StoredObject
+from mechanisms.similarity_scoring.recognition import ViewGraph
+from mechanisms.geometry_3d.verify3d import OrthographicPose
+from mechanisms.attention_memory.adapters import ortho_from_pose, require_frame
+from mechanisms.motion_ego_rigidity.accumulate import Evidence
+from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status
+from mechanisms.orchestrator.runner import Stage1Runner, TrackIDMap, build_tracked_map
 
 
 def _textured(h=96, w=96, seed=3):
@@ -422,7 +421,7 @@ def test_require_frame_contract_direct():
 
 
 def test_scorer_non_stacking(scene):
-    from matching.m70 import query_weighting as QW_mod
+    import mechanisms.similarity_scoring.query_weighting as QW_mod
     runner = Stage1Runner([scene["stored"]], llr_profile=scene["prof"])
     _pan_frames(runner, scene, n=1)
     info = {runner.tracks.register(pid): 1.0
@@ -569,8 +568,8 @@ def test_ortho_from_pose_convention():
 
 # ------------------------------------------------------- sequential residuals
 def test_synthetic_sequential_deform_residual():
-    from p6ext.deform import DeformGraph
-    from p6ext.projectors import Pinhole
+    from mechanisms.motion_ego_rigidity.deform import DeformGraph
+    from mechanisms.motion_ego_rigidity.projectors import Pinhole
     rng = np.random.default_rng(0)
     X = rng.uniform(-1, 1, (50, 3)) * [1, 1, 0.3] + [0, 0, 5]
     proj = Pinhole(500)
@@ -594,8 +593,8 @@ def test_eth80_sequential_residual_cached():
         "pch_q", "/home/user/Percept6/scripts/pc_eval_build_h.py")
     pch = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pch)
-    from matching.m70 import verify3d as V3
-    from matching.m70.correspondence import NoCorrespondence
+    import mechanisms.geometry_3d.verify3d as V3
+    from mechanisms.similarity_scoring.correspondence import NoCorrespondence
     names = ["000-000", "022-000", "045-000", "068-000", "090-000"]
     views = []
     for nm in names:

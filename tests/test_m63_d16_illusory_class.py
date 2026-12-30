@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-from lenses import v4 as V4
+import mechanisms.fixed_features.v4 as V4
 
 
 def test_illusory_pairing_reads_endstopped_class_for_input_theta():
@@ -35,5 +35,5 @@ def test_illusory_pairing_reads_endstopped_class_for_input_theta():
 def test_endstopped_and_illusory_theta_share_slot_index_today():
     """Documents WHY the defect is latent: both class names map theta to slot 0, so the value is
     bit-identical now -- the fix is a correctness/robustness fix, not a value change."""
-    from core.slots import slot_index
+    from mechanisms.contracts.slots import slot_index
     assert slot_index("ENDSTOPPED", "theta") == slot_index("ILLUSORY_CONTOUR", "theta")

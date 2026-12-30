@@ -26,7 +26,7 @@ spec = importlib.util.spec_from_file_location(
     "build_atoms_fit", ROOT / "scripts" / "build_atoms_fit.py")
 BAF = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(BAF)
-from matching.atoms import fit_artifacts as FA  # noqa: E402
+import mechanisms.learned_atoms.fit_artifacts as FA
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -336,10 +336,10 @@ import numpy as np
 import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from inspect_channels import load_frames
-from p6ext.consensus import compute_boundary_layers
+from mechanisms.consensus.consensus import compute_boundary_layers
 from collections import Counter
-from p6ext.enclosure import _diffuse_enclosure, _enclosure_map
-from matching.m70.placemap_v2_precompute import _view_precompute
+from mechanisms.enclosure.enclosure import _diffuse_enclosure, _enclosure_map
+from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
 
 _ap = argparse.ArgumentParser()
 _ap.add_argument('--trace-prefix', default='/tmp/z8b_trace_')
@@ -611,10 +611,10 @@ def render_parallax_strip():
     (c) convergent radial two-plane flow -> observable sign-
     correct WITHOUT any gyro witness (FOE branch);
     (d) pure yaw -> ego PLANAR_2D, dorsal abstains (0 false edges)."""
-    from matching.m70.contracts import Place, PlaceMap, PlaceReadouts
-    from matching.m70.dorsal import MotionField, Flow, GlobalMotion, motion_parallax_order, tracked
-    from p6ext.ego import EgoRegime, classify_ego_regime
-    from p6ext.figure import build_figure, rasterize_depth_order, seeds_from_points
+    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts
+    from mechanisms.motion_ego_rigidity.dorsal import MotionField, Flow, GlobalMotion, motion_parallax_order, tracked
+    from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime
+    from mechanisms.figure.figure import build_figure, rasterize_depth_order, seeds_from_points
     rng = np.random.default_rng(7)
     near = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
     far = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
@@ -699,9 +699,9 @@ def render_l3_strip():
     (COLOUR[7]=1) while luminance validity keeps BOUNDARY[16]>0.05
     at the rim and STRUCTURE nonzero."""
     import types as _t
-    from matching.m70 import placemap as PM
-    from matching.m70 import frontend as FE
-    from perception.filters import linear_grey
+    import mechanisms.channels_placemap.placemap as PM
+    import mechanisms.fixed_features.frontend as FE
+    from mechanisms.fixed_features.filters import linear_grey
     h, w = 192, 256
     rng = np.random.default_rng(11)
     img = np.full((h, w, 3), 128, dtype=np.uint8)
@@ -978,7 +978,7 @@ if __name__ == "__main__":
 
 ```
 
-### `scripts/mine_atom_tracks.py:1-399`
+### `scripts/mine_atom_tracks.py:1-400`
 
 ```python
 #!/usr/bin/env python3
@@ -1012,7 +1012,8 @@ cv2.setNumThreads(1)
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 
-from matching.atoms import detector, tracks  # noqa: E402
+import mechanisms.learned_atoms.detector as detector
+import mechanisms.learned_atoms.tracks as tracks
 
 LK_WIN = (25, 25)
 LK_CRITERIA = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01)
@@ -1383,7 +1384,7 @@ if __name__ == "__main__":
 
 ```
 
-### `scripts/pc_eval_build_f.py:1-828`
+### `scripts/pc_eval_build_f.py:1-829`
 
 ```python
 #!/usr/bin/env python3
@@ -1434,18 +1435,19 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from matching.m70 import CHANNELS, contracts as CT                   # noqa: E402
-from matching.m70 import calibration as CAL                          # noqa: E402
-from matching.m70 import continuity as CON                           # noqa: E402
-from matching.m70 import correspondence as COR                      # noqa: E402
-from matching.m70 import diagnostics as DIAG                        # noqa: E402
-from matching.m70 import evaluation as EV                           # noqa: E402
-from matching.m70 import frontend                                   # noqa: E402
-from matching.m70 import motifs as MO                               # noqa: E402
-from matching.m70 import digests as DG                               # noqa: E402
-from matching.m70 import placemap as PM                             # noqa: E402
-from matching.m70.placemap_v2_precompute import PLACE_MIN
-from matching.m70.recognition import ViewGraph                      # noqa: E402
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as CT
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.channels_placemap.continuity as CON
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.diagnostics_eval.diagnostics as DIAG
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.similarity_scoring.motifs as MO
+import mechanisms.contracts.m70_digests as DG
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 FIT_FOLDER = "1"
 CONFIRM_FOLDERS = ("2", "3", "4", "5", "6", "7", "8", "9", "10")

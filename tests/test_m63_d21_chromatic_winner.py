@@ -26,8 +26,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import parameters as P  # noqa: E402
-from perception.observation_2d import Observation2D  # noqa: E402
+import mechanisms.contracts._text as P
+from mechanisms.fixed_features.observation_2d import Observation2D
 
 
 def test_symmetric_mask_selects_correct_winner():

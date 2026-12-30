@@ -43,18 +43,19 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from matching.m70 import CHANNELS, contracts as CT                   # noqa: E402
-from matching.m70 import calibration as CAL                          # noqa: E402
-from matching.m70 import continuity as CON                           # noqa: E402
-from matching.m70 import correspondence as COR                      # noqa: E402
-from matching.m70 import diagnostics as DIAG                        # noqa: E402
-from matching.m70 import evaluation as EV                           # noqa: E402
-from matching.m70 import frontend                                   # noqa: E402
-from matching.m70 import motifs as MO                               # noqa: E402
-from matching.m70 import digests as DG                               # noqa: E402
-from matching.m70 import placemap as PM                             # noqa: E402
-from matching.m70.placemap_v2_precompute import PLACE_MIN
-from matching.m70.recognition import ViewGraph                      # noqa: E402
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as CT
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.channels_placemap.continuity as CON
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.diagnostics_eval.diagnostics as DIAG
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.similarity_scoring.motifs as MO
+import mechanisms.contracts.m70_digests as DG
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 # [Build G] strictly disjoint multi-object split: FIT objects 1-3,
 # CONFIRM objects 4-6 (per-category count still caps CONFIRM),

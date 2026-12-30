@@ -10,13 +10,15 @@ import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-from matching.m70 import CHANNELS, correspondence as COR
-from matching.m70 import geometry_ops as GO, graph_keys as GK
-from matching.m70.correspondence_proposals import _geometric_mean
-from matching.m70.correspondence_refine import _agreement_matrices, _feature_matrix
-from matching.m70.correspondence_score import _bearing_agreement, _ratio_agreement, _relational_term
-from matching.m70.contracts import READOUT_TEMPERATURE
-from matching.m70.continuity import dim_agreement
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.contracts.geometry_ops as GO
+import mechanisms.contracts.graph_keys as GK
+from mechanisms.similarity_scoring.correspondence_proposals import _geometric_mean
+from mechanisms.similarity_scoring.correspondence_refine import _agreement_matrices, _feature_matrix
+from mechanisms.similarity_scoring.correspondence_score import _bearing_agreement, _ratio_agreement, _relational_term
+from mechanisms.contracts.contracts import READOUT_TEMPERATURE
+from mechanisms.channels_placemap.continuity import dim_agreement
 
 
 # ------------------------------------------------------------ geometry_ops (size_ratio only)
@@ -128,8 +130,7 @@ def test_relational_term_vectorized_matches_scalar_formula():
 
 # ------------------------------------------------------ binder isolation
 def test_m70_hot_path_never_imports_binder():
-    m70 = ROOT / "matching" / "m70"
-    for p in sorted(m70.glob("*.py")):
+    for p in sorted((ROOT / "mechanisms").rglob("*.py")):
         tree = ast.parse(p.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -144,7 +145,7 @@ def test_m70_hot_path_never_imports_binder():
 def test_vote_conflict_is_none_for_non_per_channel_source_contract():
     # The return contract is exercised on real pairs in M70 tests; here pin
     # the source literal so a future edit cannot silently restore 0.0.
-    txt = (ROOT / "matching" / "m70" / "correspondence.py").read_text(
+    txt = (ROOT / "mechanisms" / "similarity_scoring" / "correspondence.py").read_text(
         encoding="utf-8")
     assert '"vote_conflict": _vote_conflict(channel_top, best_key)' in txt
     assert 'if vote_mode == "per_channel" else None' in txt

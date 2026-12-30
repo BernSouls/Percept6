@@ -1,18 +1,19 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
+HEAD: 828b71d5a41f31a18b15c36470c32efafd804879  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
-- `matching/m70/diagnostics.py` (168 lines)
-- `matching/m70/evaluation.py` (664 lines)
+- `mechanisms/diagnostics_eval/__init__.py` (0 lines)
+- `mechanisms/diagnostics_eval/diagnostics.py` (168 lines)
+- `mechanisms/diagnostics_eval/evaluation.py` (664 lines)
 - `scripts/analyze_2_5b_phaseE.py` (213 lines)
-- `scripts/build_atoms_fit.py` (739 lines)
-- `scripts/build_wiring_bundles.py` (532 lines)
-- `scripts/co3d_eval_adapter.py` (538 lines)
+- `scripts/build_atoms_fit.py` (740 lines)
+- `scripts/build_wiring_bundles.py` (537 lines)
+- `scripts/co3d_eval_adapter.py` (537 lines)
 - `scripts/diag_atoms_curves.py` (202 lines)
-- `scripts/eval_figure_iou.py` (586 lines)
-- `scripts/inspect_channels.py` (1406 lines)
+- `scripts/eval_figure_iou.py` (584 lines)
+- `scripts/inspect_channels.py` (1403 lines)
 - `scripts/inspect_memory.py` (1797 lines)
 - `scripts/make_iou_masks.py` (57 lines)
 - `scripts/make_traces_z8b.py` (123 lines)
@@ -20,9 +21,9 @@ HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
 - `scripts/make_xray_2_5b.py` (298 lines)
 - `scripts/make_xray_z8b.py` (537 lines)
 - `scripts/make_z95_scoreboard.py` (127 lines)
-- `scripts/mine_atom_tracks.py` (399 lines)
-- `scripts/pc_eval_build_f.py` (828 lines)
-- `scripts/pc_eval_build_h.py` (1309 lines)
+- `scripts/mine_atom_tracks.py` (400 lines)
+- `scripts/pc_eval_build_f.py` (829 lines)
+- `scripts/pc_eval_build_h.py` (1310 lines)
 - `scripts/pc_eval_build_i.py` (876 lines)
 - `scripts/pc_eval_build_k.py` (1003 lines)
 - `scripts/pc_eval_build_m.py` (1036 lines)
@@ -34,91 +35,100 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:matching/m70/diagnostics.py`
-- block 3: `owned:matching/m70/evaluation.py`
-- block 4: `owned:scripts/analyze_2_5b_phaseE.py`
-- block 5: `owned:scripts/build_atoms_fit.py`
-- block 6: `owned:scripts/build_wiring_bundles.py`
-- block 7: `owned:scripts/co3d_eval_adapter.py`
-- block 8: `owned:scripts/diag_atoms_curves.py`
-- block 9: `owned:scripts/eval_figure_iou.py`
-- block 10: `owned:scripts/inspect_channels.py`
-- block 11: `owned:scripts/inspect_memory.py`
-- block 12: `owned:scripts/make_iou_masks.py`
-- block 13: `owned:scripts/make_traces_z8b.py`
-- block 14: `owned:scripts/make_traces_z95.py`
-- block 15: `owned:scripts/make_xray_2_5b.py`
-- block 16: `owned:scripts/make_xray_z8b.py`
-- block 17: `owned:scripts/make_z95_scoreboard.py`
-- block 18: `owned:scripts/mine_atom_tracks.py`
-- block 19: `owned:scripts/pc_eval_build_f.py`
-- block 20: `owned:scripts/pc_eval_build_h.py`
-- block 21: `owned:scripts/pc_eval_build_i.py`
-- block 22: `owned:scripts/pc_eval_build_k.py`
-- block 23: `owned:scripts/pc_eval_build_m.py`
-- block 24: `owned:scripts/pc_eval_video.py`
-- block 25: `ext:matching/m70/__init__.py:CHANNELS`
-- block 26: `ext:matching/m70/calibration.py:fit_evidence`
-- block 27: `ext:matching/m70/camera_adapter.py:CameraTable`
-- block 28: `ext:matching/m70/camera_adapter.py:build_frame_graph`
-- block 29: `ext:matching/m70/camera_adapter.py:normalize_scale`
-- block 30: `ext:matching/m70/continuity.py:build_channel_geometries`
-- block 31: `ext:matching/m70/contracts.py:Place`
-- block 32: `ext:matching/m70/contracts.py:PlaceMap`
-- block 33: `ext:matching/m70/contracts.py:PlaceReadouts`
-- block 34: `ext:matching/m70/contracts.py:READOUT_DIMS_V1`
-- block 35: `ext:matching/m70/correspondence.py:NoCorrespondence`
-- block 36: `ext:matching/m70/correspondence.py:match_pair`
-- block 37: `ext:matching/m70/dorsal.py:Flow`
-- block 38: `ext:matching/m70/dorsal.py:GlobalMotion`
-- block 39: `ext:matching/m70/dorsal.py:MotionField`
-- block 40: `ext:matching/m70/dorsal.py:motion_parallax_order`
-- block 41: `ext:matching/m70/dorsal.py:tracked`
-- block 42: `ext:matching/m70/pipeline.py:StoredObject`
-- block 43: `ext:matching/m70/placemap.py:build_place_map`
-- block 44: `ext:matching/m70/placemap_readouts.py:_sig_family`
-- block 45: `ext:matching/m70/placemap_readouts.py:smoothed_grey_grad`
-- block 46: `ext:matching/m70/placemap_v2_precompute.py:OBJECT_CORE_FRAC`
-- block 47: `ext:matching/m70/placemap_v2_precompute.py:PLACE_MIN`
-- block 48: `ext:matching/m70/placemap_v2_precompute.py:_rgb_to_lab`
-- block 49: `ext:matching/m70/placemap_v2_precompute.py:_view_precompute`
-- block 50: `ext:matching/m70/query_weighting.py:query_weights`
-- block 51: `ext:matching/m70/recognition.py:ViewGraph`
-- block 52: `ext:matching/m70/retrieval.py:STAGE1_CUTOFF`
-- block 53: `ext:p6ext/accumulate.py:Evidence`
-- block 54: `ext:p6ext/consensus.py:CAUSE_COLOUR_ONLY`
-- block 55: `ext:p6ext/consensus.py:CAUSE_LUMINANCE_ONLY`
-- block 56: `ext:p6ext/consensus.py:CAUSE_MOTION_ONLY`
-- block 57: `ext:p6ext/consensus.py:CAUSE_MULTI`
-- block 58: `ext:p6ext/consensus.py:CAUSE_TEXTURE_ONLY`
-- block 59: `ext:p6ext/consensus.py:cause_summary`
-- block 60: `ext:p6ext/consensus.py:compute_boundary_layers`
-- block 61: `ext:p6ext/deform.py:DeformGraph`
-- block 62: `ext:p6ext/deform.py:fit_similarity_2d`
-- block 63: `ext:p6ext/ego.py:EgoRegime`
-- block 64: `ext:p6ext/ego.py:classify_ego_regime`
-- block 65: `ext:p6ext/enclosure.py:_diffuse_enclosure`
-- block 66: `ext:p6ext/enclosure.py:_enclosure_map`
-- block 67: `ext:p6ext/fg_split.py:_spread_cells`
-- block 68: `ext:p6ext/fg_split.py:split_bg_fg`
-- block 69: `ext:p6ext/figure.py:FigureConfig`
-- block 70: `ext:p6ext/figure.py:SeedFilterConfig`
-- block 71: `ext:p6ext/figure.py:TemporalFigurePersistence`
-- block 72: `ext:p6ext/figure.py:border_appearance_modes`
-- block 73: `ext:p6ext/figure.py:build_figure`
-- block 74: `ext:p6ext/figure.py:filter_seed_points`
-- block 75: `ext:p6ext/figure.py:mask_bbox`
-- block 76: `ext:p6ext/figure.py:place_capture_rate`
-- block 77: `ext:p6ext/figure.py:rasterize_depth_order`
-- block 78: `ext:p6ext/figure.py:seeds_from_points`
-- block 79: `ext:p6ext/memory_attention.py:AttentionConfig`
-- block 80: `ext:p6ext/memory_attention.py:MemoryAttention`
-- block 81: `ext:p6ext/runner.py:Stage1Runner`
-- block 82: `ext:p6ext/runner.py:build_tracked_map`
-- block 83: `ext:perception/filters.py:linear_grey`
-- block 84: `__PINS__`
+- block 2: `owned:mechanisms/diagnostics_eval/__init__.py`
+- block 3: `owned:mechanisms/diagnostics_eval/diagnostics.py`
+- block 4: `owned:mechanisms/diagnostics_eval/evaluation.py`
+- block 5: `owned:scripts/analyze_2_5b_phaseE.py`
+- block 6: `owned:scripts/build_atoms_fit.py`
+- block 7: `owned:scripts/build_wiring_bundles.py`
+- block 8: `owned:scripts/co3d_eval_adapter.py`
+- block 9: `owned:scripts/diag_atoms_curves.py`
+- block 10: `owned:scripts/eval_figure_iou.py`
+- block 11: `owned:scripts/inspect_channels.py`
+- block 12: `owned:scripts/inspect_memory.py`
+- block 13: `owned:scripts/make_iou_masks.py`
+- block 14: `owned:scripts/make_traces_z8b.py`
+- block 15: `owned:scripts/make_traces_z95.py`
+- block 16: `owned:scripts/make_xray_2_5b.py`
+- block 17: `owned:scripts/make_xray_z8b.py`
+- block 18: `owned:scripts/make_z95_scoreboard.py`
+- block 19: `owned:scripts/mine_atom_tracks.py`
+- block 20: `owned:scripts/pc_eval_build_f.py`
+- block 21: `owned:scripts/pc_eval_build_h.py`
+- block 22: `owned:scripts/pc_eval_build_i.py`
+- block 23: `owned:scripts/pc_eval_build_k.py`
+- block 24: `owned:scripts/pc_eval_build_m.py`
+- block 25: `owned:scripts/pc_eval_video.py`
+- block 26: `ext:mechanisms/attention_memory/memory_attention.py:AttentionConfig`
+- block 27: `ext:mechanisms/attention_memory/memory_attention.py:MemoryAttention`
+- block 28: `ext:mechanisms/channels_placemap/continuity.py:build_channel_geometries`
+- block 29: `ext:mechanisms/channels_placemap/placemap.py:build_place_map`
+- block 30: `ext:mechanisms/channels_placemap/placemap_readouts.py:_sig_family`
+- block 31: `ext:mechanisms/channels_placemap/placemap_readouts.py:smoothed_grey_grad`
+- block 32: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:OBJECT_CORE_FRAC`
+- block 33: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:PLACE_MIN`
+- block 34: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:_rgb_to_lab`
+- block 35: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:_view_precompute`
+- block 36: `ext:mechanisms/consensus/consensus.py:CAUSE_COLOUR_ONLY`
+- block 37: `ext:mechanisms/consensus/consensus.py:CAUSE_LUMINANCE_ONLY`
+- block 38: `ext:mechanisms/consensus/consensus.py:CAUSE_MOTION_ONLY`
+- block 39: `ext:mechanisms/consensus/consensus.py:CAUSE_MULTI`
+- block 40: `ext:mechanisms/consensus/consensus.py:CAUSE_TEXTURE_ONLY`
+- block 41: `ext:mechanisms/consensus/consensus.py:cause_summary`
+- block 42: `ext:mechanisms/consensus/consensus.py:compute_boundary_layers`
+- block 43: `ext:mechanisms/contracts/contracts.py:CHANNELS`
+- block 44: `ext:mechanisms/contracts/contracts.py:Place`
+- block 45: `ext:mechanisms/contracts/contracts.py:PlaceMap`
+- block 46: `ext:mechanisms/contracts/contracts.py:PlaceReadouts`
+- block 47: `ext:mechanisms/contracts/contracts.py:READOUT_DIMS_V1`
+- block 48: `ext:mechanisms/enclosure/enclosure.py:_diffuse_enclosure`
+- block 49: `ext:mechanisms/enclosure/enclosure.py:_enclosure_map`
+- block 50: `ext:mechanisms/figure/figure.py:FigureConfig`
+- block 51: `ext:mechanisms/figure/figure.py:SeedFilterConfig`
+- block 52: `ext:mechanisms/figure/figure.py:TemporalFigurePersistence`
+- block 53: `ext:mechanisms/figure/figure.py:border_appearance_modes`
+- block 54: `ext:mechanisms/figure/figure.py:build_figure`
+- block 55: `ext:mechanisms/figure/figure.py:filter_seed_points`
+- block 56: `ext:mechanisms/figure/figure.py:mask_bbox`
+- block 57: `ext:mechanisms/figure/figure.py:place_capture_rate`
+- block 58: `ext:mechanisms/figure/figure.py:rasterize_depth_order`
+- block 59: `ext:mechanisms/figure/figure.py:seeds_from_points`
+- block 60: `ext:mechanisms/fixed_features/filters.py:linear_grey`
+- block 61: `ext:mechanisms/geometry_3d/camera_adapter.py:CameraTable`
+- block 62: `ext:mechanisms/geometry_3d/camera_adapter.py:build_frame_graph`
+- block 63: `ext:mechanisms/geometry_3d/camera_adapter.py:normalize_scale`
+- block 64: `ext:mechanisms/motion_ego_rigidity/accumulate.py:Evidence`
+- block 65: `ext:mechanisms/motion_ego_rigidity/deform.py:DeformGraph`
+- block 66: `ext:mechanisms/motion_ego_rigidity/deform.py:fit_similarity_2d`
+- block 67: `ext:mechanisms/motion_ego_rigidity/dorsal.py:Flow`
+- block 68: `ext:mechanisms/motion_ego_rigidity/dorsal.py:GlobalMotion`
+- block 69: `ext:mechanisms/motion_ego_rigidity/dorsal.py:MotionField`
+- block 70: `ext:mechanisms/motion_ego_rigidity/dorsal.py:motion_parallax_order`
+- block 71: `ext:mechanisms/motion_ego_rigidity/dorsal.py:tracked`
+- block 72: `ext:mechanisms/motion_ego_rigidity/ego.py:EgoRegime`
+- block 73: `ext:mechanisms/motion_ego_rigidity/ego.py:classify_ego_regime`
+- block 74: `ext:mechanisms/motion_ego_rigidity/fg_split.py:_spread_cells`
+- block 75: `ext:mechanisms/motion_ego_rigidity/fg_split.py:split_bg_fg`
+- block 76: `ext:mechanisms/orchestrator/runner.py:Stage1Runner`
+- block 77: `ext:mechanisms/orchestrator/runner.py:build_tracked_map`
+- block 78: `ext:mechanisms/similarity_scoring/calibration.py:fit_evidence`
+- block 79: `ext:mechanisms/similarity_scoring/correspondence.py:NoCorrespondence`
+- block 80: `ext:mechanisms/similarity_scoring/correspondence.py:match_pair`
+- block 81: `ext:mechanisms/similarity_scoring/pipeline.py:StoredObject`
+- block 82: `ext:mechanisms/similarity_scoring/query_weighting.py:query_weights`
+- block 83: `ext:mechanisms/similarity_scoring/recognition.py:ViewGraph`
+- block 84: `ext:mechanisms/similarity_scoring/retrieval.py:STAGE1_CUTOFF`
+- block 85: `caller:mechanisms/attention_memory/attention_wiring.py:31`
+- block 86: `caller:mechanisms/attention_memory/attention_wiring.py:81`
+- block 87: `__PINS__`
 
-### `matching/m70/diagnostics.py:1-168`
+### `mechanisms/diagnostics_eval/__init__.py:1-0`
+
+```python
+
+```
+
+### `mechanisms/diagnostics_eval/diagnostics.py:1-168`
 
 ```python
 """Measurement-only diagnostics for Percept6 / M70.
@@ -132,7 +142,7 @@ from math import cos, sin
 
 import numpy as np
 
-from matching.m70.retrieval import STAGE1_CUTOFF
+from mechanisms.similarity_scoring.retrieval import STAGE1_CUTOFF
 
 
 def _cosine_z_order(q, c):
@@ -292,7 +302,7 @@ def post_affine_residual_report(pm_a, pm_b, alignment, *, a_matrix=None,
 
 ```
 
-### `matching/m70/evaluation.py:1-664`
+### `mechanisms/diagnostics_eval/evaluation.py:1-664`
 
 ```python
 """Build B3: clean evaluation runner + plain patch-matching BAG baseline.
@@ -321,16 +331,16 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image
 
-from matching.m70 import CHANNELS
-from matching.m70 import contracts as CT
-from matching.m70 import continuity as CON
-from matching.m70 import correspondence as COR
-from matching.m70 import frontend
-from matching.m70 import motifs as MO
-from matching.m70 import placemap as PM
-from matching.m70 import retrieval as RT
-from matching.m70 import variable_similarity as VS
-from matching.m70.placemap_v2_precompute import PLACE_MIN
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as CT
+import mechanisms.channels_placemap.continuity as CON
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.similarity_scoring.motifs as MO
+import mechanisms.channels_placemap.placemap as PM
+import mechanisms.similarity_scoring.retrieval as RT
+import mechanisms.similarity_scoring.variable_similarity as VS
+from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
 
 SIZE = 128
 FIT_OBJECTS = ("fit_ellipse", "fit_oval", "fit_square", "fit_triangle",
@@ -729,7 +739,7 @@ def format_table(result: dict) -> str:
 def _cached_view(root, label, vname, shape, pixels, target, edge_mode,
                  colour_constancy, surface_lum_only=True,
                  descriptor_version="v1"):
-    from matching.m70.recognition import ViewGraph
+    from mechanisms.similarity_scoring.recognition import ViewGraph
     path = root / f"{label}_{vname}.png"
     Image.fromarray(np.frombuffer(pixels, dtype=np.uint8).reshape(shape)).save(path)
     view = frontend.load_view(path)
@@ -1000,8 +1010,8 @@ spec = importlib.util.spec_from_file_location(
     "build_atoms_fit", ROOT / "scripts" / "build_atoms_fit.py")
 BAF = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(BAF)
-from matching.atoms import fit_artifacts as FA  # noqa: E402
-from matching.atoms import v3_basis as V3  # noqa: E402
+import mechanisms.learned_atoms.fit_artifacts as FA
+import mechanisms.learned_atoms.v3_basis as V3
 
 MINING = ROOT / "atoms_mining"
 OUT = ROOT / "docs" / "verification" / "xray_2_5b" / "phaseE_analysis.json"
@@ -1181,7 +1191,7 @@ if __name__ == "__main__":
 
 ```
 
-### `scripts/build_atoms_fit.py:1-739`
+### `scripts/build_atoms_fit.py:1-740`
 
 ```python
 #!/usr/bin/env python3
@@ -1237,12 +1247,13 @@ cv2.setNumThreads(1)
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 
-from matching.atoms import fit_artifacts as FA  # noqa: E402
-from matching.atoms import tracks, v3_basis as V3  # noqa: E402
-from matching.m70 import placemap as PM  # noqa: E402
-from matching.m70.placemap_readouts import smoothed_grey_grad
-from matching.m70.placemap_v2_precompute import _view_precompute
-from matching.m70.calibration import fit_evidence  # noqa: E402
+import mechanisms.learned_atoms.fit_artifacts as FA
+import mechanisms.learned_atoms.tracks as tracks
+import mechanisms.learned_atoms.v3_basis as V3
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_readouts import smoothed_grey_grad
+from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
+from mechanisms.similarity_scoring.calibration import fit_evidence
 #: [Part 3] Arm A (placemap v2 readouts + READOUT_SCALES_V2/
 #: READOUT_TEMPERATURE_V2 agreement) deleted with the v2
 #: descriptor; this script fits/evaluates the atoms v3
@@ -1683,7 +1694,7 @@ def _fit_variant_curve(form, d_pos, o_pos, d_neg, o_neg, xf):
     FA.fit_form_curve guards); None when a class is below
     MIN_PAIRS_PER_CURVE or the calibrator returns neutral."""
     import math as _math
-    from matching.m70.calibration import fit_evidence as _fe
+    from mechanisms.similarity_scoring.calibration import fit_evidence as _fe
     vp = [(xf(d), o) for d, o in zip(d_pos, o_pos)
           if d is not None and _math.isfinite(float(d))]
     vn = [(xf(d), o) for d, o in zip(d_neg, o_neg)
@@ -1926,7 +1937,7 @@ if __name__ == "__main__":
 
 ```
 
-### `scripts/build_wiring_bundles.py:1-532`
+### `scripts/build_wiring_bundles.py:1-537`
 
 ```python
 #!/usr/bin/env python3
@@ -2129,7 +2140,7 @@ def referenced_external_symbols(repo, manifest, folder, owned_rels):
         # names mentioned anywhere in owned source (for _text pull-in)
         text_refs.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", sf.text))
     # transitive: parameters/_text.py constants referenced by name
-    trel = "parameters/_text.py"
+    trel = "mechanisms/contracts/_text.py"
     if trel in repo.files and trel not in owned_set:
         tsf = repo.files[trel]
         for nm, rng in tsf.symbols.items():
@@ -2149,7 +2160,7 @@ def caller_snippets(repo, manifest, folder, owned_rels, owned_set):
     for rel in owned_rels:
         importers.update(repo.importers_of(rel))
     importers -= owned_set
-    prio = lambda r: (0 if r == "p6ext/runner.py" else
+    prio = lambda r: (0 if r == "mechanisms/orchestrator/runner.py" else
                       1 if r.startswith("scripts/inspect") else
                       2 if r.startswith("scripts/") else 3)
     for rel in sorted(importers, key=lambda r: (prio(r), r)):
@@ -2391,8 +2402,13 @@ def check_all(manifest, repo):
 
 def do_export(manifest, repo, name, outdir):
     if name not in manifest["folders"]:
-        print(f"unknown folder {name}", file=sys.stderr)
-        return 2
+        # bare mechanism name alias (e.g. motion_ego_rigidity -> 06_motion_ego_rigidity)
+        alias = [k for k in manifest["folders"] if k.split("_", 1)[-1] == name]
+        if len(alias) == 1:
+            name = alias[0]
+        else:
+            print(f"unknown folder {name}", file=sys.stderr)
+            return 2
     spec = manifest["folders"][name]
     out = Path(outdir)
     out.mkdir(parents=True, exist_ok=True)

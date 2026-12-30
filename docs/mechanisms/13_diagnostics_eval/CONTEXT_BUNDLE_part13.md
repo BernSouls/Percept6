@@ -5,8 +5,8 @@
         _cached = getattr(self, "_enc_cache", None)
         if _cached is not None and _cached[0] is arr:
             return _cached[1]
-        from .consensus import compute_boundary_layers
-        from .enclosure import _enclosure_map
+        from mechanisms.consensus.consensus import compute_boundary_layers
+        from mechanisms.enclosure.enclosure import _enclosure_map
         _layers = compute_boundary_layers(arr)
         _enc, _ = _enclosure_map(arr, arr.ndim == 3, _layers,
                                  texture_ridge=True)
@@ -76,13 +76,9 @@
             _p2d.pop("static_matched:%s" % str(
                 getattr(self, "_cur_part_id", "part")), None)
         import cv2
-        from matching.m70.placemap_v2_precompute import _rgb_to_lab
-        from .consensus import compute_boundary_layers
-        from .figure import (FigureConfig, SeedFilterConfig,
-                             TemporalFigurePersistence,
-                             _enclosure_map, build_figure,
-                             filter_seed_points, rasterize_depth_order,
-                             seeds_from_points)
+        from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
+        from mechanisms.consensus.consensus import compute_boundary_layers
+        from mechanisms.figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -399,8 +395,7 @@
             _border_modes = None
             if lab_img is not None:
                 try:
-                    from p6ext.figure import border_appearance_modes \
-                        as _bam
+                    from mechanisms.figure.figure import border_appearance_modes as _bam
                     _border_modes = _bam(lab_img, (h, w), _seed_cfg)
                 except Exception:
                     _border_modes = None
@@ -537,9 +532,7 @@
                             np.asarray(warped, bool), iterations=2)
                     else:
                         _par_eroded = np.zeros((h, w), bool)
-                    from p6ext.consensus import \
-                        CAUSE_COLOUR_ONLY as _CCO, CAUSE_MULTI as _CMU, \
-                        CAUSE_TEXTURE_ONLY as _CTO
+                    from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY as _CCO, CAUSE_MULTI as _CMU, CAUSE_TEXTURE_ONLY as _CTO
                     _par_corr = np.isin(np.asarray(layers.cause),
                                         (_CMU, _CCO, _CTO))
             except Exception:
@@ -606,7 +599,7 @@
             # old except fell back to a weaker >=3-points rule that
             # silently bypassed corroboration_ok's fraction/Lab
             # gates whenever anything raised.
-            from .figure import corroboration_ok as _corr_ok
+            from mechanisms.figure.figure import corroboration_ok as _corr_ok
             _clm = None
             if len(cold_kept_pts) and lab_img is not None:
                 _cp = np.round(np.asarray(cold_kept_pts, float)) \
@@ -665,7 +658,7 @@
                             as _berode2
                         from scipy.ndimage import gaussian_filter \
                             as _gfilt
-                        from .figure import _fuse_gain as _fg2
+                        from mechanisms.figure.figure import _fuse_gain as _fg2
                         region.mask = _vmask.copy()
                         region.mask_pixels = int(_vmask.sum())
                         region.contour = region.mask & ~_berode2(
@@ -846,7 +839,7 @@
                         _inside_l10 = _fin_l10 & _fcore_l10[_yi_l10, _xi_l10]
                         if _inside_l10.any():
                             _cand_l10 = bg_eff & ~_inside_l10
-                            from .ego import _spread as _spread_l10
+                            from mechanisms.motion_ego_rigidity.ego import _spread as _spread_l10
                             if int(_cand_l10.sum()) >= 12 and \
                                     _spread_l10(prev_xy[_cand_l10], wh):
                                 self._l10_last_excluded = int(

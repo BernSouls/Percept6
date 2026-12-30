@@ -1,2285 +1,1712 @@
-### `lenses/v2.py:1-2280`
+### `mechanisms/fixed_features/observation_2d.py:1-1563`
 
 ```python
-"""lenses/v2.py -- extracted from derived.py
-(Move 3.5).
-
-MOVE ONLY: whole top-level statements, verbatim.
-"""
+"""Image observation, receptive-field responses and measured anchors."""
 from __future__ import annotations
 
 import numpy as np
+from scipy.ndimage import gaussian_filter
+from scipy.ndimage import zoom
 import math
-from collections import defaultdict
-from typing import Any, Dict, List, Optional, Set, Tuple
-import parameters as P
+import logging
+from typing import Any, Dict, List, Optional, Tuple, FrozenSet
+import mechanisms.contracts._text as P
 
-import lenses._anchors as _anchors  # [M36/AUDIT-C2]
-_LENS_ANCHOR_RES = bool(getattr(__import__("parameters"), "LENS_ANCHOR_RESOLUTION", False))
-from perception.ownership import ownership_signed
-from core.place_key import salted_sig_hash  # noqa: F401
-from core.hashing import (  # noqa: F401
-    _detection_sort_key,
-    _node_signature_hash,
-    clamp,
-    serialize_tuple,
-    serialize_value,
+logger = logging.getLogger(__name__)
+from mechanisms.contracts.hashing import clamp
+from mechanisms.contracts.registries import b1_class_name, b4_class_name
+from mechanisms.contracts.spatial import SpatialHash
+from mechanisms.contracts.types import TypedSignature
+from perception.polar import (  # noqa: F401
+    _angle_diff,
+    _axial_angle_diff,
 )
-from core.slots import (  # noqa: F401
-    orientation_theta,
-    orientation_theta_radians,
+from mechanisms.fixed_features.rich import _compute_coarseness, compute_texture_rich, texture_rich_population
+from perception.contour_structure import (  # noqa: F401
+    _detect_t_junctions,
+    _detect_vertex_junctions,
+    _extract_association_field_contours,
+    _front_end_scale,
+    _local_edge_at,
 )
-from core.quantize import (  # noqa: F401
-    _q_signed,
-    _q_unsigned,
-    q_linear,
-)
-from core.quantize import _aang, carrier_to_tangent  # noqa: F401
-from core.registries import (  # noqa: F401
-    ABSENT,
-    is_absent,
-    POPULATION_SLOTS,
-    population_from_values,
-    population_values_in_span,
-    quantise,
-    slot_spec,
-)
-from core.types import (  # noqa: F401
-    Detection,
-    EdgeType,
-    TypedSignature,
-)
-from core.spatial import _pos_dist  # noqa: F401
-from lenses.derived_common import (  # noqa: F401
-    JUNCTION_FAMILY_KINDS,
-    JUNCTION_RESIDUAL_KIND,
-    _JUNCTION_CANONICAL_BINS,
-    _arm_tangent_stats,
-    _collect_continuity_neighbours,
-    _contour_measurements,
-    _contour_slots_from_measurements,
-    qi,
-)
-from lenses.derived_base import (  # noqa: F401
-    HigherLens,
-)
+from mechanisms.fixed_features.filters import GaborBank, _conv2d, color_constancy, color_contrast, compute_opponent_retinex, compute_responses, luminance_adapt, opponent_channels, split_on_off
+from mechanisms.fixed_features.rich import _B1_SLOT_WEIGHTS_BY_CLASS, b1_region_signature, b1_register, b4_register, compute_responses_b1
 
-# [UNIT TABLE] The unit table of the classes this module emits, looked up BY
-# NAME (never by position), so the bins path and the graded population read
-# the SAME declaration of every quantity: its unit, its span, its level count
-# and its quantiser. core.registries.POPULATION_SLOTS is that table.
-_JUNCTION_SPEC = {s.name: s for s in POPULATION_SLOTS["JUNCTION"]}
-_TEXTURE_BOUNDARY_SPEC = {
-    s.name: s for s in POPULATION_SLOTS["TEXTURE_BOUNDARY"]}
-#: [M57 / B3.3] the COLOUR role's unit table: the same eight slots, the same units, so the
-#: two roles are described by the same declaration and a slot cannot drift between them.
-_COLOR_BOUNDARY_SPEC = {
-    s.name: s for s in POPULATION_SLOTS["COLOR_BOUNDARY"]}
+def _window_mean(arr: Any, y0: int, y1: int, x0: int, x1: int) -> Optional[float]:
+    """Mean of `arr` over a window, or None when the window is empty.
 
-#: [M57 / B3.3] THE TEXTURE DIVERGENCE FLOORS.  How far apart two flanks of the SAME texture
-#: measure -- 6 degrees of axial orientation and a quarter of an octave of dominant spatial
-#: frequency -- which is what the probe's own noise floor is, measured on one grating sampled
-#: on both sides of a contour (0.017 rad / 0.016 oct on a 160x160 grating).  A divergence below
-#: these is not a texture step; it is the agreement of two flanks that see the same texture.
-_TB_DTHETA_FLOOR = math.radians(6.0)
-_TB_DLOGSF_FLOOR = 0.25
-
-
-def _tb_slot_dtheta(v: float) -> float:
-    """The orientation divergence in the unit `dtheta` is REGISTERED in ([0, pi], 24 bins).
-
-    The raw axial distance lives in [0, pi/2]; measured on this corpus it spans 0.00-0.13 rad,
-    i.e. the first bin.  The quantity, above the floor this lens measured for two identically
-    textured flanks, as a fraction of the span left -- a number on [0, 1], written where the slot's
-    own span puts it.
+    [O3] A per-region material quantity is a statistic of the region's own
+    window, not the value of the single pixel nearest its centroid: one pixel
+    is a sample of noise (a texture, a highlight, an anti-aliasing step), and
+    two regions that look alike can land on opposite sides of it. None means
+    "no measurement", so a caller keeps its own fallback instead of reading a
+    fabricated zero.
     """
-    # Map the axial divergence natively into the registered [0, pi] span
-    # (its first half); do not stretch [floor, pi/2] over the full pi axis,
-    # which doubled the measured orientation step.
-    return min(math.pi / 2.0, max(0.0, abs(float(v)) - _TB_DTHETA_FLOOR))
-
-
-def _tb_slot_dlogsf(v: float) -> float:
-    """M58 / PART 2a: measured INERT on this corpus -- see `TEXTURE_BOUNDARY_GABOR` in parameters.
-
-    The scale divergence in the unit `dlogsf` is REGISTERED in ([-1.5, +1.5], signed).
-
-    SIGNED, which is the other half of the defect: the raw emitter wrote a magnitude into a slot
-    whose table admits the sign, so the lower half of the span could never be used.  The sign is
-    kept; the magnitude is rescaled by the same above-the-floor rule as `dtheta`.
-    """
-    mag = max(0.0, abs(float(v)) - _TB_DLOGSF_FLOOR) / (1.5 - _TB_DLOGSF_FLOOR)
-    return math.copysign(min(1.0, mag) * 1.5, float(v)) if v else 0.0
-
-def _contour_tangent(det: Any,
-                      anchor_positions: Optional[Dict[Any, Any]],
-                      chains: Optional[List[Any]] = None,
-                      ) -> Optional[Tuple[float, float]]:
-    """The travel direction of the CONTOUR that owns ``det``'s anchor.
-
-    [U25 V1] The direction is read from the PEAK_CHAIN that owns the anchor,
-    in the chain's ordinal member order.  The figure-ground gate tests the
-    neighbour's LATERAL displacement against this tangent; a neighbour that
-    continues ALONG the tangent carries no side information, so the gate runs
-    on lateral displacement only.
-
-    ``chains`` is the step's PEAK_CHAIN detections (``None`` -> the single
-    ``det`` is treated as its own chain, the legacy call shape).
-
-    [Audit] ``det.alpha`` must be a PEAK_CHAIN MEMBER anchor (the
-    peak band): the caller passes the resolved BorderOwnership
-    detection (whose alpha is the fragment's member peak on the
-    fragment path), NOT the region/orientation detection whose
-    anchor the chains' member roles can never match.  The tangent
-    is LOCAL to the matched member (central difference of its
-    neighbours, wrapping around a closed ring) -- the old
-    end-to-end chord is ~0 or meaningless on a closed ring and
-    ignores the member entirely on an open one.
-    """
-    src = det.alpha
-    chains = list(chains) if chains is not None else [det]
-    for chain in chains:
-        ordinals: List[int] = []
-        anchors_m: List[Any] = []
-        pts_m: List[Tuple[float, float]] = []
-        for role in (getattr(chain, "rho", None) or ()):
-            if len(role) < 3 or role[0] != "member":
-                continue
-            try:
-                o = int(role[2])
-            except (TypeError, ValueError):
-                # [Audit-2] a malformed ordinal skips that role; it
-                # must not crash the gate.
-                continue
-            a = role[1]
-            p = (anchor_positions or {}).get(a)
-            if p is None or len(p) < 2:
-                continue
-            ordinals.append(o)
-            anchors_m.append(a)
-            pts_m.append((float(p[0]), float(p[1])))
-        if not pts_m or not any(a == src for a in anchors_m):
-            continue
-        if len(pts_m) < 2:
-            continue
-        try:
-            from perception.chain_polylines import chain_is_closed
-            _closed = bool(chain_is_closed(chain))
-        except Exception:
-            _closed = False
-        anchors = list(anchors_m)
-        pts = list(pts_m)
-        if _closed and len(pts) >= 3:
-            # [Audit-2] a ring's rho order need not be its travel order.
-            # Reorder EXACTLY as fragment_ownership._travel_members does
-            # (the producer of `signed`): peak indices from the anchor
-            # band, link order = rho order; _travel_members then keeps
-            # it only if it is a valid ring walk.  Mirroring the call
-            # guarantees this tangent uses the same travel direction
-            # that produced the ownership sign this gate tests against.
-            _base = int(P.PEAK_ANCHOR_BASE)
-            _idxs: List[int] = []
-            for _a in anchors:
-                try:
-                    _idxs.append(int(_a) - _base)
-                except (TypeError, ValueError):
-                    _idxs.append(len(_idxs))
-            _order = None
-            try:
-                from perception.chain_polylines import \
-                    order_ring_positions
-                _order = order_ring_positions(
-                    list(pts), list(_idxs),
-                    link_order=list(range(len(pts))))
-            except Exception:
-                _order = None
-            if _order is not None and len(_order) == len(pts):
-                anchors = [anchors[_i] for _i in _order]
-                pts = [pts[_i] for _i in _order]
-        else:
-            _paired = sorted(zip(ordinals, anchors, pts),
-                             key=lambda _t: _t[0])
-            anchors = [_a for _o, _a, _p in _paired]
-            pts = [_p for _o, _a, _p in _paired]
-        _idx = next(_i for _i, _a in enumerate(anchors) if _a == src)
-        _n = len(pts)
-        if _closed and _n >= 3:
-            _prev = pts[(_idx - 1) % _n]
-            _next = pts[(_idx + 1) % _n]
-        elif _idx == 0:
-            _prev, _next = pts[0], pts[1]
-        elif _idx == _n - 1:
-            _prev, _next = pts[_n - 2], pts[_n - 1]
-        else:
-            _prev, _next = pts[_idx - 1], pts[_idx + 1]
-        tx = _next[0] - _prev[0]
-        ty = _next[1] - _prev[1]
-        mag = math.hypot(tx, ty)
-        if mag < 1e-9:
-            # [Audit-2] degenerate neighbours (duplicate points /
-            # hairpin): genuine ONE-SIDED fallbacks through the matched
-            # member itself -- first (member - prev), then
-            # (next - member).  (The previous fallback recomputed
-            # next - prev, the same zero vector, for every interior
-            # vertex.)
-            _cands = ((pts[_idx][0] - _prev[0], pts[_idx][1] - _prev[1]),
-                      (_next[0] - pts[_idx][0], _next[1] - pts[_idx][1]))
-            for _ctx, _cty in _cands:
-                _cmag = math.hypot(_ctx, _cty)
-                if _cmag >= 1e-9:
-                    tx, ty, mag = _ctx, _cty, _cmag
-                    break
-            else:
-                return None
-        return (tx / mag, ty / mag)
-    return None
-
-
-def _ownership_contradicts(signed: float,
-                           tang: Tuple[float, float],
-                           dx: float, dy: float) -> bool:
-    """[Audit] True when a neighbour at displacement (dx, dy) from a
-    fragment lies on the OPPOSITE side of the fragment's travel
-    direction from the side its signed ownership claims.  Ambiguous
-    ownership (|signed| < 0.5) or a purely longitudinal neighbour
-    (cross ~ 0) never contradicts -- no lateral evidence either way."""
-    if abs(signed) < 0.5:
-        return False
-    cross = tang[0] * dy - tang[1] * dx
-    if abs(cross) < 1e-9:
-        return False
-    side = 1.0 if cross > 0.0 else -1.0
-    return side * signed < 0.0
-
-
-class BorderOwnershipLens(HigherLens):
-    """B.6 [FIX v2] — V2 figure-ground as a PER-BOUNDARY-POINT FIELD.
-
-    Emits ONE BORDER_OWNERSHIP detection per sampled boundary vertex.
-    Signature (arity 4, linear):
-        (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin)
-    `alpha` is the live region anchor `a`; rho carries entity/neighbour/vertex.
-
-    Field length <= BO_FIELD_SAMPLE_COUNT per boundary. Open AND closed arcs
-    are sampled (the prior region-level body only handled closed polygons,
-    silently dropping the many open chains). Cues are region-level (constant
-    along this vertex set) except curvature, which is per-vertex.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._skipped_no_boundary = 0
-        self._skipped_nonfinite = 0
-        self._candidates_evaluated = 0
-
-    def get_diagnostics(self) -> Dict[str, int]:
-        # [A4#11] the two retired counters (never incremented) are gone.
-        return {
-            "emitted_total": self._emitted_total,
-            "skipped_no_boundary": self._skipped_no_boundary,
-            "skipped_nonfinite": self._skipped_nonfinite,
-            "candidates_evaluated": self._candidates_evaluated,
-        }
-
-    def _emit_fragment_ownership(
-        self,
-        t: int,
-        current_detections: Dict[str, List[Detection]],
-        anchor_positions: Dict[Any, Tuple[float, ...]],
-        extraction_scale: float,
-        observation: Optional[Any],
-    ) -> List[Detection]:
-        """[ROUND 10 / C] One BORDER_OWNERSHIP per chain member (edge fragment).
-
-        The signed slot is a SIGNED LINEAR scalar: + means the owner (figure) is
-        on the LEFT of the chain's travel direction, magnitude is the confidence,
-        near zero is ambiguous. The `neighbor` rho role names the occlusion
-        (divergent) fragment; `partner` names the same-figure fragment. The
-        binder turns those into a negative OCCLUSION and a positive
-        EDGE_BORDER_OWNERSHIP respectively.
-        """
-        chain_dets = (current_detections or {}).get("PEAK_CHAIN", [])
-        if not chain_dets:
-            self._skipped_no_boundary += 1
-            return []
-        from perception.fragment_ownership import fragment_ownership_records
-        records = fragment_ownership_records(
-            chain_dets, anchor_positions,
-            observation=observation, extraction_scale=extraction_scale)
-        emitted = []
-        for r in records:
-            # [A4#14] a NaN arc/signed/curvature/strength reached the
-            # quantisers and the population through the single reader.
-            vals = (r["arc"], r["signed"], r["curvature"], r["strength"])
-            if not all(math.isfinite(float(v)) for v in vals):
-                self._skipped_nonfinite += 1
-                continue
-            signed = float(r["signed"])
-            slots = (
-                float(_q_unsigned(float(r["arc"]), 1.0 / 8.0, max_bins=7)),
-                float(_q_signed(signed, max_bins=8)),
-                float(_q_signed(float(r["curvature"]), max_bins=8)),
-                float(_q_unsigned(float(r["strength"]), 1.0 / 8.0,
-                                  max_bins=7)),
-            )
-            # [GRADED POPULATION] The CONTINUOUS ownership measurements: the
-            # arc position, the SIGNED ownership direction, the signed
-            # curvature and the confidence. The bins stay the lookup key; the
-            # activity vector carries the sub-bin position the bin drops.
-            _bo_pop = population_from_values(
-                "BORDER_OWNERSHIP",
-                (float(r["arc"]), signed, float(r["curvature"]),
-                 float(r["strength"])))
-            rho: Tuple[Tuple[str, Any, int, str], ...] = (
-                ("entity", r["alpha"], 0, "+"),
-                ("vertex", int(r["vertex"]), 0, "+"),
-            )
-            if r.get("neighbor") is not None:
-                rho += (("neighbor", r["neighbor"], 0, "+"),)
-            if r.get("partner") is not None:
-                rho += (("partner", r["partner"], 0, "+"),)
-            emitted.append(Detection(
-                k="BorderOwnership", source_layer=1, scale=0,
-                sigma=TypedSignature(
-                    kind="CANONICAL", class_="BORDER_OWNERSHIP",
-                    relation="FIGURE_SIDE_FIELD",
-                    quantized=slots,
-                    population=_bo_pop,
-                ),
-                alpha=r["alpha"], z=min(1.0, max(0.0, float(r["strength"]))), t=t, rho=rho,
-            ))
-        self._candidates_evaluated += len(records)
-        return emitted
-
-    def step(
-        self,
-        t: int,
-        concept_graph: Any,
-        sig_provider: Any,
-        anchor_positions: Dict[Any, Tuple[float, ...]],
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
-        current_detections: Dict[str, List[Detection]],
-        extraction_scale: float = 0.0,
-        envelope_mask: Optional[
-            Tuple[Tuple[float, float, float, float], ...]
-        ] = None,
-        observation: Optional[Any] = None,
-        update_homeostasis: bool = True,
-        object_envelope: Optional[
-            Tuple[float, float, float, float]
-        ] = None,
-        scale_level: int = 0,
-    ) -> List[Detection]:
-        """[ROUND 10 / C] Fragment ownership is the DEFAULT: ownership is a
-        property of an ORIENTED EDGE FRAGMENT (a chain member), never of a
-        segmenter or field-region entity.
-
-        """
-        if extraction_scale <= 0.0 or not anchor_positions:
-            return []
-        if bool(getattr(P, "BO_FRAGMENT_OWNERSHIP_ENABLED", True)):
-            emitted = self._emit_fragment_ownership(
-                t, current_detections, anchor_positions, extraction_scale,
-                observation)
-            self._emitted_total += len(emitted)
-            return emitted
-        return []
-
-
-# --- [U20 LEAD 2] ONE PHYSICAL CONTOUR = ONE IDENTITY ----------------------
-#
-# Two spines sample the same physical contour: the FIELD spine (PEAK_CHAIN
-# over the continuous contour field) and the ORIENTATION spine (Contour over
-# Orientation segments).  Where both see the contour, the field spine owns the
-# identity (U19 authority decision); where only the orientation spine sees it,
-# it keeps its own anchor.  The mechanism is CANONICAL-ANCHOR SUBSTITUTION:
-# the mapped Contour is emitted with the chain's canonical anchor, instead of
-# a shared-identity link node (a link is bookkeeping, not a feature with
-# content, presence and adjacency -- see the session's framework statement).
-#
-# The MAPPING is geometric and derived from the data: a contour is the same
-# physical contour as a chain when each polyline's members are within one half
-# of the other's OWN sampling step (the median inter-member gap), in BOTH
-# directions (mutual coverage >= 0.5).  No absolute tolerance, no fitted
-# constant (B27).
-
-IDENTITY_MUTUAL_COVERAGE = 0.5
-
-
-def _segment_distance(p: Tuple[float, float],
-                      a: Tuple[float, float],
-                      b: Tuple[float, float]) -> float:
-    """Distance from `p` to the segment a-b (0-length segments allowed)."""
-    ax, ay = a
-    bx, by = b
-    px, py = p
-    dx, dy = bx - ax, by - ay
-    den = dx * dx + dy * dy
-    if den <= 1e-12:
-        return math.hypot(px - ax, py - ay)
-    t = ((px - ax) * dx + (py - ay) * dy) / den
-    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
-
-
-def _polyline_distance(p: Tuple[float, float],
-                       pts: List[Tuple[float, float]],
-                       closed: bool = False) -> float:
-    """Distance from `p` to an open (or closed) polyline; inf when it has
-    no segments at all (a single point is not a polyline)."""
-    if not pts:
-        return math.inf
-    if len(pts) == 1:
-        return math.hypot(p[0] - pts[0][0], p[1] - pts[0][1])
-    best = math.inf
-    pairs = list(zip(pts, pts[1:]))
-    if closed and len(pts) > 2:
-        pairs.append((pts[-1], pts[0]))
-    for a, b in pairs:
-        d = _segment_distance(p, a, b)
-        if d < best:
-            best = d
-    return best
-
-
-def _sampling_step(polylines: List[List[Tuple[float, float]]]) -> Optional[float]:
-    """Median inter-member gap over the given polylines (the data's own step).
-
-    This is the scale the identity tolerance is expressed in: half a step is
-    the largest distance a point can sit from the other spine's polyline while
-    still being 'the same contour sampled differently'.
-    """
-    gaps: List[float] = []
-    for pts in polylines:
-        for a, b in zip(pts, pts[1:]):
-            d = math.hypot(b[0] - a[0], b[1] - a[1])
-            if math.isfinite(d) and d > 0.0:
-                gaps.append(d)
-    if not gaps:
+    a = np.asarray(arr)
+    win = a[y0:y1, x0:x1]
+    if win.size == 0:
         return None
-    gaps.sort()
-    mid = len(gaps) // 2
-    med = gaps[mid] if len(gaps) % 2 else 0.5 * (gaps[mid - 1] + gaps[mid])
-    return float(med) if med > 0.0 else None
+    v = float(np.mean(win))
+    return v if math.isfinite(v) else None
 
 
-def chain_member_positions(det: Detection,
-                           anchor_positions: Optional[Dict[Any, Tuple[float, ...]]]
-                           ) -> List[Tuple[float, float]]:
-    """A PEAK_CHAIN's member positions, in rho ordinal order.
+def _window_circular_mean(arr: Any, y0: int, y1: int, x0: int, x1: int,
+                          period: float = 2.0 * math.pi) -> Optional[float]:
+    """Circular mean of an angular `arr` over a window, or None.
 
-    The members are the chain's own peaks; their anchors are owned by PeakLens.
-    A member whose anchor has no live position is skipped (never defaulted to
-    the origin, which would fabricate geometry).
+    Averaging angles linearly is wrong (pi and -pi are neighbours, 0 and 2*pi
+    are the same angle). The mean is taken on the unit circle and returned in
+    [0, period). [O3] This is the window statistic the retinex hue and the
+    ON/OFF phase planes use instead of a single pixel's phase.
     """
-    if not anchor_positions:
-        return []
-    pairs: List[Tuple[int, Tuple[float, float]]] = []
-    for role in det.rho:
-        # [A4#13] length BEFORE indexing (an empty role raised IndexError), and
-        # int() instead of isinstance(int) (numpy integers were dropped).
-        if len(role) < 3 or role[0] != "member":
-            continue
-        try:
-            ordinal = int(role[2])
-        except (TypeError, ValueError):
-            continue
-        pos = anchor_positions.get(role[1])
-        if pos is None or len(pos) < 2:
-            continue
-        pairs.append((ordinal, (float(pos[0]), float(pos[1]))))
-    pairs.sort(key=lambda p: p[0])
-    return [p for _, p in pairs]
+    a = np.asarray(arr, dtype=np.float64)
+    win = a[y0:y1, x0:x1]
+    if win.size == 0:
+        return None
+    z = np.mean(np.exp(1j * (win * (2.0 * math.pi / period))))
+    if not np.isfinite(z.real) or not np.isfinite(z.imag) or abs(z) <= 1e-12:
+        return None
+    ang = math.atan2(z.imag, z.real) * (period / (2.0 * math.pi))
+    return float(ang % period)
 
 
-def _coverage(a_pts: List[Tuple[float, float]],
-              b_pts: List[Tuple[float, float]],
-              tol: float, closed_b: bool = False) -> float:
-    """Fraction of `a_pts` within `tol` of the `b` polyline."""
-    if not a_pts:
-        return 0.0
-    hit = sum(1 for p in a_pts if _polyline_distance(p, b_pts, closed_b) <= tol)
-    return hit / float(len(a_pts))
+def _window_circular_mean_channels(arr: Any, y0: int, y1: int, x0: int, x1: int,
+                                   period: float = 2.0 * math.pi) -> Any:
+    """Per-channel circular mean over a window for an (..., H, W) angle map.
 
-
-def canonical_anchor_map(
-    contours: List[Tuple[List[Tuple[float, float]], bool]],
-    chains: List[Tuple[Any, List[Tuple[float, float]]]],
-    *,
-    mutual_coverage: float = IDENTITY_MUTUAL_COVERAGE,
-) -> Dict[int, Any]:
-    """Map contour index -> canonical (chain) anchor for doubly-seen contours.
-
-    Args:
-        contours: [(member positions, closed flag)] in emission order.
-        chains:   [(canonical anchor, member positions)] of the field spine.
-
-    Returns a 1:1 assignment {contour_index: chain_anchor}.  Ambiguous pairs are
-    resolved deterministically by (mutual coverage desc, contour index asc,
-    chain index asc), and each chain is claimed by at most one contour, so the
-    substitution cannot merge two physical contours onto one identity.
+    Returns an array of the leading shape; channels whose resultant vanishes
+    are left at 0.0 (their phase is undefined, never a fabricated angle).
     """
-    if not contours or not chains:
-        return {}
-    # [A4#7] Per-population tolerance: a contour point must be within half
-    # the CHAIN's own step and vice versa, so neither population is scored at
-    # whichever sampling happens to be coarser.
-    step_c = _sampling_step([pts for pts, _ in contours])
-    step_k = _sampling_step([pts for _, pts in chains])
-    if step_c is None or step_k is None:
-        return {}
-    half_c, half_k = _canonical_tolerances(step_c, step_k)
-    pad = max(half_c, half_k)
+    a = np.asarray(arr, dtype=np.float64)
+    if a.ndim < 2:
+        return np.zeros((), dtype=np.float32)
+    win = a[..., y0:y1, x0:x1]
+    if win.size == 0:
+        return np.zeros(a.shape[:-2], dtype=np.float32)
+    z = np.mean(np.exp(1j * (win * (2.0 * math.pi / period))),
+                axis=(-1, -2))
+    out = np.angle(z) * (period / (2.0 * math.pi))
+    out = np.where(np.abs(z) > 1e-12, out % period, 0.0)
+    return out.astype(np.float32)
 
-    def _bbox(pts):
-        xs_ = [p[0] for p in pts]
-        ys_ = [p[1] for p in pts]
-        return (min(xs_), min(ys_), max(xs_), max(ys_))
 
-    c_boxes = [_bbox(p) if p else None for p, _ in contours]
-    k_boxes = [_bbox(p) if p else None for _, p in chains]
-    pairs: List[Tuple[float, int, int]] = []
-    for ci, (c_pts, c_closed) in enumerate(contours):
-        if not c_pts or c_boxes[ci] is None:
+def _memo_conv2d(bank, simple, src_img):
+    """A `conv2d` for ``compute_responses_b1`` that REUSES an already
+    computed raw Gabor triple.
+
+    [SPEED / TRAP 5] ``perception.rich.compute_responses_b1`` convolves the
+    bank on a plane; ``perception.filters.compute_responses`` convolves the
+    SAME bank on the SAME plane, with the SAME convolution routine
+    (``perception.filters._conv2d``) and the SAME kernels, so the two
+    ``simple`` arrays are BIT-IDENTICAL.  Running the bank twice therefore
+    buys nothing: this closure returns the already-computed plane for each
+    kernel and removes one full bank pass (n_theta * n_sf * n_phase
+    convolutions) per image.
+
+    The memo is keyed by the kernel's own bytes, so a plane can only be
+    returned for the exact kernel it was computed from, and it is scoped to
+    one source image: if a different image is ever passed, the closure falls
+    back to the real convolution instead of returning the wrong plane.
+
+    This is value-preserving by construction: the returned plane is the very
+    array the bank produced, not a recomputation of it.
+    """
+    memo: Dict[bytes, Any] = {}
+    nt, nsf, nph = bank.kernels.shape[:3]
+    for it in range(nt):
+        for isf in range(nsf):
+            for ip in range(nph):
+                memo[bank.kernels[it, isf, ip].tobytes()] = simple[it, isf, ip]
+
+    def _conv(img, kernel):
+        if img is not src_img:
+            return _conv2d(img, kernel)
+        return memo[kernel.tobytes()]
+
+    return _conv
+
+
+def _polyline_shape_invariants(pts, is_closed: bool) -> Dict[str, float]:
+    """The shape invariants of one region, MEASURED from its own polyline.
+
+    [SHAPE HONESTY] These five used to be literal constants in the region
+    dict ("circularity 1.0 if closed else 0.2", "roughness 0.05",
+    "isotropy 0.2", "elongation 0.2 / 0.8", "area = length * 2") -- a
+    fabricated shape signal in a shape-perception system, and the boundary,
+    texture and region-shape lenses read them. They are computed here from
+    the polyline itself:
+
+      area        the shoelace area, in px^2
+      circularity the isoperimetric ratio 4*pi*A / L^2 (1 = a circle)
+      complexity  the total absolute turn in full turns (|T| / 2*pi)
+      roughness   the mean |turn| per vertex, over pi (0 = smooth)
+      isotropy    the directional isotropy of the segment directions
+                  (|mean of the doubled-angle unit vectors|; 1 = isotropic)
+      elongation  sqrt(lambda2 / lambda1) of the second-moment matrix
+                  (1 = round)
+    """
+    pts = list(pts)
+    if is_closed and len(pts) >= 4:
+        if math.hypot(float(pts[-1][0]) - float(pts[0][0]),
+                      float(pts[-1][1]) - float(pts[0][1])) < 1e-6:
+            pts = pts[:-1]
+    n = len(pts)
+    if n < 3:
+        return {"area": 0.0, "circularity": 0.0, "complexity": 0.0,
+                "roughness": 0.0, "isotropy": 0.0, "elongation": 1.0}
+    xs = [float(p[0]) for p in pts]
+    ys = [float(p[1]) for p in pts]
+    # The shoelace area and the perimeter.
+    area2 = 0.0
+    perim = 0.0
+    seg_dirs: List[float] = []
+    m = n if is_closed else n - 1
+    mx = sum(xs) / n
+    my = sum(ys) / n
+    for i in range(m):
+        j = (i + 1) % n
+        if is_closed:
+            area2 += (xs[i] - mx) * (ys[j] - my) - (xs[j] - mx) * (ys[i] - my)
+        dx = xs[j] - xs[i]
+        dy = ys[j] - ys[i]
+        d = math.hypot(dx, dy)
+        perim += d
+        if d > 1e-9:
+            seg_dirs.append(math.atan2(dy, dx))
+    area = abs(area2) * 0.5 if is_closed else 0.0
+    # The turning at each interior vertex (and the closing vertices, when the
+    # contour is closed).
+    turns: List[float] = []
+    turn_indices = range(n) if is_closed else range(1, n - 1)
+    for i in turn_indices:
+        ip = (i - 1) % n
+        in_ = (i + 1) % n
+        ax = xs[i] - xs[ip]
+        ay = ys[i] - ys[ip]
+        bx = xs[in_] - xs[i]
+        by = ys[in_] - ys[i]
+        la = math.hypot(ax, ay)
+        lb = math.hypot(bx, by)
+        if la < 1e-9 or lb < 1e-9:
             continue
-        cb = c_boxes[ci]
-        for ki, (anchor, k_pts) in enumerate(chains):
-            if not k_pts or k_boxes[ki] is None:
+        cross = ax * by - ay * bx
+        dot = ax * bx + ay * by
+        turns.append(abs(math.atan2(cross, dot)))
+    # The second-moment matrix of the boundary points (the inertia ellipse).
+    sxx = syy = sxy = 0.0
+    for x, y in zip(xs, ys):
+        dx = x - mx
+        dy = y - my
+        sxx += dx * dx
+        syy += dy * dy
+        sxy += dx * dy
+    sxx /= n
+    syy /= n
+    sxy /= n
+    tr = sxx + syy
+    det = sxx * syy - sxy * sxy
+    disc = max(0.0, tr * tr * 0.25 - det)
+    l1 = tr * 0.5 + math.sqrt(disc)
+    l2 = tr * 0.5 - math.sqrt(disc)
+    elong = math.sqrt(max(0.0, l2) / l1) if l1 > 1e-12 else 1.0
+    # The directional isotropy of the segment directions. The directions are
+    # AXIAL (a segment and its reverse are the same direction), so the
+    # doubled-angle resultant measures their AGREEMENT: 1 = every segment
+    # shares one direction, 0 = they are spread. Isotropy is its complement
+    # (1 = the directions are spread, i.e. the boundary has no preferred
+    # direction), which is the convention the symbolic observation uses
+    # (1 = isotropic).
+    iso = 0.0
+    if seg_dirs:
+        sx = sum(math.sin(2.0 * a) for a in seg_dirs)
+        sy = sum(math.cos(2.0 * a) for a in seg_dirs)
+        iso = 1.0 - math.hypot(sx, sy) / len(seg_dirs)
+    total_turn = sum(turns)
+    return {
+        "area": float(area),
+        "circularity": (float(4.0 * math.pi * area / (perim * perim))
+                         if perim > 1e-9 else 0.0),
+        "complexity": float(total_turn / (2.0 * math.pi)),
+        "roughness": float((total_turn / len(turns)) / math.pi
+                           if turns else 0.0),
+        "isotropy": float(iso),
+        "elongation": float(elong),
+    }
+
+
+def content_window_at(
+    image: Any,
+    x: float,
+    y: float,
+    radius_px: float,
+    is_boundary: bool = False,
+    energy_map: Optional[np.ndarray] = None,
+) -> Tuple[int, int, int, int]:
+    """[M57 / 3.10] THE WINDOW A POPULATION IS MEASURED ON, FROM THE CONTENT AT (x, y).
+
+    The rule it replaces was a fixed box: `min(max(TEXTURE_MIN_WINDOW, radius_px), 32)`, i.e. a
+    window that is EITHER a constant (8 px) OR the region's own radius clipped at 32 px, on EVERY
+    anchor -- and every anchor was a lattice cell, so the whole population was measured on a
+    32-px box at grid centres.  A material does not have one size: a keypoint's texture is the
+    material under that keypoint, a contour flank's is the material beside that flank, and a
+    large smooth region's is not the material of the 32-px box at its centre.
+
+    This returns (y0, y1, x0, x1) -- a square window anchored at the sub-pixel (x, y) whose half
+    width is the MULTI-SCALE ENERGY RADIUS of the content at that point:
+
+        * the front-end's own complex energy (the V1 bank the observer already computed) is
+          summed over (theta, sf) around the point;
+        * the radius is the distance at which that summed energy falls to
+          `CONTENT_WINDOW_ENERGY_FRAC` of its value at the point -- a measured extent, not a
+          constant;
+        * it is clamped to `[TEXTURE_MIN_WINDOW, CONTENT_WINDOW_MAX_PX * front_end_scale]`, so a
+          flat region still gets a window and a smear of edge does not swallow the frame;
+        * a boundary anchor's floor is its own flank length (`radius_px`), because the material of
+          a chain is beside the chain, not on it.
+
+    The window is CLIPPED to the frame, so a node near the border is measured on what exists.
+    """
+    h, w = int(np.asarray(image).shape[0]), int(np.asarray(image).shape[1])
+    fe = _front_end_scale(h, w)
+    lo = max(2.0, float(getattr(P, "TEXTURE_MIN_WINDOW", 8)) * fe)
+    hi = max(lo, float(getattr(P, "CONTENT_WINDOW_MAX_PX", 48)) * fe)
+    want = max(lo, float(radius_px) if is_boundary else lo)
+    # [Audit] callers that already hold the summed energy map pass it in,
+    # so a frame of N windows costs ONE V1 bank, not N (the radius probe
+    # used to recompute v1_responses per node).
+    r = float(_content_energy_radius(image, x, y, lo, hi,
+                                     energy_map=energy_map))
+    r = max(want, min(hi, r))
+    cx = float(np.clip(x, 0.0, w - 1.0))
+    cy = float(np.clip(y, 0.0, h - 1.0))
+    ri = max(1, int(round(r)))
+    x0 = max(0, int(round(cx)) - ri)
+    x1 = min(w, int(round(cx)) + ri + 1)
+    y0 = max(0, int(round(cy)) - ri)
+    y1 = min(h, int(round(cy)) + ri + 1)
+    return (y0, y1, x0, x1)
+
+
+def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]] = None
+                            ) -> List[Dict[str, Any]]:
+    """[M57 / 3.10] THE POINTS THE ON/OFF AND TEXTURE POPULATIONS ARE MEASURED AT.
+
+    Every population in this front end used to be measured on the V1 lattice: a square sheet of
+    boxes at fixed fractions of the frame, each carrying a texture and an ON/OFF distribution.
+    (The lattice and its density were REMOVED -- there is no such switch on this tree.)  A grid
+    cell is a place in the IMAGE, not a place on the OBJECT: 256 of the 293 regions of a 256x256
+    ETH-80 frame were lattice cells, so the texture content of a frame was a picture of the
+    frame's own geometry.
+
+    The points here are CONTENT, in three tiers:
+
+      * `keypoint`    -- the keypoint detector's own corners, blobs and boundary-arc points, at
+                         the sub-pixel position and the scale each was detected at.  A keypoint
+                         is where the image's own structure is, by construction.
+      * `chain_flank` -- a point on each contour chain's flank, OFFSET PERPENDICULARLY off the
+                         chain by the chain's own flank offset.  The material beside a boundary
+                         is the material the boundary separates, and the point ON the boundary is
+                         a mixture by construction.
+      * `dense_cell`  -- the multi-scale energy peak of each cell of a coarse content partition
+                         (only where the cell HAS energy).  This is the DENSE tier: it is what
+                         keeps smooth interiors from being unrepresented, and unlike the lattice
+                         it may be EMPTY (a cell with no energy yields no node), so the points
+                         follow the content rather than the frame.
+
+    Every point carries its own measurement radius from `content_window_at`, so nothing below
+    re-uses a global window.  Returns a list of dicts: kind, xy (sub-pixel), radius_px, scale
+    (for keypoints), theta, plus `window` (y0, y1, x0, x1).
+    """
+    h, w = int(np.asarray(image).shape[0]), int(np.asarray(image).shape[1])
+    fe = _front_end_scale(h, w)
+    pts: List[Dict[str, Any]] = []
+
+    # ---- 1. keypoints -------------------------------------------------------
+    # Thinned to the MATERIAL scale: the detector's own NMS is 2 px, which is right for corners
+    # and wrong for a texture measurement -- a dozen corner points down one edge all describe the
+    # same material.  The greedy pass keeps the strongest point within `CONTENT_KEYPOINT_SEP_PX`
+    # front-end pixels, so what remains is one sample per material patch.
+    try:
+        from mechanisms.fixed_features.keypoints import detect as _kp_detect
+        _sep = float(getattr(P, "CONTENT_KEYPOINT_SEP_PX", 8.0)) * fe
+        _cap = int(getattr(P, "CONTENT_NODE_MAX_PER_KIND", 120))
+        _kept: List[Tuple[float, float]] = []
+        for kp in sorted(_kp_detect(image), key=lambda q: -float(q.resp)):
+            if any(abs(float(kp.x) - a) <= _sep and abs(float(kp.y) - b) <= _sep
+                   for a, b in _kept):
                 continue
-            kb = k_boxes[ki]
-            # bounding-box reject: two polylines further apart than the pad
-            # cannot cover each other
-            if (cb[2] + pad < kb[0] or kb[2] + pad < cb[0]
-                    or cb[3] + pad < kb[1] or kb[3] + pad < cb[1]):
+            _kept.append((float(kp.x), float(kp.y)))
+            pts.append(dict(kind="keypoint", xy=(float(kp.x), float(kp.y)),
+                            scale=float(kp.scale), theta=float(kp.theta),
+                            radius_px=max(float(kp.scale) * 3.0,
+                                          float(P.TEXTURE_MIN_WINDOW) * fe)))
+            if len(_kept) >= _cap:
+                break
+    except Exception:
+        pass
+
+    # ---- 2. chain flanks ----------------------------------------------------
+    if contours:
+        for c_info in contours:
+            poly = c_info.get("polyline") or ()
+            if len(poly) < 3:
                 continue
-            c_cov = _coverage(c_pts, k_pts, half_k, closed_b=False)
-            if c_cov < mutual_coverage:
+            # the flank offset is the chain's own offset (the same rule the flank sampler
+            # uses): PERPENDICULAR_SCALE * median wavelength of the chain
+            mid = len(poly) // 2
+            x1, y1 = float(poly[mid][0]), float(poly[mid][1])
+            x0_, y0_ = float(poly[max(0, mid - 1)][0]), float(poly[max(0, mid - 1)][1])
+            tx, ty = (x1 - x0_), (y1 - y0_)
+            norm = math.hypot(tx, ty)
+            if norm <= 1e-9:
                 continue
-            k_cov = _coverage(k_pts, c_pts, half_c, closed_b=c_closed)
-            if k_cov < mutual_coverage:
-                continue
-            pairs.append((-min(c_cov, k_cov), ci, ki))
-    pairs.sort()
-    out: Dict[int, Any] = {}
-    used_chains: Set[int] = set()
-    for _score, ci, ki in pairs:
-        if ci in out or ki in used_chains:
-            continue
-        out[ci] = chains[ki][0]
-        used_chains.add(ki)
+            nx, ny = -ty / norm, tx / norm
+            rad = float(c_info.get("radius_px", 8.0) or 8.0)
+            off = max(float(P.TEXTURE_MIN_WINDOW) * fe,
+                      float(getattr(P, "PERPENDICULAR_SCALE", 1.0)) * rad * 0.25)
+            for sgn in (1.0, -1.0):
+                px = x1 + sgn * nx * off
+                py = y1 + sgn * ny * off
+                if not (1 <= px <= w - 2 and 1 <= py <= h - 2):
+                    continue
+                pts.append(dict(kind="chain_flank", xy=(px, py),
+                                scale=float(rad), theta=float(c_info.get(
+                                    "major_axis_angle", 0.0) or 0.0),
+                                radius_px=off))
+
+    # ---- 3. dense nodes: content-driven seeding, NO LATTICE ------------------
+    #
+    # [M58 / PART 2c, F6 + R2] WHAT THIS REPLACES.  A fixed `CONTENT_NODE_CELLS` x itself grid of
+    # the frame, each cell contributing at most one node at its own energy peak.  The energy gates
+    # below (a frame-relative threshold and an absolute floor) were real repairs and are kept, but
+    # the GRID was not a property of the content: it put a node's SEED where the 6x6 partition said
+    # to look, so a large object got one node per cell however much structure it had, a small one
+    # could get a node in a cell that was mostly background, and the count was capped at 36 by
+    # construction.  The owner's paradigm is "a node wherever content differs"; a fixed lattice
+    # violates it, and R2 says it goes even if a margin drops.
+    #
+    # WHAT REPLACES IT.  The seeds are the local maxima of the same multi-scale energy map, taken
+    # non-maximum-suppressed at the material scale (`CONTENT_KEYPOINT_SEP_PX`), which is
+    # content-driven in both DIRECTIONS: a busy material emits as many nodes as it has separated
+    # peaks, and an empty region emits none because there is no peak there.  Two bounds remain and
+    # both are safety, not structure: `CONTENT_NODE_MAX_PER_KIND` caps a frame, and
+    # `CONTENT_NODE_MIN_SEP_PX` keeps two seeds from being the same sample twice.
+    energy = _local_energy_map(image)
+    if energy is not None and energy.size:
+        frac = float(getattr(P, "CONTENT_CELL_ENERGY_FRAC", 0.30))
+        # "NO CONTENT" IS A PROPERTY OF THE FRAME'S OWN DISTRIBUTION, not of a global maximum --
+        # kept verbatim from the grid version, including its two measured reasons: a uniform frame
+        # HAS Gabor energy at its border, and the bank's float noise on a constant field has a
+        # +-40% "spread" that a purely relative threshold reads as content.
+        _m = max(4, int(round(0.08 * min(energy.shape))))
+        _inner = energy[_m:energy.shape[0] - _m, _m:energy.shape[1] - _m]
+        if _inner.size == 0:
+            _inner = energy
+        _med = float(np.median(_inner))
+        _span = float(np.percentile(_inner, 99.0)) - _med
+        _floor = float(getattr(P, "CONTENT_CELL_ENERGY_FLOOR", 0.01))
+        thr = ((_med + frac * _span) if _span > 1e-12 else float("inf"))
+        thr = max(thr, _floor)
+        from scipy.ndimage import maximum_filter
+        sep = max(1, int(round(float(getattr(P, "CONTENT_KEYPOINT_SEP_PX", 8.0)) * fe)))
+        cap = int(getattr(P, "CONTENT_NODE_MAX_PER_KIND", 120))
+        if np.isfinite(thr):
+            peak = (energy == maximum_filter(energy, size=sep, mode="nearest"))
+            cand = np.argwhere(peak & (energy >= thr))
+            if len(cand):
+                # strongest first, so the cap keeps the material and not the frame's corners
+                vals = energy[cand[:, 0], cand[:, 1]]
+                order = np.argsort(-vals)[:cap]
+                for k in order:
+                    cy_, cx_ = int(cand[k, 0]), int(cand[k, 1])
+                    pts.append(dict(kind="dense_cell",
+                                    xy=(float(cx_), float(cy_)),
+                                    scale=float(fe), theta=0.0,
+                                    radius_px=float(max(P.TEXTURE_MIN_WINDOW, sep))))
+
+    out: List[Dict[str, Any]] = []
+    for p in pts:
+        win = content_window_at(image, p["xy"][0], p["xy"][1], p["radius_px"],
+                                is_boundary=(p["kind"] == "chain_flank"),
+                                energy_map=energy)
+        p["window"] = win
+        out.append(p)
     return out
 
 
-def _retarget_contour(det: Detection, canonical_anchor: Any) -> Detection:
-    """The same Contour, with the canonical identity.
 
-    Only the IDENTITY moves: `alpha` and the `entity` role become the chain's
-    canonical anchor.  Every `member` role (the Orientation anchors) is kept
-    verbatim, so the members -- and therefore the 26% only the orientation
-    spine sees -- are untouched.
+def _local_energy_map(image: Any) -> Optional[np.ndarray]:
+    """The V1 bank's complex energy, summed over (theta, sf), on the SAME luminance the
+    observer used.  `None` when there is nothing to measure."""
+    try:
+        arr = np.asarray(image)
+        if arr.ndim == 3:
+            if arr.dtype == np.uint8:
+                arr = arr.astype(np.float32) / 255.0
+            from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
+            lum = luminance_adapt(opponent_channels(arr.astype(np.float32))[..., 0])
+        elif arr.ndim == 2:
+            # [Audit] grayscale takes the SAME path as the 3D branch:
+            # integer frames are 0..255 (normalise) and the result is
+            # luminance-adapted -- the raw plane used to feed the bank
+            # unscaled, so a uint8 grey frame's energy was ~255^2x and
+            # its radius probe measured a different bank than 3D.
+            a2 = arr
+            if a2.dtype == np.uint8 or np.issubdtype(a2.dtype, np.integer):
+                a2 = a2.astype(np.float32) / 255.0
+            elif a2.size and float(a2.max()) > 1.5:
+                a2 = a2.astype(np.float32) / 255.0
+            from mechanisms.fixed_features.filters import luminance_adapt
+            lum = luminance_adapt(a2.astype(np.float32, copy=False))
+        else:
+            return None
+        from perception.contour_field import v1_responses
+        # [Audit] the bank runs at the frame's own front-end scale, like
+        # every other consumer; the default scale=1.0 measured a
+        # 256-px bank on 128/512-px frames.
+        _fe = _front_end_scale(int(arr.shape[0]), int(arr.shape[1]))
+        _s, cx, _p = v1_responses(np.asarray(lum, dtype=np.float32), scale=_fe)
+        return np.asarray(cx, dtype=np.float64).sum(axis=(0, 1))
+    except Exception:
+        return None
+
+
+def _content_energy_radius(image: Any, x: float, y: float,
+                           lo: float, hi: float,
+                           energy_map: Optional[np.ndarray] = None) -> float:
+    """The radius at which the local multi-scale energy has fallen to `FRAC` of its centre value.
+
+    Read off the SAME complex-energy map the observer's own V1 bank produced (`local_energy_map`),
+    summed over (theta, sf).  Falls back to `lo` when there is no energy to measure.
     """
-    rho = tuple(
-        (("entity", canonical_anchor, 0, "+") if role[0] == "entity" else role)
-        for role in det.rho
-    )
-    # [A4#12] Detection is IMMUTABLE and not a dataclass: dataclasses.replace
-    # raises TypeError and copy.copy raises AttributeError (core/types.py:580
-    # refuses __setattr__), so the copy is explicit and lists every field.
-    return Detection(
-        k=det.k, source_layer=det.source_layer, scale=det.scale,
-        sigma=det.sigma, alpha=canonical_anchor, z=det.z, t=det.t, rho=rho,
-        substrate_hash=det.substrate_hash,
-    )
-
-
-#: The detection kinds that are ALL one physical oriented segment. The V1
-#: emitter produces both families for the same anchor (the polarised one adds
-#: the polarity relation slot); the binder's continuity edges pick one
-#: representative per anchor, preferring ORIENTATION_POL (see the binder's
-#: _run_orientation_continuity).  A lens that reads only one of the two
-#: buckets mints a node
-#: identity for the segment that no edge in the graph refers to -- measured:
-#: 0 of 48 endpoint ids shared, diagnostics/_u21_id_mismatch.json.
-_ORIENTATION_FAMILY_KINDS = ("Orientation", "OrientationPol")
-_ORIENTATION_FAMILY_CLASSES = (
-    "ORIENTATION", "ORIENTATION_POL", "ORIENTATION_GABOR",
-    # [M60 / PART 2b] ORIENTATION_SEGMENT is the mode the boundary-polyline path
-    # emits (lenses/base.py:2125-2148; arity 4: theta, arc_len, chain_id,
-    # chain_pos).  It was omitted here, and on the DEV views EVERY Orientation
-    # detection is a SEGMENT, so orientation_representatives() returned {} and
-    # Contour/Junction emitted 0 nodes, starving CurveComplex -- which is why
-    # CONTOUR_CONTINUITY, ORIENTATION_JUNCTION and CURVE_CONTAINMENT could
-    # never be emitted by any view.  Omission, not a decision: no parameter,
-    # comment or consumer excludes it.  Rule, pushed BEFORE this change:
-    # Topology/M60_PART2B_RULE.md.
-    "ORIENTATION_SEGMENT",
-)
-
-
-def orientation_representatives(
-    current_detections: Dict[str, List[Detection]],
-) -> Dict[Any, Detection]:
-    """ONE representative detection per ANCHOR, across the orientation families.
-
-    The same rule the binder applies when it lays the continuity edges (prefer
-    ORIENTATION_POL, deterministic tie-break by the canonical detection sort),
-    so the node ids this returns are the ids those edges connect.  One anchor
-    is one physical segment, so this is also the one-node-one-identity rule,
-    not a merge of distinct structure.
-    """
-    rep: Dict[Any, Detection] = {}
-    dets = []
-    for kind in _ORIENTATION_FAMILY_KINDS:
-        dets.extend(current_detections.get(kind, []) or [])
-    for det in sorted(dets, key=_detection_sort_key):
-        if getattr(det.sigma, "class_", None) not in _ORIENTATION_FAMILY_CLASSES:
+    h, w = int(np.asarray(image).shape[0]), int(np.asarray(image).shape[1])
+    cx = int(np.clip(round(float(x)), 0, w - 1))
+    cy = int(np.clip(round(float(y)), 0, h - 1))
+    # [Audit] an already-computed summed energy map is reused as-is;
+    # the bank is only recomputed when the caller has none.
+    e = energy_map if energy_map is not None else _local_energy_map(image)
+    if e is None:
+        return lo
+    e = np.asarray(e, dtype=np.float64)
+    if e.ndim != 2 or e.size == 0:
+        return lo
+    hh, ww = e.shape
+    cy = int(np.clip(cy, 0, hh - 1))
+    cx = int(np.clip(cx, 0, ww - 1))
+    # a 3x3 seed: one pixel of a smooth field is not a measurement of its own scale
+    e0 = float(e[max(0, cy - 1):cy + 2, max(0, cx - 1):cx + 2].mean())
+    if not np.isfinite(e0) or e0 <= 1e-12:
+        return lo
+    # A FRACTION OF THE LOCAL VALUE, not of the frame mean.  Using the frame mean as the floor
+    # made the radius "the distance to the average pixel": on a frame whose material is
+    # everywhere brighter than average, the first ring fell below it and EVERY node got the
+    # floor window (measured: a 64-px-period grating and a 4-px-period one both returned the
+    # same 9-px window).
+    frac = float(getattr(P, "CONTENT_WINDOW_ENERGY_FRAC", 0.5))
+    target = frac * e0
+    rmax = int(min(hi, max(lo, 0.5 * min(hh, ww))))
+    yy, xx = np.mgrid[-rmax:rmax + 1, -rmax:rmax + 1]
+    rad = np.hypot(yy, xx)
+    ys = np.clip(cy + yy, 0, hh - 1)
+    xs = np.clip(cx + xx, 0, ww - 1)
+    vals = e[ys, xs]
+    for rr in range(int(max(lo, 1.0)), rmax + 1):
+        ring = (rad >= rr - 0.5) & (rad < rr + 0.5)
+        if not ring.any():
             continue
-        if len(det.sigma.quantized) < 3:
-            continue
-        cur = rep.get(det.alpha)
-        if cur is None or (
-            det.sigma.class_ == "ORIENTATION_POL"
-            and cur.sigma.class_ != "ORIENTATION_POL"
-        ):
-            rep[det.alpha] = det
-    return rep
+        if float(vals[ring].mean()) <= target:
+            return float(rr)
+    return float(rmax)
 
 
-def edge_association_strength(edge: Any, t: int) -> float:
-    """The association strength valid DURING step `t`.
+class Observation2D:
+    """2D Image observation container supporting two-stream biological vision.
 
-    `Edge.weight` is the channel's homeostatic EMA and is written by
-    `ConceptGraph.step_28_update_edges`, which the pipeline runs in Phase 5 --
-    AFTER the higher-lens tier.  Reading `weight` from a lens therefore reads
-    the PREVIOUS step's value, and 0.0 for an edge's first step, so a freshly
-    laid edge can never clear a threshold: measured, all 56 continuity edges
-    of a fresh step read `weight 0.0` while carrying `pending_signal` 0.17-0.70
-    (diagnostics/_u21_id_mismatch.json).  The raw signal recorded by the binder
-    at upsert time is the field that describes the edge while the tier runs.
-    """
-    if getattr(edge, "observed_at", -1) == int(t):
-        return float(getattr(edge, "pending_signal", 0.0))
-    return float(getattr(edge, "weight", 0.0))
+    [M58 / PART 0d] THIS DOCSTRING DESCRIBED A TREE THAT NO LONGER EXISTS.  It said the front end
+    ran "dense retinotopic hypercolumns" on a "V1 lattice", and that `from_image` merged that
+    lattice's cells into `all_regions`.  The V1 lattice and its density switch (`RETINOTOPIC_
+    GRID_DENSITY`) were REMOVED: there is no lattice in this module, and a docstring that says
+    otherwise is how a reader comes to believe a representation is present that was deleted.
 
-
-class ContourLens(HigherLens):
-    """B.6 — V2 contour chains over Orientation segments.
-
-    Builds a neighbour graph over Orientation pattern nodes from
-    ORIENTATION_CONTINUITY and CURVATURE edges, prunes edges running
-    against the figure-ground direction implied by BorderOwnership, then
-    takes connected components of degree <= 2 as contour chains.
+    WHAT IT ACTUALLY RUNS.  `content_anchored_points` (the content tier) and the contour tracer:
+    populations are measured at CONTENT-ANCHORED points -- keypoints, chain flanks and, since
+    M58/PART 2c, the non-maximum-suppressed local maxima of the multiscale energy map -- each with
+    a window taken from the content at that point (`content_window_at`).  A place is a place on the
+    OBJECT, not a cell of the frame.
     """
 
-    #: how many contours adopted a field-spine anchor in THIS step (U20 lead 2)
-    #: [A4#11] reset at the top of step(); it kept the previous step's value
-    #: whenever `pending` was empty, and the read counters had no defaults.
-    _canonical_mapped = 0
-    _candidates_evaluated = 0
-    _skipped_no_position = 0
+    # [Stage 5] Optional dataset view metadata (e.g. ETH-80 azimuth /
+    # elevation / instance / label). Set by the data driver, e.g.
+    # ``obs.view_meta = parse_eth80_view(path)``. When set (and
+    # P.ASPECT_ENABLED), Pipeline.step feeds it to the AspectGraph.
+    view_meta: Optional[Dict[str, Any]] = None  # Class-level default
 
-    def step(
+    def __init__(
         self,
-        t: int,
-        concept_graph: Any,
-        sig_provider: Any,
-        anchor_positions: Dict[Any, Tuple[float, ...]],
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
-        current_detections: Dict[str, List[Detection]],
-        extraction_scale: float = 0.0,
-        envelope_mask: Optional[
-            Tuple[Tuple[float, float, float, float], ...]
-        ] = None,
-        observation: Optional[Any] = None,
-        update_homeostasis: bool = True,
-        object_envelope: Optional[
-            Tuple[float, float, float, float]
-        ] = None,
-        scale_level: int = 0,
-    ) -> List[Detection]:
-        self._canonical_mapped = 0
-        if extraction_scale <= 0.0:
-            self._skipped_no_position += 1
-            return []
-
-        # Node ids of the Orientation segments, which are the contour's
-        # members. Arity must be 3 (theta, elongation, anchor trunk).
-        #
-        # [U21 LEAD 1] ONE NODE PER PHYSICAL SEGMENT.  The V1 emitter produces
-        # two detection families for the same anchor (ORIENTATION and
-        # ORIENTATION_POL), and the binder's continuity edges pick one
-        # representative per anchor, preferring the polarised family. Reading
-        # only the "Orientation" bucket minted a node id per segment that NO
-        # stored edge referenced: 445 detections resolved to 289 ORIENTATION
-        # nodes, every continuity edge joined ORIENTATION_POL nodes, and the
-        # intersection was empty (diagnostics/_u21_id_mismatch.json). The
-        # member set is therefore built from the anchor representatives, which
-        # is also what makes it one identity per segment rather than two.
-        # [U25 LEAD 4 / V2] ONE INSTANCE PER PHYSICAL SEGMENT, carrying the
-        # pattern id that AUTHORISES adjacency.  G_c is keyed by INSTANCE
-        # index, so two same-signature segments at distant positions can no
-        # longer collapse into one pattern node (the teleportation bug); the
-        # pattern id only AUTHORISES a link and the spatial distance within
-        # the link radius FORMS it.
-        rep_dets: List[Detection] = []
-        # [A4#11] same default as JunctionLens: one parameter, one reading.
-        if getattr(P, "ORIENTATION_SPINE_WIRED", True):
-            rep_dets = sorted(
-                orientation_representatives(current_detections).values(),
-                key=_detection_sort_key,
-            )
-        else:
-            rep_dets = sorted(
-                (
-                    det
-                    for det in (current_detections.get("Orientation") or [])
-                    if len(det.sigma.quantized) >= 3
-                ),
-                key=_detection_sort_key,
-            )
-        inst_nid: Dict[int, int] = {}
-        nid_to_inst: Dict[int, List[int]] = defaultdict(list)
-        for i, det in enumerate(rep_dets):
-            nid = concept_graph.get_or_create_pattern_node(
-                det.k,
-                salted_sig_hash(det.k, _node_signature_hash(det.sigma),
-                                getattr(det, 'alpha', None)), signature=det.sigma
-            )
-            inst_nid[i] = nid
-            nid_to_inst[nid].append(i)
-        inst_det: List[Detection] = rep_dets
-
-        bo_by_anchor: Dict[Any, Detection] = {}
-        for det in sorted(
-            current_detections.get("BorderOwnership", []),
-            key=_detection_sort_key,
-        ):
-            bo_by_anchor.setdefault(det.alpha, det)
-        _bo_list = sorted(current_detections.get("BorderOwnership", []),
-                         key=_detection_sort_key)
-
-        # 1. Build G_c by explicit incident-edge iteration. Per-node
-        # get_outgoing/get_incoming avoids inventing a graph-wide iterator;
-        # sets make the two passes idempotent.
-        G_c: Dict[int, Set[int]] = defaultdict(set)
-        authorised: Set[Tuple[int, int]] = set()
-        for nid in sorted({inst_nid[i] for i in inst_nid}):
-            for edge in concept_graph.get_outgoing_edges(nid):
-                if edge.edge_type not in (
-                    EdgeType.ORIENTATION_CONTINUITY, EdgeType.CURVATURE
-                ):
-                    continue
-                if edge_association_strength(edge, t) < P.THETA_CONTOUR_EDGE:
-                    continue
-                if edge.child in nid_to_inst:
-                    authorised.add((nid, edge.child))
-            for edge in concept_graph.get_incoming_edges(nid):
-                if edge.edge_type not in (
-                    EdgeType.ORIENTATION_CONTINUITY, EdgeType.CURVATURE
-                ):
-                    continue
-                if edge_association_strength(edge, t) < P.THETA_CONTOUR_EDGE:
-                    continue
-                if edge.parent in nid_to_inst:
-                    authorised.add((edge.parent, nid))
-        link_radius = max(float(P.KAPPA_CONTOUR_CONTINUITY) * extraction_scale,
-                          1e-6)
-        for pa, pb in sorted(authorised):
-            for i in nid_to_inst.get(pa, ()):
-                for j in nid_to_inst.get(pb, ()):
-                    if i == j:
-                        continue
-                    ai = inst_det[i].alpha
-                    aj = inst_det[j].alpha
-                    if ai not in anchor_positions or aj not in anchor_positions:
-                        continue
-                    if _pos_dist(anchor_positions[ai], anchor_positions[aj]) <= link_radius:
-                        G_c[i].add(j)
-                        G_c[j].add(i)
-        # [U25 V2] same-signature instances at the same position are duplicate
-        # observations of one segment: link them so they form a chain instead
-        # of being silently dropped (no teleport across distance).
-        for nid, insts in nid_to_inst.items():
-            for a in range(len(insts)):
-                for b in range(a + 1, len(insts)):
-                    i, j = insts[a], insts[b]
-                    ai = inst_det[i].alpha
-                    aj = inst_det[j].alpha
-                    if ai not in anchor_positions or aj not in anchor_positions:
-                        continue
-                    if _pos_dist(anchor_positions[ai], anchor_positions[aj]) <= link_radius:
-                        G_c[i].add(j)
-                        G_c[j].add(i)
-
-        # 2. Figure-ground gating. With no BorderOwnership reading for the
-        # source anchor there is no evidence either way, so the edge stays.
-        # [Audit] BOTH endpoints are tested: the u<v loop previously
-        # consulted only u's ownership, so an edge contradicted from
-        # v's side (its own fragment's figure lying away from u)
-        # survived purely by index order.  The edge is dropped when
-        # EITHER endpoint's ownership places the other instance on
-        # the wrong side of its contour -- a continuity link joining
-        # across an owned boundary is suspect from either side.
-        edges_to_remove: Set[Tuple[int, int]] = set()
-        _chains_for_tangent = list(
-            current_detections.get("PEAK_CHAIN", []) or [])
-
-        def _endpoint_contradicts(src_i: int, other_i: int) -> bool:
-            a_src = inst_det[src_i].alpha
-            a_other = inst_det[other_i].alpha
-            if a_src not in anchor_positions \
-                    or a_other not in anchor_positions:
-                return False
-            pos_src = anchor_positions[a_src]
-            pos_other = anchor_positions[a_other]
-            if _LENS_ANCHOR_RES:
-                # [M36/AUDIT-C2] `a_src` is an ORIENTATION anchor (a
-                # region id); `bo_by_anchor` is keyed by CONTOUR_PEAK
-                # anchors (1e9 + i), so the direct lookup below is
-                # always None.  Resolve through the peak band by
-                # position instead.
-                bo_det = _anchors.bo_for_region(
-                    a_src, _bo_list, anchor_positions, name="contour.bo")
-            else:
-                bo_det = bo_by_anchor.get(a_src)
-            if bo_det is None or len(bo_det.sigma.quantized) < 1:
-                return False
-            if bo_det.sigma.relation != "FIGURE_SIDE_FIELD":
-                return False
-            # [F4] The signed ownership is a SIGNED SCALAR in [-1,1]
-            # (read with the single reader,
-            # perception.ownership.ownership_signed), NOT an angle:
-            # comparing it with the edge's bearing over 2*pi was the
-            # category error ownership.py documents.  The well-typed
-            # comparison is the SIDE of the neighbour relative to the
-            # SOURCE CONTOUR's travel direction, against the side the
-            # ownership says the figure is on.
-            signed = ownership_signed(bo_det)
-            if abs(signed) < 0.5:
-                return False
-            # [Audit] the tangent is resolved from the BO detection
-            # itself: on the fragment path its alpha IS the chain
-            # member peak, which is what _contour_tangent matches
-            # against the chains' member roles.  (Passing the
-            # orientation instance here compared a region anchor
-            # against peak anchors and always returned None.)
-            tang = _contour_tangent(bo_det, anchor_positions,
-                                    _chains_for_tangent)
-            if tang is None:
-                return False
-            # [Audit-2] measure the displacement from the point where
-            # tang and signed were evaluated -- the BO anchor's own
-            # position -- falling back to the instance position only
-            # when the BO anchor has no valid 2D position.  (The
-            # region anchor and its nearest peak can sit on opposite
-            # sides of the neighbour's line, flipping the verdict.)
-            _bo_pos = (anchor_positions or {}).get(
-                getattr(bo_det, "alpha", None))
-            if _bo_pos is not None and len(_bo_pos) >= 2:
-                _bx, _by = float(_bo_pos[0]), float(_bo_pos[1])
-            else:
-                _bx, _by = float(pos_src[0]), float(pos_src[1])
-            # signed > 0: the figure is on the LEFT of the fragment's
-            # travel direction.  Contradiction = neighbour on the
-            # OTHER side.
-            return _ownership_contradicts(
-                signed, tang,
-                float(pos_other[0]) - _bx,
-                float(pos_other[1]) - _by)
-
-        for u in sorted(G_c.keys()):
-            for v in sorted(G_c[u]):
-                if u >= v:
-                    continue
-                if _endpoint_contradicts(u, v) \
-                        or _endpoint_contradicts(v, u):
-                    edges_to_remove.add((u, v))
-        for (u, v) in edges_to_remove:
-            G_c[u].discard(v)
-            G_c[v].discard(u)
-
-        # 3. Connected components.
-        visited: Set[int] = set()
-        components: List[Set[int]] = []
-        for start in sorted(G_c.keys()):
-            if start in visited:
-                continue
-            comp: Set[int] = set()
-            stack = [start]
-            visited.add(start)
-            while stack:
-                x = stack.pop()
-                comp.add(x)
-                for y in sorted(G_c.get(x, ())):
-                    if y not in visited:
-                        visited.add(y)
-                        stack.append(y)
-            components.append(comp)
-
-        emitted: List[Detection] = []
-        # [U20 LEAD 2] Contours are held until every component has been walked:
-        # the canonical-anchor mapping is a property of the whole step (one
-        # contour per chain), so emission happens after the mapping exists.
-        pending: List[Tuple[Detection, Optional[List[Tuple[float, float]]],
-                             bool]] = []
-
-        def _emit_chain(chain: List[int], closed: bool) -> None:
-            """Emit one Contour detection for `chain` ([B5] curvature sequence)."""
-            if len(chain) < 2:
-                return
-            self._candidates_evaluated += 1
-            n_theta = P.ORIENTATION_N_THETA
-            # [O2] The chain members' THETA, by name (the member
-            # may be an ORIENTATION, an ORIENTATION_POL or an
-            # ORIENTATION_SEGMENT).
-            # [U21] RADIANS from the shared family reader, then to this
-            # lens's bin: a GABOR member's theta is a bank index over a
-            # 12-channel bank, so reading it as a 24-bin geometry slot would
-            # halve it (base.py records that exact back-read bug).
-            # [A4#5] floor, not round: a bin centre lands on exactly i + 0.5
-            # after the scale, and Python's round() goes to EVEN, so the bins
-            # alternated by +-1 (2.5 -> 2, 3.5 -> 4). floor(+eps) is the same
-            # bin for every centre.
-            bins = [
-                int(math.floor(orientation_theta_radians(
-                    inst_det[m].sigma)
-                    * n_theta / math.pi + 1e-9)) % n_theta
-                for m in chain
-            ]
-            member_anchors = [inst_det[m].alpha for m in chain]
-
-            # Real geometry when every member anchor is live; otherwise
-            # uniform spacing and no geometric turn resolution.
-            pts = None
-            if all(a in anchor_positions for a in member_anchors):
-                pts = [
-                    (float(anchor_positions[a][0]), float(anchor_positions[a][1]))
-                    for a in member_anchors
-                ]
-
-            # [GRADED POPULATION] The CONTINUOUS contour measurements, in
-            # the order the CONTOUR graded layout declares
-            # (core.registries.POPULATION_SLOTS["CONTOUR"]): the arc length
-            # (in members), the mean AXIAL orientation, the circular
-            # variance, the closure flag, the log-compressed total turn,
-            # the corner count, the net signed turn (chirality) and the 20
-            # signed, log-compressed curvatures of the canonical sequence.
-            # The bins stay the lookup key; the activity vector keeps the
-            # sub-bin position each bin rounds off.
-            #
-            # [P1-7] THE CLOSURE IS TOPOLOGICAL. Open and closed are two
-            # states of a property, not two points on a scale: there is no
-            # quantity between them, so the slot is a FLAG and the
-            # population carries it as a 0/1 activity on the unit table's
-            # two-level "closure" axis -- never as a fake gradient that
-            # would read "nearly closed".
-            _cm = _contour_measurements(bins, closed, pts)
-            quantized = _contour_slots_from_measurements(_cm)
-            _contour_pop = population_from_values(
-                "CONTOUR",
-                population_values_in_span(
-                    "CONTOUR",
-                    (
-                        # the arc length in MEMBERS (the unit table's span is
-                        # [0, 32] members over 8 levels, the same quarter
-                        # count the bin names)
-                        float(_cm["n"]),
-                        float(_cm["mean_theta"]),
-                        float(_cm["circ_var"]),
-                        1.0 if _cm["closed"] else 0.0,
-                        float(_cm["total_turn"]),
-                        float(_cm["corners"]),
-                        float(_cm["chirality"]),
-                    ) + tuple(
-                        # [M60-C / C4] THE POPULATION ABSTAINS TOO, and by the
-                        # channel it already has: `population_values_in_span`
-                        # documents None as "NO MEASUREMENT for this slot" and
-                        # the population then holds uniform activity. The slot
-                        # the sequencer declared ABSENT must not assert a
-                        # continuous zero here, or the coarse channel would say
-                        # "unmeasured" while the graded channel said "flat".
-                        None if is_absent(sq) else float(c)
-                        for sq, c in zip(_cm["seq"], _cm["curv"])
-                    ),
-                ),
-            )
-
-            # alpha must be a live observation anchor: the FIRST MEMBER's
-            # anchor by lowest node id (direction-invariant).
-            first_member_node_id = min(chain)
-            first_member_anchor = inst_det[first_member_node_id].alpha
-
-            _det = Detection(
-                k="Contour", source_layer=1, scale=0,
-                sigma=TypedSignature(
-                    kind="CANONICAL", class_="CONTOUR",
-                    relation="ARC_FRAGMENT",
-                    quantized=quantized,
-                    population=_contour_pop,
-                ),
-                alpha=first_member_anchor,
-                z=min(1.0, len(chain) / 8.0), t=t,
-                rho=(("entity", first_member_anchor, 0, "+"),)
-                    + tuple(("member", member_anchors[i], i, "+") for i in range(len(chain)))
-                    + tuple(("member_node", (inst_nid[chain[i]],), i, "+") for i in range(len(chain))),
-            )
-            # [M60-C / C3] THE ORDER-ALONG-CHAIN RELATION.
-            #
-            # A chain has ONE successor for the chain as a whole: the second
-            # member, after the orientation anchor (which is the FIRST member by
-            # lowest node id). It is O(1) per chain, not O(n^2), and it is the
-            # "this landmark precedes that one" fact the binder cannot otherwise
-            # recover -- the pair relations are all proximity.
-            #
-            # ABSTAIN, never fabricate: if the successor's position is unknown we
-            # store None and the binder emits no successor edge. A broken or
-            # occluded chain simply has no successor, which is the truth about it.
-            #
-            # Units follow EDGE_BOUNDARY_SUCCESSOR's own schema: arc_gap in
-            # WAVELENGTHS (0..1.1) and turn in radians (0..pi/2).
-            _succ = None
-            if len(chain) >= 2 and not closed:
-                _p0 = anchor_positions.get(member_anchors[0])
-                _p1 = anchor_positions.get(member_anchors[1])
-                if _p0 is not None and _p1 is not None:
-                    _wl = max(float(link_radius), 1e-6)
-                    _gap = math.hypot(_p1[0] - _p0[0], _p1[1] - _p0[1]) / _wl
-                    # The turn between the anchor member and its successor, in
-                    # radians, taken AXIAL (mod pi: these are ORIENTATION axes,
-                    # so a half-cycle jump is the SAME axis and has no turn --
-                    # the same rule _contour_turns applies).
-                    _turn = None
-                    if len(bins) >= 2:
-                        _half = n_theta // 2
-                        _d = (bins[1] - bins[0]) % n_theta
-                        if _d > _half:
-                            _d -= n_theta
-                        _turn = float(abs(_d) * (math.pi / n_theta))
-                    _succ = (1, float(_gap), _turn, bool(closed))
-            object.__setattr__(_det, "_chain_successor", _succ)
-            pending.append((_det, pts, closed))
-
-        for comp in components:
-            branch_nodes = sorted(n for n in comp if len(G_c.get(n, ())) > 2)
-
-            if branch_nodes:
-                # [Fix 2] Split at branch points into arms.
-                #
-                # Pre-fix rule deleted the ENTIRE component when any node
-                # branched. Corpus measurement (config C, ETH-80): 648
-                # components / 10,809 nodes discarded this way — a third
-                # of all contour structure, and the sole cause of the
-                # single true zero-CC image (car14-map: closed silhouette
-                # ring, 97 nodes, lattice-staircase degree-3 artefacts).
-                #
-                # Arm = maximal simple path between two branch nodes or
-                # between a branch node and a dead end. Every edge belongs
-                # to exactly one arm; `used` tracks edge membership with
-                # undirected key `(min, max)`.
-                #
-                # Closure detection (self-audit A.1 fix): if the walk
-                # returns to its OWN starting branch node (`curr == bn`),
-                # it has traced a cycle — strip the duplicate terminal
-                # node and emit `closed=True`. If it terminates at a
-                # DIFFERENT branch node (or a dead end), emit
-                # `closed=False`. The pre-audit draft hardcoded
-                # `closed=False` for all branch arms, silently losing
-                # closure information on lollipop components.
-                branch_set = set(branch_nodes)
-                used: Set[Tuple[int, int]] = set()
-                for bn in branch_nodes:
-                    for nb in sorted(G_c.get(bn, ())):
-                        e_key = (min(bn, nb), max(bn, nb))
-                        if e_key in used:
-                            continue
-                        used.add(e_key)
-                        arm = [bn, nb]
-                        prev, curr = bn, nb
-                        while curr not in branch_set:
-                            nxts = [
-                                x for x in G_c.get(curr, ()) if x != prev
-                            ]
-                            if not nxts:
-                                break
-                            nxt = min(nxts)
-                            e2 = (min(curr, nxt), max(curr, nxt))
-                            if e2 in used:
-                                break
-                            used.add(e2)
-                            arm.append(nxt)
-                            prev, curr = curr, nxt
-                        # Closure: only when the walk returned to its OWN
-                        # starting branch node. A walk ending at a
-                        # different branch node is an inter-branch arm
-                        # and is correctly open. A walk ending on a dead
-                        # end or a used edge is also correctly open.
-                        is_closed_arm = (curr == bn)
-                        if is_closed_arm:
-                            # Strip the duplicate terminal node so rho
-                            # carries each node exactly once. The stripped
-                            # arm has >= 3 nodes: a cycle through a
-                            # degree->=3 node traverses >= 2 intermediate
-                            # nodes, so `_emit_chain`'s `len < 2` guard
-                            # is not reached from this path.
-                            arm = arm[:-1]
-                        _emit_chain(arm, closed=is_closed_arm)
-                continue
-
-            # ---- Unbranched component: pre-fix behaviour preserved ----
-            if len(comp) < 2:
-                continue
-
-            degree_one = [n for n in comp if len(G_c.get(n, ())) == 1]
-            if len(degree_one) == 2:
-                # Open chain: walk from the lowest-id endpoint.
-                start = min(degree_one)
-                chain = [start]
-                prev = None
-                current = start
-                for _ in range(len(comp) + 1):
-                    neighbors = [
-                        n for n in G_c.get(current, ()) if n != prev
-                    ]
-                    if not neighbors:
-                        break
-                    nxt = min(neighbors)
-                    if nxt == start:
-                        break
-                    chain.append(nxt)
-                    prev, current = current, nxt
-                closed = False
-            elif len(degree_one) == 0 and all(
-                len(G_c.get(n, ())) == 2 for n in comp
-            ):
-                # Cycle: enter it at its lowest-id node, deterministically.
-                component_sorted = sorted(comp)
-                start = component_sorted[0]
-                neighbors = sorted(G_c[start])
-                current = neighbors[0]
-                chain = [start, current]
-                prev = start
-                for _ in range(len(comp) + 1):
-                    neighbors = [
-                        n for n in G_c.get(current, ()) if n != prev
-                    ]
-                    if not neighbors:
-                        break
-                    nxt = min(neighbors)
-                    if nxt == start:
-                        break
-                    chain.append(nxt)
-                    prev, current = current, nxt
-                closed = True
-            else:
-                # Structurally impossible under connectedness; retained
-                # so a corrupted G_c cannot be silently mislabelled.
-                continue
-
-            _emit_chain(chain, closed=closed)
-
-        # [U20 LEAD 2] One physical contour, one identity.  Where this contour
-        # and a field-spine PEAK_CHAIN are the same contour, the Contour adopts
-        # the chain's canonical anchor; where no chain samples it, the contour
-        # keeps its orientation anchor (the 26% is preserved verbatim).
-        if pending:
-            mapping: Dict[int, Any] = {}
-            if bool(getattr(P, "SPINE_IDENTITY_UNIFIED", True)):
-                chains_geo = []
-                for det in sorted(current_detections.get("PEAK_CHAIN", []),
-                                  key=_detection_sort_key):
-                    pts_k = chain_member_positions(det, anchor_positions)
-                    if len(pts_k) >= 2:
-                        chains_geo.append((det.alpha, pts_k))
-                mapping = canonical_anchor_map(
-                    [(pts_c if pts_c is not None else [], closed_c)
-                     for _det, pts_c, closed_c in pending],
-                    chains_geo,
-                )
-            self._canonical_mapped = len(mapping)
-            for i, (det, _pts, _closed) in enumerate(pending):
-                anchor = mapping.get(i)
-                emitted.append(det if anchor is None
-                               else _retarget_contour(det, anchor))
-        self._emitted_total += len(emitted)
-        return emitted
-
-def _texture_confidence(material: Any, lum_dist: Any) -> float:
-    """[U25 V5] z for a TextureBoundary: material discontinuity attenuated
-    by the luminance distance.  Pure texture (d_contrast/d_ori high, lum_dist
-    ~0) survives; a luminance-explained boundary (lum_dist >= 0.5) scores 0."""
-    _material = min(1.0, max(0.0, float(material)))
-    return _material * (1.0 - min(1.0, float(lum_dist) / 0.5))
-
-
-#: [A4#8] One 8-bit level. The floor keeps math.log finite near black: with
-#: the old +1e-9 the ratio of a 0.5 flank to a black one reached log(5e8) = 20
-#: and the value dominated every other cue.
-_LUM_FLOOR = 1.0 / 255.0
-
-
-def _dlogsf(brighter: Any, darker: Any) -> float:
-    """[U25 V6] Log-ratio of the BRIGHTER to the DARKER flank.
-
-    [A4#8] This is >= 0 by construction -- it is direction-independent BY
-    DESIGN, so it cannot also be signed. The caller therefore has to pick the
-    flanks by luminance (see `_step_field`), not by `lum_diff`'s sign.
-    """
-    return math.log(max(float(brighter), _LUM_FLOOR)
-                    / max(float(darker), _LUM_FLOOR))
-
-
-def _canonical_tolerances(step_c: Any, step_k: Any) -> Tuple[float, float]:
-    """[U25 V8] Per-population canonical-anchor tolerance: half each step."""
-    return (0.5 * float(step_c), 0.5 * float(step_k))
-
-
-def _arm_bearing_clusters(pairs: Any, tol: float) -> List[Any]:
-    """[U25 V9] Angular NMS on the arm candidate list: keep the nearest
-    neighbour per bearing cluster (separation <= tol).  Eliminates the
-    zero wrap-around gap case (wrap-around is merged)."""
-    if not pairs:
-        return []
-    ordered = sorted(pairs, key=lambda p: p[0])
-    clusters: List[List[Any]] = []
-    for p in ordered:
-        if clusters and (p[0] - clusters[-1][-1][0]) <= tol:
-            clusters[-1].append(p)
-        else:
-            clusters.append([p])
-    # wrap-around merge
-    if len(clusters) > 1:
-        last = clusters[-1]
-        first = clusters[0]
-        if (2.0 * math.pi - last[-1][0] + first[0][0]) <= tol:
-            merged = last + first
-            clusters = [merged] + clusters[1:-1]
-    # [A4#6] the key is the DISTANCE (p[3]); p[2] is the instance index.
-    return [min(cl, key=lambda p: p[3]) for cl in clusters]
-
-
-def _hub_order(G: Any, comp: Any) -> List[int]:
-    """[A4#2] Junction-hub CANDIDATES of one component, highest degree first.
-
-    A component may contain several junctions; the caller used to take
-    ``max(comp, key=degree)`` and collapse all but one.  Spatial suppression
-    happens in the lens, AFTER pass-throughs are ruled out (a pass-through must
-    not reserve the position of a real junction).
-    """
-    return sorted(
-        (n for n in comp if len(G.get(n, ())) >= 2),
-        key=lambda n: (-len(G[n]), n),
-    )
-
-
-def _is_pass_through(topo: int, n_ang: int) -> bool:
-    """[U25 V3] A two-arm straight continuation is a pass-through, not a
-    junction (topo 0, n_ang 2)."""
-    return int(topo) == 0 and int(n_ang) == 2
-
-
-def junction_family(topo: int, n_arms: int) -> str:
-    """[U20 LEAD 3] The FAMILY of one JunctionLens candidate.
-
-    The topo classes are JunctionLens' own hand-written classifier (see the
-    `topo` assignment below); this function only NAMES the family, so the
-    decision is one lookup instead of a second classifier.
-
-    Families (each a node kind with its own presence condition):
-
-    ======  ==========================================================
-    Corner  exactly two boundary arms meet at a non-collinear angle
-            (the boundary turns; nothing continues through)
-    T       exactly three arms meet and one PAIR is collinear: one
-            boundary continues through, a third terminates against it
-    Y       exactly three arms meet, no pair collinear, every gap
-            <= pi: three boundary segments meet at a common point
-    ======  ==========================================================
-
-    Residual "Junction" (kept, aliased) covers the geometries the three
-    families do not describe: the two-arm continuation (topo 0, a straight
-    boundary with no junction at all), the four-arm crossing (topo 4), the
-    five-plus star (topo 5) and the reflex three-arm figure (topo 6, all
-    three arms inside one half-plane -- a crow's foot, not a Y).
-    """
-    t = int(topo)
-    if n_arms == 2 and t == 1:
-        return "Corner"
-    if n_arms == 3 and t == 2:
-        return "T"
-    if n_arms == 3 and t == 3:
-        return "Y"
-    return JUNCTION_RESIDUAL_KIND
-
-
-def _junction_percentile(values: List[float], q: float) -> float:
-    """Deterministic q-th percentile (linear interp); transplanted from the
-    deleted binder's soft channel gate so JunctionLens keeps gating its
-    pattern edges identically without the binder."""
-    if not values:
-        return 0.0
-    s = sorted(values)
-    if len(s) == 1:
-        return float(s[0])
-    idx = q * (len(s) - 1)
-    lo = int(math.floor(idx))
-    hi = int(math.ceil(idx))
-    if lo == hi:
-        return float(s[lo])
-    return float(s[lo] + (s[hi] - s[lo]) * (idx - lo))
-
-
-def _junction_soft_gate_weight(norm_sig: float, threshold: float,
-                               band: float, noise_floor: float) -> float:
-    """Graded weight in [0,1] rising smoothly across a band around
-    `threshold` (deleted binder's `_soft_gate_weight`, transplanted)."""
-    if norm_sig <= 0.0:
-        return 0.0
-    if norm_sig <= threshold - band:
-        w = 0.0
-    elif norm_sig >= threshold + band:
-        w = 1.0
-    else:
-        w = (norm_sig - (threshold - band)) / (2.0 * band) if band > 0.0 else 1.0
-    return clamp(w, 0.0, 1.0)
-
-
-def _junction_candidate_key_bytes(key) -> bytes:
-    return serialize_tuple([serialize_value(v) for v in key])
-
-
-class JunctionLens(HigherLens):
-    """B.7 + B21 — V2 junctions over Orientation segments.
-
-    Builds an instance-level spatial graph of Orientation detections,
-    gated by pattern-level ORIENTATION_BEND/JUNCTION edges. Computes
-    a rotation-invariant shape descriptor (topology + canonical gaps)
-    anchored by the absolute reference angle of the canonical arm,
-    with arm support, arm sharpness, and pairwise angle distribution (arity 19).
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        # [Build G] Local ORIENTATION_BEND / ORIENTATION_JUNCTION channel
-        # state (the deleted binder's homeostatic gate, transplanted so
-        # this lens keeps its pattern-edge gate without the binder).
-        self._pattern_channels: Dict[str, Dict[str, Any]] = {}
-        self._pattern_steps_done: int = 0
-        self._pattern_key_cache: Dict[int, Tuple[Any, ...]] = {}
-
-    def _spine_classes(self) -> Tuple[str, ...]:
-        if getattr(P, "ORIENTATION_SPINE_WIRED", True):
-            base = ("ORIENTATION", "ORIENTATION_POL", "ORIENTATION_GABOR")
-        else:
-            base = ("ORIENTATION", "ORIENTATION_POL")
-        extra = tuple(cls for _lens, cls in
-                      (getattr(P, "ORIENTATION_SPINE_EXTRA", ()) or ()))
-        return tuple(base) + extra
-
-    def _canonical_pair_key(self, cg: Any, u: int, v: int) -> Tuple[Any, ...]:
-        table = getattr(cg, "_pattern_node_id_by_key", None) or {}
-
-        def node_key(nid: int):
-            got = self._pattern_key_cache.get(int(nid))
-            if got is not None:
-                return got
-            key = (str(nid),)
-            for k, n in table.items():
-                if int(n) == int(nid):
-                    key = (str(k[0]), bytes(k[1]))
-                    break
-            self._pattern_key_cache[int(nid)] = key
-            return key
-
-        a, b = node_key(u), node_key(v)
-        return (a, b) if a <= b else (b, a)
-
-    def _pattern_channel_gate(self, name: str, candidates, cg: Any, t: int,
-                              first_step: bool) -> List[Tuple[int, int]]:
-        """One bend/junction channel's gate: cap, soft/hard threshold with
-        hysteresis, M_prev bookkeeping and the homeostatic update --
-        the deleted binder's `_channel_process` restricted to presence
-        (this lens only ever read WHICH pairs were emitted)."""
-        cap = 9712
-        if len(candidates) > cap:
-            from heapq import nlargest
-            candidates = nlargest(
-                cap, candidates,
-                key=lambda c: (c[2], bytes(
-                    255 - b for b in _junction_candidate_key_bytes(
-                        self._canonical_pair_key(cg, c[0], c[1])))))
-        st = self._pattern_channels.get(name)
-        if st is None:
-            st = {"theta": float(P.THETA_CHANNEL_BASE_INIT), "r_bar": 0.0,
-                  "C": 0.0, "F": 0.0, "M_prev": {}, "last_seen": {}}
-            self._pattern_channels[name] = st
-        max_sig = max((c[2] for c in candidates), default=0.0)
-        passing: List[Tuple[int, int]] = []
-        if max_sig > 0.0:
-            theta_eff = clamp(
-                st["theta"] - P.ETA_CTX_CHANNEL * st["C"]
-                + P.ETA_FAT_CHANNEL * st["F"],
-                P.THETA_ACT_FLOOR, P.THETA_ACT_MAX)
-            soft = bool(getattr(P, "FE_SOFT_CHANNEL_GATE", False))
-            band = float(getattr(P, "FE_SOFT_GATE_BAND", 0.10))
-            noise_floor = float(getattr(P, "FE_SOFT_GATE_NOISE_FLOOR", 0.05))
-            norm_denom = max_sig
-            if soft:
-                norm_denom = _junction_percentile(
-                    [c[2] for c in candidates],
-                    float(getattr(P, "FE_SOFT_GATE_PERCENTILE", 0.95)))
-                if norm_denom <= 0.0:
-                    norm_denom = max_sig
-            centre_shift = float(getattr(P, "FE_SOFT_GATE_CENTRE_SHIFT", 0.0))
-            M_prev: Dict[bytes, float] = st["M_prev"]
-            passing_weights: Dict[bytes, float] = {}
-            for a_id, b_id, signal, key in candidates:
-                key_b = _junction_candidate_key_bytes(key)
-                norm_sig = signal / norm_denom if norm_denom > 0.0 else 0.0
-                if first_step:
-                    threshold = theta_eff
-                else:
-                    prev = M_prev.get(key_b, 0.0)
-                    threshold = theta_eff + P.DELTA_CHANNEL_HYST * (1 - 2 * prev)
-                if soft:
-                    w = _junction_soft_gate_weight(
-                        norm_sig, threshold + centre_shift, band, noise_floor)
-                    if w >= noise_floor:
-                        passing.append((a_id, b_id))
-                        passing_weights[key_b] = w
-                else:
-                    if norm_sig >= threshold:
-                        passing.append((a_id, b_id))
-                        passing_weights[key_b] = 1.0
-            new_M_prev = dict(M_prev)
-            for _a, _b, _s, key in candidates:
-                key_b = _junction_candidate_key_bytes(key)
-                new_M_prev[key_b] = passing_weights.get(key_b, 0.0)
-                st["last_seen"][key_b] = t
-            if len(new_M_prev) > 50_000:
-                to_drop = len(new_M_prev) - 25_000
-                ordered = sorted(new_M_prev.keys(),
-                                 key=lambda k: (st["last_seen"].get(k, -1), k))
-                for k in ordered[:to_drop]:
-                    new_M_prev.pop(k, None)
-                    st["last_seen"].pop(k, None)
-            st["M_prev"] = new_M_prev
-        emitted = len(passing)
-        n_active = len(candidates)
-        r = emitted / (n_active + P.EPSILON) if n_active > 0 else 0.0
-        st["r_bar"] = (1.0 - P.KAPPA_R_CHANNEL) * st["r_bar"] + P.KAPPA_R_CHANNEL * r
-        st["theta"] = clamp(
-            st["theta"] + P.KAPPA_CHANNEL_THETA * (st["r_bar"] - P.RHO_CHANNEL_TARGET),
-            P.THETA_CHANNEL_MIN, P.THETA_CHANNEL_MAX)
-        had = 1.0 if emitted > 0 else 0.0
-        st["C"] = (1.0 - P.KAPPA_C_CHANNEL) * st["C"] + P.KAPPA_C_CHANNEL * had
-        st["F"] = P.BETA_F_CHANNEL * st["F"] + (1.0 - P.BETA_F_CHANNEL) * had
-        return passing
-
-    def _local_pattern_edges(self, concept_graph: Any, orient_dets, det_to_nid,
-                             anchor_positions, extraction_scale, t) -> Set[Tuple[int, int]]:
-        """Bend/junction pattern pairs computed locally (Build G).
-
-        Replicates the deleted binder's `_run_orientation_angle_relation`
-        candidate generation + channel gate, restricted to the pairs this
-        lens can use.  Returns empty when the binder's own early returns
-        would have fired (no positions / <2 anchors / no scale)."""
-        if not anchor_positions or len(anchor_positions) < 2:
-            return set()
-        if extraction_scale <= 0.0:
-            return set()
-        spine_classes = self._spine_classes()
-        rep: Dict[Any, Any] = {}
-        rep_idx: Dict[Any, int] = {}
-        for i, d in enumerate(orient_dets):
-            if d.sigma.class_ not in spine_classes:
-                continue
-            if d.alpha not in anchor_positions:
-                continue
-            if d.alpha not in rep:
-                rep[d.alpha] = d
-                rep_idx[d.alpha] = i
-        anchors = sorted(rep.keys(), key=serialize_value)
-        if len(anchors) < 2:
-            return set()
-        if len(anchors) > 4096:
-            anchors = anchors[:4096]
-        tau_gap = P.ORIENTATION_ANGLE_RELATION_KAPPA * extraction_scale
-        sigma_theta = P.ORIENTATION_ANGLE_RELATION_SIGMA_THETA
-        bend: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        junc: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        # [Build G speed] The binder scanned ALL anchor pairs and rejected
-        # dist > 3*tau_gap; a grid of cell 3*tau_gap examines exactly the
-        # pairs that can pass that gate, so the candidate set (and hence
-        # the gate outcome) is identical -- only the wasted tests are gone.
-        reach = 3.0 * tau_gap
-        cell = reach if reach > 0 else 1.0
-        thetas: List[float] = []
-        nids: List[Any] = []
-        for a in anchors:
-            d = rep[a]
-            thetas.append(orientation_theta_radians(d.sigma)
-                          if len(d.sigma.quantized) >= 1 else 0.0)
-            nids.append(det_to_nid.get(rep_idx[a])
-                        if len(d.sigma.quantized) >= 1 else None)
-        grid: Dict[Tuple[int, int], List[int]] = defaultdict(list)
-        for ii, a in enumerate(anchors):
-            pa = anchor_positions[a]
-            grid[(int(pa[0] // cell), int(pa[1] // cell))].append(ii)
-        for ii in range(len(anchors)):
-            nid_a = nids[ii]
-            if nid_a is None:
-                continue
-            pa = anchor_positions[anchors[ii]]
-            theta_a = thetas[ii]
-            cx, cy = int(pa[0] // cell), int(pa[1] // cell)
-            for gx in (cx - 1, cx, cx + 1):
-                for gy in (cy - 1, cy, cy + 1):
-                    for jj in grid.get((gx, gy), ()):
-                        if jj <= ii:
-                            continue
-                        nid_b = nids[jj]
-                        if nid_b is None or nid_b == nid_a:
-                            continue
-                        d_theta = abs(theta_a - thetas[jj])
-                        d_theta = min(d_theta, math.pi - d_theta)
-                        in_bend = math.pi / 6.0 <= d_theta < math.pi / 3.0
-                        in_junc = math.pi / 3.0 <= d_theta <= math.pi / 2.0
-                        if not (in_bend or in_junc):
-                            continue
-                        pb = anchor_positions[anchors[jj]]
-                        dist = math.hypot(pb[0] - pa[0], pb[1] - pa[1])
-                        if dist > reach:
-                            continue
-                        centre = (math.pi / 4.0 if in_bend
-                                  else 5.0 * math.pi / 12.0)
-                        signal = (math.exp(-((d_theta - centre) / sigma_theta) ** 2)
-                                  * math.exp(-dist / (tau_gap + P.EPSILON)))
-                        if signal <= 0.0:
-                            continue
-                        a_id, b_id = ((nid_a, nid_b) if nid_a < nid_b
-                                      else (nid_b, nid_a))
-                        (bend if in_bend else junc).append(
-                            (a_id, b_id, signal, (a_id, b_id)))
-        first_step = self._pattern_steps_done == 0
-        out: Set[Tuple[int, int]] = set()
-        for name, cands in (("ORIENTATION_BEND", bend),
-                            ("ORIENTATION_JUNCTION", junc)):
-            for a_id, b_id in self._pattern_channel_gate(
-                    name, cands, concept_graph, t, first_step):
-                out.add((a_id, b_id))
-                out.add((b_id, a_id))
-        self._pattern_steps_done += 1
-        return out
-
-    def step(
-        self,
-        t: int,
-        concept_graph: Any,
-        sig_provider: Any,
-        anchor_positions: Dict[Any, Tuple[float, ...]],
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
-        current_detections: Dict[str, List[Detection]],
-        extraction_scale: float = 0.0,
-        envelope_mask: Optional[
-            Tuple[Tuple[float, float, float, float], ...]
-        ] = None,
-        observation: Optional[Any] = None,
-        update_homeostasis: bool = True,
-        object_envelope: Optional[
-            Tuple[float, float, float, float]
-        ] = None,
-        scale_level: int = 0,
-    ) -> List[Detection]:
-        if extraction_scale <= 0.0:
-            self._skipped_no_position += 1
-            return []
-
-        # [U21] The same member set the continuity edges join: every family
-        # that IS an oriented segment, so the pattern edges laid over the
-        # polarised family are visible here as well as the GABOR geometry
-        # (the two families occupy DISJOINT anchor sets -- measured 0 shared
-        # anchors -- so this is a union, not a merge of two views of one
-        # segment).
-        if getattr(P, "ORIENTATION_SPINE_WIRED", True):
-            orient_dets = sorted(
-                [d for _kind in _ORIENTATION_FAMILY_KINDS
-                 for d in (current_detections.get(_kind, []) or [])],
-                key=_detection_sort_key,
-            )
-        else:
-            orient_dets = sorted(
-                current_detections.get("Orientation", []),
-                key=_detection_sort_key,
-            )
-        if not orient_dets:
-            return []
-
-        det_to_nid: Dict[int, int] = {}
-        for i, det in enumerate(orient_dets):
-            # [Audit] < 3, matching orientation_representatives: every
-            # spine-family class has arity >= 3 (ORIENTATION 3,
-            # ORIENTATION_POL/SEGMENT 4, GABOR 7), and nothing
-            # downstream of this lens reads quantized[2] (angles come
-            # from anchor geometry; theta reads are name-based and
-            # length-guarded) -- a 2-slot row is malformed, not a
-            # leaner spelling of a family member.
-            if len(det.sigma.quantized) < 3:
-                continue
-            nid = concept_graph.get_or_create_pattern_node(
-                det.k,
-                salted_sig_hash(det.k, _node_signature_hash(det.sigma),
-                                getattr(det, 'alpha', None)), signature=det.sigma
-            )
-            det_to_nid[i] = nid
-
-        pattern_edges: Set[Tuple[int, int]] = set()
-        for nid in set(det_to_nid.values()):
-            for edge in concept_graph.get_outgoing_edges(nid):
-                if edge.edge_type in (EdgeType.ORIENTATION_BEND, EdgeType.ORIENTATION_JUNCTION):
-                    pattern_edges.add((nid, edge.child))
-                    pattern_edges.add((edge.child, nid))
-            for edge in concept_graph.get_incoming_edges(nid):
-                if edge.edge_type in (EdgeType.ORIENTATION_BEND, EdgeType.ORIENTATION_JUNCTION):
-                    pattern_edges.add((edge.parent, nid))
-                    pattern_edges.add((nid, edge.parent))
-
-        # [Build G] The binder that used to lay these pattern edges is
-        # deleted; compute the bend/junction pairs locally and union them
-        # with any edges a caller did lay down (legacy callers).
-        pattern_edges |= self._local_pattern_edges(
-            concept_graph, orient_dets, det_to_nid, anchor_positions,
-            extraction_scale, t)
-
-        G_j: Dict[int, Set[int]] = defaultdict(set)
-        junction_radius = getattr(P, "KAPPA_JUNCTION_RADIUS", 2.0) * extraction_scale
-        cell_size = max(junction_radius, 1e-6)
-        metric_epsilon = 1e-3 * max(junction_radius, 1e-6)
-
-        grid: Dict[Tuple[int, int], List[int]] = defaultdict(list)
-        for i, det in enumerate(orient_dets):
-            if i not in det_to_nid:
-                continue
-            pos = anchor_positions.get(det.alpha)
-            if pos and len(pos) >= 2:
-                cell = (int(pos[0] // cell_size), int(pos[1] // cell_size))
-                grid[cell].append(i)
-
-        for i, det in enumerate(orient_dets):
-            if i not in det_to_nid:
-                continue
-            pos_i = anchor_positions.get(det.alpha)
-            if not pos_i or len(pos_i) < 2:
-                continue
-            cell = (int(pos_i[0] // cell_size), int(pos_i[1] // cell_size))
-            nid_i = det_to_nid[i]
-
-            for dx in (-1, 0, 1):
-                for dy in (-1, 0, 1):
-                    for j in grid.get((cell[0] + dx, cell[1] + dy), []):
-                        if i >= j:
-                            continue
-                        nid_j = det_to_nid[j]
-                        if (nid_i, nid_j) not in pattern_edges:
-                            continue
-                        pos_j = anchor_positions.get(orient_dets[j].alpha)
-                        if not pos_j or len(pos_j) < 2:
-                            continue
-                        if _pos_dist(pos_i, pos_j) <= junction_radius:
-                            G_j[i].add(j)
-                            G_j[j].add(i)
-
-        CONTINUITY_NBR = _collect_continuity_neighbours(
-            concept_graph, orient_dets, det_to_nid, anchor_positions,
-            junction_radius, grid
+        regions: List[Dict[str, Any]],
+        image_shape: Tuple[int, int],
+        contours: Optional[List[Dict[str, Any]]] = None,
+    ):
+        self.view_meta = None  # [Stage 5] instance-level view metadata
+        self._regions = list(regions)
+        self._N = len(self._regions)
+        self._h, self._w = image_shape
+        # [O1] THE PIXEL CONSTANTS BELOW GO THROUGH THE FRONT-END SCALE.
+        # The region adjacency graph used bare pixel constants (2 px of
+        # hypercolumn overlap, 10 px of contour margin, 4 px of contour
+        # proximity) while the rest of the front end scales every pixel
+        # threshold by _front_end_scale(h, w).  At 512^2 those constants
+        # are half-size relative to the structure; at 128^2 they are
+        # double.  The 256-vs-512 contract therefore held for the contour
+        # extraction and NOT for the region graph.
+        self._fe_scale = _front_end_scale(self._h, self._w)
+        self._contours = list(contours) if contours is not None else []
+
+        # [Stage 1.2] Explicit two-stream categorization:
+        # structural = boundary contours/junctions, surface = hypercolumns.
+        self._structural_anchors: FrozenSet[int] = frozenset(
+            i for i, r in enumerate(self._regions) if r.get("is_boundary", False)
+        )
+        self._surface_anchors: FrozenSet[int] = frozenset(
+            i for i, r in enumerate(self._regions) if not r.get("is_boundary", False)
         )
 
-        visited: Set[int] = set()
-        components: List[Set[int]] = []
-        for start in sorted(G_j.keys()):
-            if start in visited:
+        # [Stage 1.2] (contour_anchor, surface_anchor, signal) contacts used
+        # by Binder._run_stream_binding to emit cross-stream PART_CONTENT.
+        self._contour_surface_contacts: List[Tuple[int, int, float]] = []
+
+        if self._N > 0:
+            cents = np.array([r["centroid"] for r in self._regions], dtype=np.float64)
+            rads = np.array([r["radius_px"] for r in self._regions], dtype=np.float64)
+            is_bnd = np.array([bool(r.get("is_boundary", False)) for r in self._regions], dtype=bool)
+
+            hyper_idx = np.where(~is_bnd)[0]
+            bnd_idx = np.where(is_bnd)[0]
+
+            if len(bnd_idx) > 0:
+                # [Stage 1.2] Resolve polylines safely: primary path reads
+                # self._contours via the region's _contour_idx; falls back to
+                # the region's own boundary_polyline (region-built obs).
+                # NOTE: the draft gated this block on `and self._contours`,
+                # which would silently disable all contour adjacency for
+                # from_regions() observations lacking a contours list.
+                bnd_polys: List[Optional[np.ndarray]] = []
+                for orig_b in bnd_idx:
+                    r_b = self._regions[orig_b]
+                    ci = r_b.get("_contour_idx")
+                    poly_raw = None
+                    if ci is not None and 0 <= ci < len(self._contours):
+                        poly_raw = self._contours[ci].get("polyline")
+                    if not poly_raw:
+                        poly_raw = r_b.get("boundary_polyline")
+                    bnd_polys.append(
+                        np.array(poly_raw, dtype=np.float64)
+                        if poly_raw and len(poly_raw) >= 2 else None
+                    )
+
+                # Contour-to-hypercolumn contact + stream-binding contacts
+                for b_local, orig_b in enumerate(bnd_idx):
+                    poly = bnd_polys[b_local]
+                    if poly is None or len(poly) < 2:
+                        continue
+                    # [Audit] the bbox margin must admit every hypercolumn
+                    # whose own radius could reach this contour: a
+                    # content-window node carries radius_px up to
+                    # CONTENT_WINDOW_MAX_PX * _fe_scale (48), so the old
+                    # fixed 10*_fe_scale margin silently dropped
+                    # contacts the distance gate below would have kept.
+                    if len(hyper_idx):
+                        _margin = (float(max(float(rads[_hi])
+                                             for _hi in hyper_idx))
+                                   + 2.0 * self._fe_scale)
+                    else:
+                        _margin = 10.0 * self._fe_scale
+                    p_min = poly.min(axis=0) - _margin
+                    p_max = poly.max(axis=0) + _margin
+                    for orig_h in hyper_idx:
+                        hc = cents[orig_h]
+                        if not (p_min[0] <= hc[0] <= p_max[0] and p_min[1] <= hc[1] <= p_max[1]):
+                            continue
+                        d_vert = np.hypot(poly[:, 0] - hc[0], poly[:, 1] - hc[1])
+                        min_d = float(d_vert.min())
+                        hc_rad = float(rads[orig_h])
+                        if min_d <= (hc_rad + 2.0 * self._fe_scale):
+                            # [Stage 1.2] populate cross-stream contacts
+                            sig = 1.0 - clamp(min_d / (hc_rad + 1e-6), 0.0, 1.0)
+                            self._contour_surface_contacts.append(
+                                (orig_b, orig_h, sig)
+                            )
+
+        # [v9] T-junction detection on the final region list.
+        self._t_junctions = _detect_t_junctions(self._regions)
+        # [Build C1] 3D-vertex / corner junction subtypes (Y/L/ARROW) from the
+        # same observation-owned contour geometry.
+        self._vertex_junctions = _detect_vertex_junctions(
+            self._regions, scale=self._fe_scale)
+
+        # [U30] 2.5D ontology ruling: intermediate computation, not a node.
+        # Memoised observation-level cache of the SurfaceFragment field
+        # (content-hash keyed, like ``_contour_field_cache``).  Emitters read
+        # this slot instead of rebuilding the field per call; nodes stop
+        # carrying fragments as graph-identity detections.
+        self._surface_fragment_cache = None
+        self._surface_fragment_cache_key = None
+
+
+    def num_atoms(self) -> int:
+        return self._N
+
+
+
+
+
+
+
+    # --- Contour accessors ---
+    def get_luminance(self) -> Optional[Any]:
+        """The adapted luminance plane consumed by the front end, or None.
+
+        Prefers the plane the Gabor bank actually ran on (`_lum_adapted`,
+        i.e. after luminance_adapt); falls back to the raw image's first
+        channel for region-built observations that never adapted one.
+        """
+        lum = getattr(self, "_lum_adapted", None)
+        if lum is not None:
+            return lum
+        raw = getattr(self, "_raw_image", None)
+        if raw is not None and getattr(raw, "ndim", 0) >= 2:
+            return raw[..., 0]
+        return None
+
+    def get_contours(self) -> List[Dict[str, Any]]:
+        """Return the list of association-field contour dicts attached at
+        construction time. Each dict has keys: polyline, theta_profile,
+        strength_profile, length, is_closed."""
+        return list(self._contours)
+
+    def get_contour_polyline(self, contour_idx: int) -> Optional[List[Tuple[int, int]]]:
+        """Return the pixel polyline for contour ``contour_idx``, or None."""
+        if 0 <= contour_idx < len(self._contours):
+            return self._contours[contour_idx].get("polyline")
+        return None
+
+    def get_contour_count(self) -> int:
+        """Number of contours attached to this observation."""
+        return len(self._contours)
+
+    # --- [Stage 1.2] STREAM ACCESSORS ---
+    def get_structural_anchors(self) -> FrozenSet[int]:
+        """Boundary contour / junction anchors (structural stream)."""
+        return self._structural_anchors
+
+    def get_surface_anchors(self) -> FrozenSet[int]:
+        """Hypercolumn anchors (surface stream)."""
+        return self._surface_anchors
+
+    def get_contour_surface_contacts(self) -> List[Tuple[int, int, float]]:
+        """(contour_anchor, surface_anchor, signal) cross-stream contacts."""
+        return list(self._contour_surface_contacts)
+
+    # --- Micro-Lens Accessors queried by lenses.py ---
+    # [M60 / AUDIT A2] ABSTENTION OVER FABRICATION.
+    #
+    # These four fields used to fall back to a CONSTANT when a region had no real
+    # measurement (0.5 circularity, 0.1 complexity, 0.0 roughness, 1.0 isotropy).
+    # Because every non-boundary content region on `rich=False` carries the
+    # placeholder constants written by `hypercolumn_regions`, Boundary and Texture
+    # were emitting nodes built entirely from invented values -- thousands of them --
+    # and EDGE_TEXTURE_BOUNDARY then compared one fabrication against another. A
+    # cortex does not hallucinate a circularity; it abstains. These return None when
+    # the measurement is absent, and the lenses skip the anchor.
+    #
+    # A None is also what the region dict itself now stores, so `r.get(k)` and the
+    # accessor agree.
+    def get_circularity(self, u: int) -> Optional[float]:
+        if not 0 <= u < self._N:
+            return None
+        v = self._regions[u].get("circularity")
+        return None if v is None else float(v)
+
+    def get_complexity(self, u: int) -> Optional[float]:
+        if not 0 <= u < self._N:
+            return None
+        v = self._regions[u].get("complexity")
+        return None if v is None else float(v)
+
+    def get_roughness(self, u: int) -> Optional[float]:
+        if not 0 <= u < self._N:
+            return None
+        v = self._regions[u].get("roughness")
+        return None if v is None else float(v)
+
+    def get_isotropy(self, u: int) -> Optional[float]:
+        if not 0 <= u < self._N:
+            return None
+        v = self._regions[u].get("isotropy")
+        return None if v is None else float(v)
+
+    def get_elongation(self, u: int) -> Optional[float]:
+        if not 0 <= u < self._N:
+            return None
+        v = self._regions[u].get("elongation")
+        return None if v is None else float(v)
+
+    def get_radius(self, u: int) -> float:
+        return self._regions[u]["radius_norm"] if 0 <= u < self._N else 0.1
+
+    def get_extraction_scale(self) -> float:
+        """[PHASE B] Step 4. Median region radius in PIXELS — the same units
+        get_positions() returns (centroid pixel coordinates).
+
+        Deliberately reads `_regions[i]["radius_px"]` rather than going
+        through `get_radius()`, which returns `radius_norm` (a 0-1
+        normalized value). Using the normalized form here would put the
+        scale three orders of magnitude below the positions it has to be
+        commensurate with.
+        """
+        radii = []
+        for r in self._regions:
+            rp = r.get("radius_px")
+            if rp is None:
                 continue
-            comp: Set[int] = set()
-            stack = [start]
-            visited.add(start)
-            while stack:
-                x = stack.pop()
-                comp.add(x)
-                for y in sorted(G_j.get(x, ())):
-                    if y not in visited:
-                        visited.add(y)
-                        stack.append(y)
-            components.append(comp)
-
-        emitted: List[Detection] = []
-        for comp in components:
-            if len(comp) < 3:
+            try:
+                v = float(rp)
+            except (TypeError, ValueError):
                 continue
+            if math.isfinite(v) and v > 0.0:
+                radii.append(v)
+        if not radii:
+            return 0.0
+        radii.sort()
+        mid = len(radii) // 2
+        if len(radii) % 2 == 1:
+            return radii[mid]
+        return 0.5 * (radii[mid - 1] + radii[mid])
 
-            # [A4#2] EVERY hub candidate, not one per component.
-            accepted_hubs: List[Tuple[float, float]] = []
-            for hub_idx in _hub_order(G_j, comp):
-                hub_neighbors = sorted(G_j[hub_idx])
-                hub_pos = anchor_positions.get(orient_dets[hub_idx].alpha)
-                if not hub_pos or len(hub_pos) < 2:
-                    continue
+    def get_anchor_rgb(self, u: int) -> Optional[Tuple[float, float, float]]:
+        # [M57 / 3.10] CONTENT NODES ARE NOT LATTICE CELLS, and the lattice measured every
+        # region's `mean_rgb` in its own feature pass.  A content node carries the colour of the
+        # surface it was measured on; a node with no measurement ABSTAINS (None), it does not
+        # raise, and nothing is invented for it.
+        if not (0 <= u < self._N):
+            return None
+        rgb = self._regions[u].get("mean_rgb")
+        if rgb is None:
+            return None
+        return tuple(float(c) for c in rgb)
 
-                pairs: List[Tuple[float, Any, int, float]] = []
-                seen_anchors: Set[Any] = set()
-                for j in hub_neighbors:
-                    a = orient_dets[j].alpha
-                    if a in seen_anchors:
-                        continue
-                    pos_j = anchor_positions.get(a)
-                    if not pos_j or len(pos_j) < 2:
-                        continue
-                    dx = pos_j[0] - hub_pos[0]
-                    dy = pos_j[1] - hub_pos[1]
-                    if math.hypot(dx, dy) <= metric_epsilon:
-                        continue
-                    seen_anchors.add(a)
-                    # [A4#10] The arm tangent was computed here and NEVER read (it
-                    # gated nothing), so the call did work and could raise on a
-                    # malformed signature. The arm is accepted; the bearing
-                    # clustering below governs the count (V4 stays relaxed).
-                    # [A4#6] carry the DISTANCE: the cluster key is the nearest
-                    # neighbour per bearing, not the lowest instance index.
-                    pairs.append((math.atan2(dy, dx) % (2 * math.pi), a, j,
-                                  math.hypot(dx, dy)))
+    def get_position(self, u: int) -> List[float]:
+        # Macro-envelope-normalized address (rel_x/rel_y in [0, 1] mapped
+        # back to [-1, 1]): view-stable spatial address per Patch 2.
+        if 0 <= u < self._N:
+            rx = self._regions[u].get("rel_x", 0.5)
+            ry = self._regions[u].get("rel_y", 0.5)
+            return [2.0 * rx - 1.0, 2.0 * ry - 1.0, 0.0]
+        return [0.0, 0.0, 0.0]
 
-                # [A4#6] This helper existed and was never called, so two arms on
-                # nearly the same bearing still counted as two arms (a 2-arm
-                # corner scored as a 3-arm T). Tolerance is PROVISIONAL.
-                pairs = _arm_bearing_clusters(
-                    pairs, float(P.JUNCTION_ARM_CLUSTER_TOL))
-                n_ang = len(pairs)
-                if n_ang < 2:
-                    continue
+    def get_positions(self) -> Dict[int, Tuple[float, float, float]]:
+        return {i: (self._regions[i]["centroid"][0], self._regions[i]["centroid"][1], 0.0) for i in range(self._N)}
 
-                self._candidates_evaluated += 1
+    def get_boundary_polyline(
+        self, u: int
+    ) -> Optional[List[Tuple[int, int]]]:
+        """[v9] Ordered boundary polyline for region u, or None if the
+        trace failed OR the polyline is below
+        ORIENTATION_SEGMENT_MIN_POLYLINE."""
+        if 0 <= u < self._N:
+            poly = self._regions[u].get("boundary_polyline")
+            if poly and len(poly) >= P.ORIENTATION_SEGMENT_MIN_POLYLINE:
+                return poly
+        return None
 
-                pairs.sort(key=lambda p: (p[0], serialize_value(p[1])))
-                angles = [p[0] for p in pairs]
-                member_anchors = [p[1] for p in pairs]
-                arm_idx = [p[2] for p in pairs]
+    def get_chain_id(self, u: int) -> Optional[int]:
+        """[v9] Chain identity for region u. Always None under v10
+        (chaining removed)."""
+        if 0 <= u < self._N:
+            return self._regions[u].get("chain_id")
+        return None
 
-                gaps: List[float] = []
-                for i in range(n_ang):
-                    g = (angles[(i + 1) % n_ang] - angles[i]) % (2 * math.pi)
-                    gaps.append(g)
+    def get_chain_bounds(self, u: int) -> Optional[Tuple[float, float]]:
+        """[v9] (chain_pos_start, chain_pos_end) for region u. Always
+        (0.0, 1.0) under v10 (singleton chains)."""
+        if 0 <= u < self._N:
+            r = self._regions[u]
+            return (
+                r.get("chain_pos_start", 0.0),
+                r.get("chain_pos_end", 1.0),
+            )
+        return None
 
-                gap_bins_for_sort = [
-                    math.floor(g * _JUNCTION_CANONICAL_BINS / (2 * math.pi))
-                    for g in gaps
-                ]
-                rotations = [
-                    tuple(gap_bins_for_sort[i:] + gap_bins_for_sort[:i])
-                    for i in range(n_ang)
-                ]
-                min_seq = min(rotations)
-                indices = [i for i, r in enumerate(rotations) if r == min_seq]
-                min_shift = indices[0]
-                ref_is_unambiguous = len(indices) == 1
+    def get_t_junctions(
+        self,
+    ) -> List[Tuple[int, int, Tuple[float, float], float]]:
+        """[v9] Precomputed T-junctions. Entries are
+        (stem_region_idx, top_region_idx, contact_point, confidence)."""
+        return list(getattr(self, "_t_junctions", []))
 
-                angles = angles[min_shift:] + angles[:min_shift]
-                gaps = gaps[min_shift:] + gaps[:min_shift]
-                member_anchors = member_anchors[min_shift:] + member_anchors[:min_shift]
-                arm_idx = arm_idx[min_shift:] + arm_idx[:min_shift]
+    def get_vertex_junctions(
+        self,
+    ) -> List[Tuple[str, Tuple[float, float], float]]:
+        """[Build C1] Precomputed 3D-vertex / corner junctions from the
+        observation's own contour geometry. Entries are
+        (subtype, contact_point, confidence) with subtype in {"Y","L","ARROW"}."""
+        return list(getattr(self, "_vertex_junctions", []))
 
-                ref_theta = angles[0]
+    def get_orientation(self, u: int) -> Optional[Tuple[float, float]]:
+        """[v8] (angle, elongation) of the region's major axis.
+        angle ∈ [0, π), elongation ∈ [0, 1]. None if unavailable."""
+        if 0 <= u < self._N:
+            r = self._regions[u]
+            # [M60 / AUDIT A2] BOTH channels must be measured. `elongation` is now
+            # None where nothing was measured; `float(None)` used to be impossible
+            # only because a constant was there instead.
+            if (r.get("major_axis_angle") is not None
+                    and r.get("elongation") is not None):
+                return (float(r["major_axis_angle"]), float(r["elongation"]))
+        return None
 
-                topo = 0
-                if n_ang == 2:
-                    gap = min(gaps[0], 2 * math.pi - gaps[0])
-                    if abs(gap - math.pi) < P.JUNCTION_COLLINEAR_TOL:
-                        topo = 0
-                    else:
-                        topo = 1
-                elif n_ang == 3:
-                    tol = P.JUNCTION_COLLINEAR_TOL
-                    if any(abs(g - math.pi) < tol for g in gaps):
-                        topo = 2
-                    elif max(gaps) > math.pi + tol:
-                        topo = 6
-                    else:
-                        topo = 3
-                elif n_ang == 4:
-                    diff_0_2 = (angles[2] - angles[0]) % (2 * math.pi)
-                    diff_1_3 = (angles[3] - angles[1]) % (2 * math.pi)
-                    pair_0_opposite = abs(diff_0_2 - math.pi) < P.JUNCTION_COLLINEAR_TOL
-                    pair_1_opposite = abs(diff_1_3 - math.pi) < P.JUNCTION_COLLINEAR_TOL
-                    if pair_0_opposite and pair_1_opposite:
-                        topo = 4
-                    else:
-                        topo = 0
+    def get_b4_sig(self, u: int) -> Optional[TypedSignature]:
+        """Return the V2 second-order texture signature for region u.
+        Bounds-checked: returns None for invalid index or missing signature."""
+        if not isinstance(u, int) or u < 0 or u >= self._N:
+            return None
+        r = self._regions[u]
+        sig = r.get("b4_sig")
+        if sig is None:
+            return None
+        if isinstance(sig, TypedSignature):
+            return sig
+        nt = getattr(P, "GABOR_N_THETA", 12)
+        nsf = getattr(P, "GABOR_N_SF", 5)
+        cls_name = r.get("b4_class", f"TEXTURE_RICH_{nt}_{nsf}")
+        return TypedSignature(
+            kind="CANONICAL",
+            class_=cls_name,
+            relation="SECOND_ORDER_STATS",
+            quantized=tuple(float(x) for x in sig),
+        )
+
+    def get_b1_sig(self, u: int) -> Optional[TypedSignature]:
+        """Return the V1 hypercolumn orientation signature for region u.
+        Bounds-checked: returns None for invalid index or missing signature."""
+        if not isinstance(u, int) or u < 0 or u >= self._N:
+            return None
+        r = self._regions[u]
+        sig = r.get("b1_sig")
+        pop = r.get("b1_population")
+        if sig is None:
+            return None
+        if isinstance(sig, TypedSignature):
+            return sig
+        nt = getattr(P, "GABOR_N_THETA", 12)
+        nsf = getattr(P, "GABOR_N_SF", 5)
+        cls_name = r.get("b1_class", f"ORIENTATION_RICH_{nt}_{nsf}")
+        return TypedSignature(
+            kind="CANONICAL",
+            class_=cls_name,
+            relation="HYPERCOLUMN_POPULATION",
+            quantized=tuple(float(x) for x in sig),
+            population=tuple(tuple(float(v) for v in axis) for axis in pop) if pop else (),
+        )
+
+    # ------------------------------------------------------------------
+    # [V9 Phase 4b / draft B.6] Pixel-to-graph entry point + front-end
+    # accessors. The region-primary constructor above is the live entry
+    # (unchanged, byte-for-byte); these add the raw-image path alongside
+    # it, per ruling (a). See the schema-delta report in the register:
+    # the draft's assumed region keys already exist here.
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def from_image(cls, raw_image, *,
+                   contours=None, rich: bool = True):
+        """Pixel-to-graph bridge: run the two-stream front-end.
+
+        Stream 1 (content): the keypoints, the contour flanks and the dense content cells,
+        via `content_anchored_points`.
+        Stream 2 (Association field): extracts curvilinear contours via
+        _extract_association_field_contours().
+
+        The two region sets are merged into ``all_regions`` and passed to
+        the constructor as ``regions`` + ``contours``.
+
+        When ``contours`` is passed explicitly (e.g. from a pre-computed
+        cache), the contour region dicts are appended as boundary entities.
+
+        ``rich=False`` skips the per-region rich-signature machinery
+        (B1/B4 signatures, pooled Gabor, ON/OFF populations). Contours,
+        the shock skeleton, and the aspect descriptor are computed from the
+        SAME Gabor complex-energy map, so with rich=False the contours and
+        descriptors are bit-identical to rich=True -- only the per-region
+        response dicts are absent (get_gabor_responses returns None). The
+        gate/cache paths only read contours, so they use rich=False for a
+        ~3x speedup; ~73% of from_image's runtime was this machinery.
+
+        Region-built instances (via from_regions) carry no stored
+        responses: ``get_gabor_responses`` returns None for them.
+        """
+        h, w = raw_image.shape[:2]
+        # [U30 D5a] The contract, in its exact form: INTEGER/8-integer
+        # input images are normalised to float32 in [0, 1] exactly the way
+        # opponent_channels and illuminant_estimate do it (/255). Float
+        # inputs pass through UNTOUCHED — re-quantising a float64 image to
+        # float32 at this boundary changes the bytes the V1 cache keys on,
+        # silently breaking the byte-identical nature of the reuse pin
+        # (tests/perception/test_field_threads_and_cache.py). Everything
+        # below this line (opponent_channels, color_constancy, retinex,
+        # luminance) reads from the identity path for floats and from the
+        # pinned path for ints.
+        if raw_image.dtype == np.uint8 or np.issubdtype(raw_image.dtype, np.integer):
+            raw_image = raw_image.astype(np.float32) / 255.0
+        else:
+            raw_image = np.asarray(raw_image)
+
+        # --- Front-end: opponent colour + retinex ---
+        opponent = opponent_channels(raw_image)
+        corrected_rgb = color_constancy(raw_image, P.ILLUMINANT_TOP_FRAC)
+        corrected_opp = opponent_channels(corrected_rgb)
+        rg_contrast = color_contrast(
+            corrected_opp[..., 1], P.COLOR_CONTRAST_RADIUS
+        )
+        by_contrast = color_contrast(
+            corrected_opp[..., 2], P.COLOR_CONTRAST_RADIUS
+        )
+        retinex_res = compute_opponent_retinex(raw_image, extraction_scale=5.0)
+
+        lum_raw = opponent[..., 0]
+        lum = luminance_adapt(lum_raw)
+        # [Scale-relative front end] Pixel constants in the contour tracer and
+        # the Gabor cycles-per-pixel band are scaled to this frame's diagonal;
+        # 1.0 at the 256x256 reference, so reference-resolution behaviour is
+        # unchanged.
+        _fe_scale = _front_end_scale(h, w)
+        bank = GaborBank.build_default(_fe_scale)
+        _lum_resp = compute_responses(bank, lum)
+        simple = _lum_resp["simple"]
+        complex_ = _lum_resp["complex"]
+        phase = _lum_resp["phase"]
+        # [M60 / AUDIT A1] PURE LUMINANCE QUADRATURE, kept separate.
+        #
+        # `simple` below is max-combined with the chromatic simple responses so the
+        # contour tracer sees isoluminant boundaries. That is right for the TRACER
+        # and wrong for POLARITY: PolarityLens._field_quadrature_at reads simple to
+        # split ON from OFF, and a red/green or blue/yellow simple cell is a
+        # chromatic-opponency phase, not a luminance ON/OFF phase. Without this
+        # copy, fixing the V1 cache (below) would leak rg/by phase into the
+        # ON/OFF split and conflate colour opponency with contrast polarity.
+        simple_lum = simple
+        if bool(getattr(P, "CHROMATIC_ORIENTED_BANK", False)):
+            # The linear-light opponent planes already share the luminance
+            # bank's input scale; do not divide their responses by 255 again.
+            _opp = opponent
+            _rg_plane = np.asarray(_opp[..., 1], dtype=np.float32)
+            _by_plane = np.asarray(_opp[..., 2], dtype=np.float32)
+            _rg_r = compute_responses(bank, _rg_plane)
+            _by_r = compute_responses(bank, _by_plane)
+            _rg_c = _rg_r["complex"]
+            _by_c = _by_r["complex"]
+            _m_rg = _rg_c > complex_
+            complex_ = np.where(_m_rg, _rg_c, complex_)
+            phase = np.where(_m_rg, _rg_r["phase"], phase)
+            simple = np.where(_m_rg[:, :, None, :, :], _rg_r["simple"], simple)
+            _m_by = _by_c > complex_
+            complex_ = np.where(_m_by, _by_c, complex_)
+            phase = np.where(_m_by, _by_r["phase"], phase)
+            simple = np.where(_m_by[:, :, None, :, :], _by_r["simple"], simple)
+        # [M60 / AUDIT A1] AND ON THE OBSERVATION ITSELF.
+        #
+        # The module-level cache above is a ONE-ENTRY dict that clears itself on
+        # every write (perception/contour_field.py `v1_responses`). The settle loop
+        # builds a throwaway coarse observation with `obs.at_scale(...)` AFTER this
+        # full-resolution triple is cached, and that second from_image() evicts it.
+        # PeakLens then misses the cache and recomputes LUMINANCE-ONLY, so
+        # CONTOUR_PEAK / PEAK_CHAIN / BorderOwnership / Corner / RegionShape were
+        # chroma-blind on every view despite CHROMATIC_ORIENTED_BANK=True.
+        #
+        # Attaching the triple to the observation makes it survive any number of
+        # later from_image() calls, because it travels with the object that owns it.
+
+
+        # The remaining response populations feed ONLY the per-region rich
+        # signatures, never the contour tracer (which reads `complex_`), so
+        # they are skipped in contour-only mode.
+        if rich:
+            complex_pooled = gaussian_filter(
+                complex_,
+                sigma=(0, 0, P.DIVISIVE_POOL_SIGMA, P.DIVISIVE_POOL_SIGMA),
+                mode="reflect",
+            )
+
+            # [B.46 adoption] Retinal ON/OFF substrate
+            _on_img, _off_img = split_on_off(lum)
+            _on_resp = compute_responses(bank, _on_img)
+            _off_resp = compute_responses(bank, _off_img)
+
+            # Attach Gabor/colour/retinex responses to hypercolumn regions
+            _B1_AVAILABLE = all(name in globals() for name in (
+                'compute_responses_b1', 'b1_register', 'b1_region_signature',
+                'b1_class_name', '_B1_SLOT_WEIGHTS_BY_CLASS'))
+
+            _lum_resp_b1 = None
+            _on_resp_b1 = None
+            _off_resp_b1 = None
+
+            if _B1_AVAILABLE:
+                b1_register(bank)
+                # [SPEED / TRAP 5] The B1 populations convolve the SAME bank
+                # on the SAME planes that compute_responses just convolved,
+                # with the SAME convolution routine, so their raw `simple`
+                # arrays are bit-identical. Passing a memoising `conv2d`
+                # reuses the planes instead of running the bank a second
+                # time: three bank passes per image instead of six.
+                _lum_resp_b1 = compute_responses_b1(
+                    bank, lum, conv2d=_memo_conv2d(bank, _lum_resp["simple"],
+                                                   lum))
+                _on_resp_b1 = compute_responses_b1(
+                    bank, _on_img, conv2d=_memo_conv2d(bank, _on_resp["simple"],
+                                                       _on_img))
+                _off_resp_b1 = compute_responses_b1(
+                    bank, _off_img, conv2d=_memo_conv2d(bank,
+                                                         _off_resp["simple"],
+                                                         _off_img))
+
+                nt_b1, nsf_b1 = len(bank.theta), len(bank.sf)
+                assert _lum_resp_b1["complex_local"].shape[:2] == (nt_b1, nsf_b1), \
+                    "Bank shape mismatch"
+
+        # --- Stream 2: Association Field Contours (first: stream 1 now reads them) ---
+        if contours is None:
+            contours = _extract_association_field_contours(
+                complex_, bank.theta, bank.sf, h, w
+            )
+
+        # --- Stream 1: CONTENT-ANCHORED NODES ---
+        #
+        # [M57 / 3.10] THE STREAM USED TO BE A V1 RETINOTOPIC LATTICE, and every population the
+        # observations carry -- TEXTURE_RICH's (theta, sf) distribution, the ON/OFF histograms,
+        # the retinex/opponent samples -- was measured on its cells: `RETINOTOPIC_GRID_DENSITY^2`
+        # = 256 boxes at fixed fractions of the FRAME.  Measured on one 256^2 ETH-80 frame: 256
+        # of the 293 regions were lattice cells, so the texture content of an object was a
+        # picture of the frame's geometry, and the same object at another resolution or another
+        # crop was a different material.
+        #
+        # The stream is now the content: the keypoint detector's own points, the material beside
+        # each contour chain (offset perpendicularly off it), and the energy peak of each cell of
+        # a coarse content partition, WITH NO NODE WHERE THERE IS NO ENERGY.  Each node carries
+        # the window its own content measured (`content_window_at`), and the populations below
+        # are measured on that window and weighted toward the node's own sub-pixel position.
+        content_nodes = content_anchored_points(corrected_rgb, contours)
+        hypercolumn_regions: List[Dict[str, Any]] = []
+        for _p in content_nodes:
+            _y0, _y1, _x0, _x1 = _p["window"]
+            hypercolumn_regions.append({
+                "anchor_id": len(hypercolumn_regions),
+                "centroid": (float(_p["xy"][0]), float(_p["xy"][1])),
+                "radius_px": float(max(2.0, 0.5 * (_x1 - _x0))),
+                "radius_norm": float(max(2.0, 0.5 * (_x1 - _x0))
+                                     / (0.35 * math.sqrt(h * h + w * w) + 1e-6)),
+                "rel_position": (float((_p["xy"][0] / w) * 2.0 - 1.0),
+                                 float((_p["xy"][1] / h) * 2.0 - 1.0)),
+                "rel_x": float(_p["xy"][0] / w),
+                "rel_y": float(_p["xy"][1] / h),
+                # [M60 / AUDIT A2] ABSTAIN, DO NOT FABRICATE.
+                #
+                # These were constants (1.0, 0.1, 1.0, 0.0, 1.0) on every
+                # non-boundary content region, i.e. on most nodes in the graph.
+                # Boundary and Texture then emitted nodes from invented values and
+                # EDGE_TEXTURE_BOUNDARY compared fabrications against fabrications:
+                # a Texture node with roughness 0.0 and isotropy 1.0 differs from
+                # every real Surface node by construction, so the edge fired
+                # between nearly all pairs. None means "not measured", the lenses
+                # skip it, and `major_axis_angle` stays because it is a real
+                # measurement (the region's own theta), not a placeholder.
+                "circularity": None,
+                "complexity": None,
+                "elongation": None,
+                "major_axis_angle": float(_p.get("theta", 0.0)),
+                "roughness": None,
+                "isotropy": None,
+                "boundary_polyline": None,
+                "is_boundary": False,
+                #: [M57 / 3.10] where this node came from, and the window it was measured on
+                "content_kind": _p["kind"],
+                "content_scale": float(_p.get("scale", 0.0)),
+                "content_window": (_y0, _y1, _x0, _x1),
+            })
+        # the feature pass below used to read the lattice's radius for every contour window;
+        # the front end's own scale is what that quantity was standing in for
+        lattice_rad = float(P.TEXTURE_MIN_WINDOW) * _fe_scale
+        diag_ref = math.sqrt(h * h + w * w)
+
+        contour_regions: List[Dict[str, Any]] = []
+        for c_idx, c_info in enumerate(contours):
+            pts = c_info["polyline"]
+            if len(pts) < 3:
+                continue
+            pts_arr = np.array(pts, dtype=np.float64)
+            cy = float(np.mean(pts_arr[:, 1]))
+            cx = float(np.mean(pts_arr[:, 0]))
+
+            mid_idx = len(pts) // 2
+            sample_x, sample_y = pts[mid_idx]
+            c_int_x = max(0, min(w - 1, int(round(sample_x))))
+            c_int_y = max(0, min(h - 1, int(round(sample_y))))
+
+            dists = np.hypot(pts_arr[:, 0] - cx, pts_arr[:, 1] - cy)
+            rad_px = max(2.0, float(np.max(dists)))
+            _shape = _polyline_shape_invariants(pts, bool(c_info["is_closed"]))
+
+            contour_regions.append({
+                "anchor_id": len(hypercolumn_regions) + c_idx,
+                "centroid": (float(cx), float(cy)),
+                "radius_px": float(rad_px),
+                "radius_norm": float(rad_px / (0.35 * diag_ref + 1e-6)),
+                "rel_position": (float((cx / w) * 2.0 - 1.0), float((cy / h) * 2.0 - 1.0)),
+                "rel_x": float(cx / w),
+                "rel_y": float(cy / h),
+                # [SHAPE HONESTY] These five were LITERAL CONSTANTS
+                # ("circularity 1.0 if closed else 0.2", "roughness 0.05",
+                # "isotropy 0.2", "elongation 0.2/0.8", "area = length * 2"):
+                # fabricated shape in a shape-perception system, read by the
+                # boundary, texture and region-shape lenses. They are now
+                # MEASURED from the region's own polyline (see
+                # `_polyline_shape_invariants`).
+                "area": _shape["area"],
+                "circularity": _shape["circularity"],
+                "complexity": _shape["complexity"],
+                "roughness": _shape["roughness"],
+                "isotropy": _shape["isotropy"],
+                "elongation": _shape["elongation"],
+                "major_axis_angle": float(c_info["theta_profile"][0]) if c_info["theta_profile"] else 0.0,
+                "mean_rgb": tuple(float(x) for x in corrected_rgb[c_int_y, c_int_x][:3]),
+                "boundary_polyline": c_info["polyline"],
+                # [Stage 1.2] index into the contours list for robust
+                # polyline resolution in Observation2D.__init__
+                "_contour_idx": c_idx,
+                "is_boundary": True,
+                "sample_xy": (c_int_x, c_int_y),
+            })
+
+        all_regions = hypercolumn_regions + contour_regions
+
+        # 4. Gabor & Retinex sampling across all anchors
+        # Per-region response dictionaries (rich mode only). Contours, the
+        # shock skeleton and the aspect descriptor do not read these.
+        if rich:
+            # [Audit] the summed V1 energy map of the corrected frame is
+            # computed ONCE for the whole region loop (it is the same
+            # corrected_rgb every content_window_at below reads); the
+            # per-node radius probe reuses it instead of recomputing
+            # the bank per region.
+            _energy_corr = _local_energy_map(corrected_rgb)
+            for r in all_regions:
+                # [M57 / 3.10] THE WINDOW IS THE NODE'S OWN MEASUREMENT, NOT A CONSTANT BOX.
+                # A content node carries the window its own multi-scale energy measured
+                # (`content_window_at`); a contour carries one anchored at its sub-pixel sample
+                # point, with the content's own radius.  The old rule was
+                # `min(max(TEXTURE_MIN_WINDOW, radius_px), 32)` -- a box that was EITHER the
+                # 8-px constant OR the region's radius clipped at 32 px, on every anchor.
+                if r.get("is_boundary", False):
+                    cx = int(np.clip(round(float(r["centroid"][0])), 0, w - 1))
+                    cy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
+                    y0, y1, x0, x1 = content_window_at(
+                        corrected_rgb, float(r["centroid"][0]), float(r["centroid"][1]),
+                        float(r["radius_px"]), is_boundary=True,
+                        energy_map=_energy_corr)
+                elif r.get("content_window") is not None:
+                    y0, y1, x0, x1 = r["content_window"]
+                    cx = int(np.clip(round(float(r["centroid"][0])), 0, w - 1))
+                    cy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
                 else:
-                    expected_gap = (2 * math.pi) / n_ang
-                    tol = max(min(0.25 * expected_gap, P.JUNCTION_STAR_TOL), math.pi / 36.0)
-                    if all(abs(g - expected_gap) < tol for g in gaps):
-                        topo = 5
-                    else:
-                        topo = 0
+                    cx = int(np.clip(round(float(r["centroid"][0])), 0, w - 1))
+                    cy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
+                    y0, y1, x0, x1 = content_window_at(
+                        corrected_rgb, float(r["centroid"][0]), float(r["centroid"][1]),
+                        float(r["radius_px"]), energy_map=_energy_corr)
 
-                if _is_pass_through(topo, n_ang):
-                    continue
-                # [A4#2] a pass-through must not suppress a real junction, so
-                # the radius test runs only AFTER it is ruled out.
-                if any(_pos_dist(hub_pos, q) <= junction_radius
-                       for q in accepted_hubs):
-                    continue
-                accepted_hubs.append((float(hub_pos[0]), float(hub_pos[1])))
+                window_slice = complex_[:, :, y0:y1, x0:x1]
+                r["interior_variance"] = float(np.var(window_slice)) if window_slice.size > 0 else 0.0
+                r["coarseness"] = _compute_coarseness(window_slice)
+                #: [Part 4] r["regularity"] deleted with
+                #: rich._regularity_periodicity (L5c).
+                r["gabor_complex"] = window_slice.mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros((len(bank.theta), len(bank.sf)), dtype=np.float32)
 
-                is_symmetric = (topo in (4, 5)) or (topo == 0 and n_ang == 2)
-
-                if is_symmetric or not ref_is_unambiguous:
-                    ref_theta_bin = ABSENT
-                    emit_ref_arm = False
-                else:
-                    ref_theta_bin = float(quantise(
-                        _JUNCTION_SPEC["ref_theta"], float(ref_theta)))
-                    emit_ref_arm = True
-
-                expected_gap = (2 * math.pi) / n_ang
-                spread = sum((g - expected_gap) ** 2 for g in gaps) / n_ang
-                var_max = (2 * math.pi) ** 2 * (1.0 - 1.0 / n_ang) / n_ang
-                spread_norm = spread / var_max if var_max > 1e-9 else 0.0
-                spread_bin = float(quantise(
-                    _JUNCTION_SPEC["spread"], float(spread_norm)))
-                n_branches_bin = float(quantise(
-                    _JUNCTION_SPEC["degree"], float(n_ang)))
-
-                gap_bins = [
-                    (float(quantise(_JUNCTION_SPEC[f"gap{i}"], float(gaps[i])))
-                     if i < n_ang else ABSENT)
-                    for i in range(4)
+                r["gabor_simple"] = simple[:, :, :, cy, cx].copy()
+                r["gabor_phase"] = phase[:, :, cy, cx].copy()
+                r["gabor_complex_pooled"] = complex_pooled[:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
+                r["gabor_complex_on"] = _on_resp["complex"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
+                r["gabor_complex_off"] = _off_resp["complex"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
+                # [O3] WINDOW STATISTICS, NOT ONE PIXEL PER REGION.
+                #
+                # These planes used to be read at the single pixel nearest the
+                # region's centroid. A pixel is a sample of noise -- a texture
+                # grain, a highlight, an anti-aliasing step -- so two regions
+                # with the SAME material could be described by opposite
+                # samples, and a region straddling a boundary by whichever
+                # side its centroid happened to land on. Every material plane
+                # is now the statistic of the region's OWN window. Phase and
+                # hue are circular, so they take a circular mean (a linear
+                # mean of angles is meaningless); the rest take a mean.
+                r["gabor_phase_on"] = _window_circular_mean_channels(
+                    _on_resp["phase"], y0, y1, x0, x1)
+                r["gabor_phase_off"] = _window_circular_mean_channels(
+                    _off_resp["phase"], y0, y1, x0, x1)
+                _opp_mean = [
+                    _window_mean(opponent[..., _k], y0, y1, x0, x1)
+                    for _k in range(3)]
+                r["opponent"] = np.asarray(
+                    [float(opponent[cy, cx, _k]) if _opp_mean[_k] is None
+                     else _opp_mean[_k] for _k in range(3)], dtype=np.float32)
+                _ret = [
+                    _window_mean(retinex_res["lum_comp"], y0, y1, x0, x1),
+                    _window_mean(retinex_res["rg_comp"], y0, y1, x0, x1),
+                    _window_mean(retinex_res["by_comp"], y0, y1, x0, x1),
+                    _window_mean(retinex_res["sat_norm"], y0, y1, x0, x1),
+                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1),
                 ]
+                _ret_point = (
+                    float(retinex_res["lum_comp"][cy, cx]),
+                    float(retinex_res["rg_comp"][cy, cx]),
+                    float(retinex_res["by_comp"][cy, cx]),
+                    float(retinex_res["sat_norm"][cy, cx]),
+                    float(retinex_res["hue"][cy, cx]),
+                )
+                r["opponent_retinex"] = tuple(
+                    _ret_point[_k] if _ret[_k] is None else float(_ret[_k])
+                    for _k in range(5))
+                _corr = [
+                    _window_mean(corrected_opp[..., _k], y0, y1, x0, x1)
+                    for _k in range(3)]
+                r["corrected_opponent"] = np.asarray(
+                    [float(corrected_opp[cy, cx, _k]) if _corr[_k] is None
+                     else _corr[_k] for _k in range(3)], dtype=np.float32)
+                _rgb_mean = [
+                    _window_mean(corrected_rgb[..., _k], y0, y1, x0, x1)
+                    for _k in range(3)]
+                r["corrected_rgb"] = np.asarray(
+                    [float(corrected_rgb[cy, cx, _k]) if _rgb_mean[_k] is None
+                     else _rgb_mean[_k] for _k in range(3)], dtype=np.float32)
+                _rgc = _window_mean(rg_contrast, y0, y1, x0, x1)
+                _byc = _window_mean(by_contrast, y0, y1, x0, x1)
+                r["rg_contrast"] = (float(rg_contrast[cy, cx])
+                                    if _rgc is None else float(_rgc))
+                r["by_contrast"] = (float(by_contrast[cy, cx])
+                                    if _byc is None else float(_byc))
+                r["local_edge"] = _local_edge_at(lum, cy, cx)
 
-                stats = [
-                    _arm_tangent_stats(j, hub_idx, G_j, orient_dets, CONTINUITY_NBR)
-                    for j in arm_idx
-                ]
-                support = sum(n_ for n_, _ in stats) / max(1, len(stats))
-                measured = [r for n_, r in stats if n_ > 1]
-                sharp_mean = (sum(measured) / len(measured)) if measured else 0.0
-                sharp_min = min(measured) if measured else 0.0
+                # Skip B1/B4 for thin contours
+                # [M57 / 3.10] THE GRID-ONLY GATE IS GONE.  B1/B4 were skipped for every
+                # boundary region (`not r.get("is_boundary")`), so the structure the contour
+                # tracer found carried NO texture and NO ON/OFF population at all -- and since
+                # every non-boundary region was a lattice cell, the populations were measured
+                # exclusively where the frame put a box.  A content node is measured wherever it
+                # is; a boundary region is measured on the window anchored at its own sample.
+                if _lum_resp_b1 is not None:
+                    _sig_b1, _pop_b1, _st_b1 = b1_region_signature(
+                        bank, _lum_resp_b1, _on_resp_b1, _off_resp_b1,
+                        y0, y1, x0, x1, lum, _on_img, _off_img,
+                        cy, cx, r["radius_px"]
+                    )
+                    r["b1_sig"] = _sig_b1
+                    r["b1_population"] = _pop_b1
+                    r["b1_class"] = b1_class_name(len(bank.theta), len(bank.sf))
+                    r["b1_stats"] = _st_b1
 
-                pair_hist = [0] * 8
-                for ia in range(n_ang):
-                    for ib in range(ia + 1, n_ang):
-                        d = abs(angles[ia] - angles[ib]) % (2 * math.pi)
-                        d = min(d, 2 * math.pi - d)
-                        pair_hist[min(7, int(d / math.pi * 8))] += 1
-                pair_hist_f = [
-                    float(quantise(_JUNCTION_SPEC[f"arm_angle{i}"], float(c)))
-                    for i, c in enumerate(pair_hist)
-                ]
-
-                extra = (
-                    float(quantise(_JUNCTION_SPEC["arm_support"], float(support))),
-                    (float(quantise(_JUNCTION_SPEC["arm_sharp_mean"], sharp_mean))
-                     if measured else ABSENT),
-                    (float(quantise(_JUNCTION_SPEC["arm_sharp_min"], sharp_min))
-                     if measured else ABSENT),
-                ) + tuple(pair_hist_f)
-
-                quantized = (
-                    n_branches_bin,
-                    ref_theta_bin,
-                    float(quantise(_JUNCTION_SPEC["topo"], float(topo))),
-                    spread_bin,
-                    gap_bins[0],
-                    gap_bins[1],
-                    gap_bins[2],
-                    gap_bins[3],
-                ) + extra
-                # [GRADED POPULATION] The CONTINUOUS junction measurements, in
-                # the order the JUNCTION unit table declares
-                # (core.registries.POPULATION_SLOTS["JUNCTION"]): the arm count,
-                # the reference orientation (radians), the topology class, the
-                # NORMALISED gap spread, the four arm gaps (RADIANS), the arm
-                # support (the mean number of oriented segments per arm), the two
-                # arm-sharpness statistics (a doubled-angle resultant in [0, 1])
-                # and the eight pairwise arm-angle counts.
-                # Every value is in the unit the table declares for its slot, so
-                # the graded bump and the bin above name the same measurement.
-                _jn_pop = population_from_values(
-                    "JUNCTION",
-                    (float(n_ang),
-                     (float(ref_theta) if emit_ref_arm else None),
-                     float(topo), float(spread_norm),
-                     (float(gaps[0]) if n_ang > 0 else None),
-                     (float(gaps[1]) if n_ang > 1 else None),
-                     (float(gaps[2]) if n_ang > 2 else None),
-                     (float(gaps[3]) if n_ang > 3 else None),
-                     float(support),
-                     float(sharp_mean) if measured else None,
-                     float(sharp_min) if measured else None,
-                     ) + tuple(float(c) for c in pair_hist))
-
-                # [U20 LEAD 3] The FAMILY is the node kind.  The signature is
-                # untouched (class JUNCTION, same quantized tuple and population),
-                # so identity -- the signature hash -- cannot move: the family is
-                # carried by `k`, not by the signature.
-                node_kind = (junction_family(topo, n_ang)
-                             if getattr(P, "JUNCTION_FAMILY_SPLIT", True)
-                             else JUNCTION_RESIDUAL_KIND)
-                # Preserve the historical U20 classifier outside the product
-                # profile; its two missing physical families are explicit here.
-
-
-                hub_anchor = orient_dets[hub_idx].alpha
-                rho = [("entity", hub_anchor, 0, "+")]
-                if emit_ref_arm:
-                    rho.append(("ref_arm", member_anchors[0], 0, "+"))
-                for i, a in enumerate(member_anchors):
-                    rho.append(("member", a, i, "+"))
-                for i, j in enumerate(arm_idx):
-                    if j in det_to_nid:
-                        rho.append(("member_node", (det_to_nid[j],), i, "+"))
-
-                emitted.append(Detection(
-                    k=node_kind,
-                    source_layer=1,
-                    scale=0,
-                    sigma=TypedSignature(
+                    b4_register(bank)
+                    _win_b4 = lum[y0:y1, x0:x1]
+                    _lum_mean_b4 = float(_win_b4.mean()) if _win_b4.size else 0.0
+                    _sig_b4 = compute_texture_rich(
+                        _lum_resp_b1["complex_local"],
+                        bank.theta, bank.sf,
+                        _lum_mean_b4,
+                        y0, y1, x0, x1,
+                    )
+                    _cls_b4 = b4_class_name(len(bank.theta), len(bank.sf))
+                    # [O3] The graded population is the window's own
+                    # DISTRIBUTION over (theta, sf); without it the class
+                    # compared only per-cell scalars measured on the window
+                    # mean, so two different materials with the same mean
+                    # were indistinguishable.  Empty when the window has no
+                    # energy (no fabricated uniform distribution).
+                    # [M57 / 3.10] weighted toward the node's own sub-pixel position: a window
+                    # that spans a boundary would otherwise report the mean of two materials as
+                    # one material
+                    _pop_b4 = texture_rich_population(
+                        _lum_resp_b1["complex_local"], y0, y1, x0, x1,
+                        centre=(float(r["centroid"][0]), float(r["centroid"][1])))
+                    r["b4_sig"] = TypedSignature(
                         kind="CANONICAL",
-                        class_="JUNCTION",
-                        relation="ANGLE_RELATION",
-                        quantized=quantized,
-                        # [GRADED POPULATION] The CONTINUOUS junction
-                        # measurements the population was built from (the arm
-                        # count, the reference orientation, the topology class,
-                        # the normalised gap spread, the four arm gaps, the arm
-                        # support, the two arm-sharpness statistics and the
-                        # eight pairwise arm-angle counts).
-                        population=_jn_pop,
-                    ),
-                    alpha=hub_anchor,
-                    z=min(1.0, max(0.0, n_ang / max(float(P.JUNCTION_SATURATION_ARMS), 1e-9))),
-                    t=t,
-                rho=tuple(rho),
-                ))
+                        class_=_cls_b4,
+                        relation="SECOND_ORDER_STATS",
+                        quantized=_sig_b4,
+                        population=_pop_b4,
+                    )
+                    r["b4_class"] = _cls_b4
+        elif bool(getattr(P, "OBSERVATION_RETINEX_ON_SPARSE", False)):
+            # [M53 / C2, D7] Attach already-computed opponent retinex channels on rich=False
+            # so Color nodes emit real opponent populations instead of COLOR_LEGACY with population=().
+            for r in all_regions:
+                cx = int(round(clamp(r["centroid"][0], 0, w - 1)))
+                cy = int(round(clamp(r["centroid"][1], 0, h - 1)))
+                # [Audit] rich=False honours the node's own measured
+                # content window when it has one (content nodes carry
+                # it from content_anchored_points); the fixed win box
+                # is only the fallback for anchors that measured none.
+                _cw = r.get("content_window")
+                if _cw is not None:
+                    y0, y1, x0, x1 = (int(_cw[0]), int(_cw[1]),
+                                      int(_cw[2]), int(_cw[3]))
+                else:
+                    win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
+                    y0, y1 = max(0, cy - win), min(h, cy + win + 1)
+                    x0, x1 = max(0, cx - win), min(w, cx + win + 1)
+                _ret = [
+                    _window_mean(retinex_res["lum_comp"], y0, y1, x0, x1),
+                    _window_mean(retinex_res["rg_comp"], y0, y1, x0, x1),
+                    _window_mean(retinex_res["by_comp"], y0, y1, x0, x1),
+                    _window_mean(retinex_res["sat_norm"], y0, y1, x0, x1),
+                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1),
+                ]
+                _ret_point = (
+                    float(retinex_res["lum_comp"][cy, cx]),
+                    float(retinex_res["rg_comp"][cy, cx]),
+                    float(retinex_res["by_comp"][cy, cx]),
+                    float(retinex_res["sat_norm"][cy, cx]),
+                    float(retinex_res["hue"][cy, cx]),
+                )
+                r["opponent_retinex"] = tuple(
+                    _ret_point[_k] if _ret[_k] is None else float(_ret[_k])
+                    for _k in range(5))
 
-        self._emitted_total += len(emitted)
-        return emitted
+        # [M60 / AUDIT A2] LIGHTWEIGHT PER-ANCHOR QUADRATURE ON rich=False.
+        #
+        # `get_gabor_responses` returns None when a region has no "gabor_simple"
+        # key, and only the RICH path ever wrote one. So on the real (rich=False)
+        # pass the Orientation lens never entered its Gabor branch at all, fell
+        # back to the geometry path, and that path was gated on the placeholder
+        # constants this mission just removed -- emitting 0 Orientation nodes on 7
+        # of 8 DEV views. Orientation, OrientationPol, the contour tier and the
+        # junction tier starve from that one absence.
+        #
+        # The full-resolution quadrature is ALREADY COMPUTED above (`simple_lum`,
+        # `complex_`, `phase`); attaching a per-anchor sample of it costs a copy of
+        # one (n_theta, n_sf) slice per region and no convolution at all. This is
+        # a MEASUREMENT where there was previously an absence, not a fabrication.
+        if all_regions and simple_lum is not None and complex_ is not None:
+            # simple_lum is (n_theta, n_sf, 2, H, W); complex_/phase are
+            # (n_theta, n_sf, H, W).
+            _n_theta, _n_sf = complex_.shape[0], complex_.shape[1]
+            for r in all_regions:
+                if "gabor_simple" in r:
+                    continue
+                _cx = int(round(clamp(r["centroid"][0], 0, w - 1)))
+                _cy = int(round(clamp(r["centroid"][1], 0, h - 1)))
+                # [Audit] same honouring as the rich path: the node's
+                # own content window when present, fixed box otherwise.
+                _cw = r.get("content_window")
+                if _cw is not None:
+                    _y0, _y1, _x0, _x1 = (int(_cw[0]), int(_cw[1]),
+                                          int(_cw[2]), int(_cw[3]))
+                else:
+                    _win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
+                    _y0, _y1 = max(0, _cy - _win), min(h, _cy + _win + 1)
+                    _x0, _x1 = max(0, _cx - _win), min(w, _cx + _win + 1)
+                _slice = complex_[:, :, _y0:_y1, _x0:_x1]
+                r["gabor_simple"] = simple_lum[:, :, :, _cy, _cx].copy()
+                r["gabor_phase"] = phase[:, :, _cy, _cx].copy()
+                r["gabor_complex"] = (
+                    _slice.mean(axis=(2, 3)).astype(np.float32)
+                    if _slice.size > 0
+                    else np.zeros((_n_theta, _n_sf), dtype=np.float32))
+                # the sparse path has no divisively pooled variant; alias it so the
+                # key exists and no consumer distinguishes "absent" from "unpooled"
+                r["gabor_complex_pooled"] = r["gabor_complex"]
+
+        # Macro envelope normalization
+        if all_regions:
+            all_cx = [r["centroid"][0] for r in all_regions]
+            all_cy = [r["centroid"][1] for r in all_regions]
+            env_cx = (min(all_cx) + max(all_cx)) / 2.0
+            env_cy = (min(all_cy) + max(all_cy)) / 2.0
+            env_ext = max(max(all_cx) - min(all_cx), max(all_cy) - min(all_cy), 1.0)
+            for r in all_regions:
+                r["rel_x"] = clamp((r["centroid"][0] - env_cx) / env_ext + 0.5, 0.0, 1.0)
+                r["rel_y"] = clamp((r["centroid"][1] - env_cy) / env_ext + 0.5, 0.0, 1.0)
+
+        for r in all_regions:
+            r["chain_id"] = None
+            r["chain_pos_start"] = 0.0
+            r["chain_pos_end"] = 1.0
+
+        obj = cls(all_regions, (h, w), contours=contours)
+        obj._raw_image = raw_image
+        # [M60 / AUDIT A1] The V1 triple travels WITH the observation.
+        #
+        # The module-level `_V1_RESPONSE_CACHE` is a one-entry dict that clears
+        # itself on every write. The settle loop builds a throwaway coarse
+        # observation via `obs.at_scale(...)` after this full-resolution triple
+        # was cached, and that second from_image() evicts it -- so PeakLens missed
+        # the cache and recomputed LUMINANCE-ONLY, making CONTOUR_PEAK,
+        # PEAK_CHAIN, BorderOwnership, Corner and RegionShape chroma-blind on
+        # every view despite CHROMATIC_ORIENTED_BANK=True. An object attribute
+        # cannot be evicted by another object's constructor.
+        obj._v1_triple = (simple_lum, complex_, phase)
+        obj._v1_fe_scale = _fe_scale
+        # [M60 / AUDIT A1] so `downsample_observation` can keep the mode.
+        obj._rich_mode = bool(rich)
+        obj._lum_adapted = lum
+        obj._gabor_complex = complex_
+        obj._gabor_thetas = bank.theta
+        obj._gabor_sfs = bank.sf
+        return obj
+
+    def get_gabor_responses(self, u):
+        """Per-region Gabor summary, or None on the region path.
+
+        The data guard (not `hasattr`) is what tells the two paths apart:
+        every Observation2D now HAS this method, so the B.7 branch must
+        test the return value.
+        """
+        if 0 <= u < self._N:
+            r = self._regions[u]
+            if "gabor_simple" not in r:
+                return None
+            out = {"simple": r["gabor_simple"],
+                   "complex": r["gabor_complex"],
+                   "phase": r["gabor_phase"],
+                   "complex_pooled": r["gabor_complex_pooled"]}
+            for _pub, _src in (("complex_on", "gabor_complex_on"),
+                               ("complex_off", "gabor_complex_off"),
+                               ("phase_on", "gabor_phase_on"),
+                               ("phase_off", "gabor_phase_off")):
+                if _src in r:
+                    out[_pub] = r[_src]
+            return out
+        return None
+
+    def get_region_centroid_by_anchor(self, u):
+        if 0 <= u < self._N:
+            return (float(self._regions[u]["centroid"][0]),
+                    float(self._regions[u]["centroid"][1]))
+        return None
+
+    def get_anchors_within(self, pos, radius):
+        """Anchors within `radius` of `pos` (lazily built spatial hash)."""
+        sh = getattr(self, "_spatial_hash", None)
+        if sh is None:
+            sh = SpatialHash(
+                {i: (self._regions[i]["centroid"][0],
+                     self._regions[i]["centroid"][1])
+                 for i in range(self._N)},
+                cell_size=max(P.SPATIAL_CELL_MIN, 1.0),
+            )
+            self._spatial_hash = sh
+        return [a for a, _ in sh.neighbors(pos, radius)]
+
+    def get_local_edge(self, u):
+        if 0 <= u < self._N and "local_edge" in self._regions[u]:
+            return self._regions[u]["local_edge"]
+        return None
+
+    def get_coarseness(self, u):
+        if 0 <= u < self._N and "coarseness" in self._regions[u]:
+            return float(self._regions[u]["coarseness"])
+        return 0.0
+
+    def get_opponent_channels(self, u):
+        if 0 <= u < self._N:
+            r = self._regions[u]
+            if "opponent_retinex" in r:
+                return r["opponent_retinex"]
+            if "corrected_opponent" in r:
+                co = r["corrected_opponent"]
+                return (float(co[1]), float(co[2]), float(co[0]),
+                        float(max(r["rg_contrast"], r["by_contrast"])))
+        return None
+
+    def get_anchor_opponent(self, u):
+        return self.get_opponent_channels(u)
+
+    @property
+    def image_shape(self):
+        return (self._h, self._w)
+
+    def at_scale(self, level):
+        """Downsampled view of this observation (raw-image path only)."""
+        return downsample_observation(self, level)
+
+def downsample_observation(obs, level):
+    if not isinstance(obs, Observation2D):
+        return obs
+    if level == 0:
+        return obs
+    if getattr(obs, "_raw_image", None) is None:
+        return obs
+    factor = 2 ** level
+    h, w = obs.image_shape
+    nh = max(P.MIN_PYRAMID_DIM, h // factor)
+    nw = max(P.MIN_PYRAMID_DIM, w // factor)
+    small = _bilinear_resize(obs._raw_image, nh, nw)
+    return Observation2D.from_image(
+        small,
+        # [M60 / AUDIT A1] PROPAGATE THE MODE. This call used to default to
+        # rich=True, so the settle loop's throwaway coarse pass built a RICH
+        # observation (and therefore a whole expensive response set) that the run
+        # never used, and -- via the one-entry V1 cache -- evicted the real
+        # full-resolution triple on its way out. Carrying the parent's mode makes
+        # the coarse pass cheap AND stops it disturbing the full-res entry.
+        rich=bool(getattr(obs, "_rich_mode", True)),
+    )
+
+def _bilinear_resize(img, nh, nw):
+    from scipy.ndimage import zoom
+    if img.ndim == 3:
+        return zoom(img, (nh / img.shape[0], nw / img.shape[1], 1), order=1)
+    return zoom(img, (nh / img.shape[0], nw / img.shape[1]), order=1)
 
 
-class TextureBoundaryLens(HigherLens):
-    """B20 — texture-defined boundary as a NODE field (arity 8).
-    One detection per sampled boundary vertex whose two flanks differ in
-    (theta, sf) energy distribution.
+```
+
+### `mechanisms/fixed_features/peak_lens.py:1-99`
+
+```python
+"""V1 peak lens. Owns the contour-field cache and emits CONTOUR_PEAK only.
+
+Peak i in the field's original order has anchor PEAK_ANCHOR_BASE + i. The
+field's order is never re-sorted when allocating anchors: chain membership
+indexes that same list. Position is stored outside the arity-8 signature.
+"""
+from __future__ import annotations
+
+import hashlib
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import mechanisms.contracts._text as P
+from mechanisms.contracts.types import Detection
+from perception.contour_field import field_from_luminance, field_fingerprint
+from perception.contour_peak import peaks_to_contour_peak_detections
+from lenses.derived_base import HigherLens
+
+
+def _field_key(lum: np.ndarray) -> Tuple:
+    """(shape, content hash, parameter fingerprint) for the field cache.
+
+    [BUG-03 / A6] The observation-attached cache must not hand a grayscale run
+    the field built from a colour run (or vice versa), so the key folds in the
+    exact input luminance, not just observation identity.
     """
+    h = hashlib.blake2b(np.ascontiguousarray(lum).tobytes(), digest_size=16).digest()
+    return (lum.shape, h, field_fingerprint())
 
-    # [A4#11] class-level defaults: the step counters are read by
-    # get_diagnostics and must exist before the first step runs.
-    _emitted_total = 0
-    _candidates_evaluated = 0
-    _skipped_bad_input = 0
-    _field_errors = 0
-    _skipped_nonfinite = 0
-    _skipped_luminance_explained = 0
 
-    def __init__(self, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self._emitted_total = 0
-        self._candidates_evaluated = 0
-        self._skipped_bad_input = 0
-        self._field_errors = 0
-        self._skipped_nonfinite = 0
-        self._skipped_luminance_explained = 0
-        #: [M57 / B3.3] pairs whose flanks showed no measured step in texture OR in colour.
-        self._skipped_no_measured_step = 0
+def field_for_observation(observation: Any, luminance: Any = None) -> Optional[Dict]:
+    """Share one field per observation between V1 PeakLens and V2 ChainLens."""
+    cached = None
+    if observation is not None:
+        c = getattr(observation, "_contour_field_cache", None)
+        if isinstance(c, dict) and "peaks" in c and "endstop" in c:
+            cached = c
+    if luminance is None and observation is not None:
+        getter = getattr(observation, "get_luminance", None)
+        if callable(getter):
+            luminance = getter()
+    lum = None
+    if luminance is not None:
+        arr = np.asarray(luminance)
+        if arr.ndim == 3:
+            from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
+            arr = luminance_adapt(opponent_channels(arr.astype(np.float32))[..., 0])
+        if arr.ndim == 2:
+            lum = arr.astype(np.float32, copy=False)
+    key = _field_key(lum) if lum is not None else None
+    if cached is not None:
+        cached_key = getattr(observation, "_contour_field_cache_key", None)
+        # No key available (no luminance): trust the observation-scoped cache.
+        if key is None or cached_key == key:
+            return cached
+    if lum is None:
+        return None
+    # [M60 / AUDIT A1] Pass the observation's own V1 triple so the field keeps the
+    # chromatic max-combine instead of recomputing luminance-only after the
+    # one-entry cache was evicted by the settle loop's coarse pass.
+    _triple = getattr(observation, "_v1_triple", None) if observation is not None else None
+    field = field_from_luminance(lum, v1_triple=_triple)
+    if observation is not None:
+        try:
+            observation._contour_field_cache = field
+            if key is not None:
+                observation._contour_field_cache_key = key
+        except (AttributeError, TypeError):
+            pass
+    return field
+
+
+class PeakLens(HigherLens):
+    """First-stage peak detections; chain formation belongs exclusively to V2."""
 
     def step(
-        self,
-        t: int,
-        concept_graph: Any = None,
-        sig_provider: Any = None,
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]] = None,
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]] = None,
-        current_detections: Optional[Dict[str, List[Detection]]] = None,
-        extraction_scale: float = 0.0,
-        envelope_mask: Optional[Tuple[Tuple[float, float, float, float], ...]] = None,
-        observation: Optional[Any] = None,
-        **kwargs: Any,
+        self, t: int, concept_graph: Any, sig_provider: Any,
+        anchor_positions: Dict[Any, Tuple[float, ...]],
+        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
+        current_detections: Dict[str, List[Detection]],
+        extraction_scale: float = 0.0, envelope_mask: Any = None,
+        observation: Any = None, luminance: Any = None, **kwargs: Any,
     ) -> List[Detection]:
-        return self._step_field(
-            t, anchor_positions, current_detections, extraction_scale,
-            observation, luminance=kwargs.get("luminance"))
+        field = field_for_observation(observation, luminance)
+        if field is None:
+            return []
+        peaks = field.get("peaks") or []
+        if len(peaks) >= int(P.CHAIN_ANCHOR_OFFSET):
+            raise ValueError("peak count collides with chain anchor range")
+        # The adapter uses the field's exact list order when index-addressing.
+        next_index = iter(range(len(peaks)))
+        def allocate(y: int, x: int) -> int:
+            return int(P.PEAK_ANCHOR_BASE) + next(next_index)
+        out = peaks_to_contour_peak_detections(
+            peaks, allocate, anchor_positions, extraction_scale,
+            preserve_input_order=True, t=t,
+        )
+        self._emitted_total += len(out)
+        return out
 
-    def _step_field(
-        self,
-        t: int,
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
-        current_detections: Optional[Dict[str, List[Detection]]],
-        extraction_scale: float,
-        observation: Any,
-        luminance: Any = None,
-    ) -> List[Detection]:
-        """[W1] Field-arm texture boundary: material discontinuity ACROSS a
-        chain, measured on the front end's own planes.
+```
 
-        One detection per chain vertex where the two flanks differ, with the
-        same (arc_pos, dtheta, dlogsf, lum_dist, conc_a, conc_b) slot layout
-        as the legacy arm so the two are comparable slot-for-slot.
+### `mechanisms/fixed_features/recipe.py:1-33`
 
-        The legacy arm's (theta, sf) profile comparison is unavailable here
-        because the observation built on the region path carries no gabor
-        bank and no `sample_texture_profile_at`. Substituting luminance and
-        opponent contrast for the (theta, sf) energy distribution is the
-        honest available measure -- it is the material difference across the
-        contour, which is what "texture-defined boundary" means -- and it is
-        labelled as such rather than pretending to be the gabor profile.
-        """
-        if anchor_positions is None:
-            return []
-        if observation is None:
-            return []
-        rgb = luminance if luminance is not None else getattr(
-            observation, "_raw_image", None)
-        if rgb is None:
-            return []
-        rgb = np.asarray(rgb)
-        # [A4#9] say WHY, and require an image: a caller passing a 2-D plane
-        # named `luminance` silently emitted nothing, and a 2-band plane read
-        # shape[2] as 2.
-        if rgb.ndim != 3 or rgb.shape[2] not in (3, 4):
-            self._skipped_bad_input += 1
-            return []
-        from perception.contour_field import field_from_luminance
-        from perception.chain_flanks import planes_from_rgb
-        channels = planes_from_rgb(rgb)
-        if channels is None:
-            return []
-        if "lum" not in channels:
-            return []
-        lum_plane = np.asarray(channels["lum"], dtype=np.float32)
-        if lum_plane.ndim != 2 or lum_plane.size == 0:
-            return []
-        if not np.all(np.isfinite(lum_plane)):
-            return []
-        # [A4#9] counted, not swallowed: a broken front end used to look like
-        # "no texture boundaries", and an empty sfs gave a NaN median silently.
-        try:
-            f = field_from_luminance(lum_plane)
-        except (ValueError, TypeError):
-            self._field_errors += 1
-            return []
-        sfs = np.asarray(f["sfs"], dtype=np.float64)
-        if sfs.size == 0 or not np.all(np.isfinite(sfs)):
-            self._field_errors += 1
-            return []
-        med_wl = float(np.median(1.0 / np.maximum(sfs, 1e-6)))
-        if not (math.isfinite(med_wl) and med_wl > 0.0):
-            self._field_errors += 1
-            return []
-        from perception.chain_flanks import chain_flank_fields
-        chain_dets = list((current_detections or {}).get("PEAK_CHAIN", []))
-        if not chain_dets:
-            return []
+```python
+"""Default switches for the graph writer, shared across image entry points."""
 
-        emitted: List[Detection] = []
-        for det in chain_dets:
-            anchor = det.alpha
-            fl = chain_flank_fields(det, anchor_positions, med_wl, channels,
-                                    image_shape=(int(rgb.shape[0]),
-                                                 int(rgb.shape[1])))
-            if fl is None:
-                continue
-            n_mem = fl['n_members']
-            _tex = None
-            if bool(getattr(P, "TEXTURE_BOUNDARY_GABOR", False)):
-                # [M57 / B3.3] MEASURE TEXTURE, NOT COLOUR.  The flank descriptors below are
-                # the opponent planes: `dtheta` is the direction of the COLOUR difference
-                # between the two sides and `d_contrast`/`d_ori` are its magnitudes, so a
-                # boundary that differs only in colour is indistinguishable from one that
-                # differs in texture, and a pure texture step against an isoluminant pattern
-                # measures as nothing.  `texture_flank_evidence` measures the same two flanks
-                # on the front end's own oriented bank (orientation and spatial frequency
-                # either side), which is what the class name claims.  The colour measurements
-                # are KEPT in slots 3-5 so nothing downstream loses information; slots 1-2
-                # (dtheta, dlogsf) and the confidence now carry the texture measurement.
-                from perception.chain_flanks import texture_flank_evidence
-                _tex = texture_flank_evidence(
-                    det, anchor_positions, med_wl, channels,
-                    image_shape=(int(rgb.shape[0]), int(rgb.shape[1])))
-            _tex_by_index = {int(m['index']): m for m in (_tex or {}).get('members', [])}
-            for m in fl['members']:
-                lum_l, o0_l, o1_l = m['left']
-                lum_r, o0_r, o1_r = m['right']
-                # [A4#9] non-finite flanks would reach atan2/quantise.
-                if not all(math.isfinite(float(v)) for v in
-                           (lum_l, o0_l, o1_l, lum_r, o0_r, o1_r)):
-                    self._skipped_nonfinite += 1
-                    continue
-                vidx = int(m['index'])
-                # [A4#8] pick the flanks by LUMINANCE, not by `lum_diff`'s
-                # assumed sign: _dlogsf is a brighter/darker ratio and must not
-                # depend on which side the member list calls left.
-                if lum_l >= lum_r:
-                    (la, oa0, oa1), (lb, ob0, ob1) = m['left'], m['right']
-                else:
-                    (la, oa0, oa1), (lb, ob0, ob1) = m['right'], m['left']
-                lum_dist = abs(la - lb)
-                conc_a = min(1.0, math.hypot(oa0, oa1))
-                conc_b = min(1.0, math.hypot(ob0, ob1))
-                self._candidates_evaluated += 1
-                # The two slots the SIX-slot version was missing: the
-                # opponent-contrast DROP across the boundary and the
-                # opponent-VECTOR difference. The class registers EIGHT slots
-                # (CONSTITUTIONAL_RANGES["TEXTURE_BOUNDARY"]), so the arm
-                # that emits six violates the class contract.
-                d_contrast = abs(math.hypot(o0_l, o1_l)
-                                 - math.hypot(o0_r, o1_r))
-                d_ori = math.sqrt(0.5 * ((o0_l - o0_r) ** 2
-                                         + (o1_l - o1_r) ** 2))
-                # [M57 / B3.3] the texture measurements replace the colour-direction reading of
-                # the two divergence slots and of the confidence; the colour magnitudes stay.
-                _tm = _tex_by_index.get(vidx)
-                if _tm is not None:
-                    #: [M58 / PART 2a, F5] A MEASURED DIVERGENCE IS THE DIVERGENCE.  Emitting the
-                    #: raw value put everything inside the first bin of a 24-bin slot: measured on
-                    #: apple1/000-000, `dtheta` runs 0.000-0.134 rad against a pi/2 usable span, and
-                    #: `dlogsf` -0.122..+0.153 octaves against the +-1.5 the slot declares -- two
-                    #: bins of eight.  The floors below are this lens's own measured agreement
-                    #: (6 deg of axial orientation, a quarter octave of scale: what two identically
-                    #: textured flanks show), and both slots are RATIOS OF THE SAME QUANTITY, so the
-                    #: divergence ABOVE THE FLOOR, expressed as a fraction of the span that remains,
-                    #: is the same measurement in the unit the slot is registered in.  It is applied
-                    #: identically to both signs, so it cannot manufacture the sign; the signed
-                    #: reading of `dlogsf` (the other half of F5) is preserved.
-                    dtheta = _tb_slot_dtheta(float(_tm['dtheta']))
-                    dlogsf = _tb_slot_dlogsf(float(_tm['dlogsf']))
-                else:
-                    dtheta = math.atan2(o1_l - o1_r, o0_l - o0_r) % math.pi
-                    dlogsf = _dlogsf(la, lb)
-                frac = (vidx + 0.5) / max(1, n_mem)
-                # [UNIT TABLE] The bins are written through the class' unit
-                # table (core.registries.POPULATION_SLOTS["TEXTURE_BOUNDARY"]),
-                # so the lookup index and the graded population are
-                # quantisations of the SAME measurement in the SAME unit.
-                _tb_spec = _TEXTURE_BOUNDARY_SPEC
-                # [M57 / B3.3] TWO ROLES, ONE EMITTER, TWO DETECTION KINDS.
-                #
-                # This lens walks the two flanks of every chain.  Each flank carries BOTH a
-                # texture measurement (orientation and spatial frequency either side, from
-                # `texture_flank_evidence`) and a colour measurement (the opponent planes on
-                # either side, `chain_flank_fields`).  Historically only the colour one
-                # reached the slots, under the class name TEXTURE_BOUNDARY; with
-                # TEXTURE_BOUNDARY_GABOR the texture measurement is in slots 1-2.
-                #
-                # What is emitted where is decided by which one is a BOUNDARY:
-                #
-                #   * the TEXTURE step is the larger of the orientation divergence (over
-                #     pi/2) and the scale divergence (over 1.5 octaves) -- the two quantities
-                #     a texture step is made of;
-                #   * the COLOUR step is the opponent vector distance in [0, 1].
-                #
-                #   texture step >= colour step  ->  TextureBoundary, TEXTURE_BOUNDARY slots
-                #   colour step  >  texture step ->  ColorBoundary,    COLOR_BOUNDARY slots
-                #
-                # so a colour-only boundary is a colour boundary (it is NOT a texture
-                # boundary with a colour number inside it) and a texture-only boundary is a
-                # texture boundary with a measured divergence, which is what the class name
-                # says.  A texture that carries no measurable flank energy has no texture
-                # step and therefore cannot win the comparison: an unmeasured flank is not a
-                # zero divergence (see `texture_flank_evidence`).
-                _color_step = min(1.0, max(d_contrast, d_ori))
-                # [M57 / B3.3] THE TEXTURE STEP IS A DIVERGENCE, NOT A NOISE LEVEL.  A
-                # divergence is measured only when it is above what an UNCHANGED texture
-                # produces: two flanks of one grating, and of ONE noise field shared by the
-                # two perpendicular samples, differ by a few hundredths of a radian and of an
-                # octave.  Taking any nonzero divergence as "a texture step" re-declared
-                # that jitter a boundary (measured: 0.017 rad against an opponent step of
-                # 0.35, i.e. 5% of it, was being called the boundary).  The floors are the
-                # floors `texture_flank_evidence` declares -- 6 degrees of axial orientation
-                # and a quarter of an octave of scale -- so a divergence is measured exactly
-                # when it is larger than the agreement of two identically textured flanks.
-                if _tm is not None:
-                    _dor = (max(0.0, float(_tm['dtheta']) - _TB_DTHETA_FLOOR)
-                            / (math.pi / 2.0 - _TB_DTHETA_FLOOR))
-                    #: [M58 / PART 2a, F5] `dlogsf` is now emitted SIGNED (its registered slot is
-                    #: a ratio on [-1.5, +1.5], which a magnitude can never use below zero).  The
-                    #: ROLE GATE is about the size of the divergence, so it takes the magnitude
-                    #: here -- the sign belongs to the slot, not to the decision.
-                    _dsf = (max(0.0, abs(float(_tm['dlogsf'])) - _TB_DLOGSF_FLOOR)
-                            / (1.5 - _TB_DLOGSF_FLOOR))
-                    _tex_step = min(1.0, max(min(1.0, _dor), min(1.0, _dsf)))
-                else:
-                    _tex_step = 0.0
-                # A pair whose flanks show NO measured TEXTURE step is not a texture
-                # boundary, whatever its colour does: naming it one is exactly the confusion
-                # this repair removes, so it is counted and left to the colour role below.
-                # (A genuinely flat pair -- no texture step and no colour step -- is counted
-                # and skipped by the colour role in turn; neither name is earned.)
-                _is_texture = _tm is not None and _tex_step > 0.0
-                _cls = "TEXTURE_BOUNDARY" if _is_texture else "COLOR_BOUNDARY"
-                #: the verdict, kept on the lens for diagnostics and for the test that pins the
-                #: decision (a reader cannot recover it from the emitted kind alone without
-                #: re-deriving both steps).
-                self._last_role_decision = {"is_texture": bool(_is_texture),
-                                            "tex_step": float(_tex_step),
-                                            "color_step": float(_color_step),
-                                            "dtheta": float(dtheta),
-                                            "dlogsf": float(dlogsf),
-                                            "d_ori": float(d_ori),
-                                            "d_contrast": float(d_contrast)}
-                _spec = _TEXTURE_BOUNDARY_SPEC if _is_texture else _COLOR_BOUNDARY_SPEC
-                _values = (frac, dtheta, dlogsf, d_contrast, d_ori, lum_dist,
-                           conc_a, conc_b)
-                _pop = population_from_values(_cls, _values)
-                # [CONFIDENCE] z is a CONFIDENCE in [0, 1], the CONTINUOUS step this role was
-                # chosen for, attenuated by the factor that says how much of it the luminance
-                # alone already explains.
-                if not _is_texture and _color_step <= 0.0:
-                    # no measured texture step AND no measured colour step: this pair is not a
-                    # boundary this lens can name.  Emitting it as a colour boundary would be
-                    # the same mislabelling in the other direction.
-                    self._skipped_no_measured_step += 1
-                    continue
-                if _is_texture:
-                    z_conf = _texture_confidence(_tex_step, lum_dist)
-                else:
-                    # [A4#15] the colour arm keeps its own attenuation; z=0 is a
-                    # LOW-CONFIDENCE colour edge, not a cull (see the note below).
-                    z_conf = _texture_confidence(_color_step, lum_dist)
-                if z_conf <= 0.0:
-                    self._skipped_luminance_explained += 1
-                emitted.append(Detection(
-                    k="TextureBoundary" if _is_texture else "ColorBoundary",
-                    source_layer=1,
-                    scale=0,
-                    sigma=TypedSignature(
-                        kind="CANONICAL", class_=_cls,
-                        relation=("TEXTURE_STEP" if _is_texture
-                                  else "COLOUR_STEP"),
-                        quantized=tuple(
-                            float(quantise(_spec[_name], _val))
-                            for _name, _val in zip(
-                                ("arc_pos", "dtheta", "dlogsf", "d_contrast",
-                                 "d_ori", "lum_dist", "conc_a", "conc_b"),
-                                _values)
-                        ),
-                        population=_pop,
-                    ),
-                    alpha=(anchor, int(vidx)),
-                    z=float(z_conf),
-                    t=t,
-                    rho=(("entity", anchor, 0, "+"),
-                         ("vertex", vidx, 0, "+")),
-                ))
-        self._emitted_total += len(emitted)
-        return emitted
+GRAPH_RECIPE = {
+    "FE_KEYPOINTS": True,
+    "FE_PLACE_LAYER": True,
+    "FE_SUBPIXEL_PEAK_POS": True,
+    "FE_SUBPIXEL_GABOR_ANCHOR": True,
+    "KP_GRADED_SIMILARITY": True,
+}
+RECIPE_EXTRA = {"KP_GRADED_POPULATION": True}
+RECIPE_KEYPOINT_CLASS = "wide"
 
-    def get_diagnostics(self) -> Dict[str, int]:
-        return {
-            "candidates_evaluated": self._candidates_evaluated,
-            "emitted_total": self._emitted_total,
-            "skipped_bad_input": self._skipped_bad_input,
-            "field_errors": self._field_errors,
-            "skipped_nonfinite": self._skipped_nonfinite,
-            "skipped_luminance_explained": self._skipped_luminance_explained,
-            "skipped_no_measured_step": self._skipped_no_measured_step,
-        }
+_RECIPE_COOKED = False
 
+
+def apply_recipe() -> None:
+    """Set and register perception defaults, without setting matcher flags."""
+    import mechanisms.contracts._text as P
+    import mechanisms.contracts.keypoint_classes as KPC
+
+    global _RECIPE_COOKED
+    for name, value in (GRAPH_RECIPE | RECIPE_EXTRA).items():
+        setattr(P, name, value)
+    KPC.unregister()
+    KPC.register(RECIPE_KEYPOINT_CLASS)
+    KPC.register_population()
+    _RECIPE_COOKED = True
+
+
+def ensure_recipe() -> None:
+    """Initialize once; do not overwrite a harness's subsequent overrides."""
+    if not _RECIPE_COOKED:
+        apply_recipe()
 
 ```

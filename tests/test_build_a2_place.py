@@ -18,9 +18,10 @@ from scipy.spatial import cKDTree
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from matching.m70 import frontend, placemap as PM                    # noqa: E402
-from matching.m70.placemap_frame import figure_weight_map
-from matching.m70.placemap_v2_precompute import PLACE_MIN
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_frame import figure_weight_map
+from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
 
 
 def _synthetic_image(h: int = 96, w: int = 96):

@@ -1,4 +1,4 @@
-from matching.m70.placemap_frame import active_anchors
+from mechanisms.channels_placemap.placemap_frame import active_anchors
 """[Phase B / Addendum-1] tracked_view_input position validity.
 
 - Measured updates landing out of frame are marked stale and
@@ -17,7 +17,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from p6ext.tracking_view import tracked_view_input
+from mechanisms.motion_ego_rigidity.tracking_view import tracked_view_input
 
 IMG = np.zeros((128, 128, 3), np.uint8)
 EGO_X5 = (1.0, np.eye(2), np.array([5.0, 0.0]))
@@ -122,7 +122,7 @@ def test_provisional_motion_seeds_pre_bank():
     provisional seeds (fg tracks with displacement residual vs the
     frame median) must pop a labelled provisional figure WITHOUT
     writing persist memory or its colour prototype."""
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     img, gt = _disk_scene()
     rnr = Stage1Runner([])
     rnr._z7e_prev_image = img.copy()
@@ -174,8 +174,8 @@ def test_active_anchors_region_only_proposers_guarded():
     fallback to graph_pts instead of object_frame(ValueError)."""
     import types
     import numpy as np
-    import matching.m70.frontend as fe
-    import matching.m70.placemap as pm
+    import mechanisms.fixed_features.frontend as fe
+    import mechanisms.channels_placemap.placemap as pm
 
     def _fake_load_view(path):
         g = types.SimpleNamespace(
@@ -200,7 +200,7 @@ def test_b2_proposal_cap_never_exceeds_live():
     """[Cleanup-3] max(8, live//5) floored proposal cap is bounded
     by the live count (tiny-live frames cannot propose >100%)."""
     import inspect
-    import p6ext.tracking_view as _TV  # [Stage 2 Step 2] moved from runner
+    import mechanisms.motion_ego_rigidity.tracking_view as _TV
     src = inspect.getsource(_TV)
     assert "min(len(_src_ids)" in src
 
@@ -212,7 +212,7 @@ def test_freeze_enc_contrast_excludes_border_abstain():
     border -> None (witness absent, never defer)."""
     import types
     import numpy as np
-    import p6ext.runner as R
+    import mechanisms.orchestrator.runner as R
     r = R.Stage1Runner.__new__(R.Stage1Runner)
     r._image = np.zeros((40, 40, 3), np.uint8)
     snap = types.SimpleNamespace(anchors=np.array([[20.0, 20.0],

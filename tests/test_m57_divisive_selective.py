@@ -24,7 +24,7 @@ import math
 import numpy as np
 import pytest
 
-import parameters as P
+import mechanisms.contracts._text as P
 
 NT, NSF, H, W = 12, 5, 48, 48
 

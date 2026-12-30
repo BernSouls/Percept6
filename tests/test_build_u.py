@@ -124,7 +124,7 @@ def test_static_turntable_parallax_from_caller_pose():
     exceeds the 2deg gate and L4 verification runs.  Without the
     Build U fix the ego-translation proxy is identically zero here."""
     import dense_harness as H
-    import p6ext.runner as R
+    import mechanisms.orchestrator.runner as R
 
     frames, keep = H.make_sequence(n_frames=24, step_deg=3.0,
                                    clutter=False)
@@ -156,7 +156,7 @@ def test_phaseb_steps_receive_observations():
     """DeformGraph.step is fed real observations on a tracked sequence
     (n_obs > 0 on at least one step)."""
     import dense_harness as H
-    from p6ext.deform import DeformGraph
+    from mechanisms.motion_ego_rigidity.deform import DeformGraph
 
     frames, keep = H.make_sequence(n_frames=16, step_deg=2.0,
                                    clutter=False)

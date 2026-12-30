@@ -14,7 +14,7 @@ import pytest
 
 # --------------------------------------------------------------------------- item 2
 def _axes():
-    from core.population import PopAxis
+    from mechanisms.contracts.population import PopAxis
     return (PopAxis(name="a", n_bins=4, weight=1.0),
             PopAxis(name="b", n_bins=4, weight=1.0))
 
@@ -26,7 +26,7 @@ OTHER = [0.0, 0.3, 0.7, 0.0]
 
 def test_2_a_self_comparison_is_one_whenever_one_axis_is_informative() -> None:
     """RED on the M38 rule: a flat axis was averaged in as 0.0, so a node did not match itself."""
-    from core.population import population_similarity, population_similarity_measured
+    from mechanisms.contracts.population import population_similarity, population_similarity_measured
     axes = _axes()
     for pop in ((BUMP, BUMP), (FLAT, BUMP), (FLAT, FLAT), (OTHER, BUMP)):
         assert population_similarity(pop, pop, axes) is None if pop == (FLAT, FLAT) else \
@@ -37,7 +37,7 @@ def test_2_a_self_comparison_is_one_whenever_one_axis_is_informative() -> None:
 
 
 def test_2_an_all_flat_population_is_undefined_not_zero_and_not_one() -> None:
-    from core.population import aligned_population_similarity, population_similarity
+    from mechanisms.contracts.population import aligned_population_similarity, population_similarity
     axes = _axes()
     assert population_similarity((FLAT, FLAT), (FLAT, FLAT), axes) is None
     assert aligned_population_similarity((FLAT, FLAT), (FLAT, FLAT), axes) is None
@@ -57,13 +57,13 @@ def test_2_every_caller_handles_undefined() -> None:
     * `matching.signature_matrix` P block           -> unreachable (see the key test above)
     """
     import inspect
-    import core.types as T
+    import mechanisms.contracts.types as T
     src = inspect.getsource(T)
     assert src.count("if _strict is not None:") == 2
     # Build A1: a genuine 0.0 aligned reading must not fall back to the bins path.
     assert src.count("if _aligned is not None:") == 2
     assert "if _without_absent is not None:" in src
-    import core.schema as S
+    import mechanisms.contracts.schema as S
     ssrc = inspect.getsource(S)
     assert "_base = population_similarity(" in ssrc
     assert "if _base is not None:" in ssrc
@@ -80,7 +80,7 @@ def test_6a_the_blob_scale_is_the_detection_scale() -> None:
     """The LoG is NOT touched; only the stored scale is checked against the loop's."""
     import numpy as np
     import inspect
-    from lenses import keypoints as K
+    import mechanisms.fixed_features.keypoints as K
 
     src = inspect.getsource(K.detect)
     assert "gaussian_laplace(g, float(sigma)" in src, "the LoG must stay on the raw grey"
@@ -99,8 +99,8 @@ def test_6a_the_blob_scale_is_the_detection_scale() -> None:
 # --------------------------------------------------------------------------- item 6b / 6c
 def test_6c_the_grey_switch_defaults_to_linear_and_is_not_run() -> None:
     import numpy as np
-    import parameters as P
-    from perception.filters import linear_grey
+    import mechanisms.contracts._text as P
+    from mechanisms.fixed_features.filters import linear_grey
     assert str(P.GREY_FORM) == "linear"
     a = np.array([[[255, 0, 0]]], dtype=np.uint8)
     lin = float(linear_grey(a).ravel()[0])

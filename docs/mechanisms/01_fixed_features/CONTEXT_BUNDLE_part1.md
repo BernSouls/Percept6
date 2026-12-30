@@ -1,34 +1,34 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
+HEAD: 828b71d5a41f31a18b15c36470c32efafd804879  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
 - `dynamics/settle.py` (50 lines)
-- `graph/__init__.py` (1 lines)
-- `graph/build.py` (501 lines)
-- `graph/cache.py` (78 lines)
-- `graph/higher.py` (191 lines)
-- `graph/observation.py` (205 lines)
-- `graph/recipe.py` (33 lines)
 - `lenses/__init__.py` (1 lines)
-- `lenses/_anchors.py` (203 lines)
-- `lenses/base.py` (2562 lines)
-- `lenses/chain_lens.py` (449 lines)
 - `lenses/corner_lens.py` (239 lines)
 - `lenses/derived_base.py` (260 lines)
-- `lenses/derived_common.py` (1224 lines)
-- `lenses/keypoints.py` (719 lines)
-- `lenses/peak_lens.py` (99 lines)
-- `lenses/v2.py` (2280 lines)
-- `lenses/v4.py` (1768 lines)
-- `matching/m70/frontend.py` (85 lines)
-- `perception/filters.py` (465 lines)
-- `perception/local_difference.py` (665 lines)
-- `perception/noise_floor.py` (47 lines)
-- `perception/observation_2d.py` (1592 lines)
+- `mechanisms/fixed_features/__init__.py` (1 lines)
+- `mechanisms/fixed_features/_anchors.py` (203 lines)
+- `mechanisms/fixed_features/base.py` (2540 lines)
+- `mechanisms/fixed_features/build.py` (496 lines)
+- `mechanisms/fixed_features/cache.py` (78 lines)
+- `mechanisms/fixed_features/chain_lens.py` (445 lines)
+- `mechanisms/fixed_features/derived_common.py` (1217 lines)
+- `mechanisms/fixed_features/filters.py` (465 lines)
+- `mechanisms/fixed_features/frontend.py` (85 lines)
+- `mechanisms/fixed_features/higher.py` (191 lines)
+- `mechanisms/fixed_features/keypoints.py` (719 lines)
+- `mechanisms/fixed_features/local_difference.py` (665 lines)
+- `mechanisms/fixed_features/noise_floor.py` (47 lines)
+- `mechanisms/fixed_features/observation.py` (205 lines)
+- `mechanisms/fixed_features/observation_2d.py` (1563 lines)
+- `mechanisms/fixed_features/peak_lens.py` (99 lines)
+- `mechanisms/fixed_features/recipe.py` (33 lines)
+- `mechanisms/fixed_features/rich.py` (1446 lines)
+- `mechanisms/fixed_features/v2.py` (2245 lines)
+- `mechanisms/fixed_features/v4.py` (1725 lines)
 - `perception/polar.py` (159 lines)
-- `perception/rich.py` (1461 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -37,341 +37,357 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 - block 1: `__HEADER__`
 - block 2: `owned:dynamics/settle.py`
-- block 3: `owned:graph/__init__.py`
-- block 4: `owned:graph/build.py`
-- block 5: `owned:graph/cache.py`
-- block 6: `owned:graph/higher.py`
-- block 7: `owned:graph/observation.py`
-- block 8: `owned:graph/recipe.py`
-- block 9: `owned:lenses/__init__.py`
-- block 10: `owned:lenses/_anchors.py`
-- block 11: `owned:lenses/base.py`
-- block 12: `owned:lenses/chain_lens.py`
-- block 13: `owned:lenses/corner_lens.py`
-- block 14: `owned:lenses/derived_base.py`
-- block 15: `owned:lenses/derived_common.py`
-- block 16: `owned:lenses/keypoints.py`
-- block 17: `owned:lenses/peak_lens.py`
-- block 18: `owned:lenses/v2.py`
-- block 19: `owned:lenses/v4.py`
-- block 20: `owned:matching/m70/frontend.py`
-- block 21: `owned:perception/filters.py`
-- block 22: `owned:perception/local_difference.py`
-- block 23: `owned:perception/noise_floor.py`
-- block 24: `owned:perception/observation_2d.py`
-- block 25: `owned:perception/polar.py`
-- block 26: `owned:perception/rich.py`
-- block 27: `ext:concept_graph.py:ConceptGraph`
-- block 28: `ext:core/digests.py:settings_digest`
-- block 29: `ext:core/digests.py:source_digest`
-- block 30: `ext:core/graph_types.py:Subgraph`
-- block 31: `ext:core/graph_types.py:anchor_positions_for`
-- block 32: `ext:core/graph_types.py:edge_params_for`
-- block 33: `ext:core/hashing.py:_detection_sort_key`
-- block 34: `ext:core/hashing.py:_node_signature_hash`
-- block 35: `ext:core/hashing.py:clamp`
-- block 36: `ext:core/hashing.py:hash_64`
-- block 37: `ext:core/hashing.py:hash_64_signed`
-- block 38: `ext:core/hashing.py:serialize_bytes`
-- block 39: `ext:core/hashing.py:serialize_float`
-- block 40: `ext:core/hashing.py:serialize_int`
-- block 41: `ext:core/hashing.py:serialize_set`
-- block 42: `ext:core/hashing.py:serialize_tuple`
-- block 43: `ext:core/hashing.py:serialize_value`
-- block 44: `ext:core/junction_families.py:JUNCTION_FAMILY_EXTENSIONS`
-- block 45: `ext:core/place_key.py:is_place_lens`
-- block 46: `ext:core/place_key.py:place_layer_on`
-- block 47: `ext:core/place_key.py:salted_sig_hash`
-- block 48: `ext:core/place_key.py:sig_hash_of`
-- block 49: `ext:core/population.py:PopAxis`
-- block 50: `ext:core/population.py:mixture_bins`
-- block 51: `ext:core/population.py:population_centre_bins`
-- block 52: `ext:core/population.py:soft_bump_bins`
-- block 53: `ext:core/population.py:soft_bump_from_value`
-- block 54: `ext:core/quantize.py:_MAX_BINS`
-- block 55: `ext:core/quantize.py:_aang`
-- block 56: `ext:core/quantize.py:_opens_toward`
-- block 57: `ext:core/quantize.py:_q_linear_safe`
-- block 58: `ext:core/quantize.py:_q_signed`
-- block 59: `ext:core/quantize.py:_q_unsigned`
-- block 60: `ext:core/quantize.py:carrier_to_tangent`
-- block 61: `ext:core/quantize.py:q_linear`
-- block 62: `ext:core/registries.py:ABSENT`
-- block 63: `ext:core/registries.py:CIRCULAR_CYCLE_LENGTHS`
-- block 64: `ext:core/registries.py:CONSTITUTIONAL_RANGES`
-- block 65: `ext:core/registries.py:GABOR_NSF`
-- block 66: `ext:core/registries.py:GABOR_NT`
-- block 67: `ext:core/registries.py:POPULATION_AXES`
-- block 68: `ext:core/registries.py:POPULATION_SLOTS`
-- block 69: `ext:core/registries.py:SLOT_WEIGHT_PRIORS`
-- block 70: `ext:core/registries.py:_verify_circular_ranges`
-- block 71: `ext:core/registries.py:b1_class_name`
-- block 72: `ext:core/registries.py:b1_slot_layout`
-- block 73: `ext:core/registries.py:b4_class_name`
-- block 74: `ext:core/registries.py:get_population_axes`
-- block 75: `ext:core/registries.py:is_absent`
-- block 76: `ext:core/registries.py:population_axis`
-- block 77: `ext:core/registries.py:population_for_bins`
-- block 78: `ext:core/registries.py:population_for_slot_value`
-- block 79: `ext:core/registries.py:population_from_named_vectors`
-- block 80: `ext:core/registries.py:population_from_values`
-- block 81: `ext:core/registries.py:population_slot_vector`
-- block 82: `ext:core/registries.py:population_values_in_span`
-- block 83: `ext:core/registries.py:quantise`
-- block 84: `ext:core/registries.py:slot_axes`
-- block 85: `ext:core/registries.py:slot_spec`
-- block 86: `ext:core/schema.py:UNKNOWN`
-- block 87: `ext:core/slots.py:orientation_theta`
-- block 88: `ext:core/slots.py:orientation_theta_radians`
-- block 89: `ext:core/slots.py:slot_names`
-- block 90: `ext:core/slots.py:slot_slice`
-- block 91: `ext:core/slots.py:slot_value`
-- block 92: `ext:core/spatial.py:SpatialHash`
-- block 93: `ext:core/spatial.py:_pos_dist`
-- block 94: `ext:core/types.py:Detection`
-- block 95: `ext:core/types.py:EdgeType`
-- block 96: `ext:core/types.py:TypedSignature`
-- block 97: `ext:core/types.py:serialize_detection`
-- block 98: `ext:parameters/_text.py:B18_NOISE_FLOOR`
-- block 99: `ext:parameters/_text.py:B18_SIGMA0`
-- block 100: `ext:parameters/_text.py:B18_SURROUND_RATIO`
-- block 101: `ext:parameters/_text.py:B18_W_CENTER`
-- block 102: `ext:parameters/_text.py:B18_W_SURROUND`
-- block 103: `ext:parameters/_text.py:B1_HIST_CLAMP`
-- block 104: `ext:parameters/_text.py:B1_NORM_SIGMA`
-- block 105: `ext:parameters/_text.py:B1_NORM_SIGMA_THETA`
-- block 106: `ext:parameters/_text.py:B1_PHASE_ACROSS_SIGMA`
-- block 107: `ext:parameters/_text.py:B1_PHASE_R_MIN`
-- block 108: `ext:parameters/_text.py:B2_COS_SIGMA_SF`
-- block 109: `ext:parameters/_text.py:BETA_F_CHANNEL`
-- block 110: `ext:parameters/_text.py:BINDER_COMPLETE_POSITION_MAP`
-- block 111: `ext:parameters/_text.py:BO_COLOR_WEIGHT`
-- block 112: `ext:parameters/_text.py:BO_CUE_SCALE`
-- block 113: `ext:parameters/_text.py:BO_CURVATURE_WEIGHT`
-- block 114: `ext:parameters/_text.py:BO_FRAGMENT_OWNERSHIP_ENABLED`
-- block 115: `ext:parameters/_text.py:BO_GRAVITY_SCALE`
-- block 116: `ext:parameters/_text.py:BO_GRAVITY_WEIGHT`
-- block 117: `ext:parameters/_text.py:BO_RICHNESS_FALLBACK`
-- block 118: `ext:parameters/_text.py:BO_TEXTURE_BIN_MAX`
-- block 119: `ext:parameters/_text.py:BO_TEXTURE_WEIGHT`
-- block 120: `ext:parameters/_text.py:CHAIN_ANCHOR_OFFSET`
-- block 121: `ext:parameters/_text.py:CHROMATIC_ORIENTED_BANK`
-- block 122: `ext:parameters/_text.py:COLOR_ACHROMATIC_EPS`
-- block 123: `ext:parameters/_text.py:COLOR_BY_BINS`
-- block 124: `ext:parameters/_text.py:COLOR_BY_WEIGHT`
-- block 125: `ext:parameters/_text.py:COLOR_CONTRAST_RADIUS`
-- block 126: `ext:parameters/_text.py:COLOR_HUE_BINS`
-- block 127: `ext:parameters/_text.py:COLOR_ILLUM_FRAC`
-- block 128: `ext:parameters/_text.py:COLOR_LOG_OPPONENT_ALPHA_LM`
-- block 129: `ext:parameters/_text.py:COLOR_LOG_OPPONENT_ALPHA_S`
-- block 130: `ext:parameters/_text.py:COLOR_LUM_BINS`
-- block 131: `ext:parameters/_text.py:COLOR_RETINEX_SIGMA_COARSE_RATIO`
-- block 132: `ext:parameters/_text.py:COLOR_RETINEX_SIGMA_FINE_RATIO`
-- block 133: `ext:parameters/_text.py:COLOR_RG_BINS`
-- block 134: `ext:parameters/_text.py:COLOR_SAT_BINS`
-- block 135: `ext:parameters/_text.py:COLOR_SAT_SCALE`
-- block 136: `ext:parameters/_text.py:CONTENT_CELL_ENERGY_FLOOR`
-- block 137: `ext:parameters/_text.py:CONTENT_CELL_ENERGY_FRAC`
-- block 138: `ext:parameters/_text.py:CONTENT_KEYPOINT_SEP_PX`
-- block 139: `ext:parameters/_text.py:CONTENT_NODE_MAX_PER_KIND`
-- block 140: `ext:parameters/_text.py:CONTENT_WINDOW_ENERGY_FRAC`
-- block 141: `ext:parameters/_text.py:CONTENT_WINDOW_MAX_PX`
-- block 142: `ext:parameters/_text.py:CONTOUR_CORNER_TURN_FRAC`
-- block 143: `ext:parameters/_text.py:CONTOUR_FRAGMENT_KAPPA_CAP`
-- block 144: `ext:parameters/_text.py:CONTOUR_FRAGMENT_LEN_FRAC`
-- block 145: `ext:parameters/_text.py:CONTOUR_GEOM_BAND_BINS`
-- block 146: `ext:parameters/_text.py:CONTOUR_N_SEQ`
-- block 147: `ext:parameters/_text.py:CONTOUR_SEQ_LEVELS`
-- block 148: `ext:parameters/_text.py:CONTOUR_SPINE_MAP`
-- block 149: `ext:parameters/_text.py:CONTOUR_TOTAL_TURN_MAX`
-- block 150: `ext:parameters/_text.py:CORNER_ANCHOR_OFFSET`
-- block 151: `ext:parameters/_text.py:CORNER_MIN_TURN`
-- block 152: `ext:parameters/_text.py:CURVE_COMPLEX_TEMPLATE_BINS`
-- block 153: `ext:parameters/_text.py:DELTA_CHANNEL_HYST`
-- block 154: `ext:parameters/_text.py:DENSE_NORMALISER`
-- block 155: `ext:parameters/_text.py:DIVISIVE_ANISO_POOL_RADIUS`
-- block 156: `ext:parameters/_text.py:DIVISIVE_POOL_SIGMA`
-- block 157: `ext:parameters/_text.py:DIVISIVE_SIGMA`
-- block 158: `ext:parameters/_text.py:DIVISIVE_SIGMA_SF`
-- block 159: `ext:parameters/_text.py:DIVISIVE_SIGMA_THETA`
-- block 160: `ext:parameters/_text.py:DIVISIVE_W_CROSS`
-- block 161: `ext:parameters/_text.py:DIVISIVE_W_SPATIAL`
-- block 162: `ext:parameters/_text.py:ENDSTOP_DOUBLE_RATIO`
-- block 163: `ext:parameters/_text.py:ENDSTOP_ENERGY_FRAC`
-- block 164: `ext:parameters/_text.py:ENDSTOP_EPS`
-- block 165: `ext:parameters/_text.py:ENDSTOP_FLANK_KAPPA`
-- block 166: `ext:parameters/_text.py:ENDSTOP_NMS_MULT`
-- block 167: `ext:parameters/_text.py:ENDSTOP_RIM_FRAC`
-- block 168: `ext:parameters/_text.py:EPSILON`
-- block 169: `ext:parameters/_text.py:ETA_CTX_CHANNEL`
-- block 170: `ext:parameters/_text.py:ETA_FAT_CHANNEL`
-- block 171: `ext:parameters/_text.py:FE_KEYPOINTS`
-- block 172: `ext:parameters/_text.py:FE_PLACE_LAYER`
-- block 173: `ext:parameters/_text.py:FE_SOFT_CHANNEL_GATE`
-- block 174: `ext:parameters/_text.py:FE_SOFT_GATE_BAND`
-- block 175: `ext:parameters/_text.py:FE_SOFT_GATE_CENTRE_SHIFT`
-- block 176: `ext:parameters/_text.py:FE_SOFT_GATE_NOISE_FLOOR`
-- block 177: `ext:parameters/_text.py:FE_SOFT_GATE_PERCENTILE`
-- block 178: `ext:parameters/_text.py:FE_SUBPIXEL_GABOR_ANCHOR`
-- block 179: `ext:parameters/_text.py:FE_SUBPIXEL_PEAK_POS`
-- block 180: `ext:parameters/_text.py:FFT_KERNEL_THRESHOLD`
-- block 181: `ext:parameters/_text.py:GABOR_ASPECT`
-- block 182: `ext:parameters/_text.py:GABOR_COMPLEX_POOL_RF_FRAC`
-- block 183: `ext:parameters/_text.py:GABOR_COMPLEX_POOL_SIGMA_THETA`
-- block 184: `ext:parameters/_text.py:GABOR_KERNEL_MAX`
-- block 185: `ext:parameters/_text.py:GABOR_KERNEL_SIZE_FROM_MAX_SIGMA`
-- block 186: `ext:parameters/_text.py:GABOR_N_SF`
-- block 187: `ext:parameters/_text.py:GABOR_N_THETA`
-- block 188: `ext:parameters/_text.py:GABOR_SF_MAX`
-- block 189: `ext:parameters/_text.py:GABOR_SF_MIN`
-- block 190: `ext:parameters/_text.py:GABOR_SIGMA_X_FRAC`
-- block 191: `ext:parameters/_text.py:GREY_FORM`
-- block 192: `ext:parameters/_text.py:HIGHER_LENS_ENABLED`
-- block 193: `ext:parameters/_text.py:ILLUMINANT_TOP_FRAC`
-- block 194: `ext:parameters/_text.py:ILLUSORY_ANGLE_TOL_RAD`
-- block 195: `ext:parameters/_text.py:ILLUSORY_MAX_CANDIDATES`
-- block 196: `ext:parameters/_text.py:INTERIOR_PROBE_PX`
-- block 197: `ext:parameters/_text.py:JUNCTION_ARM_CLUSTER_TOL`
-- block 198: `ext:parameters/_text.py:JUNCTION_COLLINEAR_TOL`
-- block 199: `ext:parameters/_text.py:JUNCTION_FAMILY_SPLIT`
-- block 200: `ext:parameters/_text.py:JUNCTION_SATURATION_ARMS`
-- block 201: `ext:parameters/_text.py:JUNCTION_STAR_TOL`
-- block 202: `ext:parameters/_text.py:KAPPA_CHANNEL_THETA`
-- block 203: `ext:parameters/_text.py:KAPPA_CONTOUR_CONTINUITY`
-- block 204: `ext:parameters/_text.py:KAPPA_C_CHANNEL`
-- block 205: `ext:parameters/_text.py:KAPPA_ILLUSORY_MAX_GAP`
-- block 206: `ext:parameters/_text.py:KAPPA_JUNCTION_RADIUS`
-- block 207: `ext:parameters/_text.py:KAPPA_R_CHANNEL`
-- block 208: `ext:parameters/_text.py:KAPPA_SURROUND_SUPPRESS`
-- block 209: `ext:parameters/_text.py:KP_ANISOTROPY_RATIO`
-- block 210: `ext:parameters/_text.py:KP_GRADED_POPULATION`
-- block 211: `ext:parameters/_text.py:KP_GRADED_SIMILARITY`
-- block 212: `ext:parameters/_text.py:KP_GRADED_VARIANT`
-- block 213: `ext:parameters/_text.py:KP_NOISE_FLOOR_K`
-- block 214: `ext:parameters/_text.py:LENS_ANCHOR_RESOLUTION`
-- block 215: `ext:parameters/_text.py:LENS_AREA_FROM_SHAPE`
-- block 216: `ext:parameters/_text.py:LENS_POOL_NORMALIZE`
-- block 217: `ext:parameters/_text.py:LENS_POOL_PRIOR_MASS`
-- block 218: `ext:parameters/_text.py:LUM_ADAPT_A`
-- block 219: `ext:parameters/_text.py:LUM_ADAPT_FRAC`
-- block 220: `ext:parameters/_text.py:LUM_ADAPT_L0`
-- block 221: `ext:parameters/_text.py:MAX_M_PREV_SIZE`
-- block 222: `ext:parameters/_text.py:MIN_PYRAMID_DIM`
-- block 223: `ext:parameters/_text.py:OBSERVATION_RETINEX_ON_SPARSE`
-- block 224: `ext:parameters/_text.py:ORIENTATION_ANCHOR_FOLLOW_RF_RATIO`
-- block 225: `ext:parameters/_text.py:ORIENTATION_ANCHOR_RF_FRAC`
-- block 226: `ext:parameters/_text.py:ORIENTATION_ANCHOR_WINDOW_FRAC`
-- block 227: `ext:parameters/_text.py:ORIENTATION_ANGLE_RELATION_KAPPA`
-- block 228: `ext:parameters/_text.py:ORIENTATION_ANGLE_RELATION_SIGMA_THETA`
-- block 229: `ext:parameters/_text.py:ORIENTATION_C50`
-- block 230: `ext:parameters/_text.py:ORIENTATION_CONTRAST_BINS`
-- block 231: `ext:parameters/_text.py:ORIENTATION_ELONG_SKIP`
-- block 232: `ext:parameters/_text.py:ORIENTATION_GRADIENT_MIN`
-- block 233: `ext:parameters/_text.py:ORIENTATION_MIN_RESPONSE`
-- block 234: `ext:parameters/_text.py:ORIENTATION_N_CONTRAST`
-- block 235: `ext:parameters/_text.py:ORIENTATION_N_ELONG`
-- block 236: `ext:parameters/_text.py:ORIENTATION_N_THETA`
-- block 237: `ext:parameters/_text.py:ORIENTATION_PHASE_BINS`
-- block 238: `ext:parameters/_text.py:ORIENTATION_PIXEL_ANCHORS`
-- block 239: `ext:parameters/_text.py:ORIENTATION_RICH_MARGINAL_BINS`
-- block 240: `ext:parameters/_text.py:ORIENTATION_SEGMENT_ARC_MAX`
-- block 241: `ext:parameters/_text.py:ORIENTATION_SEGMENT_MAX_PER_REGION`
-- block 242: `ext:parameters/_text.py:ORIENTATION_SEGMENT_MIN_ARC`
-- block 243: `ext:parameters/_text.py:ORIENTATION_SEGMENT_MIN_POLYLINE`
-- block 244: `ext:parameters/_text.py:ORIENTATION_SEGMENT_N_ARC`
-- block 245: `ext:parameters/_text.py:ORIENTATION_SEGMENT_N_POS`
-- block 246: `ext:parameters/_text.py:ORIENTATION_SEGMENT_TARGET_N`
-- block 247: `ext:parameters/_text.py:ORIENTATION_SPINE_EXTRA`
-- block 248: `ext:parameters/_text.py:ORIENTATION_SPINE_WIRED`
-- block 249: `ext:parameters/_text.py:PEAK_ANCHOR_BASE`
-- block 250: `ext:parameters/_text.py:POLARITY_ON_THRESHOLD`
-- block 251: `ext:parameters/_text.py:PRESENCE_EMA_BETA`
-- block 252: `ext:parameters/_text.py:PYRAMID_N_LEVELS`
-- block 253: `ext:parameters/_text.py:Q_T`
-- block 254: `ext:parameters/_text.py:REGION_SHAPE_AREA_BINS`
-- block 255: `ext:parameters/_text.py:REGION_SHAPE_ASPECT_BINS`
-- block 256: `ext:parameters/_text.py:REGION_SHAPE_CURV_BINS`
-- block 257: `ext:parameters/_text.py:REGION_SHAPE_HIST_LEVELS`
-- block 258: `ext:parameters/_text.py:RETINAL_CENTER_SIGMA`
-- block 259: `ext:parameters/_text.py:RETINAL_SURROUND_MULT`
-- block 260: `ext:parameters/_text.py:RHO_CHANNEL_TARGET`
-- block 261: `ext:parameters/_text.py:SETTLE_MAX_ITERS`
-- block 262: `ext:parameters/_text.py:SETTLE_STABILITY_EPS`
-- block 263: `ext:parameters/_text.py:SIMPLE_CELL_GAIN`
-- block 264: `ext:parameters/_text.py:SIMPLE_PHASE_SNR_MIN`
-- block 265: `ext:parameters/_text.py:SIMPLE_SNR_FLOOR`
-- block 266: `ext:parameters/_text.py:SPATIAL_CELL_MIN`
-- block 267: `ext:parameters/_text.py:SPINE_IDENTITY_UNIFIED`
-- block 268: `ext:parameters/_text.py:SYM_AXIS_UNDEFINED_BIN`
-- block 269: `ext:parameters/_text.py:SYM_FOLD_THRESHOLD`
-- block 270: `ext:parameters/_text.py:SYM_ISOTROPIC_SPREAD`
-- block 271: `ext:parameters/_text.py:SYM_N_AXES`
-- block 272: `ext:parameters/_text.py:SYM_RESAMPLE_N`
-- block 273: `ext:parameters/_text.py:SYM_TAU`
-- block 274: `ext:parameters/_text.py:TEXTURE_BOUNDARY_GABOR`
-- block 275: `ext:parameters/_text.py:TEXTURE_MIN_WINDOW`
-- block 276: `ext:parameters/_text.py:THETA_ACT_FLOOR`
-- block 277: `ext:parameters/_text.py:THETA_ACT_MAX`
-- block 278: `ext:parameters/_text.py:THETA_CHANNEL_BASE_INIT`
-- block 279: `ext:parameters/_text.py:THETA_CHANNEL_MAX`
-- block 280: `ext:parameters/_text.py:THETA_CHANNEL_MIN`
-- block 281: `ext:parameters/_text.py:THETA_CONTOUR_EDGE`
-- block 282: `ext:parameters/_text.py:THETA_SURROUND_SUPPRESS`
-- block 283: `ext:parameters/_text.py:VIEWGRAPH_DROP_CLASSES`
-- block 284: `ext:perception/chain_flanks.py:chain_flank_fields`
-- block 285: `ext:perception/chain_flanks.py:flank_signature_slots`
-- block 286: `ext:perception/chain_flanks.py:planes_from_rgb`
-- block 287: `ext:perception/chain_flanks.py:texture_flank_evidence`
-- block 288: `ext:perception/chain_formation.py:continuous_orientations`
-- block 289: `ext:perception/chain_formation.py:form_chains`
-- block 290: `ext:perception/chain_polylines.py:chain_is_closed`
-- block 291: `ext:perception/chain_polylines.py:chain_polylines`
-- block 292: `ext:perception/chain_polylines.py:order_ring_positions`
-- block 293: `ext:perception/contour_field.py:field_fingerprint`
-- block 294: `ext:perception/contour_field.py:field_from_luminance`
-- block 295: `ext:perception/contour_field.py:front_end_scale`
-- block 296: `ext:perception/contour_field.py:v1_responses`
-- block 297: `ext:perception/contour_peak.py:peaks_to_contour_peak_detections`
-- block 298: `ext:perception/contour_structure.py:_detect_t_junctions`
-- block 299: `ext:perception/contour_structure.py:_detect_vertex_junctions`
-- block 300: `ext:perception/contour_structure.py:_extract_association_field_contours`
-- block 301: `ext:perception/contour_structure.py:_front_end_scale`
-- block 302: `ext:perception/contour_structure.py:_local_edge_at`
-- block 303: `ext:perception/depth.py:_extract_member_anchors`
-- block 304: `ext:perception/depth.py:spatial_clustering`
-- block 305: `ext:perception/fragment_ownership.py:fragment_ownership_records`
-- block 306: `ext:perception/interior_field.py:interior_field_for`
-- block 307: `ext:perception/interior_field.py:interior_weighted_sample`
-- block 308: `ext:perception/ownership.py:ownership_signed`
-- block 309: `caller:p6ext/runner.py:20`
-- block 310: `caller:p6ext/runner.py:533`
-- block 311: `caller:p6ext/runner.py:2055`
-- block 312: `caller:scripts/make_xray_z8b.py:383`
-- block 313: `caller:matching/m70/digests.py:1`
-- block 314: `caller:matching/m70/digests.py:23`
-- block 315: `caller:matching/m70/placemap.py:471`
-- block 316: `caller:matching/m70/placemap_frame.py:263`
-- block 317: `caller:matching/m70/placemap_readouts.py:65`
-- block 318: `caller:matching/m70/placemap_v2_precompute.py:62`
-- block 319: `caller:matching/m70/placemap_v2_precompute.py:166`
-- block 320: `caller:matching/m70/placemap_v2_precompute.py:256`
-- block 321: `caller:p6ext/consensus.py:1`
-- block 322: `caller:p6ext/consensus.py:70`
-- block 323: `caller:p6ext/consensus.py:108`
-- block 324: `caller:p6ext/tracking_view.py:3`
-- block 325: `caller:p6ext/tracking_view.py:412`
-- block 326: `caller:perception/chain_flanks.py:105`
-- block 327: `caller:perception/chain_flanks.py:138`
-- block 328: `caller:perception/chain_flanks.py:230`
-- block 329: `caller:perception/contour_field.py:57`
-- block 330: `caller:perception/contour_field.py:270`
-- block 331: `caller:perception/contour_field.py:406`
-- block 332: `caller:perception/contour_structure.py:7`
-- block 333: `caller:perception/contour_structure.py:196`
-- block 334: `caller:perception/contour_structure.py:544`
-- block 335: `caller:perception/interior_field.py:443`
-- block 336: `caller:perception/interior_field.py:484`
-- block 337: `__PINS__`
+- block 3: `owned:lenses/__init__.py`
+- block 4: `owned:lenses/corner_lens.py`
+- block 5: `owned:lenses/derived_base.py`
+- block 6: `owned:mechanisms/fixed_features/__init__.py`
+- block 7: `owned:mechanisms/fixed_features/_anchors.py`
+- block 8: `owned:mechanisms/fixed_features/base.py`
+- block 9: `owned:mechanisms/fixed_features/build.py`
+- block 10: `owned:mechanisms/fixed_features/cache.py`
+- block 11: `owned:mechanisms/fixed_features/chain_lens.py`
+- block 12: `owned:mechanisms/fixed_features/derived_common.py`
+- block 13: `owned:mechanisms/fixed_features/filters.py`
+- block 14: `owned:mechanisms/fixed_features/frontend.py`
+- block 15: `owned:mechanisms/fixed_features/higher.py`
+- block 16: `owned:mechanisms/fixed_features/keypoints.py`
+- block 17: `owned:mechanisms/fixed_features/local_difference.py`
+- block 18: `owned:mechanisms/fixed_features/noise_floor.py`
+- block 19: `owned:mechanisms/fixed_features/observation.py`
+- block 20: `owned:mechanisms/fixed_features/observation_2d.py`
+- block 21: `owned:mechanisms/fixed_features/peak_lens.py`
+- block 22: `owned:mechanisms/fixed_features/recipe.py`
+- block 23: `owned:mechanisms/fixed_features/rich.py`
+- block 24: `owned:mechanisms/fixed_features/v2.py`
+- block 25: `owned:mechanisms/fixed_features/v4.py`
+- block 26: `owned:perception/polar.py`
+- block 27: `ext:mechanisms/contours_ownership/chain_flanks.py:chain_flank_fields`
+- block 28: `ext:mechanisms/contours_ownership/chain_flanks.py:flank_signature_slots`
+- block 29: `ext:mechanisms/contours_ownership/chain_flanks.py:planes_from_rgb`
+- block 30: `ext:mechanisms/contours_ownership/chain_flanks.py:texture_flank_evidence`
+- block 31: `ext:mechanisms/contours_ownership/chain_formation.py:continuous_orientations`
+- block 32: `ext:mechanisms/contours_ownership/chain_formation.py:form_chains`
+- block 33: `ext:mechanisms/contours_ownership/chain_polylines.py:chain_is_closed`
+- block 34: `ext:mechanisms/contours_ownership/chain_polylines.py:chain_polylines`
+- block 35: `ext:mechanisms/contours_ownership/chain_polylines.py:order_ring_positions`
+- block 36: `ext:mechanisms/contours_ownership/fragment_ownership.py:fragment_ownership_records`
+- block 37: `ext:mechanisms/contours_ownership/ownership.py:ownership_signed`
+- block 38: `ext:mechanisms/contracts/_text.py:B18_NOISE_FLOOR`
+- block 39: `ext:mechanisms/contracts/_text.py:B18_SIGMA0`
+- block 40: `ext:mechanisms/contracts/_text.py:B18_SURROUND_RATIO`
+- block 41: `ext:mechanisms/contracts/_text.py:B18_W_CENTER`
+- block 42: `ext:mechanisms/contracts/_text.py:B18_W_SURROUND`
+- block 43: `ext:mechanisms/contracts/_text.py:B1_HIST_CLAMP`
+- block 44: `ext:mechanisms/contracts/_text.py:B1_NORM_SIGMA`
+- block 45: `ext:mechanisms/contracts/_text.py:B1_NORM_SIGMA_THETA`
+- block 46: `ext:mechanisms/contracts/_text.py:B1_PHASE_ACROSS_SIGMA`
+- block 47: `ext:mechanisms/contracts/_text.py:B1_PHASE_R_MIN`
+- block 48: `ext:mechanisms/contracts/_text.py:B2_COS_SIGMA_SF`
+- block 49: `ext:mechanisms/contracts/_text.py:BETA_F_CHANNEL`
+- block 50: `ext:mechanisms/contracts/_text.py:BINDER_COMPLETE_POSITION_MAP`
+- block 51: `ext:mechanisms/contracts/_text.py:BO_COLOR_WEIGHT`
+- block 52: `ext:mechanisms/contracts/_text.py:BO_CUE_SCALE`
+- block 53: `ext:mechanisms/contracts/_text.py:BO_CURVATURE_WEIGHT`
+- block 54: `ext:mechanisms/contracts/_text.py:BO_FRAGMENT_OWNERSHIP_ENABLED`
+- block 55: `ext:mechanisms/contracts/_text.py:BO_GRAVITY_SCALE`
+- block 56: `ext:mechanisms/contracts/_text.py:BO_GRAVITY_WEIGHT`
+- block 57: `ext:mechanisms/contracts/_text.py:BO_RICHNESS_FALLBACK`
+- block 58: `ext:mechanisms/contracts/_text.py:BO_TEXTURE_BIN_MAX`
+- block 59: `ext:mechanisms/contracts/_text.py:BO_TEXTURE_WEIGHT`
+- block 60: `ext:mechanisms/contracts/_text.py:CHAIN_ANCHOR_OFFSET`
+- block 61: `ext:mechanisms/contracts/_text.py:CHROMATIC_ORIENTED_BANK`
+- block 62: `ext:mechanisms/contracts/_text.py:COLOR_ACHROMATIC_EPS`
+- block 63: `ext:mechanisms/contracts/_text.py:COLOR_BY_BINS`
+- block 64: `ext:mechanisms/contracts/_text.py:COLOR_BY_WEIGHT`
+- block 65: `ext:mechanisms/contracts/_text.py:COLOR_CONTRAST_RADIUS`
+- block 66: `ext:mechanisms/contracts/_text.py:COLOR_HUE_BINS`
+- block 67: `ext:mechanisms/contracts/_text.py:COLOR_ILLUM_FRAC`
+- block 68: `ext:mechanisms/contracts/_text.py:COLOR_LOG_OPPONENT_ALPHA_LM`
+- block 69: `ext:mechanisms/contracts/_text.py:COLOR_LOG_OPPONENT_ALPHA_S`
+- block 70: `ext:mechanisms/contracts/_text.py:COLOR_LUM_BINS`
+- block 71: `ext:mechanisms/contracts/_text.py:COLOR_RETINEX_SIGMA_COARSE_RATIO`
+- block 72: `ext:mechanisms/contracts/_text.py:COLOR_RETINEX_SIGMA_FINE_RATIO`
+- block 73: `ext:mechanisms/contracts/_text.py:COLOR_RG_BINS`
+- block 74: `ext:mechanisms/contracts/_text.py:COLOR_SAT_BINS`
+- block 75: `ext:mechanisms/contracts/_text.py:COLOR_SAT_SCALE`
+- block 76: `ext:mechanisms/contracts/_text.py:CONTENT_CELL_ENERGY_FLOOR`
+- block 77: `ext:mechanisms/contracts/_text.py:CONTENT_CELL_ENERGY_FRAC`
+- block 78: `ext:mechanisms/contracts/_text.py:CONTENT_KEYPOINT_SEP_PX`
+- block 79: `ext:mechanisms/contracts/_text.py:CONTENT_NODE_MAX_PER_KIND`
+- block 80: `ext:mechanisms/contracts/_text.py:CONTENT_WINDOW_ENERGY_FRAC`
+- block 81: `ext:mechanisms/contracts/_text.py:CONTENT_WINDOW_MAX_PX`
+- block 82: `ext:mechanisms/contracts/_text.py:CONTOUR_CORNER_TURN_FRAC`
+- block 83: `ext:mechanisms/contracts/_text.py:CONTOUR_FRAGMENT_KAPPA_CAP`
+- block 84: `ext:mechanisms/contracts/_text.py:CONTOUR_FRAGMENT_LEN_FRAC`
+- block 85: `ext:mechanisms/contracts/_text.py:CONTOUR_GEOM_BAND_BINS`
+- block 86: `ext:mechanisms/contracts/_text.py:CONTOUR_N_SEQ`
+- block 87: `ext:mechanisms/contracts/_text.py:CONTOUR_SEQ_LEVELS`
+- block 88: `ext:mechanisms/contracts/_text.py:CONTOUR_SPINE_MAP`
+- block 89: `ext:mechanisms/contracts/_text.py:CONTOUR_TOTAL_TURN_MAX`
+- block 90: `ext:mechanisms/contracts/_text.py:CORNER_ANCHOR_OFFSET`
+- block 91: `ext:mechanisms/contracts/_text.py:CORNER_MIN_TURN`
+- block 92: `ext:mechanisms/contracts/_text.py:CURVE_COMPLEX_TEMPLATE_BINS`
+- block 93: `ext:mechanisms/contracts/_text.py:DELTA_CHANNEL_HYST`
+- block 94: `ext:mechanisms/contracts/_text.py:DENSE_NORMALISER`
+- block 95: `ext:mechanisms/contracts/_text.py:DIVISIVE_ANISO_POOL_RADIUS`
+- block 96: `ext:mechanisms/contracts/_text.py:DIVISIVE_POOL_SIGMA`
+- block 97: `ext:mechanisms/contracts/_text.py:DIVISIVE_SIGMA`
+- block 98: `ext:mechanisms/contracts/_text.py:DIVISIVE_SIGMA_SF`
+- block 99: `ext:mechanisms/contracts/_text.py:DIVISIVE_SIGMA_THETA`
+- block 100: `ext:mechanisms/contracts/_text.py:DIVISIVE_W_CROSS`
+- block 101: `ext:mechanisms/contracts/_text.py:DIVISIVE_W_SPATIAL`
+- block 102: `ext:mechanisms/contracts/_text.py:ENDSTOP_DOUBLE_RATIO`
+- block 103: `ext:mechanisms/contracts/_text.py:ENDSTOP_ENERGY_FRAC`
+- block 104: `ext:mechanisms/contracts/_text.py:ENDSTOP_EPS`
+- block 105: `ext:mechanisms/contracts/_text.py:ENDSTOP_FLANK_KAPPA`
+- block 106: `ext:mechanisms/contracts/_text.py:ENDSTOP_NMS_MULT`
+- block 107: `ext:mechanisms/contracts/_text.py:ENDSTOP_RIM_FRAC`
+- block 108: `ext:mechanisms/contracts/_text.py:EPSILON`
+- block 109: `ext:mechanisms/contracts/_text.py:ETA_CTX_CHANNEL`
+- block 110: `ext:mechanisms/contracts/_text.py:ETA_FAT_CHANNEL`
+- block 111: `ext:mechanisms/contracts/_text.py:FE_KEYPOINTS`
+- block 112: `ext:mechanisms/contracts/_text.py:FE_PLACE_LAYER`
+- block 113: `ext:mechanisms/contracts/_text.py:FE_SOFT_CHANNEL_GATE`
+- block 114: `ext:mechanisms/contracts/_text.py:FE_SOFT_GATE_BAND`
+- block 115: `ext:mechanisms/contracts/_text.py:FE_SOFT_GATE_CENTRE_SHIFT`
+- block 116: `ext:mechanisms/contracts/_text.py:FE_SOFT_GATE_NOISE_FLOOR`
+- block 117: `ext:mechanisms/contracts/_text.py:FE_SOFT_GATE_PERCENTILE`
+- block 118: `ext:mechanisms/contracts/_text.py:FE_SUBPIXEL_GABOR_ANCHOR`
+- block 119: `ext:mechanisms/contracts/_text.py:FE_SUBPIXEL_PEAK_POS`
+- block 120: `ext:mechanisms/contracts/_text.py:FFT_KERNEL_THRESHOLD`
+- block 121: `ext:mechanisms/contracts/_text.py:GABOR_ASPECT`
+- block 122: `ext:mechanisms/contracts/_text.py:GABOR_COMPLEX_POOL_RF_FRAC`
+- block 123: `ext:mechanisms/contracts/_text.py:GABOR_COMPLEX_POOL_SIGMA_THETA`
+- block 124: `ext:mechanisms/contracts/_text.py:GABOR_KERNEL_MAX`
+- block 125: `ext:mechanisms/contracts/_text.py:GABOR_KERNEL_SIZE_FROM_MAX_SIGMA`
+- block 126: `ext:mechanisms/contracts/_text.py:GABOR_N_SF`
+- block 127: `ext:mechanisms/contracts/_text.py:GABOR_N_THETA`
+- block 128: `ext:mechanisms/contracts/_text.py:GABOR_SF_MAX`
+- block 129: `ext:mechanisms/contracts/_text.py:GABOR_SF_MIN`
+- block 130: `ext:mechanisms/contracts/_text.py:GABOR_SIGMA_X_FRAC`
+- block 131: `ext:mechanisms/contracts/_text.py:GREY_FORM`
+- block 132: `ext:mechanisms/contracts/_text.py:HIGHER_LENS_ENABLED`
+- block 133: `ext:mechanisms/contracts/_text.py:ILLUMINANT_TOP_FRAC`
+- block 134: `ext:mechanisms/contracts/_text.py:ILLUSORY_ANGLE_TOL_RAD`
+- block 135: `ext:mechanisms/contracts/_text.py:ILLUSORY_MAX_CANDIDATES`
+- block 136: `ext:mechanisms/contracts/_text.py:INTERIOR_PROBE_PX`
+- block 137: `ext:mechanisms/contracts/_text.py:JUNCTION_ARM_CLUSTER_TOL`
+- block 138: `ext:mechanisms/contracts/_text.py:JUNCTION_COLLINEAR_TOL`
+- block 139: `ext:mechanisms/contracts/_text.py:JUNCTION_FAMILY_SPLIT`
+- block 140: `ext:mechanisms/contracts/_text.py:JUNCTION_SATURATION_ARMS`
+- block 141: `ext:mechanisms/contracts/_text.py:JUNCTION_STAR_TOL`
+- block 142: `ext:mechanisms/contracts/_text.py:KAPPA_CHANNEL_THETA`
+- block 143: `ext:mechanisms/contracts/_text.py:KAPPA_CONTOUR_CONTINUITY`
+- block 144: `ext:mechanisms/contracts/_text.py:KAPPA_C_CHANNEL`
+- block 145: `ext:mechanisms/contracts/_text.py:KAPPA_ILLUSORY_MAX_GAP`
+- block 146: `ext:mechanisms/contracts/_text.py:KAPPA_JUNCTION_RADIUS`
+- block 147: `ext:mechanisms/contracts/_text.py:KAPPA_R_CHANNEL`
+- block 148: `ext:mechanisms/contracts/_text.py:KAPPA_SURROUND_SUPPRESS`
+- block 149: `ext:mechanisms/contracts/_text.py:KP_ANISOTROPY_RATIO`
+- block 150: `ext:mechanisms/contracts/_text.py:KP_GRADED_POPULATION`
+- block 151: `ext:mechanisms/contracts/_text.py:KP_GRADED_SIMILARITY`
+- block 152: `ext:mechanisms/contracts/_text.py:KP_GRADED_VARIANT`
+- block 153: `ext:mechanisms/contracts/_text.py:KP_NOISE_FLOOR_K`
+- block 154: `ext:mechanisms/contracts/_text.py:LENS_ANCHOR_RESOLUTION`
+- block 155: `ext:mechanisms/contracts/_text.py:LENS_AREA_FROM_SHAPE`
+- block 156: `ext:mechanisms/contracts/_text.py:LENS_POOL_NORMALIZE`
+- block 157: `ext:mechanisms/contracts/_text.py:LENS_POOL_PRIOR_MASS`
+- block 158: `ext:mechanisms/contracts/_text.py:LUM_ADAPT_A`
+- block 159: `ext:mechanisms/contracts/_text.py:LUM_ADAPT_FRAC`
+- block 160: `ext:mechanisms/contracts/_text.py:LUM_ADAPT_L0`
+- block 161: `ext:mechanisms/contracts/_text.py:MAX_M_PREV_SIZE`
+- block 162: `ext:mechanisms/contracts/_text.py:MIN_PYRAMID_DIM`
+- block 163: `ext:mechanisms/contracts/_text.py:OBSERVATION_RETINEX_ON_SPARSE`
+- block 164: `ext:mechanisms/contracts/_text.py:ORIENTATION_ANCHOR_FOLLOW_RF_RATIO`
+- block 165: `ext:mechanisms/contracts/_text.py:ORIENTATION_ANCHOR_RF_FRAC`
+- block 166: `ext:mechanisms/contracts/_text.py:ORIENTATION_ANCHOR_WINDOW_FRAC`
+- block 167: `ext:mechanisms/contracts/_text.py:ORIENTATION_ANGLE_RELATION_KAPPA`
+- block 168: `ext:mechanisms/contracts/_text.py:ORIENTATION_ANGLE_RELATION_SIGMA_THETA`
+- block 169: `ext:mechanisms/contracts/_text.py:ORIENTATION_C50`
+- block 170: `ext:mechanisms/contracts/_text.py:ORIENTATION_CONTRAST_BINS`
+- block 171: `ext:mechanisms/contracts/_text.py:ORIENTATION_ELONG_SKIP`
+- block 172: `ext:mechanisms/contracts/_text.py:ORIENTATION_GRADIENT_MIN`
+- block 173: `ext:mechanisms/contracts/_text.py:ORIENTATION_MIN_RESPONSE`
+- block 174: `ext:mechanisms/contracts/_text.py:ORIENTATION_N_CONTRAST`
+- block 175: `ext:mechanisms/contracts/_text.py:ORIENTATION_N_ELONG`
+- block 176: `ext:mechanisms/contracts/_text.py:ORIENTATION_N_THETA`
+- block 177: `ext:mechanisms/contracts/_text.py:ORIENTATION_PHASE_BINS`
+- block 178: `ext:mechanisms/contracts/_text.py:ORIENTATION_PIXEL_ANCHORS`
+- block 179: `ext:mechanisms/contracts/_text.py:ORIENTATION_RICH_MARGINAL_BINS`
+- block 180: `ext:mechanisms/contracts/_text.py:ORIENTATION_SEGMENT_ARC_MAX`
+- block 181: `ext:mechanisms/contracts/_text.py:ORIENTATION_SEGMENT_MAX_PER_REGION`
+- block 182: `ext:mechanisms/contracts/_text.py:ORIENTATION_SEGMENT_MIN_ARC`
+- block 183: `ext:mechanisms/contracts/_text.py:ORIENTATION_SEGMENT_MIN_POLYLINE`
+- block 184: `ext:mechanisms/contracts/_text.py:ORIENTATION_SEGMENT_N_ARC`
+- block 185: `ext:mechanisms/contracts/_text.py:ORIENTATION_SEGMENT_N_POS`
+- block 186: `ext:mechanisms/contracts/_text.py:ORIENTATION_SEGMENT_TARGET_N`
+- block 187: `ext:mechanisms/contracts/_text.py:ORIENTATION_SPINE_EXTRA`
+- block 188: `ext:mechanisms/contracts/_text.py:ORIENTATION_SPINE_WIRED`
+- block 189: `ext:mechanisms/contracts/_text.py:PEAK_ANCHOR_BASE`
+- block 190: `ext:mechanisms/contracts/_text.py:POLARITY_ON_THRESHOLD`
+- block 191: `ext:mechanisms/contracts/_text.py:PRESENCE_EMA_BETA`
+- block 192: `ext:mechanisms/contracts/_text.py:PYRAMID_N_LEVELS`
+- block 193: `ext:mechanisms/contracts/_text.py:Q_T`
+- block 194: `ext:mechanisms/contracts/_text.py:REGION_SHAPE_AREA_BINS`
+- block 195: `ext:mechanisms/contracts/_text.py:REGION_SHAPE_ASPECT_BINS`
+- block 196: `ext:mechanisms/contracts/_text.py:REGION_SHAPE_CURV_BINS`
+- block 197: `ext:mechanisms/contracts/_text.py:REGION_SHAPE_HIST_LEVELS`
+- block 198: `ext:mechanisms/contracts/_text.py:RETINAL_CENTER_SIGMA`
+- block 199: `ext:mechanisms/contracts/_text.py:RETINAL_SURROUND_MULT`
+- block 200: `ext:mechanisms/contracts/_text.py:RHO_CHANNEL_TARGET`
+- block 201: `ext:mechanisms/contracts/_text.py:SETTLE_MAX_ITERS`
+- block 202: `ext:mechanisms/contracts/_text.py:SETTLE_STABILITY_EPS`
+- block 203: `ext:mechanisms/contracts/_text.py:SIMPLE_CELL_GAIN`
+- block 204: `ext:mechanisms/contracts/_text.py:SIMPLE_PHASE_SNR_MIN`
+- block 205: `ext:mechanisms/contracts/_text.py:SIMPLE_SNR_FLOOR`
+- block 206: `ext:mechanisms/contracts/_text.py:SPATIAL_CELL_MIN`
+- block 207: `ext:mechanisms/contracts/_text.py:SPINE_IDENTITY_UNIFIED`
+- block 208: `ext:mechanisms/contracts/_text.py:SYM_AXIS_UNDEFINED_BIN`
+- block 209: `ext:mechanisms/contracts/_text.py:SYM_FOLD_THRESHOLD`
+- block 210: `ext:mechanisms/contracts/_text.py:SYM_ISOTROPIC_SPREAD`
+- block 211: `ext:mechanisms/contracts/_text.py:SYM_N_AXES`
+- block 212: `ext:mechanisms/contracts/_text.py:SYM_RESAMPLE_N`
+- block 213: `ext:mechanisms/contracts/_text.py:SYM_TAU`
+- block 214: `ext:mechanisms/contracts/_text.py:TEXTURE_BOUNDARY_GABOR`
+- block 215: `ext:mechanisms/contracts/_text.py:TEXTURE_MIN_WINDOW`
+- block 216: `ext:mechanisms/contracts/_text.py:THETA_ACT_FLOOR`
+- block 217: `ext:mechanisms/contracts/_text.py:THETA_ACT_MAX`
+- block 218: `ext:mechanisms/contracts/_text.py:THETA_CHANNEL_BASE_INIT`
+- block 219: `ext:mechanisms/contracts/_text.py:THETA_CHANNEL_MAX`
+- block 220: `ext:mechanisms/contracts/_text.py:THETA_CHANNEL_MIN`
+- block 221: `ext:mechanisms/contracts/_text.py:THETA_CONTOUR_EDGE`
+- block 222: `ext:mechanisms/contracts/_text.py:THETA_SURROUND_SUPPRESS`
+- block 223: `ext:mechanisms/contracts/_text.py:VIEWGRAPH_DROP_CLASSES`
+- block 224: `ext:mechanisms/contracts/concept_graph.py:ConceptGraph`
+- block 225: `ext:mechanisms/contracts/digests.py:settings_digest`
+- block 226: `ext:mechanisms/contracts/digests.py:source_digest`
+- block 227: `ext:mechanisms/contracts/graph_types.py:Subgraph`
+- block 228: `ext:mechanisms/contracts/graph_types.py:anchor_positions_for`
+- block 229: `ext:mechanisms/contracts/graph_types.py:edge_params_for`
+- block 230: `ext:mechanisms/contracts/hashing.py:_detection_sort_key`
+- block 231: `ext:mechanisms/contracts/hashing.py:_node_signature_hash`
+- block 232: `ext:mechanisms/contracts/hashing.py:clamp`
+- block 233: `ext:mechanisms/contracts/hashing.py:hash_64`
+- block 234: `ext:mechanisms/contracts/hashing.py:hash_64_signed`
+- block 235: `ext:mechanisms/contracts/hashing.py:serialize_bytes`
+- block 236: `ext:mechanisms/contracts/hashing.py:serialize_float`
+- block 237: `ext:mechanisms/contracts/hashing.py:serialize_int`
+- block 238: `ext:mechanisms/contracts/hashing.py:serialize_set`
+- block 239: `ext:mechanisms/contracts/hashing.py:serialize_tuple`
+- block 240: `ext:mechanisms/contracts/hashing.py:serialize_value`
+- block 241: `ext:mechanisms/contracts/junction_families.py:JUNCTION_FAMILY_EXTENSIONS`
+- block 242: `ext:mechanisms/contracts/place_key.py:is_place_lens`
+- block 243: `ext:mechanisms/contracts/place_key.py:place_layer_on`
+- block 244: `ext:mechanisms/contracts/place_key.py:salted_sig_hash`
+- block 245: `ext:mechanisms/contracts/place_key.py:sig_hash_of`
+- block 246: `ext:mechanisms/contracts/population.py:PopAxis`
+- block 247: `ext:mechanisms/contracts/population.py:mixture_bins`
+- block 248: `ext:mechanisms/contracts/population.py:population_centre_bins`
+- block 249: `ext:mechanisms/contracts/population.py:soft_bump_bins`
+- block 250: `ext:mechanisms/contracts/population.py:soft_bump_from_value`
+- block 251: `ext:mechanisms/contracts/quantize.py:_MAX_BINS`
+- block 252: `ext:mechanisms/contracts/quantize.py:_aang`
+- block 253: `ext:mechanisms/contracts/quantize.py:_opens_toward`
+- block 254: `ext:mechanisms/contracts/quantize.py:_q_linear_safe`
+- block 255: `ext:mechanisms/contracts/quantize.py:_q_signed`
+- block 256: `ext:mechanisms/contracts/quantize.py:_q_unsigned`
+- block 257: `ext:mechanisms/contracts/quantize.py:carrier_to_tangent`
+- block 258: `ext:mechanisms/contracts/quantize.py:q_linear`
+- block 259: `ext:mechanisms/contracts/registries.py:ABSENT`
+- block 260: `ext:mechanisms/contracts/registries.py:CIRCULAR_CYCLE_LENGTHS`
+- block 261: `ext:mechanisms/contracts/registries.py:CONSTITUTIONAL_RANGES`
+- block 262: `ext:mechanisms/contracts/registries.py:GABOR_NSF`
+- block 263: `ext:mechanisms/contracts/registries.py:GABOR_NT`
+- block 264: `ext:mechanisms/contracts/registries.py:POPULATION_AXES`
+- block 265: `ext:mechanisms/contracts/registries.py:POPULATION_SLOTS`
+- block 266: `ext:mechanisms/contracts/registries.py:SLOT_WEIGHT_PRIORS`
+- block 267: `ext:mechanisms/contracts/registries.py:_verify_circular_ranges`
+- block 268: `ext:mechanisms/contracts/registries.py:b1_class_name`
+- block 269: `ext:mechanisms/contracts/registries.py:b1_slot_layout`
+- block 270: `ext:mechanisms/contracts/registries.py:b4_class_name`
+- block 271: `ext:mechanisms/contracts/registries.py:get_population_axes`
+- block 272: `ext:mechanisms/contracts/registries.py:is_absent`
+- block 273: `ext:mechanisms/contracts/registries.py:population_axis`
+- block 274: `ext:mechanisms/contracts/registries.py:population_for_bins`
+- block 275: `ext:mechanisms/contracts/registries.py:population_for_slot_value`
+- block 276: `ext:mechanisms/contracts/registries.py:population_from_named_vectors`
+- block 277: `ext:mechanisms/contracts/registries.py:population_from_values`
+- block 278: `ext:mechanisms/contracts/registries.py:population_slot_vector`
+- block 279: `ext:mechanisms/contracts/registries.py:population_values_in_span`
+- block 280: `ext:mechanisms/contracts/registries.py:quantise`
+- block 281: `ext:mechanisms/contracts/registries.py:slot_axes`
+- block 282: `ext:mechanisms/contracts/registries.py:slot_spec`
+- block 283: `ext:mechanisms/contracts/schema.py:UNKNOWN`
+- block 284: `ext:mechanisms/contracts/slots.py:orientation_theta`
+- block 285: `ext:mechanisms/contracts/slots.py:orientation_theta_radians`
+- block 286: `ext:mechanisms/contracts/slots.py:slot_names`
+- block 287: `ext:mechanisms/contracts/slots.py:slot_slice`
+- block 288: `ext:mechanisms/contracts/slots.py:slot_value`
+- block 289: `ext:mechanisms/contracts/spatial.py:SpatialHash`
+- block 290: `ext:mechanisms/contracts/spatial.py:_pos_dist`
+- block 291: `ext:mechanisms/contracts/types.py:Detection`
+- block 292: `ext:mechanisms/contracts/types.py:EdgeType`
+- block 293: `ext:mechanisms/contracts/types.py:TypedSignature`
+- block 294: `ext:mechanisms/contracts/types.py:serialize_detection`
+- block 295: `ext:mechanisms/enclosure/interior_field.py:interior_field_for`
+- block 296: `ext:mechanisms/enclosure/interior_field.py:interior_weighted_sample`
+- block 297: `ext:perception/contour_field.py:field_fingerprint`
+- block 298: `ext:perception/contour_field.py:field_from_luminance`
+- block 299: `ext:perception/contour_field.py:front_end_scale`
+- block 300: `ext:perception/contour_field.py:v1_responses`
+- block 301: `ext:perception/contour_peak.py:peaks_to_contour_peak_detections`
+- block 302: `ext:perception/contour_structure.py:_detect_t_junctions`
+- block 303: `ext:perception/contour_structure.py:_detect_vertex_junctions`
+- block 304: `ext:perception/contour_structure.py:_extract_association_field_contours`
+- block 305: `ext:perception/contour_structure.py:_front_end_scale`
+- block 306: `ext:perception/contour_structure.py:_local_edge_at`
+- block 307: `ext:perception/depth.py:_extract_member_anchors`
+- block 308: `ext:perception/depth.py:spatial_clustering`
+- block 309: `caller:mechanisms/orchestrator/runner.py:18`
+- block 310: `caller:mechanisms/orchestrator/runner.py:183`
+- block 311: `caller:mechanisms/orchestrator/runner.py:528`
+- block 312: `caller:scripts/inspect_channels.py:1`
+- block 313: `caller:scripts/inspect_channels.py:254`
+- block 314: `caller:scripts/make_xray_z8b.py:383`
+- block 315: `caller:scripts/pc_eval_build_f.py:200`
+- block 316: `caller:scripts/pc_eval_build_f.py:239`
+- block 317: `caller:scripts/pc_eval_build_h.py:220`
+- block 318: `caller:scripts/pc_eval_build_h.py:274`
+- block 319: `caller:scripts/pc_eval_build_i.py:557`
+- block 320: `caller:scripts/pc_eval_video.py:374`
+- block 321: `caller:scripts/pc_eval_video.py:651`
+- block 322: `caller:lenses/base.py:1`
+- block 323: `caller:lenses/derived_common.py:1`
+- block 324: `caller:mechanisms/channels_placemap/continuity.py:289`
+- block 325: `caller:mechanisms/channels_placemap/placemap.py:1`
+- block 326: `caller:mechanisms/channels_placemap/placemap.py:71`
+- block 327: `caller:mechanisms/channels_placemap/placemap.py:144`
+- block 328: `caller:mechanisms/channels_placemap/placemap_frame.py:257`
+- block 329: `caller:mechanisms/channels_placemap/placemap_readouts.py:63`
+- block 330: `caller:mechanisms/channels_placemap/placemap_v2_precompute.py:60`
+- block 331: `caller:mechanisms/channels_placemap/placemap_v2_precompute.py:164`
+- block 332: `caller:mechanisms/channels_placemap/placemap_v2_precompute.py:254`
+- block 333: `caller:mechanisms/consensus/consensus.py:1`
+- block 334: `caller:mechanisms/consensus/consensus.py:70`
+- block 335: `caller:mechanisms/consensus/consensus.py:106`
+- block 336: `caller:mechanisms/contours_ownership/chain_flanks.py:105`
+- block 337: `caller:mechanisms/contours_ownership/chain_flanks.py:138`
+- block 338: `caller:mechanisms/contours_ownership/chain_flanks.py:230`
+- block 339: `caller:mechanisms/contracts/m70_digests.py:1`
+- block 340: `caller:mechanisms/contracts/m70_digests.py:23`
+- block 341: `caller:mechanisms/diagnostics_eval/evaluation.py:424`
+- block 342: `caller:mechanisms/enclosure/interior_field.py:443`
+- block 343: `caller:mechanisms/enclosure/interior_field.py:484`
+- block 344: `caller:mechanisms/motion_ego_rigidity/tracking_view.py:3`
+- block 345: `caller:mechanisms/motion_ego_rigidity/tracking_view.py:51`
+- block 346: `caller:mechanisms/motion_ego_rigidity/tracking_view.py:412`
+- block 347: `caller:mechanisms/similarity_scoring/recognition.py:40`
+- block 348: `caller:perception/contour_structure.py:7`
+- block 349: `caller:perception/contour_structure.py:196`
+- block 350: `caller:perception/contour_structure.py:544`
+- block 351: `caller:perception/filters.py:1`
+- block 352: `caller:perception/noise_floor.py:1`
+- block 353: `__PINS__`
 
 ### `dynamics/settle.py:1-50`
 
@@ -429,1051 +445,6 @@ def _det_stability(prev, curr):
 
 ```
 
-### `graph/__init__.py:1-1`
-
-```python
-"""Single-view perception and graph construction, independent of recognition."""
-
-```
-
-### `graph/build.py:1-501`
-
-```python
-"""Build one view graph without loading the episode or matching pipeline.
-
-Build G: ``orchestration/binder.py`` is deleted.  The binder used to mint
-pattern nodes AND emit ~500k candidate typed edges per view (~98% discarded);
-``matching/m70/`` never consumed those edges -- it reads only
-
-* ``subgraph.anchor_of_node`` (anchor positions of place-lens nodes),
-* ``node_positions`` (the read-only side-car for higher-tier nodes), and
-* ``sigs`` (landmark family + corner/junction/termination/border-ownership
-  flags, via the signature provider).
-
-This builder therefore keeps the binder's NODE-MINTING choreography exactly
-(same detections, same order, same dedupe, same position gate -- so node ids,
-anchors, positions and signatures are unchanged) and simply never builds
-edges.  ``subgraph.edges`` / ``edge_params`` / ``weights`` come back empty.
-"""
-from __future__ import annotations
-
-import math
-import time
-from collections import Counter, defaultdict
-from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
-
-import numpy as np
-
-if TYPE_CHECKING:
-    from core.graph_types import Subgraph
-
-
-@dataclass
-class ImageGraph:
-    """One image's graph, in the exact types the matcher consumes."""
-
-    name: str
-    #: the pipeline's situation window (core.graph_types.Subgraph)
-    subgraph: Subgraph
-    #: node id -> (lens_type, TypedSignature)   (the SignatureProvider view)
-    sigs: Dict[int, Tuple[str, Any]]
-    #: node id -> observation anchor it was first bound from
-    node_anchor: Dict[int, Any]
-    #: [v2.2] node id -> (x, y) position recorded for EVERY graph node
-    #: (including higher-tier detections that have no `anchor_of_node` entry).
-    #: Read-only side-car: never mutates `subgraph.anchor_of_node`.
-    node_positions: Dict[int, Tuple[float, float]] = field(default_factory=dict)
-    #: per-lens detection counts: raw V1, after surround suppression, higher
-    det_counts: Dict[str, Dict[str, int]] = field(default_factory=dict)
-    #: the lenses of the higher tier that were skipped (empty declared input)
-    skipped_lenses: List[str] = field(default_factory=list)
-    #: number of T-junction sites the observation handed to the writer
-    n_t_junctions: int = 0
-    #: [Build C1] read-only observation geometry side-cars: T-junction contact
-    #: points ``(x, y, confidence)`` and 3D-vertex / corner junctions
-    #: ``(subtype, x, y, confidence)`` with subtype in {"Y","L","ARROW"}.
-    t_junction_positions: List[Tuple[float, float, float]] = field(default_factory=list)
-    vertex_junction_positions: List[Tuple[str, float, float, float]] = field(default_factory=list)
-    n_vertex_junctions: int = 0
-    #: (lens, anchor, z, Detection.scale) of every V1 detection kept after
-    #: surround suppression -- the two Detection fields the old CO_LOCATED
-    #: writer read (kept as a measurement side-car).
-    v1_dets: List[Tuple[str, Any, float, Any]] = field(default_factory=list)
-    seconds: float = 0.0
-
-
-def _t_junction_sidecar(records: Sequence[Any]) -> List[Tuple[float, float, float]]:
-    """Finite ``(x, y, confidence)`` contact points from observation T records."""
-    out: List[Tuple[float, float, float]] = []
-    for rec in records or ():
-        try:
-            if isinstance(rec, (tuple, list)) and len(rec) >= 3:
-                pt = rec[2]
-                conf = float(rec[3]) if len(rec) > 3 else 1.0
-            else:
-                continue
-            x, y = float(pt[0]), float(pt[1])
-        except (TypeError, ValueError, IndexError):
-            continue
-        if math.isfinite(x) and math.isfinite(y) and math.isfinite(conf):
-            out.append((x, y, conf))
-    out.sort(key=lambda r: (round(r[1], 6), round(r[0], 6), -round(r[2], 9)))
-    return out
-
-
-def _vertex_junction_sidecar(records: Sequence[Any]
-                             ) -> List[Tuple[str, float, float, float]]:
-    """Finite ``(subtype, x, y, confidence)`` records from the observation."""
-    out: List[Tuple[str, float, float, float]] = []
-    for rec in records or ():
-        try:
-            if isinstance(rec, (tuple, list)) and len(rec) >= 3:
-                subtype = str(rec[0]).upper()
-                pt = rec[1]
-                conf = float(rec[2])
-            else:
-                continue
-            x, y = float(pt[0]), float(pt[1])
-        except (TypeError, ValueError, IndexError):
-            continue
-        if subtype not in ("Y", "L", "ARROW"):
-            continue
-        if math.isfinite(x) and math.isfinite(y) and math.isfinite(conf):
-            out.append((subtype, x, y, conf))
-    out.sort(key=lambda r: (round(r[2], 6), round(r[1], 6),
-                            r[0], -round(r[3], 9)))
-    return out
-
-
-def _remember_position(cg: Any, nid: int, det: Any,
-                       positions: Optional[Dict[Any, Tuple[float, ...]]]) -> None:
-    """Record ``det``'s (x, y) on node ``nid`` -- the old binder's gate, kept.
-
-    A detection that measured its own place (``_place_pos``) wins.  Otherwise
-    the step position map is consulted ONLY for place lenses while the place
-    layer is on, so a folded attribute node (one signature class standing for
-    dozens of locations) is never pinned to whichever anchor sorted first.
-    First write wins downstream (ConceptGraph), exactly as before.
-    """
-    p = getattr(det, "_place_pos", None)
-    if p is None:
-        if positions is None:
-            return
-        from core.place_key import is_place_lens, place_layer_on
-        k = str(getattr(det, "k", "") or "")
-        if k and not (place_layer_on() and is_place_lens(k)):
-            return
-        p = positions.get(getattr(det, "alpha", None))
-    if p is not None:
-        cg.note_pattern_node_position(nid, p)
-
-
-def build_graph(image: np.ndarray, name: str = "",
-                record_co_located: bool = True, *,
-                n_steps: int = 1,
-                trace: Optional[Dict[str, Any]] = None) -> ImageGraph:
-    """Observe, settle, suppress, mint pattern nodes, and read one view.
-
-    ``n_steps`` [STAGE 6 / 0a] THE MULTI-STEP ROUTE.  With ``n_steps = N > 1``
-    the SAME image is presented N times (t = 0 .. N-1) to ONE ConceptGraph /
-    SettleLoop; between presentations the writer closes the step with
-    ``ConceptGraph.step_28_update_edges`` (a no-op now that no edges are
-    written, kept so the multi-step contract is unchanged).  The graph read
-    out is the LAST presentation's window, exactly as the single-step route
-    reads its one step.  ``n_steps = 1`` is the single-step route, unchanged.
-
-    ``trace``: a dict the caller owns; filled with the last step's working
-    objects (observation, concept graph, detections, the position maps, node
-    ids).  Diagnostics only.  (The pre-Build-G ``binder`` / ``channels_by_step``
-    trace keys are gone with the binder.)
-
-    ``record_co_located`` is accepted for backward compatibility and ignored:
-    the CO_LOCATED edge writer it instrumented was deleted with the binder;
-    ``co_located_raw`` is no longer produced.
-    """
-    import parameters as P
-    from concept_graph import ConceptGraph
-    from core.hashing import _detection_sort_key
-    from core.place_key import sig_hash_of
-    from dynamics.settle import SettleLoop
-    from graph.higher import HigherLensTier, _HIGHER_LENS_OUTPUT_SORTED
-    from graph.observation import (
-        derive_anchor_positions, derive_extraction_scale, make_signature_provider,
-        observed_subgraph, surround_suppress,
-    )
-    from lenses.derived_common import (LENS_DECLARATION_BY_NAME,
-                                       declared_lens_order, junction_alias,
-                                       missing_inputs_runs_empty)
-    from perception.observation_2d import Observation2D
-
-    t_start = time.time()
-    n_steps = max(1, int(n_steps))
-    t = 0
-    cg = ConceptGraph()
-    host = HigherLensTier(cg)
-
-    t_junction_positions: List[Tuple[float, float, float]] = []
-    vertex_junction_positions: List[Tuple[str, float, float, float]] = []
-
-    # --- node minting (the binder's registration half, without its edges) ---
-    # Per-step pattern-presence sets, mirroring the binder's lifecycle:
-    #   * V1 patterns are minted for EVERY V1 detection (population folding
-    #     per detection, as the binder's dict comprehension did);
-    #   * higher-tier patterns are minted once per (lens, hash) per step and
-    #     skipped when the pattern is already present as V1 or higher.
-    v1_present: set = set()
-    higher_present: set = set()
-    v1_node_ids: Dict[Any, int] = {}
-    higher_node_ids: Dict[Any, int] = {}
-
-    def _mint_v1(dets_sorted, positions) -> Dict[Any, int]:
-        node_ids: Dict[Any, int] = {}
-        for d in dets_sorted:
-            node_ids[d] = cg.get_or_create_pattern_node(
-                d.k, sig_hash_of(d), signature=d.sigma)
-        for d, nid in node_ids.items():
-            cg.note_pattern_node_anchor(nid, d.alpha)
-        # Delayed position pass (the binder assigned its step map only after
-        # minting V1 nodes; capturing inline would read the previous step).
-        for d, nid in node_ids.items():
-            _remember_position(cg, nid, d, positions)
-        return node_ids
-
-    def _mint_higher(dets, positions) -> None:
-        for d in tuple(sorted(set(dets), key=_detection_sort_key)):
-            pat = (d.k, sig_hash_of(d))
-            if pat in higher_present or pat in v1_present:
-                continue
-            nid = cg.get_or_create_pattern_node(d.k, pat[1], signature=d.sigma)
-            higher_node_ids[d] = nid
-            cg.note_pattern_node_anchor(nid, d.alpha)
-            _remember_position(cg, nid, d, positions)
-            higher_present.add(pat)
-
-    try:
-        # 1. observation (the same image at every presentation)
-        obs = Observation2D.from_image(image, rich=False)
-        # one settle loop for the whole run, as Pipeline keeps one
-        loop = SettleLoop()
-        for t in range(n_steps):
-            if t > 0:
-                # Close the previous presentation (weight EMA over edges;
-                # no edges are written any more, so this is a no-op walk).
-                cg.step_28_update_edges(t - 1)
-            v1_present = set()
-            higher_present = set()
-            v1_node_ids = {}
-            higher_node_ids = {}
-            # 2. V1 lens tier through the settle route (Pipeline.step,
-            #    "Step 2", raw-image branch; Pipeline._settle_loop_step).
-            #    `_ap` is the caller-owned map the GABOR runner writes its
-            #    tuple anchors into.
-            _ap = derive_anchor_positions(obs)
-            D_raw = loop.step(t, obs, anchor_positions=_ap)
-            _lens_positions = _ap
-
-            anchor_positions = derive_anchor_positions(obs)
-            binder_positions = dict(anchor_positions)
-            if _lens_positions:
-                binder_positions.update(_lens_positions)
-            t_junctions = obs.get_t_junctions()
-            _get_vj = getattr(obs, "get_vertex_junctions", None)
-            vertex_junctions = (_get_vj() if callable(_get_vj) else [])
-            t_junction_positions = _t_junction_sidecar(t_junctions)
-            vertex_junction_positions = _vertex_junction_sidecar(
-                vertex_junctions)
-            extraction_scale = derive_extraction_scale(obs)
-
-            def _merged_positions() -> Dict[Any, Tuple[float, ...]]:
-                # The binder's completed step map: the tier's registered
-                # positions with the step's own map winning on conflict
-                # (the old `note_tier_positions` merge under
-                # BINDER_COMPLETE_POSITION_MAP=True).
-                merged = dict(anchor_positions)
-                merged.update(binder_positions)
-                return merged
-
-            # 3. surround suppression
-            D_v1: FrozenSet = frozenset(D_raw)
-            if P.HIGHER_LENS_ENABLED:
-                D_v1 = surround_suppress(
-                    frozenset(D_raw), binder_positions,
-                    extraction_scale)
-            D_bind = set(D_v1)
-
-            # [MISSION 6 / STEP 2] THE TRUE-KEYPOINT PLACES.
-            #
-            # The layer is added AFTER surround suppression, so it cannot
-            # be thinned by a rule written for the tiling lenses, and each
-            # detection hands the writer both its own sub-pixel position and
-            # its signature.  Dark by default: with FE_KEYPOINTS off nothing
-            # below runs and the graph is bit-identical by construction.
-            if bool(getattr(P, "FE_KEYPOINTS", False)):
-                from lenses.keypoints import as_detections as _kp_dets
-                _kpd, _kpp = _kp_dets(obs.image_u8 if hasattr(obs, "image_u8")
-                                      else image, t=t)
-                D_bind |= set(_kpd)
-                binder_positions.update(_kpp)
-
-            # 4. mint the V1 pattern nodes (no edges are emitted)
-            _v1_sorted = tuple(sorted(D_bind, key=_detection_sort_key))
-            v1_node_ids = _mint_v1(_v1_sorted, binder_positions)
-            v1_present = {(d.k, sig_hash_of(d)) for d in _v1_sorted}
-
-            # 5. higher lens tier (transcription of Pipeline.step's tier loop)
-            tier_dets: Dict[str, List[Any]] = {}
-            skipped: List[str] = []
-            if P.HIGHER_LENS_ENABLED:
-                by_k: Dict[str, List[Any]] = defaultdict(list)
-                for d in sorted(D_bind, key=_detection_sort_key):
-                    by_k[d.k].append(d)
-                lens_dets: List[Any] = []
-                for lens_name in declared_lens_order():
-                    decl = LENS_DECLARATION_BY_NAME[lens_name]
-                    if decl.missing_inputs(by_k):
-                        skipped.append(lens_name)
-                        tier_dets[lens_name] = []
-                        continue
-                    out = host._run_higher_lens(
-                        lens_name, t, cg, None,
-                        (binder_positions
-                         if (lens_name == "Junction"
-                             or (lens_name == "Contour" and P.CONTOUR_SPINE_MAP))
-                         else anchor_positions),
-                        by_k, extraction_scale, obs)
-                    out = (out if not _HIGHER_LENS_OUTPUT_SORTED[lens_name]
-                           else sorted(out, key=_detection_sort_key))
-                    tier_dets[lens_name] = out
-                    # [M60 / PART 2b] The POST-RUN half of the gate.  The
-                    # declared-input check above cannot see a lens that ran on
-                    # a populated kind and then discarded everything inside --
-                    # which is exactly what Contour and Junction did while the
-                    # mission believed only CurveComplex was skipped.  A lens
-                    # that consumed input and emitted nothing is named here.
-                    _ran_empty = missing_inputs_runs_empty(
-                        {k: by_k.get(k, []) for k in decl.reads}, len(out))
-                    if _ran_empty is not None:
-                        skipped.append("%s:RAN_EMPTY" % lens_name)
-                    if lens_name != "CurveComplex":
-                        if lens_name == "Junction":
-                            for d in out:
-                                if d.k != "Junction":
-                                    by_k[d.k].append(d)
-                            by_k["Junction"].extend(junction_alias(out))
-                        else:
-                            for d in out:
-                                by_k[d.k].append(d)
-                    if lens_name in ("EndStopped", "RegionShape", "Polarity",
-                                     "TextureBoundary"):
-                        lens_dets.extend(out)
-                    # --- the mint choreography, per lens (the old binder's
-                    # bind_intra_step call sites, minus edge emission) ---
-                    if lens_name in ("BorderOwnership", "Surface"):
-                        _mint_higher(out, _merged_positions())
-                    elif lens_name == "Corner":
-                        _mint_higher(
-                            list(tier_dets.get("Contour", []))
-                            + list(tier_dets.get("Junction", []))
-                            + list(tier_dets.get("Peak", []))
-                            + list(tier_dets.get("Chain", []))
-                            + list(out), _merged_positions())
-                    elif lens_name == "TextureBoundary":
-                        _mint_higher(lens_dets, _merged_positions())
-                    elif lens_name == "IllusoryContour":
-                        for d in out:
-                            inds = [r for r in d.rho
-                                    if r[0] in ("inducer_1", "inducer_2")]
-                            pts = [anchor_positions.get(r[1]) for r in inds]
-                            pts = [p for p in pts if p]
-                            if len(pts) == 2:
-                                anchor_positions[d.alpha] = (
-                                    (pts[0][0] + pts[1][0]) / 2.0,
-                                    (pts[0][1] + pts[1][1]) / 2.0,
-                                    0.0)
-                        _mint_higher(out, _merged_positions())
-                        _mint_higher(
-                            list(tier_dets.get("Contour", []))
-                            + list(tier_dets.get("Junction", []))
-                            + list(tier_dets.get("Peak", []))
-                            + list(tier_dets.get("Chain", []))
-                            + list(tier_dets.get("Corner", []))
-                            + list(out), _merged_positions())
-                    elif lens_name == "CurveComplex":
-                        _mint_higher(out, _merged_positions())
-                # [Build Z9.5 F20] unconditional catch-up mint for
-                # the accumulated lens_dets: above, they are minted
-                # only when TextureBoundary itself runs.  A skipped
-                # TextureBoundary (declared inputs missing) left
-                # EndStopped/RegionShape/Polarity detections --
-                # present in D_bind_all via tier_dets -- with NO
-                # pattern nodes minted.  Idempotent via the
-                # higher_present/v1_present guards, so the normal
-                # path (TextureBoundary ran) is bit-identical.
-                _mint_higher(lens_dets, _merged_positions())
-
-        # D_bind_all, in the pipeline's fixed union order
-        D_v2 = (list(tier_dets.get("Contour", []))
-                + list(tier_dets.get("Junction", []))
-                + list(tier_dets.get("Peak", []))
-                + list(tier_dets.get("Chain", []))
-                + list(tier_dets.get("Corner", []))
-                + list(tier_dets.get("IllusoryContour", [])))
-        D_v4 = (list(tier_dets.get("CurveComplex", []))
-                + list(tier_dets.get("EndStopped", []))
-                + list(tier_dets.get("RegionShape", []))
-                + list(tier_dets.get("Polarity", []))
-                + list(tier_dets.get("TextureBoundary", []))
-                + list(tier_dets.get("ColorBoundary", [])))
-        D_bind_all = (set(D_bind)
-                      .union(tier_dets.get("BorderOwnership", []))
-                      .union(tier_dets.get("Surface", []))
-                      .union(D_v2).union(D_v4))
-
-        # 6. the pipeline's situation window
-        subgraph = observed_subgraph(
-            cg, D_bind_all)
-        if t_junction_positions:
-            subgraph = replace(
-                subgraph,
-                t_junctions=frozenset(
-                    (round(x, 6), round(y, 6))
-                    for x, y, _c in t_junction_positions))
-        # [v2.2 fix] keep only LIVE subgraph nodes, exactly like node_anchor
-        # above; a pruned/stale ConceptGraph node must not leak into M70.
-        node_positions = {int(n): p
-                          for n, p in cg.pattern_node_position_map().items()
-                          if n in subgraph.nodes}
-        # [v2.2 BUG FIX] The ConceptGraph position registry only holds nodes
-        # whose minting detection carried its own measured place
-        # (`Detection._place_pos`, keypoint/place lenses under
-        # FE_PLACE_LAYER).  Fill the missing LIVE nodes from THIS step's own
-        # position maps via the node -> anchor registry
-        # (`cg.pattern_node_anchor_map()`): the tier-completed map first, then
-        # the tier map, then the step map -- first source wins, like the
-        # registry.  `subgraph.anchor_of_node` is never touched.
-        if len(node_positions) < len(subgraph.nodes):
-            _node_anchor = cg.pattern_node_anchor_map()
-            _anchor_maps = (_merged_positions(),
-                            anchor_positions, binder_positions)
-            for _n in subgraph.nodes:
-                if int(_n) in node_positions:
-                    continue
-                _a = _node_anchor.get(_n)
-                if _a is None:
-                    continue
-                for _m in _anchor_maps:
-                    _p = _m.get(_a)
-                    if _p is not None and len(_p) >= 2:
-                        node_positions[int(_n)] = (float(_p[0]), float(_p[1]))
-                        break
-        if trace is not None:
-            trace.update({
-                "obs": obs, "cg": cg, "t": t,
-                "extraction_scale": extraction_scale,
-                "anchor_positions": anchor_positions,
-                "binder_positions": binder_positions,
-                "step_positions": _merged_positions(),
-                "node_positions": node_positions,
-                "D_v1": D_v1, "tier_dets": tier_dets,
-                "t_junction_positions": list(t_junction_positions),
-                "vertex_junction_positions": list(vertex_junction_positions),
-                "v1_node_ids": dict(v1_node_ids),
-                "higher_node_ids": dict(higher_node_ids),
-                "skipped": list(skipped),
-            })
-    finally:
-        pass
-
-    provider = make_signature_provider(cg)
-    sigs: Dict[int, Tuple[str, Any]] = {}
-    for nid in sorted(subgraph.nodes):
-        info = provider(nid)
-        if info is not None:
-            sigs[nid] = info
-    anchor_map = cg.pattern_node_anchor_map()
-
-    counts: Dict[str, Dict[str, int]] = {
-        "v1_raw": dict(Counter(d.k for d in D_raw)),
-        "v1_kept": dict(Counter(d.k for d in D_v1)),
-        "higher": {k: len(v) for k, v in tier_dets.items()},
-    }
-    return ImageGraph(
-        name=name,
-        subgraph=subgraph,
-        sigs=sigs,
-        node_anchor={n: anchor_map.get(n) for n in subgraph.nodes
-                     if n in anchor_map},
-        node_positions=node_positions,
-        det_counts=counts,
-        skipped_lenses=skipped,
-        n_t_junctions=len(t_junctions or ()),
-        t_junction_positions=t_junction_positions,
-        vertex_junction_positions=vertex_junction_positions,
-        n_vertex_junctions=len(vertex_junction_positions),
-        v1_dets=sorted(((d.k, d.alpha, float(d.z), d.scale) for d in D_v1),
-                       key=repr),
-        seconds=time.time() - t_start,
-    )
-
-
-def without_classes(graph: ImageGraph, classes: Sequence[str]) -> ImageGraph:
-    """Return a view with the named signature classes and their edges removed."""
-    drop = set(classes)
-    sub = graph.subgraph
-    nodes = frozenset(n for n in sub.nodes
-                      if n not in graph.sigs or graph.sigs[n][1].class_ not in drop)
-    edges = frozenset(e for e in sub.edges if e[0] in nodes and e[1] in nodes)
-
-    def restrict(mapping, keys):
-        return {k: v for k, v in mapping.items() if k in keys}
-
-    return replace(
-        graph,
-        subgraph=replace(sub, nodes=nodes, edges=edges,
-                         edge_params=restrict(sub.edge_params, edges),
-                         weights=restrict(sub.weights, edges),
-                         node_weights=restrict(sub.node_weights, nodes),
-                         anchor_of_node=restrict(sub.anchor_of_node, nodes),
-                         signature_overrides=restrict(sub.signature_overrides, nodes)),
-        sigs=restrict(graph.sigs, nodes),
-        node_anchor=restrict(graph.node_anchor, nodes),
-        node_positions=restrict(graph.node_positions, nodes),
-    )
-
-```
-
-### `graph/cache.py:1-78`
-
-```python
-"""Local graph cache keyed by image content, settings, and writer sources."""
-from __future__ import annotations
-
-import hashlib
-import os
-import pickle
-from functools import lru_cache
-from pathlib import Path
-from tempfile import NamedTemporaryFile
-
-import numpy as np
-
-from core.digests import settings_digest, source_digest
-from graph.build import ImageGraph, build_graph
-from graph.recipe import ensure_recipe
-
-ROOT = Path(__file__).resolve().parents[1]
-CACHE_DIR = Path(os.environ.get("PERCEPT_GRAPH_CACHE", ROOT / ".cache" / "graphcache"))
-_SOURCE_DIRS = ("core", "perception", "lenses", "graph", "dynamics", "parameters")
-_SOURCE_FILES = ("concept_graph.py",)
-
-
-def frontend_source_digest(root: Path = ROOT) -> str:
-    """Identify the entire graph writer, independent of matcher source."""
-    sources = list(_SOURCE_FILES)
-    for folder in _SOURCE_DIRS:
-        sources.extend(p.relative_to(root).as_posix() for p in (root / folder).glob("*.py"))
-    return source_digest(root, sources)
-
-
-@lru_cache(maxsize=1)
-def _loaded_source_digest() -> str:
-    # Runtime code was loaded from this checkout. A new process reads new code.
-    return frontend_source_digest()
-
-
-def key_for(image: np.ndarray) -> str:
-    image = np.ascontiguousarray(image)
-    ensure_recipe()
-    h = hashlib.sha256()
-    h.update(repr((image.dtype.str, image.shape)).encode())
-    h.update(_loaded_source_digest().encode())
-    h.update(settings_digest().encode())
-    h.update(image.tobytes())
-    return h.hexdigest()
-
-
-@lru_cache(maxsize=4)
-def _read_or_build(cache_dir: Path, key: str, shape: tuple[int, ...],
-                   dtype: str, pixels: bytes) -> ImageGraph:
-    path = cache_dir / f"{key}.pkl"
-    try:
-        with path.open("rb") as fh:
-            graph = pickle.load(fh)  # Local cache only; do not import external pickles.
-        if isinstance(graph, ImageGraph):
-            return graph
-    except (FileNotFoundError, EOFError, pickle.UnpicklingError, ImportError, AttributeError):
-        pass
-
-    image = np.frombuffer(pixels, dtype=np.dtype(dtype)).reshape(shape)
-    graph = build_graph(image, key[:12])
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=cache_dir, suffix=".tmp", delete=False) as fh:
-        tmp = Path(fh.name)
-        try:
-            pickle.dump(graph, fh, protocol=4)
-            fh.close()
-            tmp.replace(path)
-        finally:
-            tmp.unlink(missing_ok=True)
-    return graph
-
-
-def get_or_build(image: np.ndarray) -> ImageGraph:
-    """Return a cached graph or build it from the supplied image."""
-    image = np.ascontiguousarray(image)
-    return _read_or_build(Path(CACHE_DIR), key_for(image), image.shape,
-                          image.dtype.str, image.tobytes())
-
-```
-
-### `graph/higher.py:1-191`
-
-```python
-"""Dispatch for the declared higher perceptual lens tier."""
-from __future__ import annotations
-
-from typing import Any, Dict, List, Tuple
-
-from core.types import Detection
-from graph.observation import make_signature_provider
-from lenses.derived_common import LENS_DECLARATION_BY_NAME
-from lenses.v2 import BorderOwnershipLens, ContourLens, JunctionLens, TextureBoundaryLens
-from lenses.v4 import CurveComplexLens, IllusoryContourLens, RegionShapeLens, SurfaceLens
-from lenses.derived_base import EndStoppedLens
-
-
-# [P0-1] HOW EACH LENS'S OUTPUT ENTERS THE SHARED DETECTION DICT.
-#
-# The canonical order every reader of the dict sees is the detection sort
-# key. The V1/V2 lenses' outputs are sorted before they enter the dict; the
-# ONE-ROUTE group (EndStopped, RegionShape, Polarity, TextureBoundary)
-# enters in the lens's own order, which is what it always did. The
-# declaration table says what each lens READS; this table says how its
-# output is ORDERED, and the two are different facts.
-_HIGHER_LENS_OUTPUT_SORTED: Dict[str, bool] = {
-    "Peak": True,
-    "Chain": True,
-    "BorderOwnership": True,
-    "Surface": True,
-    "Contour": True,
-    "Junction": True,
-    "Corner": True,
-    "EndStopped": False,
-    "RegionShape": False,
-    "Polarity": False,
-    "TextureBoundary": False,
-    "IllusoryContour": True,
-    "CurveComplex": False,
-}
-
-
-class HigherLensRunner:
-    """Shared dispatch for the episode pipeline and the single-view builder."""
-
-    def _run_higher_lens(
-        self,
-        name: str,
-        t: int,
-        cg: Any,
-        sig_provider: Any,
-        anchor_positions: Dict[Any, Tuple[float, ...]],
-        current_detections_by_k: Dict[str, List[Detection]],
-        extraction_scale: float,
-        observation: Any,
-    ) -> List[Detection]:
-        """Run ONE higher lens with the arguments it has always been given.
-
-        The dispatch is per lens because the CALLS differ (some lenses take
-        the whole detection dict, some a named subset; some read the
-        observation, some do not; the V1/V2 lenses take the providers'
-        signature provider and the field lenses the floor's). The ORDER of
-        the calls is NOT decided here: it is derived from the declared
-        inputs (see `declared_lens_order`).
-        """
-        lens = getattr(self, LENS_DECLARATION_BY_NAME[name].attribute)
-        by_k = current_detections_by_k
-        if name == "Peak":
-            return lens.step(
-                t, self.concept_graph, self.signature_provider,
-                anchor_positions, None, {},
-                extraction_scale=extraction_scale,
-                observation=observation,
-            )
-        if name == "Chain":
-            return lens.step(
-                t, self.concept_graph, self.signature_provider,
-                anchor_positions, None,
-                {"Orientation": by_k.get("Orientation", [])},
-                extraction_scale=extraction_scale,
-                observation=observation,
-            )
-        if name == "BorderOwnership":
-            return lens.step(
-                t, cg, sig_provider, anchor_positions, None,
-                dict(by_k), extraction_scale,
-                observation=observation,
-            )
-        if name == "Surface":
-            return lens.step(
-                t, cg, sig_provider, anchor_positions, None,
-                {
-                    "Boundary": by_k.get("Boundary", []),
-                    "BorderOwnership": by_k.get("BorderOwnership", []),
-                    "Color": by_k.get("Color", []),
-                    "Texture": by_k.get("Texture", []),
-                    # [A] the surface is a property of a FRAGMENT, so the
-                    # lens must see the chains.
-                    "PEAK_CHAIN": by_k.get("PEAK_CHAIN", []),
-                },
-                extraction_scale=extraction_scale,
-                # [A] without the observation the lens has no image plane,
-                # so every material slot falls back to the emitter's
-                # constant zero.
-                observation=observation,
-            )
-        if name == "Contour":
-            return lens.step(
-                t, self.concept_graph, self.signature_provider,
-                anchor_positions, None,
-                {
-                    "Orientation": by_k.get("Orientation", []),
-                    # [U21 LEAD 1] the family the continuity edges join
-                    "OrientationPol": by_k.get("OrientationPol", []),
-                    "BorderOwnership": by_k.get("BorderOwnership", []),
-                    # [U20 LEAD 2] the field spine, for the identity mapping
-                    "PEAK_CHAIN": by_k.get("PEAK_CHAIN", []),
-                },
-                extraction_scale=extraction_scale,
-            )
-        if name == "Junction":
-            return lens.step(
-                t, self.concept_graph, self.signature_provider,
-                anchor_positions, None,
-                {
-                    "Orientation": by_k.get("Orientation", []),
-                    # [U21 LEAD 1] the family its pattern edges join
-                    "OrientationPol": by_k.get("OrientationPol", []),
-                },
-                extraction_scale=extraction_scale,
-            )
-        if name == "Corner":
-            return lens.step(
-                t, self.concept_graph, self.signature_provider,
-                anchor_positions, None,
-                {"PEAK_CHAIN": list(by_k.get("PEAK_CHAIN", []))},
-                extraction_scale=extraction_scale,
-                observation=observation,
-            )
-        if name in ("EndStopped", "RegionShape", "Polarity",
-                    "TextureBoundary"):   # (its ColorBoundary role steps with it)
-            return lens.step(
-                t, cg, sig_provider, anchor_positions, None,
-                dict(by_k),
-                extraction_scale=extraction_scale,
-                envelope_mask=None,
-                observation=observation,
-            )
-        if name == "IllusoryContour":
-            return lens.step(
-                t, self.concept_graph, self.signature_provider,
-                anchor_positions, None,
-                {
-                    "EndStopped": by_k.get("EndStopped", []),
-                    "Termination": by_k.get("Termination", []),
-                },
-                extraction_scale=extraction_scale,
-            )
-        if name == "CurveComplex":
-            return lens.step(
-                t, self.concept_graph, self.signature_provider,
-                anchor_positions, None,
-                {
-                    "Contour": by_k.get("Contour", []),
-                    "Junction": by_k.get("Junction", []),
-                },
-                extraction_scale=extraction_scale,
-            )
-        raise ValueError(f"unknown higher lens {name!r}")
-
-
-class HigherLensTier(HigherLensRunner):
-    """Own the lenses for an independent view graph."""
-
-    def __init__(self, cg):
-        from lenses.base import PolarityLens
-        from lenses.chain_lens import ChainLens
-        from lenses.corner_lens import CornerLens
-        from lenses.peak_lens import PeakLens
-
-        self.concept_graph = cg
-        self.signature_provider = make_signature_provider(cg)
-        self.border_ownership_lens = BorderOwnershipLens()
-        self.surface_lens = SurfaceLens()
-        self.contour_lens = ContourLens()
-        self.junction_lens = JunctionLens()
-        self.peak_lens = PeakLens()
-        self.chain_lens = ChainLens()
-        self.corner_lens = CornerLens()
-        self.illusory_contour_lens = IllusoryContourLens()
-        self.curve_complex_lens = CurveComplexLens()
-        self.region_shape_lens = RegionShapeLens()
-        self.polarity_lens = PolarityLens()
-        self.endstopped_lens = EndStoppedLens()
-        self.texture_boundary_lens = TextureBoundaryLens()
-
-```
-
-### `graph/observation.py:1-205`
-
-```python
-"""Observation geometry, V1 suppression, and bound graph readout."""
-from __future__ import annotations
-
-import itertools
-import math
-from collections import defaultdict
-from typing import Any, Callable, Dict, FrozenSet, List, Optional, Set, Tuple
-
-import parameters as P
-from core.graph_types import Subgraph, anchor_positions_for, edge_params_for
-from core.hashing import _detection_sort_key, hash_64
-from core.place_key import sig_hash_of
-from core.spatial import _pos_dist
-from core.types import Detection, EdgeType, TypedSignature, serialize_detection
-
-
-# =============================================================================
-# [PHASE B] B.4 SURROUND SUPPRESSION
-# =============================================================================
-
-
-
-
-def _anchor_pos(
-    anchor: Any,
-    anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
-) -> Optional[Tuple[float, ...]]:
-    if not anchor_positions:
-        return None
-    return anchor_positions.get(anchor)
-
-
-
-
-def surround_suppress(
-    dets: FrozenSet[Detection],
-    anchor_positions: Dict[Any, Tuple[float, ...]],
-    extraction_scale: float,
-) -> FrozenSet[Detection]:
-    """B.4 non-max suppression of near-duplicate V1 detections.
-
-    Within one lens type, a detection is dropped when a strictly higher
-    scoring detection sits within KAPPA_SURROUND_SUPPRESS * extraction_scale
-    and is at least as similar (THETA_SURROUND_SUPPRESS).
-
-    [PHASE B] Step 4. The neighbourhood radius is a multiple of the
-    extraction quantum, NOT an absolute length: the draft's absolute 1.5
-    was in grid-cell units while anchor_positions is in pixels/meters, so
-    on the Phase-A grid (min anchor separation 32px) it suppressed nothing
-    at all. A non-positive extraction_scale means the observation exposes
-    no region radii, so there is no metric neighbourhood to work in and
-    the set passes through untouched.
-    """
-    if not anchor_positions:
-        return dets
-    if extraction_scale <= 0.0:
-        return dets
-    sample_pos = next(iter(anchor_positions.values()), None)
-    if sample_pos is None:
-        return dets
-    dims = min(3, len(sample_pos))
-    if any(len(p) < dims for p in anchor_positions.values()):
-        return dets
-    radius = P.KAPPA_SURROUND_SUPPRESS * extraction_scale
-    by_k: Dict[str, List[Detection]] = defaultdict(list)
-    for d in sorted(dets, key=_detection_sort_key):
-        by_k[d.k].append(d)
-    kept: Set[Detection] = set()
-    for k, group in sorted(by_k.items()):
-        group_sorted = sorted(
-            group, key=lambda d: (-d.z, hash_64(serialize_detection(d)))
-        )
-        grid: Dict[
-            Tuple[int, ...],
-            List[Tuple[TypedSignature, Tuple[float, ...]]],
-        ] = defaultdict(list)
-        cell_size = radius
-        for d in group_sorted:
-            pos = _anchor_pos(d.alpha, anchor_positions)
-            if pos is None:
-                kept.add(d)
-                continue
-            cell = tuple(
-                int(math.floor(pos[i] / cell_size)) for i in range(dims)
-            )
-            suppressed = False
-            for off in itertools.product((-1, 0, 1), repeat=dims):
-                nc = tuple(cell[i] + off[i] for i in range(dims))
-                for (other_sig, other_pos) in grid.get(nc, ()):
-                    if _pos_dist(pos, other_pos) < radius:
-                        if (
-                            d.sigma.similarity(other_sig)
-                            >= P.THETA_SURROUND_SUPPRESS
-                        ):
-                            suppressed = True
-                            break
-                if suppressed:
-                    break
-            if not suppressed:
-                kept.add(d)
-                grid[cell].append((d.sigma, pos))
-    return frozenset(kept)
-
-
-def derive_anchor_positions(observation):
-    """Image anchor coordinates, including subpixel Gabor positions."""
-    anchor_positions = observation.get_positions()
-    # [MISSION 6] THE WRITER FIX.
-    #
-    # Everything above is the observation's own map: region index ->
-    # region CENTROID.  That map is what the binder reads, so every
-    # tiling lens bound its node to a centroid no matter what its cell
-    # had measured.  Under the dark flag the Gabor place of each region
-    # replaces the centroid it was standing in for; regions the front end
-    # can place keep their entry exactly, so flag-off is bit-identical.
-    if bool(getattr(P, "FE_SUBPIXEL_GABOR_ANCHOR", False)):
-        try:
-            from lenses.base import gabor_place_positions
-            anchor_positions.update(
-                gabor_place_positions(observation, anchor_positions))
-        except Exception:
-            pass
-    return anchor_positions
-
-def derive_extraction_scale(observation) -> float:
-    """Extraction quantum (median region radius), 0.0 if unavailable."""
-    extraction_scale = 0.0
-    _es_getter = getattr(observation, "get_extraction_scale", None)
-    if callable(_es_getter):
-        try:
-            extraction_scale = float(_es_getter() or 0.0)
-        except (TypeError, ValueError):
-            extraction_scale = 0.0
-    return extraction_scale
-
-def make_signature_provider(
-    concept_graph: Any,
-) -> Callable[[int], Optional[Tuple[str, Any]]]:
-    """Return a callable `(nid) -> Optional[(lens_type, TypedSignature)]`.
-
-    Reads from the D1 pattern-node signature store. Returns None for
-    unknown or signature-less nodes.
-
-    The returned tuple's second element is the raw TypedSignature object
-    from the graph's store — it is not copied. Callers must not mutate it;
-    TypedSignature is a frozen dataclass, so mutability is already
-    prevented by construction.
-    """
-
-    def _provider(nid: int) -> Optional[Tuple[str, Any]]:
-        key = concept_graph.get_pattern_node_signature(nid)
-        if key is None:
-            return None
-        sig = concept_graph.get_pattern_node_full_signature(nid)
-        if sig is None:
-            return None
-        return (key[0], sig)
-
-    return _provider
-
-
-def observed_subgraph(cg: Any, detections: Set[Detection]) -> Subgraph:
-    """Read the induced graph of the detections bound on this presentation."""
-    nodes: Set[int] = set()
-    lookup = getattr(cg, "get_pattern_node_id", None)
-    for d in detections:
-        if callable(lookup):
-            nid = lookup(d.k, sig_hash_of(d))
-        else:
-            # Consolidated fallback: ConceptGraph's key→id index.
-            # Flagged for concept_graph.py to expose the public
-            # accessor (module-boundary rule §1.10.3).
-            nid = cg._pattern_node_id_by_key.get(  # noqa: SLF001
-                (d.k, sig_hash_of(d))
-            )
-        if nid is not None:
-            nodes.add(nid)
-
-    edges: Set[Tuple[int, int, EdgeType]] = set()
-    for nid in nodes:
-        for edge in cg.get_outgoing_edges(nid):
-            if edge.child in nodes:
-                edges.add((edge.parent, edge.child, edge.edge_type))
-        for edge in cg.get_incoming_edges(nid):
-            if edge.parent in nodes:
-                edges.add((edge.parent, edge.child, edge.edge_type))
-
-    return Subgraph(
-        nodes=frozenset(nodes),
-        edges=frozenset(edges),
-        # Preserve current writer signal for downstream family selection,
-        # including newly observed edges whose EMA has not yet committed.
-        weights={e: max(float(cg.edges[e].weight),
-                        float(cg.edges[e].pending_signal))
-                 for e in edges if e in cg.edges},
-        # [Pass 24] Populate edge_params from the concept graph's edge
-        # store. Without this, _mcs_accumulate's graded edge matching
-        # never fires: qp/cp are both None and param_sim falls through
-        # to the ungraded default for every edge, so the graded path is
-        # silently inert rather than raising.
-        edge_params=edge_params_for(cg, edges),
-        anchor_of_node=anchor_positions_for(
-            nodes, cg.pattern_node_position
-        ),
-    )
-
-```
-
-### `graph/recipe.py:1-33`
-
-```python
-"""Default switches for the graph writer, shared across image entry points."""
-
-GRAPH_RECIPE = {
-    "FE_KEYPOINTS": True,
-    "FE_PLACE_LAYER": True,
-    "FE_SUBPIXEL_PEAK_POS": True,
-    "FE_SUBPIXEL_GABOR_ANCHOR": True,
-    "KP_GRADED_SIMILARITY": True,
-}
-RECIPE_EXTRA = {"KP_GRADED_POPULATION": True}
-RECIPE_KEYPOINT_CLASS = "wide"
-
-_RECIPE_COOKED = False
-
-
-def apply_recipe() -> None:
-    """Set and register perception defaults, without setting matcher flags."""
-    import parameters as P
-    from core import keypoint_classes as KPC
-
-    global _RECIPE_COOKED
-    for name, value in (GRAPH_RECIPE | RECIPE_EXTRA).items():
-        setattr(P, name, value)
-    KPC.unregister()
-    KPC.register(RECIPE_KEYPOINT_CLASS)
-    KPC.register_population()
-    _RECIPE_COOKED = True
-
-
-def ensure_recipe() -> None:
-    """Initialize once; do not overwrite a harness's subsequent overrides."""
-    if not _RECIPE_COOKED:
-        apply_recipe()
-
-```
-
 ### `lenses/__init__.py:1-1`
 
 ```python
@@ -1481,7 +452,525 @@ def ensure_recipe() -> None:
 
 ```
 
-### `lenses/_anchors.py:1-203`
+### `lenses/corner_lens.py:1-239`
+
+```python
+"""lenses/corner_lens.py -- [Phase 1] CornerLens.
+
+Emits one CORNER typed node per LOCAL TURN-ANGLE EXTREMUM along a boundary
+chain. This is the corners arm of the Phase 1 singular-point representation:
+junctions (`JunctionLens`) and end-stops (`EndStoppedLens`) already exist as
+typed nodes; corners existed only as `CONTOUR` slot 5 (`corner_count_bin`), a
+summary, never a node.
+
+DERIVED FROM THE CONTINUOUS FIELD + CHAIN RELATIONS, NOT THE SHOCK GRAPH. The
+lens reads the PEAK_CHAIN detections that `ChainLens` formed from the
+continuous contour field's peaks (perception/chain_formation.form_chains) and
+walks each chain's member order; a corner is a member whose tangent turn to its
+chain neighbours is at least as sharp as both of theirs (a turn-ANGLE extremum)
+and exceeds `CORNER_MIN_TURN`. Nothing here touches the dead shock structure.
+
+Signature (arity 4, registered in core/registries.py):
+    0 turn_mag_bin   graded 0..7   |signed turn| over [0, pi]
+    1 orient_bin     circular 12   corner-bisector orientation over [0, pi)
+    2 prom_bin       graded 0..7   local prominence over [0, pi/2]
+    3 scale_bin      graded 0..7   corner arm length / (8 * extraction_scale)
+
+The anchor scheme mirrors the peak/chain one: the corner anchor is derived from
+its emission ordinal, so any consumer can compute it, and it lives in the same
+far-above-the-pipeline band (`PEAK_ANCHOR_BASE + CORNER_ANCHOR_OFFSET + k`).
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional, Tuple
+
+import parameters as P
+from core.hashing import _detection_sort_key, clamp
+from core.registries import population_from_values
+from core.types import (  # noqa: F401
+    Detection,
+    TypedSignature,
+)
+from lenses.derived_base import HigherLens
+from perception.chain_polylines import (
+    chain_is_closed,
+    order_ring_positions,
+)
+
+K_CORNER = "Corner"
+CLASS_CORNER = "CORNER"
+RELATION_CORNER = "CORNER_PROFILE"
+
+#: slot 1 is a circular orientation axis with a 12-bin cycle over [0, pi).
+N_ORIENT_BINS = 12
+#: graded slot bin count (slots 0, 2, 3).
+N_GRADED_BINS = 8
+#: Arm length that fills the top scale bin, in wavelengths.
+CORNER_FULL_ARM_WAVELENGTHS = 8.0
+
+
+def _clip_bin(value: float, n_bins: int, lo: float, hi: float) -> int:
+    """Clip `value` into [lo, hi] and floor-bin it into n_bins slots."""
+    if not math.isfinite(value) or hi <= lo:
+        return 0
+    v = min(hi, max(lo, value))
+    q = int(math.floor((v - lo) / ((hi - lo) / float(n_bins))))
+    return min(n_bins - 1, max(0, q))
+
+
+def _corner_anchor(ordinal: int) -> int:
+    return int(P.PEAK_ANCHOR_BASE) + int(P.CORNER_ANCHOR_OFFSET) + int(ordinal)
+
+
+def _turn_and_bisector(a: Tuple[float, float],
+                       b: Tuple[float, float],
+                       c: Tuple[float, float]) -> Tuple[float, float]:
+    """(signed turn, bisector orientation) at vertex b.
+
+    `signed_turn` is the angle from the incoming step (a->b) to the outgoing
+    step (b->c) in (-pi, pi]; `bisector` is the orientation of the external
+    angle bisector (the direction a corner "opens" toward) folded onto
+    [0, pi). A straight vertex has an ill-defined bisector, so it falls back
+    to the tangent direction rotated +90 deg; its turn is ~0 and it is not a
+    corner anyway.
+    """
+    v1x, v1y = b[0] - a[0], b[1] - a[1]
+    v2x, v2y = c[0] - b[0], c[1] - b[1]
+    n1 = math.hypot(v1x, v1y)
+    n2 = math.hypot(v2x, v2y)
+    if n1 < 1e-9 or n2 < 1e-9:
+        return 0.0, 0.0
+    turn = math.atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y)
+    # External-angle bisector: from b toward a, plus from b toward c.
+    e1x, e1y = -v1x / n1, -v1y / n1
+    e2x, e2y = v2x / n2, v2y / n2
+    bx, by = e1x + e2x, e1y + e2y
+    bn = math.hypot(bx, by)
+    if bn < 1e-9:
+        bx, by = -v1y / n1, v1x / n1
+    return turn, math.atan2(by, bx) % math.pi
+
+
+class CornerLens(HigherLens):
+    """[Phase 1] Boundary corners as typed nodes (chain turn extrema)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+
+    def get_diagnostics(self) -> Dict[str, int]:
+        diag = super().get_diagnostics()
+        diag["emitted_total"] = self._emitted_total
+        diag["candidates_evaluated"] = self._candidates_evaluated
+        return diag
+
+    def step(
+        self,
+        t: int,
+        concept_graph: Any = None,
+        sig_provider: Any = None,
+        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]] = None,
+        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]] = None,
+        current_detections: Optional[Dict[str, List[Detection]]] = None,
+        extraction_scale: float = 0.0,
+        envelope_mask: Optional[Tuple[Tuple[float, float, float, float], ...]] = None,
+        observation: Any = None,
+        **kwargs: Any,
+    ) -> List[Detection]:
+        if not anchor_positions or not current_detections:
+            return []
+        chains = sorted(current_detections.get("PEAK_CHAIN", ()),
+                        key=_detection_sort_key)
+        if not chains:
+            return []
+
+        min_turn = float(P.CORNER_MIN_TURN)
+        emitted: List[Detection] = []
+        ordinal = 0
+        for det in chains:
+            members = [r[1] for r in (getattr(det, "rho", ()) or ())
+                       if len(r) >= 2 and r[0] == "member"]
+            pts: List[Tuple[float, float]] = []
+            ok = True
+            for m in members:
+                p = anchor_positions.get(m)
+                if p is None or len(p) < 2:
+                    ok = False
+                    break
+                pts.append((float(p[0]), float(p[1])))
+            if not ok or len(pts) < 3:
+                continue
+            self._candidates_evaluated += 1
+
+            q = getattr(getattr(det, "sigma", None), "quantized", None) or ()
+            closed = chain_is_closed(det)
+            n = len(pts)
+            if closed:
+                # [F5] A closed chain's members arrive in INDEX order -- a
+                # zig-zag through the ring -- so every turn computed on
+                # them described the member numbering, not the contour.
+                # The traversal order is recovered from the geometry.
+                order = order_ring_positions(pts, list(range(n)),
+                                      link_order=list(range(n)))
+                if order:
+                    pts = [pts[i] for i in order]
+                    members = [members[i] for i in order]
+            if closed:
+                idx_range = range(n)          # every member, wrapping
+            else:
+                idx_range = range(1, n - 1)   # endpoints have no both-sides turn
+
+            turns: Dict[int, Tuple[float, float]] = {}
+            for k in idx_range:
+                a = pts[(k - 1) % n]
+                b = pts[k % n]
+                c = pts[(k + 1) % n]
+                turns[k] = _turn_and_bisector(a, b, c)
+
+            for k, (turn, bisector) in turns.items():
+                mag = abs(turn)
+                if mag < min_turn:
+                    continue
+                # Turn-ANGLE extremum: at least as sharp as BOTH chain
+                # neighbours. Non-strict, so a regular polygon (all turns
+                # equal) keeps every vertex as a corner while a vertex tucked
+                # beside a sharper one is suppressed.
+                prev = turns.get((k - 1) % n)[0] if closed or k - 1 in turns else None
+                nxt = turns.get((k + 1) % n)[0] if closed or k + 1 in turns else None
+                nb = [abs(v) for v in (prev, nxt) if v is not None]
+                if nb and mag < max(nb):
+                    continue
+                prom = mag - (max(nb) if nb else 0.0)
+
+                turn_bin = float(_clip_bin(mag, N_GRADED_BINS, 0.0, math.pi))
+                orient_bin = float(
+                    int(math.floor(bisector * N_ORIENT_BINS / math.pi))
+                    % N_ORIENT_BINS)
+                prom_bin = float(_clip_bin(prom, N_GRADED_BINS, 0.0, math.pi / 2.0))
+                if extraction_scale > 0.0:
+                    a = pts[(k - 1) % n]
+                    b = pts[k % n]
+                    c = pts[(k + 1) % n]
+                    arm = min(math.hypot(b[0] - a[0], b[1] - a[1]),
+                              math.hypot(c[0] - b[0], c[1] - b[1]))
+                    arm_frac = arm / (CORNER_FULL_ARM_WAVELENGTHS * extraction_scale)
+                    scale_bin = float(_clip_bin(arm_frac, N_GRADED_BINS, 0.0, 1.0))
+                else:
+                    arm_frac = 0.0
+                    scale_bin = 0.0
+
+                slots = (turn_bin, orient_bin, prom_bin, scale_bin)
+                # [GRADED POPULATION] The population is built from the
+                # CONTINUOUS measurements (the turn magnitude, the bisector
+                # orientation, the prominence and the arm fraction), not from
+                # the bins: the bins are the lookup key, the activity vector
+                # carries the sub-bin position the bin throws away.
+                pop = population_from_values("CORNER", (mag, bisector, prom,
+                                                         arm_frac))
+                anchor = _corner_anchor(ordinal)
+                ordinal += 1
+                b = pts[k % n]
+                if isinstance(anchor_positions, dict):
+                    anchor_positions[anchor] = (b[0], b[1])
+                emitted.append(Detection(
+                    k=K_CORNER,
+                    source_layer=1,
+                    scale=0,
+                    sigma=TypedSignature(
+                        kind="CANONICAL",
+                        class_=CLASS_CORNER,
+                        relation=RELATION_CORNER,
+                        quantized=slots,
+                        population=pop,
+                    ),
+                    alpha=anchor,
+                    z=float(clamp(mag / math.pi, 0.0, 1.0)),
+                    t=t,
+                    rho=(("entity", anchor, 0, "+"),
+                         ("chain", getattr(det, "alpha", None), 0, "+"),
+                         ("vertex", members[k % n], int(k), "+")),
+                ))
+
+        self._emitted_total += len(emitted)
+        return emitted
+
+
+```
+
+### `lenses/derived_base.py:1-260`
+
+```python
+"""lenses/derived_base.py -- extracted from derived.py
+(Move 3.5).
+
+MOVE ONLY: whole top-level statements, verbatim.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from typing import Any, Dict, List, Optional, Tuple
+import parameters as P
+from core.hashing import (  # noqa: F401
+    clamp,
+    hash_64,
+    serialize_int,
+    serialize_tuple,
+)
+from core.quantize import (  # noqa: F401
+    q_linear,
+)
+from lenses.derived_common import (  # noqa: F401
+    compute_endstopped_map,
+)
+from core.types import (  # noqa: F401
+    Detection,
+    TypedSignature,
+)
+from core.registries import population_from_values  # noqa: F401
+
+class HigherLens:
+    """Base class for all higher lenses. Each subclass initializes its
+    per-instance counters in __init__ and implements step()."""
+
+    def __init__(self) -> None:
+        self._emitted_total: int = 0
+        self._skipped_no_position: int = 0
+        self._skipped_no_content: int = 0
+        self._skipped_no_color: int = 0
+        self._skipped_no_size: int = 0
+        self._skipped_no_component: int = 0
+        # [PHASE F] Content detections excluded from Part pooling by the
+        # BorderOwnership figure-ground gate (ground side of a boundary).
+        self._skipped_ground_side: int = 0
+        # [PHASE B] Step 5. Candidates that passed every structural pre-check
+        # and so reached the signature/emission stage. This is the
+        # diagnostic that distinguishes "the lens found nothing to work
+        # with" (candidates == 0) from "the lens found candidates and threw
+        # all of them away" (candidates > 0, emitted == 0) — the second is a
+        # bug, the first is usually just a quiet scene.
+        self._candidates_evaluated: int = 0
+
+    def step(
+        self,
+        t: int,
+        concept_graph: Any,
+        sig_provider: Any,
+        anchor_positions: Dict[Any, Tuple[float, ...]],
+        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
+        current_detections: Dict[str, List[Detection]],
+        extraction_scale: float = 0.0,
+        envelope_mask: Optional[
+            Tuple[Tuple[float, float, float, float], ...]
+        ] = None,
+        observation: Optional[Any] = None,
+        update_homeostasis: bool = True,
+        object_envelope: Optional[
+            Tuple[float, float, float, float]
+        ] = None,
+        scale_level: int = 0,
+    ) -> List[Detection]:
+        raise NotImplementedError
+
+    def get_diagnostics(self) -> Dict[str, int]:
+        return {
+            "emitted_total": self._emitted_total,
+            "skipped_no_position": self._skipped_no_position,
+            "skipped_no_content": self._skipped_no_content,
+            "skipped_no_color": self._skipped_no_color,
+            "skipped_no_size": self._skipped_no_size,
+            "skipped_no_component": self._skipped_no_component,
+            "skipped_ground_side": self._skipped_ground_side,
+        }
+
+class EndStoppedLens(HigherLens):
+    """[D1] Hypercomplex (End-Stopped) Lens.
+    Emits ENDSTOPPED detections at termination peaks."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._emitted_total = 0
+        self._candidates_evaluated = 0
+
+    def step(
+        self,
+        t: int,
+        concept_graph: Any = None,
+        sig_provider: Any = None,
+        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]] = None,
+        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]] = None,
+        current_detections: Optional[Dict[str, List[Detection]]] = None,
+        extraction_scale: float = 0.0,
+        envelope_mask: Optional[Tuple[Tuple[float, float, float, float], ...]] = None,
+        observation: Any = None,
+        **kwargs: Any,
+    ) -> List[Detection]:
+        if observation is None:
+            return []
+
+        Eg = getattr(observation, "_gabor_complex", None)
+        if Eg is None:
+            return []
+
+        thetas = getattr(observation, "_gabor_thetas", None)
+        sfs = getattr(observation, "_gabor_sfs", None)
+        if thetas is None or sfs is None:
+            return []
+
+        from scipy.ndimage import maximum_filter
+
+        gmax = float(Eg.max()) if Eg.size > 0 else 0.0
+        if gmax < 1e-6:
+            return []
+
+        # [M57 / 3.2] WHICH LENGTH WAS THE CONSTANT.  The end-stopped flank length is
+        # `L_opt = kappa * GABOR_SIGMA_X_FRAC / sf`, i.e. it is already expressed in units of
+        # the BANK's kernel, and the bank is built at `_front_end_scale(h, w)` -- so the FLANK
+        # already tracks the frame and multiplying kappa by that scale again would make the
+        # receptive field shrink as the image grows.
+        #
+        # The NMS WINDOW and the rim are the pixel quantities: `L_px = kappa * 3` is a constant
+        # 4.5 px whatever the frame, so at 128 px the window suppressed a 3x3 region of an object
+        # that occupies half the image, while at 512 it was a 4.5 px speck on an object ten times
+        # larger and every ripple of the response survived.  Measured on one synthetic object at
+        # 128/256/512 px, terminations per object: constant window 43 / 218 / 410 (2.0x more at
+        # 512 than at 128); window scaled with the frame 266 / 218 / 146 (1.8x the other way);
+        # window scaled and rim NOT scaled (the rim is a border guard, a pixel safety margin, not
+        # a property of the object) 154 / 218 / 155.  That last one is the fix.
+        _fe_scale = 1.0
+        try:
+            from perception.contour_field import front_end_scale as _fes
+            _h, _w = int(Eg.shape[-2]), int(Eg.shape[-1])
+            _fe_scale = float(_fes(_h, _w))
+        except Exception:                                        # pragma: no cover - defensive
+            _fe_scale = 1.0
+        # THE NMS WINDOW AND THE RIM ARE DIFFERENT KINDS OF QUANTITY.  The window is how
+        # far apart on the OBJECT two terminations must be, so it is the flank length times
+        # the frame scale; the rim is a BORDER GUARD -- a safety margin from the pad band,
+        # a pure pixel count -- so it is the flank length alone, unscaled.  Scaling both was
+        # measured (one synthetic object at 128/256/512 px): 0.67 / 1.00 / 3.11 relative
+        # terminations, i.e. it moved the problem instead of fixing it; the window alone
+        # gives 1.22 / 1.00 / 0.67, and the two effects are what the combined 2.04 / 1.00 /
+        # 1.41 was.  What remains is the discrete peak map (a 3 px window on a 512 px frame
+        # cannot resolve the object's own 4-px-apart ripples), which this lens does not own:
+        # the FIELD's peak extraction decides it.
+        _kappa = float(P.ENDSTOP_FLANK_KAPPA)
+
+        rel_s, rel_d, side = compute_endstopped_map(
+            Eg, thetas, sfs, kappa=_kappa
+        )
+
+        energy_ok = Eg >= P.ENDSTOP_ENERGY_FRAC * gmax
+        rel_best = np.where(rel_d >= P.ENDSTOP_DOUBLE_RATIO * rel_s, rel_d, rel_s)
+        win = np.max(np.where(energy_ok, rel_best, -np.inf), axis=(0, 1))
+
+        L_px = max(1.0, _kappa * 3.0)
+        # the NMS window is in pixels on the OBJECT, so it is the flank length times the
+        # frame's own scale (`_fe_scale` is 1.0 at the 256x256 reference).
+        size = max(3, int(round(P.ENDSTOP_NMS_MULT * L_px * _fe_scale)))
+        # [Audit] strict positivity: on a flat plateau win == 0 everywhere
+        # satisfies >= the max filter and emitted z=0 detections with no
+        # terminator contrast at all.
+        peaks = (win > 0.0) & (win >= maximum_filter(win, size=size)) & energy_ok.any(axis=(0, 1))
+
+        rim = int(round(P.ENDSTOP_RIM_FRAC * L_px))
+        if rim > 0:
+            peaks[:rim, :] = False
+            peaks[-rim:, :] = False
+            peaks[:, :rim] = False
+            peaks[:, -rim:] = False
+
+        emitted: List[Detection] = []
+        n_theta = P.ORIENTATION_N_THETA
+        nsf = len(sfs)
+        ys, xs = np.nonzero(peaks)
+        self._candidates_evaluated += len(ys)
+        for y, x in zip(ys.tolist(), xs.tolist()):
+            # [Audit] argmax over energy-qualified channels only (win
+            # already masks with -inf; the raw rel_best argmax could
+            # pick a low-energy channel with a higher ratio).
+            channel = int(np.argmax(np.where(
+                energy_ok[:, :, y, x], rel_best[:, :, y, x], -np.inf)))
+            it, isf = divmod(channel, rel_best.shape[1])
+            rel_s_v = float(rel_s[it, isf, y, x])
+            rel_d_v = float(rel_d[it, isf, y, x])
+            strength = max(rel_s_v, rel_d_v)
+            if rel_d_v >= P.ENDSTOP_DOUBLE_RATIO * rel_s_v:
+                ends = 0
+            else:
+                ends = 2 if int(side[it, isf, y, x]) > 0 else 1
+
+            theta_bin = int(round((it / max(len(thetas), 1)) * n_theta)) % n_theta
+            sf_bin = q_linear(float(isf), 8, 0.0, float(max(nsf - 1, 1)))
+            strength_bin = q_linear(clamp(strength, 0.0, 1.0), 8, 0.0, 1.0)
+
+            syn = hash_64(
+                serialize_tuple([
+                    serialize_int(y),
+                    serialize_int(x),
+                    serialize_int(it),
+                    serialize_int(isf),
+                ])
+            )
+            if anchor_positions is not None and isinstance(anchor_positions, dict):
+                anchor_positions[syn] = (float(x), float(y))
+
+            _es_slots = (
+                float(theta_bin),
+                float(sf_bin),
+                float(ends),
+                float(strength_bin),
+            )
+            # [GRADED POPULATION] Built from the CONTINUOUS measurements: the
+            # terminator's orientation (in radians), the scale index
+            # (normalised), the SIGNED open side (-1 open toward -a, +1
+            # toward +a, 0 no end) and the end-stop strength. The bins stay
+            # the lookup key.
+            _es_pop = population_from_values(
+                "ENDSTOPPED",
+                ((it / max(len(thetas), 1)) * math.pi,
+                 (isf / max(nsf - 1, 1)),
+                 (0.0 if ends == 0 else (1.0 if ends == 2 else -1.0)),
+                 float(clamp(strength, 0.0, 1.0))))
+            emitted.append(
+                Detection(
+                    k="EndStopped",
+                    source_layer=0,
+                    scale=0,
+                    sigma=TypedSignature(
+                        kind="CANONICAL",
+                        class_="ENDSTOPPED",
+                        relation="LINE_TERMINATION",
+                        quantized=_es_slots,
+                        population=_es_pop,
+                    ),
+                    alpha=syn,
+                    z=strength,
+                    t=t,
+                    rho=(("entity", syn, 0, "+"),),
+                )
+            )
+        self._emitted_total += len(emitted)
+        return emitted
+
+    def get_diagnostics(self) -> Dict[str, int]:
+        return {
+            "candidates_evaluated": self._candidates_evaluated,
+            "emitted_total": self._emitted_total,
+        }
+
+
+```
+
+### `mechanisms/fixed_features/__init__.py:1-1`
+
+```python
+"""Single-view perception and graph construction, independent of recognition."""
+
+```
+
+### `mechanisms/fixed_features/_anchors.py:1-203`
 
 ```python
 """[M36/AUDIT-C2] ONE ANCHOR NAMESPACE PER LOOKUP.
@@ -1524,7 +1013,7 @@ import math
 from collections import defaultdict
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-import parameters as P
+import mechanisms.contracts._text as P
 
 #: hits/misses per consumer, for a test or a report to read.
 ANCHOR_RESOLUTION: Dict[str, Dict[str, int]] = defaultdict(

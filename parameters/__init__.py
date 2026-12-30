@@ -1,2 +1,2 @@
 """Live runtime parameters."""
-from ._text import *  # noqa: F401,F403
+from mechanisms.contracts._text import *

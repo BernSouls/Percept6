@@ -4,8 +4,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from matching.m70 import continuity as CT, contracts as C, motifs as M
-from matching.m70.placemap_readouts import _readouts_for
+import mechanisms.channels_placemap.continuity as CT
+import mechanisms.contracts.contracts as C
+import mechanisms.similarity_scoring.motifs as M
+from mechanisms.channels_placemap.placemap_readouts import _readouts_for
 
 
 def test_structure_relations_coexist_and_cover_middle_gap():
@@ -30,7 +32,7 @@ def test_motif_score_counts_distinct_query_centers(monkeypatch):
 
 
 def test_canonical_readout_quarter_turn():
-    from matching.m70 import placemap as PM
+    import mechanisms.channels_placemap.placemap as PM
 
     xy = np.array([30.0, 24.0])
     centroid = np.array([24.0, 24.0])
@@ -57,7 +59,8 @@ def test_canonical_readout_quarter_turn():
 
 def test_explicit_query_weights_change_fusion_not_channel_scores():
     from dataclasses import replace
-    from matching.m70 import correspondence as COR, query_weighting as QW
+    import mechanisms.similarity_scoring.correspondence as COR
+    import mechanisms.similarity_scoring.query_weighting as QW
     from test_build_b3_wiring_eval import _coords, _map, _reads
 
     coords = _coords()

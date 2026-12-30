@@ -1,21 +1,22 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
+HEAD: 828b71d5a41f31a18b15c36470c32efafd804879  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
-- `matching/m70/dorsal.py` (1430 lines)
-- `p6ext/accumulate.py` (57 lines)
-- `p6ext/deform.py` (397 lines)
-- `p6ext/ego.py` (275 lines)
-- `p6ext/ego_cohort.py` (83 lines)
-- `p6ext/fg_split.py` (182 lines)
-- `p6ext/keyframe.py` (269 lines)
-- `p6ext/projectors.py` (112 lines)
-- `p6ext/rigidity.py` (337 lines)
-- `p6ext/stage0b.py` (54 lines)
-- `p6ext/tracking_view.py` (428 lines)
-- `p6ext/views.py` (107 lines)
+- `mechanisms/motion_ego_rigidity/__init__.py` (0 lines)
+- `mechanisms/motion_ego_rigidity/accumulate.py` (57 lines)
+- `mechanisms/motion_ego_rigidity/deform.py` (397 lines)
+- `mechanisms/motion_ego_rigidity/dorsal.py` (1429 lines)
+- `mechanisms/motion_ego_rigidity/ego.py` (275 lines)
+- `mechanisms/motion_ego_rigidity/ego_cohort.py` (83 lines)
+- `mechanisms/motion_ego_rigidity/fg_split.py` (182 lines)
+- `mechanisms/motion_ego_rigidity/keyframe.py` (269 lines)
+- `mechanisms/motion_ego_rigidity/projectors.py` (112 lines)
+- `mechanisms/motion_ego_rigidity/rigidity.py` (337 lines)
+- `mechanisms/motion_ego_rigidity/stage0b.py` (54 lines)
+- `mechanisms/motion_ego_rigidity/tracking_view.py` (428 lines)
+- `mechanisms/motion_ego_rigidity/views.py` (107 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -23,50 +24,535 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:matching/m70/dorsal.py`
-- block 3: `owned:p6ext/accumulate.py`
-- block 4: `owned:p6ext/deform.py`
-- block 5: `owned:p6ext/ego.py`
-- block 6: `owned:p6ext/ego_cohort.py`
-- block 7: `owned:p6ext/fg_split.py`
-- block 8: `owned:p6ext/keyframe.py`
-- block 9: `owned:p6ext/projectors.py`
-- block 10: `owned:p6ext/rigidity.py`
-- block 11: `owned:p6ext/stage0b.py`
-- block 12: `owned:p6ext/tracking_view.py`
-- block 13: `owned:p6ext/views.py`
-- block 14: `ext:matching/m70/camera_adapter.py:CameraPose`
-- block 15: `ext:matching/m70/camera_adapter.py:validate_rotation`
-- block 16: `ext:matching/m70/contracts.py:GeometryEdge`
-- block 17: `ext:matching/m70/contracts.py:Place`
-- block 18: `ext:matching/m70/contracts.py:PlaceMap`
-- block 19: `ext:matching/m70/contracts.py:PlaceReadouts`
-- block 20: `ext:matching/m70/contracts.py:SharedAlignment`
-- block 21: `ext:matching/m70/geometry_ops.py:size_ratio`
-- block 22: `ext:matching/m70/placemap_v2_precompute.py:PLACE_MIN`
-- block 23: `ext:matching/m70/salience.py:CommonFateSocket`
-- block 24: `ext:perception/local_difference.py:DenseField`
-- block 25: `caller:p6ext/runner.py:1`
-- block 26: `caller:p6ext/runner.py:22`
-- block 27: `caller:p6ext/runner.py:88`
-- block 28: `caller:scripts/inspect_channels.py:147`
-- block 29: `caller:scripts/inspect_memory.py:1`
-- block 30: `caller:scripts/inspect_memory.py:50`
-- block 31: `caller:scripts/inspect_memory.py:1625`
-- block 32: `caller:scripts/make_traces_z8b.py:6`
-- block 33: `caller:scripts/make_traces_z8b.py:35`
-- block 34: `caller:scripts/make_traces_z95.py:20`
-- block 35: `caller:scripts/make_traces_z95.py:98`
-- block 36: `caller:scripts/make_xray_z8b.py:285`
-- block 37: `caller:scripts/make_xray_z8b.py:327`
-- block 38: `caller:scripts/pc_eval_video.py:45`
-- block 39: `caller:scripts/pc_eval_video.py:574`
-- block 40: `caller:scripts/pc_eval_video.py:666`
-- block 41: `caller:p6ext/adapters.py:1`
-- block 42: `caller:p6ext/adapters.py:23`
-- block 43: `__PINS__`
+- block 2: `owned:mechanisms/motion_ego_rigidity/__init__.py`
+- block 3: `owned:mechanisms/motion_ego_rigidity/accumulate.py`
+- block 4: `owned:mechanisms/motion_ego_rigidity/deform.py`
+- block 5: `owned:mechanisms/motion_ego_rigidity/dorsal.py`
+- block 6: `owned:mechanisms/motion_ego_rigidity/ego.py`
+- block 7: `owned:mechanisms/motion_ego_rigidity/ego_cohort.py`
+- block 8: `owned:mechanisms/motion_ego_rigidity/fg_split.py`
+- block 9: `owned:mechanisms/motion_ego_rigidity/keyframe.py`
+- block 10: `owned:mechanisms/motion_ego_rigidity/projectors.py`
+- block 11: `owned:mechanisms/motion_ego_rigidity/rigidity.py`
+- block 12: `owned:mechanisms/motion_ego_rigidity/stage0b.py`
+- block 13: `owned:mechanisms/motion_ego_rigidity/tracking_view.py`
+- block 14: `owned:mechanisms/motion_ego_rigidity/views.py`
+- block 15: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:PLACE_MIN`
+- block 16: `ext:mechanisms/contracts/contracts.py:CHANNELS`
+- block 17: `ext:mechanisms/contracts/contracts.py:GeometryEdge`
+- block 18: `ext:mechanisms/contracts/contracts.py:Place`
+- block 19: `ext:mechanisms/contracts/contracts.py:PlaceMap`
+- block 20: `ext:mechanisms/contracts/contracts.py:PlaceReadouts`
+- block 21: `ext:mechanisms/contracts/contracts.py:SharedAlignment`
+- block 22: `ext:mechanisms/contracts/geometry_ops.py:size_ratio`
+- block 23: `ext:mechanisms/fixed_features/local_difference.py:DenseField`
+- block 24: `ext:mechanisms/geometry_3d/camera_adapter.py:CameraPose`
+- block 25: `ext:mechanisms/geometry_3d/camera_adapter.py:validate_rotation`
+- block 26: `ext:mechanisms/similarity_scoring/salience.py:CommonFateSocket`
+- block 27: `caller:mechanisms/orchestrator/runner.py:1`
+- block 28: `caller:mechanisms/orchestrator/runner.py:20`
+- block 29: `caller:mechanisms/orchestrator/runner.py:83`
+- block 30: `caller:scripts/inspect_channels.py:147`
+- block 31: `caller:scripts/inspect_memory.py:1`
+- block 32: `caller:scripts/inspect_memory.py:50`
+- block 33: `caller:scripts/inspect_memory.py:1625`
+- block 34: `caller:scripts/co3d_eval_adapter.py:8`
+- block 35: `caller:scripts/co3d_eval_adapter.py:122`
+- block 36: `caller:scripts/co3d_eval_adapter.py:344`
+- block 37: `caller:scripts/make_traces_z8b.py:6`
+- block 38: `caller:scripts/make_traces_z8b.py:35`
+- block 39: `caller:scripts/make_traces_z95.py:20`
+- block 40: `caller:scripts/make_traces_z95.py:98`
+- block 41: `caller:scripts/make_xray_z8b.py:285`
+- block 42: `caller:scripts/make_xray_z8b.py:327`
+- block 43: `caller:scripts/pc_eval_build_i.py:2`
+- block 44: `caller:scripts/pc_eval_build_i.py:54`
+- block 45: `caller:scripts/pc_eval_build_i.py:86`
+- block 46: `caller:scripts/pc_eval_video.py:1`
+- block 47: `caller:scripts/pc_eval_video.py:45`
+- block 48: `caller:scripts/pc_eval_video.py:246`
+- block 49: `caller:mechanisms/attention_memory/adapters.py:1`
+- block 50: `caller:mechanisms/attention_memory/adapters.py:23`
+- block 51: `caller:mechanisms/attention_memory/attention_wiring.py:134`
+- block 52: `caller:mechanisms/attention_memory/attention_wiring.py:194`
+- block 53: `caller:mechanisms/similarity_scoring/correspondence.py:1`
+- block 54: `caller:mechanisms/similarity_scoring/correspondence.py:19`
+- block 55: `caller:mechanisms/similarity_scoring/correspondence.py:121`
+- block 56: `caller:mechanisms/similarity_scoring/pipeline.py:391`
+- block 57: `__PINS__`
 
-### `matching/m70/dorsal.py:1-1430`
+### `mechanisms/motion_ego_rigidity/__init__.py:1-0`
+
+```python
+
+```
+
+### `mechanisms/motion_ego_rigidity/accumulate.py:1-57`
+
+```python
+import numpy as np
+
+
+class Evidence:
+    """score(part_id, {track_id: quality}) -> {object_id: llr or None}.
+    Your scorer applies model_prior and condition_confidence, once."""
+
+    def __init__(self, score):
+        self.score, self.log = score, []
+        # [Build W] finalized segments archived by _reinit: entries
+        # already scored into a dead segment stay countable in
+        # totals() forever (they were real observations), while the
+        # live log restarts clean with the new segment.  Entries are
+        # MOVED (never copied), so archive + log always partition
+        # the full history -- no double-counting across reinit.
+        self.archive = []
+
+    def __call__(self, part_id, bin_key, info, place_map=None):
+        # [Build V] place_map is forwarded only when explicitly
+        # supplied (split-keyframe replay scoring a masked per-child
+        # map); legacy 2-arg scorers and callers are untouched.
+        _kw = {} if place_map is None else {"place_map": place_map}
+        for obj, llr in self.score(part_id, info, **_kw).items():
+            if llr is not None and np.isfinite(llr):
+                self.log.append((part_id, bin_key, obj, float(llr)))
+
+    @property
+    def n_total(self):
+        """Entries across archived segments + the live segment."""
+        return len(self.archive) + len(self.log)
+
+    def totals(self):
+        out = {}
+        for _, _, obj, llr in self.archive + self.log:
+            out[obj] = out.get(obj, 0.0) + llr
+        return out
+
+    def archive_segment(self):
+        """Finalize the live segment across a tracking reinit
+        [Build W]: move (not copy) log entries into the archive so
+        totals() keeps them while the new segment starts empty.
+        Archived entries are immutable from here on -- drop_part
+        prunes only the live log, so recycled part ids after a
+        reinit can never delete or double-count a dead segment's
+        evidence."""
+        if self.log:
+            self.archive.extend(self.log)
+            self.log = []
+
+    def drop_part(self, part_id):          # before re-slicing after a split
+        # Live segment only: archived (finalized) entries belong to
+        # dead segments and must survive part-id recycling [Build W].
+        self.log = [e for e in self.log if e[0] != part_id]
+
+    def reset(self):
+        self.log.clear()
+        self.archive.clear()
+
+```
+
+### `mechanisms/motion_ego_rigidity/deform.py:1-397`
+
+```python
+"""L2: Phase A similarity; Phase B sparse control-node embedded deformation (M << N)."""
+import math
+
+import numpy as np
+from scipy.optimize import least_squares
+from scipy.sparse import coo_matrix, lil_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial.transform import Rotation
+
+
+#: [L11 audit fix] reference variance for the dimensionless
+#: keypoint variances (``Keypoint.var_x/var_y`` live in (0, 1], NOT
+#: px^2 -- ``_width_var`` normalises by the detector length).  The
+#: old law ``max(sigma_px, sqrt(var_across))`` was identically
+#: ``sigma_px`` at the default 1.0, so anisotropy never actually
+#: widened sigma_n.  ``sigma_px * sqrt(var / REF_VAR)`` keeps the
+#: dimensionless variance meaningful: var == REF_VAR is the
+#: neutral point (sigma_n == sigma_px), sharper-than-reference
+#: variances keep sigma_px, flatter ones widen it.
+_ANISO_REF_VAR = 0.25
+
+
+def _aniso_params(meta, sigma_px):
+    """[L11] Validate one anisotropy side-car tuple and resolve its
+    per-axis sigmas.  ``meta = (theta, var_across, var_along, dim)``
+    with ``theta`` the NORMAL angle: ``n = (cos, sin)`` (across),
+    ``t = (-sin, cos)`` (along).  Returns
+    ``((nx, ny), (tx, ty), sigma_n, sigma_t)`` or None (isotropic
+    fallback: missing/malformed, any non-finite or negative variance,
+    ``dim`` not in (1, 2), or a non-positive resolved sigma).
+
+    ``sigma_n = sigma_px * max(1.0, sqrt(var_across / _ANISO_REF_VAR))``
+    (the variances are dimensionless (0, 1] -- see ``_ANISO_REF_VAR``);
+    ``ratio = 1/sqrt(10)`` for a 1-D (edge) keypoint, else
+    ``clip(sqrt(var_across / max(eps, var_along)), 1/sqrt(10), 1.0)``
+    -- the lower clamp matches the dim-1 ratio so a degenerate
+    ``var_across = 0`` corner cannot claim a 1000x along-axis sigma;
+    ``sigma_t = sigma_n / ratio`` (along is localised WORSE, so its
+    sigma is larger and its data term weaker).
+    """
+    if meta is None:
+        return None
+    try:
+        theta, var_across, var_along, dim = meta
+    except (TypeError, ValueError):
+        return None
+    if isinstance(dim, bool) or dim not in (1, 2):
+        return None
+    # [Audit fix 4] bool is an int subclass: float(True) == 1.0
+    # would silently pass as a real angle/variance/sigma.
+    if isinstance(theta, bool) or isinstance(var_across, bool) \
+            or isinstance(var_along, bool) \
+            or isinstance(sigma_px, bool):
+        return None
+    try:
+        theta = float(theta)
+        var_across = float(var_across)
+        var_along = float(var_along)
+        sigma_px = float(sigma_px)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(theta) and math.isfinite(var_across)
+            and math.isfinite(var_along) and math.isfinite(sigma_px)):
+        return None
+    if var_across < 0.0 or var_along < 0.0:
+        return None
+    sigma_n = sigma_px * max(1.0, math.sqrt(var_across / _ANISO_REF_VAR))
+    if not math.isfinite(sigma_n) or sigma_n <= 0.0:
+        return None
+    if dim == 1:
+        ratio = 1.0 / math.sqrt(10.0)
+    else:
+        ratio = min(1.0, max(1.0 / math.sqrt(10.0), math.sqrt(
+            var_across / max(1e-12, var_along))))
+    sigma_t = sigma_n / ratio
+    if not math.isfinite(sigma_t) or sigma_t <= 0.0:
+        return None
+    c, s = math.cos(theta), math.sin(theta)
+    return ((c, s), (-s, c), sigma_n, sigma_t)
+
+
+def fit_similarity_2d(src, dst, w=None):
+    """dst ~ s R src + t, or None if degenerate."""
+    src, dst = np.asarray(src, float), np.asarray(dst, float)
+    w = np.ones(len(src)) if w is None else np.asarray(w, float)
+    if len(src) < 2 or w.sum() <= 0:
+        return None
+    w = w / w.sum()
+    a, b = w @ src, w @ dst
+    X, Y = src - a, dst - b
+    var = w @ (X ** 2).sum(1)
+    if var < 1e-12:
+        return None
+    # [Build Z9.5 F19] degenerate collapsed dst (all points equal)
+    # carries no similarity: s would be 0 and every prediction
+    # collapses onto the dst centroid, poisoning pred_xy.
+    if float((Y ** 2).sum()) < 1e-12:
+        return None
+    U, S, Vt = np.linalg.svd((Y * w[:, None]).T @ X)
+    D = np.diag([1.0, np.sign(np.linalg.det(U @ Vt))])
+    R = U @ D @ Vt
+    s = np.trace(np.diag(S) @ D) / var
+    if not np.isfinite(s) or float(s) <= 1e-6:
+        return None
+    return s, R, b - s * R @ a
+
+
+class DeformGraph:
+    def __init__(self, projector, sigma_px=1.0, spacing_frac=0.4, k_skin=3, knn=4,
+                 sigma_edge=0.05, sigma_rot=0.1, sigma_move=0.2,
+                 cut=0.25, join=0.08, k_frames=5):
+        self.proj, self.sigma_px = projector, sigma_px
+        self.frac, self.k_skin, self.knn = spacing_frac, k_skin, knn
+        self.se, self.sr, self.sm = sigma_edge, sigma_rot, sigma_move
+        self.cut, self.join, self.k_frames = cut, join, k_frames
+        self.G = None
+
+    def build(self, points):
+        """Start an anchor epoch. Node layout and scales are frozen until the next build."""
+        ids = sorted(points, key=str)
+        X = np.array([points[i] for i in ids], float)
+        if len(X) < 2 or not np.isfinite(X).all():
+            raise ValueError("need >=2 points with real 3D positions")
+        r = np.linalg.norm(X - X.mean(0), axis=1)
+        self.spacing = self.frac * max(r.max(), 1e-9)
+        sel = [int(r.argmax())]
+        d = np.linalg.norm(X - X[sel[0]], axis=1)
+        while d.max() > self.spacing:                 # farthest point sampling
+            sel.append(int(d.argmax()))
+            d = np.minimum(d, np.linalg.norm(X - X[sel[-1]], axis=1))
+        self.G, self.Q = X[sel].copy(), X[sel].copy()
+        self.R = np.tile(np.eye(3), (len(sel), 1, 1))
+        self.rest = dict(zip(ids, X))
+        self.cut_set, self.count = set(), {}
+        self._reskin()
+
+    def add(self, pid, X_cam):
+        """Newborn attaches by CURRENT-frame (Q) distance -- see
+        [Build Q] note: nearest control node a = argmin ||Q - X_cam||
+        in the CURRENT deformed frame; rest position is
+        G[a] + R[a]^T (X - Q[a]).  A new control node is born only
+        if that rest position is > spacing from every existing
+        node.  After a hinge tear (cut_set), a newborn near the
+        tear therefore attaches to whichever side is currently
+        nearest in the camera frame, which need not be its
+        rest-space neighbour; add() before tearing (or accept the
+        camera-frame semantics).  Edge cases verified in
+        tests/test_build_q.py: M == 1 (single control node, no
+        edges) steps/predicts cleanly; len(E) == 0 (all edges cut)
+        degrades to prior-only motion for unsupported nodes.
+        """
+        X = np.asarray(X_cam, float)
+        if self.G is None or not np.isfinite(X).all():
+            raise ValueError("build first; newborns need a real 3D position")
+        a = int(np.linalg.norm(self.Q - X, axis=1).argmin())
+        rest = self.G[a] + self.R[a].T @ (X - self.Q[a])
+        self.rest[pid] = rest
+        if np.linalg.norm(self.G - rest, axis=1).min() > self.spacing:
+            self.G = np.vstack([self.G, rest])
+            self.Q = np.vstack([self.Q, X])
+            self.R = np.concatenate([self.R, self.R[a:a + 1]])
+        self._reskin()
+
+    def remove(self, ids):
+        for p in ids:
+            self.rest.pop(p, None)
+        self._reskin()
+
+    def predict(self, R, t):
+        self.Q = self.Q @ R.T + t
+        self.R = R @ self.R
+
+    def cut_by_labels(self, labels):
+        """[L15a] Instant, label-driven cuts.  ``labels`` maps track
+        id -> split label (e.g. 0/1 from a confirmed rigidity split).
+        Each labeled track votes for its primary control node
+        ``I[n, 0]`` (fallback: its highest-W skin entry when that
+        weight is zero).  [L15a audit fix] a node that received
+        ZERO primary votes additionally collects fallback votes
+        from labeled tracks whose skin weight ``W[n, k] > 0.1`` at
+        that node -- primary voters are never diluted.  A node's
+        label is the STRICT majority of its votes; a 50/50 node
+        (or a still-voteless node) abstains.
+        Every candidate edge whose endpoints carry differing strict
+        labels joins ``cut_set`` immediately (counters reset to 0)
+        and ``_reskin()`` runs once if anything was added.  The
+        strain-hysteresis join path in :meth:`step` is untouched:
+        a cut added here rejoins only through that same hysteresis.
+
+        Returns the number of edges NEWLY added to ``cut_set``
+        (0 when the graph is unbuilt/degenerate or labels empty).
+        """
+        if self.G is None or len(self.G) <= 1 or not labels:
+            return 0
+        ids = getattr(self, "ids", None)
+        if not ids:
+            return 0
+        votes = {}
+        for n, pid in enumerate(ids):
+            if pid not in labels:
+                continue
+            wrow = self.W[n]
+            if float(wrow[0]) > 0.0:
+                node = int(self.I[n, 0])
+            else:
+                # Highest-W fallback among this track's skin entries.
+                if not np.isfinite(wrow).any() or float(wrow.max()) <= 0.0:
+                    continue
+                node = int(self.I[n, int(np.argmax(wrow))])
+            if not (0 <= node < len(self.G)):
+                continue
+            votes.setdefault(node, {}).setdefault(
+                labels[pid], 0)
+            votes[node][labels[pid]] += 1
+        # [L15a audit fix] fallback votes for voteless nodes only:
+        # strong skin entries (W > 0.1) of labeled tracks whose
+        # primary node is elsewhere still evidence this node's
+        # allegiance, without diluting nodes that have primaries.
+        # (The primary-voted set is snapshotted first: fallback
+        # votes accumulate into `votes` itself.)
+        _primary_nodes = set(votes)
+        for n, pid in enumerate(ids):
+            if pid not in labels:
+                continue
+            wrow = self.W[n]
+            for k in range(wrow.shape[0]):
+                if float(wrow[k]) <= 0.1:
+                    continue
+                node = int(self.I[n, k])
+                if not (0 <= node < len(self.G)) \
+                        or node in _primary_nodes:
+                    continue
+                votes.setdefault(node, {}).setdefault(
+                    labels[pid], 0)
+                votes[node][labels[pid]] += 1
+        node_label = {}
+        for node, counts in votes.items():
+            total = sum(counts.values())
+            lab, cnt = max(counts.items(), key=lambda kv: kv[1])
+            if cnt * 2 > total:      # strict majority; 50/50 abstains
+                node_label[node] = lab
+        added = 0
+        for e in self._pairs():
+            i, j = e
+            if i not in node_label or j not in node_label:
+                continue
+            if node_label[i] == node_label[j]:
+                continue
+            self.count[e] = 0
+            if e not in self.cut_set:
+                self.cut_set.add(e)
+                added += 1
+        if added:
+            self._reskin()
+        return added
+
+    def _pairs(self):
+        """Candidate edges: kNN in REST space."""
+        M = len(self.G)
+        d = np.linalg.norm(self.G[:, None] - self.G[None], axis=2)
+        nb = np.argsort(d, axis=1)[:, 1:self.knn + 1]
+        return sorted({tuple(sorted((a, int(b)))) for a in range(M) for b in nb[a]})
+
+    def _edges(self):
+        return np.array([e for e in self._pairs() if e not in self.cut_set], int).reshape(-1, 2)
+
+    def _reskin(self):
+        M, E = len(self.G), self._edges()
+        A = coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(M, M))
+        label = connected_components(A, directed=False)[1]
+        self.ids = list(self.rest)
+        K = min(self.k_skin, M)
+        self.I = np.zeros((len(self.ids), K), int)
+        self.W = np.zeros((len(self.ids), K))
+        for n, pid in enumerate(self.ids):
+            d = np.linalg.norm(self.G - self.rest[pid], axis=1)
+            comp = np.flatnonzero(label == label[d.argmin()])
+            near = comp[np.argsort(d[comp])][:K]
+            w = np.exp(-(d[near] / self.spacing) ** 2) + 1e-12
+            self.I[n, :len(near)] = near
+            self.W[n, :len(near)] = w / w.sum()
+
+    def _points(self, R, Q, rows):
+        X = np.array([self.rest[self.ids[n]] for n in rows]).reshape(-1, 3)
+        I = self.I[rows]
+        Y = np.einsum("nkij,nkj->nki", R[I], X[:, None] - self.G[I]) + Q[I]
+        return (Y * self.W[rows][..., None]).sum(1)
+
+    def positions(self):
+        rows = np.arange(len(self.ids))
+        return dict(zip(self.ids, self._points(self.R, self.Q, rows)))
+
+    def step(self, obs, aniso_meta=None):
+        """obs: {id: (uv, weight)}. Returns (positions, info).
+
+        [L11; Part 4 sole path] ``aniso_meta`` maps track id ->
+        ``(theta, var_across, var_along, dim)`` (see
+        :func:`_aniso_params`).  When metadata is supplied the
+        per-observation data residual is projected onto the
+        keypoint's (normal, tangent) axes and scaled by
+        ``(sigma_n, sigma_t)`` -- still exactly 2 residual rows per
+        observation, so the sparsity pattern ``S`` below is unchanged.
+        Missing/invalid metadata falls back to the isotropic row for
+        that observation.  (The ``enable_anisotropic_kp`` flag is
+        deleted; meta presence is the switch.)"""
+        # [p6ext audit] the weight must be finite too: an inf/nan
+        # weight passed `> 0` and poisoned the sqrt-weighted solve.
+        o = np.array([n for n, p in enumerate(self.ids) if p in obs and obs[p][1] > 0
+                      and np.isfinite(obs[p][1])
+                      and np.isfinite(obs[p][0]).all()], int)
+        if len(o) == 0:
+            return self.positions(), dict(n_obs=0, prior_driven_frac=1.0)
+        uv = np.array([obs[self.ids[n]][0] for n in o], float)
+        sw = np.sqrt([obs[self.ids[n]][1] for n in o])[:, None]
+        M, G, Q0, R0 = len(self.G), self.G, self.Q.copy(), self.R.copy()
+        E = self._edges()
+        a, b = E[:, 0], E[:, 1]
+        length = np.maximum(np.linalg.norm(G[a] - G[b], axis=1), 1e-9)
+
+        def unpack(x):
+            x = x.reshape(M, 6)
+            return Rotation.from_rotvec(x[:, :3]).as_matrix() @ R0, Q0 + x[:, 3:], x
+
+        def arap(R, Q, i, j):
+            return np.einsum("eij,ej->ei", R[i], G[j] - G[i]) - (Q[j] - Q[i])
+
+        # [L11] per-observation anisotropy params (None = isotropic row).
+        _aniso = [None] * len(o)
+        if aniso_meta:  # [Part 4] meta presence is the switch
+            for r, n in enumerate(o):
+                _aniso[r] = _aniso_params(aniso_meta.get(self.ids[n]),
+                                          self.sigma_px)
+        _use_aniso = any(p is not None for p in _aniso)
+
+        def residual(x):
+            R, Q, d = unpack(x)
+            _res = self.proj.project(self._points(R, Q, o)) - uv
+            if _use_aniso:
+                _data = np.empty_like(_res)
+                for r, _p in enumerate(_aniso):
+                    _w = float(sw[r, 0])
+                    if _p is None:
+                        _data[r] = _res[r] * _w / self.sigma_px
+                    else:
+                        (_nx, _ny), (_tx, _ty), _sn, _st = _p
+                        _data[r, 0] = (_res[r, 0] * _nx
+                                       + _res[r, 1] * _ny) * _w / _sn
+                        _data[r, 1] = (_res[r, 0] * _tx
+                                       + _res[r, 1] * _ty) * _w / _st
+                out = [_data.ravel()]
+            else:
+                out = [(_res * sw / self.sigma_px).ravel()]
+            if len(E):
+                s = (self.se * length)[:, None]
+                rot = Rotation.from_matrix(R[a].transpose(0, 2, 1) @ R[b]).as_rotvec()
+                out.append(np.hstack([arap(R, Q, a, b) / s, arap(R, Q, b, a) / s,
+                                      rot / self.sr]).ravel())
+            out.append(np.hstack([d[:, :3] / self.sr, d[:, 3:] / (self.sm * self.spacing)]).ravel())
+            return np.concatenate(out)
+
+        S = lil_matrix((2 * len(o) + 9 * len(E) + 6 * M, 6 * M), dtype=int)
+        for r, n in enumerate(o):
+            for q in self.I[n][self.W[n] > 0]:
+                S[2 * r:2 * r + 2, 6 * q:6 * q + 6] = 1
+        base = 2 * len(o)
+        for r, e in enumerate(E):
+            for q in e:
+                S[base + 9 * r:base + 9 * r + 9, 6 * q:6 * q + 6] = 1
+        base += 9 * len(E)
+        for q in range(M):
+            S[base + 6 * q:base + 6 * q + 6, 6 * q:6 * q + 6] = 1
+
+        sol = least_squares(residual, np.zeros(6 * M), jac_sparsity=S, loss="huber",
+                            f_scale=1.5, max_nfev=25)
+        self.R, self.Q, _ = unpack(sol.x)
+
+        support = np.zeros(M, int)
+        for n in o:
+            support[self.I[n][self.W[n] > 0.1]] += 1
+        changed = False
+        for e in self._pairs():
+            i, j = e
+            if not (support[i] and support[j]):
+                continue                                  # unobserved: counter frozen
+            ln = max(np.linalg.norm(G[i] - G[j]), 1e-9)
+            strain = max(np.linalg.norm(arap(self.R, self.Q, [i], [j])),
+                         np.linalg.norm(arap(self.R, self.Q, [j], [i]))) / ln
+            flip = strain < self.join if e in self.cut_set else strain > self.cut
+            self.count[e] = self.count.get(e, 0) + 1 if flip else 0
+            if self.count[e] >= self.k_frames:
+                self.cut_set ^= {e}
+                self.count[e] = 0
+                changed = True
+        if changed:
+            self._reskin()
+        return self.positions(), dict(n_obs=len(o),
+                                      prior_driven_frac=float((support < 3).mean()))
+```
+
+### `mechanisms/motion_ego_rigidity/dorsal.py:1-1429`
 
 ```python
 """Stateless dorsal perception. Image x right, y down; time in frames."""
@@ -91,10 +577,9 @@ def _clip(c):
 
 
 try:
-    from matching.m70.contracts import (CHANNELS, GeometryEdge, Place, PlaceMap,
-                                        PlaceReadouts, SharedAlignment)
+    from mechanisms.contracts.contracts import CHANNELS, GeometryEdge, Place, PlaceMap, PlaceReadouts, SharedAlignment
     if not hasattr(GeometryEdge, 'schema'):
-        from matching.m70 import contracts as _contracts
+        import mechanisms.contracts.contracts as _contracts
         GeometryEdge.schema = _contracts.SCHEMA_EDGE
 except ModuleNotFoundError as exc:
     if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
@@ -648,8 +1133,8 @@ def _view(view):
     #: only via CameraPose); tag/tuple path below is verbatim legacy.
     if not isinstance(view, str):
         try:
-            from matching.m70.camera_adapter import CameraPose as _CP
-            from matching.m70.camera_adapter import validate_rotation
+            from mechanisms.geometry_3d.camera_adapter import CameraPose as _CP
+            from mechanisms.geometry_3d.camera_adapter import validate_rotation
         except Exception:
             _CP = None
         if _CP is not None and isinstance(view, _CP):
@@ -1271,7 +1756,7 @@ def motion_parallax_order(pm, field, global_motion, ego_regime, *, fg_weights=No
 def looming_scale_cue(pm, scene, *, prev_extent=None, ego_regime=None,
                       min_rate=0.015, k_sigma=2.0) -> CueResult:
     """Approach/recession rate. Emits no ordinal edges: looming does not order places."""
-    from .geometry_ops import size_ratio
+    from mechanisms.contracts.geometry_ops import size_ratio
 
     name, regime = "looming", _cue_regime(ego_regime)
 
@@ -1407,7 +1892,7 @@ def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
                            field_builder=None):
     """Returns (CueResult, Scene | None, CommonFateSocket | None).
     ego_transform=None means identity; only pass None for a static camera."""
-    from .salience import CommonFateSocket
+    from mechanisms.similarity_scoring.salience import CommonFateSocket
 
     name, held = "common_fate", dict(prev_fg_weights or {})
     s, R, t = ego_transform or (1.0, np.eye(2), np.zeros(2))
@@ -1502,477 +1987,12 @@ def resolve_depth_order_edges(cue_results, *, ablate_cues=frozenset(),
 
 ```
 
-### `p6ext/accumulate.py:1-57`
-
-```python
-import numpy as np
-
-
-class Evidence:
-    """score(part_id, {track_id: quality}) -> {object_id: llr or None}.
-    Your scorer applies model_prior and condition_confidence, once."""
-
-    def __init__(self, score):
-        self.score, self.log = score, []
-        # [Build W] finalized segments archived by _reinit: entries
-        # already scored into a dead segment stay countable in
-        # totals() forever (they were real observations), while the
-        # live log restarts clean with the new segment.  Entries are
-        # MOVED (never copied), so archive + log always partition
-        # the full history -- no double-counting across reinit.
-        self.archive = []
-
-    def __call__(self, part_id, bin_key, info, place_map=None):
-        # [Build V] place_map is forwarded only when explicitly
-        # supplied (split-keyframe replay scoring a masked per-child
-        # map); legacy 2-arg scorers and callers are untouched.
-        _kw = {} if place_map is None else {"place_map": place_map}
-        for obj, llr in self.score(part_id, info, **_kw).items():
-            if llr is not None and np.isfinite(llr):
-                self.log.append((part_id, bin_key, obj, float(llr)))
-
-    @property
-    def n_total(self):
-        """Entries across archived segments + the live segment."""
-        return len(self.archive) + len(self.log)
-
-    def totals(self):
-        out = {}
-        for _, _, obj, llr in self.archive + self.log:
-            out[obj] = out.get(obj, 0.0) + llr
-        return out
-
-    def archive_segment(self):
-        """Finalize the live segment across a tracking reinit
-        [Build W]: move (not copy) log entries into the archive so
-        totals() keeps them while the new segment starts empty.
-        Archived entries are immutable from here on -- drop_part
-        prunes only the live log, so recycled part ids after a
-        reinit can never delete or double-count a dead segment's
-        evidence."""
-        if self.log:
-            self.archive.extend(self.log)
-            self.log = []
-
-    def drop_part(self, part_id):          # before re-slicing after a split
-        # Live segment only: archived (finalized) entries belong to
-        # dead segments and must survive part-id recycling [Build W].
-        self.log = [e for e in self.log if e[0] != part_id]
-
-    def reset(self):
-        self.log.clear()
-        self.archive.clear()
-
-```
-
-### `p6ext/deform.py:1-397`
-
-```python
-"""L2: Phase A similarity; Phase B sparse control-node embedded deformation (M << N)."""
-import math
-
-import numpy as np
-from scipy.optimize import least_squares
-from scipy.sparse import coo_matrix, lil_matrix
-from scipy.sparse.csgraph import connected_components
-from scipy.spatial.transform import Rotation
-
-
-#: [L11 audit fix] reference variance for the dimensionless
-#: keypoint variances (``Keypoint.var_x/var_y`` live in (0, 1], NOT
-#: px^2 -- ``_width_var`` normalises by the detector length).  The
-#: old law ``max(sigma_px, sqrt(var_across))`` was identically
-#: ``sigma_px`` at the default 1.0, so anisotropy never actually
-#: widened sigma_n.  ``sigma_px * sqrt(var / REF_VAR)`` keeps the
-#: dimensionless variance meaningful: var == REF_VAR is the
-#: neutral point (sigma_n == sigma_px), sharper-than-reference
-#: variances keep sigma_px, flatter ones widen it.
-_ANISO_REF_VAR = 0.25
-
-
-def _aniso_params(meta, sigma_px):
-    """[L11] Validate one anisotropy side-car tuple and resolve its
-    per-axis sigmas.  ``meta = (theta, var_across, var_along, dim)``
-    with ``theta`` the NORMAL angle: ``n = (cos, sin)`` (across),
-    ``t = (-sin, cos)`` (along).  Returns
-    ``((nx, ny), (tx, ty), sigma_n, sigma_t)`` or None (isotropic
-    fallback: missing/malformed, any non-finite or negative variance,
-    ``dim`` not in (1, 2), or a non-positive resolved sigma).
-
-    ``sigma_n = sigma_px * max(1.0, sqrt(var_across / _ANISO_REF_VAR))``
-    (the variances are dimensionless (0, 1] -- see ``_ANISO_REF_VAR``);
-    ``ratio = 1/sqrt(10)`` for a 1-D (edge) keypoint, else
-    ``clip(sqrt(var_across / max(eps, var_along)), 1/sqrt(10), 1.0)``
-    -- the lower clamp matches the dim-1 ratio so a degenerate
-    ``var_across = 0`` corner cannot claim a 1000x along-axis sigma;
-    ``sigma_t = sigma_n / ratio`` (along is localised WORSE, so its
-    sigma is larger and its data term weaker).
-    """
-    if meta is None:
-        return None
-    try:
-        theta, var_across, var_along, dim = meta
-    except (TypeError, ValueError):
-        return None
-    if isinstance(dim, bool) or dim not in (1, 2):
-        return None
-    # [Audit fix 4] bool is an int subclass: float(True) == 1.0
-    # would silently pass as a real angle/variance/sigma.
-    if isinstance(theta, bool) or isinstance(var_across, bool) \
-            or isinstance(var_along, bool) \
-            or isinstance(sigma_px, bool):
-        return None
-    try:
-        theta = float(theta)
-        var_across = float(var_across)
-        var_along = float(var_along)
-        sigma_px = float(sigma_px)
-    except (TypeError, ValueError):
-        return None
-    if not (math.isfinite(theta) and math.isfinite(var_across)
-            and math.isfinite(var_along) and math.isfinite(sigma_px)):
-        return None
-    if var_across < 0.0 or var_along < 0.0:
-        return None
-    sigma_n = sigma_px * max(1.0, math.sqrt(var_across / _ANISO_REF_VAR))
-    if not math.isfinite(sigma_n) or sigma_n <= 0.0:
-        return None
-    if dim == 1:
-        ratio = 1.0 / math.sqrt(10.0)
-    else:
-        ratio = min(1.0, max(1.0 / math.sqrt(10.0), math.sqrt(
-            var_across / max(1e-12, var_along))))
-    sigma_t = sigma_n / ratio
-    if not math.isfinite(sigma_t) or sigma_t <= 0.0:
-        return None
-    c, s = math.cos(theta), math.sin(theta)
-    return ((c, s), (-s, c), sigma_n, sigma_t)
-
-
-def fit_similarity_2d(src, dst, w=None):
-    """dst ~ s R src + t, or None if degenerate."""
-    src, dst = np.asarray(src, float), np.asarray(dst, float)
-    w = np.ones(len(src)) if w is None else np.asarray(w, float)
-    if len(src) < 2 or w.sum() <= 0:
-        return None
-    w = w / w.sum()
-    a, b = w @ src, w @ dst
-    X, Y = src - a, dst - b
-    var = w @ (X ** 2).sum(1)
-    if var < 1e-12:
-        return None
-    # [Build Z9.5 F19] degenerate collapsed dst (all points equal)
-    # carries no similarity: s would be 0 and every prediction
-    # collapses onto the dst centroid, poisoning pred_xy.
-    if float((Y ** 2).sum()) < 1e-12:
-        return None
-    U, S, Vt = np.linalg.svd((Y * w[:, None]).T @ X)
-    D = np.diag([1.0, np.sign(np.linalg.det(U @ Vt))])
-    R = U @ D @ Vt
-    s = np.trace(np.diag(S) @ D) / var
-    if not np.isfinite(s) or float(s) <= 1e-6:
-        return None
-    return s, R, b - s * R @ a
-
-
-class DeformGraph:
-    def __init__(self, projector, sigma_px=1.0, spacing_frac=0.4, k_skin=3, knn=4,
-                 sigma_edge=0.05, sigma_rot=0.1, sigma_move=0.2,
-                 cut=0.25, join=0.08, k_frames=5):
-        self.proj, self.sigma_px = projector, sigma_px
-        self.frac, self.k_skin, self.knn = spacing_frac, k_skin, knn
-        self.se, self.sr, self.sm = sigma_edge, sigma_rot, sigma_move
-        self.cut, self.join, self.k_frames = cut, join, k_frames
-        self.G = None
-
-    def build(self, points):
-        """Start an anchor epoch. Node layout and scales are frozen until the next build."""
-        ids = sorted(points, key=str)
-        X = np.array([points[i] for i in ids], float)
-        if len(X) < 2 or not np.isfinite(X).all():
-            raise ValueError("need >=2 points with real 3D positions")
-        r = np.linalg.norm(X - X.mean(0), axis=1)
-        self.spacing = self.frac * max(r.max(), 1e-9)
-        sel = [int(r.argmax())]
-        d = np.linalg.norm(X - X[sel[0]], axis=1)
-        while d.max() > self.spacing:                 # farthest point sampling
-            sel.append(int(d.argmax()))
-            d = np.minimum(d, np.linalg.norm(X - X[sel[-1]], axis=1))
-        self.G, self.Q = X[sel].copy(), X[sel].copy()
-        self.R = np.tile(np.eye(3), (len(sel), 1, 1))
-        self.rest = dict(zip(ids, X))
-        self.cut_set, self.count = set(), {}
-        self._reskin()
-
-    def add(self, pid, X_cam):
-        """Newborn attaches by CURRENT-frame (Q) distance -- see
-        [Build Q] note: nearest control node a = argmin ||Q - X_cam||
-        in the CURRENT deformed frame; rest position is
-        G[a] + R[a]^T (X - Q[a]).  A new control node is born only
-        if that rest position is > spacing from every existing
-        node.  After a hinge tear (cut_set), a newborn near the
-        tear therefore attaches to whichever side is currently
-        nearest in the camera frame, which need not be its
-        rest-space neighbour; add() before tearing (or accept the
-        camera-frame semantics).  Edge cases verified in
-        tests/test_build_q.py: M == 1 (single control node, no
-        edges) steps/predicts cleanly; len(E) == 0 (all edges cut)
-        degrades to prior-only motion for unsupported nodes.
-        """
-        X = np.asarray(X_cam, float)
-        if self.G is None or not np.isfinite(X).all():
-            raise ValueError("build first; newborns need a real 3D position")
-        a = int(np.linalg.norm(self.Q - X, axis=1).argmin())
-        rest = self.G[a] + self.R[a].T @ (X - self.Q[a])
-        self.rest[pid] = rest
-        if np.linalg.norm(self.G - rest, axis=1).min() > self.spacing:
-            self.G = np.vstack([self.G, rest])
-            self.Q = np.vstack([self.Q, X])
-            self.R = np.concatenate([self.R, self.R[a:a + 1]])
-        self._reskin()
-
-    def remove(self, ids):
-        for p in ids:
-            self.rest.pop(p, None)
-        self._reskin()
-
-    def predict(self, R, t):
-        self.Q = self.Q @ R.T + t
-        self.R = R @ self.R
-
-    def cut_by_labels(self, labels):
-        """[L15a] Instant, label-driven cuts.  ``labels`` maps track
-        id -> split label (e.g. 0/1 from a confirmed rigidity split).
-        Each labeled track votes for its primary control node
-        ``I[n, 0]`` (fallback: its highest-W skin entry when that
-        weight is zero).  [L15a audit fix] a node that received
-        ZERO primary votes additionally collects fallback votes
-        from labeled tracks whose skin weight ``W[n, k] > 0.1`` at
-        that node -- primary voters are never diluted.  A node's
-        label is the STRICT majority of its votes; a 50/50 node
-        (or a still-voteless node) abstains.
-        Every candidate edge whose endpoints carry differing strict
-        labels joins ``cut_set`` immediately (counters reset to 0)
-        and ``_reskin()`` runs once if anything was added.  The
-        strain-hysteresis join path in :meth:`step` is untouched:
-        a cut added here rejoins only through that same hysteresis.
-
-        Returns the number of edges NEWLY added to ``cut_set``
-        (0 when the graph is unbuilt/degenerate or labels empty).
-        """
-        if self.G is None or len(self.G) <= 1 or not labels:
-            return 0
-        ids = getattr(self, "ids", None)
-        if not ids:
-            return 0
-        votes = {}
-        for n, pid in enumerate(ids):
-            if pid not in labels:
-                continue
-            wrow = self.W[n]
-            if float(wrow[0]) > 0.0:
-                node = int(self.I[n, 0])
-            else:
-                # Highest-W fallback among this track's skin entries.
-                if not np.isfinite(wrow).any() or float(wrow.max()) <= 0.0:
-                    continue
-                node = int(self.I[n, int(np.argmax(wrow))])
-            if not (0 <= node < len(self.G)):
-                continue
-            votes.setdefault(node, {}).setdefault(
-                labels[pid], 0)
-            votes[node][labels[pid]] += 1
-        # [L15a audit fix] fallback votes for voteless nodes only:
-        # strong skin entries (W > 0.1) of labeled tracks whose
-        # primary node is elsewhere still evidence this node's
-        # allegiance, without diluting nodes that have primaries.
-        # (The primary-voted set is snapshotted first: fallback
-        # votes accumulate into `votes` itself.)
-        _primary_nodes = set(votes)
-        for n, pid in enumerate(ids):
-            if pid not in labels:
-                continue
-            wrow = self.W[n]
-            for k in range(wrow.shape[0]):
-                if float(wrow[k]) <= 0.1:
-                    continue
-                node = int(self.I[n, k])
-                if not (0 <= node < len(self.G)) \
-                        or node in _primary_nodes:
-                    continue
-                votes.setdefault(node, {}).setdefault(
-                    labels[pid], 0)
-                votes[node][labels[pid]] += 1
-        node_label = {}
-        for node, counts in votes.items():
-            total = sum(counts.values())
-            lab, cnt = max(counts.items(), key=lambda kv: kv[1])
-            if cnt * 2 > total:      # strict majority; 50/50 abstains
-                node_label[node] = lab
-        added = 0
-        for e in self._pairs():
-            i, j = e
-            if i not in node_label or j not in node_label:
-                continue
-            if node_label[i] == node_label[j]:
-                continue
-            self.count[e] = 0
-            if e not in self.cut_set:
-                self.cut_set.add(e)
-                added += 1
-        if added:
-            self._reskin()
-        return added
-
-    def _pairs(self):
-        """Candidate edges: kNN in REST space."""
-        M = len(self.G)
-        d = np.linalg.norm(self.G[:, None] - self.G[None], axis=2)
-        nb = np.argsort(d, axis=1)[:, 1:self.knn + 1]
-        return sorted({tuple(sorted((a, int(b)))) for a in range(M) for b in nb[a]})
-
-    def _edges(self):
-        return np.array([e for e in self._pairs() if e not in self.cut_set], int).reshape(-1, 2)
-
-    def _reskin(self):
-        M, E = len(self.G), self._edges()
-        A = coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(M, M))
-        label = connected_components(A, directed=False)[1]
-        self.ids = list(self.rest)
-        K = min(self.k_skin, M)
-        self.I = np.zeros((len(self.ids), K), int)
-        self.W = np.zeros((len(self.ids), K))
-        for n, pid in enumerate(self.ids):
-            d = np.linalg.norm(self.G - self.rest[pid], axis=1)
-            comp = np.flatnonzero(label == label[d.argmin()])
-            near = comp[np.argsort(d[comp])][:K]
-            w = np.exp(-(d[near] / self.spacing) ** 2) + 1e-12
-            self.I[n, :len(near)] = near
-            self.W[n, :len(near)] = w / w.sum()
-
-    def _points(self, R, Q, rows):
-        X = np.array([self.rest[self.ids[n]] for n in rows]).reshape(-1, 3)
-        I = self.I[rows]
-        Y = np.einsum("nkij,nkj->nki", R[I], X[:, None] - self.G[I]) + Q[I]
-        return (Y * self.W[rows][..., None]).sum(1)
-
-    def positions(self):
-        rows = np.arange(len(self.ids))
-        return dict(zip(self.ids, self._points(self.R, self.Q, rows)))
-
-    def step(self, obs, aniso_meta=None):
-        """obs: {id: (uv, weight)}. Returns (positions, info).
-
-        [L11; Part 4 sole path] ``aniso_meta`` maps track id ->
-        ``(theta, var_across, var_along, dim)`` (see
-        :func:`_aniso_params`).  When metadata is supplied the
-        per-observation data residual is projected onto the
-        keypoint's (normal, tangent) axes and scaled by
-        ``(sigma_n, sigma_t)`` -- still exactly 2 residual rows per
-        observation, so the sparsity pattern ``S`` below is unchanged.
-        Missing/invalid metadata falls back to the isotropic row for
-        that observation.  (The ``enable_anisotropic_kp`` flag is
-        deleted; meta presence is the switch.)"""
-        # [p6ext audit] the weight must be finite too: an inf/nan
-        # weight passed `> 0` and poisoned the sqrt-weighted solve.
-        o = np.array([n for n, p in enumerate(self.ids) if p in obs and obs[p][1] > 0
-                      and np.isfinite(obs[p][1])
-                      and np.isfinite(obs[p][0]).all()], int)
-        if len(o) == 0:
-            return self.positions(), dict(n_obs=0, prior_driven_frac=1.0)
-        uv = np.array([obs[self.ids[n]][0] for n in o], float)
-        sw = np.sqrt([obs[self.ids[n]][1] for n in o])[:, None]
-        M, G, Q0, R0 = len(self.G), self.G, self.Q.copy(), self.R.copy()
-        E = self._edges()
-        a, b = E[:, 0], E[:, 1]
-        length = np.maximum(np.linalg.norm(G[a] - G[b], axis=1), 1e-9)
-
-        def unpack(x):
-            x = x.reshape(M, 6)
-            return Rotation.from_rotvec(x[:, :3]).as_matrix() @ R0, Q0 + x[:, 3:], x
-
-        def arap(R, Q, i, j):
-            return np.einsum("eij,ej->ei", R[i], G[j] - G[i]) - (Q[j] - Q[i])
-
-        # [L11] per-observation anisotropy params (None = isotropic row).
-        _aniso = [None] * len(o)
-        if aniso_meta:  # [Part 4] meta presence is the switch
-            for r, n in enumerate(o):
-                _aniso[r] = _aniso_params(aniso_meta.get(self.ids[n]),
-                                          self.sigma_px)
-        _use_aniso = any(p is not None for p in _aniso)
-
-        def residual(x):
-            R, Q, d = unpack(x)
-            _res = self.proj.project(self._points(R, Q, o)) - uv
-            if _use_aniso:
-                _data = np.empty_like(_res)
-                for r, _p in enumerate(_aniso):
-                    _w = float(sw[r, 0])
-                    if _p is None:
-                        _data[r] = _res[r] * _w / self.sigma_px
-                    else:
-                        (_nx, _ny), (_tx, _ty), _sn, _st = _p
-                        _data[r, 0] = (_res[r, 0] * _nx
-                                       + _res[r, 1] * _ny) * _w / _sn
-                        _data[r, 1] = (_res[r, 0] * _tx
-                                       + _res[r, 1] * _ty) * _w / _st
-                out = [_data.ravel()]
-            else:
-                out = [(_res * sw / self.sigma_px).ravel()]
-            if len(E):
-                s = (self.se * length)[:, None]
-                rot = Rotation.from_matrix(R[a].transpose(0, 2, 1) @ R[b]).as_rotvec()
-                out.append(np.hstack([arap(R, Q, a, b) / s, arap(R, Q, b, a) / s,
-                                      rot / self.sr]).ravel())
-            out.append(np.hstack([d[:, :3] / self.sr, d[:, 3:] / (self.sm * self.spacing)]).ravel())
-            return np.concatenate(out)
-
-        S = lil_matrix((2 * len(o) + 9 * len(E) + 6 * M, 6 * M), dtype=int)
-        for r, n in enumerate(o):
-            for q in self.I[n][self.W[n] > 0]:
-                S[2 * r:2 * r + 2, 6 * q:6 * q + 6] = 1
-        base = 2 * len(o)
-        for r, e in enumerate(E):
-            for q in e:
-                S[base + 9 * r:base + 9 * r + 9, 6 * q:6 * q + 6] = 1
-        base += 9 * len(E)
-        for q in range(M):
-            S[base + 6 * q:base + 6 * q + 6, 6 * q:6 * q + 6] = 1
-
-        sol = least_squares(residual, np.zeros(6 * M), jac_sparsity=S, loss="huber",
-                            f_scale=1.5, max_nfev=25)
-        self.R, self.Q, _ = unpack(sol.x)
-
-        support = np.zeros(M, int)
-        for n in o:
-            support[self.I[n][self.W[n] > 0.1]] += 1
-        changed = False
-        for e in self._pairs():
-            i, j = e
-            if not (support[i] and support[j]):
-                continue                                  # unobserved: counter frozen
-            ln = max(np.linalg.norm(G[i] - G[j]), 1e-9)
-            strain = max(np.linalg.norm(arap(self.R, self.Q, [i], [j])),
-                         np.linalg.norm(arap(self.R, self.Q, [j], [i]))) / ln
-            flip = strain < self.join if e in self.cut_set else strain > self.cut
-            self.count[e] = self.count.get(e, 0) + 1 if flip else 0
-            if self.count[e] >= self.k_frames:
-                self.cut_set ^= {e}
-                self.count[e] = 0
-                changed = True
-        if changed:
-            self._reskin()
-        return self.positions(), dict(n_obs=len(o),
-                                      prior_driven_frac=float((support < 3).mean()))
-```
-
-### `p6ext/ego.py:1-275`
+### `mechanisms/motion_ego_rigidity/ego.py:1-275`
 
 ```python
 """L0: camera-free background motion. Never fits a transform to noise."""
 import numpy as np
-from .deform import fit_similarity_2d
+from mechanisms.motion_ego_rigidity.deform import fit_similarity_2d
 
 
 def _spread(p, wh, grid=3, cells=4):
@@ -2248,7 +2268,7 @@ def filter_tracks_by_mask(prev_xy, cur_xy, bg_mask, tracked_ids, fg_mask, *,
 
 ```
 
-### `p6ext/ego_cohort.py:1-83`
+### `mechanisms/motion_ego_rigidity/ego_cohort.py:1-83`
 
 ```python
 """Ego similarity + founding cohort (extracted from runner).
@@ -2260,7 +2280,7 @@ Zero behaviour change.
 """
 import numpy as np
 
-from .deform import fit_similarity_2d
+from mechanisms.motion_ego_rigidity.deform import fit_similarity_2d
 
 
 def _ego_similarity_2d(prev_xy, cur_xy, bg_mask):
@@ -2337,7 +2357,7 @@ def _founding_cohort(tids, epochs, founded_at, min_n=8):
 
 ```
 
-### `p6ext/fg_split.py:1-182`
+### `mechanisms/motion_ego_rigidity/fg_split.py:1-182`
 
 ```python
 """[Build Z9 Part 2] Foreground/background track split.
@@ -2395,7 +2415,7 @@ the no-RANSAC-consensus paths.
 """
 import numpy as np
 
-from .deform import fit_similarity_2d
+from mechanisms.motion_ego_rigidity.deform import fit_similarity_2d
 
 
 def _spread_cells(pts, wh, grid=3):
@@ -2525,7 +2545,7 @@ def split_bg_fg(prev_xy, cur_xy, ages, wh, bg_disp_px=1.0, seed=0,
 
 ```
 
-### `p6ext/keyframe.py:1-269`
+### `mechanisms/motion_ego_rigidity/keyframe.py:1-269`
 
 ```python
 from dataclasses import dataclass, field
@@ -2533,7 +2553,7 @@ from enum import Enum
 from typing import Any, Callable, Dict, Optional, Tuple
 import numpy as np
 
-from .views import ViewBins, PatchMap, NoveltyLedger
+from mechanisms.motion_ego_rigidity.views import ViewBins, PatchMap, NoveltyLedger
 
 
 class Birth(Enum):

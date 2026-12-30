@@ -51,12 +51,13 @@ cv2.setNumThreads(1)
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 
-from matching.atoms import fit_artifacts as FA  # noqa: E402
-from matching.atoms import tracks, v3_basis as V3  # noqa: E402
-from matching.m70 import placemap as PM  # noqa: E402
-from matching.m70.placemap_readouts import smoothed_grey_grad
-from matching.m70.placemap_v2_precompute import _view_precompute
-from matching.m70.calibration import fit_evidence  # noqa: E402
+import mechanisms.learned_atoms.fit_artifacts as FA
+import mechanisms.learned_atoms.tracks as tracks
+import mechanisms.learned_atoms.v3_basis as V3
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_readouts import smoothed_grey_grad
+from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
+from mechanisms.similarity_scoring.calibration import fit_evidence
 #: [Part 3] Arm A (placemap v2 readouts + READOUT_SCALES_V2/
 #: READOUT_TEMPERATURE_V2 agreement) deleted with the v2
 #: descriptor; this script fits/evaluates the atoms v3
@@ -497,7 +498,7 @@ def _fit_variant_curve(form, d_pos, o_pos, d_neg, o_neg, xf):
     FA.fit_form_curve guards); None when a class is below
     MIN_PAIRS_PER_CURVE or the calibrator returns neutral."""
     import math as _math
-    from matching.m70.calibration import fit_evidence as _fe
+    from mechanisms.similarity_scoring.calibration import fit_evidence as _fe
     vp = [(xf(d), o) for d, o in zip(d_pos, o_pos)
           if d is not None and _math.isfinite(float(d))]
     vn = [(xf(d), o) for d, o in zip(d_neg, o_neg)

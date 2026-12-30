@@ -13,13 +13,9 @@ import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter as gf
 
-from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
-                             CAUSE_MULTI, CAUSE_NONE, BoundaryLayers,
-                             compute_boundary_layers)
-from p6ext.figure import (FigureConfig, build_figure, mask_bbox,
-                          place_capture_rate, seeds_from_points)
-from p6ext.memory_attention import (AttentionConfig, MemoryAttention,
-                                    PlaceSnapshot)
+from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MULTI, CAUSE_NONE, BoundaryLayers, compute_boundary_layers
+from mechanisms.figure.figure import FigureConfig, build_figure, mask_bbox, place_capture_rate, seeds_from_points
+from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention, PlaceSnapshot
 
 H, W = 48, 64
 
@@ -291,6 +287,6 @@ def test_abstain_band_borderline_and_default_off():
     assert ma.verify(_cand_at(anch, mats, 0.40)).action in ("veto", "relax")
     # runner opts in (wiring check, no frames needed)
     import inspect as _insp
-    from p6ext import runner as _runner
+    import mechanisms.orchestrator.runner as _runner
     src = _insp.getsource(_runner.Stage1Runner._get_attn)
     assert "abstain_band=0.04" in src

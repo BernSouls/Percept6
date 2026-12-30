@@ -1,4 +1,4 @@
-### `scripts/co3d_eval_adapter.py:1-538`
+### `scripts/co3d_eval_adapter.py:1-537`
 
 ```python
 """Build M: ready-to-run CO3D/COLMAP camera-table adapter CLI.
@@ -55,15 +55,14 @@ spec.loader.exec_module(H)
 
 import numpy as np  # noqa: E402
 
-from matching.m70 import bundle3d as B3D  # noqa: E402
-from matching.m70 import correspondence as COR  # noqa: E402
-from matching.m70 import dorsal as DOR  # noqa: E402
-from matching.m70 import verify3d as V3  # noqa: E402
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import variable_similarity as VS  # noqa: E402
-from matching.m70.camera_adapter import (  # noqa: E402
-    CameraTable, build_frame_graph, normalize_scale)
-from matching.m70.recognition import ViewGraph  # noqa: E402
+import mechanisms.geometry_3d.bundle3d as B3D
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.motion_ego_rigidity.dorsal as DOR
+import mechanisms.geometry_3d.verify3d as V3
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.similarity_scoring.variable_similarity as VS
+from mechanisms.geometry_3d.camera_adapter import CameraTable, build_frame_graph, normalize_scale
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 
 def _log(msg):
@@ -561,10 +560,10 @@ sys.path.insert(0, _HERE)
 
 import numpy as np
 import build_atoms_fit as BAF
-from matching.atoms import fit_artifacts as FA
-from matching.atoms import tracks as TR
-from matching.atoms import v3_basis as V3
-from matching.m70.calibration import fit_evidence
+import mechanisms.learned_atoms.fit_artifacts as FA
+import mechanisms.learned_atoms.tracks as TR
+import mechanisms.learned_atoms.v3_basis as V3
+from mechanisms.similarity_scoring.calibration import fit_evidence
 
 
 def _collect(stems, sessions, negs, split_map, split, spread):
@@ -750,7 +749,7 @@ if __name__ == '__main__':
 
 ```
 
-### `scripts/eval_figure_iou.py:1-586`
+### `scripts/eval_figure_iou.py:1-584`
 
 ```python
 #!/usr/bin/env python3
@@ -818,12 +817,10 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
-from p6ext.consensus import compute_boundary_layers          # noqa: E402
-from p6ext.figure import (SeedFilterConfig,                   # noqa: E402
-                          TemporalFigurePersistence, build_figure,
-                          filter_seed_points, seeds_from_points)
-from matching.m70.placemap_v2_precompute import _rgb_to_lab
-from p6ext.enclosure import _enclosure_map
+from mechanisms.consensus.consensus import compute_boundary_layers
+from mechanisms.figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
+from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from mechanisms.enclosure.enclosure import _enclosure_map
 
 
 # ----------------------------------------------------------------------
@@ -908,7 +905,7 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
         _bmodes = None
         if image.ndim == 3:
             try:
-                from p6ext.figure import border_appearance_modes
+                from mechanisms.figure.figure import border_appearance_modes
                 _bmodes = border_appearance_modes(
                     lab_img, shape,
                     SeedFilterConfig(enc_min=float(enc_min)))
@@ -939,7 +936,7 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     # (no parallax/depth-order maps, no static_matched pool --
     # both need live runner state) are documented in the module
     # docstring.
-    from p6ext.figure import FigureConfig as _FigureConfig
+    from mechanisms.figure.figure import FigureConfig as _FigureConfig
     region = build_figure(
         image, layers, seeds, seed_info=finfo,
         cfg=_FigureConfig(step_l_gate=15.0, shade_l_gate=35.0,
@@ -1126,7 +1123,7 @@ def seed_oracle_gt(t, ctx):
 def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
     """--trace protocol factory: cold matched-anchor pairs from the
     recorded snapshots (honest regime flags) + temporal persistence."""
-    from p6ext.memory_attention import AttentionConfig, MemoryAttention
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
 
     def seed_trace(t, ctx):
         persist = ctx["persist"]

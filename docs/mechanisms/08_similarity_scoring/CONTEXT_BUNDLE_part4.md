@@ -1,4 +1,4 @@
-### `matching/m70/salience.py:1-293`
+### `mechanisms/similarity_scoring/salience.py:1-293`
 
 ```python
 """Spatial scheduling only. Accepts duck-typed PlaceMap and dorsal.Scene."""
@@ -297,7 +297,7 @@ class CommonFateSocket:
 
 ```
 
-### `matching/m70/variable_similarity.py:1-855`
+### `mechanisms/similarity_scoring/variable_similarity.py:1-855`
 
 ```python
 """[M70 v2 / Requirements 5 & 6] Per-feature variable similarity.
@@ -332,9 +332,9 @@ from typing import Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import CHANNELS
-from matching.m70 import contracts as CT
-from matching.m70.contracts import READOUT_DIMS, READOUT_TEMPERATURE
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as CT
+from mechanisms.contracts.contracts import READOUT_DIMS, READOUT_TEMPERATURE
 
 #: [Build F2] Fitted vsim profiles are versioned: a profile fitted on v1
 #: dims must never silently read across versions.
@@ -1158,13 +1158,7 @@ VALID = validity_mask
 
 ```
 
-### `matching/m70/__init__.py:3-3` — const `CHANNELS`
-
-```python
-CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
-```
-
-### `matching/m70/continuity.py:94-107` — const `KIND_FAMILY`
+### `mechanisms/channels_placemap/continuity.py:91-104` — const `KIND_FAMILY`
 
 ```python
 KIND_FAMILY: Dict[str, str] = {
@@ -1183,13 +1177,13 @@ KIND_FAMILY: Dict[str, str] = {
 }
 ```
 
-### `matching/m70/continuity.py:139-139` — const `W_MIN`
+### `mechanisms/channels_placemap/continuity.py:136-136` — const `W_MIN`
 
 ```python
 W_MIN: float = 0.05
 ```
 
-### `matching/m70/continuity.py:213-235` — def `_normed`
+### `mechanisms/channels_placemap/continuity.py:210-232` — def `_normed`
 
 ```python
 def _normed(readouts: Sequence[PlaceReadouts], channel: str,
@@ -1204,7 +1198,7 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str,
     [Build F] descriptor version is detected from the readout dims; v1 and
     v2 have separate FIT-only scale tables (never shared across versions).
     """
-    from matching.m70 import contracts as CT
+    import mechanisms.contracts.contracts as CT
     version = (descriptor_version if descriptor_version is not None
                else CT.descriptor_version_of_readouts(readouts))
     mat = np.asarray([getattr(r, channel.lower()) for r in readouts],
@@ -1217,14 +1211,14 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str,
                             dtype=np.float64)
 ```
 
-### `matching/m70/continuity.py:153-154` — def `_wrap`
+### `mechanisms/channels_placemap/continuity.py:150-151` — def `_wrap`
 
 ```python
 def _wrap(a: float) -> float:
     return a % TWO_PI
 ```
 
-### `matching/m70/continuity.py:163-165` — def `_wrap_signed_pi`
+### `mechanisms/channels_placemap/continuity.py:160-162` — def `_wrap_signed_pi`
 
 ```python
 def _wrap_signed_pi(a: float, b: float) -> float:
@@ -1232,7 +1226,7 @@ def _wrap_signed_pi(a: float, b: float) -> float:
     return (b - a + math.pi) % TWO_PI - math.pi
 ```
 
-### `matching/m70/continuity.py:302-783` — def `build_channel_geometries`
+### `mechanisms/channels_placemap/continuity.py:299-780` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1263,8 +1257,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
-    from matching.m70.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
-    from matching.m70.placemap_v2_precompute import _view_precompute, colour_fields
+    from mechanisms.channels_placemap.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
+    from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute, colour_fields
 
     fields = frontend.load_fields(path) if view_fields is None else view_fields
     img, field = fields.image, fields.dense
@@ -1363,7 +1357,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             near_th[i] = float(_pol_i) % math.pi
         near_coh[i] = float(_coh_i)
 
-    from matching.m70 import contracts as CT
+    import mechanisms.contracts.contracts as CT
     descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
     #: [Part 3] v1-only: descriptor_version is validated by
     #: descriptor_version_of_readouts (v2 readouts now raise there).
@@ -1719,7 +1713,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `matching/m70/continuity.py:285-299` — def `dim_agreement`
+### `mechanisms/channels_placemap/continuity.py:282-296` — def `dim_agreement`
 
 ```python
 def dim_agreement(a, b, temp: float = 1.0,
@@ -1739,7 +1733,7 @@ def dim_agreement(a, b, temp: float = 1.0,
     return float(np.mean(np.exp(-d2 / t)))
 ```
 
-### `matching/m70/continuity.py:888-933` — def `geometry_only_weight`
+### `mechanisms/channels_placemap/continuity.py:885-930` — def `geometry_only_weight`
 
 ```python
 def geometry_only_weight(edge: GeometryEdge) -> float:
@@ -1790,7 +1784,7 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
     return float(max(0.0, min(1.0, decay * out)))
 ```
 
-### `matching/m70/continuity.py:124-134` — def `kind_affinity`
+### `mechanisms/channels_placemap/continuity.py:121-131` — def `kind_affinity`
 
 ```python
 def kind_affinity(kind_a: str, kind_b: str) -> float:
@@ -1804,352 +1798,4 @@ def kind_affinity(kind_a: str, kind_b: str) -> float:
         return KIND_SOFT_SAME_FAMILY
     return float(_FAMILY_AFFINITY.get((fa, fb),
                                       _FAMILY_AFFINITY.get((fb, fa), 0.0)))
-```
-
-### `matching/m70/contracts.py:38-38` — const `COLOUR_CONSTANCY_MODES`
-
-```python
-COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
-```
-
-### `matching/m70/contracts.py:556-602` — class `ChannelGeometry`
-
-```python
-class ChannelGeometry:
-    """One channel's continuity graph over a view's shared Place IDs.
-
-    The four graphs built for a view MUST carry byte-identical ``place_ids``
-    sets (the Item-3 gate -- see :func:`assert_shared_place_ids`) while keeping
-    distinct typed edges.
-    """
-    channel: str
-    view_id: str
-    place_ids: Tuple[str, ...]      # canonical: sorted, unique
-    edges: Tuple[GeometryEdge, ...]
-
-    def __post_init__(self) -> None:
-        if self.channel not in CHANNELS:
-            raise ValueError("channel %r not in %r" % (self.channel, CHANNELS))
-        if not isinstance(self.view_id, str) or not self.view_id:
-            raise ValueError("view_id must be a non-empty string")
-        ids = tuple(sorted(set(self.place_ids)))
-        if not ids:
-            raise ValueError("place_ids must be non-empty")
-        object.__setattr__(self, "place_ids", ids)
-        edges = tuple(self.edges)
-        known = set(ids)
-        for e in edges:
-            if not isinstance(e, GeometryEdge):
-                raise ValueError("edges must be GeometryEdge instances: %r" % (e,))
-            if e.a not in known or e.b not in known:
-                raise ValueError(
-                    "edge %s->%s references a Place outside place_ids (%s)"
-                    % (e.a, e.b, self.channel))
-        object.__setattr__(self, "edges", edges)
-
-    @property
-    def edge_types(self) -> Tuple[str, ...]:
-        return tuple(sorted({e.kind for e in self.edges}))
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_GEOMETRY, "channel": self.channel,
-                "view_id": self.view_id, "place_ids": list(self.place_ids),
-                "edges": [e.to_dict() for e in self.edges]}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "ChannelGeometry":
-        _schema(d, SCHEMA_GEOMETRY)
-        return cls(channel=d["channel"], view_id=d["view_id"],
-                   place_ids=tuple(d["place_ids"]),
-                   edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
-```
-
-### `matching/m70/contracts.py:502-552` — class `GeometryEdge`
-
-```python
-class GeometryEdge:
-    """One typed continuity relation between two Places of the SAME view.
-
-    All frame-to-frame quantities obey the Directed Frame Rule: ``bearing`` is
-    the signed mod-2pi bearing of ``b`` measured in ``a``'s directed frame
-    (canonical [0, 2*pi)), ``distance`` is a continuous normalized length
-    (r/extent, never floored).  [M3] ``scale_ratio`` was removed (schema v2):
-    within a single view's map it could only ever be the dead constant 0.0.
-    """
-    a: str
-    b: str
-    kind: str                      # channel-specific typed relation (see ChannelGeometry)
-    weight: float                  # graded, continuous in [0, 1]
-    bearing: float                 # signed mod-2pi bearing of b in a's frame
-    distance: float                # continuous normalized distance, >= 0
-    extra: Tuple[Tuple[str, float], ...] = ()   # kind-specific scalars
-
-    def __post_init__(self) -> None:
-        for name in ("a", "b", "kind"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        w = _finite(self.weight, "weight")
-        if not (0.0 <= w <= 1.0):
-            raise ValueError("weight must be in [0, 1], got %r" % (w,))
-        object.__setattr__(self, "weight", w)
-        object.__setattr__(self, "bearing", _mod2pi(self.bearing, "bearing"))
-        d = _finite(self.distance, "distance")
-        if d < 0.0:
-            raise ValueError("distance must be >= 0, got %r" % (d,))
-        object.__setattr__(self, "distance", d)
-        extra = tuple(self.extra or ())
-        for pair in extra:
-            if len(pair) != 2 or not isinstance(pair[0], str) or not pair[0]:
-                raise ValueError("extra entries must be (name, float): %r" % (pair,))
-        object.__setattr__(self, "extra",
-                           tuple((str(k), _finite(v, "extra.%s" % k))
-                                 for k, v in extra))
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_EDGE, "a": self.a, "b": self.b, "kind": self.kind,
-                "weight": self.weight, "bearing": self.bearing,
-                "distance": self.distance,
-                "extra": [list(p) for p in self.extra]}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "GeometryEdge":
-        _schema(d, SCHEMA_EDGE)
-        return cls(a=d["a"], b=d["b"], kind=d["kind"], weight=d["weight"],
-                   bearing=d["bearing"], distance=d["distance"],
-                   extra=tuple(tuple(p) for p in d.get("extra", ())))
-```
-
-### `matching/m70/contracts.py:46-46` — const `KERNEL_MODE`
-
-```python
-KERNEL_MODE: str = "per_dim"
-```
-
-### `matching/m70/contracts.py:45-45` — const `KERNEL_MODES`
-
-```python
-KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
-```
-
-### `matching/m70/contracts.py:770-856` — class `PlaceMap`
-
-```python
-class PlaceMap:
-    """One view's shared Place map: Places + their four-slot readouts.
-
-    ``centroid``/``extent`` are the perception-derived object frame the
-    scale-normalized storage is measured against; ``support_radius`` is the
-    patch disk (10-15% of the active object extent) every readout was pooled
-    in.  ``places`` and ``readouts`` are parallel, canonical (sorted by
-    place_id), and length-matched -- the shared identity Item 3's four
-    geometries are keyed by.
-    """
-    view_id: str
-    object_id: str
-    centroid: Tuple[float, float]
-    extent: float
-    support_radius: float
-    places: Tuple[Place, ...]
-    readouts: Tuple[PlaceReadouts, ...]
-    colour_constancy: str = "none"
-
-    def __post_init__(self) -> None:
-        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
-            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
-        for name in ("view_id", "object_id"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
-        ext = _finite(self.extent, "extent")
-        if ext <= 0.0:
-            raise ValueError("extent must be > 0, got %r" % (ext,))
-        object.__setattr__(self, "extent", ext)
-        sr = _finite(self.support_radius, "support_radius")
-        if sr <= 0.0:
-            raise ValueError("support_radius must be > 0, got %r" % (sr,))
-        object.__setattr__(self, "support_radius", sr)
-        places = tuple(self.places)
-        reads = tuple(self.readouts)
-        if not places:
-            raise ValueError("places must be non-empty")
-        if len(places) != len(reads):
-            raise ValueError("places/readouts length mismatch: %d vs %d"
-                             % (len(places), len(reads)))
-        order = sorted(range(len(places)), key=lambda i: places[i].place_id)
-        p2 = tuple(places[i] for i in order)
-        r2 = tuple(reads[i] for i in order)
-        seen = set()
-        for p, r in zip(p2, r2):
-            if p.place_id in seen:
-                raise ValueError("duplicate place_id %r" % (p.place_id,))
-            seen.add(p.place_id)
-            if r.place_id != p.place_id:
-                raise ValueError("readouts %r misaligned with place %r"
-                                 % (r.place_id, p.place_id))
-            if p.view_id != self.view_id:
-                raise ValueError("place %r belongs to %r, not this map's %r"
-                                 % (p.place_id, p.view_id, self.view_id))
-        object.__setattr__(self, "places", p2)
-        object.__setattr__(self, "readouts", r2)
-
-    @property
-    def place_ids(self) -> Tuple[str, ...]:
-        return tuple(p.place_id for p in self.places)
-
-    @property
-    def by_id(self) -> Dict[str, Place]:
-        return {p.place_id: p for p in self.places}
-
-    def readout_by_id(self) -> Dict[str, PlaceReadouts]:
-        return {r.place_id: r for r in self.readouts}
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_PLACEMAP, "view_id": self.view_id,
-                "object_id": self.object_id, "centroid": list(self.centroid),
-                "extent": self.extent, "support_radius": self.support_radius,
-                "places": [p.to_dict() for p in self.places],
-                "readouts": [r.to_dict() for r in self.readouts],
-                "colour_constancy": self.colour_constancy}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
-        _schema(d, SCHEMA_PLACEMAP)
-        return cls(view_id=d["view_id"], object_id=d["object_id"],
-                   centroid=tuple(d["centroid"]), extent=d["extent"],
-                   support_radius=d["support_radius"],
-                   places=tuple(Place.from_dict(p) for p in d["places"]),
-                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
-                   colour_constancy=d.get("colour_constancy", "none"))
-```
-
-### `matching/m70/contracts.py:86-86` — const `READOUT_DIMS`
-
-```python
-READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
-```
-
-### `matching/m70/contracts.py:138-158` — const `READOUT_SCALES`
-
-```python
-READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
-    "BOUNDARY": (3.0225, 3.1227, 3.2103, 3.1160, 3.1035, 3.2569, 3.1990, 3.0398, 2.6903, 2.8058, 3.1060, 3.1409, 3.1485, 2.9468, 2.8301, 2.6746, 2.4508, 2.7018, 3.0929, 3.0245, 3.0318, 2.9292, 2.6527, 2.4884, 0.4236, 0.2500, 0.5000, 3.2047, 0.2500, 0.2500, 0.3850, 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
-                 # [Part 4 extended] chroma hist8 (mirror lum scales) +
-                 # logratio + curv moments + entropy/harmonic/polarity/phase
-                 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
-                 1.5000, 1.0000, 1.0000, 0.3000, 0.5000, 0.3000, 0.3000, 0.5000,
-                 0.5000, 0.3000, 0.3000),
-    "COLOUR": (10.5757, 31.4048, 10.8016, 31.7852, 11.0854, 32.0053, 11.3244, 32.2710, 11.3134, 32.2936, 11.0832, 32.1008, 10.7801, 31.7388, 10.5747, 31.4446, 9.9114, 29.8215, 10.4476, 31.1431, 11.2544, 32.3077, 11.7540, 32.5747, 11.7584, 32.4949, 11.2555, 32.3811, 10.4891, 31.2150, 9.9223, 29.8360, 9.1524, 27.8330, 10.0004, 30.1981, 11.3341, 32.4618, 11.9238, 32.3677, 11.9847, 32.4305, 11.3668, 32.6364, 10.0201, 30.1758, 9.1770, 27.8555, 0.7597, 0.6429, 0.1875, 19.8634, 10.6459, 31.2522, 13.6293, 3.5860, 10.5508,
-                 # [Part 4 extended + 1D.5a] ΔL/100, Δchroma/100,
-                 # chroma_share, edge-sided dAB/100 (placeholder)
-                 0.0800, 0.0500, 0.2500, 0.0500),
-    "SURFACE": (0.1594, 0.1616, 0.1662, 0.1674, 0.1675, 0.1659, 0.1628, 0.1585, 0.1554, 0.1591, 0.1635, 0.1586, 0.1612, 0.1618, 0.1582, 0.1551, 0.1492, 0.1573, 0.1639, 0.1628, 0.1619, 0.1623, 0.1568, 0.1480, 0.1529, 0.2191, 0.2500, 0.0973, 0.4754, 0.3674, 69.7800, 0.7782, 0.5497),
-    # C4 ETH-80 FIT-only calibration; see docs/wiring.md.
-    "STRUCTURE": (0.13844090283475205, 0.6984584516640034, 0.7086894911514621,
-                  0.25, 0.2960763470099562, 0.2574040960566302, 0.23846152741417245,
-                  # [Part 4 extended] tangent hist 3x4 + chroma contour 4+4
-                  # + annulus valid frac + annulus energy
-                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
-                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
-                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 3.0000),
-}
-```
-
-### `matching/m70/contracts.py:232-234` — const `READOUT_TEMPERATURE`
-
-```python
-READOUT_TEMPERATURE: Dict[str, float] = {
-    "BOUNDARY": 0.0771, "COLOUR": 0.1695, "SURFACE": 0.4415, "STRUCTURE": 0.3593578805181601,
-}
-```
-
-### `matching/m70/contracts.py:627-711` — class `SharedAlignment`
-
-```python
-class SharedAlignment:
-    """THE one shared Place A -> Place B correspondence for a view pair.
-
-    Pose carries anisotropic x/y scale and bounded tilt so 45-90 degree
-    out-of-plane ETH-80 views are representable without a rigid-2D rejection.
-    ``channel_scores`` are evaluated at THIS SAME pair (per channel, no
-    per-channel re-alignment).
-    """
-    query_view: str
-    stored_view: str
-    pairs: Tuple[Tuple[str, str], ...]      # (place_a, place_b), sorted by a, one-to-one
-    rotation: float                         # canonical [0, 2*pi)
-    scale_x: float                          # > 0
-    scale_y: float                          # > 0
-    translation: Tuple[float, float]
-    tilt_deg: float                         # out-of-plane tilt, [-90, 90]
-    combined_score: float                   # shared-reference score, finite
-    channel_scores: Tuple[Tuple[str, float], ...]   # sorted by channel, finite
-
-    def __post_init__(self) -> None:
-        for name in ("query_view", "stored_view"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        pairs = tuple(tuple(p) for p in self.pairs)
-        seen = set()
-        seen_b = set()
-        last = None
-        for p in pairs:
-            if len(p) != 2 or not all(isinstance(s, str) and s for s in p):
-                raise ValueError("pairs entries must be (place_id, place_id): %r" % (p,))
-            if p[0] in seen:
-                raise ValueError("duplicate query place in shared pairs: %r" % (p[0],))
-            #: [Finding A] one-to-one means BOTH sides: a duplicate stored
-            #: place would silently alias two query Places onto one target.
-            if p[1] in seen_b:
-                raise ValueError("duplicate stored place in shared pairs: %r" % (p[1],))
-            seen.add(p[0])
-            seen_b.add(p[1])
-            if last is not None and p[0] < last:
-                raise ValueError("pairs must be sorted by query place")
-            last = p[0]
-        object.__setattr__(self, "pairs", pairs)
-        object.__setattr__(self, "rotation", _mod2pi(self.rotation, "rotation"))
-        for name in ("scale_x", "scale_y"):
-            s = _finite(getattr(self, name), name)
-            if s <= 0.0:
-                raise ValueError("%s must be > 0, got %r" % (name, getattr(self, name)))
-            object.__setattr__(self, name, s)
-        object.__setattr__(self, "translation", _f2(self.translation, "translation"))
-        tilt = _finite(self.tilt_deg, "tilt_deg")
-        if not (-90.0 <= tilt <= 90.0):
-            raise ValueError("tilt_deg must be in [-90, 90], got %r" % (tilt,))
-        object.__setattr__(self, "tilt_deg", tilt)
-        object.__setattr__(self, "combined_score", _finite(self.combined_score,
-                                                           "combined_score"))
-        scores = tuple((str(c), _finite(s, "channel_score")) for c, s in
-                       tuple(self.channel_scores or ()))
-        got = [c for c, _ in scores]
-        if len(set(got)) != len(got) or any(c not in CHANNELS for c in got):
-            raise ValueError("channel_scores must be unique M70 channels: %r" % (got,))
-        object.__setattr__(self, "channel_scores", tuple(sorted(scores)))
-
-    @property
-    def place_pairs(self) -> Tuple[Tuple[str, str], ...]:
-        return self.pairs
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_ALIGNMENT, "query_view": self.query_view,
-                "stored_view": self.stored_view,
-                "pairs": [list(p) for p in self.pairs],
-                "rotation": self.rotation, "scale_x": self.scale_x,
-                "scale_y": self.scale_y, "translation": list(self.translation),
-                "tilt_deg": self.tilt_deg, "combined_score": self.combined_score,
-                "channel_scores": [list(s) for s in self.channel_scores]}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "SharedAlignment":
-        _schema(d, SCHEMA_ALIGNMENT)
-        return cls(query_view=d["query_view"], stored_view=d["stored_view"],
-                   pairs=tuple(tuple(p) for p in d["pairs"]),
-                   rotation=d["rotation"], scale_x=d["scale_x"], scale_y=d["scale_y"],
-                   translation=tuple(d["translation"]), tilt_deg=d["tilt_deg"],
-                   combined_score=d["combined_score"],
-                   channel_scores=tuple(tuple(s) for s in d.get("channel_scores", ())))
 ```

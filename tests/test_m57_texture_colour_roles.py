@@ -28,7 +28,7 @@ import math
 import numpy as np
 import pytest
 
-import parameters as P
+import mechanisms.contracts._text as P
 
 
 def _grating(h, w, theta, lam, phase=0.0, amp=0.25, base=0.5):
@@ -92,7 +92,7 @@ class _Obs:
 
 
 def _run_lens(rgb):
-    from lenses.v2 import TextureBoundaryLens
+    from mechanisms.fixed_features.v2 import TextureBoundaryLens
     h, w = rgb.shape[:2]
     base = int(P.PEAK_ANCHOR_BASE)
     ys = np.linspace(20, h - 20, 41)
@@ -134,8 +134,8 @@ def test_colour_only_boundary_fires_the_colour_role_and_not_the_texture_role():
 
 def test_the_two_roles_carry_their_own_class_and_unit_table():
     """A ColorBoundary signature is a COLOR_BOUNDARY signature, not a mislabelled texture one."""
-    from core.registries import CONSTITUTIONAL_RANGES, POPULATION_SLOTS
-    from core.slots import slot_names
+    from mechanisms.contracts.registries import CONSTITUTIONAL_RANGES, POPULATION_SLOTS
+    from mechanisms.contracts.slots import slot_names
     assert CONSTITUTIONAL_RANGES["COLOR_BOUNDARY"] == CONSTITUTIONAL_RANGES["TEXTURE_BOUNDARY"]
     assert slot_names("COLOR_BOUNDARY") == slot_names("TEXTURE_BOUNDARY")
     assert len(POPULATION_SLOTS["COLOR_BOUNDARY"]) == 8

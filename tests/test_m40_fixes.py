@@ -50,7 +50,7 @@ sys.path[:0] = [ROOT]
 # --------------------------------------------------------------------------- item 6
 def test_6_axial_features_keeps_coherence() -> None:
     """RED on revert: `X[:, 2:]` dropped the coherence column, the one an axial read needs."""
-    from perception.local_difference import _axial_features
+    from mechanisms.fixed_features.local_difference import _axial_features
     rng = np.random.default_rng(20261118)
     M = rng.random((5, 7))
     idx = np.arange(5)

@@ -26,7 +26,7 @@ import os
 import numpy as np
 import pytest
 
-import parameters as P
+import mechanisms.contracts._text as P
 
 IMG = "data/ETH-80-master/1/1/apple1-035-045.png"
 IMG_B = "data/ETH-80-master/4/1/cup1-035-045.png"
@@ -59,9 +59,9 @@ def _digest(feat: dict) -> str:
 
 # ------------------------------------------------------------------------------------ D6
 def test_d6_no_shipped_module_imports_the_harness():
-    """No module under matching/ or core/ or perception/ or lenses/ may import Topology."""
+    """No module under mechanisms/ or core/ or perception/ or lenses/ may import Topology."""
     import re
-    roots = ("matching", "core", "perception", "lenses")
+    roots = ("mechanisms", "core", "perception", "lenses")
     bad = []
     pat = re.compile(r"^\s*(?:from|import)\s+Topology\b", re.MULTILINE)
     for root in roots:
@@ -90,7 +90,7 @@ def test_d6_no_shipped_module_imports_the_harness():
 # ----------------------------------------------------------------------------------- B7b
 def test_b7b_colour_activity_sees_an_isoluminant_edge():
     """A red|green edge with IDENTICAL luminance must mint nodes, and so must blue|yellow."""
-    import perception.local_difference as LD
+    import mechanisms.fixed_features.local_difference as LD
 
     def lum(c):
         return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]

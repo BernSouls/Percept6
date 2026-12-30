@@ -1,14 +1,14 @@
 # CONTEXT BUNDLE — 11_learned_atoms
 
-HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
+HEAD: 828b71d5a41f31a18b15c36470c32efafd804879  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
-- `matching/atoms/__init__.py` (11 lines)
-- `matching/atoms/detector.py` (165 lines)
-- `matching/atoms/fit_artifacts.py` (559 lines)
-- `matching/atoms/tracks.py` (1050 lines)
-- `matching/atoms/v3_basis.py` (915 lines)
+- `mechanisms/learned_atoms/__init__.py` (11 lines)
+- `mechanisms/learned_atoms/detector.py` (165 lines)
+- `mechanisms/learned_atoms/fit_artifacts.py` (559 lines)
+- `mechanisms/learned_atoms/tracks.py` (1050 lines)
+- `mechanisms/learned_atoms/v3_basis.py` (915 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -16,20 +16,35 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:matching/atoms/__init__.py`
-- block 3: `owned:matching/atoms/detector.py`
-- block 4: `owned:matching/atoms/fit_artifacts.py`
-- block 5: `owned:matching/atoms/tracks.py`
-- block 6: `owned:matching/atoms/v3_basis.py`
-- block 7: `ext:matching/m70/calibration.py:LLRCurve`
-- block 8: `ext:matching/m70/calibration.py:fit_evidence`
-- block 9: `ext:matching/m70/placemap_v2_precompute.py:V2_SHADOW_CONF`
-- block 10: `ext:matching/m70/placemap_v2_precompute.py:V2_SNR_ABSTAIN`
-- block 11: `ext:matching/m70/placemap_v2_precompute.py:V2_VALID_FRAC_MIN`
-- block 12: `ext:matching/m70/placemap_v2_precompute.py:_view_precompute`
-- block 13: `__PINS__`
+- block 2: `owned:mechanisms/learned_atoms/__init__.py`
+- block 3: `owned:mechanisms/learned_atoms/detector.py`
+- block 4: `owned:mechanisms/learned_atoms/fit_artifacts.py`
+- block 5: `owned:mechanisms/learned_atoms/tracks.py`
+- block 6: `owned:mechanisms/learned_atoms/v3_basis.py`
+- block 7: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:V2_SHADOW_CONF`
+- block 8: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:V2_SNR_ABSTAIN`
+- block 9: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:V2_VALID_FRAC_MIN`
+- block 10: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:_view_precompute`
+- block 11: `ext:mechanisms/similarity_scoring/calibration.py:LLRCurve`
+- block 12: `ext:mechanisms/similarity_scoring/calibration.py:fit_evidence`
+- block 13: `caller:scripts/analyze_2_5b_phaseE.py:1`
+- block 14: `caller:scripts/analyze_2_5b_phaseE.py:46`
+- block 15: `caller:scripts/analyze_2_5b_phaseE.py:82`
+- block 16: `caller:scripts/build_atoms_fit.py:1`
+- block 17: `caller:scripts/build_atoms_fit.py:62`
+- block 18: `caller:scripts/build_atoms_fit.py:168`
+- block 19: `caller:scripts/diag_atoms_curves.py:1`
+- block 20: `caller:scripts/diag_atoms_curves.py:25`
+- block 21: `caller:scripts/diag_atoms_curves.py:54`
+- block 22: `caller:scripts/make_xray_2_5b.py:25`
+- block 23: `caller:scripts/make_xray_2_5b.py:67`
+- block 24: `caller:scripts/make_xray_2_5b.py:119`
+- block 25: `caller:scripts/mine_atom_tracks.py:1`
+- block 26: `caller:scripts/mine_atom_tracks.py:86`
+- block 27: `caller:scripts/mine_atom_tracks.py:225`
+- block 28: `__PINS__`
 
-### `matching/atoms/__init__.py:1-11`
+### `mechanisms/learned_atoms/__init__.py:1-11`
 
 ```python
 """Percept6 Learned Atoms (spec v11.0).
@@ -46,7 +61,7 @@ __all__ = ["learned_atoms"]
 
 ```
 
-### `matching/atoms/detector.py:1-165`
+### `mechanisms/learned_atoms/detector.py:1-165`
 
 ```python
 """Percept6 Learned Atoms - multi-scale detector (Part 2, spec v11.0).
@@ -70,7 +85,7 @@ from scipy.ndimage import gaussian_filter as _gf
 from scipy.ndimage import maximum_filter as _mf
 from scipy.spatial import cKDTree
 
-from matching.atoms.v3_basis import radii_for_shape
+from mechanisms.learned_atoms.v3_basis import radii_for_shape
 
 RESP_ABS_MIN = 1e-6        # log-gradient^2 floor for lam_min
 GRID_DEDUPE_FRAC = 0.45    # drop grid pts this close (x r) to a corner
@@ -217,7 +232,7 @@ def detect(grey, radii: Optional[Sequence[float]] = None,
 
 ```
 
-### `matching/atoms/fit_artifacts.py:1-559`
+### `mechanisms/learned_atoms/fit_artifacts.py:1-559`
 
 ```python
 """Percept6 Learned Atoms - FIT artifacts + raw-distance calibration
@@ -265,8 +280,8 @@ from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.atoms import v3_basis as V3
-from matching.m70.calibration import LLRCurve, fit_evidence
+import mechanisms.learned_atoms.v3_basis as V3
+from mechanisms.similarity_scoring.calibration import LLRCurve, fit_evidence
 
 FORMS: Tuple[str, ...] = ("BOUNDARY-full", "BOUNDARY-collapsed",
                           "COLOUR", "SURFACE", "LAYOUT-pol", "LAYOUT-ax")
@@ -782,7 +797,7 @@ class AtomsFit:
 
 ```
 
-### `matching/atoms/tracks.py:1-1050`
+### `mechanisms/learned_atoms/tracks.py:1-1050`
 
 ```python
 """Percept6 Learned Atoms - track schema + positive-pair rules (Part 2).

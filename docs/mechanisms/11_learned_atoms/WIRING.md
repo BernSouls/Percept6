@@ -6,11 +6,11 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `matching/atoms/__init__.py` | 11 | `learned_atoms = False` (:9) — DISABLED by default invariant |
-| `matching/atoms/detector.py` | 165 | multi-scale detector (pure NumPy/SciPy, OpenCV-free): `detect_by_tier` :123 |
-| `matching/atoms/fit_artifacts.py` | 559 | FIT-split artifacts + raw-distance calibration (Part 2.5a) |
-| `matching/atoms/tracks.py` | 1050 | track schema + positive-pair rules, split hygiene |
-| `matching/atoms/v3_basis.py` | 916 | patch basis: `V3Block` :117, `BASIS_VERSION="v7"` :82, `tier_agreement` :879 |
+| `mechanisms/learned_atoms/__init__.py` | 11 | `learned_atoms = False` (:9) — DISABLED by default invariant |
+| `mechanisms/learned_atoms/detector.py` | 165 | multi-scale detector (pure NumPy/SciPy, OpenCV-free): `detect_by_tier` :123 |
+| `mechanisms/learned_atoms/fit_artifacts.py` | 559 | FIT-split artifacts + raw-distance calibration (Part 2.5a) |
+| `mechanisms/learned_atoms/tracks.py` | 1050 | track schema + positive-pair rules, split hygiene |
+| `mechanisms/learned_atoms/v3_basis.py` | 916 | patch basis: `V3Block` :117, `BASIS_VERSION="v7"` :82, `tier_agreement` :879 |
 
 Reseved future slots (per frozen build sequence in `__init__.py`): Prompts 2.5b–5 wiring behind explicit gates; `scripts/build_atoms_fit.py`, `scripts/mine_atom_tracks.py`, `scripts/make_xray_2_5b.py` are the mining/build entrypoints (also listed in 13).
 
@@ -21,7 +21,7 @@ Reseved future slots (per frozen build sequence in `__init__.py`): Prompts 2.5b�
 - **YES**: valid dim with measured value (blocks return `(vec, valid, valid_dims, dir_valid, coherence)`; LAYOUT adds `polarity_valid`/`axial_valid`/`contrast`).
 - **NO**: measured-but-invalid dim — excluded from distance by `valid_dims`, not zero-filled.
 - **CAN'T-TELL**: `dir_valid=False`, low coherence, SNR-invalid — carried explicitly per block. `tier_agreement` compares radii tiers and is **report-only, NOT wired** (v3_basis.py:879; analyze_2_5b_phaseE.py:21) — do not wire without the Phase-E STOP review.
-- ⚠ **Abstain collapses**: raw-distance calibration (fit_artifacts) can map a collapsed descriptor to a mid-range distance — Phase E measured d≈0.0 continuously (0% of negatives exactly 0, 0% <1e-6) on flat patches: score-only discriminability collapse, not quantization. FIT-frozen artifacts applied to non-FIT splits abstain-by-design via hygiene asserts, not via score.
+- ⚠ **Abstain collapses**: raw-distance calibration (fit_artifacts) can map a collapsed descriptor to a mid-range distance — Phase E measured d≈0.0 continuously (0% of negatives exactly 0, 0% <1e-6) on flat patches: smechanisms.contracts-only discriminability collapse, not quantization. FIT-frozen artifacts applied to non-FIT splits abstain-by-design via hygiene asserts, not via smechanisms.contracts.
 
 ## Input Signals
 
@@ -70,7 +70,7 @@ Reseved future slots (per frozen build sequence in `__init__.py`): Prompts 2.5b�
 
 Check:
 1. `learned_atoms` still False?
-2. Any cv2 import crept into matching/atoms/?
+2. Any cv2 import crept into `mechanisms/learned_atoms/`?
 3. `BASIS_VERSION` bumped with any layout change?
 4. FIT artifacts used only within hygiene bounds?
 5. `tier_agreement` still report-only?

@@ -33,8 +33,8 @@ spec = importlib.util.spec_from_file_location(
     "build_atoms_fit", ROOT / "scripts" / "build_atoms_fit.py")
 BAF = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(BAF)
-from matching.atoms import fit_artifacts as FA  # noqa: E402
-from matching.atoms import v3_basis as V3  # noqa: E402
+import mechanisms.learned_atoms.fit_artifacts as FA
+import mechanisms.learned_atoms.v3_basis as V3
 
 MINING = ROOT / "atoms_mining"
 OUT = ROOT / "docs" / "verification" / "xray_2_5b" / "phaseE_analysis.json"

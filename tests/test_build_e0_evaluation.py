@@ -2,7 +2,7 @@
 from PIL import Image
 import pytest
 
-from matching.m70 import evaluation as EV
+import mechanisms.diagnostics_eval.evaluation as EV
 
 
 def test_expanded_eth80_excludes_maps_and_freezes_fit(tmp_path, monkeypatch):

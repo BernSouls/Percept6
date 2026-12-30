@@ -25,13 +25,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import parameters as P                                             # noqa: E402
-from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
-from matching.m70 import calibration as CAL                        # noqa: E402
-from matching.m70 import continuity as CT                          # noqa: E402
-from matching.m70 import correspondence as COR                     # noqa: E402
-from matching.m70 import placemap as PM                            # noqa: E402
-from matching.m70 import variable_similarity as VS                 # noqa: E402
+import mechanisms.contracts._text as P
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as C
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.channels_placemap.continuity as CT
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.channels_placemap.placemap as PM
+import mechanisms.similarity_scoring.variable_similarity as VS
 
 
 def _syn_place(pid, x, y, view_id, object_id):

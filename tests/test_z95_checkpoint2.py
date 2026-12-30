@@ -26,7 +26,7 @@ from scipy.ndimage import gaussian_filter
 
 # ---------------------------------------------------------------- F19
 def test_f19_collapsed_dst_returns_none():
-    from p6ext.deform import fit_similarity_2d
+    from mechanisms.motion_ego_rigidity.deform import fit_similarity_2d
     src = np.array([[0., 0.], [10., 0.], [0., 10.], [10., 10.]])
     dst = np.full((4, 2), 5.0)                      # all points equal
     assert fit_similarity_2d(src, dst) is None
@@ -40,7 +40,7 @@ def test_f19_collapsed_dst_returns_none():
 # ---------------------------------------------------------------- F18
 def _shadow_direct(left, right, w=96, h=48):
     """opp/lum arrays for a vertical step; returns shadow map."""
-    from p6ext.consensus import ConsensusConfig, _shadow_likelihood
+    from mechanisms.consensus.consensus import ConsensusConfig, _shadow_likelihood
     lum = np.zeros((h, w)); rg = np.zeros((h, w)); by = np.zeros((h, w))
     lum[:, :w // 2], rg[:, :w // 2], by[:, :w // 2] = left
     lum[:, w // 2:], rg[:, w // 2:], by[:, w // 2:] = right
@@ -75,7 +75,7 @@ def test_both_achroma_shadow_is_zero_pin():
 
 # ---------------------------------------------------------------- F10
 def test_f10_consensus_uint8_dark_frame_is_dark():
-    from p6ext.consensus import _lum01, _validate_image
+    from mechanisms.consensus.consensus import _lum01, _validate_image
     img = np.ones((8, 8), np.uint8)                  # value 1 of 255
     arr, isc = _validate_image(img)
     assert float(_lum01(arr, isc).max()) == pytest.approx(1.0 / 255.0)
@@ -87,7 +87,7 @@ def test_f10_consensus_uint8_dark_frame_is_dark():
 def test_f10_texture_ridge_noise_floor():
     from types import SimpleNamespace
 
-    from p6ext.enclosure import _texture_ridge
+    from mechanisms.enclosure.enclosure import _texture_ridge
     h, w = 48, 48
     # high-coherence stripes of tiny amplitude: coh ~1, but the
     # texture magnitude (~0.008) is far below the 0.07 floor.
@@ -141,8 +141,8 @@ _RIGHT[:, 60:90] = True
 @pytest.mark.parametrize("amp,scale", [(0.35, 0.30), (0.35, 0.15),
                                        (0.50, 0.30)])
 def test_f9_textured_shadow_grows_across_at_default_gate(amp, scale):
-    from p6ext.consensus import compute_boundary_layers
-    from p6ext.figure import FigureConfig, build_figure
+    from mechanisms.consensus.consensus import compute_boundary_layers
+    from mechanisms.figure.figure import FigureConfig, build_figure
     img = _textured_shadow_img(amp, scale)
     lay = compute_boundary_layers(img)
     reg = build_figure(img, lay, _seeds(24, 48), cfg=FigureConfig())
@@ -154,8 +154,8 @@ def test_f9_chromatic_material_step_stays_sealed():
     # same-luminance hue flip: the F9 ratio/chroma relaxations must
     # NOT open material seams (direction witness + consensus
     # chromaticity still gate).
-    from p6ext.consensus import compute_boundary_layers
-    from p6ext.figure import FigureConfig, build_figure
+    from mechanisms.consensus.consensus import compute_boundary_layers
+    from mechanisms.figure.figure import FigureConfig, build_figure
     img = np.zeros((96, 96, 3), np.uint8)
     img[:, :48] = (70, 110, 165)          # cool
     img[:, 48:] = (165, 110, 70)          # warm, seed side below
@@ -174,7 +174,7 @@ def _grid_points(rng, nx=10, ny=7, seed_noise=0.05):
 
 
 def test_f6_static_and_pan_drift_valid():
-    from p6ext.ego import EgoRegime, classify_ego_regime
+    from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime
     rng = np.random.default_rng(3)
     p = _grid_points(rng)
     bg = np.ones(len(p), bool)
@@ -189,7 +189,7 @@ def test_f6_tilted_plane_fallback_not_drift_trusted():
     # homography-exact scene whose similarity fit is mediocre
     # (frac ~0.43-0.66): regime label survives (Z8a L1) but the
     # transform must NOT be stamped drift_valid.
-    from p6ext.ego import EgoRegime, classify_ego_regime
+    from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime
     rng = np.random.default_rng(3)
     p = _grid_points(rng)
     H = np.array([[1.0, 0.02, 3.0], [0.01, 1.0, 2.0],
@@ -206,7 +206,7 @@ def test_f6_parallax_similarity_from_inliers():
     # two-plane parallax + 15% gross outlier tracks: the returned
     # coarse similarity must match the clean-scene fit (F-inliers),
     # not be dragged by the outliers (all-points fit).
-    from p6ext.ego import EgoRegime, classify_ego_regime
+    from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime
     rng = np.random.default_rng(3)
     pn = np.array([[x, y] for y in np.linspace(10, 130, 10)
                    for x in np.linspace(15, 110, 8)], float)
@@ -238,7 +238,7 @@ def test_f8_positional_border_fallback_removed():
     # modes supplied.  Pre-F8 the positional rule silently dropped
     # it (interior survivors >= 3); post-F8 there is no positional
     # rejection at all and the cluster is kept by dominance.
-    from p6ext.figure import filter_seed_points
+    from mechanisms.figure.figure import filter_seed_points
     bord = np.array([[2, 20], [3, 23], [2, 26], [3, 29],
                      [2, 32], [3, 35], [2, 38], [3, 41]], float)
     inter = np.array([[60, 60], [63, 61], [61, 64], [64, 63]], float)
@@ -251,8 +251,8 @@ def test_f8_positional_border_fallback_removed():
 
 # ---------------------------------------------------------------- F17
 def test_f17_diagonal_barrier_sealed():
-    from p6ext.consensus import compute_boundary_layers
-    from p6ext.figure import FigureConfig, build_figure
+    from mechanisms.consensus.consensus import compute_boundary_layers
+    from mechanisms.figure.figure import FigureConfig, build_figure
     img = np.tile(np.array([165, 110, 70], np.uint8), (96, 96, 1)).copy()
     rng = np.random.default_rng(5)
     noise = rng.normal(0, 3.0, (96, 96, 1))
@@ -276,7 +276,7 @@ def test_f17_diagonal_barrier_sealed():
 
 # ---------------------------------------------------------------- F12
 def test_f12_derived_visibility_radius_occludes_far_pin():
-    from matching.m70 import verify3d as V
+    import mechanisms.geometry_3d.verify3d as V
     # pin grid spaced 10px; near pin A at origin matched; far pin B
     # projects 0.4px from A, unmatched.  Derived radius = half the
     # median NN spacing (~10 -> ~5px) so B is predicted occluded.
@@ -300,7 +300,7 @@ def test_f12_derived_visibility_radius_occludes_far_pin():
 
 
 def test_f12_legacy_dustbin_off_unchanged():
-    from matching.m70 import verify3d as V
+    import mechanisms.geometry_3d.verify3d as V
     cloud = {}
     for i, (x, y) in enumerate([(0., 0.), (10., 0.), (20., 0.),
                                 (0., 10.), (10., 10.), (20., 10.)]):
@@ -314,7 +314,7 @@ def test_f12_legacy_dustbin_off_unchanged():
 
 # ---------------------------------------------------------------- F13
 def test_f13_diagonal_neighbours_enter_scan():
-    from matching.m70.dorsal import _candidates
+    from mechanisms.motion_ego_rigidity.dorsal import _candidates
     pts = [(float(x), float(y)) for y in range(30) for x in range(40)]
 
     def idx(x, y):
@@ -344,7 +344,7 @@ def test_f15_outliers_do_not_flip_verdict():
     # trim's chi2 calibration ate genuine hinge signal; see
     # test_z95_checkpoint4).  The outlier-robustness contract --
     # gross outliers must not flip a rigid verdict -- is unchanged.
-    from p6ext.rigidity import Persist, rigidity_2d_test
+    from mechanisms.motion_ego_rigidity.rigidity import Persist, rigidity_2d_test
     rng = np.random.default_rng(0)
     ref, cur = _rigid_scene(rng)
     out = rigidity_2d_test("a", ref, cur, range(30), Persist(1))
@@ -359,7 +359,7 @@ def test_f15_outliers_do_not_flip_verdict():
 
 
 def test_f15_common_epoch_cohort_restriction():
-    from p6ext.rigidity import Persist, rigidity_2d_test
+    from mechanisms.motion_ego_rigidity.rigidity import Persist, rigidity_2d_test
     rng = np.random.default_rng(0)
     ref, cur = _rigid_scene(rng, n=30)
     # second epoch (interleaved tracks, refs anchored at a later

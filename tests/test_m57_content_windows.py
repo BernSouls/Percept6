@@ -29,7 +29,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import parameters as P
+import mechanisms.contracts._text as P
 
 
 def _disc(rad: int, h: int = 192, w: int = 192, period: float = 8.0) -> np.ndarray:
@@ -61,7 +61,7 @@ def _half(h=96, w=96):
 
 def test_the_window_is_measured_from_the_content():
     """The SAME material at two extents gives two windows: the window follows the object."""
-    from perception.observation_2d import content_window_at
+    from mechanisms.fixed_features.observation_2d import content_window_at
     c = content_window_at(_coarse(), 96.0, 96.0, 8.0)
     f = content_window_at(_fine(), 96.0, 96.0, 8.0)
     wc = (c[1] - c[0]) * (c[3] - c[2])
@@ -73,7 +73,7 @@ def test_the_window_is_measured_from_the_content():
 
 
 def test_the_dense_tier_emits_nothing_where_there_is_no_content():
-    from perception.observation_2d import content_anchored_points
+    from mechanisms.fixed_features.observation_2d import content_anchored_points
     blank = np.full((192, 192), 0.5, dtype=np.float32)
     pts = content_anchored_points(blank, contours=None)
     assert [p for p in pts if p["kind"] == "dense_cell"] == []
@@ -82,7 +82,7 @@ def test_the_dense_tier_emits_nothing_where_there_is_no_content():
 
 
 def test_the_nodes_carry_their_own_windows_and_kinds():
-    from perception.observation_2d import content_anchored_points
+    from mechanisms.fixed_features.observation_2d import content_anchored_points
     pts = content_anchored_points(_half(192, 192), contours=[dict(
         polyline=[(96.0, 40.0 + 8.0 * i) for i in range(14)], is_closed=False,
         radius_px=30.0, major_axis_angle=0.0)])
@@ -97,7 +97,7 @@ def test_the_nodes_carry_their_own_windows_and_kinds():
 
 
 def test_the_observation_has_no_lattice_nodes_and_no_unmeasured_boundary():
-    from perception.observation_2d import Observation2D
+    from mechanisms.fixed_features.observation_2d import Observation2D
     obs = Observation2D.from_image(_half(192, 192), rich=True)
     cents = np.array([r["centroid"] for r in obs._regions], dtype=np.float64)
     assert len(cents) > 10
@@ -123,7 +123,7 @@ def test_the_observation_has_no_lattice_nodes_and_no_unmeasured_boundary():
 
 
 def test_the_texture_population_is_weighted_to_the_node():
-    from perception.rich import texture_rich_population
+    from mechanisms.fixed_features.rich import texture_rich_population
     rng = np.random.default_rng(7)
     rng = np.random.default_rng(3)
     # two DIFFERENT materials, one either side of x = 24, each with its own (theta, sf) profile

@@ -1,4 +1,4 @@
-### `matching/m70/placemap.py:74-677` — def `build_place_map`
+### `mechanisms/channels_placemap/placemap.py:73-676` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -416,7 +416,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: BEFORE comparing against it (the old raw comparison treated
     #: 248/255 = 0.9725 as a linear value, starting the ramp at sRGB
     #: ~251 instead of 248 and compressing the blend window).
-    from perception.filters import srgb_to_linear
+    from mechanisms.fixed_features.filters import srgb_to_linear
     _clip_lo = float(srgb_to_linear(np.array([248.0 / 255.0]))[0])
     _clip_hi = float(srgb_to_linear(np.array([255.0 / 255.0]))[0])
     high = np.clip((grey - _clip_lo) / max(_clip_hi - _clip_lo, 1e-9),
@@ -607,7 +607,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     colour_constancy=effective_constancy)
 ```
 
-### `matching/m70/placemap_frame.py:217-234` — def `_in_region`
+### `mechanisms/channels_placemap/placemap_frame.py:211-228` — def `_in_region`
 
 ```python
 def _in_region(pts: np.ndarray, region: Optional[Sequence[float]]) -> np.ndarray:
@@ -630,7 +630,361 @@ def _in_region(pts: np.ndarray, region: Optional[Sequence[float]]) -> np.ndarray
     return np.hypot(arr[:, 0] - cx, arr[:, 1] - cy) <= 0.5 * ext
 ```
 
-### caller `p6ext/runner.py:14-42` (references `NoCorrespondence`)
+### `mechanisms/contracts/contracts.py:26-26` — const `CHANNELS`
+
+```python
+CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
+```
+
+### `mechanisms/contracts/contracts.py:38-38` — const `COLOUR_CONSTANCY_MODES`
+
+```python
+COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
+```
+
+### `mechanisms/contracts/contracts.py:556-602` — class `ChannelGeometry`
+
+```python
+class ChannelGeometry:
+    """One channel's continuity graph over a view's shared Place IDs.
+
+    The four graphs built for a view MUST carry byte-identical ``place_ids``
+    sets (the Item-3 gate -- see :func:`assert_shared_place_ids`) while keeping
+    distinct typed edges.
+    """
+    channel: str
+    view_id: str
+    place_ids: Tuple[str, ...]      # canonical: sorted, unique
+    edges: Tuple[GeometryEdge, ...]
+
+    def __post_init__(self) -> None:
+        if self.channel not in CHANNELS:
+            raise ValueError("channel %r not in %r" % (self.channel, CHANNELS))
+        if not isinstance(self.view_id, str) or not self.view_id:
+            raise ValueError("view_id must be a non-empty string")
+        ids = tuple(sorted(set(self.place_ids)))
+        if not ids:
+            raise ValueError("place_ids must be non-empty")
+        object.__setattr__(self, "place_ids", ids)
+        edges = tuple(self.edges)
+        known = set(ids)
+        for e in edges:
+            if not isinstance(e, GeometryEdge):
+                raise ValueError("edges must be GeometryEdge instances: %r" % (e,))
+            if e.a not in known or e.b not in known:
+                raise ValueError(
+                    "edge %s->%s references a Place outside place_ids (%s)"
+                    % (e.a, e.b, self.channel))
+        object.__setattr__(self, "edges", edges)
+
+    @property
+    def edge_types(self) -> Tuple[str, ...]:
+        return tuple(sorted({e.kind for e in self.edges}))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_GEOMETRY, "channel": self.channel,
+                "view_id": self.view_id, "place_ids": list(self.place_ids),
+                "edges": [e.to_dict() for e in self.edges]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "ChannelGeometry":
+        _schema(d, SCHEMA_GEOMETRY)
+        return cls(channel=d["channel"], view_id=d["view_id"],
+                   place_ids=tuple(d["place_ids"]),
+                   edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
+```
+
+### `mechanisms/contracts/contracts.py:502-552` — class `GeometryEdge`
+
+```python
+class GeometryEdge:
+    """One typed continuity relation between two Places of the SAME view.
+
+    All frame-to-frame quantities obey the Directed Frame Rule: ``bearing`` is
+    the signed mod-2pi bearing of ``b`` measured in ``a``'s directed frame
+    (canonical [0, 2*pi)), ``distance`` is a continuous normalized length
+    (r/extent, never floored).  [M3] ``scale_ratio`` was removed (schema v2):
+    within a single view's map it could only ever be the dead constant 0.0.
+    """
+    a: str
+    b: str
+    kind: str                      # channel-specific typed relation (see ChannelGeometry)
+    weight: float                  # graded, continuous in [0, 1]
+    bearing: float                 # signed mod-2pi bearing of b in a's frame
+    distance: float                # continuous normalized distance, >= 0
+    extra: Tuple[Tuple[str, float], ...] = ()   # kind-specific scalars
+
+    def __post_init__(self) -> None:
+        for name in ("a", "b", "kind"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        w = _finite(self.weight, "weight")
+        if not (0.0 <= w <= 1.0):
+            raise ValueError("weight must be in [0, 1], got %r" % (w,))
+        object.__setattr__(self, "weight", w)
+        object.__setattr__(self, "bearing", _mod2pi(self.bearing, "bearing"))
+        d = _finite(self.distance, "distance")
+        if d < 0.0:
+            raise ValueError("distance must be >= 0, got %r" % (d,))
+        object.__setattr__(self, "distance", d)
+        extra = tuple(self.extra or ())
+        for pair in extra:
+            if len(pair) != 2 or not isinstance(pair[0], str) or not pair[0]:
+                raise ValueError("extra entries must be (name, float): %r" % (pair,))
+        object.__setattr__(self, "extra",
+                           tuple((str(k), _finite(v, "extra.%s" % k))
+                                 for k, v in extra))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_EDGE, "a": self.a, "b": self.b, "kind": self.kind,
+                "weight": self.weight, "bearing": self.bearing,
+                "distance": self.distance,
+                "extra": [list(p) for p in self.extra]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "GeometryEdge":
+        _schema(d, SCHEMA_EDGE)
+        return cls(a=d["a"], b=d["b"], kind=d["kind"], weight=d["weight"],
+                   bearing=d["bearing"], distance=d["distance"],
+                   extra=tuple(tuple(p) for p in d.get("extra", ())))
+```
+
+### `mechanisms/contracts/contracts.py:46-46` — const `KERNEL_MODE`
+
+```python
+KERNEL_MODE: str = "per_dim"
+```
+
+### `mechanisms/contracts/contracts.py:45-45` — const `KERNEL_MODES`
+
+```python
+KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
+```
+
+### `mechanisms/contracts/contracts.py:770-856` — class `PlaceMap`
+
+```python
+class PlaceMap:
+    """One view's shared Place map: Places + their four-slot readouts.
+
+    ``centroid``/``extent`` are the perception-derived object frame the
+    scale-normalized storage is measured against; ``support_radius`` is the
+    patch disk (10-15% of the active object extent) every readout was pooled
+    in.  ``places`` and ``readouts`` are parallel, canonical (sorted by
+    place_id), and length-matched -- the shared identity Item 3's four
+    geometries are keyed by.
+    """
+    view_id: str
+    object_id: str
+    centroid: Tuple[float, float]
+    extent: float
+    support_radius: float
+    places: Tuple[Place, ...]
+    readouts: Tuple[PlaceReadouts, ...]
+    colour_constancy: str = "none"
+
+    def __post_init__(self) -> None:
+        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
+            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
+        for name in ("view_id", "object_id"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
+        ext = _finite(self.extent, "extent")
+        if ext <= 0.0:
+            raise ValueError("extent must be > 0, got %r" % (ext,))
+        object.__setattr__(self, "extent", ext)
+        sr = _finite(self.support_radius, "support_radius")
+        if sr <= 0.0:
+            raise ValueError("support_radius must be > 0, got %r" % (sr,))
+        object.__setattr__(self, "support_radius", sr)
+        places = tuple(self.places)
+        reads = tuple(self.readouts)
+        if not places:
+            raise ValueError("places must be non-empty")
+        if len(places) != len(reads):
+            raise ValueError("places/readouts length mismatch: %d vs %d"
+                             % (len(places), len(reads)))
+        order = sorted(range(len(places)), key=lambda i: places[i].place_id)
+        p2 = tuple(places[i] for i in order)
+        r2 = tuple(reads[i] for i in order)
+        seen = set()
+        for p, r in zip(p2, r2):
+            if p.place_id in seen:
+                raise ValueError("duplicate place_id %r" % (p.place_id,))
+            seen.add(p.place_id)
+            if r.place_id != p.place_id:
+                raise ValueError("readouts %r misaligned with place %r"
+                                 % (r.place_id, p.place_id))
+            if p.view_id != self.view_id:
+                raise ValueError("place %r belongs to %r, not this map's %r"
+                                 % (p.place_id, p.view_id, self.view_id))
+        object.__setattr__(self, "places", p2)
+        object.__setattr__(self, "readouts", r2)
+
+    @property
+    def place_ids(self) -> Tuple[str, ...]:
+        return tuple(p.place_id for p in self.places)
+
+    @property
+    def by_id(self) -> Dict[str, Place]:
+        return {p.place_id: p for p in self.places}
+
+    def readout_by_id(self) -> Dict[str, PlaceReadouts]:
+        return {r.place_id: r for r in self.readouts}
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_PLACEMAP, "view_id": self.view_id,
+                "object_id": self.object_id, "centroid": list(self.centroid),
+                "extent": self.extent, "support_radius": self.support_radius,
+                "places": [p.to_dict() for p in self.places],
+                "readouts": [r.to_dict() for r in self.readouts],
+                "colour_constancy": self.colour_constancy}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
+        _schema(d, SCHEMA_PLACEMAP)
+        return cls(view_id=d["view_id"], object_id=d["object_id"],
+                   centroid=tuple(d["centroid"]), extent=d["extent"],
+                   support_radius=d["support_radius"],
+                   places=tuple(Place.from_dict(p) for p in d["places"]),
+                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
+                   colour_constancy=d.get("colour_constancy", "none"))
+```
+
+### `mechanisms/contracts/contracts.py:86-86` — const `READOUT_DIMS`
+
+```python
+READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
+```
+
+### `mechanisms/contracts/contracts.py:138-158` — const `READOUT_SCALES`
+
+```python
+READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
+    "BOUNDARY": (3.0225, 3.1227, 3.2103, 3.1160, 3.1035, 3.2569, 3.1990, 3.0398, 2.6903, 2.8058, 3.1060, 3.1409, 3.1485, 2.9468, 2.8301, 2.6746, 2.4508, 2.7018, 3.0929, 3.0245, 3.0318, 2.9292, 2.6527, 2.4884, 0.4236, 0.2500, 0.5000, 3.2047, 0.2500, 0.2500, 0.3850, 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
+                 # [Part 4 extended] chroma hist8 (mirror lum scales) +
+                 # logratio + curv moments + entropy/harmonic/polarity/phase
+                 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
+                 1.5000, 1.0000, 1.0000, 0.3000, 0.5000, 0.3000, 0.3000, 0.5000,
+                 0.5000, 0.3000, 0.3000),
+    "COLOUR": (10.5757, 31.4048, 10.8016, 31.7852, 11.0854, 32.0053, 11.3244, 32.2710, 11.3134, 32.2936, 11.0832, 32.1008, 10.7801, 31.7388, 10.5747, 31.4446, 9.9114, 29.8215, 10.4476, 31.1431, 11.2544, 32.3077, 11.7540, 32.5747, 11.7584, 32.4949, 11.2555, 32.3811, 10.4891, 31.2150, 9.9223, 29.8360, 9.1524, 27.8330, 10.0004, 30.1981, 11.3341, 32.4618, 11.9238, 32.3677, 11.9847, 32.4305, 11.3668, 32.6364, 10.0201, 30.1758, 9.1770, 27.8555, 0.7597, 0.6429, 0.1875, 19.8634, 10.6459, 31.2522, 13.6293, 3.5860, 10.5508,
+                 # [Part 4 extended + 1D.5a] ΔL/100, Δchroma/100,
+                 # chroma_share, edge-sided dAB/100 (placeholder)
+                 0.0800, 0.0500, 0.2500, 0.0500),
+    "SURFACE": (0.1594, 0.1616, 0.1662, 0.1674, 0.1675, 0.1659, 0.1628, 0.1585, 0.1554, 0.1591, 0.1635, 0.1586, 0.1612, 0.1618, 0.1582, 0.1551, 0.1492, 0.1573, 0.1639, 0.1628, 0.1619, 0.1623, 0.1568, 0.1480, 0.1529, 0.2191, 0.2500, 0.0973, 0.4754, 0.3674, 69.7800, 0.7782, 0.5497),
+    # C4 ETH-80 FIT-only calibration; see docs/wiring.md.
+    "STRUCTURE": (0.13844090283475205, 0.6984584516640034, 0.7086894911514621,
+                  0.25, 0.2960763470099562, 0.2574040960566302, 0.23846152741417245,
+                  # [Part 4 extended] tangent hist 3x4 + chroma contour 4+4
+                  # + annulus valid frac + annulus energy
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 3.0000),
+}
+```
+
+### `mechanisms/contracts/contracts.py:232-234` — const `READOUT_TEMPERATURE`
+
+```python
+READOUT_TEMPERATURE: Dict[str, float] = {
+    "BOUNDARY": 0.0771, "COLOUR": 0.1695, "SURFACE": 0.4415, "STRUCTURE": 0.3593578805181601,
+}
+```
+
+### `mechanisms/contracts/contracts.py:627-711` — class `SharedAlignment`
+
+```python
+class SharedAlignment:
+    """THE one shared Place A -> Place B correspondence for a view pair.
+
+    Pose carries anisotropic x/y scale and bounded tilt so 45-90 degree
+    out-of-plane ETH-80 views are representable without a rigid-2D rejection.
+    ``channel_scores`` are evaluated at THIS SAME pair (per channel, no
+    per-channel re-alignment).
+    """
+    query_view: str
+    stored_view: str
+    pairs: Tuple[Tuple[str, str], ...]      # (place_a, place_b), sorted by a, one-to-one
+    rotation: float                         # canonical [0, 2*pi)
+    scale_x: float                          # > 0
+    scale_y: float                          # > 0
+    translation: Tuple[float, float]
+    tilt_deg: float                         # out-of-plane tilt, [-90, 90]
+    combined_score: float                   # shared-reference score, finite
+    channel_scores: Tuple[Tuple[str, float], ...]   # sorted by channel, finite
+
+    def __post_init__(self) -> None:
+        for name in ("query_view", "stored_view"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        pairs = tuple(tuple(p) for p in self.pairs)
+        seen = set()
+        seen_b = set()
+        last = None
+        for p in pairs:
+            if len(p) != 2 or not all(isinstance(s, str) and s for s in p):
+                raise ValueError("pairs entries must be (place_id, place_id): %r" % (p,))
+            if p[0] in seen:
+                raise ValueError("duplicate query place in shared pairs: %r" % (p[0],))
+            #: [Finding A] one-to-one means BOTH sides: a duplicate stored
+            #: place would silently alias two query Places onto one target.
+            if p[1] in seen_b:
+                raise ValueError("duplicate stored place in shared pairs: %r" % (p[1],))
+            seen.add(p[0])
+            seen_b.add(p[1])
+            if last is not None and p[0] < last:
+                raise ValueError("pairs must be sorted by query place")
+            last = p[0]
+        object.__setattr__(self, "pairs", pairs)
+        object.__setattr__(self, "rotation", _mod2pi(self.rotation, "rotation"))
+        for name in ("scale_x", "scale_y"):
+            s = _finite(getattr(self, name), name)
+            if s <= 0.0:
+                raise ValueError("%s must be > 0, got %r" % (name, getattr(self, name)))
+            object.__setattr__(self, name, s)
+        object.__setattr__(self, "translation", _f2(self.translation, "translation"))
+        tilt = _finite(self.tilt_deg, "tilt_deg")
+        if not (-90.0 <= tilt <= 90.0):
+            raise ValueError("tilt_deg must be in [-90, 90], got %r" % (tilt,))
+        object.__setattr__(self, "tilt_deg", tilt)
+        object.__setattr__(self, "combined_score", _finite(self.combined_score,
+                                                           "combined_score"))
+        scores = tuple((str(c), _finite(s, "channel_score")) for c, s in
+                       tuple(self.channel_scores or ()))
+        got = [c for c, _ in scores]
+        if len(set(got)) != len(got) or any(c not in CHANNELS for c in got):
+            raise ValueError("channel_scores must be unique M70 channels: %r" % (got,))
+        object.__setattr__(self, "channel_scores", tuple(sorted(scores)))
+
+    @property
+    def place_pairs(self) -> Tuple[Tuple[str, str], ...]:
+        return self.pairs
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_ALIGNMENT, "query_view": self.query_view,
+                "stored_view": self.stored_view,
+                "pairs": [list(p) for p in self.pairs],
+                "rotation": self.rotation, "scale_x": self.scale_x,
+                "scale_y": self.scale_y, "translation": list(self.translation),
+                "tilt_deg": self.tilt_deg, "combined_score": self.combined_score,
+                "channel_scores": [list(s) for s in self.channel_scores]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "SharedAlignment":
+        _schema(d, SCHEMA_ALIGNMENT)
+        return cls(query_view=d["query_view"], stored_view=d["stored_view"],
+                   pairs=tuple(tuple(p) for p in d["pairs"]),
+                   rotation=d["rotation"], scale_x=d["scale_x"], scale_y=d["scale_y"],
+                   translation=tuple(d["translation"]), tilt_deg=d["tilt_deg"],
+                   combined_score=d["combined_score"],
+                   channel_scores=tuple(tuple(s) for s in d.get("channel_scores", ())))
+```
+
+### caller `mechanisms/orchestrator/runner.py:14-42` (references `NoCorrespondence`)
 
 ```python
 import copy
@@ -640,31 +994,31 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import frontend
-from matching.m70 import query_weighting as QW
-from matching.m70.camera_adapter import validate_rotation
-from matching.m70 import bundle3d as _bundle3d
-from matching.m70 import dorsal as _dorsal
-from matching.m70.continuity import build_channel_geometries, extract_form_cues
-from matching.m70.contracts import CHANNELS, PlaceMap
-from matching.m70.correspondence import NoCorrespondence, match_pair
-from matching.m70.correspondence_score import _unified_channel_sum
-from matching.m70.placemap import build_place_map
-from matching.m70.verify3d import (cloud_depth_order_edges,
-                                   depth_order_agreement, planar_twin,
-                                   verify_cloud)
-from perception.local_difference import DenseField
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.similarity_scoring.query_weighting as QW
+from mechanisms.geometry_3d.camera_adapter import validate_rotation
+import mechanisms.geometry_3d.bundle3d as _bundle3d
+import mechanisms.motion_ego_rigidity.dorsal as _dorsal
+from mechanisms.channels_placemap.continuity import build_channel_geometries, extract_form_cues
+from mechanisms.contracts.contracts import CHANNELS, PlaceMap
+from mechanisms.similarity_scoring.correspondence import NoCorrespondence, match_pair
+from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
+from mechanisms.channels_placemap.placemap import build_place_map
+from mechanisms.geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
+from mechanisms.fixed_features.local_difference import DenseField
 
-from .accumulate import Evidence
-from .adapters import require_frame, verify_anchor
-from .deform import DeformGraph, fit_similarity_2d
-from .ego import EgoRegime, classify_ego_regime, estimate_ego
-from .keyframe import (AnchorResult, KeyframeController, PartObs, Ports,
-                       Status, TopDownBelief)
-from .projectors import Ortho, Pinhole, fit_pose
+from mechanisms.motion_ego_rigidity.accumulate import Evidence
+from mechanisms.attention_memory.adapters import require_frame, verify_anchor
+from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
+from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
+from mechanisms.motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
+from mechanisms.motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
+import mechanisms.attention_memory.partgraph as _partgraph
+from mechanisms.attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
 ```
 
-### caller `p6ext/runner.py:116-144` (references `match_pair`)
+### caller `mechanisms/orchestrator/runner.py:111-139` (references `match_pair`)
 
 ```python
         if prev is not None and prev != place_id:
@@ -698,7 +1052,7 @@ from .projectors import Ortho, Pinhole, fit_pose
     def reset(self) -> None:
 ```
 
-### caller `p6ext/runner.py:416-444` (references `match_pair`)
+### caller `mechanisms/orchestrator/runner.py:411-439` (references `condition_confidence`)
 
 ```python
 class Stage1Runner:
@@ -732,10 +1086,9 @@ class Stage1Runner:
                  keyframe_buffer: int = 8,
 ```
 
-### caller `scripts/build_atoms_fit.py:45-73` (references `fit_evidence`)
+### caller `scripts/build_atoms_fit.py:46-74` (references `fit_evidence`)
 
 ```python
-
 import numpy as np
 
 import cv2  # scripts-only
@@ -744,12 +1097,13 @@ cv2.setNumThreads(1)
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 
-from matching.atoms import fit_artifacts as FA  # noqa: E402
-from matching.atoms import tracks, v3_basis as V3  # noqa: E402
-from matching.m70 import placemap as PM  # noqa: E402
-from matching.m70.placemap_readouts import smoothed_grey_grad
-from matching.m70.placemap_v2_precompute import _view_precompute
-from matching.m70.calibration import fit_evidence  # noqa: E402
+import mechanisms.learned_atoms.fit_artifacts as FA
+import mechanisms.learned_atoms.tracks as tracks
+import mechanisms.learned_atoms.v3_basis as V3
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_readouts import smoothed_grey_grad
+from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
+from mechanisms.similarity_scoring.calibration import fit_evidence
 #: [Part 3] Arm A (placemap v2 readouts + READOUT_SCALES_V2/
 #: READOUT_TEMPERATURE_V2 agreement) deleted with the v2
 #: descriptor; this script fits/evaluates the atoms v3
@@ -766,7 +1120,7 @@ def _load_pairs(mining_dir: str, stem: str) -> List[dict]:
 
 ```
 
-### caller `scripts/build_atoms_fit.py:482-510` (references `fit_evidence`)
+### caller `scripts/build_atoms_fit.py:483-511` (references `fit_evidence`)
 
 ```python
 
@@ -787,7 +1141,7 @@ def _fit_variant_curve(form, d_pos, o_pos, d_neg, o_neg, xf):
     FA.fit_form_curve guards); None when a class is below
     MIN_PAIRS_PER_CURVE or the calibrator returns neutral."""
     import math as _math
-    from matching.m70.calibration import fit_evidence as _fe
+    from mechanisms.similarity_scoring.calibration import fit_evidence as _fe
     vp = [(xf(d), o) for d, o in zip(d_pos, o_pos)
           if d is not None and _math.isfinite(float(d))]
     vn = [(xf(d), o) for d, o in zip(d_neg, o_neg)
@@ -800,7 +1154,7 @@ def _fit_variant_curve(form, d_pos, o_pos, d_neg, o_neg, xf):
                 form, FA.RELATION_RAW)
 ```
 
-### caller `scripts/build_atoms_fit.py:553-581` (references `SCHEMA`)
+### caller `scripts/build_atoms_fit.py:554-582` (references `SCHEMA`)
 
 ```python
                     _s22 = artifact.score2(ch, fa2, fb2)
@@ -834,24 +1188,24 @@ def _full_report(artifact, stems, sessions, negs, split_map,
             "reason": ("measurement-only blocks "
 ```
 
-### caller `scripts/co3d_eval_adapter.py:49-77` (references `ViewGraph`)
+### caller `scripts/co3d_eval_adapter.py:48-76` (references `ViewGraph`)
 
 ```python
+    "pc_eval_build_h", str(ROOT / "scripts" / "pc_eval_build_h.py"))
 H = importlib.util.module_from_spec(spec)
 sys.modules["pc_eval_build_h"] = H
 spec.loader.exec_module(H)
 
 import numpy as np  # noqa: E402
 
-from matching.m70 import bundle3d as B3D  # noqa: E402
-from matching.m70 import correspondence as COR  # noqa: E402
-from matching.m70 import dorsal as DOR  # noqa: E402
-from matching.m70 import verify3d as V3  # noqa: E402
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import variable_similarity as VS  # noqa: E402
-from matching.m70.camera_adapter import (  # noqa: E402
-    CameraTable, build_frame_graph, normalize_scale)
-from matching.m70.recognition import ViewGraph  # noqa: E402
+import mechanisms.geometry_3d.bundle3d as B3D
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.motion_ego_rigidity.dorsal as DOR
+import mechanisms.geometry_3d.verify3d as V3
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.similarity_scoring.variable_similarity as VS
+from mechanisms.geometry_3d.camera_adapter import CameraTable, build_frame_graph, normalize_scale
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 
 def _log(msg):
@@ -868,6 +1222,74 @@ def _resolve_image(image_root: Path, view_id: str):
     if cand.exists():
 ```
 
+### caller `scripts/co3d_eval_adapter.py:237-265` (references `VariableSimilarity`)
+
+```python
+        table = CameraTable.from_colmap_txt(args.annotations,
+                                            args.cameras)
+    _log("camera table: %d views (%s)" % (len(table), args.source))
+    table, scale = normalize_scale(table)
+    _log("scale normalization: scale=%.6g" % scale)
+    graph = build_frame_graph(table, max_neighbors=args.max_neighbors)
+    n_edges = sum(len(v) for v in graph.values()) // 2
+    _log("frame graph: %d undirected parallax edges" % n_edges)
+    #: [Build N-fix] pixel thresholds were tuned at the 128px working
+    #: width; scale them linearly with --size (which MUST equal the
+    #: working image width -- load_view does not resize, so the
+    #: contract is documented in --help and the applied values are
+    #: reported in the summary).
+    #: [Build O] optional fitted-profile wiring via CLI flags (never
+    #: hardcoded paths): serialized VariableSimilarity /
+    #: CalibratedLLRProfile dicts.
+    _vsim = None
+    if getattr(args, "vsim_json", None):
+        _vsim = VS.VariableSimilarity.from_dict(
+            json.loads(Path(args.vsim_json).read_text("utf-8")))
+    _llr_profile = None
+    if getattr(args, "llr_profile_json", None):
+        _llr_profile = CAL.CalibratedLLRProfile.from_dict(
+            json.loads(Path(args.llr_profile_json).read_text("utf-8")))
+    _band = float(getattr(args, "pose_band_width", 0.2))
+    _px_scale = max(float(getattr(args, "size", 128) or 128), 1.0) / 128.0
+    summary = dict(
+        source=args.source, n_views=len(table), scale=scale,
+        convention=convention,
+```
+
+### caller `scripts/co3d_eval_adapter.py:327-355` (references `match_pair`)
+
+```python
+        #: channel geometries unconditionally (load_or_build_view),
+        #: per-channel voting, dustbin convention tied to the LLR
+        #: profile, pose band 0.05 -> _band (default 0.2, matching
+        #: Build H/I POSE_WIDTH_EXTENT_FRAC).
+        _mkw = dict(geoms_a=ga.channels, geoms_b=gb.channels,
+                    vote_mode="per_channel", llr_profile=_llr_profile,
+                    c_out=(0.0 if _llr_profile is not None else None),
+                    pose_band_width_extent_frac=_band)
+        if _vsim is not None:
+            _mkw["vsim"] = _vsim
+        for _attempt, kwargs in enumerate(
+                (dict(_mkw, pose_known_views=(table[p], table[v])),
+                 dict(_mkw))):
+            try:
+                res = COR.match_pair(ga.places, gb.places, **kwargs)
+                if _attempt == 0:
+                    summary["n_pose_known"] += 1
+                else:
+                    #: pose-gate fallback must never be hidden [Build N]
+                    summary["n_fallback_unconstrained"] += 1
+                break
+            except COR.NoCorrespondence:
+                continue
+        if res is None:
+            _log("  no correspondence %r -> %r" % (p, v))
+            continue
+        pairs = dict(res["alignment"].pairs)
+        matches[(p, v)] = pairs
+        for a, b in pairs.items():
+```
+
 ### caller `scripts/diag_atoms_curves.py:6-34` (references `fit_evidence`)
 
 ```python
@@ -882,10 +1304,10 @@ sys.path.insert(0, _HERE)
 
 import numpy as np
 import build_atoms_fit as BAF
-from matching.atoms import fit_artifacts as FA
-from matching.atoms import tracks as TR
-from matching.atoms import v3_basis as V3
-from matching.m70.calibration import fit_evidence
+import mechanisms.learned_atoms.fit_artifacts as FA
+import mechanisms.learned_atoms.tracks as TR
+import mechanisms.learned_atoms.v3_basis as V3
+from mechanisms.similarity_scoring.calibration import fit_evidence
 
 
 def _collect(stems, sessions, negs, split_map, split, spread):
@@ -936,24 +1358,56 @@ def main():
     ap.add_argument('--split-override', action='append', default=[])
 ```
 
-### caller `scripts/pc_eval_build_f.py:46-74` (references `ViewGraph`)
+### caller `scripts/pc_eval_build_f.py:1-27` (references `Motif`)
 
 ```python
-if str(ROOT) not in sys.path:
+#!/usr/bin/env python3
+"""Build F2 PC handoff runner: one atomic FIT-only v2 calibration + 2 fast
+diagnostics + compact same-category smoke check.
+
+This script is intentionally compact and disk-cached.  It does NOT run
+multi-axis sweeps.  A non-time-limited PC run does exactly:
+
+1. ONE atomic v2 FIT-only calibration on ``eth_1_1..eth_8_1`` (strictly
+   disjoint from CONFIRM): fits ``READOUT_SCALES`` and
+   ``READOUT_TEMPERATURE``, then fits weighted-PAVA ``LLR(coverage)`` and
+   ``LLR(dustbin)`` at ``c_out = 0`` from same-category + cross-category FIT
+   pairs and writes ``fit.json``.
+2. Phase 3 Diagnostic #1 -- Motif ``|LLR|`` distribution fitted on FIT;
+   recommends parking motifs if ``|LLR| ~ 0``.
+3. Phase 3 Diagnostic #2 -- post-affine residual distribution on confirm
+   same-object 000-000 -> 090-022 turns: quantifies plane vs smooth depth vs
+   occlusion discontinuity residuals to size ``dorsal.orbit_depth`` / bounded
+   local warp follow-up.
+4. Compact same-category smoke check (``--per-category 3``): per-channel +
+   combined correlation matrix (COLOUR<->SURFACE and BOUNDARY<->STRUCTURE
+   decorrelation) and ``vote_conflict`` rate.
+
+Example (from the repository root):
+
+    python scripts/pc_eval_build_f.py --cache-dir pc_eval_build_f_cache \
+        --size 128 --per-category 3
+
+```
+
+### caller `scripts/pc_eval_build_f.py:47-75` (references `ViewGraph`)
+
+```python
     sys.path.insert(0, str(ROOT))
 
-from matching.m70 import CHANNELS, contracts as CT                   # noqa: E402
-from matching.m70 import calibration as CAL                          # noqa: E402
-from matching.m70 import continuity as CON                           # noqa: E402
-from matching.m70 import correspondence as COR                      # noqa: E402
-from matching.m70 import diagnostics as DIAG                        # noqa: E402
-from matching.m70 import evaluation as EV                           # noqa: E402
-from matching.m70 import frontend                                   # noqa: E402
-from matching.m70 import motifs as MO                               # noqa: E402
-from matching.m70 import digests as DG                               # noqa: E402
-from matching.m70 import placemap as PM                             # noqa: E402
-from matching.m70.placemap_v2_precompute import PLACE_MIN
-from matching.m70.recognition import ViewGraph                      # noqa: E402
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as CT
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.channels_placemap.continuity as CON
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.diagnostics_eval.diagnostics as DIAG
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.similarity_scoring.motifs as MO
+import mechanisms.contracts.m70_digests as DG
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 FIT_FOLDER = "1"
 CONFIRM_FOLDERS = ("2", "3", "4", "5", "6", "7", "8", "9", "10")
@@ -970,7 +1424,7 @@ def _json_write(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 ```
 
-### caller `scripts/pc_eval_build_f.py:214-242` (references `ViewGraph`)
+### caller `scripts/pc_eval_build_f.py:215-243` (references `ViewGraph`)
 
 ```python
     pm = PM.build_place_map(
@@ -1004,58 +1458,24 @@ def load_or_build_view(cache_dir: Path, path: Path, label: str,
                      surface_lum_only=bool(surface_lum_only),
 ```
 
-### caller `scripts/pc_eval_build_f.py:243-271` (references `ViewGraph`)
+### caller `scripts/pc_eval_build_h.py:44-72` (references `ViewGraph`)
 
 ```python
-                     descriptor_version=descriptor_version,
-                     scales=scales, temps=temps,
-                     code_digests=_code_digests()))
-    fp = cache_dir / "geoms" / (key + ".json")
-    if fp.exists():
-        raw = json.loads(fp.read_text("utf-8"))
-        geoms = {ch: CT.ChannelGeometry.from_dict(raw["channels"][ch])
-                 for ch in CHANNELS}
-        return ViewGraph(pm, geoms)
-    view = frontend.load_view(str(path))
-    geoms = CON.build_channel_geometries(
-        pm, str(path), edge_graph_mode="hybrid", view_fields=view.fields)
-    _json_write(fp, {"channels": {ch: geoms[ch].to_dict()
-                                  for ch in CHANNELS}})
-    return ViewGraph(pm, geoms)
-
-
-def _apply_fit(fit: Dict[str, Any]) -> CAL.CalibratedLLRProfile:
-    scales = fit.get("scales", fit.get("READOUT_SCALES"))
-    temps = fit.get("temps", fit.get("READOUT_TEMPERATURE"))
-    for ch in CHANNELS:
-        floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
-        vals = []
-        for k, raw in enumerate(scales[ch]):
-            vals.append(max(float(raw), float(floors.get(k, 0.0)), 1e-6))
-        CT.READOUT_SCALES[ch] = tuple(vals)
-        CT.READOUT_TEMPERATURE[ch] = float(temps[ch])
-    cov = fit.get("coverage_llr")
-    dust = fit.get("dustbin_llr")
-```
-
-### caller `scripts/pc_eval_build_h.py:43-71` (references `ViewGraph`)
-
-```python
-if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from matching.m70 import CHANNELS, contracts as CT                   # noqa: E402
-from matching.m70 import calibration as CAL                          # noqa: E402
-from matching.m70 import continuity as CON                           # noqa: E402
-from matching.m70 import correspondence as COR                      # noqa: E402
-from matching.m70 import diagnostics as DIAG                        # noqa: E402
-from matching.m70 import evaluation as EV                           # noqa: E402
-from matching.m70 import frontend                                   # noqa: E402
-from matching.m70 import motifs as MO                               # noqa: E402
-from matching.m70 import digests as DG                               # noqa: E402
-from matching.m70 import placemap as PM                             # noqa: E402
-from matching.m70.placemap_v2_precompute import PLACE_MIN
-from matching.m70.recognition import ViewGraph                      # noqa: E402
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as CT
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.channels_placemap.continuity as CON
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.diagnostics_eval.diagnostics as DIAG
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.similarity_scoring.motifs as MO
+import mechanisms.contracts.m70_digests as DG
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 # [Build G] strictly disjoint multi-object split: FIT objects 1-3,
 # CONFIRM objects 4-6 (per-category count still caps CONFIRM),
@@ -1072,7 +1492,7 @@ def _sha1(obj: Any) -> str:
     return hashlib.sha1(blob).hexdigest()
 ```
 
-### caller `scripts/pc_eval_build_h.py:245-273` (references `ViewGraph`)
+### caller `scripts/pc_eval_build_h.py:246-274` (references `ViewGraph`)
 
 ```python
         str(path), view_id="%s:%s" % (label, variant),
@@ -1106,7 +1526,7 @@ def load_or_build_view(cache_dir: Path, path: Path, label: str,
                colour_constancy=colour_constancy,
 ```
 
-### caller `scripts/pc_eval_build_h.py:278-306` (references `ViewGraph`)
+### caller `scripts/pc_eval_build_h.py:279-307` (references `ViewGraph`)
 
 ```python
     if load_size is not None:
@@ -1185,14 +1605,14 @@ H = importlib.util.module_from_spec(_spec)
 sys.modules["pc_eval_build_h"] = H   # so fork-pool pickling finds _score_one
 _spec.loader.exec_module(H)
 
-from matching.m70 import bundle3d as B3D                 # noqa: E402
-from matching.m70 import correspondence as COR           # noqa: E402
-from matching.m70 import dorsal as D                     # noqa: E402
-from matching.m70 import evaluation as EV                # noqa: E402
-from matching.m70 import placemap as PM                  # noqa: E402
-from matching.m70 import verify3d as V                   # noqa: E402
-from matching.m70.query_weighting import query_weights   # noqa: E402
-from matching.m70.placemap_v2_precompute import PLACE_MIN
+import mechanisms.geometry_3d.bundle3d as B3D
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.motion_ego_rigidity.dorsal as D
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.channels_placemap.placemap as PM
+import mechanisms.geometry_3d.verify3d as V
+from mechanisms.similarity_scoring.query_weighting import query_weights
+from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 RING_VIEWS = ["090-%03d" % a for a in
@@ -1208,38 +1628,38 @@ WIDE_QUERY_TAG = "090-000"
 GALLERY_TAGS = ["000-000", "022-000", "045-000", "068-000", "090-000",
 ```
 
-### caller `scripts/pc_eval_build_i.py:651-679` (references `query_weights`)
+### caller `scripts/pc_eval_build_i.py:569-597` (references `match_pair`)
 
 ```python
-        w_by_q = {}
-        for q in labels:
-            rows = {}
-            for c in labels:
-                rec = by_qc.get((q, c))
-                if rec and rec.get("ok"):
-                    rows[c] = {ch: float(rec["by_channel"][ch])
-                               for ch in CHANNELS}
-            if q not in rows:
-                wins.append(False)
-                continue
-            if mode == "equal":
-                w = {ch: 1.0 for ch in CHANNELS}
-            else:
-                qw = query_weights(rows, "uniform", reliability_mode=mode)
-                w = {ch: (1.0 if qw.abstained else float(qw.weights[ch]))
-                     for ch in CHANNELS}
-            w_by_q[q] = w
-            vals = {c: fused(q, c, w) for c in rows}
-            wins.append(all(vals[q] > v for c, v in vals.items() if c != q))
-        return float(np.mean(wins)), w_by_q
-
-    eq, _ = weighted_top1("equal")
-    std, w_std = weighted_top1("standard")
-    agr_s, w_agr = weighted_top1("agreement_scaled")
-    out = dict(
-        n_queries=len(labels),
-        bag_top1=top1(bag),
-        build_h_bag_top1=0.917,
+        Image.fromarray(arr2).save(perm_path)
+        import mechanisms.fixed_features.frontend as FE
+        view = FE.load_view(str(perm_path))
+        pm_img = PM.build_place_map(
+            str(perm_path), view_id="%s:patchperm" % label,
+            object_id="obj/%s" % label, view_input=view,
+            target=PLACE_MIN, descriptor_version="v1",  # [Part 3] was "v2"
+            surface_lum_only=True)
+        pm_base = H.load_or_build_places(cache_dir, src_path, label,
+                                         "base", size=128,
+                                         descriptor_version="v1")  # [Part 3] was "v2"
+        entry = dict(label=label,
+                     bag=float(EV.bag_score(pm_base, pm_img)))
+        try:
+            res = COR.match_pair(pm_base, pm_img)
+        except Exception as exc:
+            entry.update(verify_accepted=False,
+                         verify_reason=type(exc).__name__)
+            out["image_level"].append(entry)
+            continue
+        cloud = {p.place_id: (p.anchor[0] - pm_base.centroid[0],
+                              p.anchor[1] - pm_base.centroid[1], 0.0)
+                 for p in pm_base.places}
+        amap = {q.place_id: q.anchor for q in pm_img.places}
+        corr2 = {a: amap[b] for a, b in dict(res["alignment"].pairs).items()
+                 if b in amap}
+        vr2 = V.verify_cloud(cloud, corr2, scale=1.0, accept_median_px=3.0)
+        entry.update(verify_accepted=bool(vr2.accepted),
+                     verify_median_residual_px=vr2.median_residual_px,
 ```
 
 ### caller `scripts/pc_eval_build_k.py:52-80` (references `ViewGraph`)
@@ -1251,15 +1671,15 @@ spec_i.loader.exec_module(I)
 
 import numpy as np  # noqa: E402
 
-from matching.m70 import bounded_knobs as BK  # noqa: E402
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import correspondence as COR  # noqa: E402
-from matching.m70 import evaluation as EV  # noqa: E402
-from matching.m70 import pipeline as PL  # noqa: E402
-from matching.m70 import query_weighting as QW  # noqa: E402
-from matching.m70 import variable_similarity as VS  # noqa: E402
-from matching.m70 import verify3d as V3  # noqa: E402
-from matching.m70.recognition import ViewGraph  # noqa: E402
+import mechanisms.similarity_scoring.bounded_knobs as BK
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.similarity_scoring.pipeline as PL
+import mechanisms.similarity_scoring.query_weighting as QW
+import mechanisms.similarity_scoring.variable_similarity as VS
+import mechanisms.geometry_3d.verify3d as V3
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 CHANNELS = H.CHANNELS
 SIZE = 128
@@ -1276,72 +1696,72 @@ MV_CONDITIONS = {
         exclude_tags=frozenset({"045-000"})),
 ```
 
-### caller `scripts/pc_eval_build_k.py:302-330` (references `ViewGraph`)
+### caller `scripts/pc_eval_build_k.py:120-148` (references `match_pair`)
 
 ```python
-    jobs = []
-    for lab, folder in sorted(fit.items()):
-        cat = lab.split("_")[1]
-        for vn in ("base", "oop", "inplane"):
-            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
-            jobs.append((str(cache_dir), str(pth), lab, vn))
-    I._prewarm(cache_dir, jobs, [], 2)
-    fit_views = {}
-    for lab, folder in sorted(fit.items()):
-        cat = lab.split("_")[1]
-        for vn in ("base", "oop", "inplane"):
-            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
-            pm = H.load_or_build_places(cache_dir, pth, lab, vn, size=SIZE,
-                                        descriptor_version="v1")  # [Part 3] was "v2"
-            fit_views[(lab, vn)] = ViewGraph(pm, None)
-    return fit_views
+        matched=int(sc.get("matched_pair_count", 0)),
+        bag=float(EV.bag_score(ga.places, gb.places)),
+    )
 
 
-# ------------------------------------------------------------------ arms
-def _fused_score(rec, curves, combo, prior=None, conf=None):
-    if not rec or not rec.get("ok"):
+def _match(ga, gb, use_vsim, diagnostics=False):
+    """H._match_pair semantics + optional vsim/diagnostics."""
+    kw = dict(vote_mode="per_channel", llr_profile=_WP,
+              c_out=(0.0 if _WP is not None else None),
+              pose_band_width_extent_frac=H.POSE_WIDTH_EXTENT_FRAC,
+              diagnostics=bool(diagnostics))
+    if use_vsim:
+        kw.update(vsim=_WV2, vsim_mode="learned_static")
+    try:
+        return COR.match_pair(ga.places, gb.places, geoms_a=ga.channels,
+                              geoms_b=gb.channels, **kw)
+    except COR.NoCorrespondence:
         return None
-    total = 0.0
-    for ch in rec["fuse"]:
-        w = float(combo.get(ch, 1.0))
-        if prior is not None:
-            w *= float(prior.get(ch, 1.0))
-        if conf is not None:
-            w *= float(conf.get(ch, 1.0))
+
+
+def _score_arm(task):
+    (la, va, lb, vb, use_vsim) = task
+    ga = _WV[(la, va)]
+    gb = _WV[(lb, vb)]
+    res = _match(ga, gb, use_vsim)
+    if res is None:
+        return dict(ok=False, a=la, b=lb)
+    out = _terms_of(res, ga, gb)
+    out.update(a=la, b=lb)
 ```
 
-### caller `scripts/pc_eval_build_k.py:785-813` (references `ViewGraph`)
+### caller `scripts/pc_eval_build_k.py:164-192` (references `_by_channel_scorer`)
 
 ```python
-        for tag in I.CHAIN_SEGMENT:
-            p128 = I._ring128_path(cache_dir, folder, lab, tag)
-            jobs_v.append((str(cache_dir), str(p128), lab, "%s@128" % tag))
-    I._prewarm(cache_dir, jobs_p, jobs_v, args.workers)
-    views = {}
-    for lab in labels24:
-        cat, folder = folder_of[lab]
-        for vn in ("base", "oop", "inplane"):
-            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
-            views[(lab, vn)] = H.load_or_build_view(
-                cache_dir, pth, lab, vn, size=SIZE, descriptor_version="v1")  # [Part 3] was "v2"
-        pth, _ = H._variant_image(eth, cat, folder, "warm", SIZE, cache_dir)
-        pmw = H.load_or_build_places(cache_dir, pth, lab, "warm", size=SIZE,
-                                     descriptor_version="v1")  # [Part 3] was "v2"
-        views[(lab, "warm")] = ViewGraph(pmw, None)
-    _log("CONFIRM views ready (%.0fs)" % (time.time() - t0))
+    mse = sc.get("feature_mse") or {}
+    row = []
+    for ch in CHANNELS:
+        row.extend(float(x) for x in mse.get(ch, []))
+    out.update(a=la, b=lb, va=va, vb=vb, same=bool(same),
+               objects=[la, lb], mse=row)
+    return out
 
-    rel_by_q = {}
-    knob_by_q = {}
-    for lab in labels24:
-        vg = views[(lab, "base")]
-        rel_by_q[lab] = dict(QW.query_self_weights(
-            vg.places, vg.channels).reliability)
-        dec = BK.decide_channel_scales(rel_by_q[lab], params=vsim_v1)
-        knob_by_q[lab] = {ch: float(d.scale) for ch, d in dec.items()}
 
-    # ---- L3 refit: ring-enrolled views, normalized, counts audited -------
-    global _EV
-    _EV = {}
+def _score_enroll(task):
+    """L3 enrollment pair scoring (worker): raw by_channel agreements."""
+    (ka, kb) = task
+    ga = _EV[ka]
+    gb = _EV[kb]
+    s = PL._by_channel_scorer(ga, gb)
+    return (ka, kb, s)
+
+
+def _pool(fn, tasks, workers):
+    if workers and int(workers) > 1 and len(tasks) > 1 \
+            and mp.get_start_method() == "fork":
+        with mp.Pool(processes=int(workers)) as pool:
+            return pool.map(fn, list(tasks), chunksize=4)
+    return [fn(t) for t in tasks]
+
+
+def _pool_log(fn, tasks, workers, label, every=24):
+    """_pool with progress logging (multi-view phases are long; the
+    operator must be able to see phase rates, not just completions)."""
 ```
 
 ### caller `scripts/pc_eval_build_m.py:47-75` (references `ViewGraph`)
@@ -1353,15 +1773,15 @@ spec_i.loader.exec_module(I)
 
 import numpy as np  # noqa: E402
 
-from matching.m70 import bounded_knobs as BK  # noqa: E402
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import correspondence as COR  # noqa: E402
-from matching.m70 import evaluation as EV  # noqa: E402
-from matching.m70 import pipeline as PL  # noqa: E402
-from matching.m70 import query_weighting as QW  # noqa: E402
-from matching.m70 import variable_similarity as VS  # noqa: E402
-from matching.m70 import verify3d as V3  # noqa: E402
-from matching.m70.recognition import ViewGraph  # noqa: E402
+import mechanisms.similarity_scoring.bounded_knobs as BK
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.similarity_scoring.pipeline as PL
+import mechanisms.similarity_scoring.query_weighting as QW
+import mechanisms.similarity_scoring.variable_similarity as VS
+import mechanisms.geometry_3d.verify3d as V3
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 CHANNELS = H.CHANNELS
 SIZE = 128
@@ -1376,6 +1796,97 @@ MV_CONDITIONS = {
         pool_tags=("000-000", "022-000", "068-000", "090-000"),
         segment=tuple(I.CHAIN_SEGMENT),
         exclude_tags=frozenset({"045-000"})),
+```
+
+### caller `scripts/pc_eval_build_m.py:120-148` (references `match_pair`)
+
+```python
+        matched=int(sc.get("matched_pair_count", 0)),
+        bag=float(EV.bag_score(ga.places, gb.places)),
+    )
+
+
+def _match(ga, gb, use_vsim, diagnostics=False):
+    """H._match_pair semantics + optional vsim/diagnostics."""
+    kw = dict(vote_mode="per_channel", llr_profile=_WP,
+              c_out=(0.0 if _WP is not None else None),
+              pose_band_width_extent_frac=H.POSE_WIDTH_EXTENT_FRAC,
+              diagnostics=bool(diagnostics))
+    if use_vsim:
+        kw.update(vsim=_WV2, vsim_mode="learned_static")
+    try:
+        return COR.match_pair(ga.places, gb.places, geoms_a=ga.channels,
+                              geoms_b=gb.channels, **kw)
+    except COR.NoCorrespondence:
+        return None
+
+
+def _score_arm(task):
+    (la, va, lb, vb, use_vsim) = task
+    ga = _WV[(la, va)]
+    gb = _WV[(lb, vb)]
+    res = _match(ga, gb, use_vsim)
+    if res is None:
+        return dict(ok=False, a=la, b=lb)
+    out = _terms_of(res, ga, gb)
+    out.update(a=la, b=lb)
+```
+
+### caller `scripts/pc_eval_build_m.py:164-192` (references `_by_channel_scorer`)
+
+```python
+    mse = sc.get("feature_mse") or {}
+    row = []
+    for ch in CHANNELS:
+        row.extend(float(x) for x in mse.get(ch, []))
+    out.update(a=la, b=lb, va=va, vb=vb, same=bool(same),
+               objects=[la, lb], mse=row)
+    return out
+
+
+def _score_enroll(task):
+    """L3 enrollment pair scoring (worker): raw by_channel agreements."""
+    (ka, kb) = task
+    ga = _EV[ka]
+    gb = _EV[kb]
+    s = PL._by_channel_scorer(ga, gb)
+    return (ka, kb, s)
+
+
+def _pool(fn, tasks, workers):
+    if workers and int(workers) > 1 and len(tasks) > 1 \
+            and mp.get_start_method() == "fork":
+        with mp.Pool(processes=int(workers)) as pool:
+            return pool.map(fn, list(tasks), chunksize=4)
+    return [fn(t) for t in tasks]
+
+
+def _pool_log(fn, tasks, workers, label, every=24):
+    """_pool with progress logging (multi-view phases are long; the
+    operator must be able to see phase rates, not just completions)."""
+```
+
+### caller `scripts/pc_eval_video.py:1-18` (references `Evidence`)
+
+```python
+"""Build T: real-sequence end-to-end driver for p6ext Stage1Runner.
+
+Runs the full stack (L0 ego -> L1 tracked placemap -> L2 Phase A/B ->
+L4 anchor port -> L5 Evidence, plus opt-in Stage-2 rigidity/seam and
+Stage-3 partgraph) over a real image sequence directory and writes a
+diagnostics JSON (per-frame L0-L6a traces + summary counters).
+
+Input honesty contract:
+- Tracks are REAL: pyramidal Lucas-Kanade (OpenCV) seeded from the
+  enrollment graph's anchor nodes, replenished with fresh Shi-Tomasi
+  features (negative ids, never colliding with graph node ids).
+- Background witnesses are REAL static-consensus tracks
+  (displacement <= bg_disp_px after >=2 frames); foreground is the
+  rest.  No GT masks, no GT poses, no GT depths are injected.
+- Depths are None (no depth sensor on these sequences): Stage-2
+  enrollment therefore abstains (`observable_z` unknown) on real
+  photos; Stage-3 abstains with <2 confirmed parts.  Dynamics of
+  L3/L6a on depth-bearing data are covered by the synthetic dense
 ```
 
 ### caller `scripts/pc_eval_video.py:42-70` (references `StoredObject`)
@@ -1392,23 +1903,23 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import frontend  # noqa: E402
-from matching.m70.placemap import build_place_map  # noqa: E402
-from matching.m70.pipeline import StoredObject  # noqa: E402
-from matching.m70.recognition import ViewGraph  # noqa: E402
-from matching.m70.continuity import build_channel_geometries  # noqa: E402
-from p6ext.deform import DeformGraph, fit_similarity_2d  # noqa: E402
-from p6ext.fg_split import _spread_cells, split_bg_fg  # noqa: E402,F401  [Z9 Part 2] moved; re-exported for harness compatibility
-import p6ext.runner as R  # noqa: E402
-from p6ext.runner import Stage1Runner  # noqa: E402
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.fixed_features.frontend as frontend
+from mechanisms.channels_placemap.placemap import build_place_map
+from mechanisms.similarity_scoring.pipeline import StoredObject
+from mechanisms.similarity_scoring.recognition import ViewGraph
+from mechanisms.channels_placemap.continuity import build_channel_geometries
+from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from mechanisms.motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
+import mechanisms.orchestrator.runner as R
+from mechanisms.orchestrator.runner import Stage1Runner
 from dataclasses import replace as _dc_replace  # noqa: E402
 from types import SimpleNamespace as _NS  # noqa: E402
-from matching.m70 import dorsal as _DOR  # noqa: E402
-from matching.m70 import bundle3d as _B3D  # noqa: E402
-from matching.m70 import camera_adapter as _CA  # noqa: E402
-from matching.m70.correspondence import match_pair as _match_pair  # noqa: E402
-from matching.m70.correspondence import NoCorrespondence as _NoCorr  # noqa: E402
+import mechanisms.motion_ego_rigidity.dorsal as _DOR
+import mechanisms.geometry_3d.bundle3d as _B3D
+import mechanisms.geometry_3d.camera_adapter as _CA
+from mechanisms.similarity_scoring.correspondence import match_pair as _match_pair
+from mechanisms.similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 
 ```
 
@@ -1446,143 +1957,109 @@ def _rq_from_P(P):
     M = np.asarray(P, float)[:, :3]
 ```
 
-### caller `scripts/pc_eval_video.py:388-416` (references `match_pair`)
+### caller `mechanisms/attention_memory/attention_wiring.py:21-49` (references `PRE_GATE_TOP_M`)
 
 ```python
-        view = frontend.load_view(str(pth))
-        pm = build_place_map(str(pth), view_id=f"{tag}:raw{i}", object_id=tag,
-                             descriptor_version="v1", view_input=view)  # [Part 3] was "v2"
-        pms.append(pm); views.append(view)
-    return pms, views
+import mechanisms.similarity_scoring.correspondence as correspondence
+import mechanisms.similarity_scoring.retrieval as retrieval
+import mechanisms.similarity_scoring.variable_similarity as vsim
 
 
-def enroll_lifted(frames_sub, tag, tmp_root, R_list, Ps_sub=None,
-                  ring_dist=None, ring_focal=None, bsign=1.0,
-                  sigma_px=1.0, min_sin=0.15):
-    """Enroll frame0 with REAL orbit_depth depths fused into frame0.
+def circle_region(circle):
+    """AttentionCircle.region -> validated (cx, cy, extent) for repo ROI APIs."""
+    region = tuple(float(v) for v in circle.region)
+    if len(region) != 3 or not all(map(isfinite, region)) or region[2] <= 0:
+        raise ValueError('invalid attention region')
+    return region
 
-    Observations: direct pairs (0,j) + sequential pairs (i,i+1)
-    reframed to frame0 (bundle3d.reframe_depth) with identity chained
-    via match_pair alignments, fused with fuse_chained_points.
-    Ortho->metric conversion: DLT fit under real P matrices if given
-    (Herz), else ring (a=dist, b=bsign*dist/focal).
-    Returns (stored, view0, (a0, b0), diag)."""
-    pms, views = _raw_place_maps(frames_sub, tag, tmp_root)
-    pm0, view0 = pms[0], views[0]
-    n = len(pms)
-    aligns = {}
-    pair_ij = [(0, j) for j in range(1, n)] + [(i, i + 1) for i in range(1, n - 1)]
-    for (i, j) in sorted(set(pair_ij)):
-        try:
-            aligns[(i, j)] = _match_pair(pms[i], pms[j])["alignment"]
-        except Exception:
-            aligns[(i, j)] = None
-    by_id = [{pl.place_id: pl for pl in pm.places} for pm in pms]
+
+def coarse_gate_with_circle(query_pm, cand_pms, circle=None, *, region=None,
+                            top_m=retrieval.PRE_GATE_TOP_M, **kwargs):
+    """Wrap retrieval.coarse_gate; optional fovea ROI from an attention circle."""
+    if region is None and circle is not None:
+        region = circle_region(circle)
+    return retrieval.coarse_gate(query_pm, cand_pms, top_m=top_m,
+                                 region=region, **kwargs)
+
+
+def stage1_with_report(query_pm, cand_pms, cand_objects=None, *, ks=(1, 3, 5, 10, 16, 32),
+                       region=None, metric='cosine_z', cand_summaries=None):
+    """Wrap global_summary + pre_gate + stage1_recall_report (same order/metric)."""
+    q_sum = np.asarray(retrieval.global_summary(query_pm, region=region), float)
+    if cand_summaries is None:
+        c_sum = np.vstack([retrieval.global_summary(p) for p in cand_pms]) \
+            if len(cand_pms) else np.zeros((0, q_sum.size))
 ```
 
-### caller `matching/atoms/fit_artifacts.py:5-33` (references `fit_evidence`)
+### caller `mechanisms/attention_memory/attention_wiring.py:50-78` (references `match_pair`)
 
 ```python
-``assert_split_hygiene``; instance_group isolation is a split-level
-property enforced fail-closed before any fitting):
+    else:
+        c_sum = np.atleast_2d(np.asarray(cand_summaries, float))
+    n = len(cand_pms)
+    top, scores = (retrieval.pre_gate(q_sum, c_sum, top_m=n) if n else
+                   (np.zeros(0, dtype=int), np.zeros(0, dtype=float)))
+    labels = tuple(cand_objects) if cand_objects is not None else \
+        tuple(p.object_id for p in cand_pms)
+    report = m70_diagnostics.stage1_recall_report(
+        q_sum.reshape(1, -1), c_sum, (query_pm.object_id,), labels,
+        ks=ks, metric=metric)
+    return {'top': top, 'scores': scores, 'report': report}
 
-* ``global_mean`` / ``global_spread`` (g_j) per v3 form - per-dim
-  location/scale over FIT blocks (valid dims only; spread floored
-  relative to |mean| so a constant FIT dim cannot explode dz).
-  Global weights are FIXED at 1.0 (no learned per-dim weights in
-  2.5a).
-* ``READOUT_TEMPERATURE_V3`` (T_c) per form - label-free, fitted by
-  bisection on FIT cross-pairs so the mean random-pair agreement
-  ``exp(-d_raw / T_c)`` equals e^-1 (the v2 convention).
-* ``min_dims_c`` per form (``v3_basis.MIN_DIMS``, frozen).
-* ``L_c^raw`` per form - LLR curves over the calibration similarity
-  ``sim_cal = 1 / (1 + exp(clip(d_raw / T_c, -60, 60)))`` fitted with
-  ``matching.m70.calibration.fit_evidence`` (chance frozen at 0.0).
-  A curve ABSTAINS (None) below ``MIN_PAIRS_PER_CURVE`` valid
-  positive or negative FIT pairs.
 
-Raw distance (per form): bounded per-dim kernel
-``d_raw = mean_{j in V} (1 - exp(-dz_j^2 / T_dim,c))`` with
-``V = mask(a) & mask(b)`` and ``dz_j = (a_j - b_j) / g_j``; ``None``
-(abstain) when ``|V| < min_dims_c``.  [2.5a audit] the unbounded
-mean-dz^2 let one corrupted dim (shadow crossing a ring) sink a
-true pair; the bounded kernel (v2's proven per-dim combination)
-caps per-dim damage at 1 and closed half the SURFACE dev gap.
-``T_dim,c`` is FIT-only label-free (mean FIT-negative kernel
-agreement = e^-1, v2 convention).  The invariance similarity is
-``sim_inv = exp(-d_raw / T_c)`` (NOT the sigmoid - the sigmoid is
-only the calibration input).  Zero masks: any ``*mask*`` keyword to
+def match_with_residual(pm_a, pm_b, *, circle=None, region=None, **match_kwargs):
+    """Wrap correspondence.match_pair + post_affine_residual_report.
+
+    Uses raw ``a_matrix`` / ``translation`` from the match result when the
+    repo later exposes them; otherwise falls back to SharedAlignment (with
+    ``reconstructed_without_shear=True``).
+    """
+    if region is None and circle is not None:
+        region = circle_region(circle)
+    if region is None and "region" in match_kwargs:
+        region = match_kwargs.pop("region")
+    #: [Build P] the circle region lives in map-A (query) pixel
+    #: coordinates: scope it to side A only.  The candidate map may
+    #: live in a centered/different frame (smoke fixtures warp B
+    #: into centered coords), where a both-sides gate keeps 0
+    #: places and relied on the degenerate-region fallback.
 ```
 
-### caller `matching/atoms/fit_artifacts.py:58-86` (references `SCHEMA`)
+### caller `mechanisms/attention_memory/attention_wiring.py:88-116` (references `query_weights`)
 
 ```python
-    "BOUNDARY": V3.BOUNDARY_FORMS, "COLOUR": ("COLOUR",),
-    "SURFACE": ("SURFACE",), "LAYOUT": V3.LAYOUT_FORMS,
-}
-RELATION_RAW = "raw"
-MIN_PAIRS_PER_CURVE = 200
-
-#: [2.5b] diagnostic reporting floor: per-form RAW (pre-curve)
-#: TPR@1%FPR must reach this on BOTH held-out splits (dev + test)
-#: for a GO verdict in the --full report.  Reporting only -- no
-#: production gate consumes it; 0.50 = at least half the positives
-#: recovered at a 1% false-positive budget.
-REPORT_FLOOR_TPR = 0.50
-#: per-dim spread floor: max(std, SPREAD_FLOOR_REL * (1 + |mean|))
-SPREAD_FLOOR_REL = 1e-3
-SCHEMA = "atoms-fit-v4"  # [1D.5] FORM_DIMS changed (BASIS v6: SURFACE 12, LAYOUT-pol 35, LAYOUT-ax 18, BOUNDARY-full 18, COLOUR 8)
+        cx, cy, extent = (float(v) for v in region)
+        anchors_list = [a for a in anchors_list
+                        if hypot(a[0] - cx, a[1] - cy) <= 0.5 * extent]
+    anchors = np.asarray(anchors_list, dtype=float).reshape(-1, 2)
+    source_center = result.get('a_center')
+    if source_center is None:
+        source_center = tuple(np.median(anchors, axis=0)) if len(anchors) else pm_a.centroid
+    residual = m70_diagnostics.post_affine_residual_report(
+        pm_a, pm_b, alignment, a_matrix=a_matrix, translation=translation,
+        source_center=source_center)
+    return {'result': result, 'alignment': alignment, 'residual': residual}
 
 
-def _reject_mask_kwargs(kw: dict) -> None:
-    bad = sorted(k for k in kw if "mask" in k.lower())
-    if bad:
-        raise ValueError(
-            "mask inputs are forbidden in atom mining/fitting "
-            "(offending arguments: %s)" % ", ".join(bad))
+def query_weights_with_auc(llrs, *, loo_aucs=None, reliabilities=None, **kwargs):
+    """variable_similarity.reliability_from_auc + query_weighting.query_weights."""
+    if reliabilities is None:
+        if loo_aucs is None:
+            raise ValueError('supply reliabilities or loo_aucs')
+        reliabilities = vsim.reliability_from_auc(loo_aucs)
+    return query_weighting.query_weights(llrs, reliabilities, **kwargs)
 
 
-# --------------------------------------------------------------- globals
-def compute_globals(blocks_by_form: Mapping[str, Iterable[V3.V3Block]],
-                    **kw) -> Tuple[Dict[str, Tuple[float, ...]],
-                                   Dict[str, Tuple[float, ...]]]:
+def _channel_mask(value):
+    if isinstance(value, Mapping):
+        return tuple(bool(value.get(ch, False)) for ch in CHANNELS)
+    flags = tuple(bool(v) for v in value)
+    if len(flags) != len(CHANNELS):
+        raise ValueError('channel mask must follow CHANNELS')
+    return flags
 ```
 
-### caller `matching/atoms/fit_artifacts.py:273-301` (references `LLRCurve`)
-
-```python
-    for _ in range(200):
-        mid = math.sqrt(lo * hi)
-        if float(np.mean(np.exp(-ds / mid))) > target:
-            hi = mid
-        else:
-            lo = mid
-    return float(math.sqrt(lo * hi))
-
-
-# ----------------------------------------------------------------- curves
-def fit_form_curve(form: str, d_pos: Sequence[Optional[float]],
-                   objs_pos: Sequence[Tuple[str, str]],
-                   d_neg: Sequence[Optional[float]],
-                   objs_neg: Sequence[Tuple[str, str]],
-                   temperature: float, **kw) -> Optional[LLRCurve]:
-    """Fit L_c^raw for one form, or None (abstain) when either class
-    has < MIN_PAIRS_PER_CURVE valid (finite, non-abstained) pairs or
-    the calibrator returns the neutral zero-signal curve."""
-    _reject_mask_kwargs(kw)
-    if form not in FORMS:
-        raise ValueError("unknown form %r" % (form,))
-    # [Audit] zip would silently truncate mismatched lists — fail loud.
-    if len(d_pos) != len(objs_pos) or len(d_neg) != len(objs_neg):
-        raise ValueError(
-            "distances/objs length mismatch for %s: pos %d/%d neg %d/%d"
-            % (form, len(d_pos), len(objs_pos), len(d_neg), len(objs_neg)))
-    t = float(temperature)
-    if not (math.isfinite(t) and t > 0.0):
-        raise ValueError("temperature must be finite > 0, got %r" % (t,))
-```
-
-### caller `matching/m70/diagnostics.py:1-26` (references `STAGE1_CUTOFF`)
+### caller `mechanisms/diagnostics_eval/diagnostics.py:1-26` (references `STAGE1_CUTOFF`)
 
 ```python
 """Measurement-only diagnostics for Percept6 / M70.
@@ -1596,7 +2073,7 @@ from math import cos, sin
 
 import numpy as np
 
-from matching.m70.retrieval import STAGE1_CUTOFF
+from mechanisms.similarity_scoring.retrieval import STAGE1_CUTOFF
 
 
 def _cosine_z_order(q, c):
@@ -1613,7 +2090,7 @@ def _cosine_z_order(q, c):
     qz = np.clip((q - mu) / sd, -4.0, 4.0)
 ```
 
-### caller `matching/m70/diagnostics.py:44-72` (references `STAGE1_CUTOFF`)
+### caller `mechanisms/diagnostics_eval/diagnostics.py:44-72` (references `STAGE1_CUTOFF`)
 
 ```python
     Also report any-hit at a budget of K views. Macro-average over
@@ -1647,7 +2124,211 @@ def _cosine_z_order(q, c):
         if q.shape[1] != c.shape[1]:
 ```
 
-### caller `matching/m70/dorsal.py:1323-1351` (references `CommonFateSocket`)
+### caller `mechanisms/diagnostics_eval/evaluation.py:173-201` (references `place_features`)
+
+```python
+                    continue
+                img, mask = render_scene(spec, kind, size, clutter=clutter)
+                views[split][oid][vname] = _build_vg(root, oid, vname, img)
+                masks[split][oid][vname] = mask
+    return {"views": views, "masks": masks, "size": int(size)}
+
+
+# ------------------------------------------------------------ BAG & helpers
+def bag_score(query_pm: PM.PlaceMap, cand_pm: PM.PlaceMap,
+              keep_channels: Optional[Sequence[str]] = None) -> float:
+    """Plain patch-matching baseline: bag-of-Places chamfer similarity."""
+    version = CT.descriptor_version_of_readouts(query_pm.readouts)
+    if CT.descriptor_version_of_readouts(cand_pm.readouts) != version:
+        raise ValueError("descriptor version mismatch in bag_score")
+    fa = RT.place_features(query_pm)
+    fb = RT.place_features(cand_pm)
+    kq = RT.PRE_GATE_KQ
+    q = fa[:int(kq)] if kq is not None and len(fa) > int(kq) else fa
+    c = fb
+    dims = CT.readout_dims_for(version)
+    slices = []
+    off = 0
+    for ch in CHANNELS:
+        dim = int(dims[ch])
+        if keep_channels is None or ch in keep_channels:
+            slices.append((off, off + dim, dim))
+        off += dim
+    if not slices:
+        return 0.0
+```
+
+### caller `mechanisms/diagnostics_eval/evaluation.py:232-260` (references `EDGE_TERMS`)
+
+```python
+    for ch in CHANNELS:
+        m = np.asarray(fm[ch], dtype=np.float64)
+        T = float(temps[ch])
+        parts.append(np.exp(-m / max(T, 1e-9)))
+    return np.concatenate(parts)
+
+
+def _edge_row(scores: dict) -> np.ndarray:
+    et = scores.get("edge_terms")
+    if isinstance(et, dict):
+        rows = []
+        for ch in CHANNELS:
+            v = et[ch]
+            if isinstance(v, dict):
+                rows.append([float(v.get(term, 0.0)) for term in VS.EDGE_TERMS])
+            else:
+                rows.append([float(x) for x in np.asarray(v).ravel()])
+        return np.asarray(rows, dtype=np.float64)
+    arr = np.asarray(et, dtype=np.float64)
+    if arr.ndim == 2 and arr.shape[0] == len(CHANNELS):
+        return arr
+    if arr.ndim == 2 and arr.shape[1] == len(CHANNELS):
+        return arr.T
+    return np.ones((len(CHANNELS), len(VS.EDGE_TERMS)), dtype=np.float64)
+
+
+def fit_profile(fit_views: dict,
+                fit_ids: Sequence[str] = FIT_OBJECTS
+                ) -> Tuple[VS.VariableSimilarity, MO.MotifModel, dict]:
+```
+
+### caller `mechanisms/diagnostics_eval/evaluation.py:266-294` (references `match_pair`)
+
+```python
+                      "rot90" if "rot90" in v else "base"))
+        if "warm" in v:
+            pairs.append((oid, True, oid, "base", "warm"))
+    for a in fit_ids:
+        for b in fit_ids:
+            if a < b:
+                pairs.append((a, False, b, "base",
+                              "rot90" if "rot90" in fit_views[b]
+                              else "base"))
+    X, E, y, objs = [], [], [], []
+    for oid, lab, other, va, vb in pairs:
+        qa = fit_views[oid][va]
+        cb = fit_views[other][vb]
+        try:
+            res = COR.match_pair(qa.places, cb.places, geoms_a=qa.channels,
+                                 geoms_b=cb.channels, diagnostics=True,
+                                 vsim_mode="fixed", repetition_weighting=False,
+                                 query_weighting=False, motif_max_edges=2)
+        except COR.NoCorrespondence:
+            continue
+        sc = res["scores"]
+        X.append(_feature_row(sc))
+        E.append(_edge_row(sc))
+        y.append(bool(lab))
+        objs.append(oid)
+    profile = VS.fit_m70_similarity(
+        np.asarray(X, dtype=np.float64), y, objs,
+        edge_matrix=np.asarray(E, dtype=np.float64),
+        min_support=3, mode=VS.ACTIVE_VSIM_MODE)
+```
+
+### caller `mechanisms/learned_atoms/fit_artifacts.py:5-33` (references `fit_evidence`)
+
+```python
+``assert_split_hygiene``; instance_group isolation is a split-level
+property enforced fail-closed before any fitting):
+
+* ``global_mean`` / ``global_spread`` (g_j) per v3 form - per-dim
+  location/scale over FIT blocks (valid dims only; spread floored
+  relative to |mean| so a constant FIT dim cannot explode dz).
+  Global weights are FIXED at 1.0 (no learned per-dim weights in
+  2.5a).
+* ``READOUT_TEMPERATURE_V3`` (T_c) per form - label-free, fitted by
+  bisection on FIT cross-pairs so the mean random-pair agreement
+  ``exp(-d_raw / T_c)`` equals e^-1 (the v2 convention).
+* ``min_dims_c`` per form (``v3_basis.MIN_DIMS``, frozen).
+* ``L_c^raw`` per form - LLR curves over the calibration similarity
+  ``sim_cal = 1 / (1 + exp(clip(d_raw / T_c, -60, 60)))`` fitted with
+  ``matching.m70.calibration.fit_evidence`` (chance frozen at 0.0).
+  A curve ABSTAINS (None) below ``MIN_PAIRS_PER_CURVE`` valid
+  positive or negative FIT pairs.
+
+Raw distance (per form): bounded per-dim kernel
+``d_raw = mean_{j in V} (1 - exp(-dz_j^2 / T_dim,c))`` with
+``V = mask(a) & mask(b)`` and ``dz_j = (a_j - b_j) / g_j``; ``None``
+(abstain) when ``|V| < min_dims_c``.  [2.5a audit] the unbounded
+mean-dz^2 let one corrupted dim (shadow crossing a ring) sink a
+true pair; the bounded kernel (v2's proven per-dim combination)
+caps per-dim damage at 1 and closed half the SURFACE dev gap.
+``T_dim,c`` is FIT-only label-free (mean FIT-negative kernel
+agreement = e^-1, v2 convention).  The invariance similarity is
+``sim_inv = exp(-d_raw / T_c)`` (NOT the sigmoid - the sigmoid is
+only the calibration input).  Zero masks: any ``*mask*`` keyword to
+```
+
+### caller `mechanisms/learned_atoms/fit_artifacts.py:58-86` (references `SCHEMA`)
+
+```python
+    "BOUNDARY": V3.BOUNDARY_FORMS, "COLOUR": ("COLOUR",),
+    "SURFACE": ("SURFACE",), "LAYOUT": V3.LAYOUT_FORMS,
+}
+RELATION_RAW = "raw"
+MIN_PAIRS_PER_CURVE = 200
+
+#: [2.5b] diagnostic reporting floor: per-form RAW (pre-curve)
+#: TPR@1%FPR must reach this on BOTH held-out splits (dev + test)
+#: for a GO verdict in the --full report.  Reporting only -- no
+#: production gate consumes it; 0.50 = at least half the positives
+#: recovered at a 1% false-positive budget.
+REPORT_FLOOR_TPR = 0.50
+#: per-dim spread floor: max(std, SPREAD_FLOOR_REL * (1 + |mean|))
+SPREAD_FLOOR_REL = 1e-3
+SCHEMA = "atoms-fit-v4"  # [1D.5] FORM_DIMS changed (BASIS v6: SURFACE 12, LAYOUT-pol 35, LAYOUT-ax 18, BOUNDARY-full 18, COLOUR 8)
+
+
+def _reject_mask_kwargs(kw: dict) -> None:
+    bad = sorted(k for k in kw if "mask" in k.lower())
+    if bad:
+        raise ValueError(
+            "mask inputs are forbidden in atom mining/fitting "
+            "(offending arguments: %s)" % ", ".join(bad))
+
+
+# --------------------------------------------------------------- globals
+def compute_globals(blocks_by_form: Mapping[str, Iterable[V3.V3Block]],
+                    **kw) -> Tuple[Dict[str, Tuple[float, ...]],
+                                   Dict[str, Tuple[float, ...]]]:
+```
+
+### caller `mechanisms/learned_atoms/fit_artifacts.py:273-301` (references `LLRCurve`)
+
+```python
+    for _ in range(200):
+        mid = math.sqrt(lo * hi)
+        if float(np.mean(np.exp(-ds / mid))) > target:
+            hi = mid
+        else:
+            lo = mid
+    return float(math.sqrt(lo * hi))
+
+
+# ----------------------------------------------------------------- curves
+def fit_form_curve(form: str, d_pos: Sequence[Optional[float]],
+                   objs_pos: Sequence[Tuple[str, str]],
+                   d_neg: Sequence[Optional[float]],
+                   objs_neg: Sequence[Tuple[str, str]],
+                   temperature: float, **kw) -> Optional[LLRCurve]:
+    """Fit L_c^raw for one form, or None (abstain) when either class
+    has < MIN_PAIRS_PER_CURVE valid (finite, non-abstained) pairs or
+    the calibrator returns the neutral zero-signal curve."""
+    _reject_mask_kwargs(kw)
+    if form not in FORMS:
+        raise ValueError("unknown form %r" % (form,))
+    # [Audit] zip would silently truncate mismatched lists — fail loud.
+    if len(d_pos) != len(objs_pos) or len(d_neg) != len(objs_neg):
+        raise ValueError(
+            "distances/objs length mismatch for %s: pos %d/%d neg %d/%d"
+            % (form, len(d_pos), len(objs_pos), len(d_neg), len(objs_neg)))
+    t = float(temperature)
+    if not (math.isfinite(t) and t > 0.0):
+        raise ValueError("temperature must be finite > 0, got %r" % (t,))
+```
+
+### caller `mechanisms/motion_ego_rigidity/dorsal.py:1322-1350` (references `CommonFateSocket`)
 
 ```python
 
@@ -1666,7 +2347,7 @@ def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
                            field_builder=None):
     """Returns (CueResult, Scene | None, CommonFateSocket | None).
     ego_transform=None means identity; only pass None for a static camera."""
-    from .salience import CommonFateSocket
+    from mechanisms.similarity_scoring.salience import CommonFateSocket
 
     name, held = "common_fate", dict(prev_fg_weights or {})
     s, R, t = ego_transform or (1.0, np.eye(2), np.zeros(2))
@@ -1681,7 +2362,7 @@ def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
     if len(disp) < 4:
 ```
 
-### caller `matching/m70/dorsal.py:1368-1396` (references `CommonFateSocket`)
+### caller `mechanisms/motion_ego_rigidity/dorsal.py:1367-1395` (references `CommonFateSocket`)
 
 ```python
     disp = _sm
@@ -1714,97 +2395,3 @@ def _reaches(graph, start, goal):
 
 
 ```
-
-### caller `matching/m70/evaluation.py:421-449` (references `ViewGraph`)
-
-```python
-    for name in result["m70"]:
-        for method in ("m70", "bag"):
-            m = result[method][name]
-            lines.append(f"{name:28s} {method:6s} {m['n_pos']:5d} {m['n_neg']:5d}"
-                         f"  {m['abstain_pos']:7d} {m['abstain_neg']:7d}"
-                         f"  {fmt(m['positive_mean'], '.4f'):>8s} {fmt(m['negative_mean'], '.4f'):>8s}"
-                         f"  {fmt(m['margin'], '+.4f'):>7s}  {m['top1_accuracy']:.3f}")
-    return "\n".join(lines)
-
-
-@lru_cache(maxsize=160)
-def _cached_view(root, label, vname, shape, pixels, target, edge_mode,
-                 colour_constancy, surface_lum_only=True,
-                 descriptor_version="v1"):
-    from matching.m70.recognition import ViewGraph
-    path = root / f"{label}_{vname}.png"
-    Image.fromarray(np.frombuffer(pixels, dtype=np.uint8).reshape(shape)).save(path)
-    view = frontend.load_view(path)
-    pm = PM.build_place_map(str(path), view_id=f"{label}:{vname}",
-                            object_id=f"obj/{label}", view_input=view, target=target,
-                            colour_constancy=colour_constancy,
-                            surface_lum_only=surface_lum_only,
-                            descriptor_version=descriptor_version)
-    return ViewGraph(pm, CON.build_channel_geometries(
-        pm, str(path), edge_graph_mode=edge_mode, view_fields=view.fields))
-
-
-def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
-              colour_constancy: Optional[str] = None,
-```
-
-## Pin tests (index only — bodies live in tests/)
-
-- `tests/dense_harness.py`: (helpers)
-- `tests/test_atoms_part2_5a.py`: `test_artifact_roundtrip_and_guards`, `test_blob_layout_abstains_low_coherence`, `test_boundary_collapsed_survives_partial_occlusion`, `test_compute_globals_mean_spread_and_floor`, `test_fit_form_curve_gate_and_neutral_abstain`, `test_fit_kernel_temperature_bisection`, `test_fit_temperature_bisection`, `test_flat_patch_colour_pair_level_abstain`, `test_invariance_gate_exposure_and_rotation`, `test_old_artifact_schema_raises`, `test_raw_distance_mask_overlap_and_value`, `test_split_isolation_and_unlabelled_guards`, `test_textured_patch_layout_valid_small_radius`
-- `tests/test_build_a2_place.py`: `test_a2_canonical_frame_surface_and_colour_invariant_to_90deg`, `test_a2_cluttered_border_abstains_with_weight_one`, `test_a2_place_stability_under_rotation_and_brightness`, `test_a2_real_pipeline_place_stability`, `test_a2_uniform_border_soft_figure_weight_prefers_object`
-- `tests/test_build_a3_edges_correspondence.py`: `test_a3_amodal_link_surface_fold_border_ownership_symmetry`, `test_a3_arc_with_20deg_tangents_emits_cocircular`, `test_a3_border_ownership_does_not_swallow_vertex_or_amodal_cues`, `test_a3_collinear_corner_junction_and_graded_single_flag`, `test_a3_default_is_hungarian_dustbin_occlusion`, `test_a3_figure_weight_modulates_edges_and_pair_score`, `test_a3_fit_block_sign_contract`, `test_a3_geometry_only_conf_is_rotation_tolerant_and_feature_independent`, `test_a3_local_consistency_beats_single_global_affine_on_piecewise_depth`, `test_a3_parallel_lines_emit_parallel_not_cocircular`, `test_a3_r_geom_drops_on_noisy_alignment_and_conf_is_independent`, `test_a3_sparse_long_range_edges_and_decoupled_geom_photo_fields`, `test_a3_structure_survives_90_degree_rotation`, `test_a3_t_junction_and_vertex_reach_place_flags_and_family`, `test_a3_termination_is_capped_and_part_offset_has_no_agr_gate`
-- `tests/test_build_b1_variable_similarity.py`: `test_b1_conf_and_r_geom_do_not_depend_on_readout_weights`, `test_b1_fit_feature_and_edge_kind_sign_and_bounds`, `test_b1_structure_modulation_both_directions_and_support_shrink`
-- `tests/test_build_b2_repetition_motifs_query.py`: `test_b2_motif_blend_raises_score_without_overwriting_raw_evidence`, `test_b2_query_weighting_uses_only_query_self_evidence`, `test_b2_repetition_sharing_does_not_inflate_ten_duplicates`, `test_b2_three_place_motif_recurrence_cross_channel_and_perturbation`
-- `tests/test_build_b3_wiring_eval.py`: `test_b3_audit_checklist_typed_anchors_cache_and_narrow_excepts`, `test_b3_evaluation_is_explicit_disjoint_and_has_bag_baseline`, `test_b3_pipeline_wires_modules_in_order_and_gates_dorsal_for_stills`, `test_eth80_builder_split_and_view_cache`
-- `tests/test_build_c2_structure.py`: `test_canonical_readout_quarter_turn`, `test_explicit_query_weights_change_fusion_not_channel_scores`, `test_motif_score_counts_distinct_query_centers`, `test_structure_relations_coexist_and_cover_middle_gap`
-- `tests/test_build_d_matching.py`: `test_evaluation_reports_abstentions_without_inventing_scores`, `test_motifs_require_the_correct_shared_pair`, `test_proposals_trim_one_channel_without_changing_evidence`
-- `tests/test_build_f2_v2_invariants.py`: `test_border_gate_is_one_shared_cielab_rule`, `test_border_illuminant_beats_grey_world_and_clutter_abstains`, `test_border_illuminant_does_not_rescale_global_peak`, `test_pava_coverage_and_dustbin_llr_hooks`, `test_pc_motif_llr_is_real_same_vs_diff_fit_evidence`, `test_vote_mode_default_per_channel_and_vote_conflict`
-- `tests/test_build_f3_audit_fixes.py`: `test_bent_beam_arc_not_beaten_by_s_bend`, `test_border_illuminant_abstains_on_black_border`, `test_bundle3d_accepts_v1_rejects_v2`, `test_color_constancy_linear_light_and_scale_unified`, `test_dense_field_luminance_orientation_is_chroma_free`, `test_extra_agreement_allowlist`, `test_f3b_proposal_matrix_ignores_masked_colour`, `test_f3b_vote_conflict_denominator_excludes_removed_colour`, `test_field_cache_key_uses_all_triple_components`, `test_motif_similarity_v1_and_fails_loud_on_mixed`, `test_pc_eval_motif_llr_symmetric_pairing`, `test_pc_eval_vote_conflict_raw_and_cache_keys`, `test_rgb_to_lab_scale_normalisation_is_unified`, `test_sample_lab_masks_invalid_pixels`, `test_selective_clip_thresholds_are_linear`, `test_surface_activity_is_pure_log_difference_no_floor`, `test_texture_barrier_absolute_floor`, `test_view_precompute_equivalence_and_speed`, `test_w_cross_has_no_w_th_factor`
-- `tests/test_build_f_channel_independence.py`: `test_active_channels_gates_proposals_and_feature`, `test_build_place_map_v1_dims_and_gates`, `test_channel_independence_for_readouts_edges_and_repetition`, `test_collapsed_channel_does_not_collapse_default_proposals`, `test_colour_constancy_is_clutter_gated`, `test_descriptor_no_nan_on_flat_empty_and_tiny_patches`, `test_isoluminant_colour_stripes_do_not_change_non_colour_readouts`, `test_linear_fusion_keeps_dissenting_channel`, `test_match_pair_smoke_v1`, `test_retrieval_and_bag_work_for_v1`, `test_struct_floor_does_not_damp_other_channels_by_default`
-- `tests/test_build_g_warp_orbit.py`: `test_binder_module_is_deleted_and_unimported`, `test_bounded_local_warp_deleted`, `test_build_graph_mints_without_binder_edges`, `test_folded_attribute_never_claims_a_position`, `test_match_pair_orbit_wiring_and_graceful_abstention`, `test_orbit_depth_abstains_on_degenerate_view_change`, `test_orbit_depth_abstains_on_rigidity_violation`, `test_orbit_depth_recovers_depth_on_v1`
-- `tests/test_build_h.py`: `test_border_illuminant_applies_no_post_gain_clip`, `test_junction_grid_matches_bruteforce_including_borders`, `test_pose_known_invalid_views_fail_loudly_and_off_by_default`, `test_pose_known_orbit_still_abstains_on_degenerate_views`, `test_pose_known_restricts_candidates_upstream`, `test_query_weighting_prevents_corrupted_channel_dilution`
-- `tests/test_build_i.py`: `test_bag_score_anchor_permutation_purity`, `test_canonical_frame_fusion_no_mixed_frames_overlap_inflation`, `test_chained_covariance_rotation_and_offdiagonals`, `test_depth_sign_resolved_by_depth_order_not_point_count`, `test_image_level_patch_permutation_bag_high_3d_rejects`, `test_orthographic_pose_det_plus_one_and_floors`, `test_place_bundle3d_separate_slots_and_summary`, `test_pose_known_llr_profile_no_out_of_band_leak`, `test_query_weights_agreement_scaled_all_collapse_abstains`, `test_query_weights_agreement_scaled_suppresses_babbling_channel`, `test_rigidity_split_hinged_two_part_splits`, `test_rigidity_split_rigid_object_no_split`, `test_verifier_rejects_descriptor_scrambled_correspondences`, `test_visibility_conditioned_dustbin_both_modes`
-- `tests/test_build_j.py`: `test_channel_llr_curves_fit_dead_channel_flat`, `test_cloud_depth_order_edges_live_and_pose_transported`, `test_combo_weights_do_not_double_count_correlated_duplicate`, `test_condition_confidence_signed_llr_suppression`, `test_decide_channel_scales_all_channels_and_guard`, `test_llr_profile_roundtrip_and_legacy_backcompat`, `test_lm_refine_never_increases_robust_cost`, `test_part1a_coverage_cliff_flip_and_ablation`, `test_pipeline_unified_wiring_bypasses_knob`, `test_pose_floors_unchanged`, `test_ransac_recovers_at_matcher_noise_floor`, `test_ransac_recovers_pose_with_gross_outliers`, `test_stored_object_weights_enrollment_only_and_shrunk`, `test_unified_sum_formula_and_nonstacking`, `test_verify_accepts_correspondences_from_nonref_view`, `test_vsim_bad_dims_fail_loud`, `test_vsim_v1_bit_identical_and_roundtrip`, `test_vsim_v1_fit_and_eval`
-- `tests/test_build_k.py`: `test_l3_mean_one_normalization_and_differentiation`, `test_l3_saturation_guard_and_counts_audit`, `test_l4_nonstacking_invariant_k3_modes`, `test_l4_reliability_only_and_smoothed_agreement`, `test_multiview_pool_parity_constants`, `test_smoothed_llr_monotone_bounded_and_ramped`, `test_smoothed_llr_zero_signal_neutral_and_legacy_default`
-- `tests/test_build_l.py`: `test_chain_formation_type_hints_resolve`, `test_condition_confidence_finite_guards`, `test_decide_channel_scales_finite_filter`, `test_fit_channel_weights_default_mean_normalized`, `test_fit_combo_weights_bounded_lbfgsb`, `test_pose_known_diag_out_finite_and_efficient`, `test_query_self_weights_colour_view_guard`, `test_ring_order_cache_keys_link_order`, `test_run_query_single_pass_unified`, `test_unified_skips_coverage_multiply_and_modifiers`, `test_verify3d_planar_z0_recovers_and_depth_disambiguates`, `test_verify3d_rejects_nonfinite_cloud`, `test_verify3d_tilted_arbitrary_plane_recovers`
-- `tests/test_build_m.py`: `test_camera_pose_validation`, `test_co3d_loader_dicts_and_gz`, `test_colmap_loader`, `test_end_to_end_synthetic_scene`, `test_filter_candidates_equivalence`, `test_frame_graph_band_and_determinism`, `test_fusion_gated_ranking_direction`, `test_fusion_helper_contract`, `test_hygiene_invariants`, `test_match_pair_pose_known_camera_pose_gate`, `test_normalize_scale_invariance`, `test_orbit_depth_equivalence_and_arbitrary_pose`, `test_resolve_camera_rejects_bad_inputs`, `test_tag_pose_equivalence_bundle3d`
-- `tests/test_build_n.py`: `test_binder_module_deleted`, `test_cli_help_shows_build_n_defaults`, `test_cli_nochain_px_thresholds_scale_with_size`, `test_cli_nochain_summary_defaults_and_counters`, `test_co3d_focal_pair_and_principal_point`, `test_co3d_ndarray_R_T_records`, `test_co3d_pytorch3d_convention_exact`, `test_co3d_rejects_bad_focal_length`, `test_co3d_rejects_bad_principal_point`, `test_co3d_scalar_focal_expands_to_pair`, `test_co3d_unknown_convention_rejected`, `test_frame_graph_dot_clause_isolated_at_90deg`, `test_frame_graph_keeps_20_and_35deg_neighbors`, `test_frame_graph_rejects_150deg_flip`, `test_frame_graph_rejects_duplicate_and_keys_every_view`, `test_frame_graph_rejects_opposite_hemisphere_axes`, `test_frame_graph_rejects_roll_only_pair`, `test_lift_edge_obs_asserts_parent_frame`, `test_lift_edge_obs_parent_frame_exact_pins`, `test_member_anchor_three_view_overlapping_place_ids`, `test_structure_temperature_pinned`, `test_verify3d_is_tag_free`
-- `tests/test_build_o.py`: `test_adapter_fit_view_pose_rotated_target`, `test_adapter_load_places_wires_geoms`, `test_chromatic_edge_opponent_signal_present`, `test_cohort_matrix_none_becomes_nan_rows_kept`, `test_colmap_txt_comments_blanks_nonmonotonic`, `test_colmap_txt_malformed_raises`, `test_fuse_chained_points_fallbacks`, `test_fuse_chained_points_information_form`, `test_mutual_feat_displacement_cap_rejects_far_identical`, `test_near_coherence_windowed_luminance`, `test_pooled_tensor_not_gated_by_flat_anchor_pixel`, `test_region_degenerate_fallback_keeps_matching_alive`, `test_region_mask_keeps_all_pairs_inside_disk`, `test_shading_continuity_abstains_on_zero_coherence`, `test_surface_edges_never_abstain`, `test_surface_step_floors_pinned_v1_only`, `test_tanh_enrollment_bounds_ordering_mean_one`, `test_tanh_enrollment_extreme_negative_gap_floored`, `test_verify3d_affine_tilt_candidates`, `test_verify3d_correct_and_empty_edges_never_reject`, `test_verify3d_gross_depth_inversion_rejected`, `test_view_precompute_surface_maps_masked_at_clipped_pixels`
-- `tests/test_build_p.py`: `test_fit_view_pose_hint_beyond_30deg`, `test_load_view_resize_contract`, `test_match_pair_region_side_scoping`, `test_mutcap_refine_unit_affine_residual`, `test_mutcap_system_pan_survival`, `test_pipeline_no_correspondence_abstains_not_crashes`, `test_radial_relief_null_on_noise_and_shuffle`, `test_radial_relief_recovers_inverse_depth`
-- `tests/test_build_q.py`: `test_deformgraph_all_edges_cut_and_add_after_tear`, `test_deformgraph_single_node_and_no_edges`, `test_eth80_sequential_residual_cached`, `test_fg_mask_kwarg_rejected`, `test_fit_pose_empty_input_safe`, `test_fit_pose_lam_clamp_terminates`, `test_fit_pose_rank_deficient_subset_safe`, `test_fit_pose_singular_whitener_safe`, `test_high_parallax_180_novel_bin_still_reaches_l5`, `test_ortho_from_pose_convention`, `test_partgraph_permutation_null_below_true`, `test_repeated_rejections_trigger_reinit_and_clear_evidence`, `test_require_frame_contract_direct`, `test_runner_depth_frame_mismatch_no_crash`, `test_runner_ego_unobservable_abstains`, `test_runner_reinit_archives_evidence_and_clears_tracks`, `test_runner_static_inplane_no_l5_spam`, `test_scorer_non_stacking`, `test_seam_test_rank_deficient_subsets_safe`, `test_synthetic_sequential_deform_residual`, `test_tracked_map_geom_reuse_guard`, `test_trackidmap_inherit_and_reset`, `test_verify_anchor_allow3d_enforced`, `test_viewbins_ref_dist_zero_is_not_missing`
-- `tests/test_build_r.py`: `test_abstention_observable_z_false`, `test_abstention_ortho_relief_exceeds_sigma`, `test_drop_part_observable_exactly_once`, `test_hinge_split_clean`, `test_part_hull_mask_lowers_structure_drift`, `test_residual_table_dense_vs_coarse`, `test_rigid_orbit_zero_false_splits`
-- `tests/test_build_s.py`: `test_affine_scale_none_tilted_plane`, `test_drift_uses_anchor_predicted_residuals`, `test_estimator_recovers_twin_depth_order`, `test_fuse_chained_points_drops_sentinel_and_validates`, `test_global_scale_regions_independent`, `test_keyframe_track_id_snapshot`, `test_partgraph_calibrate_permutation_null`, `test_partgraph_dustbin_4_vs_6`, `test_partgraph_legs_vs_spokes`, `test_partgraph_polarity_abstains_isotropic_top`, `test_planar_twin_proper_and_involution`, `test_ptp_per_axis_ortho_scale`, `test_reference_cov_frozen_baseline_and_z_guard`, `test_reinit_clears_all_stage2_state`, `test_require_frame_rejects_stale_despite_consistency`, `test_reslice_child_prunes_and_fallback`, `test_score_uses_child_place_map`, `test_seam_band_margin_classification`, `test_stage3_non_stacking_and_abstention`, `test_stage3_top_unambiguous_only`, `test_verify_staged_recovers_proper_pose`, `test_verify_staged_twin_branch_never_mirror`
-- `tests/test_build_u.py`: `test_border_texture_metric_separates_gradient_from_noise`, `test_featureless_border_refuses_dominant_promotion`, `test_legacy_caller_keeps_static_consensus`, `test_phaseb_steps_receive_observations`, `test_ring_cameras_proper_and_chiral`, `test_rq_decomposition_proper_rotation`, `test_slow_rotator_excluded_from_strict_witnesses`, `test_static_turntable_parallax_from_caller_pose`, `test_textured_border_still_promotes_dominant`
-- `tests/test_build_v.py`: `test_articulated_hinge_stage3_end_to_end`, `test_causal_pair_selection`, `test_child_live_pose_and_per_part_parallax`, `test_deformgraph_metric_units_pairing`, `test_depth_order_dropped_past_80deg_nonplanar`, `test_enroll_stores_per_pin_covariance`, `test_epipolar_band_scale`, `test_grandchild_routing`, `test_meas_depth_uses_head_pid_vintage`, `test_mixed_baseline_pins_stay_rigid`, `test_perspective_relief_outlier_safe`, `test_phaseb_obs_lock_1to1`, `test_reslice_observable_places_nonempty`, `test_rotation_validation`, `test_score_never_stale_child_map`, `test_stage3_world_frame_unification`, `test_staged_accept_capped_with_outlier_pin`, `test_stale_map_guard_abstains`, `test_synth_map_b_centroid_unbiased`
-- `tests/test_build_w.py`: `test_evidence_survives_reinit_totals`, `test_no_double_count_recycled_part_id`, `test_reinit_zero_stale_geometry`, `test_split_keyframe_skip_and_masked_frame`, `test_verify_staged_gt80_finite_det_guards`
-- `tests/test_calibration_ties.py`: `test_assign_splits_size_balanced`, `test_atomsfit_un_curved_fallback_and_score2`, `test_llr_curve_score2_breaks_top_bin_ties`, `test_tpr_at_fpr_heavy_ties_fast_and_exact`, `test_tpr_at_fpr_lexicographic_tie_break`
-- `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l13_amodal_metadata_only_and_gates`, `test_l13_flank_grade_dim0_is_luminance`, `test_l13_flank_tip_dim0_is_luminance_arithmetic_mean`, `test_l13_flank_tip_incoherent_values_do_not_abstain`, `test_l13_flank_tip_skipped_tip_member_keeps_all`, `test_l13_flank_tip_steps_back_one_member`, `test_l13_flat_flank_abstains_never_grade_one`, `test_l13_tangent_mismatch_rejects`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
-- `tests/test_m64_phase2_3_edge_slots_curve.py`: `test_curvature_chord_none_when_same_point`, `test_curve_complex_absent_members_excluded`, `test_curve_complex_all_absent_position_abstains`, `test_curve_complex_source_excludes_absent_in_max`, `test_derived_circular_radian_range_keeps_radians`, `test_derived_circular_slot_bin_count_metadata`, `test_derived_slots_quantise_correctly`, `test_derived_slots_registered_from_constitutional_ranges`, `test_orientation_texture_rich_left_unregistered`
-- `tests/test_m70_audit_fixes.py`: `test_aniso_params_rejects_bool_components`, `test_batch3_bag_channel_weights`, `test_batch3_boundary_upgrades`, `test_batch3_build_place_map_hooks`, `test_batch3_continuity_and_correspondence_hooks`, `test_batch3_continuity_knn_and_missing_edges`, `test_batch3_retrieval_and_pooling`, `test_border_ownership_edge_emits_opposite_signs_only`, `test_calibration_profile_load_refuses_missing_stale_and_tampered_provenance`, `test_dense_field_cache_invalidates_same_path_rewrite`, `test_depth_frame_roundtrip_and_mixed_frame_rejection`, `test_epipolar_band_width_scales_to_map_b_pixels`, `test_estimate_orthographic_pose_tilted_planar_regression`, `test_estimate_orthographic_pose_vertical_plane_regression`, `test_extra_agreement_dtheta_wrap_and_signed_border_own`, `test_extract_motifs_frame_aligned_bearings`, `test_fit_evidence_drops_nonfinite_rows`, `test_item2_hungarian_c_out_validation_and_no_drop`, `test_item2_rel_holdout_guard`, `test_item4_continuity_knn_duplicate_anchors_zero_self_loops`, `test_item6_surface_lum_only_dark_background_guard`, `test_modulation_rejects_nonfinite_confidence`, `test_parallax_parallel_flow_admits_near_zero_negative_rho`, `test_place_bool_and_observable_depth_contract`, `test_place_bundles_falls_back_to_lifted_place_depth_and_rejects_conflicts`, `test_place_channel_scores_and_discrimination_run`, `test_refine_stable_ties_and_edge_denominators`, `test_reliability_rejects_nonfinite_auc`, `test_reliability_requires_every_channel`, `test_score_colour_query_weights_sliced_to_features`, `test_score_zero_agreement_edge_counts_evaluated`, `test_structure_mirror_sector_reflection_mapping`, `test_veto_weights_preserve_mean_and_all_veto_abstains`
-- `tests/test_m70_calibration.py`: `test_loo_fit_excludes_held_out_pairs`, `test_loo_over_all_21_produces_curves_for_each`, `test_nonzero_chance_is_rejected_at_construction`, `test_pure_tail_bins_keep_smoothed_log_odds`, `test_score_is_non_decreasing_on_dense_grid`, `test_signal_fit_keeps_chance_exactly_zero`, `test_stale_code_digest_refuses_load`, `test_support_is_audit_only_and_score_never_floors`, `test_support_is_recorded_per_bin_and_curve_has_signal`, `test_zero_signal_same_only_is_exact_neutral`
-- `tests/test_m70_contracts.py`: `test_channel_geometry_rejects_foreign_place_ids_and_channels`, `test_contract_round_trips_through_dict_and_json`, `test_contracts_are_frozen`, `test_evidence_contract_and_calibration_floor`, `test_geometry_edge_applies_the_directed_frame_rule_to_bearing`, `test_m70_code_digest_moves_with_package_bytes`, `test_map_provenance_is_narrow_and_kind_checked`, `test_place_normalizes_angles_without_folding_to_undirected_pi`, `test_provenance_carries_source_and_settings_digests_and_verify_refuses_stale`, `test_readouts_keep_four_separable_slots`, `test_schema_mismatch_is_refused`, `test_shared_alignment_contract`, `test_shared_place_ids_gate_accepts_identical_sets_and_names_the_diff`
-- `tests/test_m70_correspondence.py`: `test_absolute_colour_shift_preserves_ranking`, `test_bearing_agreement_wraps_at_the_2pi_seam`, `test_coverage_penalty_caps_lucky_pairs`, `test_struct_floor_damps_the_collapse_but_not_a_mid_value`, `test_typed_edge_agreement_rules`
-- `tests/test_m70_frontend_isolation.py`: `test_constancy_is_stored_and_used_by_colour_edges`, `test_dense_cache_keys_only_dense_settings`, `test_dense_frontend_uses_linear_opponents_and_reflected_borders`, `test_grey_world_keeps_linear_channel_ratios_at_highlights`, `test_image_to_segregated_structural_match_in_clean_process`
-- `tests/test_m70_hygiene.py`: `test_agreement_matrices_match_scalar_kernel_both_modes`, `test_canonical_keys_are_pure_and_order_independent`, `test_m70_hot_path_never_imports_binder`, `test_median_nn_distance_and_effective_radius`, `test_relational_term_vectorized_matches_scalar_formula`, `test_size_ratio_absent_rules`, `test_symmetric_knn_filter_union_distance_and_identity`, `test_vote_conflict_is_none_for_non_per_channel_source_contract`
-- `tests/test_m70_pack1.py`: `test_abstentions`, `test_affine_report_roundtrip_edge`, `test_affine_shear`, `test_affine_twist`, `test_bundle`, `test_capped_weights`, `test_contours`, `test_contracts`, `test_depths`, `test_distinct_objects`, `test_dorsal_fixes`, `test_ior_firewall_and_local_geometry`, `test_knob`, `test_projection`, `test_proposals_and_fallback`, `test_small_gallery`, `test_socket`, `test_stage1_metric`
-- `tests/test_m70_pack1_upgrades.py`: `test_conf_bit_identical_under_recomputed_readout_weights`, `test_conf_independent_of_edge_weight_mode`, `test_conf_neutral_without_edges`, `test_lift_sets_observable_z_only_when_measured`, `test_match_pair_conf_geometry_is_readout_independent_on_fixed_correspondence`, `test_match_pair_exports_raw_affine_and_uniqueness_margin`, `test_match_pair_rejects_bad_rel_knob_values`, `test_orbit_depth_alignment_scale_is_informational_only`, `test_orbit_depth_planar_foreshortening_adds_no_false_error`, `test_orbit_depth_rigidity_drift_widens_sigma_z`, `test_orbit_depth_sigma_z_uses_hypot_over_s_not_s_squared`, `test_place_observable_z_default_and_backward_roundtrip`, `test_query_weights_same_scheme_reliabilities_accepted`, `test_query_weights_uniform_reliability_isolates_spread`, `test_query_weights_veto_below_chance_is_experimental`, `test_relational_term_default_uses_full_pair_set`, `test_relational_term_pools_mean_trimmed_median`, `test_relational_term_use_warp_toggle`, `test_struct_floor_toggle`
-- `tests/test_m70_part2c.py`: `test_agreement_matrices_metadata_never_enters_distance`, `test_bearing_tol_tightened`, `test_pair_topology_per_channel_averaging`, `test_place_channel_scores_and_place_feature_ignore_metadata`, `test_pooled_tensor_coherent_field`, `test_pooled_tensor_isotropic_noise_low_coherence`, `test_pooled_tensor_zero_field_and_edge_window`, `test_query_self_edge_weights_use_breadth_not_count`, `test_query_self_feat_weights_stop_rewarding_jitter_dims`, `test_query_self_weights_coherence_gate`, `test_slice_feature_rows_widths`, `test_typed_structure_is_continuity_only`, `test_vs_channel_similarity_ignores_metadata_slots`
-- `tests/test_m70_retrieval.py`: `test_divisive_normalize_is_order_preserving_and_cohort_relative`, `test_pre_gate_ranks_the_true_candidate_first`, `test_soft_pool_is_a_smooth_max_not_a_linear_graph_average`
-- `tests/test_m70_stress_clutter.py`: `test_bundle_fixed_summary_and_frames`, `test_bundle_freshness_and_views`, `test_centroid_shift_miss_rate`, `test_common_fate_socket_cases`, `test_diagnostics_affine_differential`, `test_diagnostics_pre_gate_differential`, `test_extreme_aspect_ratio`, `test_heavy_clutter_centroid`, `test_illumination_gradient_and_occlusion`, `test_ior_distractor_loop_and_firewall`, `test_knob_adversarial_and_stack_guard`, `test_metrics_summary`, `test_outlier_depth_sensitivity_and_guard`, `test_query_cohort_scaling`, `test_query_view_imbalance_and_extremes`, `test_query_weight_fuzz_1000`, `test_robustness_determinism_and_speed`, `test_salience_targeted_fixes`, `test_speckle_does_not_steal_slots`
-- `tests/test_m70_v23_synthetic.py`: `test_block_a_fitted_scale_literals_survive_floor_application`, `test_block_d_displaced_counterpart_found_by_union_best_not_local`, `test_block_d_match_pair_exposes_assignment_diagnostics`, `test_block_e_coverage_aware_stats_and_relational_without_edges`, `test_block_f_adjacent_pose_bins_agree_and_disjoint_conflict`, `test_block_f_unpruned_proposals_reach_per_channel_diagnostic`
-- `tests/test_m70_v2_e2e_synthetic.py`: `test_e2e_synthetic_image_chain`
-- `tests/test_m70_v2_synthetic.py`: `test_border_ownership_opposite_detections_cancel_to_zero`, `test_channel_similarity_and_modulation_are_bounded_and_monotone`, `test_coarse_gate_region_restricts_query_places`, `test_coarse_gate_ties_are_deterministic`, `test_continuity_emit_mode_validates_and_hard_is_default`, `test_edge_similarity_weights_and_co_present_signal`, `test_edge_terms_are_real_four_component_dict_not_composite_label`, `test_every_m70_module_is_covered_by_the_code_digest`, `test_explicit_vsim_mode_overrides_learned_static_profile_mode`, `test_fit_edge_parameters_loo_fold_does_not_leak_held_out_object`, `test_fit_edge_parameters_prefers_discriminative_term`, `test_fit_edge_parameters_zero_signal_and_low_support_uniform`, `test_fovea_region_isolates_frame_scale_and_summary`, `test_geometry_only_edge_weights_and_co_presence_are_selectable`, `test_geometry_only_weights_ignore_readout_swap_and_coupled_reacts`, `test_independent_per_channel_vote_unaffected_by_vetoing_channels`, `test_llr_curve_score_is_non_decreasing_on_dense_grid_synthetic`, `test_missing_edge_rows_do_not_poison_geometric_edge_terms`, `test_per_channel_voting_converges_to_one_shared_alignment`, `test_readouts_for_rejects_mismatched_nodes_and_dense_pts`, `test_refine_rollback_keeps_pairs_and_affine_in_sync`, `test_robust_affine_downweights_outliers_and_bounds_reject`, `test_signed_border_ownership_flips_with_figure_side`, `test_soft_edge_kind_compat_and_modes`, `test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact`, `test_variable_similarity_is_bounded_and_shrinks_toward_uniform`, `test_variable_similarity_low_support_and_zero_signal_return_uniform`, `test_vote_conflict_metric_behaves_sensibly`, `test_vsim_outputs_exposed_separately_and_raw_node_untouched`
-- `tests/test_m70_v2_v21_synthetic.py`: `test_bilateral_symmetry_fires_on_mirrored_points`, `test_chamfer_distance_per_dim_kernel_and_legacy_selectable`, `test_cocircular_curvature_sign_separates_c_and_s_curves`, `test_collinear_requires_both_endpoints_aligned`, `test_flat_patch_emits_no_spurious_boundary_edges`, `test_geometry_only_weight_corner_turn_keeps_half_weight_at_90deg`, `test_isophote_curvature_distinguishes_curved_contour_and_flat_ramp`, `test_opponent_deadband_and_part_offset_survival`, `test_roughness_floor_and_count_one_isotropy_shrink`, `test_single_outlier_dim_does_not_collapse_channel`, `test_uniform_tiny_noise_emits_zero_step_kinds`
-- `tests/test_m70_v2_v21_upgrades_synthetic.py`: `test_bend_sign_zero_is_neutral_not_c_curve`, `test_coarse_colour_dims_are_written_for_low_frequency_stability`, `test_colour_anchor_lab_slice_excludes_coarse_dims`, `test_comb_geometric_mean_vetoes_one_collapsed_channel`, `test_edge_reciprocity_cue_is_soft_in_extra_agreement`, `test_frame_angle_blend_has_no_180_degree_jump_at_r_norm_012`, `test_junction_type_split_distinguishes_T_from_3d_vertices`
-- `tests/test_m70_wiring_smoke.py`: `test_adapter_foveated_center_and_channel_mask`, `test_dorsal_geometry_edge_schema_matches_repo`, `test_pack1_end_to_end_smoke`
-- `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
-- `tests/test_z8a1_fixes.py`: `test_z8a1_1_gyro_witness_recovers_correct_edges`, `test_z8a1_1_parallel_flow_abstains_without_gyro_witness`, `test_z8a1_1_translate_plus_yaw_centred_near_never_inverts`, `test_z8a1_2_common_fate_not_gated_on_drift_valid`, `test_z8a1_3_place_matching_uses_cur_xy`, `test_z8a1_4_visibility_nan_clamps_zero_and_stays_finite`, `test_z8a1_4_visibility_never_reduces_positive_llr`, `test_z8a1_6_border_app_absent_without_modes`, `test_z8a1_6_border_app_abstains_subject_fills_frame`, `test_z8a1_6_border_app_applies_at_plurality_share`, `test_z8a1_6_border_app_fallback_keeps_all_matching_subject`, `test_z8a1_6_border_app_rejects_dominant_border_seeds`
-- `tests/test_z8a_phase1.py`: `test_diffuse_enclosure_bounds_empty_and_ringed`, `test_l12_reinit_clears_witnesses`, `test_l12_score_softens_only_verified_object`, `test_l12_verify_caches_visibility_witness_post_twin`, `test_l14_fg_only_looming_not_drowned_by_background`, `test_l14_gate_cap_reads_tminus1_looming`, `test_l14_looming_subtracts_ego_exactly_once`, `test_l1_pan_sweep_observable_rate`, `test_l1_pure_yaw_abstains`, `test_l1_runner_bg_tracks_feed_parallax_static_set_only`, `test_l1_tilted_plane_preserves_planar_fallback`, `test_l1_two_plane_pan_abstains_without_gyro_witness`, `test_l2a_fuse_gain_gate_and_figure_mask_identity`, `test_l2a_resolved_dag_rasterizes_without_parallax`, `test_l3_clipped_white_paw_keeps_luminance_channels`, `test_sp_assemble_dirichlet_single_count`
-- `tests/test_z8d_phase3.py`: `test_l10_abstains_when_witness_set_would_collapse`, `test_l10_excludes_persist_interior_from_ego_witnesses`, `test_l7_enc_deferral_resets_warmup_streak`, `test_l7_low_enc_contrast_defers_freeze`, `test_l7_runner_contrast_same_frame_and_cached`, `test_l7_unmeasured_or_disabled_never_defers`, `test_l9_static_matched_witness_never_resets_ttl`, `test_p1_border_modes_corners_counted_once`, `test_p1_corroboration_rejects_weak_cold_minority`, `test_p1_depth_order_never_alters_binary_mask`, `test_p1_guardrail_lines_untouched`, `test_p1_parallax_hard_025_seals_diagonal_boundary`, `test_p1_parallax_hard_025_seals_moving_disk`, `test_p1_raw_specialist_maps_never_mutated`, `test_p1_temporal_only_support_never_resets_ttl`, `test_p1_uncorroborated_drift_expires_at_ttl`, `test_p1_vis_zero_positive_llr_keeps_full_weight`
-- `tests/test_z95_checkpoint1.py`: `test_f11_abstained_colour_rows_do_not_inflate_richness`, `test_f11_all_abstained_colour_term_zero`, `test_f14_cf_weights_keyed_by_track_id_bounded`, `test_f1_collision_nearest_wins_loser_unassigned`, `test_f1_far_tracks_never_claim_cat_places`, `test_f2_no_live_ids_legacy_update_only`, `test_f2_prune_floored_at_place_min`, `test_f2_replenished_added_dead_pruned`, `test_f4_hold_still_expands`, `test_f4_veto_relax_abstain_never_expand`, `test_f7_2d_only_valid_map_is_liveness`, `test_f7_reinit_clears_session_state`
-- `tests/test_z95_checkpoint2.py`: `test_both_achroma_shadow_is_zero_pin`, `test_f10_consensus_uint8_dark_frame_is_dark`, `test_f10_texture_ridge_noise_floor`, `test_f12_derived_visibility_radius_occludes_far_pin`, `test_f12_legacy_dustbin_off_unchanged`, `test_f13_diagonal_neighbours_enter_scan`, `test_f15_common_epoch_cohort_restriction`, `test_f15_outliers_do_not_flip_verdict`, `test_f17_diagonal_barrier_sealed`, `test_f18_opposite_hue_below_eps_scores_zero`, `test_f19_collapsed_dst_returns_none`, `test_f6_parallax_similarity_from_inliers`, `test_f6_static_and_pan_drift_valid`, `test_f6_tilted_plane_fallback_not_drift_trusted`, `test_f8_positional_border_fallback_removed`, `test_f9_chromatic_material_step_stays_sealed`, `test_f9_textured_shadow_grows_across_at_default_gate`
-- `tests/test_z95_checkpoint3.py`: `test_f16_link_radius_threaded_to_seed_filter`, `test_f16_synthetic_smoke_runs`, `test_f20_catchup_mint_when_texture_boundary_skipped`, `test_f21_nonplanar_inversion_not_twin_corrected`, `test_f21_planar_scene_still_verifies`, `test_f22_extra_dict_cache_bounded`, `test_f23_crop_translation_invariance`
-- `tests/test_z95_phaseA_sigma.py`: `test_reference_cov_uses_frozen_floor_not_live_sigma`, `test_sigma_floor_constant_value`
-- `tests/test_z9_phase3.py`: `test_fg_mask_from_box_clips_and_half_open`, `test_gate_caller_mask_gates_and_arms_seed`, `test_gate_caller_mask_gates_even_without_motion_flag`, `test_gate_no_mask_flag_off_legacy`, `test_prompted_box_converts_at_enrollment`, `test_prompted_mask_gates_build_and_freezes_inside_mask`, `test_unprompted_freeze_waits_for_fg_witness`

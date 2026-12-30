@@ -618,7 +618,7 @@
             del lst[:-4]
 ```
 
-### `p6ext/runner.py:185-228` — def `build_tracked_map`
+### `mechanisms/orchestrator/runner.py:180-223` — def `build_tracked_map`
 
 ```python
 def build_tracked_map(prev_graph: Any, image: np.ndarray,
@@ -667,79 +667,1163 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
     return pm, geoms, False
 ```
 
-### `perception/filters.py:208-241` — def `linear_grey`
+### `mechanisms/similarity_scoring/calibration.py:251-382` — def `fit_evidence`
 
 ```python
-def linear_grey(rgb: np.ndarray) -> np.ndarray:
-    """sRGB (uint8, or float in [0, 1] / [0, 255]) -> BT.709 luminance on linear light.
+def fit_evidence(values: Sequence[float], labels: Sequence[bool],
+                 objs_a: Sequence[str], objs_b: Sequence[str],
+                 channel: str, relation: str, *,
+                 alpha: Optional[float] = None,
+                 shrink: Optional[float] = None,
+                 max_abs_llr: Optional[float] = None,
+                 root: Optional[Path] = None) -> LLRCurve:
+    """Fit one monotone LLR curve on fit32 values (P0-1 + P0-2).
 
-    Used by opponent channels, keypoint detection and gradient geometry.
-    A
-    single-channel input is decoded as if R = G = B (a grey pixel), so the function is total.
+    CURVE-LEVEL zero-signal guard: no positive pairs, no negative pairs,
+    or < MIN_SUPPORT distinct objects overall -> exact neutral curve.
+    Otherwise quantile bins; EVERY bin (including pure tails) gets a
+    Jeffreys-smoothed log-odds; knots shrink by the bin's total distinct
+    objects and PAVA is weighted by pair counts (n_same + n_cross).
+    ``support`` = min(per-class distinct objects), audit-only.
+
+    [Build K / L2-fix; Part 4] smoothing is the SOLE path: ``alpha``
+    pseudo-count replacing ALPHA, ``shrink`` replacing SHRINK,
+    ``max_abs_llr`` hard bound on |LLR| (applied after PAVA; clipping
+    preserves monotonicity), and one monotone-preserving 3-tap
+    ([0.25, 0.5, 0.25]) smoothing pass over the PAVA knots so a
+    pure-tail jump ramps over neighbouring bins instead of stepping
+    at a single knot.  (The ``smooth_knots`` opt-in is deleted.)
     """
-    a = np.asarray(rgb)
-    if a.dtype == np.uint8 or np.issubdtype(a.dtype, np.integer):
-        a = a.astype(np.float64) / 255.0
-    else:
-        a = a.astype(np.float64)
-        if a.size and float(np.max(a)) > 1.5:
-            a = a / 255.0
-    a = np.clip(a, 0.0, 1.0)
-    if a.ndim == 3:
-        if a.shape[-1] >= 3:
-            lin = srgb_to_linear(a[..., :3])
-            y = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
-                 + lin[..., 2] * BT709_Y[2])
-            #: [M39B / item 6c] ONE SWITCH, ONE OTHER GREY, AND IT IS NOT RUN UNTIL THE READ.
-            #: `linear_grey` is the single definition every caller shares; `GREY_FORM` names the
-            #: transfer applied to the luminance, and it defaults to "linear" -- the shipped
-            #: reading.  "lstar" is the perceptual (CIE L*, on the 0..1 scale) reading, declared
-            #: here so arm D of the read is one flag and not a second copy of this function.
-            #: Nothing runs it before step 7: the pinned scores are measured under "linear".
-            import parameters as _P
-            if str(getattr(_P, "GREY_FORM", "linear")).lower() in ("lstar", "l*"):
-                y = np.where(y > 216.0 / 24389.0,
-                             116.0 * np.cbrt(y) - 16.0,
-                             y * 24389.0 / 27.0) / 100.0
-            return np.asarray(y, dtype=np.float32)
-        a = a[..., 0]
-    return srgb_to_linear(a).astype(np.float32)
+    vals = np.asarray(values, dtype=np.float64)
+    labs = np.asarray(labels, dtype=bool)
+    #: [Audit] drop non-finite evidence rows (aligned across vals /
+    #: labs / objs_a / objs_b) BEFORE the empty/single-class guard and
+    #: the length assert, so a NaN/inf pair can neither poison the
+    #: quantile bins nor masquerade as a class by itself.
+    _keep = np.isfinite(vals)
+    if not _keep.all():
+        vals = vals[_keep]
+        labs = labs[_keep]
+        objs_a = [o for o, _k in zip(objs_a, _keep) if _k]
+        objs_b = [o for o, _k in zip(objs_b, _keep) if _k]
+    if vals.size == 0 or not np.any(labs) or not np.any(~labs):
+        return LLRCurve.neutral(channel, relation)
+    assert len(objs_a) == len(objs_b) == vals.size
+    #: [P0-1 curve-level] too few distinct objects overall -> no evidence
+    if len(set(objs_a) | set(objs_b)) < MIN_SUPPORT:
+        return LLRCurve.neutral(channel, relation)
+
+    #: quantile edges on the pooled fit values (deduped, rounded -- M15);
+    #: [Part 2A1] FIT_NBINS levels warped toward 1 for tail resolution
+    _u = np.linspace(0.0, 1.0, FIT_NBINS + 1)
+    _levels = 1.0 - (1.0 - _u) ** 1.5
+    q = np.quantile(vals, _levels)
+    edges = np.unique(np.round(q, 10))
+    if edges.size < 3:
+        return LLRCurve.neutral(channel, relation)
+    k = edges.size - 1
+
+    n_same = np.zeros(k, dtype=np.int64)
+    n_cross = np.zeros(k, dtype=np.int64)
+    sup = np.zeros(k, dtype=np.int64)
+    tot = np.zeros(k, dtype=np.int64)
+    for b in range(k):
+        lo, hi = float(edges[b]), float(edges[b + 1])
+        #: outer bins are open-ended so M15's edge rounding can never drop
+        #: the min/max value out of every bin (counts must sum to n)
+        if k == 1:
+            mask = np.ones(vals.size, dtype=bool)
+        elif b == 0:
+            mask = vals < hi
+        elif b == k - 1:
+            mask = vals >= lo
+        else:
+            mask = (vals >= lo) & (vals < hi)
+        s_idx = np.flatnonzero(mask & labs)
+        c_idx = np.flatnonzero(mask & ~labs)
+        n_same[b] = s_idx.size
+        n_cross[b] = c_idx.size
+        #: [P0-1 audit] distinct objects per class (both endpoints count)
+        s_objs = {objs_a[i] for i in s_idx} | {objs_b[i] for i in s_idx}
+        c_objs = {objs_a[i] for i in c_idx} | {objs_b[i] for i in c_idx}
+        sup[b] = min(len(s_objs), len(c_objs))
+        #: [P0-2] TOTAL distinct objects in the bin -- the shrink weight
+        tot[b] = len(s_objs | c_objs)
+
+    a_s = ALPHA if alpha is None else float(alpha)
+    s_k = SHRINK if shrink is None else float(shrink)
+    if not (math.isfinite(a_s) and a_s > 0.0):
+        raise ValueError("alpha must be finite > 0, got %r" % (alpha,))
+    if not (math.isfinite(s_k) and s_k >= 0.0):
+        raise ValueError("shrink must be finite >= 0, got %r" % (shrink,))
+    cap = None
+    if max_abs_llr is not None:
+        cap = float(max_abs_llr)
+        if not (math.isfinite(cap) and cap >= 0.0):
+            raise ValueError("max_abs_llr must be finite >= 0, got %r"
+                             % (max_abs_llr,))
+    n_s = int(n_same.sum())
+    n_c = int(n_cross.sum())
+    raw = np.zeros(k, dtype=np.float64)
+    w = np.zeros(k, dtype=np.float64)
+    for b in range(k):
+        #: [bugfix] Jeffreys-smoothed log-odds for EVERY bin, pure tails
+        #: included (the old `continue` wiped exactly the most
+        #: discriminative bins and their evidence)
+        raw[b] = (math.log((n_same[b] + a_s) / (n_s + a_s * k))
+                  - math.log((n_cross[b] + a_s) / (n_c + a_s * k)))
+        #: PAVA weight = pair counts: empty/sparse knots never distort
+        #: well-supported neighbours
+        w[b] = float(n_same[b] + n_cross[b])
+    #: [P0-2] shrink by TOTAL bin distinct objects BEFORE the isotonic fit
+    #: (so PAVA's output stays non-decreasing; min(same,cross) here would
+    #: zero every pure-tail bin -- the Phase-B floor bug)
+    shrunk = [raw[b] * (tot[b] / (tot[b] + s_k)) for b in range(k)]
+    llr_list = _pava_non_decreasing(shrunk, w)
+    if len(llr_list) >= 3:  # [Part 4] knot smoothing sole path
+        #: [Build K] 3-tap smoothing of a non-decreasing sequence stays
+        #: non-decreasing (each output difference is a non-negative
+        #: combination of input differences) while spreading a tail
+        #: jump over the neighbouring knots.
+        sm = list(llr_list)
+        sm[0] = 0.75 * llr_list[0] + 0.25 * llr_list[1]
+        sm[-1] = 0.25 * llr_list[-2] + 0.75 * llr_list[-1]
+        for i in range(1, len(llr_list) - 1):
+            sm[i] = (0.25 * llr_list[i - 1] + 0.5 * llr_list[i]
+                     + 0.25 * llr_list[i + 1])
+        llr_list = sm
+    if cap is not None:
+        llr_list = [min(cap, max(-cap, float(x))) for x in llr_list]
+    llr = tuple(float(x) for x in llr_list)
+    return LLRCurve(channel=channel, relation=relation,
+                    edges=tuple(float(x) for x in edges),
+                    llr=llr,
+                    support=tuple(int(x) for x in sup),
+                    n_same=tuple(int(x) for x in n_same),
+                    n_cross=tuple(int(x) for x in n_cross),
+                    chance=0.0)
 ```
 
-## Pin tests (index only — bodies live in tests/)
+### `mechanisms/similarity_scoring/correspondence.py:44-45` — class `NoCorrespondence`
 
-- `tests/test_atoms_part2.py`: `test_assign_splits_group_isolation_and_smoke`, `test_assign_splits_stable_under_group_addition`, `test_builder_rejects_unknown_pid_and_frame_reuse`, `test_carried_chains_excluded_from_consensus_voting`, `test_carried_excluded_from_support_and_pairs`, `test_clean_local_deformation_fires_geometric`, `test_detector_flat_image_grid_only`, `test_detector_rejects_3d_grey`, `test_detector_tiers_structure_determinism`, `test_fail_closed_mask_rejection`, `test_fit_affine_ls_matches_lstsq`, `test_flat_grid_chain_retires_after_bad_streak`, `test_grid_cell_corner_endpoint_claims_node_no_duplicate`, `test_grid_chain_keeps_lk_endpoint_not_lattice_node`, `test_high_fb_chains_excluded_from_consensus_voting`, `test_independent_affine_compensation_rejects_drift`, `test_interior_grid_pairs_via_global_consensus`, `test_isolated_point_gets_no_local_consensus`, `test_kf_err_evaluated_at_emitted_point`, `test_nonrigid_deformation_is_geometric`, `test_pan_jitter_08px_no_geometric_pairs`, `test_photometric_positives_colour_surface_only`, `test_pooled_noise_sigma_ignores_deformed_fits`, `test_redetect_requires_matching_kind`, `test_same_radius_matching_only`, `test_trackrow_schema_fields_exact`, `test_translated_clip_consecutive_noncarried_grid_rows`, `test_unlabelled_session_isolation`, `test_yield_reporting`, `test_zero_pairs_identical_frames_50`, `test_zero_pairs_pure_pan`
-- `tests/test_atoms_part2_5b.py`: `test_endpoint_cache_equivalence`, `test_full_mode_hygiene_fail_closed`, `test_full_mode_report_structure`, `test_variant_transforms_monotone_and_bounded`
-- `tests/test_build_atoms_fit_smoke.py`: `test_build_atoms_fit_two_clip_smoke`, `test_make_negatives_restored_assignment`
-- `tests/test_build_b3_wiring_eval.py`: `test_b3_audit_checklist_typed_anchors_cache_and_narrow_excepts`, `test_b3_evaluation_is_explicit_disjoint_and_has_bag_baseline`, `test_b3_pipeline_wires_modules_in_order_and_gates_dorsal_for_stills`, `test_eth80_builder_split_and_view_cache`
-- `tests/test_build_c1_real_stability.py`: `test_graph_flags_reads_junction_sidecar_within_support`, `test_real_128_place_stability_and_scale_normalized_drift`, `test_real_scene_t_and_vertex_junction_signals`, `test_vertex_detector_emits_y_l_and_arrow_subtypes`
-- `tests/test_build_d_matching.py`: `test_evaluation_reports_abstentions_without_inventing_scores`, `test_motifs_require_the_correct_shared_pair`, `test_proposals_trim_one_channel_without_changing_evidence`
-- `tests/test_build_e0_evaluation.py`: `test_auc_and_means_omit_abstentions_and_give_ties_half_credit`, `test_expanded_eth80_excludes_maps_and_freezes_fit`
-- `tests/test_build_f2_v2_invariants.py`: `test_border_gate_is_one_shared_cielab_rule`, `test_border_illuminant_beats_grey_world_and_clutter_abstains`, `test_border_illuminant_does_not_rescale_global_peak`, `test_pava_coverage_and_dustbin_llr_hooks`, `test_pc_motif_llr_is_real_same_vs_diff_fit_evidence`, `test_vote_mode_default_per_channel_and_vote_conflict`
-- `tests/test_build_f3_audit_fixes.py`: `test_bent_beam_arc_not_beaten_by_s_bend`, `test_border_illuminant_abstains_on_black_border`, `test_bundle3d_accepts_v1_rejects_v2`, `test_color_constancy_linear_light_and_scale_unified`, `test_dense_field_luminance_orientation_is_chroma_free`, `test_extra_agreement_allowlist`, `test_f3b_proposal_matrix_ignores_masked_colour`, `test_f3b_vote_conflict_denominator_excludes_removed_colour`, `test_field_cache_key_uses_all_triple_components`, `test_motif_similarity_v1_and_fails_loud_on_mixed`, `test_pc_eval_motif_llr_symmetric_pairing`, `test_pc_eval_vote_conflict_raw_and_cache_keys`, `test_rgb_to_lab_scale_normalisation_is_unified`, `test_sample_lab_masks_invalid_pixels`, `test_selective_clip_thresholds_are_linear`, `test_surface_activity_is_pure_log_difference_no_floor`, `test_texture_barrier_absolute_floor`, `test_view_precompute_equivalence_and_speed`, `test_w_cross_has_no_w_th_factor`
-- `tests/test_build_f_channel_independence.py`: `test_active_channels_gates_proposals_and_feature`, `test_build_place_map_v1_dims_and_gates`, `test_channel_independence_for_readouts_edges_and_repetition`, `test_collapsed_channel_does_not_collapse_default_proposals`, `test_colour_constancy_is_clutter_gated`, `test_descriptor_no_nan_on_flat_empty_and_tiny_patches`, `test_isoluminant_colour_stripes_do_not_change_non_colour_readouts`, `test_linear_fusion_keeps_dissenting_channel`, `test_match_pair_smoke_v1`, `test_retrieval_and_bag_work_for_v1`, `test_struct_floor_does_not_damp_other_channels_by_default`
-- `tests/test_build_i.py`: `test_bag_score_anchor_permutation_purity`, `test_canonical_frame_fusion_no_mixed_frames_overlap_inflation`, `test_chained_covariance_rotation_and_offdiagonals`, `test_depth_sign_resolved_by_depth_order_not_point_count`, `test_image_level_patch_permutation_bag_high_3d_rejects`, `test_orthographic_pose_det_plus_one_and_floors`, `test_place_bundle3d_separate_slots_and_summary`, `test_pose_known_llr_profile_no_out_of_band_leak`, `test_query_weights_agreement_scaled_all_collapse_abstains`, `test_query_weights_agreement_scaled_suppresses_babbling_channel`, `test_rigidity_split_hinged_two_part_splits`, `test_rigidity_split_rigid_object_no_split`, `test_verifier_rejects_descriptor_scrambled_correspondences`, `test_visibility_conditioned_dustbin_both_modes`
-- `tests/test_build_j.py`: `test_channel_llr_curves_fit_dead_channel_flat`, `test_cloud_depth_order_edges_live_and_pose_transported`, `test_combo_weights_do_not_double_count_correlated_duplicate`, `test_condition_confidence_signed_llr_suppression`, `test_decide_channel_scales_all_channels_and_guard`, `test_llr_profile_roundtrip_and_legacy_backcompat`, `test_lm_refine_never_increases_robust_cost`, `test_part1a_coverage_cliff_flip_and_ablation`, `test_pipeline_unified_wiring_bypasses_knob`, `test_pose_floors_unchanged`, `test_ransac_recovers_at_matcher_noise_floor`, `test_ransac_recovers_pose_with_gross_outliers`, `test_stored_object_weights_enrollment_only_and_shrunk`, `test_unified_sum_formula_and_nonstacking`, `test_verify_accepts_correspondences_from_nonref_view`, `test_vsim_bad_dims_fail_loud`, `test_vsim_v1_bit_identical_and_roundtrip`, `test_vsim_v1_fit_and_eval`
-- `tests/test_build_k.py`: `test_l3_mean_one_normalization_and_differentiation`, `test_l3_saturation_guard_and_counts_audit`, `test_l4_nonstacking_invariant_k3_modes`, `test_l4_reliability_only_and_smoothed_agreement`, `test_multiview_pool_parity_constants`, `test_smoothed_llr_monotone_bounded_and_ramped`, `test_smoothed_llr_zero_signal_neutral_and_legacy_default`
-- `tests/test_build_m.py`: `test_camera_pose_validation`, `test_co3d_loader_dicts_and_gz`, `test_colmap_loader`, `test_end_to_end_synthetic_scene`, `test_filter_candidates_equivalence`, `test_frame_graph_band_and_determinism`, `test_fusion_gated_ranking_direction`, `test_fusion_helper_contract`, `test_hygiene_invariants`, `test_match_pair_pose_known_camera_pose_gate`, `test_normalize_scale_invariance`, `test_orbit_depth_equivalence_and_arbitrary_pose`, `test_resolve_camera_rejects_bad_inputs`, `test_tag_pose_equivalence_bundle3d`
-- `tests/test_build_n.py`: `test_binder_module_deleted`, `test_cli_help_shows_build_n_defaults`, `test_cli_nochain_px_thresholds_scale_with_size`, `test_cli_nochain_summary_defaults_and_counters`, `test_co3d_focal_pair_and_principal_point`, `test_co3d_ndarray_R_T_records`, `test_co3d_pytorch3d_convention_exact`, `test_co3d_rejects_bad_focal_length`, `test_co3d_rejects_bad_principal_point`, `test_co3d_scalar_focal_expands_to_pair`, `test_co3d_unknown_convention_rejected`, `test_frame_graph_dot_clause_isolated_at_90deg`, `test_frame_graph_keeps_20_and_35deg_neighbors`, `test_frame_graph_rejects_150deg_flip`, `test_frame_graph_rejects_duplicate_and_keys_every_view`, `test_frame_graph_rejects_opposite_hemisphere_axes`, `test_frame_graph_rejects_roll_only_pair`, `test_lift_edge_obs_asserts_parent_frame`, `test_lift_edge_obs_parent_frame_exact_pins`, `test_member_anchor_three_view_overlapping_place_ids`, `test_structure_temperature_pinned`, `test_verify3d_is_tag_free`
-- `tests/test_build_o.py`: `test_adapter_fit_view_pose_rotated_target`, `test_adapter_load_places_wires_geoms`, `test_chromatic_edge_opponent_signal_present`, `test_cohort_matrix_none_becomes_nan_rows_kept`, `test_colmap_txt_comments_blanks_nonmonotonic`, `test_colmap_txt_malformed_raises`, `test_fuse_chained_points_fallbacks`, `test_fuse_chained_points_information_form`, `test_mutual_feat_displacement_cap_rejects_far_identical`, `test_near_coherence_windowed_luminance`, `test_pooled_tensor_not_gated_by_flat_anchor_pixel`, `test_region_degenerate_fallback_keeps_matching_alive`, `test_region_mask_keeps_all_pairs_inside_disk`, `test_shading_continuity_abstains_on_zero_coherence`, `test_surface_edges_never_abstain`, `test_surface_step_floors_pinned_v1_only`, `test_tanh_enrollment_bounds_ordering_mean_one`, `test_tanh_enrollment_extreme_negative_gap_floored`, `test_verify3d_affine_tilt_candidates`, `test_verify3d_correct_and_empty_edges_never_reject`, `test_verify3d_gross_depth_inversion_rejected`, `test_view_precompute_surface_maps_masked_at_clipped_pixels`
-- `tests/test_build_p.py`: `test_fit_view_pose_hint_beyond_30deg`, `test_load_view_resize_contract`, `test_match_pair_region_side_scoping`, `test_mutcap_refine_unit_affine_residual`, `test_mutcap_system_pan_survival`, `test_pipeline_no_correspondence_abstains_not_crashes`, `test_radial_relief_null_on_noise_and_shuffle`, `test_radial_relief_recovers_inverse_depth`
-- `tests/test_build_q.py`: `test_deformgraph_all_edges_cut_and_add_after_tear`, `test_deformgraph_single_node_and_no_edges`, `test_eth80_sequential_residual_cached`, `test_fg_mask_kwarg_rejected`, `test_fit_pose_empty_input_safe`, `test_fit_pose_lam_clamp_terminates`, `test_fit_pose_rank_deficient_subset_safe`, `test_fit_pose_singular_whitener_safe`, `test_high_parallax_180_novel_bin_still_reaches_l5`, `test_ortho_from_pose_convention`, `test_partgraph_permutation_null_below_true`, `test_repeated_rejections_trigger_reinit_and_clear_evidence`, `test_require_frame_contract_direct`, `test_runner_depth_frame_mismatch_no_crash`, `test_runner_ego_unobservable_abstains`, `test_runner_reinit_archives_evidence_and_clears_tracks`, `test_runner_static_inplane_no_l5_spam`, `test_scorer_non_stacking`, `test_seam_test_rank_deficient_subsets_safe`, `test_synthetic_sequential_deform_residual`, `test_tracked_map_geom_reuse_guard`, `test_trackidmap_inherit_and_reset`, `test_verify_anchor_allow3d_enforced`, `test_viewbins_ref_dist_zero_is_not_missing`
-- `tests/test_build_t.py`: `test_lk_fb_filter_keeps_tracks_despite_patch_ssd`, `test_repeated_rejection_triggers_reinit`, `test_split_bg_moving_consensus_fallback`, `test_split_bg_static_consensus_preferred`, `test_stage3_scores_never_stack_into_evidence`, `test_track_gray_gain_invariance`, `test_verified_pose_det_positive`, `test_zero_crash_all_abstained_frames`
-- `tests/test_build_u.py`: `test_border_texture_metric_separates_gradient_from_noise`, `test_featureless_border_refuses_dominant_promotion`, `test_legacy_caller_keeps_static_consensus`, `test_phaseb_steps_receive_observations`, `test_ring_cameras_proper_and_chiral`, `test_rq_decomposition_proper_rotation`, `test_slow_rotator_excluded_from_strict_witnesses`, `test_static_turntable_parallax_from_caller_pose`, `test_textured_border_still_promotes_dominant`
-- `tests/test_build_v.py`: `test_articulated_hinge_stage3_end_to_end`, `test_causal_pair_selection`, `test_child_live_pose_and_per_part_parallax`, `test_deformgraph_metric_units_pairing`, `test_depth_order_dropped_past_80deg_nonplanar`, `test_enroll_stores_per_pin_covariance`, `test_epipolar_band_scale`, `test_grandchild_routing`, `test_meas_depth_uses_head_pid_vintage`, `test_mixed_baseline_pins_stay_rigid`, `test_perspective_relief_outlier_safe`, `test_phaseb_obs_lock_1to1`, `test_reslice_observable_places_nonempty`, `test_rotation_validation`, `test_score_never_stale_child_map`, `test_stage3_world_frame_unification`, `test_staged_accept_capped_with_outlier_pin`, `test_stale_map_guard_abstains`, `test_synth_map_b_centroid_unbiased`
-- `tests/test_build_w.py`: `test_evidence_survives_reinit_totals`, `test_no_double_count_recycled_part_id`, `test_reinit_zero_stale_geometry`, `test_split_keyframe_skip_and_masked_frame`, `test_verify_staged_gt80_finite_det_guards`
-- `tests/test_m42_node_rule.py`: `test_the_rule_charges_the_candidate_through_its_weak_side`
-- `tests/test_m70_pack1.py`: `test_abstentions`, `test_affine_report_roundtrip_edge`, `test_affine_shear`, `test_affine_twist`, `test_bundle`, `test_capped_weights`, `test_contours`, `test_contracts`, `test_depths`, `test_distinct_objects`, `test_dorsal_fixes`, `test_ior_firewall_and_local_geometry`, `test_knob`, `test_projection`, `test_proposals_and_fallback`, `test_small_gallery`, `test_socket`, `test_stage1_metric`
-- `tests/test_m70_stress_clutter.py`: `test_bundle_fixed_summary_and_frames`, `test_bundle_freshness_and_views`, `test_centroid_shift_miss_rate`, `test_common_fate_socket_cases`, `test_diagnostics_affine_differential`, `test_diagnostics_pre_gate_differential`, `test_extreme_aspect_ratio`, `test_heavy_clutter_centroid`, `test_illumination_gradient_and_occlusion`, `test_ior_distractor_loop_and_firewall`, `test_knob_adversarial_and_stack_guard`, `test_metrics_summary`, `test_outlier_depth_sensitivity_and_guard`, `test_query_cohort_scaling`, `test_query_view_imbalance_and_extremes`, `test_query_weight_fuzz_1000`, `test_robustness_determinism_and_speed`, `test_salience_targeted_fixes`, `test_speckle_does_not_steal_slots`
-- `tests/test_m70_v23_synthetic.py`: `test_block_a_fitted_scale_literals_survive_floor_application`, `test_block_d_displaced_counterpart_found_by_union_best_not_local`, `test_block_d_match_pair_exposes_assignment_diagnostics`, `test_block_e_coverage_aware_stats_and_relational_without_edges`, `test_block_f_adjacent_pose_bins_agree_and_disjoint_conflict`, `test_block_f_unpruned_proposals_reach_per_channel_diagnostic`
-- `tests/test_m70_v2_v22_synthetic.py`: `test_bilateral_symmetry_accepts_mirror_and_rejects_point_reflection`, `test_channel_distinct_selection_priorities_and_jaccard_diagnostic`, `test_collinear_emitter_weight_matches_geometry_only_weight`, `test_curvature_is_gated_by_gradient_magnitude_floor`, `test_estimate_mirror_axis_prefers_vertical_on_wide_bilateral_shape`, `test_estimated_mirror_axis_reflects_principal_orientation`, `test_flags_use_saturated_presence_not_fraction_of_all_nodes`, `test_long_range_part_offset_survives_weight_floor_and_structure_bands`, `test_oriented_energy_histogram_bins_and_slots`, `test_sidecar_detections_feed_flags_in_readouts`, `test_sidecar_positions_are_read_without_touching_anchor_of_node`, `test_stale_sidecar_ids_without_signature_are_skipped`, `test_step_weights_use_strength_and_gap_not_endpoint_agreement`, `test_structure_slot3_is_local_landmark_density_not_local_extent`, `test_surface_shading_gradient_magnitude_and_directed_frame`, `test_termination_kind_is_in_disjoint_vocabulary_and_weight`, `test_v_shape_is_rejected_by_mutual_tangent_alignment`
-- `tests/test_m70_wiring_smoke.py`: `test_adapter_foveated_center_and_channel_mask`, `test_dorsal_geometry_edge_schema_matches_repo`, `test_pack1_end_to_end_smoke`
-- `tests/test_phaseB_figure.py`: `test_b3_fallback_excludes_neutral_abstain`, `test_disputed_head_admitted_by_enclosure_witness`, `test_disputed_witness_border_abstain_is_neutral`, `test_enclosure_abstains_at_frame_borders`, `test_fb_consistency_abstains_motion`, `test_motion_valid_mask_distinguishes_abstain`, `test_periodic_suppression_synthetic_and_default_off`, `test_phaseD_white_skip_and_stats_flush`, `test_phaseD_xray_harness_titles_axes_white`, `test_thin_ridge_assign_no_isotropic_widening`, `test_wall_blocks_disputed_head`, `test_xray_figure_panel_renders_runner_region`
-- `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
-- `tests/test_z7a_consensus.py`: `test_consensus_bitwise_deterministic`, `test_eval_script_pins_cv2_single_thread`, `test_flat_frame_is_honest_zero`, `test_greyscale_abstains_on_colour`, `test_interior_reflectance_stripe_preserved_in_B`, `test_isoluminant_colour_only_preserved`, `test_motion_only_observable_and_honest_abstention`, `test_multi_cue_stronger_than_single_cue`, `test_shadow_not_upgraded_at_centreline`, `test_texture_only_at_matched_mean_and_hue`, `test_typed_errors_only`, `test_unscorable_anchor_weak_keyframe_abstains_not_relaxes`, `test_unseen_object_typed_ring_empty_interior`
-- `tests/test_z7e_runner_persistence.py`: `test_cross_regime_verify_production_path`, `test_eval_figure_iou_exact`, `test_parallax_rasterizer_and_near_ne_figure`, `test_persistence_prototype_purity_from_seeds`, `test_runner_figure_gain_wiring`, `test_temporal_decay_and_prototype_freeze`, `test_temporal_persistence_recovers_still_frame`, `test_temporal_persistence_terminates_on_drift`
-- `tests/test_z7f_info_consistency.py`: `test_cold_pool_abstains_without_fg_identity`, `test_colour_v2_metadata_excluded_neutrals_abstain`, `test_default_cfg_bit_identical_and_near_not_figure`, `test_eval_harness_persistence_wiring`, `test_freeze_anchor_default_is_legacy`, `test_freeze_anchor_defers_low_info_then_freezes_structured`, `test_freeze_warmup_resets_on_lowinfo_and_proto_jump`, `test_fuse_gain_exterior_plateau_no_glow_interior_no_holes`, `test_grey_normalization_float_uint8_and_dark`, `test_interior_stripe_holefill_survives_in_F_typed_in_B`, `test_orientation_gate_seals_stripes_control_unites`, `test_origin_lut_cold_priority_and_ttl_reset`, `test_pooling_ridges_stay_distinct`, `test_recall_coverage_asymmetric_cross_regime`, `test_regressions_bundle_rasterize_fingerprint_persist`, `test_richness_archetype_ordering`, `test_sample_bilinear_outside_domain_zero`, `test_shading_step_unites_and_hue_step_seals`, `test_shading_trio_audit_criteria`, `test_shadow_achroma_zero_warm_coloured_high`, `test_single_ridge_enclosure_no_clip1_ring_contrast_kept`, `test_slot0_veto_never_emits_verified`, `test_z7e_ttl_decay_guard_untouched`
-- `tests/test_z95_checkpoint3.py`: `test_f16_link_radius_threaded_to_seed_filter`, `test_f16_synthetic_smoke_runs`, `test_f20_catchup_mint_when_texture_boundary_skipped`, `test_f21_nonplanar_inversion_not_twin_corrected`, `test_f21_planar_scene_still_verifies`, `test_f22_extra_dict_cache_bounded`, `test_f23_crop_translation_invariance`
-- `tests/test_z9_phase2.py`: `test_ambiguous_split_abstains_empty_fg`, `test_featureless_border_refuses_promotion_new_module`, `test_reexport_identity`, `test_shaken_camera_twelve_still_points_dominant_wins`, `test_still_camera_keeps_strict_witnesses`, `test_z95_age1_pan_tracks_classified_bg_under_dominant`, `test_z95_age1_static_tracks_classified_bg`, `test_z95_ambiguous_abstains_empty_bg_contract`, `test_z95_fourteen_still_hundred_pan_dominant_bg`
+```python
+class NoCorrespondence(ValueError):
+    """No supported shared pose/assignment; no score is available."""
+```
+
+### `mechanisms/similarity_scoring/correspondence.py:74-844` — def `match_pair`
+
+```python
+def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
+               geoms_a: Optional[Dict[str, ChannelGeometry]] = None,
+               geoms_b: Optional[Dict[str, ChannelGeometry]] = None,
+               selection: str = "blended",
+               coverage_mode: str = "multiply",
+               vote_mode: str = "per_channel",
+               edge_weight_mode: str = "coupled",
+               refine_mode: str = "robust",
+               kind_mode: str = "strict",
+               assign_mode: str = "hungarian",
+               c_out: Optional[float] = 0.5,
+               llr_profile=None,
+               vsim: Optional[VS.VariableSimilarity] = None,
+               vsim_mode: Optional[str] = None,
+               diagnostics: bool = False,
+               region: Optional[Sequence[float]] = None,
+               region_a: Optional[Sequence[float]] = None,
+               region_b: Optional[Sequence[float]] = None,
+               kernel_mode: str = KERNEL_MODE,
+               temperature_override: Optional[Dict[str, float]] = None,
+               sharpening: float = 1.0,
+               gate_frac: Optional[float] = None,
+               use_struct_floor: bool = False,
+               rel_pool: str = "mean",
+               rel_use_warp: bool = True,
+               rel_max_pairs: Optional[int] = None,
+               count_missing_edges: bool = False,
+               rel_holdout: bool = False,
+               channel_fuse_mode: str = "linear",
+               local_consistency: bool = True,
+               repetition_weighting: bool = True,
+               query_weighting: bool = False,
+               query_self: Optional[QW.QuerySelfWeights] = None,
+               motif_model: Optional[Any] = None,
+               motif_weight: float = 0.25,
+               motif_max_edges: int = 8,
+               active_channels: Optional[Sequence[str]] = None,
+               proposal_pool: str = "trimmed",
+               orbit_views: Optional[Sequence[Any]] = None,
+               pose_known_views: Optional[Sequence[Any]] = None,
+               pose_band_width_extent_frac: float = 0.05,
+               unified_fusion: bool = False,
+               unified_coverage: bool = False,
+               model_channel_weights=None,
+               condition_confidence=None,
+               coverage_llr_weight: float = 1.0,
+               kp_meta_a=None
+               ) -> Dict[str, Any]:
+    """The one shared correspondence for (pm_a -> pm_b).
+
+    [Build A3] default assignment is one-to-one Hungarian with dustbin
+    ``c_out=0.5`` (abstains on occluded/infeasible Places).  ``selection":
+    * ``selection="blended"`` -- non-negative cost = distance +
+      FEAT_LAMBDA * (1 - readout feature) + topology mismatch; ``"geom_first"``
+      -- geometry+typed edges decide the pair, readout is a tiny tie-break.
+    ``active_channels`` limits score fusion AND proposal generation:
+    pose-Hough votes and the refinement feature matrix are computed
+    over the included channels only [1C.2]. Proper subsets disable
+    cross-channel motif scoring.
+    ``proposal_pool`` selects the proposal-vote matrix: ``"trimmed"``
+    (build-F default; drops the single weakest channel per pair so one
+    collapsed channel cannot veto proposals), ``"linear"`` (plain channel
+    mean), or ``"joint"`` (legacy geometric mean, kept only for A/B).
+    ``region=(cx, cy, extent)`` (fovea disk) restricts matching itself
+    to in-region Places on both sides [Build O] (index masks into
+    _refine; places/geoms are never sliced so ids stay aligned);
+    ``region=None`` (default) keeps every Place a candidate.
+    [Build P] ``region_a`` / ``region_b`` override the legacy
+    both-sides ``region`` per side (a side's effective region is its
+    ``region_*`` if given, else ``region``); pass ``region_a=region,
+    region_b=None`` semantics via ``region=None, region_a=region``
+    when the region lives in map A's frame only (pipeline).
+
+    [Build H] ``pose_known_views=(view_a, view_b)`` (elev-azim specs) is an
+    explicit ORACLE upper-bound diagnostic: candidate pairs are restricted
+    upstream via ``bundle3d.filter_candidates`` (epipolar bands) before
+    proposals/pose/assignment.  It is never part of the camera-free
+    headline metric; invalid angles raise ``ValueError``.
+    [Build M] each entry may instead be a ``camera_adapter.CameraPose``
+    or raw 3x3 SO(3) matrix (arbitrary calibrated cameras, opaque
+    string view IDs); the ``pairs ⊆ allowed`` hard gate is identical.
+
+    [Build F] ``channel_fuse_mode="linear"`` and ``use_struct_floor=False"
+    are the defaults: no Tukey outlier discard and no STRUCTURE hard veto.
+
+    [P0-6] ablation knobs:
+    * ``assign_mode`` may be set to ``"union_best"`` or ``"local"``.
+    * ``coverage_mode="multiply"`` -- coverage multiplies every channel
+      score (shipped).  ``"separate"`` -- coverage is reported only, never
+      multiplied into the similarity.
+
+    [M70 Pack 1] additive knobs (defaults preserve baseline):
+    * ``use_struct_floor`` -- the STRUCT_FLOOR pose-collapse damp (default
+      False; True opts back into the old hard veto ablation).
+    * ``rel_pool`` -- pooling of ``_relational_term`` over pair-of-pairs:
+      "mean" (shipped) | "trimmed" (10% each tail) | "median".
+    * ``rel_use_warp`` -- True warps the A inter-place vector by the fitted
+      rotation R (shipped); False compares in the identity frame.
+    * ``rel_max_pairs`` -- None (shipped default) uses the FULL pair set;
+      an int opts back into the explicit linspace cap.
+
+    ``scores["conf"]`` is geometry-only **conditional on the correspondence
+    selected by this match**: its metrics/weights do not use readout values,
+    but changing readouts may change the selected pairs and hence the
+    conditional statistic. It is not a marginal geometry-only re-match.
+    """
+    if selection not in ("blended", "geom_first"):
+        raise ValueError("unknown selection %r" % (selection,))
+    if coverage_mode not in ("multiply", "separate"):
+        raise ValueError("unknown coverage_mode %r" % (coverage_mode,))
+    if vote_mode not in ("joint", "per_channel"):
+        raise ValueError("unknown vote_mode %r" % (vote_mode,))
+    if edge_weight_mode not in ("coupled", "geometry_only"):
+        raise ValueError("unknown edge_weight_mode %r" % (edge_weight_mode,))
+    if refine_mode not in ("robust", "ls"):
+        raise ValueError("unknown refine_mode %r" % (refine_mode,))
+    if kind_mode not in ("strict", "soft"):
+        raise ValueError("unknown kind_mode %r" % (kind_mode,))
+    if assign_mode not in ("union_best", "local", "hungarian"):
+        raise ValueError("unknown assign_mode %r" % (assign_mode,))
+    #: [Build F2] calibrated PAVA hooks: a supplied dustbin LLR curve
+    #: replaces the uncalibrated 0.5/0.25/0.25 cost against c_out=0.
+    coverage_llr, dustbin_llr = _resolve_llr_profile(llr_profile)
+    #: [Build J / L4] unified fusion consumes the profile's per-channel
+    #: curves + combo weights; fail loud without them (no silent legacy
+    #: fallback that would mask a misconfigured caller).
+    _ch_curves, _combo_w = None, None
+    if unified_fusion:
+        _prof = llr_profile
+        if isinstance(_prof, CAL.CalibratedLLRProfile):
+            _ch_curves, _combo_w = _prof.channels, _prof.combo_weights
+        elif isinstance(_prof, Mapping):
+            _ch_curves = _prof.get("channels")
+            _combo_w = _prof.get("combo_weights")
+        elif _prof is not None:
+            _ch_curves = getattr(_prof, "channels", None)
+            _combo_w = getattr(_prof, "combo_weights", None)
+        if not _ch_curves:
+            raise ValueError(
+                "unified_fusion requires an LLR profile with per-channel "
+                "curves")
+    if c_out is None:
+        c_out = 0.5
+    c_out = float(c_out)
+    if not math.isfinite(c_out):
+        raise ValueError("c_out must be finite")
+    #: [Build F2] calibrated dustbin profile ALWAYS uses c_out = 0 (the
+    #: LLR zero-crossing); a caller cannot silently keep the uncalibrated
+    #: 0.5 threshold or another value.
+    if dustbin_llr is not None:
+        c_out = 0.0
+    elif c_out <= 0.0:
+        raise ValueError("c_out must be finite and > 0")
+    if channel_fuse_mode not in ("tukey", "linear"):
+        raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
+    if not (math.isfinite(float(coverage_llr_weight))
+            and float(coverage_llr_weight) >= 0.0):
+        raise ValueError("coverage_llr_weight must be finite and >= 0")
+    if proposal_pool not in ("joint", "trimmed", "linear"):
+        raise ValueError("unknown proposal_pool %r" % (proposal_pool,))
+    # [Part 4] Build-G bounded local_warp DELETED (unused by the
+    # runner; the legacy local_consistency residual field in _refine
+    # -- sigma=2R, elementwise clip -- is the sole local warp).
+    if orbit_views is not None and len(tuple(orbit_views)) != 2:
+        raise ValueError("orbit_views must be a (view_a, view_b) pair")
+    #: [Build H] pose-known candidate restriction (ORACLE diagnostic only,
+    #: default OFF): known camera angles (elev-azim view specs) restrict
+    #: the correspondence candidate set via bundle3d.filter_candidates
+    #: BEFORE any proposal/pose step.  Invalid angles fail loudly here --
+    #: an explicit opt-in must never silently degrade to unfiltered.
+    _pose_known_diag: Optional[Dict[str, Any]] = None
+    if pose_known_views is not None:
+        _pk = tuple(pose_known_views)
+        if len(_pk) != 2:
+            raise ValueError("pose_known_views must be a (view_a, view_b) pair")
+        _pw = float(pose_band_width_extent_frac)
+        if not (math.isfinite(_pw) and _pw >= 0.0):
+            raise ValueError("pose_band_width_extent_frac must be finite >= 0")
+        import mechanisms.geometry_3d.bundle3d as _B3D
+        #: [Build M] validate via the resolver: elev-azim tags take the
+        #: verbatim legacy path; CameraPose / raw SO(3) matrices are
+        #: accepted directly (opaque IDs only via CameraPose).
+        _B3D._resolve_camera(_pk[0]); _B3D._resolve_camera(_pk[1])
+    #: [Build B1] vsim=None stays backward-compatible (fixed kernel); a
+    #: supplied fitted profile uses its own active mode unless the caller
+    #: explicitly overrides vsim_mode.
+    if vsim_mode is None:
+        vsim_mode = vsim.mode if vsim is not None else "fixed"
+    if vsim_mode not in VS.VSIM_MODES:
+        raise ValueError("unknown vsim_mode %r" % (vsim_mode,))
+    if kernel_mode not in KERNEL_MODES:
+        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
+    if not (math.isfinite(float(sharpening)) and float(sharpening) > 0.0):
+        raise ValueError("sharpening must be finite and > 0")
+    if gate_frac is not None and not (math.isfinite(float(gate_frac))
+                                      and float(gate_frac) > 0.0):
+        raise ValueError("gate_frac must be finite and > 0")
+    if rel_pool not in REL_POOLS:
+        raise ValueError("unknown rel_pool %r" % (rel_pool,))
+    if rel_max_pairs is not None and int(rel_max_pairs) < 2:
+        raise ValueError("rel_max_pairs must be >= 2 or None, got %r"
+                         % (rel_max_pairs,))
+    if temperature_override is not None:
+        bad = [ch for ch, t in temperature_override.items()
+               if ch not in CHANNELS or not (math.isfinite(float(t)) and float(t) > 0.0)]
+        if bad:
+            raise ValueError("invalid temperature override: %r" % (bad,))
+    descriptor_version = CT.descriptor_version_of_readouts(pm_a.readouts)
+    if CT.descriptor_version_of_readouts(pm_b.readouts) != descriptor_version:
+        raise ValueError("descriptor version mismatch between views")
+    version_temps = CT.readout_temperature_for(descriptor_version)
+    temps = {ch: float((temperature_override or {}).get(
+        ch, version_temps[ch])) for ch in CHANNELS}
+    t0 = time.perf_counter()
+    za = {ch: _normed(pm_a.readouts, ch, descriptor_version)
+          for ch in CHANNELS}
+    zb = {ch: _normed(pm_b.readouts, ch, descriptor_version)
+          for ch in CHANNELS}
+    pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
+    pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
+    #: [Build O] `region` (fovea disk) restricts MATCHING to in-region
+    #: places on both sides via index masks threaded into _refine
+    #: (pm places/geoms are never sliced, so place_ids and geoms keys
+    #: stay aligned with the full anchor arrays).  It previously only
+    #: moved _global_scale's percentiles.
+    #: [Build P] per-side region resolution (see docstring).
+    _reg_a = region_a if region_a is not None else region
+    _reg_b = region_b if region_b is not None else region
+    keep_a = _in_region(pa_xy, _reg_a) if _reg_a is not None else None
+    keep_b = _in_region(pb_xy, _reg_b) if _reg_b is not None else None
+    #: [Build O, clarified Build P] degenerate-region fallback: a
+    #: side keeping fewer than 4 places cannot determine any
+    #: correspondence family (4 is the codebase's pose/
+    #: correspondence floor), so that side is non-restrictive
+    #: instead of collapsing matching to NoCorrespondence.  Still
+    #: triggers on the B3 fixture (2/6 kept: its 32x32 salience
+    #: image is scale-mismatched to the synthetic placemap); after
+    #: Build P's per-side scoping it no longer triggers on the
+    #: wiring-smoke fixture (candidate side unrestricted).
+    if keep_a is not None and int(keep_a.sum()) < 4:
+        keep_a = np.ones(len(pa_xy), dtype=bool)
+    if keep_b is not None and int(keep_b.sum()) < 4:
+        keep_b = np.ones(len(pb_xy), dtype=bool)
+    ca = (np.median(pa_xy[keep_a], axis=0) if (keep_a is not None
+          and keep_a.any()) else np.median(pa_xy, axis=0))
+    cb = (np.median(pb_xy[keep_b], axis=0) if (keep_b is not None
+          and keep_b.any()) else np.median(pb_xy, axis=0))
+    rs_a = np.asarray([p.r_norm for p in pm_a.places])
+    rs_b = np.asarray([p.r_norm for p in pm_b.places])
+    fam_a = [p.landmark for p in pm_a.places]
+    fam_b = [p.landmark for p in pm_b.places]
+    n_a, n_b = len(pm_a.places), len(pm_b.places)
+    sx, sy = _global_scale(pm_a, pm_b, region_a=_reg_a, region_b=_reg_b)
+    if vsim is not None and vsim_mode != "fixed" and vsim.mode != vsim_mode:
+        #: [P0 fix] the EXPLICIT vsim_mode wins over the mode stored in the
+        #: profile.  Without this, a learned_static profile passed with
+        #: vsim_mode="structure_modulated" left params.mode="learned_static",
+        #: so _dim_scale / modulation_scale silently returned 1.0 while
+        #: scores reported modulated=True (silent no-op).
+        from dataclasses import replace as _dc_replace
+        vsim = _dc_replace(vsim, mode=vsim_mode)
+    #: [Build O] the vsim=None default takes the INPUTS' descriptor
+    #: version -- v1-dim params on v2 readouts silently mis-scored.
+    P0 = VS.default_params(descriptor_version) \
+        if vsim_mode == "fixed" else (
+            vsim if vsim is not None
+            else VS.default_params(descriptor_version))
+    #: [Build B2] within-view repetition weights (fit-free, query/own view
+    #: only), optional query-only weights, and optional fitted motif model.
+    rep_a = (QW.repetition_weights_by_channel(pm_a)
+             if repetition_weighting else None)
+    rep_b = (QW.repetition_weights_by_channel(pm_b)
+             if repetition_weighting else None)
+    qw_self = (query_self if query_self is not None else
+               QW.query_self_weights(pm_a, geoms_a)) if (query_weighting or query_self is not None) else None
+    query_motifs, cand_motifs = (), ()
+    # [1C.2] This is a scoring ablation: score fusion AND proposal
+    # generation (pose-Hough votes + refinement feature matrix) are
+    # restricted to `included`; the shared correspondence machinery
+    # (families, refinement, assignment) is reused, not duplicated.
+    included = tuple(CHANNELS if active_channels is None else active_channels)
+    if not included or len(set(included)) != len(included) or set(included) - set(CHANNELS):
+        raise ValueError("active_channels must be a nonempty subset of CHANNELS")
+    if set(included) != set(CHANNELS):
+        motif_model = None
+    if motif_model is not None and geoms_a is not None and geoms_b is not None:
+        import mechanisms.similarity_scoring.motifs as MOT
+        query_motifs = MOT.extract_motifs(pm_a, geoms_a,
+                                          max_edges_per_center=motif_max_edges)
+        cand_motifs = MOT.extract_motifs(pm_b, geoms_b,
+                                         max_edges_per_center=motif_max_edges)
+
+    # --- combined separable similarity (cached pairwise) --------------------
+    def comb(i: int, j: int) -> float:
+        """GEOMETRIC mean of temperature-scaled channel agreements.
+
+        [root-cause fix] The arithmetic mean let three saturated generic
+        channels (BOUNDARY/COLOUR on smooth green objects) drown a STRUCTURE
+        collapse, flattening the proposal weights so the pose Hough had no
+        signal and a noise/antipodal cell won.  exp(-mean_c(d_c / T_c))
+        penalises any-channel disagreement, restoring true-pair dominance in
+        the vote.
+
+        [M13] WHY GEOMETRIC HERE BUT ARITHMETIC ELSEWHERE -- the means are
+        not mixed casually, they serve different roles:
+        * ``comb`` weights a PROPOSAL in a Hough vote: one collapsed
+          channel must veto the cell, i.e. a soft-min (geometric mean of
+          exp(-d) == exp(-mean d)); averaging would let three saturated
+          channels outvote the collapse (the root-cause fix above).
+        * ``_score``'s node blend and ``by_channel`` REPORT a match
+          quality: channels are complementary evidence there, so the
+          unbiased arithmetic mean of per-channel agreements is the
+          honest average (coverage/typed terms then modulate it).
+        * ``view_evidence`` averages per-channel CALIBRATED LLRs: under the
+          working independence approximation, mean of log-likelihood
+          ratios == sum/k, i.e. arithmetic in log space is the product of
+          likelihood ratios with a k-scaled exponent -- the standard,
+          transparent pooling of evidence.
+        * ``_place_feature`` averages per-dim z-differences: a plain
+          feature mean, no probabilistic claim.
+        No other averaging rule is introduced anywhere in Phase A."""
+        return float(prop_mat[int(i), int(j)])
+
+    #: [v2.3 Block D / v2.3.1] full vectorized A x B channel-agreement
+    #: matrices, feature matrix and proposal-vote matrix, computed once per
+    #: pair and shared by every pose-family assignment refinement.
+    #: [Part 3] v2 COLOUR abstention masks deleted with v2: v1 has no
+    #: abstention flag, so _agreement_matrices always sees None
+    #: (all-False semantics) for the only remaining descriptor version.
+    col_abst_a = col_abst_b = None
+    _allowed = None  #: [Build I] hard gate handed to _refine (pose-known)
+    channel_mats, feat_mat, comb_mat = _agreement_matrices(
+        za, zb, kernel_mode, temperatures=temps,
+        col_abst_a=col_abst_a, col_abst_b=col_abst_b)
+    if pose_known_views is not None:
+        #: [Build H] restrict candidates UPSTREAM: every agreement matrix
+        #: (per-channel, combined, feature) is zeroed outside the epipolar
+        #: bands, so proposals, Hough votes, pose fits and assignment costs
+        #: all see only pose-feasible pairs.  NaN abstention semantics
+        #: INSIDE the bands are preserved (np.where keeps them).
+        _allowed_map = _B3D.filter_candidates(
+            pm_a, pm_b, _pk[0], _pk[1],
+            width_extent_frac=_pw) if _pw > 0 else _B3D.filter_candidates(
+            pm_a, pm_b, _pk[0], _pk[1])
+        _idx_b = {p.place_id: j for j, p in enumerate(pm_b.places)}
+        _allowed = np.zeros((len(pm_a.places), len(pm_b.places)), dtype=bool)
+        for _i, _p in enumerate(pm_a.places):
+            for _qid in _allowed_map.get(_p.place_id, ()):
+                _j = _idx_b.get(_qid)
+                if _j is not None:
+                    _allowed[_i, _j] = True
+        channel_mats = np.where(_allowed[None, :, :], channel_mats, 0.0)
+        comb_mat = np.where(_allowed, comb_mat, 0.0)
+        #: [Build I] NaN (not 0.0) outside the bands: _refine treats only
+        #: non-finite feat as abstention; a finite 0.0 scored
+        #: pair_q = 0.5*(1-dj) and could beat the dustbin (Step 0 leak).
+        feat_mat = np.where(_allowed, feat_mat, np.nan)
+        _n_tot = int(_allowed.size)
+        _n_all = int(_allowed.sum())
+        #: [Build M] JSON-safe view labels: opaque view_id strings for
+        #: CameraPose inputs (never a dataclass repr), str() for tags.
+        _pose_known_diag = dict(
+            view_a=_B3D._view_label(_pk[0]), view_b=_B3D._view_label(_pk[1]),
+            width_extent_frac=float(_pw),
+            n_allowed_pairs=_n_all, n_total_pairs=_n_tot,
+            allowed_frac=(float(_n_all / _n_tot) if _n_tot else 0.0),
+            mean_candidates_per_query=(
+                float(_n_all / len(pm_a.places)) if len(pm_a.places) else 0.0))
+    if set(included) != set(CHANNELS):
+        #: [1C.2 ablation honesty] a strict ``active_channels`` subset
+        #: gates PROPOSAL generation too, not only final score fusion:
+        #: inactive channels may not vote in the pose Hough
+        #: (prop_mat) nor steer refinement through the feature matrix
+        #: (feat_mat).  The full-channel default path below is
+        #: untouched (bit-identical).
+        _idx = [CHANNELS.index(c) for c in included]
+        _sub = channel_mats[_idx]
+        _fin = np.isfinite(_sub)
+        _cnt = _fin.sum(axis=0)
+        _sub_comb = np.where(
+            _cnt > 0,
+            np.exp(np.where(_fin, np.log(np.maximum(_sub, 1e-6)), 0.0
+                            ).sum(axis=0) / np.maximum(_cnt, 1)),
+            0.0)
+        if _allowed is not None:
+            _sub_comb = np.where(_allowed, _sub_comb, 0.0)
+        if len(_idx) == 1:
+            #: "trimmed" would drop the only channel and zero every
+            #: proposal; a single included channel votes as itself.
+            prop_mat = np.where(_fin[0], _sub[0], 0.0)
+        else:
+            prop_mat = _proposal_matrix(_sub, _sub_comb, proposal_pool)
+        _sub_feat = np.where(
+            _cnt > 0,
+            np.where(_fin, _sub, 0.0).sum(axis=0) / np.maximum(_cnt, 1),
+            0.0)
+        #: preserve NaN abstention semantics of the original feat_mat
+        #: (pose-band exterior stays NaN, never a finite 0.0 that
+        #: could beat the dustbin inside _refine).
+        feat_mat = np.where(np.isfinite(feat_mat), _sub_feat, feat_mat)
+    else:
+        prop_mat = _proposal_matrix(channel_mats, comb_mat, proposal_pool)
+
+    # --- sparse proposals ---------------------------------------------------
+    fam_b_idx: Dict[str, List[int]] = {}
+    for j, f in enumerate(fam_b):
+        fam_b_idx.setdefault(f, []).append(j)
+
+    def _stratified(ids: List[int], k: int) -> List[int]:
+        """[root-cause fix] round-robin over a 4x4 grid of B's anchor bbox --
+        the old `[:BRIDGE_SAMPLE]` took the first k in salience order, which
+        clustered in one map region and starved proposals elsewhere."""
+        if len(ids) <= k:
+            return list(ids)
+        xy = pb_xy[np.asarray(ids, dtype=int)]
+        lo = pb_xy.min(axis=0)
+        span = np.maximum(pb_xy.max(axis=0) - lo, 1e-6)
+        g = np.clip(((xy - lo) / span * 4.0).astype(int), 0, 3)
+        buckets: Dict[Tuple[int, int], List[int]] = {}
+        for slot, j in enumerate(ids):
+            buckets.setdefault((int(g[slot, 0]), int(g[slot, 1])),
+                               []).append(int(j))
+        out: List[int] = []
+        while len(out) < k:
+            grew = False
+            for key in sorted(buckets):
+                if buckets[key]:
+                    out.append(buckets[key].pop(0))
+                    grew = True
+                    if len(out) >= k:
+                        break
+            if not grew:
+                break
+        return out
+
+    #: [Build L / audit #17-note] "sample" bridges only TOP-UP small
+    #: families: when a family already has >= BRIDGE_SAMPLE (=50)
+    #: candidates the bridge sample is skipped for that row — bridges
+    #: exist to give sparse families cross-family proposals, not to
+    #: dilute well-populated ones.  (Verified: this guard is the
+    #: existing `len(cands) < BRIDGE_SAMPLE` condition; unchanged.)
+    bridges = _stratified(fam_b_idx.get("sample", []), BRIDGE_SAMPLE)
+    prop: List[Tuple[float, int, int]] = []        # coarse, i, j
+    for i in range(n_a):
+        cands = list(fam_b_idx.get(fam_a[i], ()))
+        if len(cands) < BRIDGE_SAMPLE:
+            cands = cands + [j for j in bridges if j not in set(cands)]
+        for j in cands:
+            dr = abs(float(rs_a[i] - rs_b[j]))
+            fam_bonus = 1.0 if fam_a[i] == fam_b[j] else 0.7
+            coarse = fam_bonus * math.exp(-(dr / 0.25) ** 2) * comb(i, j)
+            prop.append((coarse, i, j))
+    prop.sort(key=lambda t: (-t[0], t[1], t[2]))
+    #: [v2.3 Block F] keep the FULL proposal list for the per-channel vote
+    #: diagnostic; the joint Hough vote still uses only the top COARSE_KEEP.
+    all_prop = list(prop)
+    prop = prop[:COARSE_KEEP]
+    if not prop:                                                     # pragma: no cover
+        raise NoCorrespondence("no proposals for %r -> %r" % (pm_a.view_id, pm_b.view_id))
+
+    # --- vote pose families (rotation x translation, global aniso scale) ----
+    #: [Audit] translation votes live in MAP-B coordinates (tx, ty are
+    #: differences of B-frame positions), so the bin width uses map B's
+    #: support radius (falling back to A's only when B's is degenerate),
+    #: not A's -- with very different map scales the old A-scale bin
+    #: smeared/shrank the B-frame translation vote.
+    sr_b = (pm_b.support_radius if float(pm_b.support_radius) > 0.0
+            else pm_a.support_radius)
+    bin_t = max(TRANS_BIN_FRAC * sr_b, 1e-6)
+    #: [root-cause fix] vote rotation from ANGLE-SIDE positions warped by the
+    #: same model the affine uses (A_mat = R @ diag(sx, sy)): the old frame-
+    #: angle difference th_b - th_a ignored the anisotropic scale, so true
+    #: upright pairs spread across quadrants and smeared the 0-degree Hough
+    #: peak below the noise floor.  Near-centroid levers (unstable angles)
+    #: are skipped, mirroring the placemap r_norm guard.
+    #: [Build A3] the old code overwrote the median ``cb`` with a mean at
+    #: line ~348, mixing a median ca with a mean cb.  Use the median centre
+    #: consistently for pose voting and the upright seed (robust to
+    #: occluded/outlier Places); ``cb`` is never overwritten.
+    va_s = (pa_xy - ca) * np.array([sx, sy])       # A offsets -> B aspect
+    vb_o = pb_xy - cb
+    ang_a = np.arctan2(va_s[:, 1], va_s[:, 0])
+    ang_b = np.arctan2(vb_o[:, 1], vb_o[:, 0])
+    #: [Audit] levers gate B-frame offsets by B's scale (vb_o), A-frame
+    #: offsets by A's scale (va_s): a single A-scale lever wrongly
+    #: rejected near-centroid B partners on a much larger B map.
+    lever_min_a = 0.15 * pm_a.support_radius
+    lever_min_b = 0.15 * sr_b
+    #: [v2 / section 4.2] JOINT vote (shipped) or PER-CHANNEL vote:
+    #: each typed channel casts its own Hough votes over its own readout
+    #: agreement, and the per-channel vote maps both seed candidate pose
+    #: families AND measure cross-channel vote agreement/conflict.  Every
+    #: surviving family is still refined into ONE SharedAlignment.
+    def _cell_of(i: int, j: int) -> Optional[Tuple[int, int, int]]:
+        if (float(np.hypot(va_s[i, 0], va_s[i, 1])) < lever_min_a
+                or float(np.hypot(vb_o[j, 0], vb_o[j, 1])) < lever_min_b):
+            return None
+        rot = _wrap(float(ang_b[j] - ang_a[i]))
+        r_bin = int(rot / ROT_BIN) % 24
+        A0 = _rot_scale(float(rot), sx, sy)
+        pred = _warp(pa_xy[i:i + 1], A0, np.zeros(2), ca)[0]
+        tx, ty = pb_xy[j] - pred
+        tb = (int(math.floor(tx / bin_t)), int(math.floor(ty / bin_t)))
+        return (r_bin, tb[0], tb[1])
+
+    cells: Dict[Tuple[int, int, int], float] = {}
+    cells_ch: Dict[str, Dict[Tuple[int, int, int], float]] = {
+        ch: {} for ch in CHANNELS}
+    cells_all_ch: Dict[str, Dict[Tuple[int, int, int], float]] = {
+        ch: {} for ch in CHANNELS}
+    for coarse, i, j in prop:
+        key = _cell_of(i, j)
+        if key is None:
+            continue
+        cells[key] = cells.get(key, 0.0) + coarse
+        if vote_mode == "per_channel":
+            #: [v2 fix] INDEPENDENT channel votes: weight by this channel's
+            #: own fam/dr/agreement term ONLY -- never by the joint all-channel
+            #: ``coarse``/``comb``, which pre-suppressed a channel that
+            #: disagreed with the others before voting.
+            base = ((1.0 if fam_a[i] == fam_b[j] else 0.7)
+                    * math.exp(-(abs(float(rs_a[i] - rs_b[j])) / 0.25) ** 2))
+            for ci, ch in enumerate(CHANNELS):
+                ch_comb = float(channel_mats[ci, i, j])
+                if not math.isfinite(ch_comb):
+                    #: [Build F3b] abstained COLOUR pair: no COLOUR vote
+                    continue
+                cells_ch[ch][key] = (cells_ch[ch].get(key, 0.0)
+                                     + base * ch_comb)
+    if vote_mode == "per_channel":
+        #: [v2.3 Block F] per-channel vote DIAGNOSTIC sees ALL proposals, not
+        #: just the joint-filtered top COARSE_KEEP.
+        for coarse, i, j in all_prop:
+            key = _cell_of(i, j)
+            if key is None:
+                continue
+            base = ((1.0 if fam_a[i] == fam_b[j] else 0.7)
+                    * math.exp(-(abs(float(rs_a[i] - rs_b[j])) / 0.25) ** 2))
+            for ci, ch in enumerate(CHANNELS):
+                ch_comb = float(channel_mats[ci, i, j])
+                if not math.isfinite(ch_comb):
+                    #: [Build F3b] abstained COLOUR pair: no COLOUR vote
+                    continue
+                cells_all_ch[ch][key] = (cells_all_ch[ch].get(key, 0.0)
+                                         + base * ch_comb)
+    top_cells = sorted(cells.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_FAMILIES]
+    #: [root-cause fix] ALWAYS evaluate an upright (rot ~ 0) hypothesis
+    #: centred on the two centroids, so a split/low-vote 0-degree peak is
+    #: never dropped in favour of an antipodal or noise cell.
+    seed_key = (0, int(math.floor(cb[0] / bin_t)),
+                int(math.floor(cb[1] / bin_t)))
+    cand_cells = list(top_cells)
+    if seed_key not in [key for key, _v in cand_cells]:
+        cand_cells.append((seed_key, cells.get(seed_key, 0.0)))
+    channel_top: Dict[str, Optional[Tuple[int, int, int]]] = {}
+    if vote_mode == "per_channel":
+        seen_keys = {k for k, _v in cand_cells}
+        for ch in CHANNELS:
+            ranked = sorted(cells_ch[ch].items(),
+                            key=lambda kv: (-kv[1], kv[0]))[:2]
+            #: diagnostic top comes from ALL proposals; family seeding still
+            #: uses the joint-filtered cells_ch for backward behavior.
+            ranked_all = sorted(cells_all_ch[ch].items(),
+                                key=lambda kv: (-kv[1], kv[0]))
+            channel_top[ch] = ranked_all[0][0] if ranked_all else None
+            for key, val in ranked:
+                if key not in seen_keys:
+                    cand_cells.append((key, float(cells.get(key, val))))
+                    seen_keys.add(key)
+
+    #: [Part 3] the v2 all-abstained-COLOUR vote removal died with
+    #: v2 (v1 COLOUR always votes).
+    idx_a = _typed_indexes(geoms_a)
+    idx_b = _typed_indexes(geoms_b)
+    target_b = _typed_target_indexes(geoms_b)
+    edge_cache: Dict[Any, float] = {}
+    best: Dict[str, Any] = None
+    families: List[Dict[str, Any]] = []
+    best_key = None
+    best_diag: Dict[str, float] = {}
+    for (r_bin, bx, by), votes in cand_cells:
+        rot = (r_bin + 0.5) * ROT_BIN
+        A = _rot_scale(rot, sx, sy)
+        t0v = np.array([(bx + 0.5) * bin_t, (by + 0.5) * bin_t])
+        fam_diag: Dict[str, float] = {}
+        pairs, A, t = _refine(pm_a, pm_b, A, t0v, ca, pb_xy,
+                              geoms_a=geoms_a, geoms_b=geoms_b,
+                              selection=selection, refine_mode=refine_mode,
+                              kind_mode=kind_mode, kernel_mode=kernel_mode,
+                              assign_mode=assign_mode, c_out=c_out,
+                              dustbin_llr=dustbin_llr,
+                              feature_mat=feat_mat,
+                              allowed=_allowed,
+                              keep_a=keep_a, keep_b=keep_b,
+                              local_consistency=local_consistency,
+                              idx_a=idx_a, idx_b=idx_b, target_b=target_b,
+                              edge_cache=edge_cache, gate_frac=gate_frac,
+                              diag_out=fam_diag,
+                              kp_meta_a=kp_meta_a)
+        if len(pairs) < 3:                                          # pragma: no cover
+            families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
+                             "n": len(pairs), "combined": 0.0})
+            continue
+        if float(np.linalg.det(A)) <= 0.0:
+            families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
+                             "n": len(pairs), "combined": 0.0})
+            continue                        #: [audit 1C] mirror flip
+        _pa = pa_xy[np.asarray([p[0] for p in pairs], dtype=int)]
+        _pb = pb_xy[np.asarray([p[1] for p in pairs], dtype=int)]
+        _res = np.linalg.norm(_warp(_pa, A, t, ca) - _pb, axis=1)
+        _med_res = float(np.median(_res)) if len(_res) else float("inf")
+        fam_r_geom = float(np.exp(-_med_res / max(float(pm_a.support_radius), 1e-9)))
+        #: [Build D3] score motifs AFTER pairs form and require matched
+        #: motif centers to agree with the shared correspondence.
+        if motif_model is not None and query_motifs and cand_motifs:
+            fam_pair_map = {pm_a.place_ids[i]: pm_b.place_ids[j]
+                            for i, j in pairs}
+            fam_motif_score = float(motif_model.match_score(
+                query_motifs, cand_motifs, vsim=P0, pair_map=fam_pair_map))
+        else:
+            fam_motif_score = 0.0
+        score = _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, A,
+                       coverage_mode=coverage_mode, r_geom=fam_r_geom,
+                       edge_weight_mode=edge_weight_mode, kind_mode=kind_mode,
+                       vsim=P0, vsim_mode=vsim_mode, diagnostics=diagnostics,
+                       kernel_mode=kernel_mode, temperatures=temps,
+                       sharpening=float(sharpening),
+                       use_struct_floor=bool(use_struct_floor),
+                       rel_pool=rel_pool,
+                       rel_use_warp=bool(rel_use_warp),
+                       rel_max_pairs=rel_max_pairs,
+                       count_missing_edges=count_missing_edges,
+                       rel_holdout=rel_holdout,
+                       channel_fuse_mode=channel_fuse_mode,
+                       idx_a=idx_a, idx_b=idx_b, target_b=target_b,
+                       repetition_a=rep_a, repetition_b=rep_b,
+                       repetition_weighting=bool(repetition_weighting),
+                       query_self=qw_self, motif_score=fam_motif_score,
+                       motif_weight=float(motif_weight), active_channels=included,
+                       coverage_llr=coverage_llr,
+                       unified_fusion=bool(unified_fusion),
+                       unified_coverage=bool(unified_coverage),
+                       channel_curves=_ch_curves, combo_weights=_combo_w,
+                       model_prior=model_channel_weights,
+                       condition_confidence=condition_confidence,
+                       coverage_llr_weight=float(coverage_llr_weight))
+        families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
+                         "n": len(pairs),
+                         "combined": float(score["combined"])})
+        if best is None or score["combined"] > best["score"]:
+            best = {"pairs": pairs, "A": A, "t": t, "score": score["combined"],
+                    "scores": score, "votes": float(votes), "rot": rot,
+                    #: [Audit] report the r_geom _score ACTUALLY used for
+                    #: topology modulation (the independent geometry-only
+                    #: reliability when that pass ran; fam_r_geom only as
+                    #: the no-geometry fallback it was passed in as), so
+                    #: the exposed value is not a second, readout-coupled
+                    #: number under the same name.  Pinned behaviour
+                    #: (test_build_b1) is on _score's own r_geom.
+                    "r_geom": float(score.get("r_geom", fam_r_geom)),
+                    "family_key": (r_bin, bx, by)}
+            best_key = (r_bin, bx, by)
+            best_diag = dict(fam_diag)
+    if best is None:                                                # pragma: no cover
+        raise NoCorrespondence("no correspondence family survived for %r -> %r"
+                         % (pm_a.view_id, pm_b.view_id))
+
+    pairs = tuple(sorted((pm_a.place_ids[i], pm_b.place_ids[j])
+                         for i, j in best["pairs"]))
+    rot_final, sx_f, sy_f = _decompose(best["A"])
+    tilt = math.degrees(math.acos(min(max(min(sx_f, sy_f) / max(sx_f, sy_f),
+                                          0.0), 1.0)))
+    if sy_f < sx_f:
+        tilt = -tilt
+    ts = best["t"]
+    alignment = SharedAlignment(
+        query_view=pm_a.view_id, stored_view=pm_b.view_id, pairs=pairs,
+        rotation=rot_final % TWO_PI, scale_x=max(sx_f, 1e-3),
+        scale_y=max(sy_f, 1e-3), translation=(float(ts[0]), float(ts[1])),
+        tilt_deg=float(tilt), combined_score=float(best["score"]),
+        channel_scores=tuple((ch, float(best["scores"]["by_channel"][ch]))
+                             for ch in CHANNELS))
+    #: [Build G] bounded-warp diagnostics + optional orbit depth.  Both
+    #: are opt-in: legacy calls (no flags) see neither key.
+    _extra_result: Dict[str, Any] = {}
+    if _pose_known_diag is not None:
+        #: [Build H] oracle-diagnostic provenance (pose-known arm only).
+        _extra_result["pose_known"] = dict(_pose_known_diag)
+    if orbit_views is not None:
+        try:
+            import mechanisms.motion_ego_rigidity.dorsal as _dorsal
+            _lifted, _depths, _meta = _dorsal.orbit_depth(
+                pm_a, pm_b, alignment, orbit_views[0], orbit_views[1])
+            _obs = [bool(d.observable) for d in _depths]
+            _extra_result["orbit_depth"] = {
+                "observable_frac": (float(np.mean(_obs)) if _obs else 0.0),
+                "n_observable": int(sum(_obs)),
+                "n_places": int(len(_obs)),
+                "depths": [d.to_dict() for d in _depths],
+                "meta": {k: (list(v) if isinstance(v, tuple) else v)
+                         for k, v in _meta.items()},
+            }
+        except (ValueError, TypeError, KeyError, IndexError,
+                AttributeError) as exc:  # graceful abstention, never fabricated z
+            _extra_result["orbit_depth"] = {
+                "observable_frac": 0.0, "n_observable": 0,
+                "n_places": int(len(pm_a.places)),
+                "depths": [], "reason": "abstain: %s" % (exc,),
+            }
+    return {
+        **_extra_result,
+        "alignment": alignment,
+        "seconds": float(time.perf_counter() - t0),
+        "n_matched": len(pairs),
+        "assign_mode": assign_mode,
+        "c_out": float(c_out),
+        "local_consistency": bool(local_consistency),
+        "assignment_efficiency": float(best_diag.get(
+            "assignment_efficiency", 0.0)),
+        "in_gate_frac": float(best_diag.get("in_gate_frac", 1.0)),
+        #: [M70 Pack 1] raw affine exports of the winning family: the exact
+        #: matrices ``_warp`` refined (``x_b = A (x_a - a_center) + t``),
+        #: with ``a_center`` = median of map A's anchors -- no polar
+        #: decomposition, so shear survives for post_affine_residual_report
+        #: / ARAP decisions.  Additive: every pre-Pack-1 key is preserved.
+        "a_matrix": np.asarray(best["A"], dtype=np.float64),
+        "translation": (float(ts[0]), float(ts[1])),
+        "a_center": (float(ca[0]), float(ca[1])),
+        #: [M70 Pack 1] uniqueness margin of the winning assignment:
+        #: per matched A place, best feature minus the second-best feature
+        #: in the SAME A row (local vs union_best analysis).
+        "uniqueness_margin_mean": float(best_diag.get(
+            "uniqueness_margin_mean", 0.0)),
+        "uniqueness_margin_min": float(best_diag.get(
+            "uniqueness_margin_min", 0.0)),
+        #: [Item 6] pre-warp global extent ratios: the aspect-mismatch
+        #: feature for the GEOM LLR curve (sx != sy = foreshortening).
+        "global_scale": (float(sx), float(sy)),
+        #: [Build A3] explicit geometry reliability from alignment residual.
+        "r_geom": float(best.get("r_geom", 0.0)),
+        "family_votes": best["votes"],
+        "topology": {ch: float(best["scores"]["topology"][ch])
+                     for ch in CHANNELS},
+        #: [audit 1A] node + typed summaries exposed for Item-6 LLR
+        #: calibration (blend weights both; never max()).
+        "scores": best["scores"],
+        #: [Build B2] query-only weights and motif evidence (auditable).
+        "query_weights": (qw_self.to_dict() if qw_self is not None else None),
+        "repetition_weighting": bool(repetition_weighting),
+        "motif_score": float(best["scores"].get("motif_score", 0.0)),
+        "motif_weight": float(motif_weight),
+        #: every evaluated pose family (diagnostics / Item-6 analysis).
+        "families": families,
+        #: [v2] selectable knobs reported for auditability
+        "vote_mode": vote_mode, "proposal_pool": proposal_pool,
+        "edge_weight_mode": edge_weight_mode,
+        "refine_mode": refine_mode, "kind_mode": kind_mode,
+        "vsim_mode": vsim_mode, "kernel_mode": kernel_mode,
+        #: [v2 / section 4.2] per-channel voting verdict
+        "channel_votes": {ch: (list(channel_top.get(ch))
+                               if channel_top.get(ch) is not None else None)
+                          for ch in CHANNELS} if vote_mode == "per_channel"
+        else {},
+        "vote_conflict": _vote_conflict(channel_top, best_key)
+        if vote_mode == "per_channel" else None,
+        "llr_profile": bool(llr_profile is not None),
+        "coverage_llr": bool(coverage_llr is not None),
+        "dustbin_llr": bool(dustbin_llr is not None),
+        "pair_qualities": list(best_diag.get("pair_qualities", ())),
+        "candidate_qualities": list(best_diag.get("candidate_qualities", ())),
+    }
+```
+
+### `mechanisms/similarity_scoring/pipeline.py:44-69` — class `StoredObject`
+
+```python
+class StoredObject:
+    object_id: str
+    views: Tuple[ViewGraph, ...]
+    #: [Build J / L3] per-model channel weights, learned AT ENROLLMENT
+    #: (see :func:`fit_stored_object_weights`); None = uniform 1.0
+    #: (legacy behaviour).  Test-time scoring uses the CANDIDATE's own
+    #: weights -- the query's identity/labels are never read.
+    channel_weights: Optional[Mapping[str, float]] = None
+    #: Optional enrollment-time category tag used ONLY as a shrinkage
+    #: prior source at enrollment; never guessed at test time.
+    category: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if self.channel_weights is not None:
+            cw: dict = {}
+            for k, v in dict(self.channel_weights).items():
+                if str(k) not in QW.CHANNELS:
+                    raise ValueError("unknown channel weight %r" % (k,))
+                fv = float(v)
+                if not np.isfinite(fv) or not (
+                        ENROLL_WEIGHT_MIN <= fv <= ENROLL_WEIGHT_MAX):
+                    raise ValueError(
+                        "stored channel weight %s=%r out of bounds"
+                        % (k, fv))
+                cw[str(k)] = fv
+            object.__setattr__(self, "channel_weights", cw)
+```
+
+### `mechanisms/similarity_scoring/query_weighting.py:91-213` — def `query_weights`
+
+```python
+def query_weights(candidates, reliabilities, *, N_min=10, alpha=.5,
+                  w_min=.25, w_max=2.5, eps=1e-12, alpha_mode='fixed',
+                  shrink_k=10.0, reliability_mode='standard'):
+    """Input {object_id or (object_id, view_id): {channel: log_lr}},
+    or rows with object_id, optional view_id and llrs. Repeated rows for
+    one view are averaged before taking one mean per distinct object.
+
+    ``alpha_mode='cohort_scaled'`` shrinks alpha_eff =
+    alpha * (n - N_min) / (n - N_min + shrink_k), so small cohorts shrink
+    harder than large ones.  At exact ``n == N_min`` this yields
+    ``alpha_eff = 0.0`` (zero lean right at the floor).  Mixing named view
+    IDs with view_id=None for one object is refused as ``invalid_cohort``.
+
+    [Pack 1] reliability modes (see RELIABILITY_MODES):
+      * ``reliabilities="uniform"`` -- the shorthand for (a): 1.0 for all
+        four channels, isolating the pure per-query spread term.
+      * ``reliabilities`` should come from SAME-SCHEME 2-fold OOF AUCs
+        (``variable_similarity.reliability_from_auc`` fed with the fusion
+        folds' OOF AUCs) -- NEVER stale LOO-21 AUCs (option b).
+      * ``reliability_mode='veto_below_chance'`` -- option (c),
+        experimental only: channels with reliability <= 0.5 are clamped to
+        the weight floor ``w_min`` after weighting.  Not the default:
+        STRUCTURE rescued cow/4 & horse/9 on hard fit32 quadrupeds.
+    """
+    if not (N_min >= 1 and 0 <= alpha <= 1 and 0 <= w_min <= 1 <= w_max
+            and eps >= 0 and np.isfinite([eps, w_max]).all()
+            and alpha_mode in ('fixed', 'cohort_scaled')
+            and np.isfinite(shrink_k) and shrink_k >= 0
+            and reliability_mode in RELIABILITY_MODES):
+        raise ValueError('invalid controls')
+    groups = {}
+    rows = candidates.items() if isinstance(candidates, Mapping) else (
+        ((r['object_id'], r.get('view_id')), r.get('llrs', r)) for r in candidates)
+    for key, row in rows:
+        obj, view = key if isinstance(key, tuple) else (key, None)
+        groups.setdefault(obj, {}).setdefault(view, []).append(row)
+    n = len(groups)
+    spread = {}
+    def abstain(reason):
+        return QueryWeights(dict.fromkeys(CHANNELS, 1.), n, spread, reason, True)
+    if n < N_min:
+        return abstain('insufficient_cohort')
+    if any(None in views and any(v is not None for v in views)
+           for views in groups.values()):
+        return abstain('invalid_cohort')
+    def vector(row):
+        return [float(row[ch]) for ch in CHANNELS]
+    try:
+        cohort = np.array([np.mean([np.mean([vector(row) for row in rows], axis=0)
+                                    for rows in views.values()], axis=0)
+                           for views in groups.values()])
+    except (KeyError, TypeError, ValueError):
+        return abstain('invalid_llr')
+    if not np.isfinite(cohort).all():
+        return abstain('invalid_llr')
+    scale = np.max(np.abs(cohort), axis=0)
+    sd = np.std(cohort/np.where(scale > 0, scale, 1.), axis=0)*scale
+    spread = dict(zip(CHANNELS, map(float, sd)))
+    if sd.max() <= eps:
+        return abstain('zero_spread')
+    if isinstance(reliabilities, str):
+        # [Pack 1 option a] "uniform" shorthand: 1.0 for all four channels,
+        # isolating the pure per-query spread term.
+        if reliabilities != 'uniform':
+            raise ValueError('unknown reliabilities shorthand %r'
+                             % (reliabilities,))
+        rel = np.ones(len(CHANNELS))
+    elif reliability_mode == 'uniform':
+        # Same isolation, selectable via the mode instead of the shorthand.
+        rel = np.ones(len(CHANNELS))
+    else:
+        try:
+            rel = np.maximum(0., vector(reliabilities))
+        except (KeyError, TypeError, ValueError):
+            return abstain('invalid_reliability')
+    if not np.isfinite(rel).all() or not rel.max():
+        return abstain('invalid_reliability')
+    # Common factors cancel in mean normalization; avoid overflow.
+    raw = (rel/rel.max()) * (sd/sd.max())
+    if not raw.max():
+        return abstain('no_reliable_spread')
+    if reliability_mode == 'agreement_scaled':
+        #: [Build I] scale rel*spread by relative top-candidate agreement
+        #: (max positive LLR over the cohort rows).  Clean abstention when
+        #: every channel has collapsed to non-positive LLRs.
+        try:
+            _all = np.array([vector(r) for _views in groups.values()
+                             for _rows in _views.values() for r in _rows])
+        except (KeyError, TypeError, ValueError):
+            return abstain('invalid_llr')
+        _pos = np.clip(_all.max(axis=0), 0.0, None)
+        if not _pos.max():
+            return abstain('all_channels_collapsed')
+        raw = raw * (_pos/_pos.max())
+        if not raw.max():
+            return abstain('no_reliable_spread')
+    normed = raw/raw.mean()
+    alpha_eff = alpha
+    if alpha_mode == 'cohort_scaled':
+        excess = max(0, n - N_min)
+        alpha_eff = alpha * excess / (excess + shrink_k) if excess + shrink_k > 0 else 0.0
+    w = _cap((1-alpha_eff) + alpha_eff*normed, w_min, w_max)
+    if reliability_mode == 'veto_below_chance':
+        # [Pack 1 option c -- EXPERIMENTAL, never default] a channel at or
+        # below chance is vetoed down to the weight floor after weighting.
+        below = rel <= 0.5
+        if bool(below.all()):
+            return abstain('all_channels_below_chance')
+        floor = min(float(w_min), float(w_max))
+        active = ~below
+        w[below] = floor
+        # Preserve the mean-one contract while vetoed channels stay pinned
+        # to the floor. Project active weights onto the remaining sum budget.
+        budget = len(w) - float(w[below].sum())
+        if budget < int(active.sum()) * float(w_min) - 1e-12 or \
+                budget > int(active.sum()) * float(w_max) + 1e-12:
+            return abstain('veto_budget_infeasible')
+        if active.any():
+            w[active] = _cap(w[active], float(w_min), float(w_max),
+                             target_sum=budget)
+        if abs(float(w.mean()) - 1.0) > 1e-9:
+            return abstain('veto_budget_infeasible')
+    return QueryWeights(dict(zip(CHANNELS, map(float, w))), n, spread, 'ok', False)
+```
+
+### `mechanisms/similarity_scoring/recognition.py:46-48` — class `ViewGraph`
+
+```python
+class ViewGraph:
+    places: PlaceMap
+    channels: dict[str, ChannelGeometry]
+```
+
+### `mechanisms/similarity_scoring/retrieval.py:68-68` — const `STAGE1_CUTOFF`
+
+```python
+STAGE1_CUTOFF: int = 64
+```
+
+### caller `mechanisms/attention_memory/attention_wiring.py:31-59` (references `stage1_recall_report`)
+
+```python
+    return region
+
+
+def coarse_gate_with_circle(query_pm, cand_pms, circle=None, *, region=None,
+                            top_m=retrieval.PRE_GATE_TOP_M, **kwargs):
+    """Wrap retrieval.coarse_gate; optional fovea ROI from an attention circle."""
+    if region is None and circle is not None:
+        region = circle_region(circle)
+    return retrieval.coarse_gate(query_pm, cand_pms, top_m=top_m,
+                                 region=region, **kwargs)
+
+
+def stage1_with_report(query_pm, cand_pms, cand_objects=None, *, ks=(1, 3, 5, 10, 16, 32),
+                       region=None, metric='cosine_z', cand_summaries=None):
+    """Wrap global_summary + pre_gate + stage1_recall_report (same order/metric)."""
+    q_sum = np.asarray(retrieval.global_summary(query_pm, region=region), float)
+    if cand_summaries is None:
+        c_sum = np.vstack([retrieval.global_summary(p) for p in cand_pms]) \
+            if len(cand_pms) else np.zeros((0, q_sum.size))
+    else:
+        c_sum = np.atleast_2d(np.asarray(cand_summaries, float))
+    n = len(cand_pms)
+    top, scores = (retrieval.pre_gate(q_sum, c_sum, top_m=n) if n else
+                   (np.zeros(0, dtype=int), np.zeros(0, dtype=float)))
+    labels = tuple(cand_objects) if cand_objects is not None else \
+        tuple(p.object_id for p in cand_pms)
+    report = m70_diagnostics.stage1_recall_report(
+        q_sum.reshape(1, -1), c_sum, (query_pm.object_id,), labels,
+        ks=ks, metric=metric)
+```
+
+### caller `mechanisms/attention_memory/attention_wiring.py:81-109` (references `post_affine_residual_report`)
+
+```python
+    alignment = result['alignment']
+    a_matrix = result.get('a_matrix', result.get('A'))
+    translation = result.get('translation', result.get('t'))
+    # Real match_pair warps x_b = A @ (x_a - median(map A anchors)) + t.
+    # With a fovea region, filter map A places to the ROI disk before median.
+    anchors_list = [p.anchor for p in pm_a.places]
+    if region is not None:
+        cx, cy, extent = (float(v) for v in region)
+        anchors_list = [a for a in anchors_list
+                        if hypot(a[0] - cx, a[1] - cy) <= 0.5 * extent]
+    anchors = np.asarray(anchors_list, dtype=float).reshape(-1, 2)
+    source_center = result.get('a_center')
+    if source_center is None:
+        source_center = tuple(np.median(anchors, axis=0)) if len(anchors) else pm_a.centroid
+    residual = m70_diagnostics.post_affine_residual_report(
+        pm_a, pm_b, alignment, a_matrix=a_matrix, translation=translation,
+        source_center=source_center)
+    return {'result': result, 'alignment': alignment, 'residual': residual}
+
+
+def query_weights_with_auc(llrs, *, loo_aucs=None, reliabilities=None, **kwargs):
+    """variable_similarity.reliability_from_auc + query_weighting.query_weights."""
+    if reliabilities is None:
+        if loo_aucs is None:
+            raise ValueError('supply reliabilities or loo_aucs')
+        reliabilities = vsim.reliability_from_auc(loo_aucs)
+    return query_weighting.query_weights(llrs, reliabilities, **kwargs)
+
+
+```

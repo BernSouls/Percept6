@@ -6,9 +6,9 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `p6ext/figure.py` | 2087 (Step 1: enclosure stack extracted to p6ext/enclosure.py, re-exported) | `build_figure(image, layers, seeds, ...)` :871 — THE entry; `TemporalFigurePersistence` ~1850; `filter_seed_points` :405; `rasterize_depth_order` ~2009 |
+| `mechanisms/figure/figure.py` | 2087 (Step 1: enclosure stack extracted to mechanisms/enclosure/enclosure.py, re-exported) | `build_figure(image, layers, seeds, ...)` :871 — THE entry; `TemporalFigurePersistence` ~1850; `filter_seed_points` :405; `rasterize_depth_order` ~2009 |
 
-(Enclosure diffusion helpers `_diffuse_enclosure`/`_texture_ridge`/`_enclosure_map` live in p6ext/enclosure.py (04) and are re-exported here; `_fuse_gain` :779 stays in this file.)
+(Enclosure diffusion helpers `_diffuse_enclosure`/`_texture_ridge`/`_enclosure_map` live in mechanisms/enclosure/enclosure.py (04) and are re-exported here; `_fuse_gain` :779 stays in this file.)
 
 ## Purpose & 3-State Semantics
 

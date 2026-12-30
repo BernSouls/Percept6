@@ -1,10 +1,11 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
+HEAD: 828b71d5a41f31a18b15c36470c32efafd804879  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
-- `p6ext/figure.py` (2084 lines)
+- `mechanisms/figure/__init__.py` (0 lines)
+- `mechanisms/figure/figure.py` (2082 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -12,31 +13,38 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:p6ext/figure.py`
-- block 3: `ext:matching/m70/placemap_v2_precompute.py:_rgb_to_lab`
-- block 4: `ext:p6ext/consensus.py:BoundaryLayers`
-- block 5: `ext:p6ext/consensus.py:CAUSE_COLOUR_ONLY`
-- block 6: `ext:p6ext/consensus.py:CAUSE_LUMINANCE_ONLY`
-- block 7: `ext:p6ext/consensus.py:CAUSE_MOTION_ONLY`
-- block 8: `ext:p6ext/consensus.py:CAUSE_MULTI`
-- block 9: `ext:p6ext/consensus.py:CAUSE_TEXTURE_ONLY`
-- block 10: `ext:p6ext/enclosure.py:_enclosure_map`
-- block 11: `caller:p6ext/runner.py:539`
-- block 12: `caller:p6ext/runner.py:2704`
-- block 13: `caller:p6ext/runner.py:2733`
-- block 14: `caller:scripts/inspect_channels.py:1088`
-- block 15: `caller:scripts/inspect_channels.py:1127`
-- block 16: `caller:scripts/inspect_channels.py:1175`
-- block 17: `caller:scripts/eval_figure_iou.py:15`
-- block 18: `caller:scripts/eval_figure_iou.py:53`
-- block 19: `caller:scripts/eval_figure_iou.py:110`
-- block 20: `caller:scripts/make_traces_z95.py:28`
-- block 21: `caller:scripts/make_traces_z95.py:213`
-- block 22: `caller:scripts/make_xray_z8b.py:296`
-- block 23: `caller:scripts/make_xray_z8b.py:330`
-- block 24: `__PINS__`
+- block 2: `owned:mechanisms/figure/__init__.py`
+- block 3: `owned:mechanisms/figure/figure.py`
+- block 4: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:_rgb_to_lab`
+- block 5: `ext:mechanisms/consensus/consensus.py:BoundaryLayers`
+- block 6: `ext:mechanisms/consensus/consensus.py:CAUSE_COLOUR_ONLY`
+- block 7: `ext:mechanisms/consensus/consensus.py:CAUSE_LUMINANCE_ONLY`
+- block 8: `ext:mechanisms/consensus/consensus.py:CAUSE_MOTION_ONLY`
+- block 9: `ext:mechanisms/consensus/consensus.py:CAUSE_MULTI`
+- block 10: `ext:mechanisms/consensus/consensus.py:CAUSE_TEXTURE_ONLY`
+- block 11: `ext:mechanisms/enclosure/enclosure.py:_enclosure_map`
+- block 12: `caller:mechanisms/orchestrator/runner.py:534`
+- block 13: `caller:mechanisms/orchestrator/runner.py:2699`
+- block 14: `caller:mechanisms/orchestrator/runner.py:2763`
+- block 15: `caller:scripts/inspect_channels.py:1085`
+- block 16: `caller:scripts/inspect_channels.py:1124`
+- block 17: `caller:scripts/inspect_channels.py:1172`
+- block 18: `caller:scripts/eval_figure_iou.py:15`
+- block 19: `caller:scripts/eval_figure_iou.py:53`
+- block 20: `caller:scripts/eval_figure_iou.py:108`
+- block 21: `caller:scripts/make_traces_z95.py:28`
+- block 22: `caller:scripts/make_traces_z95.py:213`
+- block 23: `caller:scripts/make_xray_z8b.py:296`
+- block 24: `caller:scripts/make_xray_z8b.py:330`
+- block 25: `__PINS__`
 
-### `p6ext/figure.py:1-2084`
+### `mechanisms/figure/__init__.py:1-0`
+
+```python
+
+```
+
+### `mechanisms/figure/figure.py:1-2082`
 
 ```python
 """[Build Z7b] Object-level figure region ``F(x,y)``.
@@ -142,11 +150,9 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            distance_transform_edt, gaussian_filter, label,
                            sobel, uniform_filter)
 
-from matching.m70.placemap_v2_precompute import _rgb_to_lab
-from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
-                             CAUSE_MOTION_ONLY, CAUSE_MULTI,
-                             CAUSE_TEXTURE_ONLY, BoundaryLayers)
-from p6ext.enclosure import _enclosure_map
+from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MOTION_ONLY, CAUSE_MULTI, CAUSE_TEXTURE_ONLY, BoundaryLayers
+from mechanisms.enclosure.enclosure import _enclosure_map
 
 # cause code -> reporting barrier weight multiplier (luminance down)
 _CAUSE_W = {
@@ -2126,7 +2132,7 @@ def rasterize_depth_order(cue, places, shape,
 
 ```
 
-### `matching/m70/placemap_v2_precompute.py:299-343` — def `_rgb_to_lab`
+### `mechanisms/channels_placemap/placemap_v2_precompute.py:297-341` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
@@ -2150,7 +2156,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
     """
     a = _rgb01(rgb)
-    from perception.filters import M_srgb_to_xyz, srgb_to_linear
+    from mechanisms.fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
 
     lin = srgb_to_linear(a)
     if grey_world:
@@ -2176,7 +2182,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     return _lab_from_linear(lin)
 ```
 
-### `p6ext/consensus.py:172-210` — class `BoundaryLayers`
+### `mechanisms/consensus/consensus.py:170-208` — class `BoundaryLayers`
 
 ```python
 class BoundaryLayers:
@@ -2220,37 +2226,37 @@ class BoundaryLayers:
     motion_valid: Optional[np.ndarray] = None
 ```
 
-### `p6ext/consensus.py:91-91` — const `CAUSE_COLOUR_ONLY`
+### `mechanisms/consensus/consensus.py:89-89` — const `CAUSE_COLOUR_ONLY`
 
 ```python
 CAUSE_COLOUR_ONLY = 2
 ```
 
-### `p6ext/consensus.py:90-90` — const `CAUSE_LUMINANCE_ONLY`
+### `mechanisms/consensus/consensus.py:88-88` — const `CAUSE_LUMINANCE_ONLY`
 
 ```python
 CAUSE_LUMINANCE_ONLY = 1
 ```
 
-### `p6ext/consensus.py:93-93` — const `CAUSE_MOTION_ONLY`
+### `mechanisms/consensus/consensus.py:91-91` — const `CAUSE_MOTION_ONLY`
 
 ```python
 CAUSE_MOTION_ONLY = 4
 ```
 
-### `p6ext/consensus.py:94-94` — const `CAUSE_MULTI`
+### `mechanisms/consensus/consensus.py:92-92` — const `CAUSE_MULTI`
 
 ```python
 CAUSE_MULTI = 5
 ```
 
-### `p6ext/consensus.py:92-92` — const `CAUSE_TEXTURE_ONLY`
+### `mechanisms/consensus/consensus.py:90-90` — const `CAUSE_TEXTURE_ONLY`
 
 ```python
 CAUSE_TEXTURE_ONLY = 3
 ```
 
-### `p6ext/enclosure.py:250-304` — def `_enclosure_map`
+### `mechanisms/enclosure/enclosure.py:249-303` — def `_enclosure_map`
 
 ```python
 def _enclosure_map(arr: np.ndarray, is_colour: bool,

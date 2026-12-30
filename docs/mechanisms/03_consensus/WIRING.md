@@ -6,7 +6,7 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `p6ext/consensus.py` | 785 | `compute_boundary_layers(image, flow, flow_bwd)` :623 — THE entry; `ConsensusConfig` :126; `BoundaryLayers` :172; `cause_summary` :777 |
+| `mechanisms/consensus/consensus.py` | 785 | `compute_boundary_layers(image, flow, flow_bwd)` :623 — THE entry; `ConsensusConfig` :126; `BoundaryLayers` :172; `cause_summary` :777 |
 
 Six typed causes (`CAUSE_NONE`=0, `LUMINANCE_ONLY`=1, `COLOUR_ONLY`=2, `TEXTURE_ONLY`=3, `MOTION_ONLY`=4, `MULTI`=5, :89-94). Caller sites: runner (live path), `scripts/inspect_channels.py:972` (X-ray).
 
@@ -54,7 +54,7 @@ This folder is the reference implementation of the STOP-override discipline: pro
 
 - **Cleanup-4 flood** (measured, above): periodic suppression fights figure's exterior wall cap — shipped disabled at both config and signature level (Cleanup-4b, stash-verified pin).
 - **Greyscale L* mis-scale** (fixed): [0,1] grey vs CIE L* [0,100] — TEXTURE_ONLY misclassification in any pre-fix X-ray.
-- **Chroma-diff variant rejected** (Cleanup-3): opponent-channel difference scored 0.514 vs 0.542 baseline on cat1 — not shipped; `_activity_col_both` :451 is the live path.
+- **Chroma-diff variant rejected** (Cleanup-3): opponent-channel difference smechanisms.contractsd 0.514 vs 0.542 baseline on cat1 — not shipped; `_activity_col_both` :451 is the live path.
 - FB border abstain means motion typing near borders is structurally can't-tell — downstream must not read it as NO-motion.
 
 ## Pin Tests & Standalone Audit Checklist

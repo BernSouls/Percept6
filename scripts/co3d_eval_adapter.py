@@ -52,15 +52,14 @@ spec.loader.exec_module(H)
 
 import numpy as np  # noqa: E402
 
-from matching.m70 import bundle3d as B3D  # noqa: E402
-from matching.m70 import correspondence as COR  # noqa: E402
-from matching.m70 import dorsal as DOR  # noqa: E402
-from matching.m70 import verify3d as V3  # noqa: E402
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import variable_similarity as VS  # noqa: E402
-from matching.m70.camera_adapter import (  # noqa: E402
-    CameraTable, build_frame_graph, normalize_scale)
-from matching.m70.recognition import ViewGraph  # noqa: E402
+import mechanisms.geometry_3d.bundle3d as B3D
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.motion_ego_rigidity.dorsal as DOR
+import mechanisms.geometry_3d.verify3d as V3
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.similarity_scoring.variable_similarity as VS
+from mechanisms.geometry_3d.camera_adapter import CameraTable, build_frame_graph, normalize_scale
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 
 def _log(msg):

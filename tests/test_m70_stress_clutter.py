@@ -17,19 +17,19 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from matching.m70 import bundle3d as b                          # noqa: E402
-from matching.m70 import query_weighting as qw                  # noqa: E402
-from matching.m70 import salience as s                          # noqa: E402
-from matching.m70.bounded_knobs import decide_knob, SecondaryEvidence  # noqa: E402
-from matching.m70.query_weighting import query_weights          # noqa: E402
-from matching.m70 import diagnostics as d                     # noqa: E402
+import mechanisms.geometry_3d.bundle3d as b
+import mechanisms.similarity_scoring.query_weighting as qw
+import mechanisms.similarity_scoring.salience as s
+from mechanisms.similarity_scoring.bounded_knobs import decide_knob, SecondaryEvidence
+from mechanisms.similarity_scoring.query_weighting import query_weights
+import mechanisms.diagnostics_eval.diagnostics as d
 
 try:
-    from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, CHANNELS
+    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, CHANNELS
 except ModuleNotFoundError as exc:
-    if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
+    if exc.name not in ('mechanisms', 'mechanisms.contracts', 'mechanisms.contracts.contracts'):
         raise
-    from matching.m70.bundle3d import PlaceReadouts, READOUT_DIMS, CHANNELS
+    from mechanisms.geometry_3d.bundle3d import PlaceReadouts, READOUT_DIMS, CHANNELS
 
     @dataclass(frozen=True)
     class Place:

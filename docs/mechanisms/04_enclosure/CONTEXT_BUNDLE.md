@@ -1,11 +1,12 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
+HEAD: 828b71d5a41f31a18b15c36470c32efafd804879  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
-- `p6ext/enclosure.py` (304 lines)
-- `perception/interior_field.py` (535 lines)
+- `mechanisms/enclosure/__init__.py` (0 lines)
+- `mechanisms/enclosure/enclosure.py` (303 lines)
+- `mechanisms/enclosure/interior_field.py` (535 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -13,42 +14,49 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:p6ext/enclosure.py`
-- block 3: `owned:perception/interior_field.py`
-- block 4: `ext:p6ext/consensus.py:BoundaryLayers`
-- block 5: `ext:parameters/_text.py:INTERIOR_CHROMA_BARRIER`
-- block 6: `ext:parameters/_text.py:INTERIOR_EDGE_ABS_MIN`
-- block 7: `ext:parameters/_text.py:INTERIOR_EDGE_FLOOR_PCT`
-- block 8: `ext:parameters/_text.py:INTERIOR_EDGE_NOISE_K`
-- block 9: `ext:parameters/_text.py:INTERIOR_EDGE_PENALTY`
-- block 10: `ext:parameters/_text.py:INTERIOR_EDGE_SCALE_PCT`
-- block 11: `ext:parameters/_text.py:INTERIOR_ENCLOSURE_SCALE`
-- block 12: `ext:parameters/_text.py:INTERIOR_FIELD_CACHE_SIZE`
-- block 13: `ext:parameters/_text.py:INTERIOR_PROBE_PX`
-- block 14: `ext:parameters/_text.py:INTERIOR_TEXTURE_BARRIER`
-- block 15: `ext:parameters/_text.py:INTERIOR_WORK_SIZE`
-- block 16: `ext:perception/chain_flanks.py:planes_from_rgb`
-- block 17: `ext:perception/filters.py:luminance_adapt`
-- block 18: `ext:perception/filters.py:opponent_channels`
-- block 19: `caller:p6ext/runner.py:1582`
-- block 20: `caller:p6ext/runner.py:2657`
-- block 21: `caller:p6ext/runner.py:2731`
-- block 22: `caller:scripts/eval_figure_iou.py:57`
-- block 23: `caller:scripts/eval_figure_iou.py:121`
-- block 24: `caller:scripts/make_xray_z8b.py:20`
-- block 25: `caller:scripts/make_xray_z8b.py:128`
-- block 26: `caller:scripts/make_xray_z8b.py:424`
-- block 27: `caller:lenses/v4.py:38`
-- block 28: `caller:lenses/v4.py:377`
-- block 29: `caller:lenses/v4.py:413`
-- block 30: `caller:p6ext/figure.py:47`
-- block 31: `caller:p6ext/figure.py:94`
-- block 32: `caller:p6ext/figure.py:411`
-- block 33: `caller:perception/fragment_ownership.py:281`
-- block 34: `caller:perception/fragment_ownership.py:594`
-- block 35: `__PINS__`
+- block 2: `owned:mechanisms/enclosure/__init__.py`
+- block 3: `owned:mechanisms/enclosure/enclosure.py`
+- block 4: `owned:mechanisms/enclosure/interior_field.py`
+- block 5: `ext:mechanisms/consensus/consensus.py:BoundaryLayers`
+- block 6: `ext:mechanisms/contours_ownership/chain_flanks.py:planes_from_rgb`
+- block 7: `ext:mechanisms/contracts/_text.py:INTERIOR_CHROMA_BARRIER`
+- block 8: `ext:mechanisms/contracts/_text.py:INTERIOR_EDGE_ABS_MIN`
+- block 9: `ext:mechanisms/contracts/_text.py:INTERIOR_EDGE_FLOOR_PCT`
+- block 10: `ext:mechanisms/contracts/_text.py:INTERIOR_EDGE_NOISE_K`
+- block 11: `ext:mechanisms/contracts/_text.py:INTERIOR_EDGE_PENALTY`
+- block 12: `ext:mechanisms/contracts/_text.py:INTERIOR_EDGE_SCALE_PCT`
+- block 13: `ext:mechanisms/contracts/_text.py:INTERIOR_ENCLOSURE_SCALE`
+- block 14: `ext:mechanisms/contracts/_text.py:INTERIOR_FIELD_CACHE_SIZE`
+- block 15: `ext:mechanisms/contracts/_text.py:INTERIOR_PROBE_PX`
+- block 16: `ext:mechanisms/contracts/_text.py:INTERIOR_TEXTURE_BARRIER`
+- block 17: `ext:mechanisms/contracts/_text.py:INTERIOR_WORK_SIZE`
+- block 18: `ext:mechanisms/fixed_features/filters.py:luminance_adapt`
+- block 19: `ext:mechanisms/fixed_features/filters.py:opponent_channels`
+- block 20: `caller:mechanisms/orchestrator/runner.py:1577`
+- block 21: `caller:mechanisms/orchestrator/runner.py:2652`
+- block 22: `caller:mechanisms/orchestrator/runner.py:2724`
+- block 23: `caller:scripts/eval_figure_iou.py:55`
+- block 24: `caller:scripts/eval_figure_iou.py:119`
+- block 25: `caller:scripts/make_xray_z8b.py:20`
+- block 26: `caller:scripts/make_xray_z8b.py:128`
+- block 27: `caller:scripts/make_xray_z8b.py:424`
+- block 28: `caller:mechanisms/contours_ownership/fragment_ownership.py:279`
+- block 29: `caller:mechanisms/contours_ownership/fragment_ownership.py:592`
+- block 30: `caller:mechanisms/figure/figure.py:47`
+- block 31: `caller:mechanisms/figure/figure.py:92`
+- block 32: `caller:mechanisms/figure/figure.py:409`
+- block 33: `caller:mechanisms/fixed_features/v4.py:13`
+- block 34: `caller:mechanisms/fixed_features/v4.py:336`
+- block 35: `caller:mechanisms/fixed_features/v4.py:372`
+- block 36: `__PINS__`
 
-### `p6ext/enclosure.py:1-304`
+### `mechanisms/enclosure/__init__.py:1-0`
+
+```python
+
+```
+
+### `mechanisms/enclosure/enclosure.py:1-303`
 
 ```python
 """Screened-Poisson enclosure field (extracted from p6ext.figure).
@@ -73,12 +81,11 @@ from scipy.ndimage import maximum_filter
 from scipy.sparse import csc_matrix
 from scipy.sparse.linalg import MatrixRankWarning, spsolve
 
-from perception.chain_flanks import planes_from_rgb
-from perception.interior_field import (_downsample, _edge_magnitude,
-                                       _normalise_magnitude, _upsample)
+from mechanisms.contours_ownership.chain_flanks import planes_from_rgb
+from mechanisms.enclosure.interior_field import _downsample, _edge_magnitude, _normalise_magnitude, _upsample
 
 if TYPE_CHECKING:
-    from p6ext.consensus import BoundaryLayers
+    from mechanisms.consensus.consensus import BoundaryLayers
 
 
 # [Build Z7h] screened-Poisson enclosure constants, dedicated to
@@ -358,7 +365,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
 
 ```
 
-### `perception/interior_field.py:1-535`
+### `mechanisms/enclosure/interior_field.py:1-535`
 
 ```python
 """perception/interior_field.py -- bounded-diffusion interior/exterior field.
@@ -411,7 +418,7 @@ import zlib
 from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
-import parameters as P
+import mechanisms.contracts._text as P
 
 _INF = 1.0e18
 
@@ -817,7 +824,7 @@ def _chroma_planes(observation: Any) -> Optional[np.ndarray]:
     if a.ndim != 3 or a.shape[-1] < 3:
         return None
     try:
-        from perception.filters import opponent_channels
+        from mechanisms.fixed_features.filters import opponent_channels
         opp = opponent_channels(a)
     except Exception:
         return None
@@ -858,7 +865,7 @@ def interior_field_for(observation: Any = None,
         return None
     arr = np.asarray(lum)
     if arr.ndim == 3:
-        from perception.filters import luminance_adapt, opponent_channels
+        from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
         opp = opponent_channels(arr.astype(np.float32))
         if chroma is None:
             # [M53 / D1] Preserve opponent chroma when an RGB image is passed directly.
@@ -899,7 +906,7 @@ def interior_field_for(observation: Any = None,
 
 ```
 
-### `p6ext/consensus.py:172-210` — class `BoundaryLayers`
+### `mechanisms/consensus/consensus.py:170-208` — class `BoundaryLayers`
 
 ```python
 class BoundaryLayers:
@@ -943,73 +950,7 @@ class BoundaryLayers:
     motion_valid: Optional[np.ndarray] = None
 ```
 
-### `parameters/_text.py:796-796` — const `INTERIOR_CHROMA_BARRIER`
-
-```python
-INTERIOR_CHROMA_BARRIER: bool = os.environ.get("INTERIOR_CHROMA_BARRIER", "1") != "0"
-```
-
-### `parameters/_text.py:794-794` — const `INTERIOR_EDGE_ABS_MIN`
-
-```python
-INTERIOR_EDGE_ABS_MIN: float = float(os.environ.get("INTERIOR_EDGE_ABS_MIN", "%.10f" % (0.5 / 255.0)))
-```
-
-### `parameters/_text.py:507-507` — const `INTERIOR_EDGE_FLOOR_PCT`
-
-```python
-INTERIOR_EDGE_FLOOR_PCT: float = 95.0
-```
-
-### `parameters/_text.py:509-509` — const `INTERIOR_EDGE_NOISE_K`
-
-```python
-INTERIOR_EDGE_NOISE_K: float = 2.0
-```
-
-### `parameters/_text.py:497-497` — const `INTERIOR_EDGE_PENALTY`
-
-```python
-INTERIOR_EDGE_PENALTY: float = 6.0
-```
-
-### `parameters/_text.py:511-511` — const `INTERIOR_EDGE_SCALE_PCT`
-
-```python
-INTERIOR_EDGE_SCALE_PCT: float = 90.0
-```
-
-### `parameters/_text.py:499-499` — const `INTERIOR_ENCLOSURE_SCALE`
-
-```python
-INTERIOR_ENCLOSURE_SCALE: float = 3.0
-```
-
-### `parameters/_text.py:505-505` — const `INTERIOR_FIELD_CACHE_SIZE`
-
-```python
-INTERIOR_FIELD_CACHE_SIZE: int = 8
-```
-
-### `parameters/_text.py:503-503` — const `INTERIOR_PROBE_PX`
-
-```python
-INTERIOR_PROBE_PX: float = 3.0
-```
-
-### `parameters/_text.py:424-424` — const `INTERIOR_TEXTURE_BARRIER`
-
-```python
-INTERIOR_TEXTURE_BARRIER = True
-```
-
-### `parameters/_text.py:501-501` — const `INTERIOR_WORK_SIZE`
-
-```python
-INTERIOR_WORK_SIZE: int = 64
-```
-
-### `perception/chain_flanks.py:107-146` — def `planes_from_rgb`
+### `mechanisms/contours_ownership/chain_flanks.py:107-146` — def `planes_from_rgb`
 
 ```python
 def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[str, Any]]:
@@ -1044,7 +985,7 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
         return None
     if a.dtype == np.uint8:
         a = a.astype(np.float32) / 255.0
-    from perception.filters import luminance_adapt, opponent_channels
+    from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
     opp = opponent_channels(a.astype(np.float32), linear_chroma=linear_chroma)
     lum = luminance_adapt(opp[..., 0])
     if np.asarray(lum).ndim != 2 or np.asarray(lum).size == 0:
@@ -1054,7 +995,73 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
             "by": np.asarray(opp[..., 2], dtype=np.float64)}
 ```
 
-### `perception/filters.py:34-51` — def `luminance_adapt`
+### `mechanisms/contracts/_text.py:796-796` — const `INTERIOR_CHROMA_BARRIER`
+
+```python
+INTERIOR_CHROMA_BARRIER: bool = os.environ.get("INTERIOR_CHROMA_BARRIER", "1") != "0"
+```
+
+### `mechanisms/contracts/_text.py:794-794` — const `INTERIOR_EDGE_ABS_MIN`
+
+```python
+INTERIOR_EDGE_ABS_MIN: float = float(os.environ.get("INTERIOR_EDGE_ABS_MIN", "%.10f" % (0.5 / 255.0)))
+```
+
+### `mechanisms/contracts/_text.py:507-507` — const `INTERIOR_EDGE_FLOOR_PCT`
+
+```python
+INTERIOR_EDGE_FLOOR_PCT: float = 95.0
+```
+
+### `mechanisms/contracts/_text.py:509-509` — const `INTERIOR_EDGE_NOISE_K`
+
+```python
+INTERIOR_EDGE_NOISE_K: float = 2.0
+```
+
+### `mechanisms/contracts/_text.py:497-497` — const `INTERIOR_EDGE_PENALTY`
+
+```python
+INTERIOR_EDGE_PENALTY: float = 6.0
+```
+
+### `mechanisms/contracts/_text.py:511-511` — const `INTERIOR_EDGE_SCALE_PCT`
+
+```python
+INTERIOR_EDGE_SCALE_PCT: float = 90.0
+```
+
+### `mechanisms/contracts/_text.py:499-499` — const `INTERIOR_ENCLOSURE_SCALE`
+
+```python
+INTERIOR_ENCLOSURE_SCALE: float = 3.0
+```
+
+### `mechanisms/contracts/_text.py:505-505` — const `INTERIOR_FIELD_CACHE_SIZE`
+
+```python
+INTERIOR_FIELD_CACHE_SIZE: int = 8
+```
+
+### `mechanisms/contracts/_text.py:503-503` — const `INTERIOR_PROBE_PX`
+
+```python
+INTERIOR_PROBE_PX: float = 3.0
+```
+
+### `mechanisms/contracts/_text.py:424-424` — const `INTERIOR_TEXTURE_BARRIER`
+
+```python
+INTERIOR_TEXTURE_BARRIER = True
+```
+
+### `mechanisms/contracts/_text.py:501-501` — const `INTERIOR_WORK_SIZE`
+
+```python
+INTERIOR_WORK_SIZE: int = 64
+```
+
+### `mechanisms/fixed_features/filters.py:34-51` — def `luminance_adapt`
 
 ```python
 def luminance_adapt(lum: np.ndarray) -> np.ndarray:
@@ -1077,7 +1084,7 @@ def luminance_adapt(lum: np.ndarray) -> np.ndarray:
     return (lum / (lum + P.LUM_ADAPT_L0 + P.LUM_ADAPT_A * lbar + _TINY)).astype(np.float32)
 ```
 
-### `perception/filters.py:73-97` — def `opponent_channels`
+### `mechanisms/fixed_features/filters.py:73-97` — def `opponent_channels`
 
 ```python
 def opponent_channels(rgb, *, linear_chroma: bool = True):
@@ -1107,7 +1114,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
     ).astype(np.float32)
 ```
 
-### caller `p6ext/runner.py:1582-1610` (references `_enclosure_map`)
+### caller `mechanisms/orchestrator/runner.py:1577-1605` (references `_enclosure_map`)
 
 ```python
             _r2 = 0.5 * float(_extent)
@@ -1141,7 +1148,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             _img = getattr(self, "_image", None)
 ```
 
-### caller `p6ext/runner.py:2657-2685` (references `_enclosure_map`)
+### caller `mechanisms/orchestrator/runner.py:2652-2680` (references `_enclosure_map`)
 
 ```python
             _claimed_n.add(_bn)
@@ -1157,8 +1164,8 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
         _cached = getattr(self, "_enc_cache", None)
         if _cached is not None and _cached[0] is arr:
             return _cached[1]
-        from .consensus import compute_boundary_layers
-        from .enclosure import _enclosure_map
+        from mechanisms.consensus.consensus import compute_boundary_layers
+        from mechanisms.enclosure.enclosure import _enclosure_map
         _layers = compute_boundary_layers(arr)
         _enc, _ = _enclosure_map(arr, arr.ndim == 3, _layers,
                                  texture_ridge=True)
@@ -1175,9 +1182,11 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             snap, prev_pos, cur_pos, getattr(self, "_last_ego_T", None))
 ```
 
-### caller `p6ext/runner.py:2731-2759` (references `_enclosure_map`)
+### caller `mechanisms/orchestrator/runner.py:2724-2752` (references `_enclosure_map`)
 
 ```python
+        # sidecar companions are DELETED (dead/metadata-only or a
+        # risky secondary solver -- see figure.py notes).
         # [p6ext audit] drop last frame's static_matched witness up
         # front (before every early return): it is re-added below
         # only when this frame's witnessed points are non-empty --
@@ -1188,13 +1197,9 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             _p2d.pop("static_matched:%s" % str(
                 getattr(self, "_cur_part_id", "part")), None)
         import cv2
-        from matching.m70.placemap_v2_precompute import _rgb_to_lab
-        from .consensus import compute_boundary_layers
-        from .figure import (FigureConfig, SeedFilterConfig,
-                             TemporalFigurePersistence,
-                             _enclosure_map, build_figure,
-                             filter_seed_points, rasterize_depth_order,
-                             seeds_from_points)
+        from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
+        from mechanisms.consensus.consensus import compute_boundary_layers
+        from mechanisms.figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -1207,11 +1212,15 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             # Farneback require uint8; float frames ([0,1] or
             # [0,255]) cast safely instead of raising/scaling
             # silently.  uint8 input passes through bit-identical.
+            a = np.asarray(a)
+            if a.dtype == np.uint8:
 ```
 
-### caller `scripts/eval_figure_iou.py:57-85` (references `_enclosure_map`)
+### caller `scripts/eval_figure_iou.py:55-83` (references `_enclosure_map`)
 
 ```python
+"""
+import argparse
 import json
 import os
 import sys
@@ -1221,12 +1230,10 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
-from p6ext.consensus import compute_boundary_layers          # noqa: E402
-from p6ext.figure import (SeedFilterConfig,                   # noqa: E402
-                          TemporalFigurePersistence, build_figure,
-                          filter_seed_points, seeds_from_points)
-from matching.m70.placemap_v2_precompute import _rgb_to_lab
-from p6ext.enclosure import _enclosure_map
+from mechanisms.consensus.consensus import compute_boundary_layers
+from mechanisms.figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
+from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from mechanisms.enclosure.enclosure import _enclosure_map
 
 
 # ----------------------------------------------------------------------
@@ -1243,7 +1250,7 @@ def mask_iou(pred: np.ndarray, gt: np.ndarray) -> float:
     union = int((p | g).sum())
 ```
 
-### caller `scripts/eval_figure_iou.py:121-149` (references `_enclosure_map`)
+### caller `scripts/eval_figure_iou.py:119-147` (references `_enclosure_map`)
 
 ```python
 def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
@@ -1292,10 +1299,10 @@ import numpy as np
 import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from inspect_channels import load_frames
-from p6ext.consensus import compute_boundary_layers
+from mechanisms.consensus.consensus import compute_boundary_layers
 from collections import Counter
-from p6ext.enclosure import _diffuse_enclosure, _enclosure_map
-from matching.m70.placemap_v2_precompute import _view_precompute
+from mechanisms.enclosure.enclosure import _diffuse_enclosure, _enclosure_map
+from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
 
 _ap = argparse.ArgumentParser()
 _ap.add_argument('--trace-prefix', default='/tmp/z8b_trace_')
@@ -1379,109 +1386,75 @@ def render_enclosure_strip():
     scenes = {}
 ```
 
-### caller `lenses/v4.py:38-66` (references `interior_field`)
+### caller `mechanisms/contours_ownership/fragment_ownership.py:279-307` (references `interior_field`)
 
 ```python
-    get_population_axes,
-    population_axis,
-    population_for_bins,
-    population_for_slot_value,
-    population_from_named_vectors,
-    population_from_values,
-    population_slot_vector,
-    quantise,
-    slot_axes,
-)
-from core.population import soft_bump_from_value  # noqa: F401
-from core.slots import slot_slice, slot_value  # noqa: F401
-from perception.contour_field import field_from_luminance  # noqa: F401
-from perception.chain_flanks import planes_from_rgb  # noqa: F401
-from perception.interior_field import (  # noqa: F401
-    interior_field_for,
-    interior_weighted_sample,
-)
-from perception.rich import (  # noqa: F401
-    texture_richness,
-)
-from perception.depth import (  # noqa: F401
-    _extract_member_anchors,
-    spatial_clustering,
-)
-from lenses.derived_common import (  # noqa: F401
-    CURVATURE_TEMPLATES,
-    _canonical_curvature_sequence,
-    _chamfer,
-```
 
-### caller `lenses/v4.py:377-405` (references `interior_weighted_sample`)
+def _enclosure_cue(field: Optional[Dict[str, np.ndarray]],
+                   point: Tuple[float, float],
+                   normal: Tuple[float, float]) -> Optional[float]:
+    """Multi-scale interior-field difference across the edge.
 
-```python
-    Returns None when there is no field/planes; a per-key None means that
-    plane's weighted mean had no support (all weights vanished) and the caller
-    keeps its own fallback -- never a fabricated zero.
+    The interior field is sampled at several probes (multiples of
+    INTERIOR_PROBE_PX). The nearer probes carry more weight, because the local
+    interior/exterior split at the edge is the more specific evidence; the
+    wider probes supply the global enclosedness. Returns None when there is no
+    field, so the cue is a non-vote rather than a fabricated 0.
     """
-    if interior is None or not planes:
+    if field is None:
         return None
-    enc = interior.get("interior") if isinstance(interior, dict) else interior
-    if enc is None:
+    from mechanisms.enclosure.interior_field import ownership_from_enclosure
+    probes = tuple(getattr(P, "BO_SURROUND_PROBES", (1.0, 2.0, 4.0)))
+    if not probes:
         return None
-
-    def _s(key: str) -> Optional[float]:
-        p = planes.get(key)
-        if p is None:
-            return None
-        return interior_weighted_sample(p, enc, x, y, radius)
-
-    lum = _s("lum")
-    sat = _s("sat")
-    tc = _s("hue_cos")
-    ts = _s("hue_sin")
-    tex = _s("tex")
-    hue: Optional[float] = None
-    if tc is not None and ts is not None and (abs(tc) + abs(ts)) > 1e-12:
-        hue = float(math.atan2(ts, tc) % (2.0 * math.pi))
-    return {"lum": lum, "sat": sat, "hue": hue, "tex": tex}
-
-
-def _symmetry_measurements(pts):
-    """The symmetry SCORE and the symmetry AXIS ANGLE of a closed outline.
+    num = 0.0
+    den = 0.0
+    for k, scale in enumerate(probes):
+        probe = float(P.INTERIOR_PROBE_PX) * float(scale)
+        v = ownership_from_enclosure(field, point, normal, probe=probe)
+        w = 1.0 / (k + 1.0)
+        num += w * float(v)
+        den += w
+    if den <= 1e-12:
+        return None
+    return max(-1.0, min(1.0, num / den))
 ```
 
-### caller `lenses/v4.py:413-441` (references `_chamfer`)
+### caller `mechanisms/contours_ownership/fragment_ownership.py:592-620` (references `interior_field`)
 
 ```python
-    over the axes is below P.SYM_ISOTROPIC_SPREAD): there is no preferred
-    axis, and the emitter's lookup key keeps the undefined sentinel.
+      the owner is on when ``signed > 0``.
+    * ``turn`` -- signed discrete turn in TRAVEL order, normalised by pi/2
+      into [-1, 1].  Owner-relative curvature is ``turn * sign(signed)``.
+    * ``chain``, ``n_chain``, ``closed`` -- chain membership and closure.
+
+    These keys are derived from the same travel walk as ``signed``; adding
+    them changes no existing value.
     """
-    R = _resample_closed(pts, P.SYM_RESAMPLE_N)
-    if R is None:
-        return 0.0, None
-    R = R - R.mean(axis=0)
-    rms = math.sqrt(float((R ** 2).sum(axis=1).mean())) + 1e-12
-    tol = P.SYM_TAU * rms
-    scores = []
-    for k in range(P.SYM_N_AXES):
-        phi = k * math.pi / P.SYM_N_AXES
-        c2, s2 = math.cos(2 * phi), math.sin(2 * phi)
-        M = np.array([[c2, s2], [s2, -c2]])
-        scores.append(max(0.0, 1.0 - _chamfer(R @ M.T, R) / tol))
-    best_k = int(np.argmax(scores))
-    spread = max(scores) - min(scores)
-    axis = (None if spread < P.SYM_ISOTROPIC_SPREAD
-            else best_k * math.pi / P.SYM_N_AXES)
-    return float(max(scores)), axis
+    if not chain_dets or not anchor_positions:
+        return []
 
+    lum = _luminance(observation)
+    interior = None
+    try:
+        from mechanisms.enclosure.interior_field import interior_field_for
+        interior = interior_field_for(observation, luminance=lum)
+    except Exception:
+        interior = None
+    median_wl = _median_wavelength(observation)
+    if median_wl is None or median_wl <= 0.0:
+        base = float(extraction_scale) if extraction_scale > 0.0 else 1.0
+        median_wl = base * 0.5
+    offset = float(PERPENDICULAR_SCALE) * float(median_wl)
+    tjs = _t_junctions(observation, t_junction_positions)
+    junction_radius = float(P.BO_PARTNER_RADIUS_SCALE) * offset
+    weights = _weights()
 
-def _region_shape_measurements(poly, observation, closed):
-    """The CONTINUOUS measurements behind the REGION_SHAPE slots.
-
-    polyline_shape_descriptor (lenses/derived_common.py) returns
-    only the BINS; the graded code needs the pre-quantisation values, so
-    they are recomputed here from the SAME polyline with the SAME formulas
-    (the curvature histogram, the shoelace area and the elongation
+    fragments: List[Dict[str, Any]] = []
+    for det in sorted(chain_dets, key=_detection_sort_key):
 ```
 
-### caller `p6ext/figure.py:47-75` (references `_diffuse_enclosure`)
+### caller `mechanisms/figure/figure.py:47-75` (references `_diffuse_enclosure`)
 
 ```python
   depth order of the seeded surface relative to the boundary).
@@ -1515,9 +1488,11 @@ def _region_shape_measurements(poly, observation, closed):
   spirit of the association field (Field, Hayes & Hess 1993); the
 ```
 
-### caller `p6ext/figure.py:94-122` (references `_enclosure_map`)
+### caller `mechanisms/figure/figure.py:92-120` (references `_enclosure_map`)
 
 ```python
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Sequence, Tuple
 import warnings
@@ -1528,11 +1503,9 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            distance_transform_edt, gaussian_filter, label,
                            sobel, uniform_filter)
 
-from matching.m70.placemap_v2_precompute import _rgb_to_lab
-from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
-                             CAUSE_MOTION_ONLY, CAUSE_MULTI,
-                             CAUSE_TEXTURE_ONLY, BoundaryLayers)
-from p6ext.enclosure import _enclosure_map
+from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MOTION_ONLY, CAUSE_MULTI, CAUSE_TEXTURE_ONLY, BoundaryLayers
+from mechanisms.enclosure.enclosure import _enclosure_map
 
 # cause code -> reporting barrier weight multiplier (luminance down)
 _CAUSE_W = {
@@ -1549,7 +1522,7 @@ class FigureConfig:
     """All thresholds of F.
 ```
 
-### caller `p6ext/figure.py:411-439` (references `_enclosure_map`)
+### caller `mechanisms/figure/figure.py:409-437` (references `_enclosure_map`)
 
 ```python
     off-object candidates survived both gates and locked F onto
@@ -1583,83 +1556,131 @@ class FigureConfig:
        tracks into coherent border chains that otherwise win
 ```
 
-### caller `perception/fragment_ownership.py:281-309` (references `interior_field`)
+### caller `mechanisms/fixed_features/v4.py:13-41` (references `interior_field`)
 
 ```python
+import mechanisms.contracts._text as P
 
-def _enclosure_cue(field: Optional[Dict[str, np.ndarray]],
-                   point: Tuple[float, float],
-                   normal: Tuple[float, float]) -> Optional[float]:
-    """Multi-scale interior-field difference across the edge.
+import mechanisms.fixed_features._anchors as _anchors
+from mechanisms.fixed_features.v2 import edge_association_strength
+_LENS_ANCHOR_RES = bool(getattr(__import__("parameters"), "LENS_ANCHOR_RESOLUTION", False))
+from mechanisms.contracts.place_key import salted_sig_hash
+from mechanisms.contracts.hashing import _detection_sort_key, _node_signature_hash, clamp, hash_64, serialize_int, serialize_tuple, serialize_value
+from mechanisms.contracts.quantize import _aang, _opens_toward, carrier_to_tangent
+from mechanisms.contracts.types import Detection, EdgeType, TypedSignature
+from mechanisms.contracts.registries import ABSENT, is_absent, POPULATION_SLOTS, get_population_axes, population_axis, population_for_bins, population_for_slot_value, population_from_named_vectors, population_from_values, population_slot_vector, quantise, slot_axes
+from mechanisms.contracts.population import soft_bump_from_value
+from mechanisms.contracts.slots import slot_slice, slot_value
+from perception.contour_field import field_from_luminance  # noqa: F401
+from mechanisms.contours_ownership.chain_flanks import planes_from_rgb
+from mechanisms.enclosure.interior_field import interior_field_for, interior_weighted_sample
+from mechanisms.fixed_features.rich import texture_richness
+from perception.depth import (  # noqa: F401
+    _extract_member_anchors,
+    spatial_clustering,
+)
+from mechanisms.fixed_features.derived_common import CURVATURE_TEMPLATES, _canonical_curvature_sequence, _chamfer, _resample_closed, polyline_shape_descriptor, contour_self_symmetry, match_templates, qi, qi_circ, sample_curvature_profile
+from lenses.derived_base import (  # noqa: F401
+    HigherLens,
+)
 
-    The interior field is sampled at several probes (multiples of
-    INTERIOR_PROBE_PX). The nearer probes carry more weight, because the local
-    interior/exterior split at the edge is the more specific evidence; the
-    wider probes supply the global enclosedness. Returns None when there is no
-    field, so the cue is a non-vote rather than a fabricated 0.
-    """
-    if field is None:
-        return None
-    from perception.interior_field import ownership_from_enclosure
-    probes = tuple(getattr(P, "BO_SURROUND_PROBES", (1.0, 2.0, 4.0)))
-    if not probes:
-        return None
-    num = 0.0
-    den = 0.0
-    for k, scale in enumerate(probes):
-        probe = float(P.INTERIOR_PROBE_PX) * float(scale)
-        v = ownership_from_enclosure(field, point, normal, probe=probe)
-        w = 1.0 / (k + 1.0)
-        num += w * float(v)
-        den += w
-    if den <= 1e-12:
-        return None
-    return max(-1.0, min(1.0, num / den))
+# [UNIT TABLE] The unit tables of the classes this module emits, looked up BY
+# NAME, so the bins path and the graded population read the SAME declaration
+# of every quantity (unit, span, level count, quantiser).
+_SURFACE_SPEC = {s.name: s for s in POPULATION_SLOTS["SURFACE_PATCH"]}
 ```
 
-### caller `perception/fragment_ownership.py:594-622` (references `interior_field`)
+### caller `mechanisms/fixed_features/v4.py:336-364` (references `interior_weighted_sample`)
 
 ```python
-      the owner is on when ``signed > 0``.
-    * ``turn`` -- signed discrete turn in TRAVEL order, normalised by pi/2
-      into [-1, 1].  Owner-relative curvature is ``turn * sign(signed)``.
-    * ``chain``, ``n_chain``, ``closed`` -- chain membership and closure.
-
-    These keys are derived from the same travel walk as ``signed``; adding
-    them changes no existing value.
+    Returns None when there is no field/planes; a per-key None means that
+    plane's weighted mean had no support (all weights vanished) and the caller
+    keeps its own fallback -- never a fabricated zero.
     """
-    if not chain_dets or not anchor_positions:
-        return []
+    if interior is None or not planes:
+        return None
+    enc = interior.get("interior") if isinstance(interior, dict) else interior
+    if enc is None:
+        return None
 
-    lum = _luminance(observation)
-    interior = None
-    try:
-        from perception.interior_field import interior_field_for
-        interior = interior_field_for(observation, luminance=lum)
-    except Exception:
-        interior = None
-    median_wl = _median_wavelength(observation)
-    if median_wl is None or median_wl <= 0.0:
-        base = float(extraction_scale) if extraction_scale > 0.0 else 1.0
-        median_wl = base * 0.5
-    offset = float(PERPENDICULAR_SCALE) * float(median_wl)
-    tjs = _t_junctions(observation, t_junction_positions)
-    junction_radius = float(P.BO_PARTNER_RADIUS_SCALE) * offset
-    weights = _weights()
+    def _s(key: str) -> Optional[float]:
+        p = planes.get(key)
+        if p is None:
+            return None
+        return interior_weighted_sample(p, enc, x, y, radius)
 
-    fragments: List[Dict[str, Any]] = []
-    for det in sorted(chain_dets, key=_detection_sort_key):
+    lum = _s("lum")
+    sat = _s("sat")
+    tc = _s("hue_cos")
+    ts = _s("hue_sin")
+    tex = _s("tex")
+    hue: Optional[float] = None
+    if tc is not None and ts is not None and (abs(tc) + abs(ts)) > 1e-12:
+        hue = float(math.atan2(ts, tc) % (2.0 * math.pi))
+    return {"lum": lum, "sat": sat, "hue": hue, "tex": tex}
+
+
+def _symmetry_measurements(pts):
+    """The symmetry SCORE and the symmetry AXIS ANGLE of a closed outline.
+```
+
+### caller `mechanisms/fixed_features/v4.py:372-400` (references `_chamfer`)
+
+```python
+    over the axes is below P.SYM_ISOTROPIC_SPREAD): there is no preferred
+    axis, and the emitter's lookup key keeps the undefined sentinel.
+    """
+    R = _resample_closed(pts, P.SYM_RESAMPLE_N)
+    if R is None:
+        return 0.0, None
+    R = R - R.mean(axis=0)
+    rms = math.sqrt(float((R ** 2).sum(axis=1).mean())) + 1e-12
+    tol = P.SYM_TAU * rms
+    scores = []
+    for k in range(P.SYM_N_AXES):
+        phi = k * math.pi / P.SYM_N_AXES
+        c2, s2 = math.cos(2 * phi), math.sin(2 * phi)
+        M = np.array([[c2, s2], [s2, -c2]])
+        scores.append(max(0.0, 1.0 - _chamfer(R @ M.T, R) / tol))
+    best_k = int(np.argmax(scores))
+    spread = max(scores) - min(scores)
+    axis = (None if spread < P.SYM_ISOTROPIC_SPREAD
+            else best_k * math.pi / P.SYM_N_AXES)
+    return float(max(scores)), axis
+
+
+def _region_shape_measurements(poly, observation, closed):
+    """The CONTINUOUS measurements behind the REGION_SHAPE slots.
+
+    polyline_shape_descriptor (lenses/derived_common.py) returns
+    only the BINS; the graded code needs the pre-quantisation values, so
+    they are recomputed here from the SAME polyline with the SAME formulas
+    (the curvature histogram, the shoelace area and the elongation
 ```
 
 ## Pin tests (index only — bodies live in tests/)
 
+- `tests/test_atoms_part2.py`: `test_assign_splits_group_isolation_and_smoke`, `test_assign_splits_stable_under_group_addition`, `test_builder_rejects_unknown_pid_and_frame_reuse`, `test_carried_chains_excluded_from_consensus_voting`, `test_carried_excluded_from_support_and_pairs`, `test_clean_local_deformation_fires_geometric`, `test_detector_flat_image_grid_only`, `test_detector_rejects_3d_grey`, `test_detector_tiers_structure_determinism`, `test_fail_closed_mask_rejection`, `test_fit_affine_ls_matches_lstsq`, `test_flat_grid_chain_retires_after_bad_streak`, `test_grid_cell_corner_endpoint_claims_node_no_duplicate`, `test_grid_chain_keeps_lk_endpoint_not_lattice_node`, `test_high_fb_chains_excluded_from_consensus_voting`, `test_independent_affine_compensation_rejects_drift`, `test_interior_grid_pairs_via_global_consensus`, `test_isolated_point_gets_no_local_consensus`, `test_kf_err_evaluated_at_emitted_point`, `test_nonrigid_deformation_is_geometric`, `test_pan_jitter_08px_no_geometric_pairs`, `test_photometric_positives_colour_surface_only`, `test_pooled_noise_sigma_ignores_deformed_fits`, `test_redetect_requires_matching_kind`, `test_same_radius_matching_only`, `test_trackrow_schema_fields_exact`, `test_translated_clip_consecutive_noncarried_grid_rows`, `test_unlabelled_session_isolation`, `test_yield_reporting`, `test_zero_pairs_identical_frames_50`, `test_zero_pairs_pure_pan`
+- `tests/test_build_a1_contracts.py`: `test_absent_is_not_clamped_to_zero_in_texture_contrast`, `test_build_graph_mints_nodes_without_binder_edges`, `test_carrier_to_tangent_matches_gabor_bar_axis`, `test_contour_peak_slot_order_and_endpoint_clamping`, `test_curve_complex_template_hits_skip_absent_sequence_slots`, `test_junction_lens_absent_gaps_are_sentinel_and_none`, `test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize`, `test_population_distance_soft_bumps_are_not_uniform_for_small_axes`, `test_signed_curvature_sequence_on_circle_arc_recovers_one_over_radius`, `test_unknown_sentinel_does_not_collide_with_edge_containment_side_keys`, `test_wrapped_bin_distance_wraps_before_min`
 - `tests/test_build_f3_audit_fixes.py`: `test_bent_beam_arc_not_beaten_by_s_bend`, `test_border_illuminant_abstains_on_black_border`, `test_bundle3d_accepts_v1_rejects_v2`, `test_color_constancy_linear_light_and_scale_unified`, `test_dense_field_luminance_orientation_is_chroma_free`, `test_extra_agreement_allowlist`, `test_f3b_proposal_matrix_ignores_masked_colour`, `test_f3b_vote_conflict_denominator_excludes_removed_colour`, `test_field_cache_key_uses_all_triple_components`, `test_motif_similarity_v1_and_fails_loud_on_mixed`, `test_pc_eval_motif_llr_symmetric_pairing`, `test_pc_eval_vote_conflict_raw_and_cache_keys`, `test_rgb_to_lab_scale_normalisation_is_unified`, `test_sample_lab_masks_invalid_pixels`, `test_selective_clip_thresholds_are_linear`, `test_surface_activity_is_pure_log_difference_no_floor`, `test_texture_barrier_absolute_floor`, `test_view_precompute_equivalence_and_speed`, `test_w_cross_has_no_w_th_factor`
+- `tests/test_build_g_warp_orbit.py`: `test_binder_module_is_deleted_and_unimported`, `test_bounded_local_warp_deleted`, `test_build_graph_mints_without_binder_edges`, `test_folded_attribute_never_claims_a_position`, `test_match_pair_orbit_wiring_and_graceful_abstention`, `test_orbit_depth_abstains_on_degenerate_view_change`, `test_orbit_depth_abstains_on_rigidity_violation`, `test_orbit_depth_recovers_depth_on_v1`
+- `tests/test_build_x.py`: `test_cov_ref_not_scaled_by_sigma`, `test_mask_place_map_helper_and_floor`, `test_phaseb_centered_depths_fall_back_to_ortho`, `test_refresh_2d_preserves_fg_mask_and_view_id`, `test_unobservable_hygiene_and_trust_bypass`
+- `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l13_amodal_metadata_only_and_gates`, `test_l13_flank_grade_dim0_is_luminance`, `test_l13_flank_tip_dim0_is_luminance_arithmetic_mean`, `test_l13_flank_tip_incoherent_values_do_not_abstain`, `test_l13_flank_tip_skipped_tip_member_keeps_all`, `test_l13_flank_tip_steps_back_one_member`, `test_l13_flat_flank_abstains_never_grade_one`, `test_l13_tangent_mismatch_rejects`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
 - `tests/test_l7_l8_l9_l15b_flags.py`: `test_all_new_flags_default_off`, `test_l15b_region_shape_shadow_attenuation`, `test_l15b_shadow_mean_accepts_array_points`, `test_l15b_surface_member_vertices_sampled`, `test_l15b_surface_shadow_attenuation`, `test_l7_age_once_per_call_and_permanence`, `test_l7_border_frac_veto_and_boundary`, `test_l7_enc_motion_or_rescue`, `test_l7_fg_motion_ego_compensation`, `test_l7_freeze_garbage_kwargs_never_raise`, `test_l7_frozen_guards_flagoff_freezes`, `test_l7_guard_parsers_reject_bool_and_inf`, `test_l7_hold_resets_veto_streak`, `test_l7_note_inert_when_flag_off`, `test_l7_periodic_reg_veto`, `test_l7_provisional_revocation_three_vetoes`, `test_l7_runner_freeze_helpers`, `test_l7_runner_tick_revokes_and_clears_z4_region`, `test_l7_static_tracks_do_not_rescue_low_enclosure`, `test_l7_step_frame_freeze_frame_not_aged`, `test_l8_build_place_map_descriptors_invariant`, `test_l8_interior_map_helper_contract`, `test_l8_nonfinite_interior_abstains`, `test_l8_place_figure_weight_cluttered`, `test_l8_reslice_child_passes_interior`, `test_l8_runner_info_floor`, `test_l8_step_frame_primary_build_passes_interior`, `test_l9_parts2d_live_resolution_in_motion_gate`, `test_l9_static_candidates_when_all_fg_lapsed`, `test_l9_static_readmit_blocked_unless_hold`, `test_l9_static_readmit_hold_admits_without_cold_effects`
 - `tests/test_lenses_audit_fixes.py`: `test_anchor_polarity_clamps_to_declared_span`, `test_anchor_polarity_non_finite_split_abstains`, `test_chain_clip_bin_rejects_bool_and_degenerate_span`, `test_contour_tangent_hairpin_one_sided_fallback`, `test_contour_tangent_is_local_and_ring_aware`, `test_contour_tangent_malformed_ordinal_skipped`, `test_contour_tangent_ring_matches_travel_members`, `test_contourlens_fg_gate_drops_u_contradicted_edge`, `test_contourlens_fg_gate_drops_v_only_contradicted_edge`, `test_contourlens_fg_gate_measures_from_bo_anchor_position`, `test_endstopped_argmax_ignores_low_energy_channels`, `test_endstopped_flat_plateau_emits_nothing`, `test_illusory_strength_is_clamped_before_bin_and_population`, `test_junction_lens_rejects_two_slot_rows`, `test_keypoint_nms_matches_reference_algorithm`, `test_keypoint_nms_non_positive_scales_do_not_produce_nan`, `test_open_polyline_endpoints_do_not_pollute_curvature_histogram`, `test_ownership_contradiction_helper`, `test_region_shape_fold_population_uses_bin_centre`, `test_surface_degraded_fallback_abstains_flat_on_absent_slots`, `test_surface_flank_none_hue_abstains_on_both_paths`, `test_surface_full_pooled_unpopulated_colour_still_governs`, `test_surface_partial_pooled_falls_back_per_axis_to_colour`, `test_surface_partial_pooled_unpopulated_colour_agrees_with_bins`, `test_surface_pooled_material_overrides_colour_in_bins`
 - `tests/test_m38_b_fixes.py`: `test_an_isoluminant_boundary_is_a_wall`, `test_an_unmeasured_hue_is_a_flat_axis_not_bin_zero`, `test_the_field_reads_the_observation_colour`, `test_the_grey_is_bt709_on_linear_light`
 - `tests/test_m53_part_a.py`: `test_a2_isoluminant_probe_chroma_vs_no_chroma`, `test_a4_surface_population_abstains_when_unmeasured`, `test_c3_texture_barrier_separates_orthogonal_gratings`
+- `tests/test_m57_endstop_strength.py`: `test_the_graded_strength_axis_separates_two_terminations_in_the_same_bin`, `test_the_strength_the_lens_reports_is_continuous`, `test_two_sharpnesses_give_different_endstopped_signatures`
+- `tests/test_m57_polarity_split.py`: `test_the_on_and_off_halves_are_separated_and_reach_the_class`, `test_the_reading_is_taken_at_the_subpixel_position`, `test_the_two_sides_of_a_stripe_have_opposite_polarity`
+- `tests/test_m57_scale_invariance.py`: `test_a_keypoint_is_found_at_the_same_relative_scale_at_every_size`, `test_the_endstopped_flank_length_scales_with_the_frame`, `test_the_sigma_ladder_is_the_same_ladder_in_object_units_at_every_size`
+- `tests/test_m57_surface_hue.py`: `test_a_colour_step_and_a_luminance_step_of_the_same_contrast_are_different_hues`, `test_the_flank_reports_its_own_hue_and_the_hue_step`, `test_the_surface_hue_population_follows_the_measured_hue`
+- `tests/test_m57_texture_colour_roles.py`: `test_colour_only_boundary_fires_the_colour_role_and_not_the_texture_role`, `test_texture_only_boundary_fires_the_texture_role_and_not_the_colour_role`, `test_the_two_roles_carry_their_own_class_and_unit_table`
+- `tests/test_m63_d14_elongation_arm.py`: `test_unmeasured_elongation_preserves_peak_with_absent_slot`
+- `tests/test_m63_p0_chroma_wiring.py`: `test_chroma_credit_combined_with_luminance`
+- `tests/test_m64_phase2_2_chroma_polarity.py`: `test_polarity_uses_rich_summary_before_field`
 - `tests/test_p6ext_audit_fixes.py`: `test_belief_uses_live_evidence_only`, `test_enclosure_colour_fallback_is_2d`, `test_greedy_assignment_nan_row_cannot_steal_place`, `test_greyscale_store_prototype_is_Lstar`, `test_greyscale_texture_on_Lstar_scale`, `test_par_hard_stripping_all_seeds_abstains`, `test_ref2d_population_frame1_stamps`, `test_refresh_2d_inherits_ids_and_reuses_gate`, `test_refresh_2d_stub_maps_without_places`, `test_reinit_clears_positions_and_freeze_state`, `test_scale_helpers_dark_uint8_and_float01_agree`, `test_split_transfers_founded_and_canon_epoch`, `test_static_matched_entry_popped_on_early_return`, `test_step_frame_nan_bg_row`, `test_step_frame_nan_fg_row_alignment`, `test_tracked_view_input_legacy_str_keys`, `test_tracked_view_input_live_prune_keeps_sidecars`, `test_tracked_view_input_moves_unanchored_sidecars`, `test_verify_undercued_slot0_cannot_veto`
 - `tests/test_phaseB_figure.py`: `test_b3_fallback_excludes_neutral_abstain`, `test_disputed_head_admitted_by_enclosure_witness`, `test_disputed_witness_border_abstain_is_neutral`, `test_enclosure_abstains_at_frame_borders`, `test_fb_consistency_abstains_motion`, `test_motion_valid_mask_distinguishes_abstain`, `test_periodic_suppression_synthetic_and_default_off`, `test_phaseD_white_skip_and_stats_flush`, `test_phaseD_xray_harness_titles_axes_white`, `test_thin_ridge_assign_no_isotropic_widening`, `test_wall_blocks_disputed_head`, `test_xray_figure_panel_renders_runner_region`
+- `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z7c_reconcile.py`: `test_abstain_band_borderline_z7c`, `test_act_col_brown_on_blue_and_isoluminant`, `test_depth_order_near_is_not_figure`, `test_interior_field_dense_act_col_barrier`, `test_moving_head_still_torso_united_stripe_in_f_not_b`, `test_noncat_object_and_empty_scene_abstention`, `test_parallax_unobservable_and_invalid_inputs_abstain`, `test_shadow_hue_change_fails_part1`, `test_shadow_pure_cast_shadow_passes_both_parts`, `test_shadow_specular_highlight_and_flat`, `test_shadow_textured_dark_material_fails_part2`
 - `tests/test_z7d_enclosure_seeding.py`: `test_filter_seed_points_appearance_gate_and_abstentions`, `test_filter_seed_points_enclosure_gate_stops_poisoned_belief`, `test_filter_seed_points_rejects_off_object_distractors`, `test_fuse_gain_no_flood_when_consistency_negative`, `test_fuse_gain_vectorised_matches_scalar_reference`, `test_near_not_figure_regression`, `test_shadow_two_part_regressions`

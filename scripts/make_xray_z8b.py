@@ -29,10 +29,10 @@ import numpy as np
 import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from inspect_channels import load_frames
-from p6ext.consensus import compute_boundary_layers
+from mechanisms.consensus.consensus import compute_boundary_layers
 from collections import Counter
-from p6ext.enclosure import _diffuse_enclosure, _enclosure_map
-from matching.m70.placemap_v2_precompute import _view_precompute
+from mechanisms.enclosure.enclosure import _diffuse_enclosure, _enclosure_map
+from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
 
 _ap = argparse.ArgumentParser()
 _ap.add_argument('--trace-prefix', default='/tmp/z8b_trace_')
@@ -304,10 +304,10 @@ def render_parallax_strip():
     (c) convergent radial two-plane flow -> observable sign-
     correct WITHOUT any gyro witness (FOE branch);
     (d) pure yaw -> ego PLANAR_2D, dorsal abstains (0 false edges)."""
-    from matching.m70.contracts import Place, PlaceMap, PlaceReadouts
-    from matching.m70.dorsal import MotionField, Flow, GlobalMotion, motion_parallax_order, tracked
-    from p6ext.ego import EgoRegime, classify_ego_regime
-    from p6ext.figure import build_figure, rasterize_depth_order, seeds_from_points
+    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts
+    from mechanisms.motion_ego_rigidity.dorsal import MotionField, Flow, GlobalMotion, motion_parallax_order, tracked
+    from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime
+    from mechanisms.figure.figure import build_figure, rasterize_depth_order, seeds_from_points
     rng = np.random.default_rng(7)
     near = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
     far = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
@@ -392,9 +392,9 @@ def render_l3_strip():
     (COLOUR[7]=1) while luminance validity keeps BOUNDARY[16]>0.05
     at the rim and STRUCTURE nonzero."""
     import types as _t
-    from matching.m70 import placemap as PM
-    from matching.m70 import frontend as FE
-    from perception.filters import linear_grey
+    import mechanisms.channels_placemap.placemap as PM
+    import mechanisms.fixed_features.frontend as FE
+    from mechanisms.fixed_features.filters import linear_grey
     h, w = 192, 256
     rng = np.random.default_rng(11)
     img = np.full((h, w, 3), 128, dtype=np.uint8)

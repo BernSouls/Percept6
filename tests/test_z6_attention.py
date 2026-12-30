@@ -17,9 +17,7 @@ from types import SimpleNamespace as _NS
 import numpy as np
 import pytest
 
-from p6ext.memory_attention import (ALL_CUES, AttentionConfig,
-                                    MemoryAttention, PlaceSnapshot,
-                                    score_against)
+from mechanisms.attention_memory.memory_attention import ALL_CUES, AttentionConfig, MemoryAttention, PlaceSnapshot, score_against
 
 
 def _rng_rows(rng, n, d):
@@ -215,7 +213,7 @@ def test_occlusion_and_departure_honest(scene):
 
 # --------------------------------------------------------------- (6)
 def test_common_fate_border_outlier_cluster_split():
-    from matching.m70.dorsal import Component, _rigidity_split
+    from mechanisms.motion_ego_rigidity.dorsal import Component, _rigidity_split
     pts, vels, ids = [], [], []
     # head cluster A: tight grid, coherent velocity 2.0
     for j in range(3):
@@ -271,8 +269,8 @@ def _stub_pm(anchors, mats_rows, support=28.0):
 def test_runner_memory_expansion_widens_seed_region(scene):
     """Defect-2 mechanism: belief points only on the moving paw must
     not plunge the seeded region; bank-verified places widen it."""
-    from p6ext.memory_attention import AttentionConfig, try_snapshot
-    from p6ext.runner import Stage1Runner
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, try_snapshot
+    from mechanisms.orchestrator.runner import Stage1Runner
     anch, mats = scene
     r = Stage1Runner([])
     r._pm = _stub_pm(anch, mats)

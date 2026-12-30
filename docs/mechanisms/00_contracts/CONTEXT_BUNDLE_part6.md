@@ -1,35 +1,936 @@
-### caller `matching/m70/placemap_frame.py:132-160` (references `Place`)
+### caller `mechanisms/contours_ownership/chain_polylines.py:174-202` (references `PEAK_ANCHOR_BASE`)
 
 ```python
-    c = np.sum(pts * wts[:, None], axis=0) / tot
-    r = np.linalg.norm(pts - c, axis=1)
-    order = np.argsort(r, kind="mergesort")
-    cum = np.cumsum(wts[order]) / tot
-    p90_i = int(np.searchsorted(cum, 0.90))
-    p90 = float(r[order[min(p90_i, len(order) - 1)]])
-    extent = max(2.0 * p90, 8.0)
-    return c, extent, p90 * OBJECT_CORE_FRAC
+    if not closed or len(pts) < 3:
+        return (cx, cy, 0.0)
+    acc = 0.0
+    for i in range(len(pts) - 1):
+        acc += pts[i][0] * pts[i + 1][1] - pts[i + 1][0] * pts[i][1]
+    return (cx, cy, abs(acc) / 2.0)
 
 
-def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
-                         x: float, y: float, support_r: float,
-                         border_own: float = 0.0,
-                         interior_map: Optional[np.ndarray] = None) -> float:
-    """Soft mean figure map in the Place support disk.
+def member_entries(det: Any,
+                   anchor_positions: Optional[Dict[Any, Any]]
+                   ) -> List[Tuple[int, Tuple[float, float]]]:
+    """(peak_index, (x, y)) per member, in the chain's own rho order.
 
-    When the frame backdrop is uniform, the map's disk mean is combined with
-    signed border ownership (when a nearby BORDER_OWNERSHIP measurement
-    exists) as an interior cue.  A non-uniform border previously abstained
-    -> 1.0; [Part 4] the enclosure interior field now unconditionally
-    replaces that abstention (verified non-saturating; see
-    runner._l8_interior_map): ``enc_disk`` is the interior-map disk mean; a
-    strong border-ownership signal (|own| > 0.125) blends it
-    70/30 with the ownership term.  Missing/mismatched interior
-    maps abstain to 1.0 exactly like legacy.  This touches ONLY
-    the returned figure_weight -- never BOUNDARY/SURFACE/STRUCTURE
-    descriptors or edge weights.
+    `peak_index` is the peak's index in the FIELD's peak list, recovered
+    from the anchor as `anchor - PEAK_ANCHOR_BASE`. That distinction
+    matters: the chain's rho order can arrive permuted, so positional index
+    in this list is arbitrary and must not be used for any tie-break. The
+    field peak index is the stable identity.
     """
-    if not uniform_border:
+    if det is None or anchor_positions is None:
+        return []
+    out: List[Tuple[int, Tuple[float, float]]] = []
+    base = int(P.PEAK_ANCHOR_BASE)
+    for role in getattr(det, "rho", ()) or ():
+        if len(role) < 2 or role[0] != "member":
+            continue
+        pos = anchor_positions.get(role[1])
+        if pos is None:
+            continue
+```
+
+### caller `mechanisms/contours_ownership/chain_polylines.py:487-515` (references `CHAIN_MIN_POLYLINE`)
+
+```python
+        a = pts[order[(i - 1) % n]]
+        b = pts[order[i]]
+        c = pts[order[(i + 1) % n]]
+        v1x, v1y = b[0] - a[0], b[1] - a[1]
+        v2x, v2y = c[0] - b[0], c[1] - b[1]
+        total += math.atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y)
+    if abs(abs(total) - 2.0 * math.pi) > 0.5 * math.pi:
+        return None
+    return order
+
+
+def chain_polyline_for_detection(
+    det: Any,
+    anchor_positions: Optional[Dict[Any, Any]],
+    min_points: int = CHAIN_MIN_POLYLINE,
+) -> Optional[Dict[str, Any]]:
+    """Everything the Shape lenses need, computed once per chain.
+
+    Returns a dict (or None when the chain is unusable) with:
+      points      ordered polyline
+      closed      ring flag (closure_bin on the PEAK_CHAIN signature)
+      curvatures  signed curvature sequence
+      curvature_hist  2*n_bins graded histogram
+      turns       raw turn angles
+      area        shoelace area (0 when open)
+      centroid    (cx, cy)
+      length      total Euclidean path length
+
+    Computing this once keeps the five Shape lenses from recomputing the
+```
+
+### caller `mechanisms/contours_ownership/fragment_ownership.py:54-82` (references `_detection_sort_key`)
+
+```python
+linking/descriptor property (perception/chain_flanks.py), not a side vote.
+
+All geometry is read from positions the lenses already maintain, so this module
+is testable without an image and deterministic: chains are visited in
+detection-sort order and every tie-break is explicit.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+import mechanisms.contracts._text as P
+
+from mechanisms.contracts.hashing import serialize_value, _detection_sort_key
+from mechanisms.contours_ownership.chain_flanks import ChannelSampler, PERPENDICULAR_SCALE
+from mechanisms.contours_ownership.chain_polylines import chain_is_closed, order_ring_positions
+from mechanisms.contours_ownership.ownership import combine_ownership_logodds, ownership_logodds, ownership_probability
+
+__all__ = [
+    "fragment_ownership_records",
+    "DEFAULT_WEIGHTS",
+]
+
+#: Fallback log-odds weights, used when `P.BO_LOGODDS_WEIGHTS` is absent.
+#: These are the seed values; the fitted values are produced by
+#: diagnostics/_round10_C_fit.py on the synthetic ground-truth corpus.
+DEFAULT_WEIGHTS: Dict[str, float] = {
+    "convexity": 1.0,
+```
+
+### caller `mechanisms/contours_ownership/fragment_ownership.py:86-114` (references `BO_LOGODDS_WEIGHTS`)
+
+```python
+
+#: |ownership| below this is treated as ambiguous: no side, and no edge step.
+_AMBIGUOUS = 0.02
+
+
+_WEIGHTS_CACHE: Optional[Dict[str, float]] = None
+_CALIBRATION_CACHE: Optional[Dict[str, float]] = None
+
+
+def _weights() -> Dict[str, float]:
+    """The log-odds cue weights, in precedence order.
+
+    1. the FITTED file (`parameters/_ownership_weights.json`), written by
+       diagnostics/_round10_C_fit.py -- logistic fit on the synthetic corpus;
+    2. the `P.BO_LOGODDS_WEIGHTS` override;
+    3. `DEFAULT_WEIGHTS` (the seeds, identical to the shipped parameter).
+    """
+    global _WEIGHTS_CACHE
+    if _WEIGHTS_CACHE is not None:
+        return dict(_WEIGHTS_CACHE)
+    fitted = None
+    try:
+        import json
+        import os
+        path = os.path.join(os.path.dirname(getattr(P, "__file__", "")),
+                            "_ownership_weights.json")
+        if os.path.isfile(path):
+            with open(path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+```
+
+### caller `mechanisms/contours_ownership/fragment_ownership.py:143-171` (references `BO_CALIBRATION_SLOPE`)
+
+```python
+        import json
+        import os
+        path = os.path.join(os.path.dirname(getattr(P, "__file__", "")),
+                            "_ownership_calibration.json")
+        if os.path.isfile(path):
+            with open(path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            got = data.get("logistic") if isinstance(data, dict) else None
+            if isinstance(got, dict):
+                fitted = {"slope": float(got.get("slope", 1.0)),
+                          "intercept": float(got.get("intercept", 0.0))}
+    except Exception:
+        fitted = None
+    if fitted is None:
+        fitted = {"slope": float(getattr(P, "BO_CALIBRATION_SLOPE", 1.0)),
+                  "intercept": float(getattr(P, "BO_CALIBRATION_INTERCEPT",
+                                              0.0))}
+    _CALIBRATION_CACHE = dict(fitted)
+    return dict(_CALIBRATION_CACHE)
+
+
+# -- geometry ---------------------------------------------------------------
+
+def _travel_members(det: Any, anchor_positions: Dict[Any, Any]):
+    """(anchors, positions, peak_indices, closed) in TRAVEL order.
+
+    Members are taken from the chain's rho roles in the order the emitter wrote
+    them. For a closed chain that order is index order, which is not a walk, so
+    the ring is reordered along the contour when a simple cycle is found; if it
+```
+
+### caller `mechanisms/diagnostics_eval/evaluation.py:13-41` (references `CHANNELS`)
+
+```python
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from time import perf_counter
+from functools import lru_cache
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+from PIL import Image
+
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as CT
+import mechanisms.channels_placemap.continuity as CON
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.similarity_scoring.motifs as MO
+import mechanisms.channels_placemap.placemap as PM
+import mechanisms.similarity_scoring.retrieval as RT
+import mechanisms.similarity_scoring.variable_similarity as VS
+from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+
+SIZE = 128
+FIT_OBJECTS = ("fit_ellipse", "fit_oval", "fit_square", "fit_triangle",
+               "fit_cross", "fit_tall")
+CONFIRM_OBJECTS = ("confirm_triangle", "confirm_cross")
+```
+
+### caller `mechanisms/diagnostics_eval/evaluation.py:167-195` (references `PlaceMap`)
+
+```python
+            masks[split][oid] = {}
+            views[split][oid] = {}
+            variants = (("base", "base", False), ("rot90", "rot90", False),
+                        ("warm", "warm", False), ("clutter", "clutter", True))
+            for vname, kind, clutter in variants:
+                if split == "fit" and vname == "clutter":
+                    continue
+                img, mask = render_scene(spec, kind, size, clutter=clutter)
+                views[split][oid][vname] = _build_vg(root, oid, vname, img)
+                masks[split][oid][vname] = mask
+    return {"views": views, "masks": masks, "size": int(size)}
+
+
+# ------------------------------------------------------------ BAG & helpers
+def bag_score(query_pm: PM.PlaceMap, cand_pm: PM.PlaceMap,
+              keep_channels: Optional[Sequence[str]] = None) -> float:
+    """Plain patch-matching baseline: bag-of-Places chamfer similarity."""
+    version = CT.descriptor_version_of_readouts(query_pm.readouts)
+    if CT.descriptor_version_of_readouts(cand_pm.readouts) != version:
+        raise ValueError("descriptor version mismatch in bag_score")
+    fa = RT.place_features(query_pm)
+    fb = RT.place_features(cand_pm)
+    kq = RT.PRE_GATE_KQ
+    q = fa[:int(kq)] if kq is not None and len(fa) > int(kq) else fa
+    c = fb
+    dims = CT.readout_dims_for(version)
+    slices = []
+    off = 0
+    for ch in CHANNELS:
+```
+
+### caller `mechanisms/diagnostics_eval/evaluation.py:213-241` (references `descriptor_version_for_dims`)
+
+```python
+        m = np.where(fin, part, 0.0).sum(axis=2) / np.maximum(cnt, 1)
+        ok = cnt > 0
+        sim_sum += np.where(ok, m, 0.0)
+        sim_cnt += ok
+    sim = sim_sum / np.maximum(sim_cnt, 1.0)
+    return float(sim.max(axis=1).mean())
+
+
+def _feature_row(scores: dict) -> np.ndarray:
+    fm = scores.get("feature_mse")
+    if fm is None:
+        raise ValueError("diagnostics missing feature_mse")
+    parts = []
+    try:
+        version = CT.descriptor_version_for_dims(
+            {ch: len(fm[ch]) for ch in CHANNELS})
+        temps = CT.readout_temperature_for(version)
+    except (ValueError, KeyError):
+        temps = CT.READOUT_TEMPERATURE
+    for ch in CHANNELS:
+        m = np.asarray(fm[ch], dtype=np.float64)
+        T = float(temps[ch])
+        parts.append(np.exp(-m / max(T, 1e-9)))
+    return np.concatenate(parts)
+
+
+def _edge_row(scores: dict) -> np.ndarray:
+    et = scores.get("edge_terms")
+    if isinstance(et, dict):
+```
+
+### caller `mechanisms/enclosure/interior_field.py:1-29` (references `INTERIOR_EDGE_PENALTY`)
+
+```python
+"""perception/interior_field.py -- bounded-diffusion interior/exterior field.
+
+THE GAP THIS FILLS. The representation had no per-pixel figure-ground signal:
+regions carried a single hard `interior=(x,y)` point from polygon containment
+(`perception/chain_regions.py`), and `BO_WEIGHTS` in `parameters/_text.py`
+(reserved keys `enclosure`, `convexity`, `symmetry`, ...) was DEFINED but never
+consumed by any lens. Enclosure -- "which side of this boundary is the object we
+own" -- therefore had no source.
+
+WHAT IT COMPUTES. A SOFT, signed interior(+)/exterior(-) scalar field. For every
+pixel we ask how much EXTRA path cost the edges impose on getting to the image
+frame, against the same trip through an edge-FREE image:
+
+    geo_barrier = geodesic distance from the frame where crossing an edge costs
+                  (1 + INTERIOR_EDGE_PENALTY * edge) per pixel entered,
+    geo_free    = the same geodesic distance when every pixel costs 1,
+    interior    = clip((geo_barrier - geo_free) / INTERIOR_ENCLOSURE_SCALE, 0, 1)
+    signed      = 2*interior - 1                     (+ inside, - outside)
+
+This is why it fills: any point sealed inside a closed high-edge boundary must
+pay the extra edge cost to escape, so its interiorness is > 0 across the WHOLE
+enclosed area. It is why a blank image reads 0 EVERYWHERE (the two trips are
+identical -- enclosure must be EARNED by edges, and a finite-A artifact of a
+naive bounded diffusion is impossible). And it is why the field is SOFT: the
+geodesic is computed on a coarse working grid and bilinearly upsampled, so the
+boundary transition is graded rather than a hard mask.
+
+WHY A BOUNDED DIFFUSION, NOT A HARMONIC SOLVE. The enclosure signal lives in the
+FINITE-TIME spread of the frame value; the steady state of `div(g grad u)=0` with
+```
+
+### caller `mechanisms/enclosure/interior_field.py:44-72` (references `INTERIOR_EDGE_PENALTY`)
+
+```python
+
+import hashlib
+import math
+import zlib
+from typing import Any, Dict, Optional, Tuple
+
+import numpy as np
+import mechanisms.contracts._text as P
+
+_INF = 1.0e18
+
+
+def _params() -> Tuple[float, float, int, int, float]:
+    return (
+        float(P.INTERIOR_EDGE_PENALTY),
+        float(P.INTERIOR_ENCLOSURE_SCALE),
+        int(P.INTERIOR_WORK_SIZE),
+        int(P.INTERIOR_FIELD_CACHE_SIZE),
+        float(P.INTERIOR_EDGE_FLOOR_PCT),
+    )
+
+
+def interior_fingerprint() -> str:
+    """Stable digest of everything that changes the field, so a cache keyed on
+    content hash can never hand back a field built under other parameters."""
+    extra = (getattr(P, "INTERIOR_EDGE_NOISE_K", 2.0),
+             getattr(P, "INTERIOR_EDGE_SCALE_PCT", 90.0),
+             #: [M38 / F8] the absolute floor and the chromatic barrier are part of the field's
+             #: identity: a cached field built without them must never be served under them.
+```
+
+### caller `mechanisms/enclosure/interior_field.py:75-103` (references `INTERIOR_EDGE_NOISE_K`)
+
+```python
+             #: [Build Z7f audit fix] the texture barrier changes the
+             #: field exactly like the chroma barrier does; a cache
+             #: keyed without it could serve a barrier-built field
+             #: under barrier-off parameters (and vice versa).
+             bool(getattr(P, "INTERIOR_TEXTURE_BARRIER", False)),
+             "v3-chroma-maxpool-cornercut")
+    return "|".join(str(v) for v in _params() + extra)
+
+
+def _normalise_magnitude(mag: np.ndarray) -> np.ndarray:
+    """A raw gradient magnitude -> [0, 1], against the FRAME'S OWN noise floor and edge scale."""
+    mag = np.asarray(mag, dtype=np.float64)
+    if mag.size == 0:
+        return np.zeros_like(mag)
+    k = float(getattr(P, "INTERIOR_EDGE_NOISE_K", 2.0))
+    top = float(getattr(P, "INTERIOR_EDGE_SCALE_PCT", 90.0))
+    med = float(np.median(mag))
+    mad = float(np.median(np.abs(mag - med)))
+    #: [M38 / F8] THE FLOOR HAS AN ABSOLUTE ANCHOR.  `median + k*1.4826*MAD` is RELATIVE: on a
+    #: plane with no gradient at all (an isoluminant frame, luminance span 1.5e-8) it still ranks
+    #: the float rounding errors and normalises the largest of them to a FULL-STRENGTH barrier --
+    #: measured: `edge.max() = 1.000` and 10 % of the frame above half scale on an image whose
+    #: luminance is constant.  Half a grey level is the smallest gradient this data can express,
+    #: so nothing below it is an edge, whatever the frame's own spread says.
+    floor = max(med + k * 1.4826 * mad,
+                float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0)))
+    above = mag[mag > floor]
+    if above.size == 0:
+        return np.zeros_like(mag)
+```
+
+### caller `mechanisms/fixed_features/_anchors.py:1-25` (references `PEAK_ANCHOR_BASE`)
+
+```python
+"""[M36/AUDIT-C2] ONE ANCHOR NAMESPACE PER LOOKUP.
+
+An anchor is only meaningful INSIDE the band of the layer that minted it, and the
+bands are disjoint by construction:
+
+===========================  =========================================
+producer                     alpha
+===========================  =========================================
+field-tiling (Color,         ``u``, the region id (0 .. a few hundred)
+Texture, Orientation)
+CONTOUR_PEAK                 ``PEAK_ANCHOR_BASE + i``                  (1e9 + i)
+BorderOwnership              the fragment's CONTOUR_PEAK anchor        (1e9 + i)
+PEAK_CHAIN                   ``PEAK_ANCHOR_BASE + CHAIN_ANCHOR_OFFSET + k``
+Corner                       ``PEAK_ANCHOR_BASE + CORNER_ANCHOR_OFFSET + k``
+===========================  =========================================
+
+`PEAK_ANCHOR_BASE` is 1e9, `CHAIN_ANCHOR_OFFSET` is 1e5 and a frame has < 100
+peaks, so a chain anchor (1e9 + 100000 + k) can NEVER equal a peak anchor
+(1e9 + i < 1e9 + 100) or a region id.  Two consumers looked up across the bands:
+
+* `SurfaceLens` used the PEAK_CHAIN anchor for `bo_by`, `color_by` and `tex_by`
+  -- three different namespaces, and all three lookups miss on every row
+  (measured: 0 hits in 21 chain rows; `bo_field` empty, `c_det`/`t_det` None, so
+  every Surface fell through to the fallback material and the shape bin).
+* `ContourLens` used an ORIENTATION anchor (a region id) for `bo_by_anchor`,
+```
+
+### caller `mechanisms/fixed_features/_anchors.py:33-61` (references `PEAK_ANCHOR_BASE`)
+
+```python
+silent.
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+import mechanisms.contracts._text as P
+
+#: hits/misses per consumer, for a test or a report to read.
+ANCHOR_RESOLUTION: Dict[str, Dict[str, int]] = defaultdict(
+    lambda: {"hit": 0, "miss": 0})
+
+_PEAK_BASE = int(getattr(P, "PEAK_ANCHOR_BASE", 1000000000))
+_CHAIN_OFF = int(getattr(P, "CHAIN_ANCHOR_OFFSET", 100000))
+_CORNER_OFF = int(getattr(P, "CORNER_ANCHOR_OFFSET", 200000))
+
+
+def _count(name: str, hit: bool) -> None:
+    ANCHOR_RESOLUTION[name]["hit" if hit else "miss"] += 1
+
+
+def peak_band(anchor: Any) -> bool:
+    """True when `anchor` is a CONTOUR_PEAK / BorderOwnership anchor."""
+    return (isinstance(anchor, int) and not isinstance(anchor, bool)
+            and _PEAK_BASE <= anchor < _PEAK_BASE + _CHAIN_OFF)
+
+
+```
+
+### caller `mechanisms/fixed_features/base.py:1-23` (references `clamp`)
+
+```python
+"""Image lens execution, homeostasis, and polarity measurements."""
+
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+
+from mechanisms.contracts.hashing import clamp, hash_64, hash_64_signed, serialize_bytes, serialize_float, serialize_int, serialize_set, serialize_tuple, serialize_value
+from mechanisms.contracts.registries import ABSENT, CONSTITUTIONAL_RANGES, population_from_values, population_values_in_span
+from mechanisms.contracts.slots import slot_value
+from mechanisms.contracts.slots import slot_names, slot_slice, slot_value
+from mechanisms.contracts.schema import UNKNOWN
+from mechanisms.contracts.quantize import _MAX_BINS, _q_linear_safe, _q_signed, _q_unsigned, q_linear
+import numpy as np
+import mechanisms.contracts._text as P
+
+from mechanisms.contracts.types import TypedSignature, Detection
+from perception.polar import polar_boundary_fragments
+from scipy.ndimage import gaussian_filter
+
+
+def _second_peak(e: np.ndarray, min_sep: int = 2) -> Tuple[int, int, float]:
+```
+
+### caller `mechanisms/fixed_features/base.py:41-69` (references `EPSILON`)
+
+```python
+    It: np.ndarray,
+    dirs: Sequence[float],
+    rf_sigma: float,
+) -> np.ndarray:
+    """[AUDIT #13 FIX] Direction-energy POPULATION accumulated over the RF."""
+    return np.stack([
+        gaussian_filter(
+            np.maximum(0.0, -(Ix * math.cos(a) + Iy * math.sin(a)) * It),
+            rf_sigma,
+        )
+        for a in dirs
+    ])
+
+
+EPSILON = P.EPSILON
+
+_LENS_NAMES: Tuple[str, ...] = (
+    "Boundary",
+    "Color",
+    "Texture",
+    "Position",
+    "Onset",
+    "Orientation",
+    "Polarity",
+    "OrientationPol",
+)
+
+# [Fix 1 â€” V1 field tiling]
+# The 64-default is a global emission cap with no neural analog. V1
+```
+
+### caller `mechanisms/fixed_features/base.py:90-118` (references `PRESENCE_EMA_BETA`)
+
+```python
+
+_LENS_DETECTION_CAPS: Dict[str, int] = {
+    "Orientation": _FIELD_TILING_LENS_CAP,  # [v9] raised from 128; the
+                                            # 128 cap dropped 80-90% of
+                                            # gradient-gate survivors on
+                                            # GRID_N=32.
+    "Color": _FIELD_TILING_LENS_CAP,
+    "Texture": _FIELD_TILING_LENS_CAP,
+    "Position": _FIELD_TILING_LENS_CAP,
+    "Boundary": _FIELD_TILING_LENS_CAP,
+    "Polarity": _FIELD_TILING_LENS_CAP,  # [B.30] per-anchor field lens
+    "OrientationPol": _FIELD_TILING_LENS_CAP,  # [option (b)] per-anchor
+}
+_ONSET_WINDOW = 10  # Steps over which onset response decays
+# Presence EMA decay now lives in parameters.py as PRESENCE_EMA_BETA
+# (single source of truth with sensory_floor's خ²_T).
+
+
+# =============================================================================
+# LENS STATE
+# =============================================================================
+
+
+def _init_lens_state() -> Dict[str, Any]:
+    """Per-lens homeostatic state. Structurally identical to the binder
+    threshold mechanism of آ§2.7 (خ¸_channel_base, r_bar, C, F, M_prev)."""
+    return {
+        "theta": P.THETA_CHANNEL_BASE_INIT,
+        "r_bar": 0.0,
+```
+
+### caller `mechanisms/fixed_features/build.py:14-42` (references `Subgraph`)
+
+```python
+anchors, positions and signatures are unchanged) and simply never builds
+edges.  ``subgraph.edges`` / ``edge_params`` / ``weights`` come back empty.
+"""
+from __future__ import annotations
+
+import math
+import time
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from mechanisms.contracts.graph_types import Subgraph
+
+
+@dataclass
+class ImageGraph:
+    """One image's graph, in the exact types the matcher consumes."""
+
+    name: str
+    #: the pipeline's situation window (core.graph_types.Subgraph)
+    subgraph: Subgraph
+    #: node id -> (lens_type, TypedSignature)   (the SignatureProvider view)
+    sigs: Dict[int, Tuple[str, Any]]
+    #: node id -> observation anchor it was first bound from
+    node_anchor: Dict[int, Any]
+    #: [v2.2] node id -> (x, y) position recorded for EVERY graph node
+```
+
+### caller `mechanisms/fixed_features/build.py:102-130` (references `ConceptGraph`)
+
+```python
+            out.append((subtype, x, y, conf))
+    out.sort(key=lambda r: (round(r[2], 6), round(r[1], 6),
+                            r[0], -round(r[3], 9)))
+    return out
+
+
+def _remember_position(cg: Any, nid: int, det: Any,
+                       positions: Optional[Dict[Any, Tuple[float, ...]]]) -> None:
+    """Record ``det``'s (x, y) on node ``nid`` -- the old binder's gate, kept.
+
+    A detection that measured its own place (``_place_pos``) wins.  Otherwise
+    the step position map is consulted ONLY for place lenses while the place
+    layer is on, so a folded attribute node (one signature class standing for
+    dozens of locations) is never pinned to whichever anchor sorted first.
+    First write wins downstream (ConceptGraph), exactly as before.
+    """
+    p = getattr(det, "_place_pos", None)
+    if p is None:
+        if positions is None:
+            return
+        from mechanisms.contracts.place_key import is_place_lens, place_layer_on
+        k = str(getattr(det, "k", "") or "")
+        if k and not (place_layer_on() and is_place_lens(k)):
+            return
+        p = positions.get(getattr(det, "alpha", None))
+    if p is not None:
+        cg.note_pattern_node_position(nid, p)
+
+
+```
+
+### caller `mechanisms/fixed_features/build.py:141-169` (references `ConceptGraph`)
+
+```python
+    written, kept so the multi-step contract is unchanged).  The graph read
+    out is the LAST presentation's window, exactly as the single-step route
+    reads its one step.  ``n_steps = 1`` is the single-step route, unchanged.
+
+    ``trace``: a dict the caller owns; filled with the last step's working
+    objects (observation, concept graph, detections, the position maps, node
+    ids).  Diagnostics only.  (The pre-Build-G ``binder`` / ``channels_by_step``
+    trace keys are gone with the binder.)
+
+    ``record_co_located`` is accepted for backward compatibility and ignored:
+    the CO_LOCATED edge writer it instrumented was deleted with the binder;
+    ``co_located_raw`` is no longer produced.
+    """
+    import mechanisms.contracts._text as P
+    from mechanisms.contracts.concept_graph import ConceptGraph
+    from mechanisms.contracts.hashing import _detection_sort_key
+    from mechanisms.contracts.place_key import sig_hash_of
+    from dynamics.settle import SettleLoop
+    from mechanisms.fixed_features.higher import HigherLensTier, _HIGHER_LENS_OUTPUT_SORTED
+    from mechanisms.fixed_features.observation import derive_anchor_positions, derive_extraction_scale, make_signature_provider, observed_subgraph, surround_suppress
+    from mechanisms.fixed_features.derived_common import LENS_DECLARATION_BY_NAME, declared_lens_order, junction_alias, missing_inputs_runs_empty
+    from mechanisms.fixed_features.observation_2d import Observation2D
+
+    t_start = time.time()
+    n_steps = max(1, int(n_steps))
+    t = 0
+    cg = ConceptGraph()
+    host = HigherLensTier(cg)
+
+```
+
+### caller `mechanisms/fixed_features/cache.py:1-27` (references `settings_digest`)
+
+```python
+"""Local graph cache keyed by image content, settings, and writer sources."""
+from __future__ import annotations
+
+import hashlib
+import os
+import pickle
+from functools import lru_cache
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+import numpy as np
+
+from mechanisms.contracts.digests import settings_digest, source_digest
+from mechanisms.fixed_features.build import ImageGraph, build_graph
+from mechanisms.fixed_features.recipe import ensure_recipe
+
+ROOT = Path(__file__).resolve().parents[1]
+CACHE_DIR = Path(os.environ.get("PERCEPT_GRAPH_CACHE", ROOT / ".cache" / "graphcache"))
+_SOURCE_DIRS = ("core", "perception", "lenses", "graph", "dynamics", "parameters")
+_SOURCE_FILES = ("concept_graph.py",)
+
+
+def frontend_source_digest(root: Path = ROOT) -> str:
+    """Identify the entire graph writer, independent of matcher source."""
+    sources = list(_SOURCE_FILES)
+    for folder in _SOURCE_DIRS:
+        sources.extend(p.relative_to(root).as_posix() for p in (root / folder).glob("*.py"))
+```
+
+### caller `mechanisms/fixed_features/cache.py:29-57` (references `settings_digest`)
+
+```python
+
+
+@lru_cache(maxsize=1)
+def _loaded_source_digest() -> str:
+    # Runtime code was loaded from this checkout. A new process reads new code.
+    return frontend_source_digest()
+
+
+def key_for(image: np.ndarray) -> str:
+    image = np.ascontiguousarray(image)
+    ensure_recipe()
+    h = hashlib.sha256()
+    h.update(repr((image.dtype.str, image.shape)).encode())
+    h.update(_loaded_source_digest().encode())
+    h.update(settings_digest().encode())
+    h.update(image.tobytes())
+    return h.hexdigest()
+
+
+@lru_cache(maxsize=4)
+def _read_or_build(cache_dir: Path, key: str, shape: tuple[int, ...],
+                   dtype: str, pixels: bytes) -> ImageGraph:
+    path = cache_dir / f"{key}.pkl"
+    try:
+        with path.open("rb") as fh:
+            graph = pickle.load(fh)  # Local cache only; do not import external pickles.
+        if isinstance(graph, ImageGraph):
+            return graph
+    except (FileNotFoundError, EOFError, pickle.UnpicklingError, ImportError, AttributeError):
+```
+
+### caller `mechanisms/fixed_features/chain_lens.py:5-33` (references `PEAK_ANCHOR_BASE`)
+
+```python
+per chain, with rho roles linking it to its member CONTOUR_PEAKs.
+
+Why this exists
+---------------
+`form_chains` returns (indices, is_ring) tuples. A bare tuple is not visible
+to the graph: this lens emits a canonical chain detection with explicit
+membership roles. PeakLens owns member peak detections; the Binder resolves
+those roles into containment edges (container -> member).
+
+Anchor scheme
+-------------
+Peak and chain anchors are computed from their index in the field output, so
+any lens can reference one without a lookup table:
+
+    peak  i            -> PEAK_ANCHOR_BASE + i
+    chain ordinal k    -> PEAK_ANCHOR_BASE + CHAIN_ANCHOR_OFFSET + k
+
+PEAK_ANCHOR_BASE is far above any pipeline-internal anchor counter, so the
+field's anchors cannot collide with region anchors or binder synthesised
+anchors.
+
+Signature (arity 6, registered in core/registries.py)
+----------------------------------------------------
+    0 n_peaks_bin          graded  0..15   min(15, len(members))
+    1 mean_theta_bin       circular 12     circular mean of member thetas
+    2 theta_var_bin        graded  0..7    1 - |R_bar| bounded circular spread
+    3 closure_bin          binary          from form_chains' ring flag
+    4 curvature_summary_bin graded 0..7    mean |signed_curvature|
+    5 length_bin           graded  0..7    total length / (8 * median_wavelength)
+```
+
+### caller `mechanisms/fixed_features/chain_lens.py:108-136` (references `PEAK_ANCHOR_BASE`)
+
+```python
+              hi: float = 1.0) -> int:
+    """Clip a float into [lo, hi] and bin it into n_bins slots."""
+    # [Audit-2] bool is an int subclass (True would bin as 1.0) and a
+    # degenerate span has no bins to land in: both read as 0, matching
+    # corner_lens._clip_bin.
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or hi <= lo or not math.isfinite(float(value)):
+        return 0
+    v = min(hi, max(lo, float(value)))
+    q = int(math.floor((v - lo) / ((hi - lo) / float(n_bins))))
+    return min(n_bins - 1, max(0, q))
+
+
+def _peak_anchor(index: int) -> int:
+    return int(P.PEAK_ANCHOR_BASE) + int(index)
+
+
+def _chain_anchor(ordinal: int) -> int:
+    return int(P.PEAK_ANCHOR_BASE) + int(P.CHAIN_ANCHOR_OFFSET) + int(ordinal)
+
+
+class ChainLens(HigherLens):
+    """[A5] Field peak chains. Emits PEAK_CHAIN detections.
+
+    Reads the continuous contour field (peaks + end-stop), groups its peaks
+    into chains with perception.chain_formation.form_chains, and emits one
+    PEAK_CHAIN per chain with member roles pointing at the member peaks'
+    computed anchors. Members are consumed by the Binder's
+    `_run_peak_chain_orientation`, which turns them into CONTOUR_ORIENTATION
+```
+
+### caller `mechanisms/fixed_features/chain_lens.py:177-205` (references `Detection`)
+
+```python
+        wavelengths = 1.0 / np.maximum(arr, 1e-6)
+        wl = float(np.median(wavelengths))
+        if not math.isfinite(wl) or wl <= 0.0:
+            return None
+        return wl
+
+    # -- HigherLens API ---------------------------------------------------
+    def step(
+        self,
+        t: int,
+        concept_graph: Any,
+        sig_provider: Any,
+        anchor_positions: Dict[Any, Tuple[float, ...]],
+        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
+        current_detections: Dict[str, List[Detection]],
+        extraction_scale: float = 0.0,
+        envelope_mask: Optional[
+            Tuple[Tuple[float, float, float, float], ...]
+        ] = None,
+        observation: Optional[Any] = None,
+        luminance: Optional[Any] = None,
+        **kwargs: Any,
+    ) -> List[Detection]:
+        if observation is None and luminance is None:
+            # Nothing to extract from: neither an observation to inspect
+            # nor an image plane. Explicit luminance is sufficient on its
+            # own so callers on the region-construction path (which discard
+            # the image) can still drive the lens.
+            return []
+```
+
+### caller `mechanisms/fixed_features/derived_common.py:1-24` (references `carrier_to_tangent`)
+
+```python
+"""lenses/derived_common.py -- shared constants and helpers for the derived lenses (Move 3.5, part 2)."""
+from __future__ import annotations
+
+import numpy as np
+import math
+from collections import defaultdict
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Set, Tuple, Sequence
+import mechanisms.contracts._text as P
+from mechanisms.contracts.quantize import carrier_to_tangent
+from mechanisms.contracts.slots import orientation_theta_radians
+from mechanisms.contracts.registries import CONSTITUTIONAL_RANGES
+from mechanisms.contracts.types import Detection, EdgeType
+from mechanisms.contracts.spatial import _pos_dist
+from perception.depth import (  # noqa: F401
+    _extract_member_anchors,
+)
+from mechanisms.fixed_features.filters import _TINY
+
+
+EPSILON = 1e-9
+
+# =============================================================================
+# [P0-1] THE LENS INPUT CONTRACT -- ONE PLACE, READ BY THE PIPELINE
+```
+
+### caller `mechanisms/fixed_features/derived_common.py:54-82` (references `JUNCTION_FAMILY_EXTENSIONS`)
+
+```python
+# reproduces the shipped behaviour instead of replacing it.
+
+
+# [U20 LEAD 3] THE JUNCTION FAMILIES.
+#
+# A junction is not one feature: what a Corner, a T and a Y SHARE is only the
+# word "junction"; their presence conditions, content and adjacency patterns
+# are different features, so they are separate node kinds.  The generic
+# "Junction" kind survives as the RESIDUAL class (two-arm continuations,
+# four-arm crossings, five-plus stars, and the reflex three-arm figure) and as
+# the compatibility ALIAS in the shared detection dict: every reader that asks
+# for `current_detections["Junction"]` gets the union of the families plus the
+# residual, so no consumer silently loses junctions.
+JUNCTION_FAMILY_KINDS: Tuple[str, ...] = ("Corner", "T", "Y")
+from mechanisms.contracts.junction_families import JUNCTION_FAMILY_EXTENSIONS
+
+#: The residual, non-family junction kind (kept; never removed).
+JUNCTION_RESIDUAL_KIND = "Junction"
+
+#: Every kind the JunctionLens can emit.
+JUNCTION_EMITTED_KINDS: Tuple[str, ...] = (
+    JUNCTION_RESIDUAL_KIND,
+) + JUNCTION_FAMILY_KINDS + JUNCTION_FAMILY_EXTENSIONS
+
+
+_AREA_FROM_SHAPE = bool(getattr(__import__("parameters"), "LENS_AREA_FROM_SHAPE", False))
+
+
+def _image_area(observation) -> float:
+```
+
+### caller `mechanisms/fixed_features/derived_common.py:256-284` (references `JUNCTION_FAMILY_EXTENSIONS`)
+
+```python
+        # required alone -- the lens runs when EITHER is present -- because a
+        # modality may offer only one.
+        reads=("Orientation", "OrientationPol", "BorderOwnership",
+               "PEAK_CHAIN"),
+        required=(("Orientation", "OrientationPol"),),
+    ),
+    # Tier 2 -- 1D structural event (junction families + residual).
+    LensInputDeclaration(
+        name="Junction",
+        attribute="junction_lens",
+        # `produces="Junction"` is the ALIAS (families + residual).  The
+        # families are emitted under their own kinds and are listed so the
+        # contract test can see that the alias is not a lie.
+        produces="Junction",
+        also_produces=JUNCTION_FAMILY_KINDS + JUNCTION_FAMILY_EXTENSIONS,
+        # [U21 LEAD 1] the polarised family too: its pattern edges
+        # (ORIENTATION_BEND / ORIENTATION_JUNCTION) are laid over it.
+        reads=("Orientation", "OrientationPol"),
+        required=(("Orientation", "OrientationPol"),),
+    ),
+    # Tier 2 -- 1D structural event.
+    LensInputDeclaration(
+        name="Corner",
+        attribute="corner_lens",
+        produces="Corner",
+        reads=("PEAK_CHAIN",),
+        required=(("PEAK_CHAIN",),),
+    ),
+    # Tier 2 -- 1D structural event: a terminated ridge.
+```
+
+### caller `mechanisms/fixed_features/filters.py:4-32` (references `RETINAL_CENTER_SIGMA`)
+
+```python
+import numpy as np
+from scipy.ndimage import gaussian_filter
+from scipy.signal import fftconvolve as fftconvolve
+from scipy.ndimage import convolve as nd_convolve
+from scipy.fft import next_fast_len
+import math
+from dataclasses import dataclass
+from typing import Any
+import mechanisms.contracts._text as P
+
+def center_surround(lum, center_sigma=None, surround_sigma=None):
+    """Difference-of-Gaussians retinal receptive field. Zero-mean by
+    construction, so a uniform field produces no response."""
+    if center_sigma is None:
+        center_sigma = float(P.RETINAL_CENTER_SIGMA)
+    if surround_sigma is None:
+        surround_sigma = float(P.RETINAL_SURROUND_MULT) * center_sigma
+    c = gaussian_filter(lum.astype(np.float32),
+                        sigma=center_sigma, mode="reflect")
+    s = gaussian_filter(lum.astype(np.float32),
+                        sigma=surround_sigma, mode="reflect")
+    return (c - s).astype(np.float32)
+
+def split_on_off(lum, center_sigma=None):
+    """Split luminance into non-negative retinal ON and OFF channels."""
+    dog = center_surround(lum, center_sigma=center_sigma)
+    on = np.maximum(dog, 0.0).astype(np.float32)
+    off = np.maximum(-dog, 0.0).astype(np.float32)
+    return on, off
 ```
 
 ## Pin tests (index only — bodies live in tests/)
@@ -85,6 +986,7 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
 - `tests/test_m38_b_fixes.py`: `test_an_isoluminant_boundary_is_a_wall`, `test_an_unmeasured_hue_is_a_flat_axis_not_bin_zero`, `test_the_field_reads_the_observation_colour`, `test_the_grey_is_bt709_on_linear_light`
 - `tests/test_m39b_fixes.py`: `test_2_a_self_comparison_is_one_whenever_one_axis_is_informative`, `test_2_an_all_flat_population_is_undefined_not_zero_and_not_one`, `test_2_every_caller_handles_undefined`, `test_6a_the_blob_scale_is_the_detection_scale`, `test_6c_the_grey_switch_defaults_to_linear_and_is_not_run`
 - `tests/test_m40_fixes.py`: `test_6_axial_features_keeps_coherence`
+- `tests/test_m42_node_rule.py`: `test_the_rule_charges_the_candidate_through_its_weak_side`
 - `tests/test_m47_dense_vector.py`: `test_bin_index_average_would_have_said_the_opposite`
 - `tests/test_m47_pooling.py`: `test_place_pool_is_registered_in_all_four_tables`, `test_population_builds_and_is_round_trippable`, `test_unregistered_class_is_not_compared`
 - `tests/test_m49_schema.py`: `test_every_registered_class_is_reachable_through_the_single_entry_point`, `test_no_new_drift_appears`, `test_place_pool_is_coherent`, `test_the_range_relation_is_information_not_drift`, `test_the_schema_is_derived_from_the_tables_for_every_class`
@@ -99,18 +1001,22 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
 - `tests/test_m57_texture_colour_roles.py`: `test_colour_only_boundary_fires_the_colour_role_and_not_the_texture_role`, `test_texture_only_boundary_fires_the_texture_role_and_not_the_colour_role`, `test_the_two_roles_carry_their_own_class_and_unit_table`
 - `tests/test_m58_chromatic_field.py`: `test_chroma_class_is_registered_separately`, `test_dense_field_arity_is_unchanged`
 - `tests/test_m58_dead_slots.py`: `test_dlogsf_slot_is_signed_on_paper`, `test_dtheta_is_written_in_its_registered_span`, `test_the_emitter_writes_the_sign_the_slot_admits`, `test_the_slot_helper_can_produce_a_negative_value`
+- `tests/test_m58_no_lattice.py`: `test_a_constant_frame_emits_no_dense_nodes`, `test_no_grid_arange_is_used_for_seeding`, `test_the_lattice_parameter_has_no_live_consumer`
 - `tests/test_m60_p7_chroma.py`: `test_the_class_is_registered_with_the_kernel_it_will_be_compared_by`
 - `tests/test_m60_part2b_orientation_family.py`: `test_a_lens_that_runs_and_emits_nothing_is_not_silently_healthy`, `test_a_segment_detection_yields_a_representative`, `test_representatives_are_one_per_anchor_and_prefer_the_polarised_family`, `test_segment_admission_is_not_a_blanket_acceptance`, `test_the_orientation_family_admits_every_class_the_lens_emits`, `test_the_ran_empty_record_names_the_kind_and_the_input_counts`
 - `tests/test_m60c_c3_edges.py`: `test_a_bearing_is_axial_and_bounded`, `test_the_bearing_is_measured_in_the_source_tangent_frame`, `test_the_successor_switch_ships_on`
 - `tests/test_m60c_c4_abstain.py`: `test_a_real_turn_is_still_measured`, `test_an_empty_turn_is_absent_not_the_median_level`, `test_the_slot_count_is_unchanged`
+- `tests/test_m60c_c5_curvecomplex.py`: `test_the_anchor_is_unwrapped_from_the_role_tuple`
 - `tests/test_m60c_contour_units.py`: `test_a_half_cycle_jump_is_not_a_corner`, `test_a_sharp_corner_is_counted`, `test_a_straight_chain_records_no_corner`, `test_the_corner_count_varies_with_shape`, `test_the_threshold_is_a_fraction_of_pi_not_a_fraction_of_a_count`
 - `tests/test_m62_absent.py`: `test_canonical_curvature_allzero_splats_absent`, `test_canonical_curvature_empty_returns_absent`, `test_canonical_curvature_measured_slot_is_not_absent`, `test_null_reader_skips_absent_slots`
 - `tests/test_m62_r1g_reader.py`: `test_absent_slots_are_skipped`, `test_circular_wrap_reduces_distance`, `test_pair_null_handles_different_node_counts`, `test_range_normalisation_widens_tolerance`, `test_reader_matches_kernel_formula`
+- `tests/test_m63_audit_defects.py`: `test_m4_paired_ci_sign_convention`
 - `tests/test_m63_d14_elongation_arm.py`: `test_unmeasured_elongation_preserves_peak_with_absent_slot`
 - `tests/test_m63_d15_curve_edge_strength.py`: `test_fresh_edge_with_pending_signal_links_the_chain`
 - `tests/test_m63_d16_illusory_class.py`: `test_endstopped_and_illusory_theta_share_slot_index_today`, `test_illusory_pairing_reads_endstopped_class_for_input_theta`
 - `tests/test_m63_d17_polarity.py`: `test_mixed_type_anchor_keys_do_not_raise`, `test_no_duplicate_anchor_polarity_call`
 - `tests/test_m63_d19_texture_absent.py`: `test_edge_params_carries_absent_slot`, `test_unmeasured_texture_diff_is_unknown_not_zero`
+- `tests/test_m63_d21_chromatic_winner.py`: `test_symmetric_mask_selects_correct_winner`
 - `tests/test_m63_p0_chroma_wiring.py`: `test_chroma_credit_combined_with_luminance`
 - `tests/test_m64_phase2_2_chroma_polarity.py`: `test_polarity_uses_rich_summary_before_field`
 - `tests/test_m64_phase2_3_edge_slots_curve.py`: `test_curvature_chord_none_when_same_point`, `test_curve_complex_absent_members_excluded`, `test_curve_complex_all_absent_position_abstains`, `test_curve_complex_source_excludes_absent_in_max`, `test_derived_circular_radian_range_keeps_radians`, `test_derived_circular_slot_bin_count_metadata`, `test_derived_slots_quantise_correctly`, `test_derived_slots_registered_from_constitutional_ranges`, `test_orientation_texture_rich_left_unregistered`

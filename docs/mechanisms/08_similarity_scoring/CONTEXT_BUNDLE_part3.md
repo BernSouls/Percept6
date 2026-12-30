@@ -1,4 +1,4 @@
-### `matching/m70/motifs.py:1-356`
+### `mechanisms/similarity_scoring/motifs.py:1-357`
 
 ```python
 """Build B2: 3-Place motifs (center + two neighbours) and recurrence weights.
@@ -20,8 +20,9 @@ from typing import Any, Iterable, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import CHANNELS, contracts as C
-from matching.m70 import variable_similarity as VS
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as C
+import mechanisms.similarity_scoring.variable_similarity as VS
 
 TWO_PI = 2.0 * pi
 ANGLE_TOL = pi / 9.0
@@ -360,7 +361,7 @@ class MotifModel:
 
 ```
 
-### `matching/m70/pipeline.py:1-574`
+### `mechanisms/similarity_scoring/pipeline.py:1-574`
 
 ```python
 """Build B3: clean ordered wiring for the M70 retrieval/match pipeline.
@@ -387,16 +388,16 @@ from typing import Any, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import attention_wiring as AW
-from matching.m70 import bounded_knobs as BK
-from matching.m70 import contracts as CT
-from matching.m70 import query_weighting as QW
-from matching.m70 import retrieval as RT
-from matching.m70 import salience as SAL
-from matching.m70 import variable_similarity as VS
-from matching.m70.correspondence import NoCorrespondence, match_pair
-from matching.m70.correspondence_score import _unified_channel_sum
-from matching.m70.recognition import ViewGraph
+import mechanisms.attention_memory.attention_wiring as AW
+import mechanisms.similarity_scoring.bounded_knobs as BK
+import mechanisms.contracts.contracts as CT
+import mechanisms.similarity_scoring.query_weighting as QW
+import mechanisms.similarity_scoring.retrieval as RT
+import mechanisms.similarity_scoring.salience as SAL
+import mechanisms.similarity_scoring.variable_similarity as VS
+from mechanisms.similarity_scoring.correspondence import NoCorrespondence, match_pair
+from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 
 #: [Build J / L3] enrollment channel-weight bounds (same caps as the
@@ -766,7 +767,7 @@ def run_query(query: ViewGraph,
                 source_views=src_views))
     dorsal_state = {"used": False, "reason": "still_image_no_dorsal"}
     if config.video and config.motion_field is not None:
-        from matching.m70 import dorsal
+        import mechanisms.motion_ego_rigidity.dorsal as dorsal
         scene = dorsal.analyze(query.places, config.motion_field)
         dorsal_state = {"used": True, "reason": "video_motion_path",
                         "scene": scene}
@@ -940,7 +941,7 @@ def run_query(query: ViewGraph,
 
 ```
 
-### `matching/m70/query_weighting.py:1-707`
+### `mechanisms/similarity_scoring/query_weighting.py:1-707`
 
 ```python
 """Ranking only, after independent calibrated channel LLRs are available."""
@@ -951,7 +952,7 @@ from types import MappingProxyType
 import numpy as np
 
 try:
-    from matching.m70.contracts import CHANNELS
+    from mechanisms.contracts.contracts import CHANNELS
 except ModuleNotFoundError as exc:
     if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
         raise
@@ -1250,7 +1251,7 @@ def _repetition_channel(pm, channel, threshold, feature_scale=True):
         raise ValueError("threshold must be in [0, 1]")
     mat = np.asarray([getattr(r, channel.lower()) for r in pm.readouts],
                      dtype=float)
-    from matching.m70 import contracts as CT
+    import mechanisms.contracts.contracts as CT
     if feature_scale:
         version = CT.descriptor_version_of_readouts(pm.readouts)
         mat = mat / np.asarray(CT.readout_scales_for(version)[channel],
@@ -1341,7 +1342,7 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
         mat = np.asarray([getattr(r, ch.lower()) for r in pm.readouts], dtype=float)
         if not np.isfinite(mat).all():
             return _neutral_self_weights(pm, "invalid_query")
-        from matching.m70 import contracts as CT
+        import mechanisms.contracts.contracts as CT
         version = CT.descriptor_version_of_readouts(pm.readouts)
         scaled = mat / np.asarray(CT.readout_scales_for(version)[ch],
                                   dtype=float)
@@ -1653,7 +1654,7 @@ def condition_confidence(reliabilities, *, cohort_llrs=None,
 
 ```
 
-### `matching/m70/recognition.py:1-83`
+### `mechanisms/similarity_scoring/recognition.py:1-83`
 
 ```python
 """Public single-view path into the graded structural matcher."""
@@ -1662,12 +1663,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from matching.m70 import contracts as CT
-from matching.m70 import frontend
-from matching.m70.continuity import build_channel_geometries
-from matching.m70.contracts import COLOUR_CONSTANCY_MODES, ChannelGeometry, PlaceMap
-from matching.m70.correspondence import match_pair
-from matching.m70.placemap import build_place_map
+import mechanisms.contracts.contracts as CT
+import mechanisms.fixed_features.frontend as frontend
+from mechanisms.channels_placemap.continuity import build_channel_geometries
+from mechanisms.contracts.contracts import COLOUR_CONSTANCY_MODES, ChannelGeometry, PlaceMap
+from mechanisms.similarity_scoring.correspondence import match_pair
+from mechanisms.channels_placemap.placemap import build_place_map
 
 
 @dataclass(frozen=True)
@@ -1742,7 +1743,7 @@ def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
 
 ```
 
-### `matching/m70/retrieval.py:1-465`
+### `mechanisms/similarity_scoring/retrieval.py:1-463`
 
 ```python
 """[M70 / Item 5] coarse pre-gate + soft multi-view evidence pooling.
@@ -1767,10 +1768,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import contracts as CT
-from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
-                                    READOUT_DIMS, READOUT_SCALES,
-                                    READOUT_TEMPERATURE, PlaceMap)
+import mechanisms.contracts.contracts as CT
+from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_DIMS, READOUT_SCALES, READOUT_TEMPERATURE, PlaceMap
 
 def _version_from_width(width: int) -> str:
     """Recover descriptor version from the concatenated feature width."""
@@ -1779,7 +1778,7 @@ def _version_from_width(width: int) -> str:
         if sum(dims[ch] for ch in FEATURE_CHANNELS) == int(width):
             return ver
     raise ValueError("unknown feature width %r" % (width,))
-from matching.m70.placemap_frame import _in_region
+from mechanisms.channels_placemap.placemap_frame import _in_region
 
 __all__ = ["global_summary", "divisive_normalize", "pre_gate", "soft_pool",
            "place_features", "chamfer_distance", "coarse_gate",

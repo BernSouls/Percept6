@@ -29,7 +29,8 @@ cv2.setNumThreads(1)
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 
-from matching.atoms import detector, tracks  # noqa: E402
+import mechanisms.learned_atoms.detector as detector
+import mechanisms.learned_atoms.tracks as tracks
 
 LK_WIN = (25, 25)
 LK_CRITERIA = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01)

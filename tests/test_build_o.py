@@ -42,18 +42,18 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 
-from matching.m70 import contracts as C
-from matching.m70 import continuity as CT
-from matching.m70 import correspondence as COR
-from matching.m70 import frontend
-from matching.m70 import placemap as PM
-from matching.m70 import query_weighting as QW
-from matching.m70 import verify3d as V3
-from matching.m70 import bundle3d as B3D
-from matching.m70 import camera_adapter as CA
-from matching.m70.pipeline import fit_channel_weights_from_scores
-from matching.m70.placemap_readouts import _polarity_and_coherence
-from matching.m70.placemap_v2_precompute import _view_precompute
+import mechanisms.contracts.contracts as C
+import mechanisms.channels_placemap.continuity as CT
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.channels_placemap.placemap as PM
+import mechanisms.similarity_scoring.query_weighting as QW
+import mechanisms.geometry_3d.verify3d as V3
+import mechanisms.geometry_3d.bundle3d as B3D
+import mechanisms.geometry_3d.camera_adapter as CA
+from mechanisms.similarity_scoring.pipeline import fit_channel_weights_from_scores
+from mechanisms.channels_placemap.placemap_readouts import _polarity_and_coherence
+from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
 
 
 # ---------------------------------------------------------------- helpers
@@ -179,7 +179,7 @@ def test_chromatic_edge_opponent_signal_present():
     img = np.empty((h, w, 3), dtype=np.uint8)
     img[:, :64] = (200, 50, 50)    # sRGB L ~ 105
     img[:, 64:] = (50, 144, 50)    # sRGB L ~ 105 (isoluminant)
-    from perception.filters import linear_grey
+    from mechanisms.fixed_features.filters import linear_grey
     grey = linear_grey(img)        # build-path convention: linearized
     pc = _view_precompute(grey, img, 10.0)
     band = slice(58, 70)
@@ -587,7 +587,7 @@ def test_shading_continuity_abstains_on_zero_coherence():
     # near_th == 0 defaults) must NOT emit shading_continuity or
     # texture_consistent: cos(0)**2 == 1.0 fabricated agreement.
     # _near_ok (min coherence >= 0.1) gates the fallthrough emission.
-    from matching.m70 import continuity as CT
+    import mechanisms.channels_placemap.continuity as CT
     z = np.full((2, 33), 0.1)  # identical nonzero rows -> agr == 1.0
     base = dict(i=0, j=1, gap_n=1.0, bearing=0.0, dist=10.0, z_srf=z,
                 rough=np.array([0.05, 0.05]), act=np.array([0.2, 0.2]),
@@ -623,8 +623,8 @@ def test_pooled_tensor_not_gated_by_flat_anchor_pixel():
     # (which emitted parallel_edge).  The single-pixel any-channel
     # energy gate previously skipped pooling for such places.
     import types as _types
-    from matching.m70 import continuity as CT
-    from matching.m70 import frontend as _FE
+    import mechanisms.channels_placemap.continuity as CT
+    import mechanisms.fixed_features.frontend as _FE
     img = np.full((81, 121, 3), 60, dtype=np.uint8)
     img[40:, :, :] = 200  # horizontal edge at row 40
     vf = _FE.ViewFields(img, _types.SimpleNamespace(nodes=(), maps={}))

@@ -24,10 +24,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import parameters as P                                                          # noqa: E402
-from matching.m70 import contracts as C                                         # noqa: E402
-from matching.m70 import continuity as CT                                       # noqa: E402
-from matching.m70 import placemap as PM                                         # noqa: E402
+import mechanisms.contracts._text as P
+import mechanisms.contracts.contracts as C
+import mechanisms.channels_placemap.continuity as CT
+import mechanisms.channels_placemap.placemap as PM
 
 
 TWO_PI = 2.0 * math.pi

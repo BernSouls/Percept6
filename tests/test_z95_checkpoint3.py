@@ -9,7 +9,7 @@ F23 figure active-crop translation invariance (bit-preservation pin)
 """
 import numpy as np
 import pytest
-from matching.m70.correspondence_score import _extra_agreement
+from mechanisms.similarity_scoring.correspondence_score import _extra_agreement
 
 cv2 = pytest.importorskip("cv2")
 cv2.setNumThreads(1)
@@ -60,8 +60,8 @@ def test_f16_synthetic_smoke_runs():
 
 # ---------------------------------------------------------------- F20
 def test_f20_catchup_mint_when_texture_boundary_skipped():
-    import lenses.derived_common as DC
-    from graph.build import build_graph
+    import mechanisms.fixed_features.derived_common as DC
+    from mechanisms.fixed_features.build import build_graph
     rng = np.random.default_rng(2)
     h, w = 96, 128
     img = (120 + rng.normal(0, 18, (h, w, 1))
@@ -102,7 +102,7 @@ def _rot(ax, ang):
 
 
 def _bare_runner():
-    from p6ext import runner as R
+    import mechanisms.orchestrator.runner as R
     r = object.__new__(R.Stage1Runner)
     r._staged_scale = None
     r._staged_accept = None
@@ -114,7 +114,7 @@ def _bare_runner():
 
 
 def _twin_scene(nonplanar):
-    from matching.m70.verify3d import OrthographicPose
+    from mechanisms.geometry_3d.verify3d import OrthographicPose
     rng = np.random.default_rng(7)
     n = 24
     xy = rng.uniform(-40, 40, (n, 2))
@@ -153,7 +153,7 @@ def test_f21_planar_scene_still_verifies():
 
 # ---------------------------------------------------------------- F22
 def test_f22_extra_dict_cache_bounded():
-    from matching.m70.correspondence_proposals import _EXTRA_DICT_CACHE
+    from mechanisms.similarity_scoring.correspondence_proposals import _EXTRA_DICT_CACHE
     _EXTRA_DICT_CACHE.clear()
     ea = (("turn_rad", 0.1),)
     for i in range(5000):
@@ -170,8 +170,8 @@ def test_f23_crop_translation_invariance():
     # the same disk on the same noise field at two canvas offsets
     # yields masks equal under the shift (crop-border numerics
     # would show up as asymmetric leaks).
-    from p6ext.consensus import compute_boundary_layers
-    from p6ext.figure import build_figure, seeds_from_points
+    from mechanisms.consensus.consensus import compute_boundary_layers
+    from mechanisms.figure.figure import build_figure, seeds_from_points
     rng = np.random.default_rng(9)
     field = (120 + rng.normal(0, 10, (200, 260, 1))
              * np.ones((1, 1, 3))).clip(0, 255)

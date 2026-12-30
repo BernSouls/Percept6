@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from perception.filters import illuminant_estimate
+from mechanisms.fixed_features.filters import illuminant_estimate
 
 
 def test_illuminant_selects_linear_light_not_encoded_luma():

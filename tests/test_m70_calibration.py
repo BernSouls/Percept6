@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import parameters as P                                        # noqa: E402
+import mechanisms.contracts._text as P
 
-from matching.m70 import calibration as CAL                   # noqa: E402
+import mechanisms.similarity_scoring.calibration as CAL
 
 
 def _signal_pair_values(n_same=160, n_cross=160, seed=7):

@@ -53,23 +53,23 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import frontend  # noqa: E402
-from matching.m70.placemap import build_place_map  # noqa: E402
-from matching.m70.pipeline import StoredObject  # noqa: E402
-from matching.m70.recognition import ViewGraph  # noqa: E402
-from matching.m70.continuity import build_channel_geometries  # noqa: E402
-from p6ext.deform import DeformGraph, fit_similarity_2d  # noqa: E402
-from p6ext.fg_split import _spread_cells, split_bg_fg  # noqa: E402,F401  [Z9 Part 2] moved; re-exported for harness compatibility
-import p6ext.runner as R  # noqa: E402
-from p6ext.runner import Stage1Runner  # noqa: E402
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.fixed_features.frontend as frontend
+from mechanisms.channels_placemap.placemap import build_place_map
+from mechanisms.similarity_scoring.pipeline import StoredObject
+from mechanisms.similarity_scoring.recognition import ViewGraph
+from mechanisms.channels_placemap.continuity import build_channel_geometries
+from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from mechanisms.motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
+import mechanisms.orchestrator.runner as R
+from mechanisms.orchestrator.runner import Stage1Runner
 from dataclasses import replace as _dc_replace  # noqa: E402
 from types import SimpleNamespace as _NS  # noqa: E402
-from matching.m70 import dorsal as _DOR  # noqa: E402
-from matching.m70 import bundle3d as _B3D  # noqa: E402
-from matching.m70 import camera_adapter as _CA  # noqa: E402
-from matching.m70.correspondence import match_pair as _match_pair  # noqa: E402
-from matching.m70.correspondence import NoCorrespondence as _NoCorr  # noqa: E402
+import mechanisms.motion_ego_rigidity.dorsal as _DOR
+import mechanisms.geometry_3d.bundle3d as _B3D
+import mechanisms.geometry_3d.camera_adapter as _CA
+from mechanisms.similarity_scoring.correspondence import match_pair as _match_pair
+from mechanisms.similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 
 
 def harness_profile():
@@ -1004,481 +1004,595 @@ if __name__ == "__main__":
 
 ```
 
-### `matching/m70/__init__.py:3-3` — const `CHANNELS`
+### `mechanisms/attention_memory/memory_attention.py:80-174` — class `AttentionConfig`
 
 ```python
-CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
+class AttentionConfig:
+    """Every knob of the memory-attention rule (Z5 literals retired
+    to here: relax 0.66 -> tau_relax_median, veto 0.50 ->
+    tau_veto_median, coast horizon 90 stays a runner gate-age
+    concern, pair floor 8 -> min_pairs)."""
+    min_places: int = 8
+    min_pairs: int = 8
+    coast_horizon_calls: int = 90
+    min_cues: int = 3
+    tau_relax_median: float = 0.62
+    tau_relax_mean: float = 0.645
+    # [Build Z7b] half-width of the borderline abstain band around
+    # tau_relax_median: entry medians inside
+    # [tau_relax_median - abstain_band, tau_relax_median + abstain_band]
+    # abstain ("borderline_band") instead of knife-edge relaxing or
+    # blindly holding.  Default 0.0 = disabled (Z6 contract preserved
+    # bit-for-bit); the runner enables 0.04.  Width evidence (Z7a
+    # traces, slot-0-relative): healthy-hold minima cat1 0.706 /
+    # cat5 0.655, historical wrong-pm point 0.61; untouched cat3 was
+    # NOT used to tune this (its 0.607 minimum is a check, not a fit).
+    abstain_band: float = 0.0
+    # [Build Z7f] bottom-up information-content floor for slot-0
+    # freezing: freeze_anchor defers (returns False, counted on
+    # MemoryAttention.deferred_low_info) while the candidate gated
+    # build's snapshot_richness is below this floor, instead of
+    # permanently locking slot 0 onto the first gated build even
+    # when it spans a flat, low-information uniform surface.
+    # Default 0.0 = disabled (Z6/Z7e contract preserved bit-for-bit:
+    # richness is below 0.0 never); the live runner opts in.
+    # Threshold evidence (fitted on synthetic archetypes + cat1/
+    # cat5 gated builds ONLY; cat3/white measured afterwards as
+    # untouched checks): with the audit-revised metric (stripped
+    # COLOUR MAD + local BOUNDARY variation) accepted freeze
+    # builds score cat1 t41 3.43 / cat5 t5 3.24; full gated-series
+    # minima 2.86 (cat1) / 2.44 (cat5).  The runner floor sits
+    # between the textured-flat synthetic archetype and the
+    # weakest gated cat build (see tests for the archetype values
+    # under this metric).
+    freeze_min_info: float = 0.0
+    # [Build Z7f audit revision] provisional warm-up: when the
+    # floor is enabled, slot 0 freezes only after this many
+    # CONSECUTIVE gated, richness-clearing frames whose stripped-
+    # COLOUR prototypes stay within freeze_proto_gate of the
+    # streak's first frame (common-fate/fg coherence proxy from
+    # existing mats).  A low-info gated frame or a prototype jump
+    # restarts the streak.  [Build Z7g bug #5] an UNGATED frame
+    # also resets it (note_ungated_frame, called by the runner):
+    # Z7f's neutral ungated handling let non-consecutive gated
+    # builds complete the streak.  Inert when freeze_min_info == 0
+    # (legacy).
+    # Consecutive-frame prototype distances on cat1/cat5 gated
+    # series: median ~0.9, p90 ~4-5, max 13.7 -- gate 15.0 sits
+    # just above the genuine-motion max.
+    freeze_warmup_frames: int = 3
+    freeze_proto_gate: float = 15.0
+    # [Build Z8d L7] pre-pop enclosure-contrast floor for slot-0
+    # freezing: when > 0, freeze_anchor additionally defers while
+    # the same-frame enclosure contrast at the candidate snapshot
+    # anchors (median enc_map at anchors minus frame-border
+    # median, measured by the RUNNER on the current frame -- never
+    # a stale t-1 map, never an F-mask enc-delta that cannot exist
+    # before the first pop) is below this floor.  Default 0.0 =
+    # disabled (legacy bit-for-bit); the live runner opts in at
+    # 0.05, calibrated from measured freeze-attempt contrasts:
+    # cat1 attempts 0.063-0.161 (its gated-snapshot contrast p50
+    # is ~0.01, so any floor >= ~0.1 would block slot 0
+    # indefinitely), cat5 >= 0.318, cat3 >= 0.485, white >= 0.912.
+    # The witness only ever DEFERS (streak reset, counted on
+    # deferred_low_enc); it never loosens the richness floor or
+    # the gating/warm-up guards, and an unmeasured contrast
+    # (None) never defers.
+    freeze_min_enc_contrast: float = 0.0
+    # [L7 completion; Part 4 split] the fg-motion enclosure rescue
+    # and the 10-frame provisional revocation (note_slot0_verdict)
+    # are UNCONDITIONAL.  The border-fraction deferral and the
+    # periodic-regularity (``median_reg``/L5c) deferral are DELETED:
+    # both blocked legitimate freezes (border-touching subjects;
+    # tabby fur rating 0.99 periodic).
+    tau_veto_median: float = 0.55
+    tau_veto_mean: float = 0.60
+    min_low_cues: int = 2
+    warn_floors: Tuple[Tuple[str, float], ...] = (
+        ("COLOUR", 0.80), ("SURFACE", 0.70), ("BOUNDARY", 0.60),
+        ("STRUCTURE", 0.55), ("COVERAGE", 0.62))
+    slot0_floor_median: float = 0.50
+    nonanchor_hold_median: float = 0.72
+    # keyframe bank
+    max_keyframes: int = 5
+    admit_median_min: float = 0.80
+    admit_mean_min: float = 0.78
+    admit_slot0_median_min: float = 0.65
+    admit_distinct_min: float = 0.15
+    # memory-verified region expansion (defect-2 repair)
+    expand_min_median: float = 0.60
+    expand_pair_structure_min: float = 0.30
 ```
 
-### `matching/m70/calibration.py:251-382` — def `fit_evidence`
+### `mechanisms/attention_memory/memory_attention.py:720-1202` — class `MemoryAttention`
 
 ```python
-def fit_evidence(values: Sequence[float], labels: Sequence[bool],
-                 objs_a: Sequence[str], objs_b: Sequence[str],
-                 channel: str, relation: str, *,
-                 alpha: Optional[float] = None,
-                 shrink: Optional[float] = None,
-                 max_abs_llr: Optional[float] = None,
-                 root: Optional[Path] = None) -> LLRCurve:
-    """Fit one monotone LLR curve on fit32 values (P0-1 + P0-2).
+class MemoryAttention:
+    """Pose-safe keyframe bank + multi-cue verdicts."""
 
-    CURVE-LEVEL zero-signal guard: no positive pairs, no negative pairs,
-    or < MIN_SUPPORT distinct objects overall -> exact neutral curve.
-    Otherwise quantile bins; EVERY bin (including pure tails) gets a
-    Jeffreys-smoothed log-odds; knots shrink by the bin's total distinct
-    objects and PAVA is weighted by pair counts (n_same + n_cross).
-    ``support`` = min(per-class distinct objects), audit-only.
+    def __init__(self, cfg: Optional[AttentionConfig] = None):
+        self.cfg = cfg or AttentionConfig()
+        self._bank: list = []
+        # [Build Z7f] freeze-guard observability: last candidate
+        # richness seen by freeze_anchor and how many gated
+        # candidates were deferred as low-information.
+        self.last_freeze_info: Optional[float] = None
+        self.deferred_low_info: int = 0
+        # [Build Z8d L7] enclosure-witness observability (mirror).
+        self.last_freeze_enc: Optional[float] = None
+        self.deferred_low_enc: int = 0
+        # [Build Z7f audit revision] warm-up streak observability.
+        self.freeze_streak: int = 0
+        self.deferred_warmup: int = 0
+        self._streak_proto: Optional[np.ndarray] = None
+        # [Part 4] provisional-revocation state (slot-0 age in frames
+        # since freeze, consecutive veto streak, revocation count).
+        # (deferred_border_frac / deferred_periodic_reg counters
+        # deleted with their guards.)
+        self.revoked_provisional: int = 0
+        self._slot0_age: int = 0
+        self._slot0_veto_streak: int = 0
 
-    [Build K / L2-fix; Part 4] smoothing is the SOLE path: ``alpha``
-    pseudo-count replacing ALPHA, ``shrink`` replacing SHRINK,
-    ``max_abs_llr`` hard bound on |LLR| (applied after PAVA; clipping
-    preserves monotonicity), and one monotone-preserving 3-tap
-    ([0.25, 0.5, 0.25]) smoothing pass over the PAVA knots so a
-    pure-tail jump ramps over neighbouring bins instead of stepping
-    at a single knot.  (The ``smooth_knots`` opt-in is deleted.)
-    """
-    vals = np.asarray(values, dtype=np.float64)
-    labs = np.asarray(labels, dtype=bool)
-    #: [Audit] drop non-finite evidence rows (aligned across vals /
-    #: labs / objs_a / objs_b) BEFORE the empty/single-class guard and
-    #: the length assert, so a NaN/inf pair can neither poison the
-    #: quantile bins nor masquerade as a class by itself.
-    _keep = np.isfinite(vals)
-    if not _keep.all():
-        vals = vals[_keep]
-        labs = labs[_keep]
-        objs_a = [o for o, _k in zip(objs_a, _keep) if _k]
-        objs_b = [o for o, _k in zip(objs_b, _keep) if _k]
-    if vals.size == 0 or not np.any(labs) or not np.any(~labs):
-        return LLRCurve.neutral(channel, relation)
-    assert len(objs_a) == len(objs_b) == vals.size
-    #: [P0-1 curve-level] too few distinct objects overall -> no evidence
-    if len(set(objs_a) | set(objs_b)) < MIN_SUPPORT:
-        return LLRCurve.neutral(channel, relation)
-
-    #: quantile edges on the pooled fit values (deduped, rounded -- M15);
-    #: [Part 2A1] FIT_NBINS levels warped toward 1 for tail resolution
-    _u = np.linspace(0.0, 1.0, FIT_NBINS + 1)
-    _levels = 1.0 - (1.0 - _u) ** 1.5
-    q = np.quantile(vals, _levels)
-    edges = np.unique(np.round(q, 10))
-    if edges.size < 3:
-        return LLRCurve.neutral(channel, relation)
-    k = edges.size - 1
-
-    n_same = np.zeros(k, dtype=np.int64)
-    n_cross = np.zeros(k, dtype=np.int64)
-    sup = np.zeros(k, dtype=np.int64)
-    tot = np.zeros(k, dtype=np.int64)
-    for b in range(k):
-        lo, hi = float(edges[b]), float(edges[b + 1])
-        #: outer bins are open-ended so M15's edge rounding can never drop
-        #: the min/max value out of every bin (counts must sum to n)
-        if k == 1:
-            mask = np.ones(vals.size, dtype=bool)
-        elif b == 0:
-            mask = vals < hi
-        elif b == k - 1:
-            mask = vals >= lo
-        else:
-            mask = (vals >= lo) & (vals < hi)
-        s_idx = np.flatnonzero(mask & labs)
-        c_idx = np.flatnonzero(mask & ~labs)
-        n_same[b] = s_idx.size
-        n_cross[b] = c_idx.size
-        #: [P0-1 audit] distinct objects per class (both endpoints count)
-        s_objs = {objs_a[i] for i in s_idx} | {objs_b[i] for i in s_idx}
-        c_objs = {objs_a[i] for i in c_idx} | {objs_b[i] for i in c_idx}
-        sup[b] = min(len(s_objs), len(c_objs))
-        #: [P0-2] TOTAL distinct objects in the bin -- the shrink weight
-        tot[b] = len(s_objs | c_objs)
-
-    a_s = ALPHA if alpha is None else float(alpha)
-    s_k = SHRINK if shrink is None else float(shrink)
-    if not (math.isfinite(a_s) and a_s > 0.0):
-        raise ValueError("alpha must be finite > 0, got %r" % (alpha,))
-    if not (math.isfinite(s_k) and s_k >= 0.0):
-        raise ValueError("shrink must be finite >= 0, got %r" % (shrink,))
-    cap = None
-    if max_abs_llr is not None:
-        cap = float(max_abs_llr)
-        if not (math.isfinite(cap) and cap >= 0.0):
-            raise ValueError("max_abs_llr must be finite >= 0, got %r"
-                             % (max_abs_llr,))
-    n_s = int(n_same.sum())
-    n_c = int(n_cross.sum())
-    raw = np.zeros(k, dtype=np.float64)
-    w = np.zeros(k, dtype=np.float64)
-    for b in range(k):
-        #: [bugfix] Jeffreys-smoothed log-odds for EVERY bin, pure tails
-        #: included (the old `continue` wiped exactly the most
-        #: discriminative bins and their evidence)
-        raw[b] = (math.log((n_same[b] + a_s) / (n_s + a_s * k))
-                  - math.log((n_cross[b] + a_s) / (n_c + a_s * k)))
-        #: PAVA weight = pair counts: empty/sparse knots never distort
-        #: well-supported neighbours
-        w[b] = float(n_same[b] + n_cross[b])
-    #: [P0-2] shrink by TOTAL bin distinct objects BEFORE the isotonic fit
-    #: (so PAVA's output stays non-decreasing; min(same,cross) here would
-    #: zero every pure-tail bin -- the Phase-B floor bug)
-    shrunk = [raw[b] * (tot[b] / (tot[b] + s_k)) for b in range(k)]
-    llr_list = _pava_non_decreasing(shrunk, w)
-    if len(llr_list) >= 3:  # [Part 4] knot smoothing sole path
-        #: [Build K] 3-tap smoothing of a non-decreasing sequence stays
-        #: non-decreasing (each output difference is a non-negative
-        #: combination of input differences) while spreading a tail
-        #: jump over the neighbouring knots.
-        sm = list(llr_list)
-        sm[0] = 0.75 * llr_list[0] + 0.25 * llr_list[1]
-        sm[-1] = 0.25 * llr_list[-2] + 0.75 * llr_list[-1]
-        for i in range(1, len(llr_list) - 1):
-            sm[i] = (0.25 * llr_list[i - 1] + 0.5 * llr_list[i]
-                     + 0.25 * llr_list[i + 1])
-        llr_list = sm
-    if cap is not None:
-        llr_list = [min(cap, max(-cap, float(x))) for x in llr_list]
-    llr = tuple(float(x) for x in llr_list)
-    return LLRCurve(channel=channel, relation=relation,
-                    edges=tuple(float(x) for x in edges),
-                    llr=llr,
-                    support=tuple(int(x) for x in sup),
-                    n_same=tuple(int(x) for x in n_same),
-                    n_cross=tuple(int(x) for x in n_cross),
-                    chance=0.0)
-```
-
-### `matching/m70/camera_adapter.py:139-353` — class `CameraTable`
-
-```python
-class CameraTable:
-    """Mapping of opaque ``view_id`` strings to :class:`CameraPose`."""
-
-    def __init__(self, poses: Iterable[CameraPose] = ()):
-        self._poses: Dict[str, CameraPose] = {}
-        for p in poses:
-            if not isinstance(p, CameraPose):
-                raise ValueError("CameraTable entries must be CameraPose")
-            if p.view_id in self._poses:
-                raise ValueError("duplicate view_id %r" % (p.view_id,))
-            self._poses[p.view_id] = p
-
-    # -- mapping protocol -------------------------------------------------
-    def __getitem__(self, view_id: str) -> CameraPose:
-        return self._poses[view_id]
-
-    def __contains__(self, view_id: str) -> bool:
-        return view_id in self._poses
-
-    def __iter__(self):
-        return iter(self._poses)
-
-    def __len__(self) -> int:
-        return len(self._poses)
-
-    def keys(self):
-        return self._poses.keys()
-
-    def items(self):
-        return self._poses.items()
-
-    def values(self):
-        return self._poses.values()
-
-    def get(self, view_id: str, default=None):
-        return self._poses.get(view_id, default)
+    # -- bank management -------------------------------------------------
+    @property
+    def bank_size(self) -> int:
+        return len(self._bank)
 
     @property
-    def view_ids(self) -> List[str]:
-        return sorted(self._poses.keys())
+    def has_anchor(self) -> bool:
+        return bool(self._bank)
 
-    def __repr__(self):
-        return "CameraTable(%d views)" % len(self._poses)
+    def freeze_anchor(self, snap: PlaceSnapshot,
+                      enc_contrast: Optional[float] = None, *,
+                      fg_motion_frac: Optional[float] = None) -> bool:
+        """Slot 0: frozen forever from the first verified seeded
+        build; never overwritten (anti-ratchet).
 
-    # -- loaders ------------------------------------------------------------
-    @classmethod
-    def from_colmap_txt(cls, images_path, cameras_path=None) -> "CameraTable":
-        """Parse COLMAP sparse text format.
-
-        ``images.txt``: ``#`` comment lines, then per image TWO lines:
-        line 1 ``IMAGE_ID QW QX QY QZ TX TY TZ CAMERA_ID NAME`` and
-        line 2 the 2D point observations (skipped here).  The
-        quaternion/translation map world -> camera
-        (``x_cam = R x_world + t``); the centre is ``C = -R^T t``.
-
-        ``cameras.txt`` (optional): ``CAMERA_ID MODEL WIDTH HEIGHT
-        PARAMS...`` -- intrinsics are attached to poses by camera id.
-        Malformed headers, non-finite quaternions/translations and
-        improper rotations raise ValueError.
-        """
-        intrinsics_by_cam: Dict[str, dict] = {}
-        if cameras_path is not None:
-            for line in Path(cameras_path).read_text("utf-8").splitlines():
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                tok = line.split()
-                if len(tok) < 4:
-                    raise ValueError("malformed cameras.txt line: %r" % line)
-                cam_id, model = tok[0], tok[1]
-                try:
-                    width, height = int(tok[2]), int(tok[3])
-                    params = [float(x) for x in tok[4:]]
-                except ValueError as exc:
-                    raise ValueError(
-                        "malformed cameras.txt line: %r" % line) from exc
-                if not all(math.isfinite(x) for x in params):
-                    raise ValueError("non-finite camera params: %r" % line)
-                intrinsics_by_cam[cam_id] = dict(
-                    model=model, width=width, height=height, params=params)
-        poses = []
-        lines = Path(images_path).read_text("utf-8").splitlines()
-        #: [Build O] explicit 2-line record state machine: a header
-        #: line (IMAGE_ID QW QX QY QZ TX TY TZ CAMERA_ID NAME, >= 10
-        #: tokens) is followed by exactly one 2D-points line (possibly
-        #: blank).  The old int(tok[0]) heuristic misread long numeric
-        #: points lines as headers and dropped images following a
-        #: blank points line.
-        expect_points = False
-        for raw in lines:
-            line = raw.strip()
-            if line.startswith("#"):
-                continue
-            if expect_points:
-                expect_points = False
-                continue  # the 2D-points line (any content, incl. blank)
-            if not line:
-                continue  # blank separator before a header
-            tok = line.split()
-            if len(tok) < 10:
-                raise ValueError("malformed images.txt header: %r" % line)
+        [Build Z7f] when ``cfg.freeze_min_info > 0`` the candidate
+        must also clear the bottom-up information-content floor
+        (:func:`snapshot_richness`): a low-information gated build
+        (places spanning one flat uniform surface) is DEFERRED --
+        counted on ``deferred_low_info``, richness recorded on
+        ``last_freeze_info`` -- and slot 0 stays open for a later,
+        richer seeded build instead of locking forever onto the
+        blanket.  Default floor 0.0 disables the guard entirely
+        (legacy behaviour bit-for-bit)."""
+        if self._bank or snap is None or not snap.gated:
+            return False
+        _floor = float(getattr(self.cfg, "freeze_min_info", 0.0) or 0.0)
+        _efloor = float(getattr(
+            self.cfg, "freeze_min_enc_contrast", 0.0) or 0.0)
+        _info = None
+        if _floor > 0.0 or _efloor > 0.0:
+            _info = snapshot_richness(snap)
+            self.last_freeze_info = _info
+        # [p6ext audit] _as_float hoisted above its first use so
+        # enc_contrast gets the same bool/finite guard as the
+        # other guard kwargs (was a raw float()).
+        def _as_float(_v):
+            # [Audit fix 4] bool is an int subclass (True -> 1.0
+            # would spuriously defer/rescue) and inf/nan are not
+            # measurements: both read as unmeasured (None).
+            if _v is None or isinstance(_v, bool):
+                return None
             try:
-                int(tok[0])
-                qw, qx, qy, qz = (float(tok[k]) for k in (1, 2, 3, 4))
-                tx, ty, tz = (float(tok[k]) for k in (5, 6, 7))
-            except ValueError as exc:
-                raise ValueError(
-                    "malformed images.txt header: %r" % line) from exc
-            cam_id, name = tok[8], tok[9]
-            if not all(math.isfinite(v)
-                       for v in (qw, qx, qy, qz, tx, ty, tz)):
-                raise ValueError("non-finite pose in images.txt: %r" % line)
-            R = quaternion_to_R(qw, qx, qy, qz)
-            t = np.array([tx, ty, tz], dtype=np.float64)
-            centre = tuple(float(x) for x in (-(R.T @ t)))
-            poses.append(CameraPose(
-                view_id=name, R=tuple(map(tuple, R)), centre=centre,
-                intrinsics=intrinsics_by_cam.get(cam_id)))
-            expect_points = True
-        if expect_points:
-            raise ValueError(
-                "images.txt ends after a header without its "
-                "2D-points line: %r" % (lines[-1].strip(),))
-        if not poses:
-            raise ValueError("no images parsed from %s" % (images_path,))
-        return cls(poses)
+                _val = float(_v)
+            except (TypeError, ValueError):
+                return None
+            return _val if math.isfinite(_val) else None
 
-    @classmethod
-    def from_co3d_annotations(cls, records_or_path, *,
-                              convention: str = "colmap"
-                              ) -> "CameraTable":
-        """Parse CO3D annotations into a CameraTable.
+        _enc_f = _as_float(enc_contrast)
+        if _enc_f is not None:
+            self.last_freeze_enc = _enc_f
+        # [Part 4] border-fraction and periodic-regularity (L5c)
+        # deferrals DELETED (see AttentionConfig note).  Unparseable
+        # guard kwargs read as unmeasured (None): they never rescue
+        # and must not raise out of freeze_anchor.
+        # [Build Z8d L7] independent enclosure witness: a
+        # near-zero-contrast candidate (anchors in open,
+        # unenclosed surface) defers slot 0 exactly like a
+        # low-information one.  Unmeasured (None) never defers.
+        # [L7 completion] OR-branch rescue: strong moving-foreground
+        # anchor coverage (>= 0.40) overrides the enclosure deferral
+        # (the candidate is anchored on the moving subject even
+        # though the frame enclosure contrast is low).
+        _enc_low = (_efloor > 0.0 and _enc_f is not None
+                    and _enc_f < _efloor)
+        _fmf = _as_float(fg_motion_frac)
+        _enc_rescue = (_fmf is not None and _fmf >= 0.40)  # [Part 4] unconditional
+        if _enc_low and not _enc_rescue:
+            self.deferred_low_enc += 1
+            self.freeze_streak = 0
+            self._streak_proto = None
+            return False
+        if _floor > 0.0:
+            if _info < _floor:
+                self.deferred_low_info += 1
+                self.freeze_streak = 0
+                self._streak_proto = None
+                return False
+            # [Build Z7f audit revision] provisional warm-up:
+            # require freeze_warmup_frames consecutive gated,
+            # richness-clearing frames with coherent stripped-
+            # COLOUR prototypes before the permanent freeze.
+            _warm = int(getattr(self.cfg, "freeze_warmup_frames", 3)
+                        or 0)
+            if _warm > 1:
+                _proto = _colour_prototype(snap)
+                _pgate = float(getattr(self.cfg, "freeze_proto_gate",
+                                       15.0))
+                if (_proto is not None and self._streak_proto is not None
+                        and float(np.linalg.norm(
+                            _proto - self._streak_proto)) > _pgate):
+                    # view changed under the streak: restart here
+                    self._streak_proto = _proto
+                    self.freeze_streak = 1
+                else:
+                    if self._streak_proto is None and _proto is not None:
+                        self._streak_proto = _proto
+                    self.freeze_streak += 1
+                if self.freeze_streak < _warm:
+                    self.deferred_warmup += 1
+                    return False
+        self._bank.append(snap)
+        # [L7 completion] the provisional-revocation clock starts
+        # at freeze (10 frames to prove slot 0, then permanent).
+        self._slot0_age = 0
+        self._slot0_veto_streak = 0
+        return True
 
-        Accepted inputs: a path (``.json`` / ``.jsonl`` / ``.jgz``
-        gzipped JSON), or a Python iterable of record dicts.  Records
-        may be CO3D category documents (``{"frames": [...]}``) or flat
-        per-frame dicts.  Per frame we read:
+    def note_slot0_verdict(self, verdict) -> bool:
+        """[L7 completion] once-per-frame slot-0 verdict ageing.
 
-        - view id: ``view_id``, else ``image.path``, else
-          ``image_name``/``image_id``;
-        - rotation: ``viewpoint.R`` / ``viewpoint.camera_R`` /
-          top-level ``camera_R`` / ``R`` (3x3 nested or flat-9);
-        - translation: ``viewpoint.T`` / ``viewpoint.camera_t`` /
-          top-level ``camera_t`` / ``T``;
-        - intrinsics (optional): ``focal_length`` and
-          ``principal_point`` as scalars or ``[fx, fy]`` / ``[px, py]``
-          pairs (finite positive values required).
+        The runner calls this AT MOST once per frame (never from
+        code paths that can run 0-2x per frame).  While the bank
+        is non-empty and the slot-0 age is under 10 frames, each
+        call ages slot 0 by one frame; at age 10 slot 0 is
+        permanent and verdicts have no effect.  Within the
+        provisional window: three CONSECUTIVE vetoes revoke the
+        provisional freeze (bank cleared, streak/age/proto reset,
+        ``revoked_provisional`` incremented, True returned so the
+        runner can drop dependent state immediately); a hold
+        resets the veto streak; an abstain neither increments nor
+        resets it (absence of evidence is not evidence either
+        way).  Inert (False, no state change) when the bank is empty.
+        [Part 4] unconditional (the L7 flag is deleted)."""
+        if not self._bank:
+            return False
+        if self._slot0_age >= 10:
+            return False                       # permanent after frame 10
+        self._slot0_age += 1
+        action = getattr(verdict, "action", None)
+        if action == "veto":
+            self._slot0_veto_streak += 1
+            if self._slot0_veto_streak >= 3:
+                self._bank.clear()
+                self.freeze_streak = 0
+                self._streak_proto = None
+                self._slot0_age = 0
+                self._slot0_veto_streak = 0
+                self.revoked_provisional += 1
+                return True
+        elif action == "hold":
+            self._slot0_veto_streak = 0
+        # abstain / unknown: streak untouched, never revokes here
+        return False
 
-        CONVENTIONS (explicit, ``convention=`` parameter):
+    def note_ungated_frame(self) -> None:
+        """[Build Z7g bug #5 fix] reset the provisional freeze
+        warm-up streak.  The warm-up requires CONSECUTIVE gated,
+        richness-clearing frames; Z7f left ungated frames neutral
+        (neither advancing nor resetting), so gated builds
+        separated by ungated frames could still complete a
+        'consecutive' streak.  The runner calls this on every
+        ungated frame before slot 0 freezes.  Once the bank is
+        frozen the streak is meaningless and untouched."""
+        if not self._bank:
+            self.freeze_streak = 0
+            self._streak_proto = None
 
-        - ``"colmap"`` (default): ``(R, T)`` is OpenCV/COLMAP
-          world-to-camera, ``x_cam = R @ x_world + T`` (+x right,
-          +y down, +z forward).  ``R_cv = R``, ``t_cv = T``,
-          centre ``C = -R^T T``.
-        - ``"pytorch3d"``: real CO3D v1/v2 annotations use the
-          PyTorch3D convention ``X_cam = X_world @ R_p3d + T``
-          (row-vector form; camera axes +x LEFT, +y UP, +z forward).
-          With the proper rotation ``D = diag(-1, -1, 1)`` mapping
-          p3d axes to OpenCV axes, ``R_cv = D @ R_p3d^T``,
-          ``t_cv = D @ T``, centre ``C = -R_cv^T t_cv = -R_p3d @ T``.
-          Use this for raw CO3D files.
+    def distinctness(self, cand: PlaceSnapshot) -> float:
+        """Fraction of candidate anchors with no bank anchor within
+        one support radius (0 when the bank is empty/unmeasured)."""
+        if not self._bank or cKDTree is None:
+            return 0.0
+        sup = float(cand.support_radius
+                    or self._bank[0].support_radius or 0.0)
+        if sup <= 0.0:
+            return 0.0
+        bank_anchors = np.vstack([e.anchors for e in self._bank])
+        tree = cKDTree(bank_anchors)
+        dist, _ = tree.query(cand.anchors, distance_upper_bound=sup)
+        return float((~np.isfinite(dist)).mean())
 
-        Either way the stored pose is OpenCV world-to-camera with
-        det(R) = +1 validated.  Unknown conventions, missing keys,
-        non-finite values and improper rotations raise ValueError.
-        The unit tests pin both orientations by projecting known
-        world points.
-        """
-        if convention not in ("colmap", "pytorch3d"):
-            raise ValueError(
-                "convention must be 'colmap' or 'pytorch3d' (got %r)"
-                % (convention,))
-        records = _co3d_records(records_or_path)
-        poses = []
-        for rec in records:
-            if not isinstance(rec, Mapping):
-                raise ValueError("CO3D record must be a mapping: %r"
-                                 % (type(rec),))
-            vid = (rec.get("view_id") or _dig(rec, "image", "path")
-                   or rec.get("image_name") or rec.get("image_id"))
-            if vid is None or str(vid) == "":
-                raise ValueError("CO3D record missing view id: %r"
-                                 % (sorted(rec.keys()),))
-            vp = rec.get("viewpoint") or {}
-            #: explicit None checks (never `or`): R/T may be np.ndarray
-            #: values whose truthiness is ambiguous [Build N].
-            Rraw = _first_present(vp, ("R", "camera_R"))
-            if Rraw is None:
-                Rraw = _first_present(rec, ("camera_R", "R"))
-            Traw = _first_present(vp, ("T", "camera_t"))
-            if Traw is None:
-                Traw = _first_present(rec, ("camera_t", "T"))
-            if Rraw is None or Traw is None:
-                raise ValueError(
-                    "CO3D record %r missing R/T (viewpoint.R/camera_R, "
-                    "viewpoint.T/camera_t)" % (vid,))
-            R_in = _as_rotation_3x3(Rraw, vid)
-            t_in = np.asarray(Traw, dtype=np.float64)
-            if t_in.shape != (3,) or not np.isfinite(t_in).all():
-                raise ValueError("CO3D translation for %r must be 3 "
-                                 "finite numbers" % (vid,))
-            if convention == "pytorch3d":
-                D = np.diag([-1.0, -1.0, 1.0])
-                R = validate_rotation(D @ R_in.T)
-                t = D @ t_in
-            else:
-                R, t = R_in, t_in
-            centre = tuple(float(x) for x in (-(R.T @ t)))
-            intr = _parse_co3d_intrinsics(vp, rec, vid)
-            poses.append(CameraPose(
-                view_id=str(vid), R=tuple(map(tuple, R)),
-                centre=centre, intrinsics=intr))
-        if not poses:
-            raise ValueError("no CO3D frames parsed")
-        return cls(poses)
-```
+    def consider_admission(
+            self, cand: PlaceSnapshot
+    ) -> Tuple[bool, AttentionVerdict, float]:
+        """Admit ``cand`` as a new keyframe iff it clearly verifies
+        against the bank AND is sufficiently distinct in layout.
+        Slot 0 must never be bypassed: with an empty bank this only
+        freezes the anchor (via :meth:`freeze_anchor` callers)."""
+        verdict = self.verify(cand)
+        distinct = self.distinctness(cand)
+        cfg = self.cfg
+        ok = (cand.gated and self._bank
+              and len(self._bank) < cfg.max_keyframes
+              and verdict.median_score is not None
+              and verdict.median_score >= cfg.admit_median_min
+              and (verdict.combined_score or 0.0) >= cfg.admit_mean_min
+              and (verdict.slot0_median is None
+                   or verdict.slot0_median >= cfg.admit_slot0_median_min)
+              and distinct >= cfg.admit_distinct_min)
+        if ok:
+            self._bank.append(cand)
+        return bool(ok), verdict, distinct
 
-### `matching/m70/camera_adapter.py:482-541` — def `build_frame_graph`
+    # -- verification ------------------------------------------------------
+    def _score_bank(self, cand: PlaceSnapshot) -> list:
+        return [score_against(entry, cand, self.cfg)
+                for entry in self._bank]
 
-```python
-def build_frame_graph(table: CameraTable, *, sin_min: float = 0.2,
-                      sin_max: float = 0.6, max_neighbors=None
-                      ) -> Dict[str, List[str]]:
-    """Parallax-band neighbor graph (replaces ``CHAIN_SEGMENT``).
-
-    For each ordered view pair (a, b): relative rotation
-    ``R_b @ R_a^T`` with angle theta, and optical-axis angle phi
-    between the cameras' world-frame z axes.  The edge a->b is kept
-    when ALL of: ``theta <= 90deg``, the optical axes share a
-    hemisphere (``dot(Ra[2], Rb[2]) > 0``),
-    ``sin_min <= sin(theta) <= sin_max``, and
-    ``sin(phi) >= sin_min``.  The angle cap + hemisphere clause are
-    essential [Build N]: sin(150deg) = 0.5 lies inside the band, so
-    a sin-only test admits 150-degree flips and opposite-hemisphere
-    axis pairs.  The axis clause rejects roll-only pairs (pure
-    rotation about the optical axis: theta can sit in-band while
-    parallax is exactly zero) and duplicate views (theta = 0).
-
-    Neighbors are sorted deterministically -- closest sin(theta) to
-    the band midpoint first, ties by view_id -- and optionally
-    truncated to ``max_neighbors``.  Every view appears as a key
-    (possibly with an empty neighbor list).
-    """
-    if not (math.isfinite(sin_min) and math.isfinite(sin_max)
-            and 0.0 <= sin_min <= sin_max <= 1.0):
-        raise ValueError("require 0 <= sin_min <= sin_max <= 1 finite")
-    if max_neighbors is not None and (not isinstance(max_neighbors, int)
-                                      or max_neighbors < 0):
-        raise ValueError("max_neighbors must be a non-negative int or None")
-    mid = 0.5 * (sin_min + sin_max)
-    ids = table.view_ids
-    graph: Dict[str, List[str]] = {}
-    for a in ids:
-        Ra = table[a].R_array
-        scored = []
-        for b in ids:
-            if b == a:
-                continue
-            Rb = table[b].R_array
-            rel = Rb @ Ra.T
-            theta = rotation_angle(rel)
-            s_rel = math.sin(theta)
-            axis_sin = float(np.linalg.norm(
-                np.cross(Ra[2], Rb[2])))
-            #: [Build N] sin alone is NOT enough: sin(150deg) = 0.5 sits
-            #: inside the band, so cap the angle at <= 90deg and require
-            #: the optical axes to share a hemisphere (dot > 0).  This
-            #: rejects 150deg flips and opposite-hemisphere axis pairs
-            #: (phi ~ 150deg, axis_sin = 0.5) that sin(theta) admits.
-            if (theta <= math.pi / 2.0
-                    and float(np.dot(Ra[2], Rb[2])) > 0.0
-                    and sin_min <= s_rel <= sin_max
-                    and axis_sin >= sin_min):
-                scored.append((abs(s_rel - mid), b))
-        scored.sort(key=lambda kv: (kv[0], kv[1]))
-        nbrs = [b for _d, b in scored]
-        if max_neighbors is not None:
-            nbrs = nbrs[:max_neighbors]
-        graph[a] = nbrs
-    return graph
-```
-
-### `matching/m70/camera_adapter.py:439-479` — def `normalize_scale`
-
-```python
-def normalize_scale(table: CameraTable, *, pin_depths=None
-                    ) -> Tuple[CameraTable, float]:
-    """Divide camera centres by a robust per-sequence scale.
-
-    Scale source (in order): the median of positive finite
-    ``pin_depths`` when supplied, else the median distance of camera
-    centres from their centroid.  Returns ``(new_table, scale)`` where
-    every centre is ``C / scale`` (translations scale identically,
-    ``t' = t / scale``).  Raises ValueError on non-finite/non-positive
-    scale or when no centres are available -- a silent wrong scale is
-    worse than a loud failure.
-    """
-    if pin_depths is not None:
-        vals = [float(x) for x in pin_depths
-                if x is not None and math.isfinite(float(x))
-                and float(x) > 0]
-        if not vals:
-            raise ValueError("pin_depths contains no positive finite value")
-        scale = float(np.median(vals))
-    else:
-        centres = [p.centre for p in table.values() if p.centre is not None]
-        if len(centres) < 2:
-            raise ValueError(
-                "centre-based scale needs >= 2 poses with centres "
-                "(or supply pin_depths)")
-        C = np.asarray(centres, dtype=np.float64)
-        d = np.linalg.norm(C - C.mean(axis=0), axis=1)
-        d = d[d > _EPS]
-        if d.size == 0:
-            raise ValueError("all camera centres coincide; scale undefined")
-        scale = float(np.median(d))
-    if not math.isfinite(scale) or scale <= _EPS:
-        raise ValueError("scale must be finite and > eps (got %r)" % scale)
-    out = []
-    for p in table.values():
-        if p.centre is None:
-            out.append(p)
+    def verify(self, cand: Optional[PlaceSnapshot]) -> AttentionVerdict:
+        """Best-entry multi-cue verdict for a candidate snapshot."""
+        cfg = self.cfg
+        base = AttentionVerdict(action="abstain", combined_score=None,
+                                median_score=None,
+                                cue_scores={c: None for c in ALL_CUES},
+                                active_kf_count=len(self._bank))
+        if cand is None:
+            base.reason = "bad_snapshot"
+            return base
+        if not self._bank:
+            base.reason = "no_bank"
+            return base
+        # [Build Z7e regime contract] A gated/ungated candidate
+        # mismatch no longer abstains wholesale.  Bank entries are
+        # frozen/admitted gated-only (descriptor regime pure), but
+        # LIVE builds are legitimately ungated whenever the motion
+        # gate abstains (cold start, still subject, caller fg mask)
+        # -- that is a production regime, not an error, and the Z7d
+        # harness's post-hoc snapshot-flag flips were papering over
+        # exactly this.  score_against abstains per-cue where the
+        # descriptor spaces genuinely differ (STRUCTURE: object
+        # frame + landmark-population density), while the patch-local
+        # cues (COLOUR/SURFACE/BOUNDARY) and COVERAGE remain
+        # comparable -- measured on same-image gated-vs-ungated
+        # builds: COLOUR 0.84 / SURFACE 1.00 / BOUNDARY 0.82.
+        # The verdict still carries regime_guarded=True whenever the
+        # surviving report was scored cross-regime, and min_cues /
+        # min_pairs abstentions below still apply unchanged.
+        # Cross-regime HOLDs are honoured; veto/relax downgrade to
+        # abstain further below (destructive actions need full-cue
+        # evidence).
+        scored = self._score_bank(cand)
+        slot0 = scored[0]
+        best_i, best = 0, slot0
+        for i, ps in enumerate(scored):
+            if ps.median is not None and (
+                    best.median is None or ps.median > best.median):
+                best_i, best = i, ps
+        avail = [best.cue_scores[c] for c in ALL_CUES
+                 if best.cue_scores.get(c) is not None]
+        base.cue_scores = dict(best.cue_scores)
+        base.n_matched = best.n_matched
+        base.best_kf = best_i if best.n_matched else None
+        base.slot0_median = slot0.median
+        base.regime_guarded = best.regime_guarded
+        base.active_kf_count = len(self._bank)
+        if best.n_matched < cfg.min_pairs:
+            base.reason = "too_few_pairs"
+            return base
+        if len(avail) < cfg.min_cues:
+            base.reason = "too_few_cues"
+            return base
+        # Anti-hostage combine across entries: the frozen anchor
+        # holds on its own verdict.  A non-anchor keyframe may
+        # rescue a pose the anchor no longer recognises only with
+        # a STRONG match (median >= nonanchor_hold_median) and
+        # only while the anchor does not egregiously disagree --
+        # a merely-adequate extra entry (cat5 wrong lock vs the
+        # legitimately admitted t49 keyframe: median 0.638 vs
+        # slot-0 0.607) must not vouch for a false lock.  An
+        # abstaining anchor (no measurable overlap, e.g. a rotated
+        # pose) does not block a strong keyframe rescue.
+        # [p6ext audit] an under-cued slot 0 (fewer available cues
+        # than cfg.min_cues -- a cross-regime or partially scored
+        # frozen anchor) abstains as too_few_cues without _classify:
+        # it must neither hold on its own nor veto/block a valid
+        # keyframe rescue via the floor-median test below.  A fully
+        # cued slot 0 keeps the _classify verdict (and its veto).
+        slot0_avail = [slot0.cue_scores[c] for c in ALL_CUES
+                       if slot0.cue_scores.get(c) is not None]
+        slot0_under_cued = len(slot0_avail) < cfg.min_cues
+        if slot0_under_cued:
+            slot0_action, slot0_reason = "abstain", "too_few_cues"
         else:
-            out.append(replace(p, centre=tuple(
-                float(x) / scale for x in p.centre)))
-    return CameraTable(out), scale
+            slot0_action, slot0_reason = _classify(slot0, cfg)
+        best_action, best_reason = _classify(best, cfg)
+        report, report_i = best, best_i
+        if slot0_action == "hold":
+            action, reason = "hold", "verified"
+            report, report_i = slot0, 0
+        elif best_action == "hold" and best_i != 0 \
+                and best.median is not None \
+                and best.median >= cfg.nonanchor_hold_median \
+                and (slot0_under_cued or slot0.median is None
+                     or slot0.median >= cfg.slot0_floor_median):
+            action, reason = "hold", "verified_keyframe"
+        elif slot0_action == "veto" and best_action == "veto":
+            action, reason = "veto", "multi_cue_veto"
+        elif slot0_action == "abstain" and best_action == "abstain":
+            if "borderline_band" in (slot0_reason, best_reason):
+                # [Build Z7b] scored but borderline: keep the best
+                # report (median/cues stay visible to consumers such
+                # as memory-verified seeding expansion).
+                action, reason = "abstain", "borderline_band"
+            else:
+                action, reason = "abstain", "unscorable"
+                report = None
+        elif slot0_action == "abstain" and best_action == "hold":
+            # [Build Z7a fix] unscorable anchor + merely-adequate
+            # non-anchor entry: neither verifies nor refutes --
+            # abstain honestly instead of falling through to relax.
+            # [Build Z7b] a borderline (band) anchor abstention is
+            # labelled as such rather than as unscorable.
+            if slot0_reason == "borderline_band":
+                action, reason = "abstain", "borderline_band"
+            else:
+                action, reason = "abstain", "anchor_unscorable_weak_keyframe"
+        elif slot0_action == "veto":
+            # [Build Z7f audit fix] the frozen anchor vetoes and no
+            # keyframe met the rescue bar above: the anchor's veto
+            # stands.  (Previously this fell into the generic else
+            # and emitted relax/"verified" -- _classify's hold
+            # reason leaking through a veto override.)
+            action, reason = "veto", "slot0_floor_failed"
+        else:
+            action, reason = "relax", best_reason
+        # [Build Z7e regime contract, safety half] cross-regime
+        # evidence may HOLD (positive match on the comparable cues)
+        # but may not VETO or RELAX: those are the destructive /
+        # region-releasing actions consumers act on (the motion
+        # gate clears its coasted region on veto), and they must
+        # rest on full-cue evidence.  A cross-regime veto/relax is
+        # downgraded to an honest abstention (median/cues stay
+        # visible for diagnostics; matched-anchor expansion is
+        # separately gated on hold, see matched_anchors).
+        if cand.gated != self._bank[0].gated \
+                and action in ("veto", "relax"):
+            action, reason = "abstain", "regime_guarded_abstain"
+        if report is not None:
+            base.cue_scores = dict(report.cue_scores)
+            base.n_matched = report.n_matched
+            base.best_kf = report_i if report.n_matched else None
+            base.regime_guarded = report.regime_guarded
+            base.median_score = report.median
+            base.combined_score = report.mean
+        else:
+            base.median_score = None
+            base.combined_score = None
+        base.action = action
+        base.reason = reason
+        return base
+
+    def matched_anchors(self, cand: Optional[PlaceSnapshot],
+                        verdict: Optional[AttentionVerdict] = None
+                        ) -> Optional[np.ndarray]:
+        """Current-map anchors verified against the bank (best
+        entry's greedy pairs, STRUCTURE-cosine gated when available)
+        -- the memory-verified cloud for region seeding.  None when
+        the candidate does not verify (never expand on faith)."""
+        if cand is None or not self._bank:
+            return None
+        if verdict is None:
+            verdict = self.verify(cand)
+        # [Build Z7e] cross-regime expansion requires an actual
+        # hold (borderline-band medians stay visible for same-
+        # regime consumers; cross-regime pairs have no STRUCTURE
+        # gate, so the verdict itself must carry the verification).
+        # [Build Z9.5 F4] hold required UNCONDITIONALLY: same-regime
+        # pairs DO have a STRUCTURE gate, but a same-regime veto /
+        # relax / abstain verdict means the bank entry contradicts
+        # the candidate -- expanding on it seeds the figure from a
+        # rejected snapshot (slot0 veto 0.301 must not expand kf1).
+        if verdict.action != "hold":
+            return None
+        if verdict.median_score is None \
+                or verdict.median_score < self.cfg.expand_min_median \
+                or verdict.best_kf is None:
+            return None
+        scored = self._score_bank(cand)
+        ps = scored[verdict.best_kf]
+        if ps.structure_cos is not None:
+            keep = ps.structure_cos >= self.cfg.expand_pair_structure_min
+            idx = ps.cand_idx[keep]
+        else:
+            idx = ps.cand_idx
+        if len(idx) < self.cfg.min_pairs:
+            return None
+        return cand.anchors[idx]
+
+    def matched_anchor_pairs(
+            self, cand: Optional[PlaceSnapshot],
+            verdict: Optional[AttentionVerdict] = None,
+            with_idx: bool = False
+            ) -> Optional[Tuple]:
+        """[Build Z7e] :meth:`matched_anchors` plus the per-pair
+        multi-cue descriptor cosine (median over the cues that
+        scored for that pair; STRUCTURE abstains cross-regime).
+
+        Returns ``(anchors, pair_cos)`` aligned row-for-row (plus
+        candidate-snapshot row indices when ``with_idx=True``, for
+        callers that intersect the pairs with a per-place mask
+        such as current-frame foreground identity), or ``None``
+        exactly when :meth:`matched_anchors` would return ``None``
+        (same verdict gates, same STRUCTURE pair gate).
+        The figure seed filter consumes ``pair_cos`` as its
+        appearance evidence (see ``figure.filter_seed_points``), so
+        the production path computes it here instead of callers
+        recomputing descriptor cosines ad hoc -- and, crucially,
+        with honest snapshot regime flags (no flag mutation)."""
+        if cand is None or not self._bank:
+            return None
+        if verdict is None:
+            verdict = self.verify(cand)
+        # [Build Z9.5 F4] hold required unconditionally (see
+        # matched_anchors); regime_guarded only affects cue gating.
+        if verdict.action != "hold":
+            return None
+        if verdict.median_score is None \
+                or verdict.median_score < self.cfg.expand_min_median \
+                or verdict.best_kf is None:
+            return None
+        scored = self._score_bank(cand)
+        ps = scored[verdict.best_kf]
+        ref = self._bank[verdict.best_kf]
+        if ps.structure_cos is not None:
+            keep = ps.structure_cos >= self.cfg.expand_pair_structure_min
+        else:
+            keep = np.ones(len(ps.cand_idx), bool)
+        idx = np.flatnonzero(keep)
+        if len(idx) < self.cfg.min_pairs:
+            return None
+        # per-pair median cosine over the scored descriptor cues
+        cols = []
+        for cue in DESCRIPTOR_CUES:
+            if ps.regime_guarded and cue == "STRUCTURE":
+                continue  # cross-regime: not comparable (see verify)
+            if cue == "COLOUR" and ref.mats[cue].shape[1] == 8:
+                # [Build Z7f audit fix] same v2 masking as
+                # score_against: metadata slots excluded, pairs
+                # without a chromatic measurement on both sides
+                # contribute NaN (nanmedian over remaining cues).
+                # [Phase A] v2-stub-only, as in score_against:
+                # production v1 COLOUR (61 dims) has no metadata
+                # tail and takes the plain full-width cosine.
+                _, cos = _median_cosine(
+                    ref.mats[cue], cand.mats[cue],
+                    ps.ref_idx, ps.cand_idx, 1,
+                    use_cols=slice(0, 6),
+                    pair_valid=_colour_pair_valid(
+                        ref.mats[cue], cand.mats[cue],
+                        ps.ref_idx, ps.cand_idx))
+            else:
+                _, cos = _median_cosine(ref.mats[cue], cand.mats[cue],
+                                        ps.ref_idx, ps.cand_idx, 1)
+            cols.append(cos)
+        if not cols:
+            return None
+        import warnings as _warnings
+        with _warnings.catch_warnings():
+            _warnings.simplefilter("ignore", RuntimeWarning)
+            pair_cos = np.nanmedian(np.vstack(cols), axis=0)
+        pair_cos = np.where(np.isfinite(pair_cos), pair_cos, 0.0)
+        sel = idx
+        if with_idx:
+            return (cand.anchors[ps.cand_idx[sel]], pair_cos[sel],
+                    ps.cand_idx[sel])
+        return cand.anchors[ps.cand_idx[sel]], pair_cos[sel]
 ```
 
-### `matching/m70/continuity.py:302-783` — def `build_channel_geometries`
+### `mechanisms/channels_placemap/continuity.py:299-780` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1509,8 +1623,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
-    from matching.m70.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
-    from matching.m70.placemap_v2_precompute import _view_precompute, colour_fields
+    from mechanisms.channels_placemap.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
+    from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute, colour_fields
 
     fields = frontend.load_fields(path) if view_fields is None else view_fields
     img, field = fields.image, fields.dense
@@ -1609,7 +1723,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             near_th[i] = float(_pol_i) % math.pi
         near_coh[i] = float(_coh_i)
 
-    from matching.m70 import contracts as CT
+    import mechanisms.contracts.contracts as CT
     descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
     #: [Part 3] v1-only: descriptor_version is validated by
     #: descriptor_version_of_readouts (v2 readouts now raise there).
@@ -1963,289 +2077,4 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         geoms[ch] = ChannelGeometry(channel=ch, view_id=pm.view_id,
                                     place_ids=ids, edges=tuple(new_edges))
     return geoms
-```
-
-### `matching/m70/contracts.py:328-447` — class `Place`
-
-```python
-class Place:
-    """One local Patch-Place in one view (Item 2's unit of shared identity)."""
-    place_id: str
-    view_id: str                    # f"{object_id}:{view_index}"
-    object_id: str
-    landmark: str                   # one of LANDMARK_FAMILIES
-    anchor: Tuple[float, float]     # pixel (x, y) in the view image
-    centroid: Tuple[float, float]   # perception-derived object centroid (pixel)
-    extent: float                   # active-object extent scale (px), > 0
-    frame_angle: float              # DIRECTED frame axis, canonical [0, 2*pi)
-    r_norm: float                   # object-centered radius, r/extent, >= 0
-    theta: float                    # object-centered angle in the directed frame, [0, 2*pi)
-    curvature_norm: float           # scale-normalized supporting curvature
-    n_rings: int                    # polar rings in the patch support
-    n_sectors: int                  # angular sectors per ring
-    #: [v2 / future fovea+3D hook] optional depth slot for the planned
-    #: motion-grouped sparse constellation (x, y, z, sigma_z).  Defaults are
-    #: inert 0.0: no 2D readout reads them yet, and no 3D machinery exists.
-    #:
-    #: [M70 Pack 1] ``observable_z`` is the observability gate for those
-    #: slots.  HAZARD: ``z = 0.0`` alone is a SENTINEL for "never lifted",
-    #: never a measurement of zero depth -- a reader MUST gate on
-    #: ``observable_z`` (set True only by a lift whose Depth.observable was
-    #: True) before trusting ``z`` / ``sigma_z``.  The default False keeps
-    #: every pre-Pack-1 dict / JSON / frozen artifact loading unchanged
-    #: (``from_dict`` reads the key with a False fallback, schema unchanged).
-    z: float = 0.0
-    sigma_z: float = 0.0
-    observable_z: bool = False
-    #: [Build A2] mask-free soft figure-ground weight in [0, 1].  1.0 means
-    #: the figure gate abstained (cluttered / non-uniform backdrop) or the
-    #: Place is fully figure; 0.0 means backdrop. Never a hard delete.
-    figure_weight: float = 1.0
-    #: [Build F2] boundary side-car flags carried on the Place for v2 edges
-    #: (corner/junction/border_own/t_junction/vertex_junction/termination).
-    #: Empty for v1 so the v1 serialized schema is byte-identical.
-    edge_flags: Tuple[Tuple[str, float], ...] = ()
-
-    def __post_init__(self) -> None:
-        for name in ("place_id", "view_id", "object_id"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        if self.landmark not in LANDMARK_FAMILIES:
-            raise ValueError("landmark %r not in %r" % (self.landmark, LANDMARK_FAMILIES))
-        object.__setattr__(self, "anchor", _f2(self.anchor, "anchor"))
-        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
-        ext = _finite(self.extent, "extent")
-        if ext <= 0.0:
-            raise ValueError("extent must be > 0, got %r" % (ext,))
-        object.__setattr__(self, "extent", ext)
-        object.__setattr__(self, "frame_angle", _mod2pi(self.frame_angle, "frame_angle"))
-        r = _finite(self.r_norm, "r_norm")
-        if r < 0.0:
-            raise ValueError("r_norm must be >= 0, got %r" % (r,))
-        object.__setattr__(self, "r_norm", r)
-        object.__setattr__(self, "theta", _mod2pi(self.theta, "theta"))
-        object.__setattr__(self, "curvature_norm", _finite(self.curvature_norm,
-                                                           "curvature_norm"))
-        z = _finite(self.z, "z")
-        sz = _finite(self.sigma_z, "sigma_z")
-        if sz < 0.0:
-            raise ValueError("sigma_z must be >= 0, got %r" % (sz,))
-        object.__setattr__(self, "z", z)
-        object.__setattr__(self, "sigma_z", sz)
-        if not isinstance(self.observable_z, bool):
-            raise ValueError("observable_z must be a JSON boolean")
-        if self.observable_z and (not math.isfinite(z) or not math.isfinite(sz)
-                                  or sz <= 0.0):
-            raise ValueError("observable depth requires finite z and sigma_z > 0")
-        fw = _finite(self.figure_weight, "figure_weight")
-        if fw < 0.0 or fw > 1.0:
-            raise ValueError("figure_weight must be in [0, 1], got %r" % (fw,))
-        object.__setattr__(self, "figure_weight", fw)
-        flags = tuple((str(k), _finite(v, "edge_flags"))
-                      for k, v in (self.edge_flags or ()))
-        object.__setattr__(self, "edge_flags", flags)
-        for name in ("n_rings", "n_sectors"):
-            n = int(getattr(self, name))
-            if n < 1:
-                raise ValueError("%s must be >= 1, got %r" % (name, getattr(self, name)))
-            object.__setattr__(self, name, n)
-
-    def to_dict(self) -> Dict[str, Any]:
-        out = {
-            "schema": SCHEMA_PLACE, "place_id": self.place_id, "view_id": self.view_id,
-            "object_id": self.object_id, "landmark": self.landmark,
-            "anchor": list(self.anchor), "centroid": list(self.centroid),
-            "extent": self.extent, "frame_angle": self.frame_angle,
-            "r_norm": self.r_norm, "theta": self.theta,
-            "curvature_norm": self.curvature_norm,
-            "n_rings": self.n_rings, "n_sectors": self.n_sectors,
-            "z": self.z, "sigma_z": self.sigma_z,
-            "observable_z": self.observable_z,
-            "figure_weight": self.figure_weight,
-        }
-        #: v1 keeps the exact old serialization; v2 side-car flags are added
-        #: only when present (atomic v2 metadata, no v1 schema break).
-        if self.edge_flags:
-            out["edge_flags"] = [[k, float(v)] for k, v in self.edge_flags]
-        return out
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "Place":
-        _schema(d, SCHEMA_PLACE)
-        return cls(place_id=d["place_id"], view_id=d["view_id"], object_id=d["object_id"],
-                   landmark=d["landmark"], anchor=tuple(d["anchor"]),
-                   centroid=tuple(d["centroid"]), extent=d["extent"],
-                   frame_angle=d["frame_angle"], r_norm=d["r_norm"], theta=d["theta"],
-                   curvature_norm=d["curvature_norm"], n_rings=int(d["n_rings"]),
-                   n_sectors=int(d["n_sectors"]), z=float(d.get("z", 0.0)),
-                   sigma_z=float(d.get("sigma_z", 0.0)),
-                   #: Older schema-v3 artifacts may omit this field.
-                   observable_z=(d.get("observable_z", False)
-                                 if isinstance(d.get("observable_z", False), bool)
-                                 else (_ for _ in ()).throw(ValueError(
-                                     "observable_z must be a JSON boolean"))),
-                   figure_weight=float(d.get("figure_weight", 1.0)),
-                   edge_flags=tuple((str(k), float(v)) for k, v in
-                                    (d.get("edge_flags") or ())))
-```
-
-### `matching/m70/contracts.py:770-856` — class `PlaceMap`
-
-```python
-class PlaceMap:
-    """One view's shared Place map: Places + their four-slot readouts.
-
-    ``centroid``/``extent`` are the perception-derived object frame the
-    scale-normalized storage is measured against; ``support_radius`` is the
-    patch disk (10-15% of the active object extent) every readout was pooled
-    in.  ``places`` and ``readouts`` are parallel, canonical (sorted by
-    place_id), and length-matched -- the shared identity Item 3's four
-    geometries are keyed by.
-    """
-    view_id: str
-    object_id: str
-    centroid: Tuple[float, float]
-    extent: float
-    support_radius: float
-    places: Tuple[Place, ...]
-    readouts: Tuple[PlaceReadouts, ...]
-    colour_constancy: str = "none"
-
-    def __post_init__(self) -> None:
-        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
-            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
-        for name in ("view_id", "object_id"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
-        ext = _finite(self.extent, "extent")
-        if ext <= 0.0:
-            raise ValueError("extent must be > 0, got %r" % (ext,))
-        object.__setattr__(self, "extent", ext)
-        sr = _finite(self.support_radius, "support_radius")
-        if sr <= 0.0:
-            raise ValueError("support_radius must be > 0, got %r" % (sr,))
-        object.__setattr__(self, "support_radius", sr)
-        places = tuple(self.places)
-        reads = tuple(self.readouts)
-        if not places:
-            raise ValueError("places must be non-empty")
-        if len(places) != len(reads):
-            raise ValueError("places/readouts length mismatch: %d vs %d"
-                             % (len(places), len(reads)))
-        order = sorted(range(len(places)), key=lambda i: places[i].place_id)
-        p2 = tuple(places[i] for i in order)
-        r2 = tuple(reads[i] for i in order)
-        seen = set()
-        for p, r in zip(p2, r2):
-            if p.place_id in seen:
-                raise ValueError("duplicate place_id %r" % (p.place_id,))
-            seen.add(p.place_id)
-            if r.place_id != p.place_id:
-                raise ValueError("readouts %r misaligned with place %r"
-                                 % (r.place_id, p.place_id))
-            if p.view_id != self.view_id:
-                raise ValueError("place %r belongs to %r, not this map's %r"
-                                 % (p.place_id, p.view_id, self.view_id))
-        object.__setattr__(self, "places", p2)
-        object.__setattr__(self, "readouts", r2)
-
-    @property
-    def place_ids(self) -> Tuple[str, ...]:
-        return tuple(p.place_id for p in self.places)
-
-    @property
-    def by_id(self) -> Dict[str, Place]:
-        return {p.place_id: p for p in self.places}
-
-    def readout_by_id(self) -> Dict[str, PlaceReadouts]:
-        return {r.place_id: r for r in self.readouts}
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_PLACEMAP, "view_id": self.view_id,
-                "object_id": self.object_id, "centroid": list(self.centroid),
-                "extent": self.extent, "support_radius": self.support_radius,
-                "places": [p.to_dict() for p in self.places],
-                "readouts": [r.to_dict() for r in self.readouts],
-                "colour_constancy": self.colour_constancy}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
-        _schema(d, SCHEMA_PLACEMAP)
-        return cls(view_id=d["view_id"], object_id=d["object_id"],
-                   centroid=tuple(d["centroid"]), extent=d["extent"],
-                   support_radius=d["support_radius"],
-                   places=tuple(Place.from_dict(p) for p in d["places"]),
-                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
-                   colour_constancy=d.get("colour_constancy", "none"))
-```
-
-### `matching/m70/contracts.py:451-498` — class `PlaceReadouts`
-
-```python
-class PlaceReadouts:
-    """The four separable per-Place channel readout vectors (Item 2 defines dims)."""
-    place_id: str
-    boundary: Tuple[float, ...]
-    colour: Tuple[float, ...]
-    surface: Tuple[float, ...]
-    structure: Tuple[float, ...]
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.place_id, str) or not self.place_id:
-            raise ValueError("place_id must be a non-empty string")
-        object.__setattr__(self, "boundary", _flist(self.boundary, "boundary"))
-        object.__setattr__(self, "colour", _flist(self.colour, "colour"))
-        object.__setattr__(self, "surface", _flist(self.surface, "surface"))
-        object.__setattr__(self, "structure", _flist(self.structure, "structure"))
-
-    def channel(self, name: str) -> Tuple[float, ...]:
-        """The one separable readout vector for ``name`` (no cross-channel view)."""
-        if name not in CHANNELS:
-            raise KeyError("unknown channel %r" % (name,))
-        return getattr(self, name.lower())
-
-    @property
-    def dims(self) -> Dict[str, int]:
-        return {c: len(getattr(self, c.lower())) for c in CHANNELS}
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_READOUTS, "place_id": self.place_id,
-                **{c.lower(): list(getattr(self, c.lower())) for c in CHANNELS}}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceReadouts":
-        _schema(d, SCHEMA_READOUTS)
-        out = cls(place_id=d["place_id"], boundary=tuple(d.get("boundary", ())),
-                  colour=tuple(d.get("colour", ())), surface=tuple(d.get("surface", ())),
-                  structure=tuple(d.get("structure", ())))
-        #: [Finding B] deserialization must not silently default missing /
-        #: short vectors to (): the channel contract is READOUT_DIMS and
-        #: [Build F] also accepts the clean v2 descriptor layout.
-        dims = {ch: len(getattr(out, ch.lower())) for ch in CHANNELS}
-        try:
-            descriptor_version_for_dims(dims)
-        except ValueError:
-            bad = {ch: dims[ch] for ch in CHANNELS
-                   if dims[ch] != READOUT_DIMS[ch]}
-            raise ValueError("PlaceReadouts dims violate v1/v2 contracts: %r "
-                             "(v1 expected %r)" % (bad, READOUT_DIMS))
-        return out
-```
-
-### `matching/m70/contracts.py:74-76` — const `READOUT_DIMS_V1`
-
-```python
-READOUT_DIMS_V1: Dict[str, int] = {
-    "BOUNDARY": 58, "COLOUR": 61, "SURFACE": 33, "STRUCTURE": 29,
-}
-```
-
-### `matching/m70/correspondence.py:49-50` — class `NoCorrespondence`
-
-```python
-class NoCorrespondence(ValueError):
-    """No supported shared pose/assignment; no score is available."""
 ```

@@ -27,12 +27,9 @@ from scipy.ndimage import gaussian_filter, uniform_filter
 
 cv2.setNumThreads(1)
 
-from p6ext.consensus import compute_boundary_layers
-from p6ext.figure import (FigureConfig, TemporalFigurePersistence,
-                          build_figure, rasterize_depth_order,
-                          seeds_from_points)
-from p6ext.memory_attention import (AttentionConfig, MemoryAttention,
-                                    PlaceSnapshot, snapshot_richness)
+from mechanisms.consensus.consensus import compute_boundary_layers
+from mechanisms.figure.figure import FigureConfig, TemporalFigurePersistence, build_figure, rasterize_depth_order, seeds_from_points
+from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention, PlaceSnapshot, snapshot_richness
 
 
 # ----------------------------------------------------------------------
@@ -322,7 +319,7 @@ def test_colour_v2_metadata_excluded_neutrals_abstain():
     # COLOUR v2 layout: [in_a*, in_b*, out_a*, out_b*, std_a*, std_b*,
     # conf, abstain].  Pre-fix, cosine over all 8 slots scored
     # black-vs-white neutrals and abstained places at +1.000.
-    from p6ext.memory_attention import _colour_pair_valid, _median_cosine
+    from mechanisms.attention_memory.memory_attention import _colour_pair_valid, _median_cosine
 
     def row(ia, ib, oa, ob, sa, sb, conf, abst):
         return [ia, ib, oa, ob, sa, sb, conf, abst]
@@ -349,7 +346,7 @@ def test_colour_v2_metadata_excluded_neutrals_abstain():
 
 
 def test_fuse_gain_exterior_plateau_no_glow_interior_no_holes():
-    from p6ext.figure import _fuse_gain
+    from mechanisms.figure.figure import _fuse_gain
     w = (("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
     # saturated enclosure plateau with NO growth: audit bound <0.25
     # (pre-fix symmetric log-odds cancelled to exactly 0.50 -- glow)
@@ -365,7 +362,7 @@ def test_fuse_gain_exterior_plateau_no_glow_interior_no_holes():
 
 
 def test_single_ridge_enclosure_no_clip1_ring_contrast_kept():
-    from p6ext.enclosure import _diffuse_enclosure
+    from mechanisms.enclosure.enclosure import _diffuse_enclosure
     # one open ridge pixel-line at e=0.5 must not saturate to clip1
     edge = np.zeros((96, 128))
     edge[:, 64] = 0.5
@@ -382,7 +379,7 @@ def test_single_ridge_enclosure_no_clip1_ring_contrast_kept():
 
 
 def test_sample_bilinear_outside_domain_zero():
-    from p6ext.figure import _sample_bilinear
+    from mechanisms.figure.figure import _sample_bilinear
     f = np.arange(12.).reshape(3, 4)
     # left of domain, right of domain, above domain -> absent (0.0),
     # never border-smeared
@@ -396,7 +393,7 @@ def test_sample_bilinear_outside_domain_zero():
 
 
 def test_grey_normalization_float_uint8_and_dark():
-    from matching.m70.placemap_v2_precompute import _rgb_to_lab
+    from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
     # dark uint8 level 1 is near-black in L*, not L=1 on a 255 scale
     dark = np.full((4, 4, 3), 1, np.uint8)
     assert float(_rgb_to_lab(dark)[0][0, 0]) < 5.0
@@ -436,9 +433,7 @@ def _cen_shadow_z7f(img):
 
 
 def test_pooling_ridges_stay_distinct():
-    from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
-                                 CAUSE_MULTI, CAUSE_NONE,
-                                 compute_boundary_layers)
+    from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MULTI, CAUSE_NONE, compute_boundary_layers
     H, W = 96, 128
     img = np.full((H, W, 3), (120., 120., 120.))
     img[:, 60:65] = (200., 80., 60.)      # 5 px colour stripe on grey
@@ -478,7 +473,7 @@ def _cue_mats_z7f(rng, n):
 
 
 def test_recall_coverage_asymmetric_cross_regime():
-    from p6ext.memory_attention import score_against
+    from mechanisms.attention_memory.memory_attention import score_against
     rng = np.random.default_rng(0)
     grid = np.array([(10 + 14 * (i % 10), 10 + 14 * (i // 10))
                      for i in range(100)], float)
@@ -548,7 +543,7 @@ def test_eval_harness_persistence_wiring(monkeypatch):
 
 
 def test_origin_lut_cold_priority_and_ttl_reset():
-    from p6ext.runner import _origin_lut
+    from mechanisms.orchestrator.runner import _origin_lut
     pts = np.array([[10., 10.], [10., 10.], [20., 20.]])
     origin = np.array(["temporal", "cold", "temporal"])
     assert _origin_lut(pts, origin)[(10.0, 10.0)] == "cold"
@@ -569,8 +564,8 @@ def test_origin_lut_cold_priority_and_ttl_reset():
 
 def test_cold_pool_abstains_without_fg_identity():
     from types import SimpleNamespace as NS
-    from p6ext.memory_attention import try_snapshot
-    from p6ext.runner import Stage1Runner
+    from mechanisms.attention_memory.memory_attention import try_snapshot
+    from mechanisms.orchestrator.runner import Stage1Runner
     rng = np.random.default_rng(0)
     H, W = 96, 128
     yy, xx = np.mgrid[0:H, 0:W]
@@ -627,7 +622,7 @@ def test_cold_pool_abstains_without_fg_identity():
 
 
 def test_shading_trio_audit_criteria():
-    from p6ext.figure import FigureConfig as FC
+    from mechanisms.figure.figure import FigureConfig as FC
     rng = np.random.default_rng(5)
     H, W = 96, 128
     yy, xx = np.mgrid[0:H, 0:W]
@@ -689,8 +684,8 @@ def test_regressions_bundle_rasterize_fingerprint_persist():
                                  support_radius=12.0) is not None
     assert rasterize_depth_order(cue, [], (96, 128)) is None
     # interior fingerprint carries the texture-barrier flag
-    import parameters as P
-    from perception.interior_field import interior_fingerprint
+    import mechanisms.contracts._text as P
+    from mechanisms.enclosure.interior_field import interior_fingerprint
     _saved = getattr(P, "INTERIOR_TEXTURE_BARRIER", False)
     try:
         P.INTERIOR_TEXTURE_BARRIER = True

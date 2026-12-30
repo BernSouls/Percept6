@@ -19,11 +19,11 @@ import pytest
 
 sys.path.insert(0, "scripts")
 
-from p6ext.figure import TemporalFigurePersistence, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
-from p6ext.enclosure import _enclosure_map
-from p6ext.memory_attention import (MemoryAttention, PlaceSnapshot)
-from p6ext.consensus import compute_boundary_layers
-from matching.m70.placemap_v2_precompute import _rgb_to_lab
+from mechanisms.figure.figure import TemporalFigurePersistence, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
+from mechanisms.enclosure.enclosure import _enclosure_map
+from mechanisms.attention_memory.memory_attention import MemoryAttention, PlaceSnapshot
+from mechanisms.consensus.consensus import compute_boundary_layers
+from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
 
 
 # ----------------------------------------------------------------------
@@ -303,7 +303,7 @@ def test_eval_figure_iou_exact():
 # 5. runner F wiring smoke (flag on/off; raw state untouched)
 # ----------------------------------------------------------------------
 def test_runner_figure_gain_wiring():
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     img, gt = _scene(disk=True)
     shape = img.shape[:2]
     try:

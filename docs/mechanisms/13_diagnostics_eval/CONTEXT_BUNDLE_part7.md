@@ -58,15 +58,15 @@ spec_i.loader.exec_module(I)
 
 import numpy as np  # noqa: E402
 
-from matching.m70 import bounded_knobs as BK  # noqa: E402
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import correspondence as COR  # noqa: E402
-from matching.m70 import evaluation as EV  # noqa: E402
-from matching.m70 import pipeline as PL  # noqa: E402
-from matching.m70 import query_weighting as QW  # noqa: E402
-from matching.m70 import variable_similarity as VS  # noqa: E402
-from matching.m70 import verify3d as V3  # noqa: E402
-from matching.m70.recognition import ViewGraph  # noqa: E402
+import mechanisms.similarity_scoring.bounded_knobs as BK
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.similarity_scoring.pipeline as PL
+import mechanisms.similarity_scoring.query_weighting as QW
+import mechanisms.similarity_scoring.variable_similarity as VS
+import mechanisms.geometry_3d.verify3d as V3
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 CHANNELS = H.CHANNELS
 SIZE = 128
@@ -1062,15 +1062,15 @@ spec_i.loader.exec_module(I)
 
 import numpy as np  # noqa: E402
 
-from matching.m70 import bounded_knobs as BK  # noqa: E402
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import correspondence as COR  # noqa: E402
-from matching.m70 import evaluation as EV  # noqa: E402
-from matching.m70 import pipeline as PL  # noqa: E402
-from matching.m70 import query_weighting as QW  # noqa: E402
-from matching.m70 import variable_similarity as VS  # noqa: E402
-from matching.m70 import verify3d as V3  # noqa: E402
-from matching.m70.recognition import ViewGraph  # noqa: E402
+import mechanisms.similarity_scoring.bounded_knobs as BK
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.similarity_scoring.pipeline as PL
+import mechanisms.similarity_scoring.query_weighting as QW
+import mechanisms.similarity_scoring.variable_similarity as VS
+import mechanisms.geometry_3d.verify3d as V3
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 CHANNELS = H.CHANNELS
 SIZE = 128

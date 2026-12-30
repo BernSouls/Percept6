@@ -14,10 +14,10 @@ sys.path.insert(0, _HERE)
 
 import numpy as np
 import build_atoms_fit as BAF
-from matching.atoms import fit_artifacts as FA
-from matching.atoms import tracks as TR
-from matching.atoms import v3_basis as V3
-from matching.m70.calibration import fit_evidence
+import mechanisms.learned_atoms.fit_artifacts as FA
+import mechanisms.learned_atoms.tracks as TR
+import mechanisms.learned_atoms.v3_basis as V3
+from mechanisms.similarity_scoring.calibration import fit_evidence
 
 
 def _collect(stems, sessions, negs, split_map, split, spread):

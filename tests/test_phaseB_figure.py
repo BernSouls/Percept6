@@ -19,8 +19,8 @@ from scipy.ndimage import gaussian_filter as gf
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from p6ext.consensus import compute_boundary_layers  # noqa: E402
-from p6ext.figure import build_figure, seeds_from_points  # noqa: E402
+from mechanisms.consensus.consensus import compute_boundary_layers
+from mechanisms.figure.figure import build_figure, seeds_from_points
 
 
 def _scene(wall=False):
@@ -67,7 +67,7 @@ def test_enclosure_abstains_at_frame_borders():
     """[Phase B/Addendum-5] at frame borders the enclosure field
     abstains (neutral 0.5 interior / 0.0 signed) instead of voting
     "open" (0.0); a sealed interior keeps its high value."""
-    from p6ext.enclosure import _enclosure_map
+    from mechanisms.enclosure.enclosure import _enclosure_map
     img = np.full((64, 80, 3), (170, 170, 175.0))
     img[16:48, 20:60] = (150, 100, 60)     # sealed-ish block interior
     layers = compute_boundary_layers(img)
@@ -86,7 +86,7 @@ def test_fb_consistency_abstains_motion():
     forward/backward flow pair does not close, and in the border
     band whose warped targets are unverifiable; a consistent pair
     keeps the motion claim."""
-    from p6ext.consensus import compute_boundary_layers as _cbl
+    from mechanisms.consensus.consensus import compute_boundary_layers as _cbl
     h, w = 40, 80
     img = np.full((h, w, 3), (150, 150, 150.0))
     yy, xx = np.mgrid[0:h, 0:w].astype(float)
@@ -111,7 +111,7 @@ def test_thin_ridge_assign_no_isotropic_widening():
     spreads horizontally (gradient direction) but NOT to
     diagonal neighbours (the retired 21-tap disk pool filled
     the whole radius-sqrt(5) disk)."""
-    from p6ext.consensus import _thin_ridge_assign
+    from mechanisms.consensus.consensus import _thin_ridge_assign
     out = np.zeros((21, 21)); out[10, 10] = 1.0
     gx = np.ones((21, 21)); gy = np.zeros((21, 21))   # dir = +x
     a = _thin_ridge_assign(out, gx, gy)
@@ -149,9 +149,8 @@ def test_disputed_witness_border_abstain_is_neutral():
     enc==0.5 (abstain) behaves like enc>=0.65 (witness pass),
     unlike a measured enc=0.49 (witness fail)."""
     import numpy as _np
-    from p6ext.consensus import compute_boundary_layers as _cbl
-    from p6ext.figure import (build_figure as _bf,
-                              seeds_from_points as _sfp)
+    from mechanisms.consensus.consensus import compute_boundary_layers as _cbl
+    from mechanisms.figure.figure import build_figure as _bf, seeds_from_points as _sfp
     img = _np.full((96, 96, 3), 200, _np.uint8)
     img[20:76, 10:86] = (70, 60, 50)
     stripes = (((_np.arange(38) // 2) % 2) * 90)[None, :]
@@ -176,7 +175,7 @@ def test_b3_fallback_excludes_neutral_abstain():
     enc > 0.5 so B5's neutral 0.5 border abstain is not accepted
     as positive enclosure evidence for provisional seeds."""
     import inspect as _insp
-    import p6ext.provisional_seeds as _PS  # [Stage 2 Step 2] moved from runner
+    import mechanisms.attention_memory.provisional_seeds as _PS
     src = _insp.getsource(_PS)
     assert "_ev > 0.5" in src
     assert "_ev >= 0.5" not in src
@@ -187,7 +186,7 @@ def test_motion_valid_mask_distinguishes_abstain():
     FB abstains (motion zeroed) vs pixels measured zero-gradient
     (motion zero) are indistinguishable in `motion` alone."""
     import numpy as _np
-    from p6ext.consensus import compute_boundary_layers as _cbl
+    from mechanisms.consensus.consensus import compute_boundary_layers as _cbl
     img = _np.full((48, 48, 3), 128, _np.uint8)
     yy, xx = _np.mgrid[0:48, 0:48]
     fwd = _np.stack([xx * 0.1, yy * 0.0], axis=-1).astype(_np.float32)
@@ -214,8 +213,7 @@ def test_periodic_suppression_synthetic_and_default_off():
     step is untouched; production default is DISABLED (measured
     figure flood via wall-cap demotion, cat1 IoU 0.542->0.340)."""
     import numpy as _np
-    from p6ext.consensus import (ConsensusConfig as _CC,
-                                 compute_boundary_layers as _cbl)
+    from mechanisms.consensus.consensus import ConsensusConfig as _CC, compute_boundary_layers as _cbl
 
     def _stripes(p):
         x = _np.arange(128)
@@ -231,7 +229,7 @@ def test_periodic_suppression_synthetic_and_default_off():
 
     assert _CC().periodic_strength == 0.0     # shipped disabled
     import inspect as _insp2
-    import p6ext.consensus as _C
+    import mechanisms.consensus.consensus as _C
     _sig = _insp2.signature(_C._activity_lum_both)
     assert _sig.parameters['periodic_strength'].default == 0.0
     on = _CC(periodic_strength=0.85)

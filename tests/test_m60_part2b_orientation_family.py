@@ -26,11 +26,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from core.types import Detection, TypedSignature  # noqa: E402
-from lenses.v2 import (  # noqa: E402
-    _ORIENTATION_FAMILY_CLASSES,
-    orientation_representatives,
-)
+from mechanisms.contracts.types import Detection, TypedSignature
+from mechanisms.fixed_features.v2 import _ORIENTATION_FAMILY_CLASSES, orientation_representatives
 
 
 # ---------------------------------------------------------------------------
@@ -49,7 +46,7 @@ def _det(alpha, class_, n_quantized=4, k="Orientation"):
 
 def _classes_emitted_by_the_lens() -> set:
     """The ORIENTATION_* classes lenses/base.py actually constructs."""
-    src = (ROOT / "lenses" / "base.py").read_text(encoding="utf-8", errors="replace")
+    src = (ROOT / "mechanisms" / "fixed_features" / "base.py").read_text(encoding="utf-8", errors="replace")
     return set(re.findall(r'class_="(ORIENTATION[A-Z_0-9]*)"', src))
 
 
@@ -122,7 +119,7 @@ def test_a_lens_that_runs_and_emits_nothing_is_not_silently_healthy():
     populated, the lens ran, and it discarded everything internally. The gate
     needs a post-run emptiness record so such a lens is named, not silent.
     """
-    from lenses.derived_common import missing_inputs_runs_empty
+    from mechanisms.fixed_features.derived_common import missing_inputs_runs_empty
 
     # Contour declares ('Orientation','OrientationPol'): populated, so the
     # declared-input test says 'fine' -- and that is exactly the blind spot.
@@ -137,7 +134,7 @@ def test_a_lens_that_runs_and_emits_nothing_is_not_silently_healthy():
 
 
 def test_the_ran_empty_record_names_the_kind_and_the_input_counts():
-    from lenses.derived_common import missing_inputs_runs_empty
+    from mechanisms.fixed_features.derived_common import missing_inputs_runs_empty
 
     available = {"Orientation": ["d1", "d2", "d3"], "OrientationPol": []}
     rec = missing_inputs_runs_empty(available, produced=0)

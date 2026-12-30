@@ -29,14 +29,14 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from matching.m70 import contracts as C
-from matching.m70 import continuity as CT
-from matching.m70 import correspondence as COR
-from matching.m70 import frontend
-from matching.m70 import pipeline as PIPE
-from matching.m70 import verify3d as V3
-from matching.m70 import variable_similarity as VS
-from matching.m70.correspondence_refine import _refine
+import mechanisms.contracts.contracts as C
+import mechanisms.channels_placemap.continuity as CT
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.similarity_scoring.pipeline as PIPE
+import mechanisms.geometry_3d.verify3d as V3
+import mechanisms.similarity_scoring.variable_similarity as VS
+from mechanisms.similarity_scoring.correspondence_refine import _refine
 
 
 # ------------------------------------------------------------ helpers
@@ -354,7 +354,7 @@ def test_fit_view_pose_hint_beyond_30deg():
     assert p_hint is not fb
     assert abs(float(np.asarray(p_hint.R)[2][2]) - np.cos(th)) < 0.03
     # edge agreement under each fitted pose vs the true ordering
-    from matching.m70 import verify3d as _V3
+    import mechanisms.geometry_3d.verify3d as _V3
     pins = sorted(cloud)
     pairs = [(pins[i], pins[j]) for i in range(len(pins))
              for j in range(len(pins)) if j > i]

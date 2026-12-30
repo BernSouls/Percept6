@@ -47,7 +47,7 @@ def test_range_normalisation_widens_tolerance():
 
 def test_absent_slots_are_skipped():
     """ABSENT on either side makes the slot NaN (skipped), never a numeric similarity."""
-    from core.registries import ABSENT
+    from mechanisms.contracts.registries import ABSENT
     A = np.array([[ABSENT, 3.0]])
     B = np.array([[ABSENT, 3.0]])
     live = (~((A == ABSENT) | (B == ABSENT))).reshape(-1)
@@ -57,7 +57,7 @@ def test_absent_slots_are_skipped():
 
 def test_reader_matches_kernel_formula():
     """The full reader, given ranges + cycle, reproduces the kernel's exp(-(d/sigma)^2)."""
-    from core.registries import ABSENT
+    from mechanisms.contracts.registries import ABSENT
 
     def reader_slot(a_vec, b_vec, ranges, cycle):
         """one slot of the fixed reader: skip ABSENT, wrap, range-normalise, exp."""
@@ -77,7 +77,7 @@ def test_reader_matches_kernel_formula():
 
 def test_pair_null_handles_different_node_counts():
     """A and B with different node counts must not broadcast-fail; ABSENT masks per cell."""
-    from core.registries import ABSENT
+    from mechanisms.contracts.registries import ABSENT
     import numpy as np
     # A: 3 nodes, B: 2 nodes, 2 slots
     A = np.array([[0.0, 1.0],

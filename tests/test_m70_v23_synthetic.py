@@ -14,14 +14,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import parameters as P                                             # noqa: E402
-from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
-from matching.m70 import calibration as CAL                        # noqa: E402
-from matching.m70 import correspondence as COR                     # noqa: E402
-from matching.m70 import variable_similarity as VS                 # noqa: E402
-from matching.m70.correspondence_proposals import _pose_bins_agree, _vote_conflict
-from matching.m70.correspondence_refine import _refine
-from matching.m70.correspondence_score import _score
+import mechanisms.contracts._text as P
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as C
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.similarity_scoring.variable_similarity as VS
+from mechanisms.similarity_scoring.correspondence_proposals import _pose_bins_agree, _vote_conflict
+from mechanisms.similarity_scoring.correspondence_refine import _refine
+from mechanisms.similarity_scoring.correspondence_score import _score
 
 
 # ---------------------------------------------------------------- helpers
@@ -88,7 +89,7 @@ def test_block_a_fitted_scale_literals_survive_floor_application():
     assert C.READOUT_SCALES["SURFACE"][30] == pytest.approx(69.78)
     assert C.READOUT_SCALES["SURFACE"][31] == pytest.approx(0.7782)
     assert C.READOUT_SCALES["SURFACE"][32] == pytest.approx(0.5497)
-    src = (ROOT / "matching" / "m70" / "contracts.py").read_text(
+    src = (ROOT / "mechanisms" / "contracts" / "contracts.py").read_text(
         encoding="utf-8")
     assert "_vals[_slot] = max(float(_vals[_slot]), float(_floor))" in src
     assert "must be finite > 0" in src
@@ -238,7 +239,7 @@ def test_block_f_unpruned_proposals_reach_per_channel_diagnostic(monkeypatch):
     res2 = COR.match_pair(pa, pb, vote_mode="per_channel")
     assert res2["channel_votes"]
     assert 0.0 <= res2["vote_conflict"] <= 1.0
-    src = (ROOT / "matching" / "m70" / "correspondence.py").read_text(
+    src = (ROOT / "mechanisms" / "similarity_scoring" / "correspondence.py").read_text(
         encoding="utf-8")
     assert "all_prop = list(prop)" in src
     assert "cells_all_ch" in src

@@ -17,13 +17,11 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from matching.m70 import frontend
-from matching.m70.continuity import (_emit_boundary, _emit_structure,
-                                     _select_structure_rows,
-                                     build_channel_geometries)
-from matching.m70.contracts import Place, PlaceMap, PlaceReadouts
-from matching.m70.placemap import build_place_map
-from p6ext.runner import Stage1Runner
+import mechanisms.fixed_features.frontend as frontend
+from mechanisms.channels_placemap.continuity import _emit_boundary, _emit_structure, _select_structure_rows, build_channel_geometries
+from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts
+from mechanisms.channels_placemap.placemap import build_place_map
+from mechanisms.orchestrator.runner import Stage1Runner
 
 TWO_PI = 2.0 * np.pi
 
@@ -220,7 +218,7 @@ def _stub_pm(anchors, structs, support=28.0):
 def _freeze_ref(r, anch, structs, support=28.0):
     #: [Build Z6] seed the keyframe bank's frozen slot-0 anchor via
     #: the memory-attention module (replaces the Z5 _z5_ref tuple).
-    from p6ext.memory_attention import AttentionConfig, try_snapshot
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, try_snapshot
     snap = try_snapshot(_stub_pm(anch, structs, support), True,
                         AttentionConfig())
     assert snap is not None

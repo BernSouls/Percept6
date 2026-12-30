@@ -26,7 +26,7 @@ def test_the_grey_is_bt709_on_linear_light() -> None:
     red-to-green swap at equal luminance moves the grey -- which is what rotated the gradients
     (M37: more than 3 degrees on 74 % of pixels, median 7.66).
     """
-    from perception.filters import linear_grey
+    from mechanisms.fixed_features.filters import linear_grey
 
     def enc(y: float) -> float:
         """linear light -> sRGB encoding (the inverse of the decode `linear_grey` applies)."""
@@ -55,12 +55,12 @@ def _sigs(nodes, cls, pop):
 def test_an_unmeasured_hue_is_a_flat_axis_not_bin_zero() -> None:
     """RED on revert: `_vec("hue", 0.0)` said "this patch is red" when nothing was measured."""
     import inspect
-    from lenses import v4 as V
+    import mechanisms.fixed_features.v4 as V
     src = inspect.getsource(V)
     assert '_absent_vec("hue")' in src
     assert 'else _vec("hue", 0.0)' not in src
-    from core.registries import population_axis
-    from core.population import axis_similarity
+    from mechanisms.contracts.registries import population_axis
+    from mechanisms.contracts.population import axis_similarity
     ax = population_axis("SURFACE_PATCH", "hue")
     flat = tuple([1.0 / ax.n_bins] * ax.n_bins)
     peaked = list(flat)
@@ -71,8 +71,8 @@ def test_an_unmeasured_hue_is_a_flat_axis_not_bin_zero() -> None:
 
 def test_an_isoluminant_boundary_is_a_wall() -> None:
     """RED on revert: a luminance-only barrier does not see red-on-green at equal luminance."""
-    from perception.filters import linear_grey, opponent_channels
-    from perception.interior_field import interior_field
+    from mechanisms.fixed_features.filters import linear_grey, opponent_channels
+    from mechanisms.enclosure.interior_field import interior_field
 
     def enc(y: float) -> float:
         return 1.055 * y ** (1.0 / 2.4) - 0.055
@@ -102,9 +102,9 @@ def test_an_isoluminant_boundary_is_a_wall() -> None:
 def test_the_field_reads_the_observation_colour() -> None:
     """RED on revert: `interior_field_for` never asked the observation for its colour planes."""
     import inspect
-    from perception import interior_field as I
+    import mechanisms.enclosure.interior_field as I
     assert "INTERIOR_CHROMA_BARRIER" in inspect.getsource(I._chroma_planes)
-    import parameters as P
+    import mechanisms.contracts._text as P
     assert P.INTERIOR_CHROMA_BARRIER is True
     assert float(P.INTERIOR_EDGE_ABS_MIN) > 0.0
 

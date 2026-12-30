@@ -27,7 +27,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import parameters as P
+import mechanisms.contracts._text as P
 
 LADDER_TOL = 1.35      # a sigma may sit anywhere in one octave of the reference's relative scale
 COUNT_TOL = 0.35       # the termination count may drift 35% (a discrete peak map is not exact)
@@ -52,7 +52,7 @@ def _fe_scale(size: int) -> float:
 
 
 def test_the_sigma_ladder_is_the_same_ladder_in_object_units_at_every_size():
-    from lenses import keypoints as K
+    import mechanisms.fixed_features.keypoints as K
     for size in (128, 256, 512):
         fe = _fe_scale(size)
         # the ladder `detect` actually uses when it is not told otherwise
@@ -65,7 +65,7 @@ def test_the_sigma_ladder_is_the_same_ladder_in_object_units_at_every_size():
 
 def test_a_keypoint_is_found_at_the_same_relative_scale_at_every_size():
     """The DETECTED scale, in units of the object, does not change with the pixel size."""
-    from lenses import keypoints as K
+    import mechanisms.fixed_features.keypoints as K
     ref = None
     for size in (128, 256, 512):
         pts = K.detect(_object(size))

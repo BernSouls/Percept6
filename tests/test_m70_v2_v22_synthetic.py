@@ -19,12 +19,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import parameters as P                                             # noqa: E402
-from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
-from matching.m70 import continuity as CT                          # noqa: E402
-from matching.m70 import placemap as PM                            # noqa: E402
-from matching.m70.placemap_readouts import _graph_flags, _oriented_energy_hist, _readouts_for, _sidecar_positions, isophote_curvature
-from matching.m70.placemap_v2_precompute import CURVATURE_GRAD_MIN, ORIENT_BINS
+import mechanisms.contracts._text as P
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as C
+import mechanisms.channels_placemap.continuity as CT
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_readouts import _graph_flags, _oriented_energy_hist, _readouts_for, _sidecar_positions, isophote_curvature
+from mechanisms.channels_placemap.placemap_v2_precompute import CURVATURE_GRAD_MIN, ORIENT_BINS
 
 
 def _place(x=10.0, y=10.0):

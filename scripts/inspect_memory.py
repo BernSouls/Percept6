@@ -61,8 +61,8 @@ from matplotlib.collections import LineCollection  # noqa: E402
 from matplotlib.patches import FancyArrowPatch, Polygon, Rectangle  # noqa: E402
 
 import pc_eval_video as PEV  # noqa: E402
-from p6ext.accumulate import Evidence  # noqa: E402
-from p6ext.runner import Stage1Runner  # noqa: E402
+from mechanisms.motion_ego_rigidity.accumulate import Evidence
+from mechanisms.orchestrator.runner import Stage1Runner
 
 try:
     from scipy.spatial import ConvexHull

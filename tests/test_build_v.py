@@ -37,12 +37,12 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
-import matching.m70.bundle3d as B3D
-import p6ext.runner as Rmod
+import mechanisms.geometry_3d.bundle3d as B3D
+import mechanisms.orchestrator.runner as Rmod
 import pc_eval_video as D
-from p6ext.projectors import Pinhole
-from p6ext.rigidity import Persist, perspective_relief_px
-from p6ext.runner import Stage1Runner
+from mechanisms.motion_ego_rigidity.projectors import Pinhole
+from mechanisms.motion_ego_rigidity.rigidity import Persist, perspective_relief_px
+from mechanisms.orchestrator.runner import Stage1Runner
 
 
 def Rz(deg):
@@ -338,8 +338,7 @@ def test_score_never_stale_child_map():
 
 # ------------------------------------------------------- #10 depth order
 def test_depth_order_dropped_past_80deg_nonplanar():
-    from matching.m70.verify3d import (OrthographicPose,
-                                       cloud_depth_order_edges)
+    from mechanisms.geometry_3d.verify3d import OrthographicPose, cloud_depth_order_edges
     from scipy.spatial.transform import Rotation
     rng = np.random.default_rng(5)
     X = rng.uniform([-4, -3, -3], [4, 3, 3], size=(14, 3))
@@ -379,7 +378,7 @@ def test_depth_order_dropped_past_80deg_nonplanar():
 
 # ---------------------------------------------------------- #7 Phase-B
 def test_deformgraph_metric_units_pairing():
-    from p6ext.deform import DeformGraph
+    from mechanisms.motion_ego_rigidity.deform import DeformGraph
     proj = Pinhole(115.0, 63.5, 63.5)
     rng = np.random.default_rng(1)
     X = rng.uniform([-3, -2, 10], [3, 2, 14], size=(12, 3))
@@ -404,7 +403,7 @@ def test_deformgraph_metric_units_pairing():
     # comparative: the pre-Build-V mixed [x_px, y_px, z_m] rest under
     # Ortho(1.0) flattens Z by f/Z and reads far worse on the same
     # rigid rotation -- the metric pairing must dominate it.
-    from p6ext.projectors import Ortho
+    from mechanisms.motion_ego_rigidity.projectors import Ortho
     rest_mixed = {}
     for i in range(12):
         _xy = proj.project(X[i].reshape(1, 3))[0]

@@ -28,7 +28,7 @@ sys.path.insert(0, ROOT)
 
 def _points(path=None, image=None):
     from PIL import Image
-    from perception.observation_2d import content_anchored_points
+    from mechanisms.fixed_features.observation_2d import content_anchored_points
     if image is None:
         image = np.asarray(Image.open(path).convert("RGB"), dtype=np.uint8)
     return content_anchored_points(image)
@@ -40,16 +40,16 @@ def _n_dense(pts):
 
 def test_the_lattice_parameter_has_no_live_consumer():
     """The retired cell-grid knob is no longer read or exported."""
-    src = open(os.path.join(ROOT, "perception", "observation_2d.py")).read()
+    src = open(os.path.join(ROOT, "mechanisms", "fixed_features", "observation_2d.py")).read()
     #: it may appear in the comment that retires it, never in code that reads it
     code = "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))
     assert "CONTENT_NODE_CELLS" not in code
-    import parameters as P
+    import mechanisms.contracts._text as P
     assert not hasattr(P, "CONTENT_NODE_CELLS")
 
 
 def test_no_grid_arange_is_used_for_seeding():
-    src = open(os.path.join(ROOT, "perception", "observation_2d.py")).read()
+    src = open(os.path.join(ROOT, "mechanisms", "fixed_features", "observation_2d.py")).read()
     i = src.index("dense nodes: content-driven seeding")
     block = src[i:i + 4000]
     assert "maximum_filter" in block          # the local-maximum path

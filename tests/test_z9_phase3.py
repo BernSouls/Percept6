@@ -16,13 +16,13 @@ import types as _types
 import numpy as np
 import pytest
 
-import matching.m70.placemap as PM
-from matching.m70 import frontend as FE
-from matching.m70 import calibration as CAL
-from matching.m70.continuity import build_channel_geometries
-from matching.m70.recognition import ViewGraph
-from matching.m70.pipeline import StoredObject
-from p6ext.runner import Stage1Runner, fg_mask_from_box
+import mechanisms.channels_placemap.placemap as PM
+import mechanisms.fixed_features.frontend as FE
+import mechanisms.similarity_scoring.calibration as CAL
+from mechanisms.channels_placemap.continuity import build_channel_geometries
+from mechanisms.similarity_scoring.recognition import ViewGraph
+from mechanisms.similarity_scoring.pipeline import StoredObject
+from mechanisms.orchestrator.runner import Stage1Runner, fg_mask_from_box
 
 
 # --------------------------------------------------------------- gate unit

@@ -1,6 +1,9 @@
 # ATTACH_LIST for 05_figure — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
-p6ext/figure.py
+mechanisms/figure/__init__.py
+mechanisms/figure/figure.py
+tests/test_atoms_part2.py
+tests/test_build_a1_contracts.py
 tests/test_build_a2_place.py
 tests/test_build_a3_edges_correspondence.py
 tests/test_build_b2_repetition_motifs_query.py
@@ -8,6 +11,7 @@ tests/test_build_b3_wiring_eval.py
 tests/test_build_f2_v2_invariants.py
 tests/test_build_f3_audit_fixes.py
 tests/test_build_f_channel_independence.py
+tests/test_build_g_warp_orbit.py
 tests/test_build_j.py
 tests/test_build_k.py
 tests/test_build_l.py
@@ -18,6 +22,14 @@ tests/test_l7_l8_l9_l15b_flags.py
 tests/test_lenses_audit_fixes.py
 tests/test_m36_audit_fixes.py
 tests/test_m57_divisive_selective.py
+tests/test_m57_endstop_strength.py
+tests/test_m57_polarity_split.py
+tests/test_m57_scale_invariance.py
+tests/test_m57_surface_hue.py
+tests/test_m57_texture_colour_roles.py
+tests/test_m63_d14_elongation_arm.py
+tests/test_m63_p0_chroma_wiring.py
+tests/test_m64_phase2_2_chroma_polarity.py
 tests/test_m70_audit_fixes.py
 tests/test_m70_v2_synthetic.py
 tests/test_p6ext_audit_fixes.py

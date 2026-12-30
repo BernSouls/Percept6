@@ -15,8 +15,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from p6ext import runner as R  # noqa: E402
-from p6ext.rigidity import Persist, reference_cov  # noqa: E402
+import mechanisms.orchestrator.runner as R
+from mechanisms.motion_ego_rigidity.rigidity import Persist, reference_cov
 
 
 def _fake(resid=3.0):

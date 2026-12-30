@@ -23,12 +23,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import parameters as P                                                          # noqa: E402
-from matching.m70 import contracts as C                                         # noqa: E402
-from matching.m70 import placemap as PM                                         # noqa: E402
-from matching.m70.placemap_frame import count_variation, coverage, object_frame
-from matching.m70.placemap_readouts import _directed_frame, _family, _nearest_dense_chroma, _polar_offsets, _sample
-from matching.m70.placemap_v2_precompute import N_RINGS, N_SECTORS, PLACE_MAX, PLACE_MIN, RING_RADII, SUPPORT_FRAC, _rgb_to_lab, _view_precompute, colour_fields
+import mechanisms.contracts._text as P
+import mechanisms.contracts.contracts as C
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_frame import count_variation, coverage, object_frame
+from mechanisms.channels_placemap.placemap_readouts import _directed_frame, _family, _nearest_dense_chroma, _polar_offsets, _sample
+from mechanisms.channels_placemap.placemap_v2_precompute import N_RINGS, N_SECTORS, PLACE_MAX, PLACE_MIN, RING_RADII, SUPPORT_FRAC, _rgb_to_lab, _view_precompute, colour_fields
 
 
 TWO_PI = 2.0 * math.pi
@@ -213,7 +213,7 @@ def test_constancy_unified_m70_v3_clipped_border_robust():
     # The former v3 subtractive smoothed-Lab rule gated on
     # mask-filled planes ignoring valid_col and diverged from m70;
     # clipped border pixels poisoned both estimates.
-    from perception.filters import linear_grey
+    from mechanisms.fixed_features.filters import linear_grey
 
     def _frame(clipped):
         img = np.full((96, 96, 3), (200, 150, 100), dtype=np.uint8)

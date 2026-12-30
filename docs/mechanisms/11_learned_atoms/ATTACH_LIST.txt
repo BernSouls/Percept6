@@ -1,10 +1,10 @@
 # ATTACH_LIST for 11_learned_atoms — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
-matching/atoms/__init__.py
-matching/atoms/detector.py
-matching/atoms/fit_artifacts.py
-matching/atoms/tracks.py
-matching/atoms/v3_basis.py
+mechanisms/learned_atoms/__init__.py
+mechanisms/learned_atoms/detector.py
+mechanisms/learned_atoms/fit_artifacts.py
+mechanisms/learned_atoms/tracks.py
+mechanisms/learned_atoms/v3_basis.py
 tests/dense_harness.py
 tests/test_atoms_part1.py
 tests/test_atoms_part2.py

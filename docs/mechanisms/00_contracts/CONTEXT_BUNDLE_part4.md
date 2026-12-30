@@ -1,2564 +1,2351 @@
-### `core/slots.py:1-371`
+### `mechanisms/contracts/schema.py:1-2346`
 
 ```python
-"""core/slots.py -- the ONE registry-driven accessor for signature slots.
-
-WHY THIS EXISTS.  Every signature class' slots used to be addressed by
-POSITION: `sig.quantized[3]`.  A reader could not say WHAT it was reading,
-the writer could not say what it was writing, and a silent slot reorder
-inside an emitter changed the meaning of every stored memory with no
-error anywhere.  The codebase already had the cure for the analogous
-problem in the EDGE domain (core/schema.py's edge unit table) and in the
-POPULATION_AXES layout (which names the graded axes of 22 classes), but
-the node-side bins had no name table at all.
-
-THE CONTRACT.
-
-  * A class' slot names live in SLOT_NAMES, keyed by the class' `class_`
-    string, in SLOT ORDER.
-  * A reader asks for a NAME.  `slot_value(sig, "COLOR", "hue")`.
-  * A writer asks for a NAME too, and the emitter registry test
-    (tests/core/test_named_slots_contract.py) fails the build if a
-    registered class is read by a raw integer index anywhere outside this
-    module.
-
-THE TABLE is assembled from three sources, in priority order:
-
-  1. POPULATION_AXES -- the graded layout, which for most classes names
-     every slot (22 classes).
-  2. The explicit tables below, for the classes whose graded layout is a
-     strict SUBSET of the bins (PEAK_CHAIN) or which have no graded
-     layout at all (BOUNDARY, COLOR_LEGACY, MOTION_POPULATION, ...).
-  3. The rich classes' unit tables (core.registries.b1_slot_layout /
-     b4_slot_layout), which the rich emitters also derive their spans
-     from -- so a rich slot's name, span and period all come from one
-     place.
-
-NOTHING here invents a value.  The accessor only renames positions; the
-measurement, the quantiser and the writer are unchanged.
-"""
-from __future__ import annotations
-
-from typing import Any, Dict, Optional, Sequence, Tuple
-
-import math
-
-from core.registries import (
-    CIRCULAR_CYCLE_LENGTHS,
-    CONSTITUTIONAL_RANGES,
-    GABOR_NSF,
-    GABOR_NT,
-    POPULATION_AXES,
-    b1_slot_layout,
-    b4_slot_layout,
-)
-
-# ---------------------------------------------------------------------------
-# THE EXPLICIT TABLES.
-#
-# Only for classes whose slots are NOT already named by POPULATION_AXES, or
-# whose graded layout names a strict subset of the bins.  The names are the
-# writer's own semantics, read off the emitter that fills the slot.
-# ---------------------------------------------------------------------------
-
-_EXPLICIT: Dict[str, Tuple[str, ...]] = {
-    # --- V1 lens classes ---
-    "BOUNDARY": ("circularity", "complexity"),
-    "BOUNDARY_ANCHORED": ("circularity", "complexity", "anchor_class"),
-    "BOUNDARY_CONTENT": ("circularity", "complexity"),
-    "COLOR_LEGACY": ("r", "g", "b"),
-    "COLOR_LEGACY_CONTENT": ("hue", "sat"),
-    "COLOR_CONTENT": ("hue", "sat"),
-    "TEXTURE": ("roughness", "isotropy"),
-    "SIZE": ("radius", "aspect"),
-    "POSITION": ("dx", "dy", "dz"),
-    "RELATIVE_POSITION": ("dx", "dy"),
-    "ONSET": ("recency",),
-    "ORIENTATION": ("theta", "elongation", "anchor_class"),
-    "ORIENTATION_CONTENT": ("theta", "elongation"),
-    "ORIENTATION_SEGMENT": ("theta", "arc_len", "chain_id", "chain_pos"),
-    "ORIENTATION_GABOR": (
-        "theta_idx", "sf_idx", "phase", "contrast", "elongation",
-        "is_complex", "asymmetry",
-    ),
-    "ORIENTATION_GABOR_CONTENT": ("theta_idx", "sf_idx"),
-    "MOTION": ("vx", "vy", "vz", "speed"),
-    "MOTION_POPULATION": (
-        "dir_energy_0", "dir_energy_1", "dir_energy_2", "dir_energy_3",
-        "dir_energy_4", "dir_energy_5", "dir_energy_6", "dir_energy_7",
-        "coherence", "speed", "transparency", "dir_primary", "dir_secondary",
-        "divergence", "curl", "shear",
-    ),
-    "MOTION_CONTENT": ("dir_primary", "dir_secondary", "transparency"),
-    # --- the singular-point vocabulary ---
-    # PEAK_CHAIN's graded layout names only 4 of its 6 bins (the graded
-    # part); the two leading bins are the member count and the mean
-    # member orientation.
-    "PEAK_CHAIN": (
-        "n_peaks", "mean_theta", "theta_var", "closure", "curvature", "length",
-    ),
-    # --- the content projections ---
-    "CONTOUR_CONTENT": (
-        "length", "closure", "total_turn", "corner_count", "chirality",
-    ),
-    "ILLUSORY_CONTOUR_CONTENT": ("theta",),
-    "REGION_SHAPE_CONTENT": (
-        "curv0", "curv1", "curv2", "curv3", "curv4", "curv5", "curv6",
-        "curv7", "curv8", "curv9", "curv10", "curv11", "curv12", "curv13",
-        "curv14", "curv15", "elong", "sym", "fold",
-    ),
-    "ENDSTOPPED_CONTENT": ("theta", "sf"),
-}
-
-
-def _build_slot_names() -> Dict[str, Tuple[str, ...]]:
-    names: Dict[str, Tuple[str, ...]] = {}
-
-    # 1. the graded layout, where it names every bin.
-    for cls, axes in POPULATION_AXES.items():
-        arity = len(CONSTITUTIONAL_RANGES.get(cls, ()))
-        axis_names = tuple(a.name for a in axes)
-        if arity and len(axis_names) == arity:
-            names[cls] = axis_names
-        elif arity and cls not in _EXPLICIT:
-            # A graded layout that names a strict SUBSET of the bins: the
-            # names it gives are still true of the slots it covers, but they
-            # do not enumerate the class, so the class is left to an
-            # explicit table rather than being mis-described.
-            pass
-
-    # 2. the explicit tables win.
-    names.update(_EXPLICIT)
-
-    # 3. the rich classes: the unit table is the single source for their
-    #    names, spans and periods.
-    for cls, layout in (
-        ("ORIENTATION_RICH", b1_slot_layout(GABOR_NT, GABOR_NSF)),
-        ("TEXTURE_RICH", b4_slot_layout(GABOR_NT, GABOR_NSF)),
-    ):
-        names[cls] = tuple(n for (n, *_rest) in layout)
-    # the content projections of the rich classes are slices of them.
-    b1_names = names["ORIENTATION_RICH"]
-    names["ORIENTATION_RICH_CONTENT"] = b1_names[:60]
-    b4_names = names["TEXTURE_RICH"]
-    names["TEXTURE_RICH_CONTENT"] = b4_names[-4:]
-
-    # 4. the rich classes' CONTENT projections of the OTHER classes are
-    #    slices of the source class' names; name them here so a reader of
-    #    the content class can also ask by name.
-    names.setdefault("SURFACE_PATCH_CONTENT",
-                     names.get("SURFACE_PATCH", ())[:6])
-    names.setdefault("CURVE_COMPLEX_CONTENT",
-                     names.get("CURVE_COMPLEX", ())[2:])
-    names.setdefault("TEXTURE_BOUNDARY_CONTENT",
-                     names.get("TEXTURE_BOUNDARY", ())[1:])
-    names.setdefault("JUNCTION_CONTENT", names.get("JUNCTION", ())[:12])
-    return names
-
-
-SLOT_NAMES: Dict[str, Tuple[str, ...]] = _build_slot_names()
-
-
-class SlotNameError(KeyError):
-    """Raised when a slot name is not part of a class' registered layout."""
-
-
-def slot_names(class_name: str) -> Tuple[str, ...]:
-    """The slot names of a class, in slot order.  Empty when the class has
-    no registered name table (the caller must then use positional access,
-    which the static contract test flags)."""
-    names = SLOT_NAMES.get(class_name)
-    if names is not None:
-        return names
-    # The two RICH classes are shape-dependent (ORIENTATION_RICH_12_5),
-    # but their layout is fixed by the layout function, so resolve the
-    # base name and rebuild it for the class' own bank shape.
-    base = _rich_base_name(class_name)
-    if base is not None:
-        nt, nsf = _rich_shape(class_name)
-        layout = (b1_slot_layout(nt, nsf) if base == "ORIENTATION_RICH"
-                  else b4_slot_layout(nt, nsf))
-        return tuple(n for (n, *_rest) in layout)
-    return ()
-
-
-def _rich_base_name(class_name: str) -> Optional[str]:
-    for base in ("ORIENTATION_RICH", "TEXTURE_RICH"):
-        if class_name == base or class_name.startswith(base + "_"):
-            if class_name.endswith("_CONTENT"):
-                continue
-            return base
-    return None
-
-
-def _rich_shape(class_name: str) -> Tuple[int, int]:
-    parts = class_name.rsplit("_", 2)
-    return int(parts[-2]), int(parts[-1])
-
-
-
-def has_slot_names(class_name: str) -> bool:
-    return bool(slot_names(class_name))
-
-
-def slot_index(class_name: str, name: str) -> int:
-    """The SLOT POSITION of a named slot.  Raises SlotNameError when the
-    class has no name table or the name is not one of its slots -- a
-    misspelled slot name must fail loudly, not read a neighbour."""
-    names = slot_names(class_name)
-    if not names:
-        raise SlotNameError(
-            f"class {class_name!r} has no registered slot-name table")
-    try:
-        return names.index(name)
-    except ValueError:
-        raise SlotNameError(
-            f"class {class_name!r} has no slot named {name!r}; "
-            f"its slots are {list(names)}") from None
-
-
-
-def slot_value(sig: Any, class_name: str, name: str,
-               default: Optional[float] = None) -> float:
-    """Read one slot of a signature BY NAME.
-
-    `default` is returned when the signature is too short for the slot
-    (a stale arity), which is the only tolerated failure: a short
-    signature is a real possibility in a live graph and must not crash a
-    reader.  A MISSING NAME is always an error.
-    """
-    idx = slot_index(class_name, name)
-    q = getattr(sig, "quantized", ())
-    if idx >= len(q):
-        if default is None:
-            raise IndexError(
-                f"{class_name}.{name} is slot {idx} but the signature has "
-                f"{len(q)} slots")
-        return float(default)
-    return float(q[idx])
-
-
-def slot_values(sig: Any, class_name: str,
-                names: Sequence[str]) -> Tuple[float, ...]:
-    """Read several slots of a signature BY NAME, in the order asked."""
-    return tuple(slot_value(sig, class_name, n) for n in names)
-
-
-def slot_slice(sig: Any, class_name: str,
-               names: Sequence[str]) -> Tuple[float, ...]:
-    """The slots of a signature named `names`, IN THE SIGNATURE'S OWN SLOT
-    ORDER (not the order asked for).  Used by the content projections,
-    which slice a source class' tail or head."""
-    want = {slot_index(class_name, n) for n in names}
-    q = getattr(sig, "quantized", ())
-    return tuple(float(q[i]) for i in sorted(want) if i < len(q))
-
-
-# ---------------------------------------------------------------------------
-# CLASS-LOCAL SLOT RULES.
-#
-# A few slots carry a rule that is only meaningful for their own class: the
-# value of one slot decides whether another slot's value is a measurement at
-# all.  These rules used to live INSIDE the generic similarity kernel, with
-# the class name, the slot index and the magic threshold written into it --
-# so every class in the system passed through a branch written for one
-# other class, and a re-registration of that class silently misfired.
-#
-# A comparator returns the slot's DISTANCE when the class declares a rule
-# for it, or None to let the generic distance stand.
-# ---------------------------------------------------------------------------
-
-# The REGION_SHAPE symmetry AXIS is only defined when a symmetry was
-# detected: the symmetry SCORE slot below 2 means "no symmetry", and the
-# axis bin is then an arbitrary direction rather than a measurement, so it
-# must not be read as a disagreement.  The rule is preserved EXACTLY as it
-# was written inside the generic kernel -- this is a RELOCATION, not a
-# re-specification, so the comparison's values do not change.
-_REGION_SHAPE_AXIS_SLOT = 19
-_REGION_SHAPE_SYMMETRY_SLOT = 18
-_REGION_SHAPE_UNDEFINED_AXIS = 12.0
-_REGION_SHAPE_NO_SYMMETRY = 2.0
-
-
-def _region_shape_slot_distance(index: int, a: float, b: float,
-                                sig_a: Any, sig_b: Any) -> Optional[float]:
-    if index != _REGION_SHAPE_AXIS_SLOT:
-        return None
-    if a >= _REGION_SHAPE_UNDEFINED_AXIS or b >= _REGION_SHAPE_UNDEFINED_AXIS:
-        return 0.0
-    qa = getattr(sig_a, "quantized", ())
-    qb = getattr(sig_b, "quantized", ())
-    if len(qa) > _REGION_SHAPE_SYMMETRY_SLOT and len(qb) > _REGION_SHAPE_SYMMETRY_SLOT:
-        if (qa[_REGION_SHAPE_SYMMETRY_SLOT] < _REGION_SHAPE_NO_SYMMETRY
-                or qb[_REGION_SHAPE_SYMMETRY_SLOT] < _REGION_SHAPE_NO_SYMMETRY):
-            return 0.0
-    return None
-
-
-_CLASS_SLOT_RULES = {
-    "REGION_SHAPE": _region_shape_slot_distance,
-}
-
-
-def class_slot_distance(class_name: str, index: int, a: float, b: float,
-                        sig_a: Any, sig_b: Any) -> Optional[float]:
-    """The class' OWN rule for one slot's distance, or None for the
-    generic distance."""
-    rule = _CLASS_SLOT_RULES.get(class_name)
-    if rule is None:
-        return None
-    return rule(index, a, b, sig_a, sig_b)
-
-
-# ---------------------------------------------------------------------------
-# THE ORIENTATION CLASSES.
-#
-# The Orientation lens emits THREE different classes depending on what the
-# observation could offer (a boundary segment, a whole region's major
-# axis, or the polarised major axis), and all three carry a THETA in slot
-# 0.  A reader that wants "the orientation" must not have to know which
-# class it is holding.
-# ---------------------------------------------------------------------------
-
-ORIENTATION_CLASSES: Tuple[str, ...] = (
-    "ORIENTATION", "ORIENTATION_POL", "ORIENTATION_SEGMENT",
-)
-
-
-def orientation_class(sig: Any) -> str:
-    """The orientation class of a signature, defaulting to ORIENTATION."""
-    cls = getattr(sig, "class_", "") or ""
-    if cls in ORIENTATION_CLASSES:
-        return cls
-    return "ORIENTATION"
-
-
-def orientation_theta(sig: Any, default: float = 0.0) -> float:
-    """The THETA slot of whichever orientation class a signature is."""
-    return slot_value(sig, orientation_class(sig), "theta", default=default)
-
-
-def orientation_theta_radians(sig: Any, default: float = 0.0) -> float:
-    """The AXIAL orientation in RADIANS, for every orientation family.
-
-    The families do not share a convention, and reading one with another's
-    constant silently halves or doubles the angle:
-
-      * ORIENTATION / ORIENTATION_POL / ORIENTATION_SEGMENT: a BIN over
-        [0, pi) whose declared cycle length is 24, read at the bin CENTRE
-        ((q + 0.5) * pi / 24) -- the convention every geometry consumer in
-        this tree already uses.
-      * ORIENTATION_GABOR: a filter-BANK CHANNEL index, one channel of a
-        pi-wide bank of GABOR_NT channels, at the channel CENTRE
-        i * pi / GABOR_NT.  base.py records the historical bug of reading
-        this index with ORIENTATION_N_THETA (=24) instead of the bank's 12:
-        "measured in the read-back as a 90-degree pair scoring 45 degrees".
-
-    This is the reader the ORIENTATION SPINE uses, so both of its sides (the
-    binder that lays the continuity edges and the lens that chains them) read
-    the same angle from the same signature.
-    """
-    cls = getattr(sig, "class_", "") or ""
-    if cls in ("ORIENTATION_GABOR", "ORIENTATION_GABOR_CONTENT"):
-        idx = slot_value(sig, cls, "theta_idx", default=default)
-        return float(idx) * math.pi / GABOR_NT
-    if cls in ("ORIENTATION_CONTENT",):
-        q = slot_value(sig, "ORIENTATION_CONTENT", "theta", default=default)
-        return (float(q) + 0.5) * math.pi / 24.0
-    if cls in ORIENTATION_CLASSES:
-        q = slot_value(sig, cls, "theta", default=default)
-        n = CIRCULAR_CYCLE_LENGTHS.get(cls, {}).get(0, 24)
-        return (float(q) + 0.5) * math.pi / float(n)
-    return float(default)
-
-
-
-```
-
-### `core/spatial.py:1-107`
-
-```python
-"""core/spatial.py -- spatial hashing, box queries, image pyramids.
-
-MOVE ONLY from primitives.py. Zero project imports except core.hashing and
-parameters (a leaf module).
-"""
+"""Edge schemas, parameter payloads, and graded edge comparisons."""
 from __future__ import annotations
 
 import math
-from collections import defaultdict
-from typing import Any, Dict, List, Optional, Tuple
+from dataclasses import dataclass, field
+from dataclasses import replace as _dc_replace  # noqa: F401  (moved import alias)
+from typing import Any, Dict, FrozenSet, List, Literal, Optional, Tuple, Union
 
-import numpy as np
-from scipy.ndimage import gaussian_filter
+from mechanisms.contracts.hashing import clamp
+from mechanisms.contracts.population import PopAxis, population_similarity, soft_bump_bins
+from mechanisms.contracts.registries import SlotSpec, population_centre, quantise
 
-from core.hashing import clamp, serialize_value
+import mechanisms.contracts._text as P
 
-import parameters as P
-
-class SpatialHash:
-    """Uniform grid over 2D anchor positions.
-
-    Deterministic iteration; cells keyed by (int, int). Neighbors
-    queries return [(anchor_id, (x, y)), ...].
-    """
-    def __init__(self, positions, cell_size):
-        self.cell_size = max(float(cell_size), 1e-9)
-        self._cells = defaultdict(list)
-        for anchor, pos in positions.items():
-            if pos is None or len(pos) < 2:
-                continue
-            ci = int(pos[0] // self.cell_size)
-            cj = int(pos[1] // self.cell_size)
-            self._cells[(ci, cj)].append(
-                (anchor, (float(pos[0]), float(pos[1]))))
-        for key in self._cells:
-            self._cells[key].sort(key=lambda ap: serialize_value(ap[0]))
-
-    def neighbors(self, pos, radius):
-        r_cells = int(math.ceil(radius / self.cell_size)) + 1
-        ci = int(pos[0] // self.cell_size)
-        cj = int(pos[1] // self.cell_size)
-        r2 = radius * radius
-        out = []
-        for di in range(-r_cells, r_cells + 1):
-            for dj in range(-r_cells, r_cells + 1):
-                for anchor, p in self._cells.get((ci + di, cj + dj), ()):
-                    dx = p[0] - pos[0]
-                    dy = p[1] - pos[1]
-                    if dx * dx + dy * dy <= r2:
-                        out.append((anchor, p))
-        return out
-
-def anchor_in_boxes(anchor_pos, boxes):
-    """True if (x, y) lies inside any (x0, y0, x1, y1) box."""
-    if not boxes:
-        return True
-    x, y = anchor_pos
-    for (x0, y0, x1, y1) in boxes:
-        if x0 <= x <= x1 and y0 <= y <= y1:
-            return True
-    return False
-
-def tangent_at(polyline, at_start, span=3):
-    """Local tangent at one end of an ordered polyline."""
-    n = len(polyline)
-    if n < 2:
-        return 0.0
-    span = max(1, min(span, n - 1))
-    if at_start:
-        p1, p2 = polyline[0], polyline[span]
-    else:
-        p1, p2 = polyline[n - 1 - span], polyline[n - 1]
-    return math.atan2(p2[0] - p1[0], p2[1] - p1[1])
-
-def normalize_2d(response, sigma=None, pool_radius=None):
-    """Divisive normalization with an isotropic Gaussian pool.
-
-    Heeger 1992; Carandini & Heeger 2012; Carandini et al. 1997.
-    """
-    sigma = P.DIVISIVE_SIGMA if sigma is None else sigma
-    pool_radius = (
-        P.DIVISIVE_POOL_RADIUS if pool_radius is None else pool_radius
-    )
-    pooled = gaussian_filter(
-        response.astype(np.float32), sigma=pool_radius, mode="reflect"
-    )
-    return (response / (sigma + pooled)).astype(np.float32)
-
-def _blur_2x(img):
-    b = gaussian_filter(img, sigma=1.0, mode="reflect")
-    return b[::2, ::2]
-
-def build_pyramid(img, n_levels=None):
-    """Gaussian pyramid; levels[0] is the input, each next level halves."""
-    n_levels = n_levels or P.PYRAMID_N_LEVELS
-    img = img.astype(np.float32)
-    levels = [img]
-    for _ in range(n_levels - 1):
-        levels.append(_blur_2x(levels[-1]))
-    return levels
-
-
-# --- geometry ---
-def _pos_dist(a: Tuple[float, ...], b: Tuple[float, ...]) -> float:
-    """Euclidean distance over at most 3 dims (workspace is 2D/3D)."""
-    dims = min(len(a), len(b), 3)
-    return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(dims)))
-
-```
-
-### `core/types.py:1-921`
-
-```python
-"""Signatures, detections, and edge types shared across layers."""
-from __future__ import annotations
-
-import math
-from dataclasses import dataclass
-from enum import Enum
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
-
-import parameters as P  # noqa: F401  (leaf config; see the note above)
-from core.registries import (  # noqa: F401
-    ABSENT,
-    CIRCULAR_CYCLE_LENGTHS,
-    get_population_axes,
-    get_similarity_ranges,
-    get_slot_weights,
-)
-from core.population import (
-    aligned_population_similarity,
-    population_similarity,
-)
-from core.slots import class_slot_distance  # noqa: F401
-from parameters import EPSILON  # noqa: F401
-
-
-#: [M17 / O5] A SIGNATURE'S PAYLOAD IS PART OF WHAT AN ARM NEEDS.
-#:
-#: The graded population vector rides in the signature payload but NOT in the graph
-#: cache key's node content, so a graph built with `KP_GRADED_POPULATION` off carries
-#: no payload -- and before this counter existed, the population arm read it anyway,
-#: silently scoring on the plain kernel and reporting itself as the population reading.
-#: Mission 16's equivalence build caught it by accident (identical node keys, different
-#: AUC); this makes it impossible to miss: every such comparison is counted here, and
-#: `KP_POPULATION_PAYLOAD_STRICT` turns it into an exception.
-POPULATION_PAYLOAD_MISSES: Dict[str, int] = {}
-
-
-class PopulationPayloadMissing(RuntimeError):
-    """A population arm was handed a signature that carries no population payload."""
-
-
-def record_population_payload_miss(class_: str) -> None:
-    POPULATION_PAYLOAD_MISSES[class_] = POPULATION_PAYLOAD_MISSES.get(class_, 0) + 1
-    import parameters as _P
-    if bool(getattr(_P, "KP_POPULATION_PAYLOAD_STRICT", False)):
-        raise PopulationPayloadMissing(
-            "class %r has registered population axes and the population arm is on, but "
-            "this signature carries no population payload: the graph it came from was "
-            "built with KP_GRADED_POPULATION off (that flag is in the front-end digest, "
-            "so this is a graph built outside the cache path, or a signature made by "
-            "hand).  Reading it would score on the plain kernel and call itself the "
-            "population arm." % (class_,))
-
-from core.hashing import (
-    hash_64,
-    hash_64_signed,
-    serialize_bytes,
-    serialize_float,
-    serialize_int,
-    serialize_set,
-    serialize_tuple,
-    serialize_value,
-)
-
-
-# --- from binder.py: edge-type enum ---
-class EdgeType(Enum):
-    CO_ACTIVATION = 0
-    TRANSITION = 1
-    CO_MOTION = 2
-    CONTRAST = 3
-    PERIODICITY = 4
-    PERSISTENCE = 5
-    TOPOLOGY = 6
-    DEGREE = 7
-    CONTACT = 8
-    SEQUENCE = 9
-    SYNCHRONY = 13  # [P2-2] phase-locked onset synchrony (undirected)
-    ORIENTATION_CONTINUITY = 14  # [v8] collinear oriented edges
-    SURFACE_GROUPING = 15  # [v8] similar surface properties
-    CURVATURE = 16  # [v9] adjacent-segment bend
-    OCCLUSION = 17  # [v9] occlusion relation
-    # v32 cross-lens binders
-    CO_LOCATED = 18
-    ORIENTATION_BEND = 19
-    ORIENTATION_JUNCTION = 20
-    # [PHASE B] Higher-tier structure (futurework3.md B.11). Emitted by
-    # Binder.emit_pending_edges, partitioned by level: v2 = 21/22,
-    # v4 = 23, lo_pit = 24/25, ait = 26.
-    CONTOUR_CONTINUITY = 21
-    JUNCTION_CONTOUR = 22
-    CURVE_CONTAINMENT = 23
-    PART_CONTAINMENT = 24
-    REGION_CONTENT = 25
-    # [PHASE B] B.11 values 27/28: the V2 lenses' link back to the
-    # Orientation segments they summarize. Added in Step 3 (the final
-    # spec's B.11 lists eight types, not six).
-    CONTOUR_ORIENTATION = 27
-    JUNCTION_ORIENTATION = 28
-    # [V9 Track 2 - B.8] values 29-32. Additive registration: the
-    # emitters land later in Track 2/3, so nothing reads these yet.
-    PARALLEL = 31
-    # [Pass 12] Relational edge types E8–E11
-    SYMMETRY = 34
-    BORDER_OWNERSHIP_EDGE = 37
+CONSTITUTIONAL_EDGE_RANGES: Dict[str, Tuple[float, ...]] = {
+    # (gap_len, perp_offset, collinearity_error, signed_curv_delta, src_arc, dst_arc)
+    # [Pass 21] (gap, perp, cocircular_asym, signed_turn, tail_role,
+    #  head_role, polarity_relation). Slot 3 is circular on cycle 8,
+    #  so its range is 4.0 under the N_HALF convention -- NOT 8.0.
+    "EDGE_ORIENTATION_CONTINUITY": (8.0, 8.0, 8.0, 4.0, 3.0, 3.0, 3.0),
+    # (normal_angle, overlap_len, curv_src, curv_dst)
+    "EDGE_CONTACT": (12.0, 9.0, 9.0),
+    # (color_dist, texture_dist, orient_delta, contrast_step)
+    "EDGE_SURFACE_GROUPING": (9.0, 9.0, 9.0, 9.0),
+    # (signed_turn, chord_len, curv_rate)
+    "EDGE_CURVATURE": (8.0, 8.0, 8.0),
+    # (phase_diff, polarity_congruency, salience_ratio)
+    # [Pass 21] (scale_ratio, salience_ratio)
+    "EDGE_CO_LOCATED": (9.0, 9.0),
+    # (angle_delta, bisector_theta, spatial_dist)
+    "EDGE_ORIENTATION_BEND": (8.0, 12.0, 8.0),
+    "EDGE_ORIENTATION_JUNCTION": (8.0, 12.0, 8.0),
+    # [Pass 12] Relational edge types E7–E11
+    "EDGE_PARALLEL": (9.0, 9.0, 9.0),
+    "EDGE_SYMMETRY": (8.0, 12.0, 8.0),
+    "EDGE_BORDER_OWNERSHIP": (8.0, 12.0, 8.0),
+    # [Pass 15] High-tier binder edge parameter schemas
+    "EDGE_CONTOUR_CONTINUITY": (8.0, 4.0, 8.0),
+    "EDGE_JUNCTION_CONTOUR": (8.0, 12.0, 7.0),
+    # [Pass 22] CO_MOTION: (mean_speed, dir_theta, speed_diff, dir_diff)
+    "EDGE_CO_MOTION": (8.0, 12.0, 8.0, 8.0),
+    "EDGE_CONTOUR_ORIENTATION": (8.0,),
+    "EDGE_JUNCTION_ORIENTATION": (8.0,),
+    # [Pass 18 / C4+C6] (rel_dist, polar_angle, log_scale_ratio). The polar
+    # slot is 24 bins on a circle, hence range 12.0 under N_HALF; registered
+    # in CIRCULAR_EDGE_CYCLE_LENGTHS below.
+    "EDGE_CURVE_CONTAINMENT": (8.0, 12.0, 8.0),
+    "EDGE_PART_CONTAINMENT": (8.0, 12.0, 8.0),
+    "EDGE_REGION_CONTENT": (8.0,),
+    # [Stage 3] Occlusion: (rank_gap | depth_step, stack_depth | 8 = none, source
+    # 0 = T-junction, 1 = depth). Was arity 2 (dz_bin, conf_bin); the depth-DAG
+    # path now carries the longest-path rank gap and the weakly-connected stack
+    # depth. No circular slot, so no CIRCULAR_EDGE_CYCLE_LENGTHS entry.
+    "EDGE_OCCLUSION": (8.0, 9.0, 2.0),
     # [Pass 16] Relational edge types
-    CURVATURE_SIGN_CONTINUITY = 38
-    AMODAL_LINK = 39
-    COCIRCULAR = 40
-    SHARED_BOUNDARY = 41
+    "EDGE_CURVATURE_SIGN_CONTINUITY": (8.0, 8.0),
+    "EDGE_COCIRCULAR": (9.0, 9.0),
+    "EDGE_AMODAL_LINK": (8.0, 8.0),
+    "EDGE_SHARED_BOUNDARY": (8.0, 8.0),
+    # [Pass 23] values 42-51. Circular slots satisfy range == cycle/2;
+    # _verify_edge_circular_ranges enforces this at import.
+    "EDGE_CONCENTRICITY": (8.0, 8.0, 8.0, 8.0),
+    "EDGE_TEXTURE_BOUNDARY": (8.0, 8.0, 8.0, 8.0),
+    "EDGE_SURFACE_FOLD": (12.0, 6.0, 3.0, 8.0),
+    "EDGE_RADIALITY": (12.0, 8.0, 8.0, 12.0),
+    "EDGE_SPIRALITY": (6.0, 8.0, 3.0, 8.0),
+    "EDGE_COLOR_OPPONENT_BORDER": (12.0, 8.0, 8.0, 8.0),
+    "EDGE_MOTION_OPPOSITION": (12.0, 8.0, 12.0, 8.0),
+    "EDGE_CROSS_SCALE_IDENTITY": (8.0, 12.0, 8.0, 8.0),
+    "EDGE_BINOCULAR_DISPARITY": (8.0, 8.0, 4.0, 8.0),
+    # [Pass 23 audit] slot 3 is the AXIAL (mod-pi) parent orientation, so it
+    # takes a 12-cycle and range 6.0 -- not a 24-cycle. The draft declared a
+    # 24-cycle here, which made adjacent axial values score as maximally
+    # different under the min(d, cycle-d) wrap.
+    "EDGE_LINE_TERMINATION": (5.0, 8.0, 8.0, 6.0),
+    # [STAGE 6 / R1-R3] (arc_end_dist, tangent_angle, perp_dist)
+    "EDGE_BOUNDARY_ATTACHMENT": (8.0, 8.0, 8.0),
+    # (arc_gap, turn)
+    "EDGE_BOUNDARY_SUCCESSOR": (8.0, 8.0),
+    # (gap, alignment)
+    "EDGE_ILLUSORY_INDUCER": (8.0, 8.0),
+}
 
-    # [Pass 23] V4 non-Cartesian + chromatic/motion/3D relational edges
-    CONCENTRICITY = 42
-    TEXTURE_BOUNDARY_EDGE = 43
-    SURFACE_FOLD = 44
-    RADIALITY = 45
-    SPIRALITY = 46
-    COLOR_OPPONENT_BORDER = 47
-    MOTION_OPPOSITION = 48
-    CROSS_SCALE_IDENTITY = 49
-    BINOCULAR_DISPARITY = 50
-    LINE_TERMINATION = 51
-    # [STAGE 6 / R1-R3] measured relations a correspondence can grow along
-    BOUNDARY_ATTACHMENT = 52    # host boundary -> a local feature on it
-    BOUNDARY_SUCCESSOR = 53     # consecutive member peaks of one chain
-    ILLUSORY_INDUCER = 54       # illusory contour -> each of its inducers
-    # [PLACEMENT] source -> target, carrying WHERE the target sits in the
-    # SOURCE's OWN frame.  Directed (the frame belongs to the source), and
-    # distinct from ORIENTATION_CONTINUITY so the shipped matcher's edge term
-    # (which is frozen this mission) never consumes it.
-    SOURCE_FRAME_PLACEMENT = 55
+CIRCULAR_EDGE_CYCLE_LENGTHS: Dict[str, Dict[int, int]] = {
+    "EDGE_CONTACT": {0: 24},
+    "EDGE_CONTOUR_CONTINUITY": {1: 8},
+    "EDGE_JUNCTION_CONTOUR": {1: 24},
+    "EDGE_CO_MOTION": {1: 24},
+    "EDGE_ORIENTATION_CONTINUITY": {3: 8},
+    "EDGE_ORIENTATION_BEND": {1: 24},
+    "EDGE_ORIENTATION_JUNCTION": {1: 24},
+    "EDGE_SYMMETRY": {1: 24},
+    # [P2] EDGE_BORDER_OWNERSHIP's 24-cycle entry is GONE: the slot that
+    # carried it (the "bearing") never held a bearing -- the writer put a
+    # distance there.  The class has no circular slot any more.
+    # [Pass 18 / C4+C6] index 1 is the polar_angle slot of the containment
+    # edges: 24 bins on a circle, range 12.0 under the N_HALF convention.
+    "EDGE_CURVE_CONTAINMENT": {1: 24},
+    "EDGE_PART_CONTAINMENT": {1: 24},
+    # [Pass 23] slot 1 is the AXIAL (mod-pi) fold axis -> 12-cycle.
+    "EDGE_SURFACE_FOLD": {1: 12},
+    "EDGE_RADIALITY": {0: 24},
+    "EDGE_COLOR_OPPONENT_BORDER": {0: 24},
+    "EDGE_MOTION_OPPOSITION": {0: 24, 2: 24},
+    # [Pass 23 audit] axial (mod-pi) parent orientation -> 12-cycle.
+    "EDGE_LINE_TERMINATION": {3: 12},
+    # [Pass 23] slot 1 is phase_alignment: 24 bins on a circle (phase_bin
+    # is computed mod 24 in _run_cross_scale_identity), range 12.0 under
+    # the N_HALF convention — satisfies _verify_edge_circular_ranges.
+    "EDGE_CROSS_SCALE_IDENTITY": {1: 24},
+}
 
-    # [MISSION 36 / PART C] THE DENSE LAYER, JOINED TO THE SPARSE PLACES.
-    #
-    # `DENSE_IN_PLACE` is place -> dense node: the place OWNS the dense content it
-    # covers, and the payload is that dense node's position in the PLACE's own
-    # axial frame.  This is the edge that gives a place a degree: before the join
-    # every one of a cell's 518 places sat at degree 0 because the placement vector
-    # was written into the matcher payload only, never into the graph.
-    #
-    # `DENSE_PROXIMITY` is dense -> dense, between two dense nodes that share a
-    # place, carrying the TARGET's position in the SOURCE's own frame (the same
-    # convention as SOURCE_FRAME_PLACEMENT: the frame belongs to the source).
-    # Both are new values at the end of the enum so no shipped ordering changes.
-    DENSE_IN_PLACE = 56
-    DENSE_PROXIMITY = 57
+def get_edge_similarity_ranges(class_name: str) -> Tuple[float, ...] | None:
+    """Return constitutional ranges for edge parameter schemas, or None if unregistered."""
+    return CONSTITUTIONAL_EDGE_RANGES.get(class_name)
 
+#: Sentinel for an unmeasured edge slot. It must not collide with any real
+#: quantised slot value (EDGE_CONTAINMENT.side legitimately uses -1.0/+1.0).
+UNKNOWN: float = -999.0
 
-# --- from binder.py: edge-type registries ---
-_UNDIRECTED_EDGE_TYPES_BASE: FrozenSet[EdgeType] = frozenset(
-    {
-        EdgeType.CO_ACTIVATION,
-        EdgeType.CO_MOTION,
-        EdgeType.PERIODICITY,
-        EdgeType.DEGREE,
-        EdgeType.CONTACT,
-        EdgeType.SYNCHRONY,
-        EdgeType.ORIENTATION_CONTINUITY,
-        EdgeType.SURFACE_GROUPING,
-        EdgeType.CURVATURE,
-        EdgeType.CO_LOCATED,
-        EdgeType.ORIENTATION_BEND,
-        EdgeType.ORIENTATION_JUNCTION,
-        # [PHASE B] B.11: CONTOUR_CONTINUITY (a chain is continuous with
-        # its neighbour either way) and PART_CONTENT (content membership
-        # is unordered). The other four higher-tier types are directed
-        # containment/relation and are deliberately absent here.
-        EdgeType.CONTOUR_CONTINUITY,
-        EdgeType.REGION_CONTENT,
-        # [V9 B.8] unordered relations: co-circular arc membership,
-        # parallelism, and the co-located-channel link.
-        EdgeType.COCIRCULAR,
-        EdgeType.PARALLEL,
-        EdgeType.SYMMETRY,
-        EdgeType.CURVATURE_SIGN_CONTINUITY,
-        EdgeType.AMODAL_LINK,
-        EdgeType.SHARED_BOUNDARY,
-        # [Pass 23] undirected among the new vocabulary
-        EdgeType.TEXTURE_BOUNDARY_EDGE,
-        EdgeType.RADIALITY,
-        EdgeType.SPIRALITY,
-        EdgeType.COLOR_OPPONENT_BORDER,
-        EdgeType.LINE_TERMINATION,
-        # [STAGE 6 / R2] a chain's member order is the chain former's choice
-        # (a gauge), so "successor" has no direction of its own
-        EdgeType.BOUNDARY_SUCCESSOR,
-    }
-)
+EDGE_IDENTITY_SLOTS: Dict[str, Tuple[int, ...]] = {
+    # (gap, perp, cocircular_asym, signed_turn, tail_role, head_role, polarity_relation)
+    # Slots 4 & 5: bipole tail/head roles (0=terminal, 1=weak, 2=strong interior)
+    # Slot 6: polarity relation (0=flipped, 1=none, 2=same)
+    "EDGE_ORIENTATION_CONTINUITY": (4, 5, 6),
+    # (dist, incidence, topo) -> Slot 2: topology class (0..6: L, T, Y, X, Star, etc.)
+    "EDGE_JUNCTION_CONTOUR": (2,),
+    # (dihedral, fold_axis, convexity, sharpness) -> Slot 2: convexity (0=concave, 1=flat, 2=convex)
+    "EDGE_SURFACE_FOLD": (2,),
+    # (pitch, consistency, chirality, expansion) -> Slot 2: chirality (0=cw, 1=ambiguous, 2=ccw)
+    "EDGE_SPIRALITY": (2,),
+    # (junction, sharpness, curvature, parent) -> Slot 0: junction type (0=end, 1=corner, 2=collinear, 3=T, 4=Y)
+    "EDGE_LINE_TERMINATION": (0,),
+    # (disp, grad, cell_type, conf) -> Slot 2: near/far arrangement (0..3)
+    "EDGE_BINOCULAR_DISPARITY": (2,),
+    # (dist, congruence) -> Slot 1: congruence (0=congruent, 7=opposite)
+    "EDGE_SHARED_BOUNDARY": (1,),
+}
 
-
-class _UndirectedEdgeTypes(frozenset):
-    """[U31] The undirected-edge set, category-aware under `in`.
-
-    Before U31 the set held EdgeType members only, so `category in
-    UNDIRECTED_EDGE_TYPES` was False for all 8 U30 categories and every
-    category edge was treated as directed: CONTAINMENT/OCCLUSION (genuinely
-    directed) were right by accident, and the other six lost their
-    (min, max) canonicalisation, so one relation stored under both
-    orientations scored as two different edges.
-
-    `__contains__` answers a category from EDGE_CATEGORY_DIRECTED and every
-    EdgeType from the plain frozenset, so legacy call sites are bit-identical
-    without being touched.
-    """
-
-    __slots__ = ()
-
-    def __contains__(self, edge_type) -> bool:
-        if isinstance(edge_type, EdgeCategory):
-            return edge_type not in EDGE_CATEGORY_DIRECTED
-        return frozenset.__contains__(self, edge_type)
-
-
-UNDIRECTED_EDGE_TYPES = _UndirectedEdgeTypes(_UNDIRECTED_EDGE_TYPES_BASE)
-
-
-def is_undirected_edge(edge_type) -> bool:
-    """[U31] Directedness of an EdgeType OR an EdgeCategory."""
-    return edge_type in UNDIRECTED_EDGE_TYPES
-
-
-REPRODUCIBLE_EDGE_TYPES: FrozenSet[EdgeType] = frozenset({
-    EdgeType.CO_ACTIVATION,
-    EdgeType.CO_MOTION,
-    EdgeType.CONTRAST,
-    EdgeType.PERSISTENCE,
-    EdgeType.TOPOLOGY,
-    EdgeType.DEGREE,
-    EdgeType.CONTACT,
-    EdgeType.ORIENTATION_CONTINUITY,
-    EdgeType.SURFACE_GROUPING,
-    EdgeType.CURVATURE,
-    EdgeType.OCCLUSION,
-    EdgeType.CO_LOCATED,
-    EdgeType.ORIENTATION_BEND,
-    EdgeType.ORIENTATION_JUNCTION,
-    # [PHASE B] B.11: all six higher-tier types are added IMMEDIATELY —
-    # they are structural containment relations, not onset transients.
-    # Without membership, consolidator.prune_path strips them from ACTION
-    # cores and the higher tier never reaches a crystallized concept.
-    EdgeType.CONTOUR_CONTINUITY,
-    EdgeType.JUNCTION_CONTOUR,
-    EdgeType.CURVE_CONTAINMENT,
-    EdgeType.PART_CONTAINMENT,
-    EdgeType.REGION_CONTENT,
-    EdgeType.CONTOUR_ORIENTATION,
-    EdgeType.JUNCTION_ORIENTATION,
-    # [V9 B.8] 29-32: geometric/relational structure, not onset
-    # transients -- the same reasoning as the six higher-tier types.
-    EdgeType.AMODAL_LINK,
-    EdgeType.COCIRCULAR,
-    EdgeType.PARALLEL,
-    EdgeType.SYMMETRY,
-    EdgeType.BORDER_OWNERSHIP_EDGE,
-    EdgeType.CURVATURE_SIGN_CONTINUITY,
-    EdgeType.SHARED_BOUNDARY,
-    # [Pass 23] all 10 new types are reproducible
-    EdgeType.CONCENTRICITY,
-    EdgeType.TEXTURE_BOUNDARY_EDGE,
-    EdgeType.SURFACE_FOLD,
-    EdgeType.RADIALITY,
-    EdgeType.SPIRALITY,
-    EdgeType.COLOR_OPPONENT_BORDER,
-    EdgeType.MOTION_OPPOSITION,
-    EdgeType.CROSS_SCALE_IDENTITY,
-    EdgeType.BINOCULAR_DISPARITY,
-    EdgeType.LINE_TERMINATION,
-    # [STAGE 6] structural: a feature's place on its boundary is geometry
-    EdgeType.BOUNDARY_ATTACHMENT,
-    EdgeType.BOUNDARY_SUCCESSOR,
-    EdgeType.ILLUSORY_INDUCER,
-})
-
-HEBBIAN_BOOST_TYPES: FrozenSet[EdgeType] = frozenset({
-    EdgeType.CO_ACTIVATION,
-    EdgeType.CO_MOTION,
-    EdgeType.CONTRAST,
-    EdgeType.PERIODICITY,
-    EdgeType.PERSISTENCE,
-    EdgeType.TOPOLOGY,
-    EdgeType.DEGREE,
-    EdgeType.CONTACT,
-    EdgeType.SYNCHRONY,
-    EdgeType.ORIENTATION_CONTINUITY,
-    EdgeType.SURFACE_GROUPING,
-    EdgeType.CURVATURE,
-    EdgeType.OCCLUSION,
-    EdgeType.CO_LOCATED,
-    EdgeType.ORIENTATION_BEND,
-    EdgeType.ORIENTATION_JUNCTION,
-    # [PHASE B] B.11: all six higher-tier types boost — they are
-    # corroborated by the structure they describe, which is exactly the
-    # evidence the Hebbian term is meant to reinforce.
-    EdgeType.CONTOUR_CONTINUITY,
-    EdgeType.JUNCTION_CONTOUR,
-    EdgeType.CURVE_CONTAINMENT,
-    EdgeType.PART_CONTAINMENT,
-    EdgeType.REGION_CONTENT,
-    EdgeType.CONTOUR_ORIENTATION,
-    EdgeType.JUNCTION_ORIENTATION,
-    # [V9 B.8] corroborated by the geometry they describe.
-    EdgeType.AMODAL_LINK,
-    EdgeType.COCIRCULAR,
-    EdgeType.PARALLEL,
-    EdgeType.SYMMETRY,
-    EdgeType.BORDER_OWNERSHIP_EDGE,
-    EdgeType.CURVATURE_SIGN_CONTINUITY,
-    EdgeType.SHARED_BOUNDARY,
-    # [Pass 23] geometrically corroborated
-    EdgeType.CONCENTRICITY,
-    EdgeType.TEXTURE_BOUNDARY_EDGE,
-    EdgeType.SURFACE_FOLD,
-    EdgeType.RADIALITY,
-    EdgeType.SPIRALITY,
-    EdgeType.COLOR_OPPONENT_BORDER,
-    EdgeType.MOTION_OPPOSITION,
-    EdgeType.CROSS_SCALE_IDENTITY,
-    EdgeType.BINOCULAR_DISPARITY,
-    EdgeType.LINE_TERMINATION,
-    # [STAGE 6] corroborated by the geometry they describe
-    EdgeType.BOUNDARY_ATTACHMENT,
-    EdgeType.BOUNDARY_SUCCESSOR,
-    EdgeType.ILLUSORY_INDUCER,
-})
-
-
-# --- typed signatures ---
-_SIM_MODE = P.SIMILARITY_MODE
-
-def _typed_signature_bytes(sig: "TypedSignature") -> bytes:
-    if sig is None:
-        # A detection carrying no signature at all (short/abstaining) serializes
-        # as empty bytes; the decoder reads its length below.
-        return serialize_bytes(b"")
-    if sig.kind == "CANONICAL":
-        parts = [
-            serialize_int(0),
-            serialize_bytes(sig.class_.encode()),
-            serialize_bytes(sig.relation.encode()),
-            serialize_tuple([serialize_float(f) for f in sig.quantized]),
-        ]
-        return serialize_tuple(parts)
-    elif sig.kind == "OPAQUE":
-        parts = [
-            serialize_int(1),
-            serialize_bytes(sig.type_tag.encode()),
-            serialize_int(sig.hash_value),
-        ]
-        return serialize_tuple(parts)
-    else:
-        raise ValueError(f"Unknown sig kind: {sig.kind}")
+EDGE_REVERSAL: Dict[str, Tuple[Tuple[Tuple[int, int], ...], Tuple[int, ...]]] = {
+    # (gap, perp, cocircular_asym, signed_turn, tail_role, head_role, polarity_relation)
+    # Slots 4 & 5 swap roles. Slot 3 (signed turn on cycle 8) reflects: (8 - b) % 8.
+    "EDGE_ORIENTATION_CONTINUITY": (((4, 5),), (3,)),
+    # Slot 0 is normal_angle on cycle 24: reversing endpoints rotates normal by 180 deg (+12 bins).
+    "EDGE_CONTACT": (((),), (0,)),
+    # Slot 1 is signed turn on cycle 8: reflects across center.
+    "EDGE_CONTOUR_CONTINUITY": (((),), (1,)),
+    # Slot 0 is signed turn on cycle 8: reflects across center.
+    "EDGE_CURVATURE": (((),), (0,)),
+}
 
 @dataclass(frozen=True)
-class TypedSignature:
-    kind: str
-    type_tag: str = ""
-    hash_value: int = 0
-    class_: str = ""
-    relation: str = ""
-    quantized: Tuple[float, ...] = ()
-    # [POPULATION CODING] Graded activity vectors, one per declared axis (see
-    # core/registries.POPULATION_AXES). Deliberately EXCLUDED from the byte
-    # serialization / hash / equality: the quantized bins are the coarse INDEX
-    # (node identity, edge extraction), while the population is the graded
-    # truth the similarity reads. Empty => bins-only (all legacy signatures).
-    population: Tuple[Tuple[float, ...], ...] = ()
+class Slot:
+    """Single relational parameter slot in an EdgeParams schema.
 
-    def __post_init__(self):
-        b = _typed_signature_bytes(self)
-        object.__setattr__(self, "_bytes_cache", b)
-        object.__setattr__(self, "_hash_cache", hash_64_signed(b))
+    domain:
+        "linear"      — metric distance, ratio, or intensity; Gaussian similarity, no wrap.
+        "circular"    — angular; wraps at n_bins (axial mod pi or full 2pi).
+        "ordinal"     — discrete ordered steps.
+        "categorical" — unordered discrete classes (exact match only).
 
-    @staticmethod
-    def opaque(type_tag: str, hash_value: int) -> "TypedSignature":
-        return TypedSignature(kind="OPAQUE", type_tag=type_tag, hash_value=hash_value)
+    reversal: transformation applied when edge endpoints are swapped:
+        "same"             — symmetric slot; unchanged.
+        "reflect_linear"   — reflects across linear range: (n_bins - 1.0) - v.
+        "reflect_circular" — reflects across circular cycle: (cycle - v) % cycle.
+        ("swap", target)   — swaps value with slot at index `target`.
+        ("rotate", offset) — adds `offset` bins modulo cycle length.
 
-    def __hash__(self) -> int:
-        return self._hash_cache
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, TypedSignature):
-            return False
-        if self.kind != other.kind:
-            return False
-        if self.kind == "CANONICAL":
-            return (
-                self.class_ == other.class_
-                and self.relation == other.relation
-                and self.quantized == other.quantized
-            )
-        return self.type_tag == other.type_tag and self.hash_value == other.hash_value
-
-    def serialize(self) -> bytes:
-        return self._bytes_cache
-
-    def compatible(self, other) -> bool:
-        """Structural compatibility (§A.6): CANONICAL signatures match on
-        class, relation, and quantized arity regardless of values."""
-        if self.kind == "CANONICAL" and getattr(other, "kind", None) == "CANONICAL":
-            return (
-                self.class_ == other.class_
-                and self.relation == other.relation
-                and len(self.quantized) == len(other.quantized)
-            )
-        return False
-
-    def similarity(self, other, context: Any = None) -> float:
-        """Phase A dispatcher: Gaussian (default) or legacy linear L1.
-
-        SIMILARITY_MODE is snapshotted at import (see _SIM_MODE). Both
-        branches preserve the §2.21.5 contract (OPAQUE hash equality,
-        CANONICAL class/relation/arity gate, unregistered class → 0.0).
-        """
-        base = _SIMILARITY_IMPL(self, other, context=context)
-        from core.graded_features import feature_similarity
-        return feature_similarity(self, other, base)
-
-# --- detections ---
-_SIGMA_FALLBACK_RANGE0 = P.SIGMA_FALLBACK_FOR_RANGE0
-
-_SIM_MODE = P.SIMILARITY_MODE
-
-def _population_skipping_absent(self, other, axes):
-    """Compare population axes named by slots, excluding missing readings.
-
-    Returns None when there are no ABSENT markers, leaving the shipped path
-    untouched. A comparison with no common measured axis returns zero.
-
-    [MERGE FIX] The mechanism addresses a population axis BY ITS SLOT NAME.
-    A class whose population axes are NOT slot-named therefore cannot be
-    compared by it -- and the old code took the mechanism anyway (it is
-    entered whenever ANY slot is ABSENT), found no addressable axis, and
-    returned ZERO.  MEASURED: two IDENTICAL TEXTURE_RICH_12_5 signatures
-    (whose axes are theta_marginal / sf_marginal / joint, while its 244
-    slots are ac_peak_* / xchan_* / orient_conc / ...) scored 0.0 instead
-    of 1.0, because contrast_energy is ABSENT for that window.
-
-    The fix is the mechanism's own scope: it applies only to a class that
-    HAS a slot-named population axis.  Otherwise it leaves the shipped path
-    untouched (None), which is the correct answer for a class it cannot
-    read.  A class whose axes ARE slot-named keeps the new behaviour: the
-    absent readings are skipped, and a comparison with no common measured
-    axis is zero.
+    is_identity: True -> Non-Accidental Property (NAP) hard gate. Differences >= 0.5 yield similarity 0.0.
     """
-    qa, qb = self.quantized, other.quantized
-    if not any(v == ABSENT for v in qa) and not any(v == ABSENT for v in qb):
-        return None
-    from core.slots import slot_names
-    from core.population import axis_similarity_measured
-    names = slot_names(self.class_)
-    indices = {name: i for i, name in enumerate(names)}
-    addressable = [i for i, axis in enumerate(axes) if axis.name in indices]
-    if not addressable:
-        # this class's population axes are not slot-named: the mechanism
-        # cannot read it, so the shipped path stands
-        return None
-    total = weight = 0.0
-    for i in addressable:
-        axis = axes[i]
-        idx = indices[axis.name]
-        if idx >= len(qa) or idx >= len(qb):
-            continue
-        if qa[idx] == ABSENT or qb[idx] == ABSENT:
-            continue
-        if i >= len(self.population) or i >= len(other.population):
-            continue
-        va, vb = self.population[i], other.population[i]
-        if len(va) != axis.n_bins or len(vb) != axis.n_bins:
-            continue
-        #: [M39B / item 2] an axis either side left FLAT is not measured here; it is skipped
-        #: (`axis_similarity_measured` -> None), never scored as 0.0.  With nothing measured the
-        #: helper returns None and the caller falls back to the bins, which is this module's
-        #: convention for "no graded reading".
-        got = axis_similarity_measured(va, vb)
-        if got is None:
-            continue
-        total += axis.weight * got
-        weight += axis.weight
-    return total / weight if weight else None
+    tag: str
+    domain: Literal["linear", "circular", "ordinal", "categorical"]
+    n_bins: float
+    reversal: Union[
+        Literal["same", "reflect_linear", "reflect_circular"],
+        Tuple[Literal["swap"], int],
+        Tuple[Literal["rotate"], int],
+    ]
+    is_identity: bool = False
 
-
-def _similarity_gaussian(self, other, context: Any = None) -> float:
-    other_kind = getattr(other, "kind", None)
-    if self.kind == "OPAQUE" and other_kind == "OPAQUE":
-        return 1.0 if self == other else 0.0
-    if self.kind == "CANONICAL" and other_kind == "CANONICAL":
-        if self.class_ != other.class_ or self.relation != other.relation:
-            return 0.0
-        # [POPULATION CODING] If both sides carry a graded population for this
-        # class, similarity IS the chance-corrected overlap of the activity
-        # vectors; the quantized bins below are only the fallback index.
-        _pop_axes = get_population_axes(self.class_)
-        _pa = self.population
-        _pb = getattr(other, "population", ())
-        if _pop_axes is not None and not _pa and not _pb:
-            # [M17 / O5] the arm is on, the axes are registered, and neither side carries
-            # the payload.  Counted, and refused when strict.
-            import parameters as _P
-            if bool(getattr(_P, "KP_GRADED_POPULATION", False)):
-                record_population_payload_miss(self.class_)
-        if (_pa and _pb and _pop_axes is not None
-                and P.POPULATION_CODING_ENABLED):
-            _without_absent = _population_skipping_absent(self, other, _pop_axes)
-            if _without_absent is not None:
-                return _without_absent
-        if (_pa and _pb and _pop_axes is not None
-                and P.POPULATION_CODING_ENABLED
-                and len(_pa) == len(_pop_axes) == len(_pb)):
-            #: [M39B / item 2] None means "no axis was measured on both sides": the graded
-            #: reading is undefined here, so the bins below are the reading (they are the coarse
-            #: index of the same content), rather than a 0.0 that would read as maximally distant.
-            _strict = population_similarity(_pa, _pb, _pop_axes)
-            if _strict is not None:
-                return _strict
-        # [P2] The layout may declare more graded axes than this writer
-        # fills (the CONTOUR_PEAK end-stop magnitude, the PEAK_CHAIN
-        # closure).  The strict comparison above would then return 0.0 (a
-        # layout mismatch) and SILENTLY disable the graded comparison for
-        # the class; the aligned comparison skips the axes neither side
-        # carries instead, so the class keeps its graded reading and the
-        # new axes start to contribute as soon as the writer fills them.
-        if (_pa and _pb and _pop_axes is not None
-                and P.POPULATION_CODING_ENABLED):
-            _aligned = aligned_population_similarity(_pa, _pb, _pop_axes)
-            if _aligned is not None:      # None = nothing measured; 0.0 is a reading
-                return _aligned
-        if len(self.quantized) != len(other.quantized):
-            return 0.0
-        # [O1] AN ABSENT SLOT IS NO INFORMATION, NOT A MEASUREMENT.  A slot
-        # the writer could not measure carries the ABSENT marker; it
-        # contributes neither distance nor weight, and the remaining slots
-        # are re-normalised over the slots that WERE measured.  When every
-        # slot is absent the comparison scores 0.0 -- the house convention
-        # for a missing group ("absent is not zero").
-        if all(a == ABSENT or b == ABSENT
-               for a, b in zip(self.quantized, other.quantized)):
-            return 0.0
-        if self.quantized == other.quantized:
-            return 1.0
-        ranges = get_similarity_ranges(self.class_)
-        if ranges is None or len(ranges) != len(self.quantized):
-            return 0.0
-        cycle_lengths = CIRCULAR_CYCLE_LENGTHS.get(self.class_)
-        weights = get_slot_weights(self.class_, len(ranges), context=context)
-        W_sum = float(sum(weights)) if weights else float(len(self.quantized))
-        if W_sum <= 0.0:
-            W_sum = float(len(self.quantized)) or 1.0
-
-        absent = [i for i, (a, b) in enumerate(zip(self.quantized, other.quantized))
-                  if a == ABSENT or b == ABSENT]
-
-        total_sq = 0.0
-        W_used = 0.0
-        for i, (a, b) in enumerate(zip(self.quantized, other.quantized)):
-            if a == ABSENT or b == ABSENT:
-                continue
-            d = abs(a - b)
-            if cycle_lengths and i in cycle_lengths:
-                n = cycle_lengths[i]
-                d = min(d, n - d)
-            # [O1] The class' OWN rule for this slot, when it has one
-            # (core/slots.py).  The generic kernel no longer knows about
-            # any individual class.
-            override = class_slot_distance(self.class_, i, a, b, self, other)
-            if override is not None:
-                d = override
-            if ranges[i] > 0.0:
-                sigma = ranges[i] / 3.0
-            else:
-                sigma = _SIGMA_FALLBACK_RANGE0
-            w = weights[i] if (weights and i < len(weights)) else 1.0
-            if absent:
-                # Re-normalise over the measured slots only.
-                total_sq += w * (d / sigma) ** 2
-                W_used += w
-            else:
-                total_sq += (w / W_sum) * (d / sigma) ** 2
-        if absent:
-            if W_used <= 0.0:
-                return 0.0
-            return math.exp(-total_sq / W_used)
-        return math.exp(-total_sq)
-    return 0.0
-
-def _similarity_linear(self, other, context: Any = None) -> float:
-    other_kind = getattr(other, "kind", None)
-    if self.kind == "OPAQUE" and other_kind == "OPAQUE":
-        return 1.0 if self == other else 0.0
-    if self.kind == "CANONICAL" and other_kind == "CANONICAL":
-        if self.class_ != other.class_ or self.relation != other.relation:
-            return 0.0
-        # [POPULATION CODING] See _similarity_gaussian: population overlap wins
-        # when both sides carry one for this class; bins remain the index.
-        _pop_axes = get_population_axes(self.class_)
-        _pa = self.population
-        _pb = getattr(other, "population", ())
-        if _pop_axes is not None and not _pa and not _pb:
-            # [M17 / O5] the arm is on, the axes are registered, and neither side carries
-            # the payload.  Counted, and refused when strict.
-            import parameters as _P
-            if bool(getattr(_P, "KP_GRADED_POPULATION", False)):
-                record_population_payload_miss(self.class_)
-        if (_pa and _pb and _pop_axes is not None
-                and P.POPULATION_CODING_ENABLED):
-            _without_absent = _population_skipping_absent(self, other, _pop_axes)
-            if _without_absent is not None:
-                return _without_absent
-        if (_pa and _pb and _pop_axes is not None
-                and P.POPULATION_CODING_ENABLED
-                and len(_pa) == len(_pop_axes) == len(_pb)):
-            #: [M39B / item 2] undefined -> the bins are the reading (see _similarity_gaussian)
-            _strict = population_similarity(_pa, _pb, _pop_axes)
-            if _strict is not None:
-                return _strict
-        # [P2] The layout may declare more graded axes than this writer
-        # fills (the CONTOUR_PEAK end-stop magnitude, the PEAK_CHAIN
-        # closure).  The strict comparison above would then return 0.0 (a
-        # layout mismatch) and SILENTLY disable the graded comparison for
-        # the class; the aligned comparison skips the axes neither side
-        # carries instead, so the class keeps its graded reading and the
-        # new axes start to contribute as soon as the writer fills them.
-        if (_pa and _pb and _pop_axes is not None
-                and P.POPULATION_CODING_ENABLED):
-            _aligned = aligned_population_similarity(_pa, _pb, _pop_axes)
-            if _aligned is not None:      # None = nothing measured; 0.0 is a reading
-                return _aligned
-        if len(self.quantized) != len(other.quantized):
-            return 0.0
-        # [O1] An all-absent comparison carries no information: 0.0, the
-        # house convention for a missing group.
-        if all(a == ABSENT or b == ABSENT
-               for a, b in zip(self.quantized, other.quantized)):
-            return 0.0
-        if self.quantized == other.quantized:
-            return 1.0
-        ranges = get_similarity_ranges(self.class_)
-        if ranges is None or len(ranges) != len(self.quantized):
-            return 0.0
-        weights = get_slot_weights(self.class_, len(ranges), context=context)
-        cycle_lengths = CIRCULAR_CYCLE_LENGTHS.get(self.class_)
-        total_diff = 0.0
-        total_weight = 0.0
-        for i, (a, b) in enumerate(zip(self.quantized, other.quantized)):
-            if a == ABSENT or b == ABSENT:
-                continue
-            d = abs(a - b)
-            if cycle_lengths and i in cycle_lengths:
-                n = cycle_lengths[i]
-                d = min(d, n - d)
-            # [O1] The class' OWN rule for this slot (core/slots.py).
-            override = class_slot_distance(self.class_, i, a, b, self, other)
-            if override is not None:
-                d = override
-            total_diff += weights[i] * d
-            total_weight += weights[i] * ranges[i]
-        if total_weight <= 0.0:
-            return 0.0
-        return max(0.0, 1.0 - total_diff / max(total_weight, EPSILON))
-    return 0.0
-
-_SIMILARITY_IMPL = (
-    _similarity_gaussian if _SIM_MODE == "gaussian" else _similarity_linear
-)
-
-def _serialize_any(value: Any) -> bytes:
-    if isinstance(value, bool):
-        return serialize_int(int(value))
-    if isinstance(value, int):
-        return serialize_int(value)
-    if isinstance(value, str):
-        return serialize_bytes(value.encode())
-    if isinstance(value, bytes):
-        return serialize_bytes(value)
-    if isinstance(value, float):
-        return serialize_float(value)
-    if isinstance(value, TypedSignature):
-        return value.serialize()
-    if isinstance(value, tuple):
-        return serialize_tuple([_serialize_any(v) for v in value])
-    if isinstance(value, (frozenset, set, list)):
-        return serialize_set([_serialize_any(v) for v in value])
-    raise TypeError(f"Unsupported detection value type: {type(value).__name__}")
-
-def serialize_detection(det: "Detection") -> bytes:
-    return serialize_tuple(
-        [
-            serialize_bytes(det.k.encode()),
-            serialize_int(det.source_layer),
-            serialize_int(det.scale),
-            serialize_bytes(_typed_signature_bytes(det.sigma)),
-            _serialize_any(det.alpha),
-            serialize_float(det.z),
-            serialize_int(det.t),
-            _serialize_any(det.rho),
-            serialize_int(det.substrate_hash),
-        ]
-    )
-
-class Detection:
-    """Frozen value object for lens/binder-emitted detections.
-
-    Deliberately NOT a @dataclass. The dataclass decorator's interaction
-    with class-body __hash__ / __eq__ has produced a tp_hash desync on
-    Python 3.11.9 where hash(d) dispatches to a slot wrapper instead of
-    the class-dict __hash__, silently bypassing the cached serialized
-    hash. An explicit class with __slots__ guarantees the declared
-    methods are the ones actually invoked by hash() and ==.
-    """
-
-    __slots__ = (
-        "k",
-        "source_layer",
-        "scale",
-        "sigma",
-        "alpha",
-        "z",
-        "t",
-        "rho",
-        "substrate_hash",
-        "_hash_cache",
-        "_curv_profile",
-        # [STAGE 6 / R1] a ContourFragment's own midpoint and chord direction.
-        # Carried like `_curv_profile`: not part of the signature, the
-        # equality or the hash, so the node is the same node.  Read by
-        # perception/attachment.py.
-        "_frag_mid",
-        "_frag_tangent",
-        "_frag_host_arc",
-        # [MISSION 6] A detection's OWN measured place position, in pixels.
-        #
-        # The node position used to be looked up in the step map by
-        # `d.alpha`, and for the tiling lenses that key is the REGION index,
-        # so every node took the region CENTROID.  A lens that measures a
-        # better position (the Gabor pixel anchor, the keypoint layer) had
-        # nowhere to put it.  Carried like `_frag_mid`: not part of the
-        # signature, equality or hash, so the node is the same node and a
-        # dark flag cannot move a single default bit.
-        "_place_pos",
-        # [L11] A keypoint detection's OWN anisotropy side-car:
-        # (theta_normal, var_across, var_along, dim) in the keypoint's
-        # frame.  Carried like `_place_pos`: not part of the signature,
-        # the equality or the hash, so the node is the same node and a
-        # dark flag cannot move a single default bit.  Read only by
-        # opt-in anisotropic-kp consumers (deform / correspondence /
-        # memory attention) as a measurement side-car.
-        "_kp_aniso",
-        # [M60-C / C3] The ORDER-ALONG-CHAIN successor of a Contour landmark.
-        #
-        # A contour chain is the grouping BACKBONE; the identity lives in the
-        # curvature landmarks ON it, and their ORDER along the chain is the one
-        # relation that says "this landmark precedes that one". Without it the
-        # binder can only relate contour pairs by proximity -- which is what
-        # CURVATURE_SIGN_CONTINUITY turned out to be doing (see C3), because the
-        # chirality gate it rests on is constant on this corpus and the gate
-        # therefore passes for every pair within 2R.
-        #
-        # Held WITHOUT duplicate mass: the value is the tuple
-        #     (member_ordinal, arc_offset_wavelengths, turn_radians, closed)
-        # for the successor member, and the successor is derived from `rho`'s
-        # own ordinals, so it adds ORDER and no new node. Carried like
-        # `_curv_profile`: not part of the signature, equality or hash, so the
-        # contour node is the same node and a dark flag moves no default bit.
-        "_chain_successor",
-    )
-
-    def __init__(
-        self,
-        k: str,
-        source_layer: int,
-        scale: int,
-        sigma: TypedSignature,
-        alpha: Any,
-        z: float,
-        t: int,
-        rho: Tuple[Tuple, ...],
-        substrate_hash: int = 0,
-    ):
-        object.__setattr__(self, "k", k)
-        object.__setattr__(self, "source_layer", source_layer)
-        object.__setattr__(self, "scale", scale)
-        object.__setattr__(self, "sigma", sigma)
-        object.__setattr__(self, "alpha", alpha)
-        object.__setattr__(self, "z", z)
-        object.__setattr__(self, "t", t)
-        object.__setattr__(self, "rho", rho)
-        object.__setattr__(self, "substrate_hash", substrate_hash)
-        object.__setattr__(self, "_curv_profile", None)
-        object.__setattr__(self, "_frag_mid", None)
-        object.__setattr__(self, "_frag_tangent", None)
-        object.__setattr__(self, "_frag_host_arc", None)
-        object.__setattr__(self, "_place_pos", None)
-        object.__setattr__(self, "_kp_aniso", None)
-        object.__setattr__(self, "_chain_successor", None)
-        object.__setattr__(
-            self, "_hash_cache", hash_64_signed(serialize_detection(self))
-        )
-
-    def __setattr__(self, name, value):
-        raise AttributeError(f"Detection is immutable; cannot set attribute {name!r}")
-
-    def __delattr__(self, name):
-        raise AttributeError(
-            f"Detection is immutable; cannot delete attribute {name!r}"
-        )
-
-    def __hash__(self) -> int:
-        return self._hash_cache
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Detection):
-            return NotImplemented
-        return (
-            self.k == other.k
-            and self.source_layer == other.source_layer
-            and self.scale == other.scale
-            and self.sigma == other.sigma
-            and self.alpha == other.alpha
-            and serialize_float(self.z) == serialize_float(other.z)
-            and self.t == other.t
-            and self.rho == other.rho
-            and self.substrate_hash == other.substrate_hash
-        )
-
-    def __repr__(self) -> str:
-        return (
-            f"Detection(k={self.k!r}, source_layer={self.source_layer}, "
-            f"scale={self.scale}, z={self.z}, t={self.t}, "
-            f"substrate_hash={self.substrate_hash})"
-        )
-
-
-# [U30] The 8 physical edge categories -- the ontology ruling for the U30
-# taxonomy migration. Coexist ADDITIVELY with the legacy EdgeType
-# enumeration; nothing maps legacy names onto legacy semantics via this slot.
-# See diagnostics/_u29_percept2_mergebook.md (tier classification) and
-# diagnostics/_u30_inventory.md for the disposition of every legacy member.
-
-
-class EdgeCategory(Enum):
-    PROXIMITY = 1001
-    CONTINUITY = 1002
-    CONTAINMENT = 1003
-    OCCLUSION = 1004
-    JUNCTION = 1005
-    SURFACE = 1006
-    SHAPE = 1007
-    MATERIAL = 1008
-
-
-EDGE_CATEGORY_NAMES: frozenset = frozenset(x.name for x in EdgeCategory)
-
-EDGE_CATEGORY_TIER: Dict[EdgeCategory, int] = {
-    EdgeCategory.PROXIMITY: 0,
-    EdgeCategory.CONTINUITY: 1,
-    EdgeCategory.CONTAINMENT: 2,
-    EdgeCategory.OCCLUSION: 2,
-    EdgeCategory.JUNCTION: 1,
-    EdgeCategory.SURFACE: 2,
-    EdgeCategory.SHAPE: 3,
-    EdgeCategory.MATERIAL: 3,
+EDGE_SCHEMAS: Dict[str, Tuple[Slot, ...]] = {
+    # 7 slots: dist, perp, cocirc_asym, turn, tail_role, head_role, polarity_relation
+    # [Stage 2 / Note 3] Slot 0 renamed gap -> dist so the along-axis
+    # bipole gap shares its tag with CC's endpoint distance. Intentional
+    # semantic approximation: OC's slot 0 is the along-axis gap between
+    # bipole anchors; CC's slot 0 is endpoint distance. Both bin a
+    # physical separation to 0..7 with similar normalization, so the
+    # cross-schema comparison is approximately meaningful (damped by the
+    # cross-family prior). Positional matching by binder.py is unaffected
+    # (it emits by position, never by tag).
+    "EDGE_ORIENTATION_CONTINUITY": (
+        Slot("dist",            "linear",      8.0, "same"),
+        Slot("perp",            "linear",      8.0, "same"),
+        Slot("cocirc_asym",     "linear",      8.0, "same"),
+        Slot("turn",            "circular",    8.0, "reflect_circular"),
+        Slot("tail_role",       "categorical", 3.0, ("swap", 5), is_identity=True),
+        Slot("head_role",       "categorical", 3.0, ("swap", 4), is_identity=True),
+        # [A4] categorical, as the unit table declares it (a lookup key over
+        # three classes: opposite / unknown / same).  It was "ordinal".
+        Slot("polarity_rel",    "categorical", 3.0, "same",      is_identity=True),
+    ),
+    # 3 slots: normal_angle (24-cycle), dist, depth_step
+    # [P2 / MIS-READ FIX] The second slot was called "overlap_len" but the
+    # writer never measured an overlap length: it measured the SEPARATION
+    # of the two entities.  The slot is renamed to say so.
+    "EDGE_CONTACT": (
+        Slot("normal_angle",    "circular",   24.0, ("rotate", 12)),
+        Slot("dist",            "linear",      9.0, "same"),
+        Slot("depth_step",      "ordinal",     9.0, "reflect_linear"),
+    ),
+    # [M36 / PART C] THE DENSE LAYER'S RELATION, registered so the tree's own kernel
+    # COMPARES it instead of returning 0.0 for an unknown class (`EdgeParams.similarity`
+    # returns 0.0 for a class that is not in this table, which is the "unregistered
+    # returns 0.0, not a small number" contract).
+    # 3 slots: the target's bearing in the SOURCE's own axial frame (12-cycle over pi),
+    # its distance in source-scale units, and the log2 scale ratio.
+    "EDGE_DENSE_PLACEMENT": (
+        Slot("bearing",         "circular",   12.0, "reflect_circular"),
+        Slot("distance",        "linear",      8.0, "same"),
+        Slot("log_scale",       "linear",      8.0, "same"),
+    ),
+    # 4 slots: color_dist, tex_dist, contrast_step, spatial_dist
+    "EDGE_SURFACE_GROUPING": (
+        Slot("color_dist",      "linear",      9.0, "same"),
+        Slot("tex_dist",        "linear",      9.0, "same"),
+        Slot("contrast_step",   "linear",      9.0, "same"),
+        Slot("spatial_dist",    "linear",      9.0, "same"),
+    ),
+    # 3 slots: signed_turn_bin (8-cycle over 2*pi), chord_len_bin, curv_rate_bin
+    # [P2] The signed turn is a DIRECTED quantity with a 2*pi period, so its
+    # slot wraps: it was declared "linear", which put a +179 deg turn and a
+    # -179 deg turn seven bins apart when they are one bin apart.
+    "EDGE_CURVATURE": (
+        Slot("signed_turn",     "circular",    8.0, "reflect_circular"),
+        Slot("chord_len",       "linear",      8.0, "same"),
+        Slot("curv_rate",       "linear",      8.0, "same"),
+    ),
+    # 2 slots: scale_bin, salience_bin
+    "EDGE_CO_LOCATED": (
+        Slot("scale_ratio",     "linear",      9.0, "same"),
+        Slot("salience_ratio",  "linear",      9.0, "same"),
+    ),
+    # 3 slots: angle_delta_bin, bisector_bin (24-cycle), spatial_dist_bin
+    "EDGE_ORIENTATION_BEND": (
+        Slot("angle_delta",     "linear",      8.0, "same"),
+        Slot("bisector_theta",  "circular",   24.0, "same"),
+        Slot("spatial_dist",    "linear",      8.0, "same"),
+    ),
+    "EDGE_ORIENTATION_JUNCTION": (
+        Slot("angle_delta",     "linear",      8.0, "same"),
+        Slot("bisector_theta",  "circular",   24.0, "same"),
+        Slot("spatial_dist",    "linear",      8.0, "same"),
+    ),
+    # 3 slots: perp_bin, stag_bin, conv_bin
+    "EDGE_PARALLEL": (
+        Slot("perp_dist",       "linear",      9.0, "same"),
+        Slot("stagger_dist",    "linear",      9.0, "reflect_linear"),
+        Slot("convergence",     "linear",      9.0, "reflect_linear"),
+    ),
+    # 3 slots: sym_bin, axis_bin (24-cycle), dist_bin
+    "EDGE_SYMMETRY": (
+        Slot("sym_score",       "linear",      8.0, "same"),
+        Slot("axis_angle",      "circular",   24.0, "same"),
+        Slot("dist",            "linear",      8.0, "same"),
+    ),
+    # 3 slots: owner_signed (the SIGNED figure-ground scalar), dist,
+    # curvature.
+    #
+    # [P2 / MIS-READ FIX] The old layout was (ang_diff, bearing, curvature):
+    # slot 0 was declared an ANGLE but the writer put the SIGNED ownership
+    # scalar (a value in [-1, 1], perception.ownership.ownership_signed)
+    # there, and slot 1 was declared a 24-cycle BEARING but the writer put a
+    # DISTANCE there.  The reader therefore compared a signed scalar and a
+    # distance as if both were angles over 2*pi -- the category error
+    # ownership.py documents.  The slots now say what they carry:
+    #   owner_signed  the signed figure-ground scalar, [-1, 1]
+    #   dist          the endpoint separation, in wavelengths
+    #   curvature     the fragment's signed curvature, [-1, 1]
+    # No slot is circular any more, so the class has no circular cycle.
+    "EDGE_BORDER_OWNERSHIP": (
+        Slot("owner_signed",    "linear",      8.0, "same"),
+        Slot("dist",            "linear",      8.0, "same"),
+        Slot("curvature",       "linear",      8.0, "same"),
+    ),
+    # 3 slots: dist_bin, turn_bin (8-cycle), curv_agree_bin
+    # [P2] Slot 2 was called "curvature" but never carried a curvature: the
+    # writer put the AGREEMENT of the two contours' signed chirality there
+    # (1 = the same handedness, 0 = opposite).  The slot is renamed to say
+    # so.
+    "EDGE_CONTOUR_CONTINUITY": (
+        Slot("dist",            "linear",      8.0, "same"),
+        Slot("turn",            "circular",    8.0, "reflect_circular"),
+        Slot("curv_agree",      "linear",      8.0, "same"),
+    ),
+    # 3 slots: dist_bin, incidence_bin (24-cycle), topo_bin
+    "EDGE_JUNCTION_CONTOUR": (
+        Slot("dist",            "linear",      8.0, "same"),
+        Slot("incidence",       "circular",   24.0, "same"),
+        Slot("topology_class",  "categorical", 7.0, "same", is_identity=True),
+    ),
+    # 4 slots: speed_bin, heading_bin (24-cycle), ratio_bin, ang_bin
+    "EDGE_CO_MOTION": (
+        Slot("mean_speed",      "linear",      8.0, "same"),
+        Slot("heading",         "circular",   24.0, "same"),
+        Slot("speed_ratio",     "linear",      8.0, "same"),
+        Slot("angle_diff",      "linear",      8.0, "same"),
+    ),
+    # [A4] THE MEMBERSHIP FLAG IS AN INDEX, NOT A GRADED QUANTITY.  The unit
+    # table declares `containment` a lookup key, and the writers only ever
+    # store the literal 1.0 (EDGE_INDEX_ONLY).  This table called it
+    # "linear" -- a graded axis.  Both tables now name the same KIND of
+    # thing: categorical.  The slot is NOT an identity (NAP) gate: it cannot
+    # differ between two edges of the class, so there is nothing for a gate
+    # to veto.
+    #
+    # Keep the established schema range (8) and writer level count (2).
+    "EDGE_CONTOUR_ORIENTATION": (
+        Slot("containment",     "categorical", 8.0, "same"),
+    ),
+    "EDGE_JUNCTION_ORIENTATION": (
+        Slot("containment",     "categorical", 8.0, "same"),
+    ),
+    # 3 slots: rel_dist_bin, polar_angle_bin (24-cycle), scale_bin
+    "EDGE_CURVE_CONTAINMENT": (
+        Slot("rel_dist",        "linear",      8.0, "same"),
+        Slot("polar_angle",     "circular",   24.0, "same"),
+        Slot("scale_ratio",     "linear",      8.0, "reflect_linear"),
+    ),
+    "EDGE_PART_CONTAINMENT": (
+        Slot("rel_dist",        "linear",      8.0, "same"),
+        Slot("polar_angle",     "circular",   24.0, "same"),
+        Slot("scale_ratio",     "linear",      8.0, "reflect_linear"),
+    ),
+    # [P2 / MIS-READ FIX] The binder wrote EdgeParams with class
+    # "EDGE_REGION_CONTENT", but the registered schema was named
+    # "EDGE_PART_CONTENT": the writer's class had NO schema, so its
+    # similarity read the bins path with no ranges, and the schema that
+    # existed described a relation nothing emitted.  The schema now carries
+    # the name the writer uses (EDGE_REGION_CONTENT is also the name the
+    # constitutional range table already carried); the dead
+    # EDGE_PART_CONTENT schema is removed rather than left as a second name
+    # for the same relation.
+    "EDGE_REGION_CONTENT": (
+        Slot("containment",     "categorical", 8.0, "same"),  # [A4] see above
+    ),
+    # 3 slots: depth (rank_gap|depth_step), stack_depth (|8=none), source (0=T-junction, 1=depth)
+    # 4 slots: depth (the LAYER gap), stack_depth (the layer COUNT),
+    # source (which cue fired) and depth_units (the 3-D depth difference).
+    # [P2] The 3-D depth difference is a graded quantity in its OWN unit,
+    # and it is not a layer count, so it gets its own slot instead of
+    # overloading the layer count.
+    "EDGE_OCCLUSION": (
+        Slot("depth",           "linear",      8.0, "reflect_linear"),
+        Slot("stack_depth",     "linear",      9.0, "same"),
+        Slot("source",          "categorical", 2.0, "same"),
+        Slot("depth_units",     "linear",      8.0, "same"),
+    ),
+    "EDGE_CURVATURE_SIGN_CONTINUITY": (
+        Slot("curv_diff",       "linear",      8.0, "same"),
+        Slot("dist",            "linear",      8.0, "same"),
+    ),
+    # 2 slots: cocirc_asym_bin, dist_bin
+    # [Stage 2 / Note 2] Slot 0 tag is "cocirc_asym" (shared with OC's
+    # slot 2) so cross-schema projection matches invariant to invariant.
+    # Both are unsigned magnitudes of co-circular deviation
+    # (binder err = abs(axial_wrap(al_t + al_h)); OC asym = abs(...) of
+    # the same expression), binned to 0..7: metrically comparable, not
+    # merely ordinally valid. Bins are 8.0 (was 9.0) so the two schemas
+    # share both invariant tag AND bin count.
+    "EDGE_COCIRCULAR": (
+        Slot("cocirc_asym",     "linear",      8.0, "same"),
+        Slot("dist",            "linear",      8.0, "same"),
+    ),
+    # 2 slots: gap_bin, err_bin
+    "EDGE_AMODAL_LINK": (
+        Slot("gap",             "linear",      8.0, "same"),
+        Slot("error",           "linear",      8.0, "same"),
+    ),
+    # 2 slots: dist_bin, congruence_bin
+    "EDGE_SHARED_BOUNDARY": (
+        Slot("dist",            "linear",      8.0, "same"),
+        Slot("congruence",      "categorical", 8.0, "same", is_identity=True),
+    ),
+    # [P2] The fourth slot is the ECCENTRICITY DIFFERENCE, not an
+    # "agreement" (the writer measures |ecc_a - ecc_b|).
+    "EDGE_CONCENTRICITY": (
+        Slot("radial_ratio",    "linear",      8.0, "reflect_linear"),
+        Slot("offset",          "linear",      8.0, "same"),
+        Slot("extent",          "linear",      8.0, "same"),
+        Slot("ecc_difference",  "linear",      8.0, "same"),
+    ),
+    "EDGE_TEXTURE_BOUNDARY": (
+        Slot("tex_diff",        "linear",      8.0, "same"),
+        Slot("lum_diff",        "linear",      8.0, "same"),
+        Slot("hue_diff",        "linear",      8.0, "same"),
+        Slot("chroma_diff",     "linear",      8.0, "same"),
+    ),
+    # 4 slots: dihedral, fold_axis (12-cycle), convexity, sharpness
+    "EDGE_SURFACE_FOLD": (
+        Slot("dihedral",        "linear",     12.0, "same"),
+        Slot("fold_axis",       "circular",   12.0, "same"),
+        Slot("convexity",       "categorical", 3.0, "reflect_linear", is_identity=True),
+        Slot("sharpness",       "linear",      8.0, "same"),
+    ),
+    "EDGE_RADIALITY": (
+        Slot("hub_bearing",     "circular",   24.0, "same"),
+        Slot("alignment",       "linear",      8.0, "same"),
+        Slot("hub_ratio",       "linear",      8.0, "same"),
+        # [P2] The spoke separation is AXIAL and folds (it does not
+        # wrap): the writer bins it LINEARLY over [0, pi].
+        Slot("spoke_separation", "linear",     12.0, "same"),
+    ),
+    # [P2] The pitch is AXIAL and FOLDS (it does not wrap): the writer
+    # bins it LINEARLY over [0, pi/2], so the slot is linear, not circular.
+    "EDGE_SPIRALITY": (
+        Slot("pitch",           "linear",      12.0, "same"),
+        Slot("consistency",     "linear",      8.0, "same"),
+        Slot("chirality",       "categorical", 3.0, "reflect_linear", is_identity=True),
+        Slot("expansion",       "linear",      8.0, "reflect_linear"),
+    ),
+    "EDGE_COLOR_OPPONENT_BORDER": (
+        Slot("opp_angle",       "circular",   24.0, "same"),
+        Slot("contrast",        "linear",      8.0, "same"),
+        Slot("lum_indep",       "linear",      8.0, "same"),
+        Slot("extent",          "linear",      8.0, "same"),
+    ),
+    "EDGE_MOTION_OPPOSITION": (
+        Slot("dir_contrast",    "circular",   24.0, "same"),
+        Slot("speed_contrast",  "linear",      8.0, "same"),
+        Slot("boundary_angle",  "circular",   24.0, "same"),
+        Slot("speed",           "linear",      8.0, "same"),
+    ),
+    "EDGE_CROSS_SCALE_IDENTITY": (
+        Slot("octave_ratio",    "linear",      8.0, "reflect_linear"),
+        Slot("phase_alignment", "circular",   24.0, "same"),
+        Slot("drift",           "linear",      8.0, "same"),
+        Slot("similarity",      "linear",      8.0, "same"),
+    ),
+    "EDGE_BINOCULAR_DISPARITY": (
+        Slot("disparity",       "linear",      8.0, "reflect_linear"),
+        Slot("gradient",        "linear",      8.0, "same"),
+        Slot("depth_straddle",  "categorical", 4.0, "same", is_identity=True),
+        Slot("confidence",      "linear",      8.0, "same"),
+    ),
+    "EDGE_LINE_TERMINATION": (
+        Slot("junction_type",   "categorical", 5.0, "same", is_identity=True),
+        Slot("sharpness",       "linear",      8.0, "same"),
+        Slot("curvature",       "linear",      8.0, "same"),
+        Slot("parent_theta",    "circular",   12.0, "same"),
+    ),
+    # [STAGE 6 / R1] A local feature's place on an extended boundary
+    # (perception/attachment.py).  Directed host -> feature.  Every slot is
+    # the same whichever way the host is walked; the ORDINAL arc position,
+    # which is not, lives in EdgeParams.ordinal and is never compared.
+    "EDGE_BOUNDARY_ATTACHMENT": (
+        Slot("arc_end_dist",    "linear",      8.0, "same"),
+        Slot("tangent_angle",   "linear",      8.0, "same"),
+        Slot("perp_dist",       "linear",      8.0, "same"),
+    ),
+    # [STAGE 6 / R2] Consecutive member peaks of one chain.  Undirected.
+    "EDGE_BOUNDARY_SUCCESSOR": (
+        Slot("arc_gap",         "linear",      8.0, "same"),
+        Slot("turn",            "linear",      8.0, "same"),
+    ),
+    # [STAGE 6 / R3] An illusory contour and one of its two inducers.
+    "EDGE_ILLUSORY_INDUCER": (
+        Slot("gap",             "linear",      8.0, "same"),
+        Slot("alignment",       "linear",      8.0, "same"),
+    ),
 }
 
-# Legacy-to-category disposition map (U30, post-rulings R1-R4 + A1-A5 --
-# see diagnostics/_u30_inventory.md §Decisions).  This table is EVIDENCE, not
-# wiring: it is the audit trail of the member population the migration has
-# to satisfy.  BORDER_OWNERSHIP_EDGE is deliberately mapped to OCCLUSION
-# (the two-sided / anti-phase case, R3(i)); the one-sided legacy
-# BO-node -> owner-surface attachment routes to CONTAINMENT at the emitter
-# (R3(ii)) and carries ownership_strength/side instead of the depth axes.
-LEGACY_TO_CATEGORY = {
-    EdgeType.OCCLUSION: EdgeCategory.OCCLUSION,             # depth order
-    EdgeType.BORDER_OWNERSHIP_EDGE: EdgeCategory.OCCLUSION,  # R3(i) two-sided; one-sided -> CONTAINMENT at the emitter
-    EdgeType.BINOCULAR_DISPARITY: EdgeCategory.OCCLUSION,   # A4 (dormant), depth order
-    EdgeType.LINE_TERMINATION: EdgeCategory.OCCLUSION,      # A3, source_cue=line_termination
-    EdgeType.BOUNDARY_ATTACHMENT: EdgeCategory.CONTAINMENT,  # [STAGE 6] a feature ON its boundary
-    EdgeType.BOUNDARY_SUCCESSOR: EdgeCategory.CONTINUITY,    # [STAGE 6] next along the chain
-    EdgeType.ILLUSORY_INDUCER: EdgeCategory.CONTINUITY,      # [STAGE 6] completion -> inducer
-    EdgeType.MOTION_OPPOSITION: EdgeCategory.OCCLUSION,     # R3, source_cue=kinetic (dormant on static frames)
-    EdgeType.CO_MOTION: EdgeCategory.SURFACE,               # R3, kinematic axis (dormant on static frames)
-    EdgeType.ORIENTATION_CONTINUITY: EdgeCategory.CONTINUITY,
-    EdgeType.CONTOUR_CONTINUITY: EdgeCategory.CONTINUITY,
-    EdgeType.CURVATURE_SIGN_CONTINUITY: EdgeCategory.CONTINUITY,
-    EdgeType.ORIENTATION_BEND: EdgeCategory.CONTINUITY,
-    EdgeType.AMODAL_LINK: EdgeCategory.CONTINUITY,
-    EdgeType.CURVATURE: EdgeCategory.CONTINUITY,            # A5 (was SHAPE)
-    EdgeType.CO_LOCATED: EdgeCategory.PROXIMITY,
-    EdgeType.CONTACT: EdgeCategory.PROXIMITY,
-    EdgeType.TOPOLOGY: EdgeCategory.PROXIMITY,
-    EdgeType.DEGREE: EdgeCategory.PROXIMITY,
-    EdgeType.CROSS_SCALE_IDENTITY: EdgeCategory.PROXIMITY,
-    EdgeType.JUNCTION_CONTOUR: EdgeCategory.CONTAINMENT,    # A1 (was JUNCTION)
-    EdgeType.JUNCTION_ORIENTATION: EdgeCategory.CONTAINMENT,  # A1 (was JUNCTION)
-    EdgeType.ORIENTATION_JUNCTION: EdgeCategory.JUNCTION,   # the only JUNCTION emitter
-    EdgeType.SURFACE_GROUPING: EdgeCategory.SURFACE,
-    EdgeType.SHARED_BOUNDARY: EdgeCategory.SURFACE,
-    EdgeType.SURFACE_FOLD: EdgeCategory.SURFACE,
-    EdgeType.CURVE_CONTAINMENT: EdgeCategory.CONTAINMENT,
-    EdgeType.PART_CONTAINMENT: EdgeCategory.CONTAINMENT,
-    EdgeType.REGION_CONTENT: EdgeCategory.CONTAINMENT,
-    EdgeType.CONTOUR_ORIENTATION: EdgeCategory.CONTAINMENT,
-    EdgeType.PARALLEL: EdgeCategory.SHAPE,
-    EdgeType.SYMMETRY: EdgeCategory.SHAPE,
-    EdgeType.COCIRCULAR: EdgeCategory.SHAPE,
-    EdgeType.CONCENTRICITY: EdgeCategory.SHAPE,
-    EdgeType.RADIALITY: EdgeCategory.SHAPE,
-    EdgeType.SPIRALITY: EdgeCategory.SHAPE,
-    EdgeType.TEXTURE_BOUNDARY_EDGE: EdgeCategory.MATERIAL,
-    EdgeType.COLOR_OPPONENT_BORDER: EdgeCategory.MATERIAL,
-    # Activation/temporal members (R1) are intentionally absent: their
-    # emission is OFF and their reader paths are DELETED in Phase 3; the
-    # members are deleted at Phase 4.
+
+# ============================================================================
+# [P2] THE EDGE UNIT TABLE -- ONE per EDGE class
+# ============================================================================
+# The node classes have their unit table in core/registries.py (SlotSpec).
+# The EDGE classes get the SAME treatment here, for the same reason: the
+# bins are only a lookup index, and the GRADED population is the
+# representation.  That only holds if the two readings of an edge are
+# quantisations of the SAME measurement, in the SAME unit, over the SAME
+# span -- so every edge slot declares:
+#
+#   name      the stable identifier (== the schema's tag)
+#   unit      the UNIT of the CONTINUOUS quantity the writer measured
+#   lo, hi    the SPAN of that quantity (the writer's own normalisation)
+#   n_bins    the BIN COUNT (the writer's own level count)
+#   circular  whether the slot wraps
+#   quantiser the bins-path convention (the same vocabulary as SlotSpec)
+#
+# THE WRITER'S UNITS (not re-binned bins):
+#   * distances are in WAVELENGTHS -- the front end's extraction scale, so
+#     the value is scale-free and comparable across images;
+#   * angles are in RADIANS (an AXIAL angle on a pi-period where the
+#     relation is orientation-like, a full 2*pi-period where it is not);
+#   * ratios are RATIOS or LOG-RATIOS;
+#   * signed strengths are SIGNED SCALARS in [-1, 1];
+#   * a slot whose quantity is genuinely CATEGORICAL is declared
+#     "lookup_key" and its bin is the class, not a quantisation -- those
+#     slots are INTENTIONALLY INDEX-ONLY and carry NO population.
+#
+# The table is the SINGLE READER of an edge's slots: `edge_slot(class, name)`
+# resolves a slot by NAME, and `edge_params(class, **values)` builds the
+# EdgeParams from NAMED continuous values (a wrong name is a KeyError, never
+# a silent mis-read).
+# ---------------------------------------------------------------------------
+
+
+def _eslot(name: str, unit: str, lo: float, hi: float, n_bins: int,
+           circular: bool = False, quantiser: str = "floor",
+           keys: Tuple[float, ...] = ()) -> SlotSpec:
+    """One entry of an edge class' unit table."""
+    return SlotSpec(name=name, unit=unit, lo=float(lo), hi=float(hi),
+                    n_bins=int(n_bins), circular=bool(circular),
+                    quantiser=str(quantiser), keys=tuple(float(k) for k in keys))
+
+
+#: The extraction-scale-normalised spans the writers use.  A wavelength is
+#: the front end's extraction scale, so "3 wavelengths" is the same physical
+#: relation at any image resolution.
+_WAVELENGTH_SPANS: Dict[str, float] = {
+    # edge class                 -> the span in wavelengths
+    "EDGE_ORIENTATION_CONTINUITY": 3.0,
+    "EDGE_CONTACT": 3.0,
+    "EDGE_CONTOUR_CONTINUITY": 3.0,
+    "EDGE_CURVATURE_SIGN_CONTINUITY": 4.0,
+    "EDGE_COCIRCULAR": 5.0,
+    "EDGE_AMODAL_LINK": 5.0,
+    "EDGE_SHARED_BOUNDARY": 2.5,
+    "EDGE_BORDER_OWNERSHIP": 2.0,
+    "EDGE_ORIENTATION_JUNCTION": 1.0,
+    "EDGE_ORIENTATION_BEND": 1.0,
+    "EDGE_CURVATURE": 3.0,
+    "EDGE_JUNCTION_CONTOUR": 2.5,
 }
 
-#: [U30] v2 category directedness.  CONTAINMENT (whole -> part) and
-#: OCCLUSION (near -> far / figure -> ground) are DIRECTED.  The other six
-#: canonicalize (min_id, max_id) at the merge step, which is also what
-#: makes cross-channel contributions to one (src, dst, category) merge into
-#: a single edge.
-EDGE_CATEGORY_DIRECTED = frozenset({
-    EdgeCategory.CONTAINMENT,
-    EdgeCategory.OCCLUSION,
-})
-
-```
-
-### `matching/m70/contracts.py:1-856`
-
-```python
-"""[M70] Typed immutable contracts: Place, PlaceReadouts, GeometryEdge,
-ChannelGeometry, SharedAlignment, Evidence.
-
-Every type is a frozen dataclass with tuple-coerced, finite-float fields, a
-``schema`` version string, JSON-safe ``to_dict()`` / ``from_dict()`` round-trips
-(typed: wrong/missing schema refuses), and the Directed Frame Rule baked into
-construction: every angle is normalized to canonical ``[0, 2*pi)`` at build time,
-so a frame bearing can never silently become an undirected mod-pi axis.
-
-Storage contract (Item 2 reads these fields, never pixel-grid internals):
-  * ``Place.anchor`` / ``Place.centroid`` are pixels of the view image and come
-    strictly from the graph and dense-field measurements (never masks);
-  * ``Place.r_norm`` (r/extent) and ``Place.theta`` are the scale-normalized
-    object-centered polar coordinates in the Place's DIRECTED frame;
-  * ``Place.curvature_norm`` is the scale-normalized curvature of the supporting
-    contour/ridge at the anchor;
-  * readouts are four separable slots per Place (``PlaceReadouts``), one per
-    channel, with no cross-channel mixing.
-"""
-from __future__ import annotations
-
-import math
-from dataclasses import dataclass
-from typing import Any, Dict, Mapping, Tuple
-
-from matching.m70 import CHANNELS
-
-TWO_PI = 2.0 * math.pi
-
-#: Schema keys -- bump the suffix on any field change; ``from_dict`` refuses others.
-SCHEMA_PLACE = "m70-place-v3"        #: [v2.1] signed isophote curvature_norm
-SCHEMA_READOUTS = "m70-readouts-v7"   #: [1D.5a] COLOUR edge-sided slot 60 (was v6 58/60/33/29; v5 39/57/33/7)
-SCHEMA_EDGE = "m70-geometry-edge-v2"   #: [M3] scale_ratio field removed
-SCHEMA_GEOMETRY = "m70-channel-geometry-v4"  #: [v2.2] channel-distinct selection
-SCHEMA_ALIGNMENT = "m70-shared-alignment-v1"
-SCHEMA_EVIDENCE = "m70-evidence-v1"
-SCHEMA_PLACEMAP = "m70-place-map-v6"   #: [1D.5a] COLOUR dim 60->61
-COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
-
-#: [v2.1] Fixed-mode agreement kernel selectable in every entry point.
-#: ``per_dim`` (DEFAULT): mean_d exp(-dz_d^2 / T_ch) -- one outlier
-#: dimension can no longer collapse the whole channel to 0; identical to
-#: variable_similarity's kernel.  ``legacy``: exp(-mean_d dz_d^2 / T_ch) --
-#: kept only for ablation / old-number comparison.
-KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
-KERNEL_MODE: str = "per_dim"
-
-#: [AUDIT 2/3] The canonical readout layout: 3 polar rings x 8 sectors = 24
-#: sector cells per channel vector.  READOUT_DIMS lives here (the contract,
-#: not the builder): BOUNDARY 24 + corner/junction/border-own/curvature +
-#: T-junction occlusion / 3D-vertex (Y/L/ARROW) presence + contour
-#: termination presence + 8 axial oriented-energy bins; COLOUR 48
-#: (a*, b*) pairs + 3 circular chroma (cos 2theta, sin 2theta, coh) +
-#: anchor (L, a*, b*) + 3 coarse low-frequency dims (L* mean, L*
-#: contrast, coarse chroma mean); SURFACE 24 + roughness/isotropy/mean
-#: activity/mean coh/cos2phi/sin2phi + 3 smooth-shading gradient dims;
-#: STRUCTURE (radius, axial canonical cos/sin, local landmark density,
-#: elongation, directional dispersion, radial alignment) = 7.
-#: [Part 4 extended representations] append-only modules (old slots
-#: bit-identical): BOUNDARY 39->58 (chroma-only axial hist8 +
-#: log(E_chroma/E_lum) + weighted isophote-curvature moments +
-#: orientation entropy + 2nd-harmonic tensor energy + signed normal
-#: polarity + normal-profile phase: detrended lag-1 autocorrelation
-#: and Gabor energies at lambda=4/8px); COLOUR 57->61 (inner-outer
-#: ΔL*, inner-outer Δchroma, chroma_share = dAB/(dL+dAB), and
-#: [1D.5a] edge-sided oriented Lab contrast across the dominant
-#: gradient normal at slot 60);
-#: STRUCTURE 7->29 (contour-tangent orientation hist 3 rings x 4
-#: axial bins + chromatic contour hists for opponents o1/o2 (4+4) +
-#: annulus valid-pixel fraction + annulus gradient energy).
-#: Ablation gate for FIT splits: list any appended slot in
-#: FEATURE_META_DIMS_V1 to exclude it from every channel distance
-#: without touching readout construction.
-READOUT_DIMS_V1: Dict[str, int] = {
-    "BOUNDARY": 58, "COLOUR": 61, "SURFACE": 33, "STRUCTURE": 29,
+EDGE_UNIT_TABLE: Dict[str, Tuple[SlotSpec, ...]] = {
+    # --- ORIENTATION CONTINUITY (V1 association field) --------------------
+    # The V1 association field's length unit is the MEDIAN NEAREST-NEIGHBOUR
+    # SPACING L (the field's own scale), not the extraction scale, so the
+    # two distances are expressed in median spacings.
+    # dist        the along-axis gap between the two segments, in median
+    #             spacings
+    # perp        the perpendicular offset of the pair, in median spacings
+    # cocirc_asym the co-circularity asymmetry, in radians (0 = co-circular)
+    # turn        the SIGNED axial turn between the two tangents, in radians
+    # tail/head   the bipole ROLES: a categorical lookup key, NOT a
+    #             quantisation of a graded value (INTENTIONALLY INDEX-ONLY)
+    # polarity_rel the contrast-polarity relation: also a categorical
+    #             lookup key (INTENTIONALLY INDEX-ONLY)
+    "EDGE_ORIENTATION_CONTINUITY": (
+        _eslot("dist", "median_spacings", 0.0, 4.0, 8),
+        _eslot("perp", "median_spacings", 0.0, 2.0, 8),
+        _eslot("cocirc_asym", "radians", 0.0, 0.5 * math.pi, 8),
+        _eslot("turn", "radians", -0.5 * math.pi, 0.5 * math.pi, 8,
+               circular=True),
+        _eslot("tail_role", "class", 0.0, 3.0, 3, quantiser="lookup_key",
+               keys=(0.0, 1.0, 2.0)),
+        _eslot("head_role", "class", 0.0, 3.0, 3, quantiser="lookup_key",
+               keys=(0.0, 1.0, 2.0)),
+        _eslot("polarity_rel", "class", 0.0, 3.0, 3, quantiser="lookup_key",
+               keys=(0.0, 1.0, 2.0)),
+    ),
+    # --- CONTACT (the generic proximity relation) -------------------------
+    # normal_angle the contact NORMAL (the perpendicular of the joining
+    #             line): an AXIAL angle over pi, 24 levels
+    # dist         the separation of the two entities, in MEDIAN SPACINGS
+    #             (the contact radius r_med is the V1 field's own scale)
+    # depth_step   the depth difference, in the 3-D depth units (ordinal)
+    "EDGE_CONTACT": (
+        _eslot("normal_angle", "radians", 0.0, math.pi, 24, circular=True,
+               quantiser="round"),
+        _eslot("dist", "median_spacings", 0.0, 3.0, 8),
+        _eslot("depth_step", "depth_units", 0.0, 3.0, 8),
+    ),
+    # --- SURFACE GROUPING -------------------------------------------------
+    # The three surface distances are measured on the LIVERY's own planes:
+    # the opponent colour distance, the texture distance and the Weber
+    # contrast step, each in the plane's own units (a fraction of the full
+    # range).  spatial_dist is the endpoint separation as a LOG2 SPACING.
+    "EDGE_SURFACE_GROUPING": (
+        _eslot("color_dist", "colour_sigma_distance", 0.0, 3.0, 8),
+        _eslot("tex_dist", "texture_sigma_distance", 0.0, 3.0, 8),
+        _eslot("contrast_step", "weber_contrast", 0.0, 1.0, 8),
+        _eslot("spatial_dist", "log2_spacings", 0.0, 4.0, 8),
+    ),
+    # --- CURVATURE (between adjacent chain segments) ----------------------
+    # signed_turn the signed turn between the two segment tangents, radians
+    #            (a FULL 2*pi-period: the turn is a directed quantity)
+    # chord_len   the chord between the two segments, in wavelengths
+    # curv_rate   the turn PER wavelength: the curvature rate
+    "EDGE_CURVATURE": (
+        _eslot("signed_turn", "radians", -math.pi, math.pi, 8, circular=True,
+               quantiser="round"),
+        _eslot("chord_len", "wavelengths", 0.0, 3.0, 8),
+        _eslot("curv_rate", "radians_per_wavelength", 0.0, 1.0, 8),
+    ),
+    # --- CO-LOCATED -------------------------------------------------------
+    # scale_ratio  the ABSOLUTE log2 SIZE RATIO of the two entities (the
+    #              edge is undirected, so the ratio is order-invariant)
+    # salience_ratio the ratio of their saliences
+    "EDGE_CO_LOCATED": (
+        _eslot("scale_ratio", "abs_log2_ratio", 0.0, 4.0, 8),
+        _eslot("salience_ratio", "fraction", 0.0, 1.0, 8),
+    ),
+    # --- ORIENTATION BEND / JUNCTION (the angle relations) ---------------
+    # angle_delta    the axial angle difference, in radians
+    # bisector_theta the bisector orientation, in radians (axial, pi-period)
+    # spatial_dist   the endpoint separation, in wavelengths
+    "EDGE_ORIENTATION_BEND": (
+        _eslot("angle_delta", "radians", 0.0, 0.5 * math.pi, 8),
+        _eslot("bisector_theta", "radians", 0.0, math.pi, 24, circular=True,
+               quantiser="round"),
+        _eslot("spatial_dist", "wavelengths", 0.0, 3.0, 8),
+    ),
+    "EDGE_ORIENTATION_JUNCTION": (
+        _eslot("angle_delta", "radians", 0.0, 0.5 * math.pi, 8),
+        _eslot("bisector_theta", "radians", 0.0, math.pi, 24, circular=True,
+               quantiser="round"),
+        _eslot("spatial_dist", "wavelengths", 0.0, 3.0, 8),
+    ),
+    # --- PARALLEL ---------------------------------------------------------
+    # perp_dist    the perpendicular separation, in wavelengths (the
+    #              relation's reach is 3 * R = 6 wavelengths)
+    # stagger_dist the stagger ALONG the mean axis, in wavelengths
+    #              (SIGNED: a negative stagger is a reversed order)
+    # convergence  the signed convergence angle, in radians
+    "EDGE_PARALLEL": (
+        _eslot("perp_dist", "wavelengths", 0.0, 6.0, 8),
+        _eslot("stagger_dist", "wavelengths", -6.0, 6.0, 8),
+        _eslot("convergence", "radians", -math.pi / 12.0, math.pi / 12.0, 8),
+    ),
+    # --- SYMMETRY ---------------------------------------------------------
+    # sym_score  the symmetry score in [0, 1]
+    # axis_angle the symmetry AXIS, in radians (axial, pi-period)
+    # dist       the separation of the two entities, in wavelengths
+    "EDGE_SYMMETRY": (
+        _eslot("sym_score", "fraction", 0.0, 1.0, 8),
+        _eslot("axis_angle", "radians", 0.0, math.pi, 24, circular=True,
+               quantiser="round"),
+        _eslot("dist", "wavelengths", 0.0, 4.0, 8),
+    ),
+    # --- BORDER OWNERSHIP (the figure-ground edge) ------------------------
+    # owner_signed the SIGNED figure-ground scalar in [-1, 1]: + = the
+    #             detection's entity is the figure, - = its neighbour is
+    # dist          the endpoint separation, in wavelengths
+    # curvature     the fragment's signed curvature, in [-1, 1]
+    # (See the MIS-READ FIX note on the schema above.)
+    "EDGE_BORDER_OWNERSHIP": (
+        _eslot("owner_signed", "signed_scalar", -1.0, 1.0, 8,
+               quantiser="signed_centered"),
+        _eslot("dist", "wavelengths", 0.0, 2.0, 8),
+        _eslot("curvature", "signed_scalar", -1.0, 1.0, 8,
+               quantiser="signed_centered"),
+    ),
+    # --- CONTOUR CONTINUITY (the V2 chain relation) -----------------------
+    # dist        the separation of the two contours, in wavelengths (the
+    #             relation's reach is R = 2 wavelengths)
+    # turn        the SIGNED axial turn between them, in radians
+    # curv_agree  the AGREEMENT of the two contours' signed curvature
+    #             (a fraction in [0, 1]; 1 = the same handedness)
+    "EDGE_CONTOUR_CONTINUITY": (
+        _eslot("dist", "wavelengths", 0.0, 6.0, 8),
+        _eslot("turn", "radians", -0.5 * math.pi, 0.5 * math.pi, 8,
+               circular=True),
+        _eslot("curv_agree", "fraction", 0.0, 1.0, 8),
+    ),
+    # --- JUNCTION <-> CONTOUR --------------------------------------------
+    # dist          the separation, in wavelengths
+    # incidence     the incidence angle between the junction's chord and
+    #               the contour's tangent, in radians (axial, pi-period)
+    # topology_class the junction's topology class: a categorical LOOKUP
+    #               KEY (INTENTIONALLY INDEX-ONLY)
+    "EDGE_JUNCTION_CONTOUR": (
+        _eslot("dist", "wavelengths", 0.0, 7.5, 8),
+        _eslot("incidence", "radians", 0.0, math.pi, 24, circular=True,
+               quantiser="round"),
+        _eslot("topology_class", "class", 0.0, 7.0, 7,
+               quantiser="lookup_key", keys=tuple(float(i) for i in range(7))),
+    ),
+    # --- CO-MOTION --------------------------------------------------------
+    "EDGE_CO_MOTION": (
+        _eslot("mean_speed", "log2_speed_ratio", -6.0, 0.0, 8),
+        _eslot("heading", "radians", 0.0, 2.0 * math.pi, 24, circular=True,
+               quantiser="round"),
+        _eslot("speed_ratio", "abs_log2_ratio", 0.0, 3.0, 8),
+        _eslot("angle_diff", "radians", 0.0, math.pi, 8),
+    ),
+    # --- CONTAINMENT (curve / part) --------------------------------------
+    # rel_dist    the separation relative to the container's own reach
+    #             (2 * R = 5 wavelengths)
+    # polar_angle the polar address of the contained entity, in radians
+    # scale_ratio the SIZE RATIO (log2), so equal and reciprocal are +-1
+    "EDGE_CURVE_CONTAINMENT": (
+        _eslot("rel_dist", "wavelengths", 0.0, 5.0, 8),
+        _eslot("polar_angle", "radians", 0.0, 2.0 * math.pi, 24,
+               circular=True, quantiser="round"),
+        _eslot("scale_ratio", "log2_ratio", -2.0, 2.0, 8),
+    ),
+    "EDGE_PART_CONTAINMENT": (
+        _eslot("rel_dist", "wavelengths", 0.0, 5.0, 8),
+        _eslot("polar_angle", "radians", 0.0, 2.0 * math.pi, 24,
+               circular=True, quantiser="round"),
+        _eslot("scale_ratio", "log2_ratio", -2.0, 2.0, 8),
+    ),
+    # --- CONTAINMENT FLAGS (the membership relations) --------------------
+    # The membership itself is a 0/1 FLAG: there is no graded quantity
+    # behind "this segment is summarised by that contour" beyond the flag
+    # and the containment strength, which the edge's CONFIDENCE carries.
+    # INTENTIONALLY INDEX-ONLY.
+    "EDGE_CONTOUR_ORIENTATION": (
+        _eslot("containment", "flag", 0.0, 1.0, 2, quantiser="lookup_key",
+               keys=(0.0, 1.0)),
+    ),
+    "EDGE_JUNCTION_ORIENTATION": (
+        _eslot("containment", "flag", 0.0, 1.0, 2, quantiser="lookup_key",
+               keys=(0.0, 1.0)),
+    ),
+    "EDGE_REGION_CONTENT": (
+        _eslot("containment", "flag", 0.0, 1.0, 2, quantiser="lookup_key",
+               keys=(0.0, 1.0)),
+    ),
+    # --- OCCLUSION --------------------------------------------------------
+    # depth       the DEPTH STEP: the number of layers between the occluder
+    #             and the occluded (a layer COUNT)
+    # stack_depth the depth of the occluder's stack (a layer COUNT)
+    # source      WHICH cue fired: a categorical LOOKUP KEY
+    #             (INTENTIONALLY INDEX-ONLY)
+    "EDGE_OCCLUSION": (
+        _eslot("depth", "layers", 0.0, 8.0, 8),
+        _eslot("stack_depth", "layers", 0.0, 9.0, 9),
+        _eslot("source", "class", 0.0, 2.0, 2, quantiser="lookup_key",
+               keys=(0.0, 1.0)),
+        _eslot("depth_units", "depth_units", 0.0, 1.0, 8),
+    ),
+    # --- CURVATURE SIGN CONTINUITY ---------------------------------------
+    # curv_diff the difference of the two contours' NET SIGNED TURNS, in
+    #            radians (the chirality difference)
+    # dist      the separation, in wavelengths
+    "EDGE_CURVATURE_SIGN_CONTINUITY": (
+        _eslot("curv_diff", "radians", 0.0, 2.0 * math.pi, 8),
+        _eslot("dist", "wavelengths", 0.0, 4.0, 8),
+    ),
+    # --- CO-CIRCULAR ------------------------------------------------------
+    # cocirc_asym the co-circular deviation, in radians (0 = co-circular)
+    # dist        the separation, in wavelengths
+    "EDGE_COCIRCULAR": (
+        _eslot("cocirc_asym", "radians", 0.0, math.pi / 6.0, 8),
+        _eslot("dist", "wavelengths", 0.0, 5.0, 8),
+    ),
+    # --- AMODAL LINK ------------------------------------------------------
+    # gap   the amodal GAP the two collinear segments span, in wavelengths
+    # error the mean collinearity error against the chord, in radians
+    "EDGE_AMODAL_LINK": (
+        _eslot("gap", "wavelengths", 0.0, 5.0, 8),
+        _eslot("error", "radians", 0.0, math.pi / 8.0, 8),
+    ),
+    # --- SHARED BOUNDARY --------------------------------------------------
+    # dist       the separation of the two surface patches, in wavelengths
+    # congruence whether the two patches AGREE on the field: a categorical
+    #            LOOKUP KEY (INTENTIONALLY INDEX-ONLY)
+    "EDGE_SHARED_BOUNDARY": (
+        _eslot("dist", "wavelengths", 0.0, 2.5, 8),
+        _eslot("congruence", "class", 0.0, 8.0, 8, quantiser="lookup_key",
+               keys=(0.0, 7.0)),
+    ),
+    # --- CONCENTRICITY ----------------------------------------------------
+    "EDGE_CONCENTRICITY": (
+        _eslot("radial_ratio", "log2_ratio", math.log2(1.15), math.log2(10.0), 8),
+        _eslot("offset", "outer_radius_fraction", 0.0, 1.5, 8),
+        _eslot("extent", "fraction", 0.0, 1.0, 8),
+        _eslot("ecc_difference", "fraction", 0.0, 1.0, 8),
+    ),
+    # --- TEXTURE BOUNDARY -------------------------------------------------
+    "EDGE_TEXTURE_BOUNDARY": (
+        _eslot("tex_diff", "fraction", 0.0, 1.0, 8),
+        _eslot("lum_diff", "fraction", 0.0, 1.0, 8),
+        _eslot("hue_diff", "radians", 0.0, math.pi, 8),
+        _eslot("chroma_diff", "fraction", 0.0, 1.0, 8),
+    ),
+    # --- SURFACE FOLD -----------------------------------------------------
+    "EDGE_SURFACE_FOLD": (
+        _eslot("dihedral", "radians", 0.0, math.pi, 12),
+        _eslot("fold_axis", "radians", 0.0, math.pi, 12, circular=True,
+               quantiser="round"),
+        _eslot("convexity", "class", 0.0, 3.0, 3, quantiser="lookup_key",
+               keys=(0.0, 1.0, 2.0)),
+        _eslot("sharpness", "fraction", 0.0, 1.0, 8),
+    ),
+    # --- RADIALITY --------------------------------------------------------
+    "EDGE_RADIALITY": (
+        _eslot("hub_bearing", "radians", 0.0, 2.0 * math.pi, 24,
+               circular=True, quantiser="round"),
+        _eslot("alignment", "radians", 0.0, 0.5 * math.pi, 8,
+               quantiser="round"),
+        _eslot("hub_ratio", "ratio", 0.0, 8.0, 8, quantiser="round"),
+        _eslot("spoke_separation", "radians", 0.0, math.pi, 12,
+               quantiser="round"),
+    ),
+    # --- SPIRALITY --------------------------------------------------------
+    "EDGE_SPIRALITY": (
+        _eslot("pitch", "radians", 0.0, 0.5 * math.pi, 12, quantiser="round"),
+        _eslot("consistency", "fraction", 0.0, 1.0, 8),
+        _eslot("chirality", "class", 0.0, 3.0, 3, quantiser="lookup_key",
+               keys=(0.0, 1.0, 2.0)),
+        _eslot("expansion", "expansion_rate", 0.0, 8.0 / 3.0, 8),
+    ),
+    # --- COLOUR OPPONENT BORDER -------------------------------------------
+    "EDGE_COLOR_OPPONENT_BORDER": (
+        _eslot("opp_angle", "radians", 0.0, 2.0 * math.pi, 24, circular=True,
+               quantiser="round"),
+        _eslot("contrast", "fraction", 0.0, 1.0, 8),
+        _eslot("lum_indep", "fraction", 0.0, 1.0, 8),
+        _eslot("extent", "fraction", 0.0, 1.0, 8),
+    ),
+    # --- MOTION OPPOSITION ------------------------------------------------
+    "EDGE_MOTION_OPPOSITION": (
+        _eslot("dir_contrast", "radians", 0.0, 2.0 * math.pi, 24,
+               circular=True, quantiser="round"),
+        _eslot("speed_contrast", "fraction", 0.0, 1.0, 8),
+        _eslot("boundary_angle", "radians", 0.0, 2.0 * math.pi, 24,
+               circular=True, quantiser="round"),
+        _eslot("speed", "speed_units", 0.0, 1.0, 8),
+    ),
+    # --- CROSS-SCALE IDENTITY ---------------------------------------------
+    "EDGE_CROSS_SCALE_IDENTITY": (
+        _eslot("octave_ratio", "log2_ratio", -2.0, 2.0, 8),
+        _eslot("phase_alignment", "radians", 0.0, 2.0 * math.pi, 24,
+               circular=True, quantiser="round"),
+        _eslot("drift", "fraction", 0.0, 1.0, 8),
+        _eslot("similarity", "fraction", 0.0, 1.0, 8),
+    ),
+    # --- BINOCULAR DISPARITY ----------------------------------------------
+    "EDGE_BINOCULAR_DISPARITY": (
+        _eslot("disparity", "depth_units", 0.0, 1.0, 8),
+        _eslot("gradient", "depth_units_per_pixel", 0.0, 1.4, 8),
+        _eslot("depth_straddle", "class", 0.0, 4.0, 4, quantiser="lookup_key",
+               keys=(0.0, 1.0, 2.0, 3.0)),
+        _eslot("confidence", "fraction", 0.0, 1.0, 8),
+    ),
+    # --- LINE TERMINATION -------------------------------------------------
+    # junction_type the junction's TYPE (end / corner / collinear / T / Y):
+    #              a categorical LOOKUP KEY (INTENTIONALLY INDEX-ONLY)
+    # sharpness    the end-stop sharpness, a fraction in [0, 1]
+    # curvature     the corner's angle, a fraction of pi/2
+    # parent_theta  the parent line's orientation, in radians (axial)
+    "EDGE_LINE_TERMINATION": (
+        _eslot("junction_type", "class", 0.0, 5.0, 5, quantiser="lookup_key",
+               keys=(0.0, 1.0, 2.0, 3.0, 4.0)),
+        _eslot("sharpness", "fraction", 0.0, 1.0, 8),
+        _eslot("curvature", "fraction", 0.0, 1.0, 8),
+        _eslot("parent_theta", "radians", 0.0, math.pi, 12, circular=True,
+               quantiser="round"),
+    ),
+    # --- [STAGE 6 / R1] BOUNDARY ATTACHMENT ---------------------------------
+    # arc_end_dist   the foot's distance from the NEARER end of the host, as
+    #                a fraction of the host's length, in [0, 0.5].  ABSENT on
+    #                a closed host (a ring has no end)
+    # tangent_angle  the feature's own tangent against the host's tangent at
+    #                the foot, radians in [0, pi/2].  ABSENT when the feature
+    #                has no orientation of its own
+    # perp_dist      |feature - foot| in extraction scales; the span is the
+    #                writer's admission radius (D_MAX = 1)
+    "EDGE_BOUNDARY_ATTACHMENT": (
+        _eslot("arc_end_dist", "fraction", 0.0, 0.5, 8),
+        _eslot("tangent_angle", "radians", 0.0, 0.5 * math.pi, 8),
+        _eslot("perp_dist", "wavelengths", 0.0, 1.0, 8),
+    ),
+    # --- [STAGE 6 / R2] BOUNDARY SUCCESSOR ----------------------------------
+    # arc_gap  the distance between two consecutive member peaks, in
+    #          extraction scales; the span is the chain former's link limit
+    #          (2 median wavelengths = 1.08 scales), rounded up
+    # turn     the unsigned angle between the two peaks' tangents, [0, pi/2]
+    #          (unsigned: the sign flips with the direction the chain is
+    #          walked in, which is the chain former's choice)
+    "EDGE_BOUNDARY_SUCCESSOR": (
+        _eslot("arc_gap", "wavelengths", 0.0, 1.1, 8),
+        _eslot("turn", "radians", 0.0, 0.5 * math.pi, 8),
+    ),
+    # --- [STAGE 6 / R3] ILLUSORY INDUCER -------------------------------------
+    # gap        the separation of the two inducers, in extraction scales; the
+    #            span is the lens' own limit (KAPPA_ILLUSORY_MAX_GAP)
+    # alignment  the inducer's tangent against the completion line, radians;
+    #            the span is the lens' own tolerance (ILLUSORY_ANGLE_TOL_RAD)
+    "EDGE_ILLUSORY_INDUCER": (
+        _eslot("gap", "wavelengths", 0.0, float(P.KAPPA_ILLUSORY_MAX_GAP), 8),
+        _eslot("alignment", "radians", 0.0, float(P.ILLUSORY_ANGLE_TOL_RAD), 8),
+    ),
 }
-#: [Part 3] the compact v2 descriptor (READOUT_DIMS_V2 etc.) is DELETED:
-#: superseded by the atoms v3 basis for learned scoring and by this v1
-#: contract for m70 place readouts.  ``descriptor_version`` plumbing is
-#: kept (public API) but only "v1" is valid.
-DESCRIPTOR_VERSIONS: Tuple[str, ...] = ("v1",)
-DEFAULT_DESCRIPTOR_VERSION: str = "v1"
-_DESCRIPTOR_DIMS: Dict[str, Dict[str, int]] = {
-    "v1": READOUT_DIMS_V1,
-}
-READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
-
-
-def readout_dims_for(version: str = DEFAULT_DESCRIPTOR_VERSION) -> Dict[str, int]:
-    """Readout dimensions for a descriptor version (fail loud on unknown)."""
-    if version not in _DESCRIPTOR_DIMS:
-        raise ValueError("unknown descriptor_version %r" % (version,))
-    return dict(_DESCRIPTOR_DIMS[version])
-
-
-def descriptor_version_for_dims(dims: Mapping[str, int]) -> str:
-    """Recover the descriptor version from an exact four-channel dim map."""
-    got = {ch: int(dims.get(ch, -1)) for ch in CHANNELS}
-    for version, ref in _DESCRIPTOR_DIMS.items():
-        if got == ref:
-            return version
-    raise ValueError("readout dims do not match any descriptor version: %r"
-                     % (got,))
-
-
-def descriptor_version_of_readouts(readouts) -> str:
-    """Recover descriptor version from PlaceReadouts (never guesses)."""
-    seq = tuple(readouts)
-    if not seq:
-        raise ValueError("cannot infer descriptor version from empty readouts")
-    dims = {ch: len(getattr(seq[0], ch.lower())) for ch in CHANNELS}
-    return descriptor_version_for_dims(dims)
-
-
-def descriptor_version_of_map(pm) -> str:
-    """Recover descriptor version from a PlaceMap's readouts."""
-    return descriptor_version_of_readouts(pm.readouts)
-
-#: [AUDIT 2] FIXED cross-image scales for readout comparison -- division
-#: only, NO per-view mean/std subtraction (a per-view z-score erases
-#: absolute colour/texture identity: red vs green becomes "both average").
+#: [U30] EdgeParams schemas for the 8 canonical physical edge categories.
+#: Additive-only registry trip for Phases 1-3; _edge_params() is switched
+#: over to this table at Phase 4 cutover.  Take25 remains routed to
+#: EDGE_UNIT_TABLE until then.
 #:
-#: These are the FROZEN per-dim population standard deviations of the fit32
-#: readouts (all 32 FIT objects, stored 000-000 + query 090-022 views,
-#: n = 9600 Places, label-free -- no outcomes/chance/null involved), derived
-#: once and hardcoded; SD_FLOOR 0.05 guards near-constant dims.
-#: [2026-12-20 re-fit] recomputed by work/tools/m70_fit_readouts.py:
-#: pool_mode=point, frame_mode=radial, all_places=True, n_per_view=all,
-#: views=(090-022, 000-000, 045-000), n_total=14400 (96 views), kernel=per_dim
-#: (T solved for random-pair mean per-dim agreement == e^-1).
-#: [1D.4] the Part-4 EXTENDED appends below are hand-set PLACEHOLDER
-#: scales (mirrored hist bins / round fractions), NOT fitted values:
-#: a FIT refit needs the cat/ETH corpus, which is Step-2 benchmarking
-#: territory.  Until then READOUT_SCALE_FLOORS guarantees the physical
-#: minima on every bounded extended slot (a placeholder below its
-#: floor, e.g. STRUCTURE annulus-valid 0.20 < 0.25, is raised by the
-#: floor application below -- effective scale, literal kept).
-READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
-    "BOUNDARY": (3.0225, 3.1227, 3.2103, 3.1160, 3.1035, 3.2569, 3.1990, 3.0398, 2.6903, 2.8058, 3.1060, 3.1409, 3.1485, 2.9468, 2.8301, 2.6746, 2.4508, 2.7018, 3.0929, 3.0245, 3.0318, 2.9292, 2.6527, 2.4884, 0.4236, 0.2500, 0.5000, 3.2047, 0.2500, 0.2500, 0.3850, 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
-                 # [Part 4 extended] chroma hist8 (mirror lum scales) +
-                 # logratio + curv moments + entropy/harmonic/polarity/phase
-                 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
-                 1.5000, 1.0000, 1.0000, 0.3000, 0.5000, 0.3000, 0.3000, 0.5000,
-                 0.5000, 0.3000, 0.3000),
-    "COLOUR": (10.5757, 31.4048, 10.8016, 31.7852, 11.0854, 32.0053, 11.3244, 32.2710, 11.3134, 32.2936, 11.0832, 32.1008, 10.7801, 31.7388, 10.5747, 31.4446, 9.9114, 29.8215, 10.4476, 31.1431, 11.2544, 32.3077, 11.7540, 32.5747, 11.7584, 32.4949, 11.2555, 32.3811, 10.4891, 31.2150, 9.9223, 29.8360, 9.1524, 27.8330, 10.0004, 30.1981, 11.3341, 32.4618, 11.9238, 32.3677, 11.9847, 32.4305, 11.3668, 32.6364, 10.0201, 30.1758, 9.1770, 27.8555, 0.7597, 0.6429, 0.1875, 19.8634, 10.6459, 31.2522, 13.6293, 3.5860, 10.5508,
-                 # [Part 4 extended + 1D.5a] ΔL/100, Δchroma/100,
-                 # chroma_share, edge-sided dAB/100 (placeholder)
-                 0.0800, 0.0500, 0.2500, 0.0500),
-    "SURFACE": (0.1594, 0.1616, 0.1662, 0.1674, 0.1675, 0.1659, 0.1628, 0.1585, 0.1554, 0.1591, 0.1635, 0.1586, 0.1612, 0.1618, 0.1582, 0.1551, 0.1492, 0.1573, 0.1639, 0.1628, 0.1619, 0.1623, 0.1568, 0.1480, 0.1529, 0.2191, 0.2500, 0.0973, 0.4754, 0.3674, 69.7800, 0.7782, 0.5497),
-    # C4 ETH-80 FIT-only calibration; see docs/wiring.md.
-    "STRUCTURE": (0.13844090283475205, 0.6984584516640034, 0.7086894911514621,
-                  0.25, 0.2960763470099562, 0.2574040960566302, 0.23846152741417245,
-                  # [Part 4 extended] tangent hist 3x4 + chroma contour 4+4
-                  # + annulus valid frac + annulus energy
-                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
-                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
-                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 3.0000),
+#: Units match the WRITERS, not the names: distances are in MEDIAN
+#: SPACINGS (the scene median nearest-neighbour distance, the v8 scale-
+#: adaptive convention) except the containment relation, which the legacy
+#: writers already measure in WAVELENGTHS; turn/angle slots are radians
+#: (axial angles are radians_axial, the mod-pi convention); separations the
+#: writers divide by the extraction scale go in wavelengths.  ABSENT=None
+#: is explicit ("no measurement") on every slot; a writer never fabricates
+#: a quantity it did not compute.
+U30_EDGE_UNIT_TABLE: Dict[str, Tuple[SlotSpec, ...]] = {
+    "EDGE_PROXIMITY": (
+        _eslot("distance", "spacings", 0.0, 8.0, 8),
+        _eslot("bearing", "radians_axial", 0.0, math.pi, 12,
+               circular=True),
+        _eslot("scale_ratio", "log2_ratio", -2.0, 2.0, 8),
+    ),
+    "EDGE_CONTINUITY": (
+        _eslot("gap", "spacings", 0.0, 4.0, 8),
+        _eslot("turn_angle", "radians", -0.5 * math.pi, 0.5 * math.pi, 12,
+               circular=True),
+        _eslot("perp_offset", "spacings", 0.0, 3.0, 8),
+        _eslot("curv_agree", "agreement", -1.0, 1.0, 8),
+    ),
+    "EDGE_CONTAINMENT": (
+        _eslot("rel_dist", "wavelengths", 0.0, 5.0, 8),
+        _eslot("polar_angle", "radians", 0.0, 2.0 * math.pi, 24,
+               circular=True, quantiser="round"),
+        _eslot("scale_ratio", "log2_ratio", -2.0, 2.0, 8),
+        _eslot("ownership_strength", "fraction", 0.0, 1.0, 8),
+        _eslot("side", "sign", -1.0, 1.0, 2,
+               quantiser="lookup_key", keys=(-1.0, 1.0)),
+    ),
+    "EDGE_OCCLUSION": (
+        _eslot("depth_diff", "rank_units", 0.0, 4.0, 8),
+        _eslot("source_cue", "cue_id", 0.0, 3.0, 4,
+               quantiser="lookup_key", keys=(0.0, 1.0, 2.0, 3.0)),
+        _eslot("strength", "fraction", 0.0, 1.0, 8),
+        _eslot("relation", "kind", 0.0, 1.0, 2,
+               quantiser="lookup_key", keys=(0.0, 1.0)),
+    ),
+    "EDGE_JUNCTION": (
+        _eslot("angle_delta", "radians_axial", 0.0, 0.5 * math.pi, 12),
+        _eslot("topo_class", "junction_type", 0.0, 6.0, 7,
+               quantiser="lookup_key", keys=tuple(float(i) for i in range(7))),
+        _eslot("arm_count", "arms", 2.0, 7.0, 6),
+    ),
+    "EDGE_SURFACE": (
+        _eslot("normal_angle", "radians", 0.0, math.pi, 12),
+        _eslot("material_diff", "fraction", 0.0, 1.0, 8),
+        _eslot("slant_diff", "radians_axial", 0.0, 0.5 * math.pi, 8),
+        _eslot("motion_kin", "fraction", 0.0, 1.0, 8),
+    ),
+    "EDGE_SHAPE": (
+        _eslot("sym_score", "fraction", 0.0, 1.0, 8),
+        _eslot("radial_ratio", "log2_ratio", -2.0, 2.0, 8),
+        _eslot("curvature", "asinh_curvature", -1.0, 1.0, 9,
+               quantiser="signed_centered"),
+    ),
+    "EDGE_MATERIAL": (
+        _eslot("chrom_diff", "fraction", 0.0, 1.0, 8),
+        _eslot("lum_diff", "fraction", 0.0, 1.0, 8),
+        _eslot("tex_diff", "fraction", 0.0, 1.0, 8),
+    ),
 }
-#: [v2.1] Physical minimum scale per (channel, slot).  Sparse / bounded
-#: flag slots must NEVER collapse to the old 0.05 generic floor: a 0.05
-#: scale on a [0, 1] corner fraction turns a single flag mismatch into
-#: dz = 20 (exp(-400/T) = 0).  Floors: [0, 1] corner/junction fractions
-#: -> 0.25; [-1, 1] signed border ownership -> 0.5; mean activity and
-#: local landmark density (bounded physical quantities) -> 0.25; orientation
-#: energy bins -> 0.10; shading direction cos/sin -> 0.5.  The 0.05 floor is
-#: kept ONLY for genuinely continuous small-scale dims.  m70_fit_readouts
-#: applies these floors and m70_patch_contracts validates them.
-READOUT_SCALE_FLOORS: Dict[str, Dict[int, float]] = {
-    "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50, 28: 0.25, 29: 0.25,
-                 30: 0.25, 31: 0.10, 32: 0.10, 33: 0.10, 34: 0.10,
-                 35: 0.10, 36: 0.10, 37: 0.10, 38: 0.10,
-                 #: [1D.4] extended slots 39..57: chroma hist8 bins are
-                 #: orientation-energy bins (0.10, like 31..38); frac /
-                 #: entropy / harmonic / Gabor are [0,1] -> 0.25;
-                 #: imbalance / polarity / autocorr are signed [-1,1]
-                 #: -> 0.50.  Log-ratio (47) and curvature moments
-                 #: (48, 49) are continuous: SD_FLOOR regime.
-                 39: 0.10, 40: 0.10, 41: 0.10, 42: 0.10, 43: 0.10,
-                 44: 0.10, 45: 0.10, 46: 0.10, 50: 0.25, 51: 0.50,
-                 52: 0.25, 53: 0.25, 54: 0.50, 55: 0.50, 56: 0.25,
-                 57: 0.25},
-    #: [1D.4] slot 59 chroma_share is a [0,1] fraction -> 0.25;
-    #: 57 (signed dL/100) and 58 (dAB/100) are continuous.
-    "COLOUR": {59: 0.25},
-    "SURFACE": {26: 0.25, 30: 0.25, 31: 0.50, 32: 0.50},
-    #: [1D.4] extended tangent/chroma hist bins 7..26 are [0,1]
-    #: orientation fractions -> 0.10 bin floor; annulus valid
-    #: fraction (27) -> 0.25 (its 0.20 placeholder was below the
-    #: physical floor and is raised by the application below);
-    #: annulus energy (28) is continuous.
-    "STRUCTURE": {3: 0.25, 5: 0.10, 6: 0.10,
-                  **{s: 0.10 for s in range(7, 27)}, 27: 0.25},
-}
-SD_FLOOR: float = 0.05
-#: [v2.1] slots above carry their physical floor (not the old 0.05).
-for _ch, _dims in READOUT_SCALE_FLOORS.items():
-    _vals = list(READOUT_SCALES[_ch])
-    for _slot, _floor in _dims.items():
-        #: [v2.3 Block A] non-destructive floor: never overwrite a fitted
-        #: scale that is already above its physical floor.
-        _vals[_slot] = max(float(_vals[_slot]), float(_floor))
-    READOUT_SCALES[_ch] = tuple(_vals)
 
-#: [v2.3 Block A] import-time invariant: every live scale is finite, > 0
-#: and >= its declared physical floor.
-for _ch, _dims in READOUT_SCALE_FLOORS.items():
-    for _slot, _floor in _dims.items():
-        _v = float(READOUT_SCALES[_ch][_slot])
-        if (not math.isfinite(_v)) or _v < float(_floor) - 1e-12:
-            raise ImportError(
-                "READOUT_SCALES[%s][%d] = %r below physical floor %r"
-                % (_ch, _slot, _v, _floor))
-for _ch, _vals in READOUT_SCALES.items():
-    for _slot, _v in enumerate(_vals):
-        if (not math.isfinite(float(_v))) or float(_v) <= 0.0:
-            raise ImportError(
-                "READOUT_SCALES[%s][%d] must be finite > 0, got %r"
-                % (_ch, _slot, _v))
+#: [U30] The source_cue vocabulary, by cue id (documented here so the
+#: binder's writes are not magic): 0 = disparity (A4 binocular / 3-D depth),
+#: 1 = line_termination (A3 end-stopping, including the 2-D T-junction cue),
+#: 2 = kinetic (R3 motion opposition; dormant on static frames),
+#: 3 = figural_separation (a silhouette, without a depth-rank claim).
+#: The relation vocabulary: 0 = depth_order (a rank gap between layers),
+#: 1 = figural_separation (an occluded-by-silhouette boundary, no rank claim).
+#: depth_diff is ABSENT=None for every figural_separation edge.
 
-for _ch, _dim in READOUT_DIMS.items():                # fail loud, not -O-able
-    if len(READOUT_SCALES.get(_ch, ())) != _dim:
-        raise ImportError("READOUT_SCALES[%s] length %d != READOUT_DIMS %d"
-                          % (_ch, len(READOUT_SCALES.get(_ch, ())), _dim))
-#: [AUDIT 2 / root-cause fix] per-channel similarity TEMPERATURE.
-#: [v2.1] Calibrated for the DEFAULT per-dim kernel
-#: mean_d exp(-dz_d^2 / T_ch): m70_fit_readouts solves T_ch by bisection
-#: so the mean random-pair per-dim agreement equals e^-1 (the legacy
-#: exp(-mean dz^2/T) has the same e^-1 target at T = mean random-pair
-#: dz^2).  Fitted label-free on fit32 (32 objects x 400 seeded random
-#: cross-view pairs each, stored 000-000 vs query 090-022).  No outcomes/
-#: chance/null involved -- pure distance statistics of the fit32 split.
-READOUT_TEMPERATURE: Dict[str, float] = {
-    "BOUNDARY": 0.0771, "COLOUR": 0.1695, "SURFACE": 0.4415, "STRUCTURE": 0.3593578805181601,
+
+#: The edge classes whose parameters are INTENTIONALLY INDEX-ONLY: every
+#: slot is a categorical lookup key, so there is NO graded quantity to
+#: populate and none is invented.  The reason is recorded per class.
+EDGE_INDEX_ONLY: Dict[str, str] = {
+    "EDGE_CONTOUR_ORIENTATION":
+        "membership is a 0/1 flag; the containment strength is the edge's "
+        "confidence, not a slot",
+    "EDGE_JUNCTION_ORIENTATION":
+        "membership is a 0/1 flag; the containment strength is the edge's "
+        "confidence, not a slot",
+    "EDGE_REGION_CONTENT":
+        "membership is a 0/1 flag; the containment strength is the edge's "
+        "confidence, not a slot",
 }
 
 
-for _ch in READOUT_DIMS:
-    if READOUT_TEMPERATURE.get(_ch, 0.0) <= 0.0:
-        raise ImportError("READOUT_TEMPERATURE[%s] must be > 0" % _ch)
-
-
-def readout_scales_for(version: str = DEFAULT_DESCRIPTOR_VERSION
-                       ) -> Dict[str, Tuple[float, ...]]:
-    """Readout scales (v1 fitted; the v2 tables were deleted in Part 3)."""
-    if version == "v1":
-        return READOUT_SCALES
-    raise ValueError("unknown descriptor_version %r" % (version,))
-
-
-def readout_temperature_for(version: str = DEFAULT_DESCRIPTOR_VERSION
-                            ) -> Dict[str, float]:
-    """Similarity temperatures (fit-only; never shared across versions)."""
-    if version == "v1":
-        return READOUT_TEMPERATURE
-    raise ValueError("unknown descriptor_version %r" % (version,))
-
-
-def readout_scale_floors_for(version: str = DEFAULT_DESCRIPTOR_VERSION
-                             ) -> Dict[str, Dict[int, float]]:
-    """Physical scale floors (v1; v2 floors deleted in Part 3)."""
-    if version == "v1":
-        return READOUT_SCALE_FLOORS
-    raise ValueError("unknown descriptor_version %r" % (version,))
-
-#: Landmark families the master map may declare (Item 2 fills the extractor).
-#: [Part 2C-IND] v1 readout slots that are METADATA, not features:
-#: BOUNDARY slot 16 (strength) is an energy scalar used as a gate, not
-#: a feature dim; COLOUR slots 51..53 are the anchor LAB re-encoding of
-#: slots 0..5's a*/b* content (using them double-counts anchor chroma in
-#: every COLOUR distance), and slot 56 (coarse chroma mean) is a
-#: low-frequency duplicate of the 48 sector cells.  STRUCTURE has no
-#: metadata slot (all 7 dims are orientation/position features).
-FEATURE_META_DIMS_V1 = {
-    "BOUNDARY": (16,),
-    "COLOUR": (51, 52, 53, 56),
-}
-
-
-def feature_dims(channel: str):
-    """[Part 2C-IND] indices of the FEATURE dims of a channel's v1
-    readout (all dims minus FEATURE_META_DIMS_V1).  Channel
-    distance/agreement math must run over exactly these dims --
-    metadata slots (strength gates, anchor re-encodings,
-    coarse duplicates) otherwise dominate or double-count in
-    distances."""
-    _all = READOUT_DIMS_V1[channel]
-    _meta = FEATURE_META_DIMS_V1.get(channel, ())
-    return tuple(d for d in range(int(_all)) if d not in _meta)
-
-
-LANDMARK_FAMILIES = ("corner", "junction", "blob", "peak", "sample")
-
-
-def _finite(x: Any, name: str) -> float:
-    v = float(x)
-    if not math.isfinite(v):
-        raise ValueError("%s must be finite, got %r" % (name, x))
-    return v
-
-
-def _mod2pi(x: Any, name: str) -> float:
-    """Directed-angle normalization: canonical [0, 2*pi). Never fold to pi."""
-    return _finite(x, name) % TWO_PI
-
-
-def _f2(v: Any, name: str) -> Tuple[float, float]:
-    seq = tuple(v)
-    if len(seq) != 2:
-        raise ValueError("%s must be a 2-vector, got %r" % (name, v))
-    return (_finite(seq[0], name), _finite(seq[1], name))
-
-
-def _flist(v: Any, name: str) -> Tuple[float, ...]:
-    if v is None:
-        return ()
-    if isinstance(v, (str, bytes)):
-        raise ValueError("%s must be a sequence of floats, got %r" % (name, type(v)))
-    return tuple(_finite(x, name) for x in v)
-
-
-def _schema(d: Mapping[str, Any], want: str) -> None:
-    got = d.get("schema")
-    if got != want:
-        raise ValueError("schema mismatch: expected %r, got %r" % (want, got))
-
-
-@dataclass(frozen=True)
-class Place:
-    """One local Patch-Place in one view (Item 2's unit of shared identity)."""
-    place_id: str
-    view_id: str                    # f"{object_id}:{view_index}"
-    object_id: str
-    landmark: str                   # one of LANDMARK_FAMILIES
-    anchor: Tuple[float, float]     # pixel (x, y) in the view image
-    centroid: Tuple[float, float]   # perception-derived object centroid (pixel)
-    extent: float                   # active-object extent scale (px), > 0
-    frame_angle: float              # DIRECTED frame axis, canonical [0, 2*pi)
-    r_norm: float                   # object-centered radius, r/extent, >= 0
-    theta: float                    # object-centered angle in the directed frame, [0, 2*pi)
-    curvature_norm: float           # scale-normalized supporting curvature
-    n_rings: int                    # polar rings in the patch support
-    n_sectors: int                  # angular sectors per ring
-    #: [v2 / future fovea+3D hook] optional depth slot for the planned
-    #: motion-grouped sparse constellation (x, y, z, sigma_z).  Defaults are
-    #: inert 0.0: no 2D readout reads them yet, and no 3D machinery exists.
-    #:
-    #: [M70 Pack 1] ``observable_z`` is the observability gate for those
-    #: slots.  HAZARD: ``z = 0.0`` alone is a SENTINEL for "never lifted",
-    #: never a measurement of zero depth -- a reader MUST gate on
-    #: ``observable_z`` (set True only by a lift whose Depth.observable was
-    #: True) before trusting ``z`` / ``sigma_z``.  The default False keeps
-    #: every pre-Pack-1 dict / JSON / frozen artifact loading unchanged
-    #: (``from_dict`` reads the key with a False fallback, schema unchanged).
-    z: float = 0.0
-    sigma_z: float = 0.0
-    observable_z: bool = False
-    #: [Build A2] mask-free soft figure-ground weight in [0, 1].  1.0 means
-    #: the figure gate abstained (cluttered / non-uniform backdrop) or the
-    #: Place is fully figure; 0.0 means backdrop. Never a hard delete.
-    figure_weight: float = 1.0
-    #: [Build F2] boundary side-car flags carried on the Place for v2 edges
-    #: (corner/junction/border_own/t_junction/vertex_junction/termination).
-    #: Empty for v1 so the v1 serialized schema is byte-identical.
-    edge_flags: Tuple[Tuple[str, float], ...] = ()
-
-    def __post_init__(self) -> None:
-        for name in ("place_id", "view_id", "object_id"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        if self.landmark not in LANDMARK_FAMILIES:
-            raise ValueError("landmark %r not in %r" % (self.landmark, LANDMARK_FAMILIES))
-        object.__setattr__(self, "anchor", _f2(self.anchor, "anchor"))
-        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
-        ext = _finite(self.extent, "extent")
-        if ext <= 0.0:
-            raise ValueError("extent must be > 0, got %r" % (ext,))
-        object.__setattr__(self, "extent", ext)
-        object.__setattr__(self, "frame_angle", _mod2pi(self.frame_angle, "frame_angle"))
-        r = _finite(self.r_norm, "r_norm")
-        if r < 0.0:
-            raise ValueError("r_norm must be >= 0, got %r" % (r,))
-        object.__setattr__(self, "r_norm", r)
-        object.__setattr__(self, "theta", _mod2pi(self.theta, "theta"))
-        object.__setattr__(self, "curvature_norm", _finite(self.curvature_norm,
-                                                           "curvature_norm"))
-        z = _finite(self.z, "z")
-        sz = _finite(self.sigma_z, "sigma_z")
-        if sz < 0.0:
-            raise ValueError("sigma_z must be >= 0, got %r" % (sz,))
-        object.__setattr__(self, "z", z)
-        object.__setattr__(self, "sigma_z", sz)
-        if not isinstance(self.observable_z, bool):
-            raise ValueError("observable_z must be a JSON boolean")
-        if self.observable_z and (not math.isfinite(z) or not math.isfinite(sz)
-                                  or sz <= 0.0):
-            raise ValueError("observable depth requires finite z and sigma_z > 0")
-        fw = _finite(self.figure_weight, "figure_weight")
-        if fw < 0.0 or fw > 1.0:
-            raise ValueError("figure_weight must be in [0, 1], got %r" % (fw,))
-        object.__setattr__(self, "figure_weight", fw)
-        flags = tuple((str(k), _finite(v, "edge_flags"))
-                      for k, v in (self.edge_flags or ()))
-        object.__setattr__(self, "edge_flags", flags)
-        for name in ("n_rings", "n_sectors"):
-            n = int(getattr(self, name))
-            if n < 1:
-                raise ValueError("%s must be >= 1, got %r" % (name, getattr(self, name)))
-            object.__setattr__(self, name, n)
-
-    def to_dict(self) -> Dict[str, Any]:
-        out = {
-            "schema": SCHEMA_PLACE, "place_id": self.place_id, "view_id": self.view_id,
-            "object_id": self.object_id, "landmark": self.landmark,
-            "anchor": list(self.anchor), "centroid": list(self.centroid),
-            "extent": self.extent, "frame_angle": self.frame_angle,
-            "r_norm": self.r_norm, "theta": self.theta,
-            "curvature_norm": self.curvature_norm,
-            "n_rings": self.n_rings, "n_sectors": self.n_sectors,
-            "z": self.z, "sigma_z": self.sigma_z,
-            "observable_z": self.observable_z,
-            "figure_weight": self.figure_weight,
-        }
-        #: v1 keeps the exact old serialization; v2 side-car flags are added
-        #: only when present (atomic v2 metadata, no v1 schema break).
-        if self.edge_flags:
-            out["edge_flags"] = [[k, float(v)] for k, v in self.edge_flags]
-        return out
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "Place":
-        _schema(d, SCHEMA_PLACE)
-        return cls(place_id=d["place_id"], view_id=d["view_id"], object_id=d["object_id"],
-                   landmark=d["landmark"], anchor=tuple(d["anchor"]),
-                   centroid=tuple(d["centroid"]), extent=d["extent"],
-                   frame_angle=d["frame_angle"], r_norm=d["r_norm"], theta=d["theta"],
-                   curvature_norm=d["curvature_norm"], n_rings=int(d["n_rings"]),
-                   n_sectors=int(d["n_sectors"]), z=float(d.get("z", 0.0)),
-                   sigma_z=float(d.get("sigma_z", 0.0)),
-                   #: Older schema-v3 artifacts may omit this field.
-                   observable_z=(d.get("observable_z", False)
-                                 if isinstance(d.get("observable_z", False), bool)
-                                 else (_ for _ in ()).throw(ValueError(
-                                     "observable_z must be a JSON boolean"))),
-                   figure_weight=float(d.get("figure_weight", 1.0)),
-                   edge_flags=tuple((str(k), float(v)) for k, v in
-                                    (d.get("edge_flags") or ())))
-
-
-@dataclass(frozen=True)
-class PlaceReadouts:
-    """The four separable per-Place channel readout vectors (Item 2 defines dims)."""
-    place_id: str
-    boundary: Tuple[float, ...]
-    colour: Tuple[float, ...]
-    surface: Tuple[float, ...]
-    structure: Tuple[float, ...]
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.place_id, str) or not self.place_id:
-            raise ValueError("place_id must be a non-empty string")
-        object.__setattr__(self, "boundary", _flist(self.boundary, "boundary"))
-        object.__setattr__(self, "colour", _flist(self.colour, "colour"))
-        object.__setattr__(self, "surface", _flist(self.surface, "surface"))
-        object.__setattr__(self, "structure", _flist(self.structure, "structure"))
-
-    def channel(self, name: str) -> Tuple[float, ...]:
-        """The one separable readout vector for ``name`` (no cross-channel view)."""
-        if name not in CHANNELS:
-            raise KeyError("unknown channel %r" % (name,))
-        return getattr(self, name.lower())
-
-    @property
-    def dims(self) -> Dict[str, int]:
-        return {c: len(getattr(self, c.lower())) for c in CHANNELS}
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_READOUTS, "place_id": self.place_id,
-                **{c.lower(): list(getattr(self, c.lower())) for c in CHANNELS}}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceReadouts":
-        _schema(d, SCHEMA_READOUTS)
-        out = cls(place_id=d["place_id"], boundary=tuple(d.get("boundary", ())),
-                  colour=tuple(d.get("colour", ())), surface=tuple(d.get("surface", ())),
-                  structure=tuple(d.get("structure", ())))
-        #: [Finding B] deserialization must not silently default missing /
-        #: short vectors to (): the channel contract is READOUT_DIMS and
-        #: [Build F] also accepts the clean v2 descriptor layout.
-        dims = {ch: len(getattr(out, ch.lower())) for ch in CHANNELS}
-        try:
-            descriptor_version_for_dims(dims)
-        except ValueError:
-            bad = {ch: dims[ch] for ch in CHANNELS
-                   if dims[ch] != READOUT_DIMS[ch]}
-            raise ValueError("PlaceReadouts dims violate v1/v2 contracts: %r "
-                             "(v1 expected %r)" % (bad, READOUT_DIMS))
-        return out
-
-
-@dataclass(frozen=True)
-class GeometryEdge:
-    """One typed continuity relation between two Places of the SAME view.
-
-    All frame-to-frame quantities obey the Directed Frame Rule: ``bearing`` is
-    the signed mod-2pi bearing of ``b`` measured in ``a``'s directed frame
-    (canonical [0, 2*pi)), ``distance`` is a continuous normalized length
-    (r/extent, never floored).  [M3] ``scale_ratio`` was removed (schema v2):
-    within a single view's map it could only ever be the dead constant 0.0.
-    """
-    a: str
-    b: str
-    kind: str                      # channel-specific typed relation (see ChannelGeometry)
-    weight: float                  # graded, continuous in [0, 1]
-    bearing: float                 # signed mod-2pi bearing of b in a's frame
-    distance: float                # continuous normalized distance, >= 0
-    extra: Tuple[Tuple[str, float], ...] = ()   # kind-specific scalars
-
-    def __post_init__(self) -> None:
-        for name in ("a", "b", "kind"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        w = _finite(self.weight, "weight")
-        if not (0.0 <= w <= 1.0):
-            raise ValueError("weight must be in [0, 1], got %r" % (w,))
-        object.__setattr__(self, "weight", w)
-        object.__setattr__(self, "bearing", _mod2pi(self.bearing, "bearing"))
-        d = _finite(self.distance, "distance")
-        if d < 0.0:
-            raise ValueError("distance must be >= 0, got %r" % (d,))
-        object.__setattr__(self, "distance", d)
-        extra = tuple(self.extra or ())
-        for pair in extra:
-            if len(pair) != 2 or not isinstance(pair[0], str) or not pair[0]:
-                raise ValueError("extra entries must be (name, float): %r" % (pair,))
-        object.__setattr__(self, "extra",
-                           tuple((str(k), _finite(v, "extra.%s" % k))
-                                 for k, v in extra))
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_EDGE, "a": self.a, "b": self.b, "kind": self.kind,
-                "weight": self.weight, "bearing": self.bearing,
-                "distance": self.distance,
-                "extra": [list(p) for p in self.extra]}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "GeometryEdge":
-        _schema(d, SCHEMA_EDGE)
-        return cls(a=d["a"], b=d["b"], kind=d["kind"], weight=d["weight"],
-                   bearing=d["bearing"], distance=d["distance"],
-                   extra=tuple(tuple(p) for p in d.get("extra", ())))
-
-
-@dataclass(frozen=True)
-class ChannelGeometry:
-    """One channel's continuity graph over a view's shared Place IDs.
-
-    The four graphs built for a view MUST carry byte-identical ``place_ids``
-    sets (the Item-3 gate -- see :func:`assert_shared_place_ids`) while keeping
-    distinct typed edges.
-    """
-    channel: str
-    view_id: str
-    place_ids: Tuple[str, ...]      # canonical: sorted, unique
-    edges: Tuple[GeometryEdge, ...]
-
-    def __post_init__(self) -> None:
-        if self.channel not in CHANNELS:
-            raise ValueError("channel %r not in %r" % (self.channel, CHANNELS))
-        if not isinstance(self.view_id, str) or not self.view_id:
-            raise ValueError("view_id must be a non-empty string")
-        ids = tuple(sorted(set(self.place_ids)))
-        if not ids:
-            raise ValueError("place_ids must be non-empty")
-        object.__setattr__(self, "place_ids", ids)
-        edges = tuple(self.edges)
-        known = set(ids)
-        for e in edges:
-            if not isinstance(e, GeometryEdge):
-                raise ValueError("edges must be GeometryEdge instances: %r" % (e,))
-            if e.a not in known or e.b not in known:
-                raise ValueError(
-                    "edge %s->%s references a Place outside place_ids (%s)"
-                    % (e.a, e.b, self.channel))
-        object.__setattr__(self, "edges", edges)
-
-    @property
-    def edge_types(self) -> Tuple[str, ...]:
-        return tuple(sorted({e.kind for e in self.edges}))
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_GEOMETRY, "channel": self.channel,
-                "view_id": self.view_id, "place_ids": list(self.place_ids),
-                "edges": [e.to_dict() for e in self.edges]}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "ChannelGeometry":
-        _schema(d, SCHEMA_GEOMETRY)
-        return cls(channel=d["channel"], view_id=d["view_id"],
-                   place_ids=tuple(d["place_ids"]),
-                   edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
-
-
-def assert_shared_place_ids(geoms: Mapping[str, ChannelGeometry]) -> None:
-    """The Item-3 gate: four channel graphs over one identical Place-ID set."""
-    if set(geoms) != set(CHANNELS):
-        raise ValueError("expected geometries for exactly %r, got %r"
-                         % (CHANNELS, sorted(geoms)))
-    ref = None
-    ref_ch = None
-    for ch in CHANNELS:
-        g = geoms[ch]
-        if g.channel != ch:
-            raise ValueError("geometry %r filed under key %r" % (g.channel, ch))
-        if ref is None:
-            ref, ref_ch = g.place_ids, ch
-        elif g.place_ids != ref:
-            only_here = set(g.place_ids) - set(ref)
-            only_ref = set(ref) - set(g.place_ids)
-            raise ValueError(
-                "Place-ID sets differ: %s vs %s (only in %s: %s; only in %s: %s)"
-                % (ref_ch, ch, ch, sorted(only_here), ref_ch, sorted(only_ref)))
-
-
-@dataclass(frozen=True)
-class SharedAlignment:
-    """THE one shared Place A -> Place B correspondence for a view pair.
-
-    Pose carries anisotropic x/y scale and bounded tilt so 45-90 degree
-    out-of-plane ETH-80 views are representable without a rigid-2D rejection.
-    ``channel_scores`` are evaluated at THIS SAME pair (per channel, no
-    per-channel re-alignment).
-    """
-    query_view: str
-    stored_view: str
-    pairs: Tuple[Tuple[str, str], ...]      # (place_a, place_b), sorted by a, one-to-one
-    rotation: float                         # canonical [0, 2*pi)
-    scale_x: float                          # > 0
-    scale_y: float                          # > 0
-    translation: Tuple[float, float]
-    tilt_deg: float                         # out-of-plane tilt, [-90, 90]
-    combined_score: float                   # shared-reference score, finite
-    channel_scores: Tuple[Tuple[str, float], ...]   # sorted by channel, finite
-
-    def __post_init__(self) -> None:
-        for name in ("query_view", "stored_view"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        pairs = tuple(tuple(p) for p in self.pairs)
-        seen = set()
-        seen_b = set()
-        last = None
-        for p in pairs:
-            if len(p) != 2 or not all(isinstance(s, str) and s for s in p):
-                raise ValueError("pairs entries must be (place_id, place_id): %r" % (p,))
-            if p[0] in seen:
-                raise ValueError("duplicate query place in shared pairs: %r" % (p[0],))
-            #: [Finding A] one-to-one means BOTH sides: a duplicate stored
-            #: place would silently alias two query Places onto one target.
-            if p[1] in seen_b:
-                raise ValueError("duplicate stored place in shared pairs: %r" % (p[1],))
-            seen.add(p[0])
-            seen_b.add(p[1])
-            if last is not None and p[0] < last:
-                raise ValueError("pairs must be sorted by query place")
-            last = p[0]
-        object.__setattr__(self, "pairs", pairs)
-        object.__setattr__(self, "rotation", _mod2pi(self.rotation, "rotation"))
-        for name in ("scale_x", "scale_y"):
-            s = _finite(getattr(self, name), name)
-            if s <= 0.0:
-                raise ValueError("%s must be > 0, got %r" % (name, getattr(self, name)))
-            object.__setattr__(self, name, s)
-        object.__setattr__(self, "translation", _f2(self.translation, "translation"))
-        tilt = _finite(self.tilt_deg, "tilt_deg")
-        if not (-90.0 <= tilt <= 90.0):
-            raise ValueError("tilt_deg must be in [-90, 90], got %r" % (tilt,))
-        object.__setattr__(self, "tilt_deg", tilt)
-        object.__setattr__(self, "combined_score", _finite(self.combined_score,
-                                                           "combined_score"))
-        scores = tuple((str(c), _finite(s, "channel_score")) for c, s in
-                       tuple(self.channel_scores or ()))
-        got = [c for c, _ in scores]
-        if len(set(got)) != len(got) or any(c not in CHANNELS for c in got):
-            raise ValueError("channel_scores must be unique M70 channels: %r" % (got,))
-        object.__setattr__(self, "channel_scores", tuple(sorted(scores)))
-
-    @property
-    def place_pairs(self) -> Tuple[Tuple[str, str], ...]:
-        return self.pairs
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_ALIGNMENT, "query_view": self.query_view,
-                "stored_view": self.stored_view,
-                "pairs": [list(p) for p in self.pairs],
-                "rotation": self.rotation, "scale_x": self.scale_x,
-                "scale_y": self.scale_y, "translation": list(self.translation),
-                "tilt_deg": self.tilt_deg, "combined_score": self.combined_score,
-                "channel_scores": [list(s) for s in self.channel_scores]}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "SharedAlignment":
-        _schema(d, SCHEMA_ALIGNMENT)
-        return cls(query_view=d["query_view"], stored_view=d["stored_view"],
-                   pairs=tuple(tuple(p) for p in d["pairs"]),
-                   rotation=d["rotation"], scale_x=d["scale_x"], scale_y=d["scale_y"],
-                   translation=tuple(d["translation"]), tilt_deg=d["tilt_deg"],
-                   combined_score=d["combined_score"],
-                   channel_scores=tuple(tuple(s) for s in d.get("channel_scores", ())))
-
-
-@dataclass(frozen=True)
-class Evidence:
-    """One calibrated per-(channel, class, relation) log-likelihood-ratio entry.
-
-    ``support`` is the count of DISTINCT FIT objects backing the curve (the
-    >= 4 gate); ``chance`` is the res16-calibrated zero-signal LLR (== 0.0 at
-    chance) that divisive normalization and weak-channel protection read.
-    """
-    channel: str
-    class_: str                       # broad lens/node class the curve covers
-    relation: str                     # "" for pure readout/node relations
-    log_lr: float                     # calibrated LLR, finite
-    chance: float                     # res16 zero-signal LLR, == 0.0 at chance
-    support: int                      # distinct FIT objects backing this entry, >= 0
-    curve_digest: str                 # digest of the calibration curve of origin
-
-    def __post_init__(self) -> None:
-        if self.channel not in CHANNELS:
-            raise ValueError("channel %r not in %r" % (self.channel, CHANNELS))
-        for name in ("class_", "relation", "curve_digest"):
-            v = getattr(self, name)
-            if not isinstance(v, str):
-                raise ValueError("%s must be a string" % name)
-        if not self.class_:
-            raise ValueError("class_ must be non-empty")
-        object.__setattr__(self, "log_lr", _finite(self.log_lr, "log_lr"))
-        chance = _finite(self.chance, "chance")
-        if chance != 0.0:
-            raise ValueError("chance must be exactly 0.0 (res16 zero-signal), got %r"
-                             % (chance,))
-        object.__setattr__(self, "chance", chance)
-        support = int(self.support)
-        if support < 0:
-            raise ValueError("support must be >= 0, got %r" % (self.support,))
-        object.__setattr__(self, "support", support)
-
-    @property
-    def calibrated(self) -> bool:
-        """The >= 4 distinct-FIT-objects floor before departing neutral."""
-        return self.support >= 4
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_EVIDENCE, "channel": self.channel,
-                "class_": self.class_, "relation": self.relation,
-                "log_lr": self.log_lr, "chance": self.chance,
-                "support": self.support, "curve_digest": self.curve_digest}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "Evidence":
-        _schema(d, SCHEMA_EVIDENCE)
-        return cls(channel=d["channel"], class_=d["class_"], relation=d.get("relation", ""),
-                   log_lr=d["log_lr"], chance=d["chance"], support=int(d["support"]),
-                   curve_digest=d["curve_digest"])
-
-
-@dataclass(frozen=True)
-class PlaceMap:
-    """One view's shared Place map: Places + their four-slot readouts.
-
-    ``centroid``/``extent`` are the perception-derived object frame the
-    scale-normalized storage is measured against; ``support_radius`` is the
-    patch disk (10-15% of the active object extent) every readout was pooled
-    in.  ``places`` and ``readouts`` are parallel, canonical (sorted by
-    place_id), and length-matched -- the shared identity Item 3's four
-    geometries are keyed by.
-    """
-    view_id: str
-    object_id: str
-    centroid: Tuple[float, float]
-    extent: float
-    support_radius: float
-    places: Tuple[Place, ...]
-    readouts: Tuple[PlaceReadouts, ...]
-    colour_constancy: str = "none"
-
-    def __post_init__(self) -> None:
-        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
-            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
-        for name in ("view_id", "object_id"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
-        ext = _finite(self.extent, "extent")
-        if ext <= 0.0:
-            raise ValueError("extent must be > 0, got %r" % (ext,))
-        object.__setattr__(self, "extent", ext)
-        sr = _finite(self.support_radius, "support_radius")
-        if sr <= 0.0:
-            raise ValueError("support_radius must be > 0, got %r" % (sr,))
-        object.__setattr__(self, "support_radius", sr)
-        places = tuple(self.places)
-        reads = tuple(self.readouts)
-        if not places:
-            raise ValueError("places must be non-empty")
-        if len(places) != len(reads):
-            raise ValueError("places/readouts length mismatch: %d vs %d"
-                             % (len(places), len(reads)))
-        order = sorted(range(len(places)), key=lambda i: places[i].place_id)
-        p2 = tuple(places[i] for i in order)
-        r2 = tuple(reads[i] for i in order)
-        seen = set()
-        for p, r in zip(p2, r2):
-            if p.place_id in seen:
-                raise ValueError("duplicate place_id %r" % (p.place_id,))
-            seen.add(p.place_id)
-            if r.place_id != p.place_id:
-                raise ValueError("readouts %r misaligned with place %r"
-                                 % (r.place_id, p.place_id))
-            if p.view_id != self.view_id:
-                raise ValueError("place %r belongs to %r, not this map's %r"
-                                 % (p.place_id, p.view_id, self.view_id))
-        object.__setattr__(self, "places", p2)
-        object.__setattr__(self, "readouts", r2)
-
-    @property
-    def place_ids(self) -> Tuple[str, ...]:
-        return tuple(p.place_id for p in self.places)
-
-    @property
-    def by_id(self) -> Dict[str, Place]:
-        return {p.place_id: p for p in self.places}
-
-    def readout_by_id(self) -> Dict[str, PlaceReadouts]:
-        return {r.place_id: r for r in self.readouts}
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_PLACEMAP, "view_id": self.view_id,
-                "object_id": self.object_id, "centroid": list(self.centroid),
-                "extent": self.extent, "support_radius": self.support_radius,
-                "places": [p.to_dict() for p in self.places],
-                "readouts": [r.to_dict() for r in self.readouts],
-                "colour_constancy": self.colour_constancy}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
-        _schema(d, SCHEMA_PLACEMAP)
-        return cls(view_id=d["view_id"], object_id=d["object_id"],
-                   centroid=tuple(d["centroid"]), extent=d["extent"],
-                   support_radius=d["support_radius"],
-                   places=tuple(Place.from_dict(p) for p in d["places"]),
-                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
-                   colour_constancy=d.get("colour_constancy", "none"))
-
-```
-
-### `matching/m70/digests.py:1-50`
-
-```python
-"""Source and settings provenance for M70 maps, geometries, and profiles."""
-from __future__ import annotations
-
-from pathlib import Path
-from typing import Mapping
-
-from core.digests import settings_digest, source_digest
-from graph.cache import ROOT, frontend_source_digest
-from graph.recipe import ensure_recipe
-
-_PACKAGE = Path(__file__).resolve().parent
-_MAP_SOURCES = ("__init__.py", "contracts.py", "digests.py", "frontend.py", "placemap.py")
-_GEOMS_SOURCES = _MAP_SOURCES + ("continuity.py", "graph_keys.py")
-
-
-def m70_code_digest(root: Path | None = None) -> str:
-    base = _PACKAGE if root is None else Path(root)
-    return source_digest(base, (p.name for p in base.glob("*.py")))
-
-
-def map_code_digest(root: Path | None = None) -> str:
-    return source_digest(_PACKAGE if root is None else Path(root), _MAP_SOURCES)
-
-
-def geoms_code_digest(root: Path | None = None) -> str:
-    return source_digest(_PACKAGE if root is None else Path(root), _GEOMS_SOURCES)
-
-
-def provenance(pkg_root: Path | None = None, kind: str = "code", *,
-               repo_root: Path | None = None) -> dict[str, str]:
-    """Stamp the graph input, live settings, and only the requested artifact kind."""
-    key, digest = {
-        "map": ("map_code_digest", map_code_digest),
-        "geoms": ("geoms_code_digest", geoms_code_digest),
-        "code": ("m70_code_digest", m70_code_digest),
-    }[kind]
-    ensure_recipe()
-    return {"settings_digest": settings_digest(),
-            "frontend_digest": frontend_source_digest(ROOT if repo_root is None else Path(repo_root)),
-            key: digest(pkg_root)}
-
-
-def verify(stored: Mapping[str, str], pkg_root: Path | None = None,
-           kind: str = "code", *, repo_root: Path | None = None) -> None:
-    """Reject missing, stale, or wrong-kind provenance."""
-    expected = provenance(pkg_root, kind, repo_root=repo_root)
-    if stored != expected:
-        changed = sorted(key for key in stored.keys() | expected.keys()
-                         if stored.get(key) != expected.get(key))
-        raise ValueError(f"stale M70 {kind} provenance: {', '.join(changed)}")
-
-```
-
-### `matching/m70/geometry_ops.py:1-44`
-
-```python
-"""Pure, stateless geometry helpers for matching/m70.
-
-[Part 2C-GEO] unified dead-helper removal: this module previously also
-carried ``axial_wrap``, ``axial_mean``, ``assoc_pair_geometry``,
-``footprint`` and ``containment_values``.  A full-tree audit showed NO
-production caller for any of them (they were exercised only by their
-own hygiene tests; the live axial utilities are continuity's
-``_wrap``/``_axial_diff``/``_wrap_signed_pi``).  They are removed
-rather than kept as speculative API surface.  The sole survivor is
-``size_ratio``, consumed by ``dorsal`` for looming growth.  Every
-helper is pure (no Binder state) and returns ``None`` for a missing
-measurement instead of a fabricated zero.
-"""
-from __future__ import annotations
-
-import math
-from typing import Optional
-
-__all__ = [
-    "size_ratio",
-]
-
-
-def size_ratio(parent_scale: float, child_scale: float,
-               parent_extent: Optional[float] = None,
-               child_extent: Optional[float] = None) -> Optional[float]:
-    """log2(child / parent) from declared scales, else measured extents.
-
-    Two positive declared scales win.  Otherwise two positive measured
-    extents are used.  If neither pair is available the ratio is ``None``
-    (missing measurement), never log2(1) = 0.
-    """
-    try:
-        ps, cs = float(parent_scale), float(child_scale)
-    except (TypeError, ValueError):
-        ps = cs = 0.0
-    if math.isfinite(ps) and math.isfinite(cs) and ps > 0.0 and cs > 0.0:
-        return math.log2(cs / ps)
-    if (parent_extent is not None and child_extent is not None
-            and math.isfinite(float(parent_extent))
-            and math.isfinite(float(child_extent))
-            and float(parent_extent) > 0.0 and float(child_extent) > 0.0):
-        return math.log2(float(child_extent) / float(parent_extent))
+def edge_slot_specs(class_name: str) -> Tuple[SlotSpec, ...]:
+    """The unit table of one edge class, in slot order."""
+    return EDGE_UNIT_TABLE.get(class_name, ())
+
+
+def edge_slot_spec(class_name: str, slot_name: str) -> Optional[SlotSpec]:
+    """The unit-table entry of ONE slot of one edge class, by NAME."""
+    for s in EDGE_UNIT_TABLE.get(class_name, ()):
+        if s.name == slot_name:
+            return s
     return None
 
-```
 
-### `matching/m70/graph_keys.py:1-174`
+def edge_slot(class_name: str, slot_name: str) -> int:
+    """The INDEX of one slot of one edge class, resolved BY NAME.
 
-```python
-"""Deterministic key and kNN helpers salvaged from orchestration/binder.py.
-
-Pure stateless implementations: no ConceptGraph cache mutation, no Binder
-state, explicit ``None`` when a distance is unmeasured, and deterministic
-tie-breaking by node id.  Large point sets should use a spatial index; the
-notes on each function say when the implementation is an exact small-N
-reference.
-"""
-from __future__ import annotations
-
-import math
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
-
-__all__ = [
-    "canonical_node_key",
-    "canonical_pair_key",
-    "content_key_index",
-    "median_nn_distance",
-    "effective_degree_radius",
-    "symmetric_knn_filter",
-]
-
-
-def _pattern_table(source: Any) -> Mapping[Any, int]:
-    if hasattr(source, "items"):
-        return source
-    table = getattr(source, "_pattern_node_id_by_key", None)
-    return table or {}
-
-
-def canonical_node_key(source: Any, nid: int) -> Tuple[Any, ...]:
-    """Order-independent content key of a node (no build-order dependence).
-
-    ``source`` is either a ``{(lens, sig_hash): nid}`` mapping or an object
-    exposing ``_pattern_node_id_by_key``.  Pure and stateless: no cache is
-    written onto the graph.  The inverse lookup is a linear scan of the table
-    (O(pattern count)); precompute :func:`content_key_index` when keying many
-    nodes in a loop.  Falls back to the numeric id when no pattern exists.
+    The single reader of an edge's slot layout.  A wrong name raises
+    KeyError, so a mis-read cannot be written silently: the old emitters
+    addressed slots by POSITION (`quantized=(a, b, c)`), which made a
+    re-ordered or re-named slot indistinguishable from a correct one.
     """
-    table = _pattern_table(source)
-    target = int(nid)
-    for key, got in table.items():
-        if int(got) == target:
-            return (str(key[0]), bytes(key[1]))
-    return ("", b"", target)
+    for i, s in enumerate(EDGE_UNIT_TABLE.get(class_name, ())):
+        if s.name == slot_name:
+            return i
+    raise KeyError(
+        f"edge class {class_name!r} has no slot named {slot_name!r} "
+        f"(known: {[s.name for s in EDGE_UNIT_TABLE.get(class_name, ())]})"
+    )
 
 
-def content_key_index(source: Any) -> Dict[int, Tuple[Any, ...]]:
-    """Precompute ``nid -> canonical content key`` once (deterministic)."""
-    table = _pattern_table(source)
-    out: Dict[int, Tuple[Any, ...]] = {}
-    for key in sorted(table, key=lambda k: (str(k[0]), bytes(k[1]))):
-        nid = int(table[key])
-        out.setdefault(nid, (str(key[0]), bytes(key[1])))
+def edge_quantise(class_name: str,
+                  values: Dict[str, Optional[float]],
+                  *,
+                  _table: Optional[Dict[str, Tuple[SlotSpec, ...]]] = None,
+                  ) -> Tuple[float, ...]:
+    """The BINS path: the lookup index of one edge, from NAMED values.
+
+    The values are the writer's CONTINUOUS measurements in the slot's own
+    unit; the table quantises them.  `None` means "no measurement for this
+    slot" and is written as UNKNOWN (the reader skips it), never as 0.
+    """
+    specs = (_table or EDGE_UNIT_TABLE).get(class_name)
+    if not specs:
+        raise KeyError(f"edge class {class_name!r} has no unit table")
+    unknown = set(values) - {s.name for s in specs}
+    if unknown:
+        raise KeyError(
+            f"edge class {class_name!r}: unknown slot(s) {sorted(unknown)}; "
+            f"known: {[s.name for s in specs]}")
+    missing = {s.name for s in specs} - set(values)
+    if missing:
+        # A slot that is not named at all is a MIS-READ, not "no
+        # measurement": "no measurement" is spelled None, explicitly.
+        raise KeyError(
+            f"edge class {class_name!r}: slot(s) {sorted(missing)} were not "
+            f"named; every slot must be named (use None for 'no "
+            f"measurement')")
+    out: List[float] = []
+    for s in specs:
+        v = values.get(s.name)
+        if v is None:
+            out.append(UNKNOWN)
+            continue
+        if s.quantiser == "lookup_key":
+            out.append(float(v))
+            continue
+        out.append(float(quantise(s, float(v))))
+    return tuple(out)
+
+
+def edge_population(class_name: str,
+                    values: Dict[str, Optional[float]],
+                    *,
+                    _table: Optional[Dict[str, Tuple[SlotSpec, ...]]] = None,
+                    _axes: Optional[Dict[str, Tuple[PopAxis, ...]]] = None,
+                    ) -> Tuple[Tuple[float, ...], ...]:
+    """The GRADED path: one tuning bump per slot, from the SAME values.
+
+    Derived from the unit table, so the graded vector and the lookup index
+    name the same measurement of the same quantity.
+    """
+    specs = (_table or EDGE_UNIT_TABLE).get(class_name)
+    axes = (_axes if _axes is not None
+            else EDGE_POPULATION_AXES).get(class_name)
+    if not specs or axes is None or len(specs) != len(axes):
+        return ()
+    out: List[Tuple[float, ...]] = []
+    axes_by_name = {ax.name: ax for ax in axes}
+    for v, s in zip([values.get(sp.name) for sp in specs], specs):
+        ax = axes_by_name.get(s.name)
+        if ax is None:
+            return ()
+        if v is None or s.quantiser == "lookup_key":
+            # NO MEASUREMENT (or a categorical key): the axis carries the
+            # uniform (uninformative) activity, which the overlap reads as
+            # 0.0 -- never a fabricated value.
+            out.append(tuple([1.0 / ax.n_bins] * ax.n_bins))
+            continue
+        x = float(v)
+        if not math.isfinite(x):
+            return ()
+        out.append(soft_bump_bins(population_centre(s, x), ax))
+    return tuple(out)
+
+
+def edge_slot_value(class_name: str, slot_name: str, b: float) -> float:
+    """The bin's CENTRE in the slot's own unit -- the DE-BINNING.
+
+    The graph stores the LOOKUP INDEX of an edge's parameters, but a
+    relational context needs the measurement those bins name.  This is the
+    inverse of the table's quantiser: the value whose quantisation is the
+    bin, in the slot's own unit (radians, wavelengths, a signed scalar).
+
+    A slot whose bin is a CATEGORICAL lookup key returns the key itself.
+    """
+    spec = edge_slot_spec(class_name, slot_name)
+    if spec is None:
+        raise KeyError(f"edge class {class_name!r} has no slot {slot_name!r}")
+    if spec.quantiser == "lookup_key":
+        return float(b)
+    if b == UNKNOWN or not math.isfinite(b):
+        return float("nan")
+    span = spec.hi - spec.lo
+    n = float(spec.n_bins)
+    x = float(b)
+    if spec.quantiser == "signed_centered":
+        t = (x / max(n - 1.0, 1.0))
+    elif spec.quantiser == "signed_log":
+        half = (n - 1.0) / 2.0
+        t = (x - half) / max(n - 1.0, 1.0)
+    elif spec.quantiser == "round":
+        t = x / n
+    else:  # "floor"
+        t = (x + 0.5) / n
+    return float(spec.lo + t * span)
+
+
+def edge_params(class_name: str,
+                values: Dict[str, Optional[float]],
+                sign: int = 1,
+                confidence: float = 1.0,
+                ontology: str = "",
+                provenance: str = "",
+                *,
+                _table: Optional[Dict[str, Tuple[SlotSpec, ...]]] = None,
+                _axes: Optional[Dict[str, Tuple[PopAxis, ...]]] = None,
+                ) -> "EdgeParams":
+    """Build an EdgeParams from NAMED continuous values.
+
+    The one way an edge's parameters are constructed: the slot layout is
+    resolved by NAME through the unit table, the bins are the table's
+    quantisation of the values, and the graded population is built from the
+    same values.  A wrong name raises; a wrong order cannot be written.
+    """
+    return EdgeParams(
+        class_=class_name,
+        quantized=edge_quantise(class_name, values, _table=_table),
+        sign=int(sign),
+        confidence=float(confidence),
+        population=edge_population(class_name, values,
+                                   _table=_table, _axes=_axes),
+        ontology=str(ontology),
+        provenance=str(provenance),
+    )
+
+
+def u30_edge_params(class_name: str,
+                    values: Dict[str, Optional[float]],
+                    sign: int = 1,
+                    confidence: float = 1.0,
+                    ) -> "EdgeParams":
+    """[U30] The same writer, routed at the 8 canonical categories.
+
+    Takes the U30 unit table (U30_EDGE_UNIT_TABLE) and the U30 graded axes
+    (U30_EDGE_POPULATION_AXES) instead of the legacy ones.  Every U30 slot
+    must be NAMED; a slot the writer cannot measure is None ("ABSENT"),
+    never a fabricated number.
+    """
+    return edge_params(class_name, values, sign, confidence,
+                       ontology="U30",
+                       _table=U30_EDGE_UNIT_TABLE,
+                       _axes=U30_EDGE_POPULATION_AXES)
+
+
+# ---------------------------------------------------------------------------
+# [P2] EDGE SPECIFICITY -- the MATCHING-TIME cap on the generic edges.
+# ---------------------------------------------------------------------------
+# SPECIFICITY (label-free). An edge type's specificity is how CONCENTRATED
+# its endpoints are in a node class: the share of the type's edges whose
+# endpoints fall in the most frequent LENS-TYPE pair, measured on the dev
+# corpus by diagnostics/_p2_edge_census.py.  It uses the node's own lens
+# type (the graph's "class"), never a semantic label, so nothing
+# label-based enters the mechanism.
+#
+# WHY IT EXISTS. The generic proximity edges (TOPOLOGY, DEGREE, CONTACT)
+# connect ARBITRARY structural anchors within a radius, so their endpoints
+# are spread over the whole node-type population: their specificity is low
+# and their parameters are near-constant (a distance, a rank).  When two
+# graphs are compared, those edges contribute a similarity that carries
+# little information about the relation, and they can out-vote the
+# specific relations.  So the specificity CAPS their influence AT MATCHING
+# TIME ONLY: the edges are still EMITTED, with their own parameters, and
+# the graph's edge counts do not change.  Nothing about the emission is
+# touched.
+#
+# The measured values live in EDGE_SPECIFICITY (below); the census writes
+# the JSON they are derived from.
+EDGE_SPECIFICITY: Dict[str, float] = {
+    # edge class -> endpoint concentration in [0, 1]
+    #
+    # MEASURED by diagnostics/_p2_edge_census.py on the dev corpus (144
+    # images) and reproducible from diagnostics/_p2_edge_census.json.
+    # The value is the CONCENTRATION EXCESS over chance (the share of the
+    # type's edges whose endpoint pair is the most frequent one, minus the
+    # share that pair has by chance under the corpus' own node-type
+    # distribution), DISCOUNTED by the relation's SELF-CONCENTRATION (the
+    # share of its endpoints' incident edges that are of this type: a
+    # relation that dominates its neighbourhood is a mere proximity
+    # graph).  Both factors are LABEL-FREE: the node class is the
+    # endpoint's LENS TYPE, the graph's own vocabulary.
+    "EDGE_AMODAL_LINK": 0.996,
+    "EDGE_BORDER_OWNERSHIP": 0.837,
+    "EDGE_COCIRCULAR": 0.993,
+    "EDGE_CONCENTRICITY": 0.607,
+    "EDGE_CONTACT": 0.597,
+    "EDGE_CONTOUR_CONTINUITY": 0.980,
+    "EDGE_CONTOUR_ORIENTATION": 0.576,
+    "EDGE_CO_LOCATED": 0.282,
+    "EDGE_CURVATURE": 0.991,
+    "EDGE_CURVATURE_SIGN_CONTINUITY": 0.984,
+    "EDGE_CURVE_CONTAINMENT": 0.974,
+    "EDGE_JUNCTION_CONTOUR": 0.996,
+    "EDGE_JUNCTION_ORIENTATION": 1.000,
+    "EDGE_LINE_TERMINATION": 1.000,
+    "EDGE_ORIENTATION_BEND": 0.978,
+    "EDGE_ORIENTATION_CONTINUITY": 0.972,
+    "EDGE_ORIENTATION_JUNCTION": 0.984,
+    "EDGE_PARALLEL": 0.993,
+    "EDGE_PART_CONTAINMENT": 0.992,
+    "EDGE_RADIALITY": 0.987,
+    "EDGE_REGION_CONTENT": 0.997,
+    "EDGE_SHARED_BOUNDARY": 0.999,
+    "EDGE_SPIRALITY": 0.993,
+    "EDGE_SYMMETRY": 0.992,
+    "EDGE_TEXTURE_BOUNDARY": 0.408,
+}
+
+#: The generic proximity edges: the ones whose endpoints are NOT
+#: concentrated in any node class.  They are the ONLY classes the
+#: specificity cap acts on (a specific relation is already at 1.0).
+#:
+#: TOPOLOGY and DEGREE are listed here for the record, but they carry NO
+#: EdgeParams at all: the binder emits them as bare (src, dst) edges, so
+#: they never reach a parametric comparison.  They are INTENTIONALLY
+#: INDEX-ONLY (their evidence IS the neighbourhood, and the neighbourhood
+#: is the relation).
+GENERIC_PROXIMITY_EDGES: FrozenSet[str] = frozenset({
+    "EDGE_CONTACT",
+    "EDGE_SURFACE_GROUPING",
+    "EDGE_CO_LOCATED",
+    "EDGE_TEXTURE_BOUNDARY",
+    "EDGE_CONTOUR_ORIENTATION",
+})
+
+#: The floor of the matching-time cap: a generic edge never loses more
+#: than this share of its influence, so the cap can never silence a
+#: relation outright.
+EDGE_SPECIFICITY_FLOOR: float = 0.25
+
+
+def edge_match_weight(class_name: str) -> float:
+    """The MATCHING-TIME weight of an edge class: its specificity, capped.
+
+    1.0 for a specific relation (the cap never bites), the measured
+    specificity (never below EDGE_SPECIFICITY_FLOOR) for a GENERIC one
+    (the set in GENERIC_PROXIMITY_EDGES).  This affects the SIMILARITY of
+    two edges when they are COMPARED, never their emission.
+    """
+    if class_name not in GENERIC_PROXIMITY_EDGES:
+        return 1.0
+    spec = EDGE_SPECIFICITY.get(class_name)
+    if spec is None:
+        return 1.0
+    return float(max(EDGE_SPECIFICITY_FLOOR, min(1.0, spec)))
+
+
+EDGE_FAMILY_COMPATIBILITY: Dict[str, FrozenSet[str]] = {
+    "EDGE_ORIENTATION_CONTINUITY": frozenset({
+        "EDGE_ORIENTATION_CONTINUITY",
+        "EDGE_CONTOUR_CONTINUITY",
+        "EDGE_COCIRCULAR",
+    }),
+    "EDGE_CONTOUR_CONTINUITY": frozenset({
+        "EDGE_CONTOUR_CONTINUITY",
+        "EDGE_ORIENTATION_CONTINUITY",
+        "EDGE_COCIRCULAR",
+    }),
+    "EDGE_COCIRCULAR": frozenset({
+        "EDGE_COCIRCULAR",
+        "EDGE_ORIENTATION_CONTINUITY",
+        "EDGE_CONTOUR_CONTINUITY",
+    }),
+    "EDGE_PARALLEL": frozenset({
+        "EDGE_PARALLEL",
+    }),
+    "EDGE_ORIENTATION_BEND": frozenset({
+        "EDGE_ORIENTATION_BEND",
+        "EDGE_ORIENTATION_JUNCTION",
+        "EDGE_JUNCTION_CONTOUR",
+    }),
+    "EDGE_ORIENTATION_JUNCTION": frozenset({
+        "EDGE_ORIENTATION_JUNCTION",
+        "EDGE_ORIENTATION_BEND",
+        "EDGE_JUNCTION_CONTOUR",
+    }),
+    "EDGE_JUNCTION_CONTOUR": frozenset({
+        "EDGE_JUNCTION_CONTOUR",
+        "EDGE_ORIENTATION_JUNCTION",
+        "EDGE_ORIENTATION_BEND",
+    }),
+}
+
+def derive_edge_ranges() -> Dict[str, Tuple[float, ...]]:
+    """Derive constitutional ranges adhering to the N/2 circular rule."""
+    ranges: Dict[str, Tuple[float, ...]] = {}
+    for class_name, slots in EDGE_SCHEMAS.items():
+        slot_ranges = []
+        for s in slots:
+            if s.domain == "circular":
+                slot_ranges.append(s.n_bins / 2.0)
+            else:
+                slot_ranges.append(s.n_bins)
+        ranges[class_name] = tuple(slot_ranges)
+    return ranges
+
+def derive_circular_cycles() -> Dict[str, Dict[int, int]]:
+    """Derive circular cycle lengths strictly for circular slots."""
+    cycles: Dict[str, Dict[int, int]] = {}
+    for class_name, slots in EDGE_SCHEMAS.items():
+        slot_cycles: Dict[int, int] = {}
+        for i, s in enumerate(slots):
+            if s.domain == "circular":
+                slot_cycles[i] = int(round(s.n_bins))
+        if slot_cycles:
+            cycles[class_name] = slot_cycles
+    return cycles
+
+def derive_identity_slots() -> Dict[str, Tuple[int, ...]]:
+    """Derive NAP categorical gate slot indices."""
+    identity: Dict[str, Tuple[int, ...]] = {}
+    for class_name, slots in EDGE_SCHEMAS.items():
+        id_slots = tuple(i for i, s in enumerate(slots) if s.is_identity)
+        if id_slots:
+            identity[class_name] = id_slots
+    return identity
+
+def derive_reversal_specs() -> Tuple[
+    Dict[str, Tuple[Tuple[Tuple[int, int], ...], Tuple[int, ...]]],
+    Dict[str, Dict[int, int]],
+]:
+    """Derive endpoint-swap reversal specifications.
+
+    [Stage 1.2 fix] Reciprocal swap declarations (slot 4 says swap->5 AND
+    slot 5 says swap->4) collapse to ONE canonical pair — emitting both
+    would apply the swap twice and cancel it, leaving tail/head roles
+    unreversed on backward traversal.
+    """
+    reversal_table: Dict[str, Tuple[Tuple[Tuple[int, int], ...], Tuple[int, ...]]] = {}
+    rotation_table: Dict[str, Dict[int, int]] = {}
+    for class_name, slots in EDGE_SCHEMAS.items():
+        swaps: List[Tuple[int, int]] = []
+        reflects: List[int] = []
+        rotates: Dict[int, int] = {}
+        for i, s in enumerate(slots):
+            if s.reversal in ("reflect_linear", "reflect_circular"):
+                reflects.append(i)
+            elif isinstance(s.reversal, tuple) and s.reversal[0] == "swap":
+                j = s.reversal[1]
+                if i == j:
+                    continue
+                pair = (i, j) if i < j else (j, i)
+                if pair not in swaps:
+                    swaps.append(pair)
+            elif isinstance(s.reversal, tuple) and s.reversal[0] == "rotate":
+                rotates[i] = s.reversal[1]
+        if swaps or reflects:
+            reversal_table[class_name] = (tuple(swaps), tuple(reflects))
+        if rotates:
+            rotation_table[class_name] = rotates
+    return reversal_table, rotation_table
+
+CONSTITUTIONAL_EDGE_RANGES.update(derive_edge_ranges())
+
+CIRCULAR_EDGE_CYCLE_LENGTHS.update(derive_circular_cycles())
+
+EDGE_IDENTITY_SLOTS.update(derive_identity_slots())
+
+#: [U31 / M4] A U30 slot whose quantiser is `lookup_key` names a TOPOLOGY
+#: (junction class, occlusion cue, containment side), not a graded quantity:
+#: a measured disagreement is a contradiction, not a penalty.  Deriving the
+#: gate from the unit table keeps it from drifting away from the axes it
+#: gates, and UNKNOWN stays a wildcard exactly as in the legacy NAP gate.
+#: Kept SEPARATE from EDGE_IDENTITY_SLOTS, which is keyed by class name:
+#: `EDGE_OCCLUSION` is both a legacy 3-slot class and a 4-slot category, so a
+#: merged table would gate the legacy class' slot 1.  Resolution is by ARITY
+#: in EdgeParams.similarity, mirroring `_is_u30_edge_params`.
+U30_EDGE_IDENTITY_SLOTS: Dict[str, Tuple[int, ...]] = {
+    cls: tuple(i for i, s in enumerate(specs) if s.quantiser == "lookup_key")
+    for cls, specs in U30_EDGE_UNIT_TABLE.items()
+    if any(s.quantiser == "lookup_key" for s in specs)
+}
+
+#: [U31 / M4] The U30 bins fallback compares BIN indices, so its Gaussian
+#: needs a BIN-unit width (n_bins/2), which is the legacy convention.  The
+#: registered CONSTITUTIONAL_EDGE_RANGES entry for these classes is in
+#: physical units (radians, wavelengths), which is right for the cross-schema
+#: projection and wrong here.
+U30_EDGE_BIN_RANGES: Dict[str, Tuple[float, ...]] = {
+    cls: tuple(float(s.n_bins) / 2.0 for s in specs)
+    for cls, specs in U30_EDGE_UNIT_TABLE.items()
+}
+
+_derived_reversal, _derived_rotation = derive_reversal_specs()
+
+for _cls in list(EDGE_REVERSAL):
+    if _cls in EDGE_SCHEMAS:
+        del EDGE_REVERSAL[_cls]
+
+EDGE_REVERSAL.update(_derived_reversal)
+
+_EDGE_ROTATION_TABLE: Dict[str, Dict[int, int]] = {}
+
+_EDGE_ROTATION_TABLE.update(_derived_rotation)
+
+
+# --- [ROUND 10 / A] Edge-parameter populations ---------------------------
+# The graded companion of the edge-parameter bins, for the relational
+# quantities the directive names: relative angle (circular), distance and
+# scale ratio. One tuning axis per slot, n_bins = the slot's bin count (or its
+# circular cycle). Attached ONLY to these classes, so the change is scoped to
+# the contained/parallel/symmetric relations that carry those quantities; every
+# other edge keeps the exact bins path. EdgeParams.similarity reads the graded
+# overlap whenever a class has axes and both sides' bins are fully defined,
+# else it falls back to the bins Gaussian (never a silent drop).
+def _edge_axes(cls: str,
+               table: Optional[Dict[str, Tuple[SlotSpec, ...]]] = None,
+               ) -> Tuple[PopAxis, ...]:
+    """The graded axes of one edge class, FROM THE UNIT TABLE.
+
+    The axis layout is the unit table's: one axis per slot, the slot's own
+    bin count, and the slot's own circularity.  Deriving the axes from the
+    schema instead (the previous behaviour) let the two disagree whenever a
+    schema's range was not the writer's bin count (9.0 and 12.0 are
+    similarity RANGES, not level counts), so the graded vector could not
+    name the bin the lookup key named.
+    """
+    specs = (table or EDGE_UNIT_TABLE).get(cls, ())
+    return tuple(PopAxis(s.name, s.n_bins, circular=s.circular) for s in specs)
+
+
+#: Every edge class with a unit table has a graded population layout.  The
+#: classes whose slots are all lookup keys (INTENTIONALLY INDEX-ONLY) get
+#: their categorical axis anyway: the axis carries the UNIFORM activity
+#: (the category is the lookup key, not a graded quantity), so it is
+#: uninformative and the overlap reads it as 0.0.
+EDGE_POPULATION_CLASSES: Tuple[str, ...] = tuple(sorted(EDGE_UNIT_TABLE))
+
+
+EDGE_POPULATION_AXES: Dict[str, Tuple[PopAxis, ...]] = {
+    _cls: _edge_axes(_cls) for _cls in EDGE_POPULATION_CLASSES
+}
+
+#: [U30] The same graded-axis derivation over the 8 canonical categories.
+#: Additive; EDGE_POPULATION_AXES keeps serving Take25 until Phase 4.
+U30_EDGE_POPULATION_CLASSES: Tuple[str, ...] = tuple(sorted(U30_EDGE_UNIT_TABLE))
+
+U30_EDGE_POPULATION_AXES: Dict[str, Tuple[PopAxis, ...]] = {
+    _cls: _edge_axes(_cls, U30_EDGE_UNIT_TABLE) for _cls in U30_EDGE_POPULATION_CLASSES
+}
+
+
+def edge_population_for_bins(
+    class_name: str, quantized: Tuple[float, ...]
+) -> Tuple[Tuple[float, ...], ...]:
+    """Graded population of an edge-parameter tuple: one soft tuning bump per
+    slot axis, centred at the bin value. Returns () when the class has no axes,
+    the arity disagrees, or any slot is UNKNOWN/non-finite (the caller then
+    keeps the bins path).
+
+    A slot whose bin is a CATEGORICAL LOOKUP KEY gets the UNIFORM activity,
+    exactly as the value-derived path does: the category is an index, not a
+    graded quantity, and a bump on it would make the two paths disagree.
+    """
+    axes = EDGE_POPULATION_AXES.get(class_name)
+    specs = EDGE_UNIT_TABLE.get(class_name)
+    if axes is None or specs is None or len(axes) != len(quantized):
+        return ()
+    out: List[Tuple[float, ...]] = []
+    for v, ax, s in zip(quantized, axes, specs):
+        if v == UNKNOWN or not math.isfinite(v) or v < 0.0 or v >= ax.n_bins:
+            return ()
+        if s.quantiser == "lookup_key":
+            out.append(tuple([1.0 / ax.n_bins] * ax.n_bins))
+            continue
+        out.append(soft_bump_bins(float(v), ax))
+    return tuple(out)
+
+
+from functools import lru_cache as _lru_cache
+
+
+@_lru_cache(maxsize=8192)
+def _edge_pop_cached(
+    class_name: str, quantized: Tuple[float, ...]
+) -> Tuple[Tuple[float, ...], ...]:
+    return edge_population_for_bins(class_name, quantized)
+
+
+@dataclass(frozen=True)
+class EdgeParams:
+    """[C1 / PASS 25 REPLACEMENT] Per-edge structural arrangement and relational parameter container.
+    Implements biological Non-Accidental Property (NAP) categorical gating and graded metric similarity.
+    """
+    class_: str                     # Registered schema name
+    quantized: Tuple[float, ...]    # Quantized integer bins (as floats)
+    sign: int = 1                   # +1 = Excitatory/Positive evidence, -1 = Gating/Occlusion
+    confidence: float = 1.0         # Certainty in [0, 1]
+    identity_slots: Optional[Tuple[int, ...]] = None
+    # [GRADED POPULATION] The edge's PARAMETER POPULATION: one graded
+    # activity vector per registered slot axis (EDGE_POPULATION_AXES). The
+    # bins stay the coarse index; the population is the graded truth, and it
+    # ACCUMULATES over the writers (the posterior), so a relation that many
+    # observations agree on reads differently from one that a single writer
+    # asserted. Empty => the bins path (the legacy reading).
+    population: Tuple[Tuple[float, ...], ...] = ()
+    #: [U31] Which ontology's slot layout `quantized`/`population` use.
+    #: "" = the legacy EDGE_SCHEMAS layout; "U30" = U30_EDGE_UNIT_TABLE.
+    #: Needed because `EDGE_OCCLUSION` names BOTH a legacy class (4 slots)
+    #: and a category (4 slots), so name and arity are both ambiguous.
+    #: Appended last so every positional construction stays valid.
+    ontology: str = ""
+    #: [U31 / Ruling 1] "" or "native" for a v2 edge, "legacy" for a
+    #: projection.  A native edge wins a (src, dst, category) collision.
+    provenance: str = ""
+    #: [U32 / Layer 3] The PRODUCER's class before U30 projection.  A legacy
+    #: EDGE_CONTACT projects onto EDGE_PROXIMITY, so `class_` alone cannot
+    #: tell a proximity flood from true occlusion evidence.  "" means the
+    #: producer did not record one; readers fall back to `class_`.
+    origin: str = ""
+    #: [STAGE 6 / R1] An ORDINAL coordinate of this relation among its
+    #: siblings on the same parent (a feature's arc position along its host
+    #: boundary, in the host's own member order).  It is a gauge quantity:
+    #: the order is the chain former's choice.  So it is NOT a slot: nothing
+    #: compares it across graphs, it does not enter equality, hashing or the
+    #: repr, and no similarity reads it.  Only the order constraint of the
+    #: relation walker (matching/relation_walker.py) does.
+    ordinal: Optional[float] = field(default=None, repr=False, compare=False)
+
+    def similarity(self, other: Any, use_confidence: bool = True) -> float:
+        """Graded Gaussian similarity respecting categorical NAP gates and circular metric slots.
+
+        [S5] Now dispatches to EdgeParamsMixture.similarity when other is a mixture,
+        and supports use_confidence to bypass confidence weighting during MCS.
+        """
+        if other is None:
+            return 0.0
+        if isinstance(other, EdgeParamsMixture):
+            return other.similarity(self, use_confidence=use_confidence)
+        if not isinstance(other, EdgeParams):
+            return 0.0
+        if self.class_ != other.class_ or _edge_ontology(self) != _edge_ontology(other):
+            return 0.0
+        if len(self.quantized) != len(other.quantized):
+            return 0.0
+        if self.sign != other.sign:
+            return 0.0
+
+        id_slots = (
+            set(self.identity_slots) if self.identity_slots is not None
+            else set(other.identity_slots) if other.identity_slots is not None
+            else set(EDGE_IDENTITY_SLOTS.get(self.class_, ()))
+        )
+        # [U31 / M4] U30 lookup-key slots are NAPs.  Resolved by ARITY so the
+        # legacy EDGE_OCCLUSION class (3 slots) is not gated by the category
+        # layout (4 slots) that shares its name.
+        if _is_u30_edge_params(self):
+            id_slots = set(U30_EDGE_IDENTITY_SLOTS.get(self.class_, ()))
+
+        # 1. Non-Accidental Properties (Identity Slots) Hard Gate
+        for idx in id_slots:
+            if idx < len(self.quantized):
+                v_self = self.quantized[idx]
+                v_other = other.quantized[idx]
+                # Wildcards (UNKNOWN) pass unconditionally
+                if v_self != UNKNOWN and v_other != UNKNOWN:
+                    if abs(v_self - v_other) >= 0.5:
+                        return 0.0
+
+        # [U32] UNKNOWN slots are not measurements. Sharing an all-UNKNOWN
+        # tuple is not evidence of ANYTHING — if every value is unmeasured,
+        # sim = 0 rather than 1. A single measured slot is enough to put the
+        # pair through the Gaussian instead of the flat 1.0 fallback.
+        #
+        # [PHASE 4 / EDGE HONESTY] The rule above was only half in the code:
+        # an all-UNKNOWN pair read 0.2 (the branch just below), and a pair
+        # whose tuples DIFFER but share no measured slot read 1.0 (the
+        # `evaluated_graded_count == 0` fallback further down, or whatever
+        # the population path made of two unmeasured axes). Both are a
+        # comparison in which nothing was compared. With no slot measured on
+        # BOTH sides the similarity is 0.0: no physical evidence. Whether the
+        # two edges are the same relation at all is a topological fact the
+        # caller already holds (the pair exists); it is not physics.
+        # A slot measured on both sides -- categorical or graded -- keeps the
+        # pair on the historical path, so categorical agreement that passed
+        # the gate above still reads 1.0.
+        # P.EDGE_UNMEASURED_IS_NOT_EVIDENCE = False restores the floors.
+        if getattr(P, "EDGE_UNMEASURED_IS_NOT_EVIDENCE", True) and not any(
+                a != UNKNOWN and b != UNKNOWN
+                for a, b in zip(self.quantized, other.quantized)):
+            return 0.0
+        _n_measured_self = sum(1 for v in self.quantized if v != UNKNOWN)
+        _n_measured_other = sum(1 for v in other.quantized if v != UNKNOWN)
+        if self.quantized == other.quantized:
+            base = 1.0 if (_n_measured_self > 0 or _n_measured_other > 0) else 0.2
+        else:
+            # [ROUND 10 / A] Graded population overlap for the relational
+            # quantities (relative angle / distance / scale ratio). Read when
+            # BOTH sides carry a population for this class and no categorical
+            # identity slot is present; otherwise the bins Gaussian below is
+            # the fallback (never a silent zero).
+            _axes = EDGE_POPULATION_AXES.get(self.class_)
+            if _axes is None:
+                _axes = U30_EDGE_POPULATION_AXES.get(self.class_)
+            _base = None
+            if (getattr(P, "MATCHER_USE_POPULATION_DISTANCE", True)
+                    and self.class_ in U30_EDGE_UNIT_TABLE
+                    and self.population and other.population):
+                # [U31 / S2b] The graded-distance metric.  Identity slots are
+                # already handled by the hard gate above; this reads only the
+                # axes both sides measured and reports coverage separately.
+                from mechanisms.contracts.population_distance import category_axis_units, population_similarity_masked
+                _units = category_axis_units(self.class_)
+                _dist_sim, _dist_cov = population_similarity_masked(
+                    self.population, other.population, _units,
+                    agg=str(getattr(P, "MATCHER_POP_DIST_AGG", "mean")),
+                    coverage_floor=float(getattr(
+                        P, "MATCHER_POP_DIST_COVERAGE_FLOOR", 1.0)),
+                )
+                if _dist_sim is not None:
+                    _base = _dist_sim
+            if (_base is None and _axes is not None
+                    and getattr(P, "EDGE_POPULATION_CODING_ENABLED", True)
+                    and not id_slots):
+                # [GRADED POPULATION] The STORED population is the posterior
+                # over the writers of this relation, so it is read first; the
+                # bins-derived reading is the fallback for an edge that has
+                # no accumulated population yet.
+                _pa = self.population or _edge_pop_cached(self.class_,
+                                                           self.quantized)
+                _pb = other.population or _edge_pop_cached(other.class_,
+                                                            other.quantized)
+                if _pa and _pb:
+                    _base = population_similarity(_pa, _pb, _axes)
+
+            if _base is not None:
+                base = _base
+            else:
+                ranges = CONSTITUTIONAL_EDGE_RANGES.get(self.class_)
+                if _is_u30_edge_params(self):
+                    ranges = U30_EDGE_BIN_RANGES.get(self.class_)
+                if ranges is None or len(ranges) != len(self.quantized):
+                    return 0.0
+                cycle_lengths = CIRCULAR_EDGE_CYCLE_LENGTHS.get(self.class_, {})
+
+                total_sq = 0.0
+                evaluated_graded_count = 0
+                for i, (a, b) in enumerate(zip(self.quantized, other.quantized)):
+                    if i in id_slots:
+                        continue  # Categorical slots already passed hard gate
+                    if a == UNKNOWN or b == UNKNOWN:
+                        continue  # Wildcards contribute no distance penalty
+                    evaluated_graded_count += 1
+                    d = abs(a - b)
+                    if cycle_lengths and i in cycle_lengths:
+                        n = cycle_lengths[i]
+                        d = min(d, n - d)
+                    sigma = ranges[i] / 3.0 if ranges[i] > 0.0 else 1.0
+                    total_sq += (d / sigma) ** 2
+
+                if evaluated_graded_count > 0:
+                    base = math.exp(-total_sq / float(evaluated_graded_count))
+                else:
+                    base = 1.0
+
+        conf_factor = min(self.confidence, other.confidence) if use_confidence else 1.0
+        # [P2] The SPECIFICITY CAP lives at the COMPARISON site
+        # (polymorphic_edge_similarity), not here: this primitive keeps its
+        # contract ("identical parameters -> 1.0"), and the cap acts on the
+        # GENERIC relations only, where it is supposed to act.
+        return base * conf_factor
+
+def _is_u30_edge_params(ep: "EdgeParams") -> bool:
+    """[U31] True when `ep` uses a U30 category layout.
+
+    ARITY decides, not the class name: `EDGE_OCCLUSION` exists in both
+    EDGE_SCHEMAS (3 slots) and U30_EDGE_UNIT_TABLE (4 slots), and a name test
+    captured the legacy class.  A params tuple whose length matches the U30
+    table is the category; otherwise the legacy schema owns the name.
+    """
+    if getattr(ep, "ontology", "") == "U30":
+        return True
+    if getattr(ep, "ontology", ""):
+        return False
+    # Unmarked params: only a value tuple that is VALID for the U30 layout
+    # (every bin inside its axis) can be a category.  A legacy EDGE_OCCLUSION
+    # tuple fails this (its slot 1 has 9 bins, the U30 slot 1 has 4).
+    specs = U30_EDGE_UNIT_TABLE.get(ep.class_)
+    if specs is None or len(specs) != len(ep.quantized):
+        return False
+    for v, s in zip(ep.quantized, specs):
+        if v == UNKNOWN:
+            continue
+        if not math.isfinite(v) or v < 0.0 or v >= float(s.n_bins):
+            return False
+    return True
+
+
+def edge_measured_axes(qp: "EdgeParams", cp: "EdgeParams") -> int:
+    """[U32 / Part B.2] Number of axes MEASURED ON BOTH SIDES of an edge
+    pair.
+
+    Counts slots `i` such that both params carry a non-UNKNOWN bin AND
+    `i` is not a categorical gate (identity/NAP slot: those pass or kill
+    through the hard gate and are not graded evidence). This is the exact
+    set of axes that can carry graded similarity for the pair — the same
+    re-normalised slot set the Gaussians in `similarity` read.
+
+    Used by the matcher to scale an edge's evidence mass by coverage
+    ([Part B.2 / Ruling 2]). An unmeasured axis NEVER penalizes; coverage
+    only ever ADDS mass (statistical facilitation, not a gate).
+    """
+    if qp is None or cp is None:
+        return 0
+    if qp.class_ != cp.class_ or len(qp.quantized) != len(cp.quantized):
+        return 0
+    # [mirrors similarity's slot resolution exactly: params' pins first, U30
+    # category layouts override via arity, else the legacy table]
+    if qp.identity_slots is not None:
+        id_slots = set(qp.identity_slots)
+    elif cp.identity_slots is not None:
+        id_slots = set(cp.identity_slots)
+    else:
+        id_slots = set(EDGE_IDENTITY_SLOTS.get(qp.class_, ()))
+    if _is_u30_edge_params(qp):
+        id_slots = set(U30_EDGE_IDENTITY_SLOTS.get(qp.class_, ()))
+    n = 0
+    for i, (a, b) in enumerate(zip(qp.quantized, cp.quantized)):
+        if a == UNKNOWN or b == UNKNOWN:
+            continue                      # unmeasured axes never penalize
+        if i in id_slots:
+            continue                      # categorical gates are not graded axes
+        n += 1
+    return n
+
+
+def _edge_lookup_key_slots(ep: Any) -> FrozenSet[int]:
+    """[P4b] Slot indices of `ep` that its unit table declares a categorical
+    LOOKUP KEY (`quantiser == "lookup_key"`): an index, not a graded
+    quantity. The table is chosen as `_is_u30_edge_params` chooses the
+    layout; an arity the table does not describe yields none."""
+    table = U30_EDGE_UNIT_TABLE if _is_u30_edge_params(ep) else EDGE_UNIT_TABLE
+    specs = table.get(ep.class_, ())
+    if len(specs) != len(ep.quantized):
+        return frozenset()
+    return frozenset(
+        i for i, s in enumerate(specs) if s.quantiser == "lookup_key")
+
+
+def _edge_categorical_slots(ep: "EdgeParams") -> FrozenSet[int]:
+    """[P4b] Every slot of `ep` that is categorical: its identity (NAP)
+    slots, resolved as `EdgeParams.similarity` resolves them, and its lookup
+    keys."""
+    if ep.identity_slots is not None:
+        ids = set(ep.identity_slots)
+    else:
+        ids = set(EDGE_IDENTITY_SLOTS.get(ep.class_, ()))
+    if _is_u30_edge_params(ep):
+        ids = set(U30_EDGE_IDENTITY_SLOTS.get(ep.class_, ()))
+    ids.update(_edge_lookup_key_slots(ep))
+    return frozenset(ids)
+
+
+def _graded_axes_plain(a: "EdgeParams", b: "EdgeParams") -> int:
+    if not isinstance(a, EdgeParams) or not isinstance(b, EdgeParams):
+        return 0
+    cat_a = _edge_categorical_slots(a)
+    cat_b = _edge_categorical_slots(b)
+    if a.class_ == b.class_:
+        if len(a.quantized) != len(b.quantized):
+            return 0
+        n = 0
+        for i, (x, y) in enumerate(zip(a.quantized, b.quantized)):
+            if x == UNKNOWN or y == UNKNOWN:
+                continue
+            if i in cat_a or i in cat_b:
+                continue
+            n += 1
+        return n
+    # cross-schema: the shared axes polymorphic_edge_similarity compares
+    if b.class_ not in get_compatible_types(a.class_):
+        return 0
+    n = 0
+    for idx_a, idx_b, _tag in get_shared_subspace(a.class_, b.class_):
+        if idx_a >= len(a.quantized) or idx_b >= len(b.quantized):
+            continue
+        if a.quantized[idx_a] == UNKNOWN or b.quantized[idx_b] == UNKNOWN:
+            continue
+        if idx_a in cat_a or idx_b in cat_b:
+            continue
+        n += 1
+    return n
+
+
+def _categorical_axes_plain(a: Any, b: Any) -> int:
+    """Identity/lookup slots measured on both sides and AGREEING.
+
+    These are physical organization (a T junction is a T junction), not a
+    bare membership count.  They are kept apart from graded axes.
+    """
+    if a.class_ != b.class_ or len(a.quantized) != len(b.quantized):
+        return 0
+    if _is_u30_edge_params(a):
+        id_slots = set(U30_EDGE_IDENTITY_SLOTS.get(a.class_, ()))
+    else:
+        id_slots = set(a.identity_slots) if a.identity_slots is not None else set(
+            b.identity_slots) if b.identity_slots is not None else set(
+            EDGE_IDENTITY_SLOTS.get(a.class_, ()))
+    n = 0
+    for i in id_slots:
+        if i >= len(a.quantized):
+            continue
+        x, y = a.quantized[i], b.quantized[i]
+        if x != UNKNOWN and y != UNKNOWN and abs(x - y) < 0.5:
+            n += 1
+    return n
+
+
+def edge_categorical_axes(ep1: Any, ep2: Any) -> int:
+    """Identity/lookup axes that agree on both sides (best mixture proto)."""
+    if ep1 is None or ep2 is None:
+        return 0
+    p1 = ep1.protos if isinstance(ep1, EdgeParamsMixture) else (ep1,)
+    p2 = ep2.protos if isinstance(ep2, EdgeParamsMixture) else (ep2,)
+    return max((_categorical_axes_plain(a, b) for a in p1 for b in p2), default=0)
+
+
+def edge_graded_axes(ep1: Any, ep2: Any) -> int:
+    """[P4b] Number of GRADED axes measured on BOTH sides of an edge pair:
+    the quantities a similarity of the two can be a PHYSICAL reading of.
+
+    A slot counts when neither side holds UNKNOWN in it and it is neither an
+    identity (NAP) slot nor a lookup key of the unit table. Same schema: the
+    slots themselves. Cross-schema (a compatible family): the shared axes
+    `polymorphic_edge_similarity` compares, under the same conditions. A
+    mixture: the best over its prototypes. No parameters on either side: 0.
+
+    0 means the pair has no physics to read: whatever similarity it earned
+    is the TOPOLOGICAL fact that the relation exists on both sides (a
+    membership flag, a parameter-less predicate, a categorical agreement) --
+    a count. `evidence_score` uses this to keep the count apart from the
+    physics (P.EVIDENCE_RELATION_COUNT_APART). Unlike `edge_measured_axes`
+    it does not depend on any switch and it reads cross-schema pairs.
+    """
+    if ep1 is None or ep2 is None:
+        return 0
+    protos1 = ep1.protos if isinstance(ep1, EdgeParamsMixture) else (ep1,)
+    protos2 = ep2.protos if isinstance(ep2, EdgeParamsMixture) else (ep2,)
+    best = 0
+    for a in protos1:
+        for b in protos2:
+            n = _graded_axes_plain(a, b)
+            if n > best:
+                best = n
+    return best
+
+
+#: [U31 / M2] Endpoint reversal for the U30 categories.  The legacy spec
+#: table is derived from EDGE_SCHEMAS, which has no U30 entry, so every
+#: category edge used to come back UNREVERSED on backward traversal.  A slot
+#: is listed only when swapping the endpoints changes its measured value:
+#:   CONTINUITY.turn_angle    +theta -> -theta          (reflection about 0)
+#:   CONTAINMENT.side         -1 <-> +1                (reflection about 0)
+#:   CONTAINMENT.polar_angle  +pi (half the 24-cycle)  (rotation)
+#:   PROXIMITY.scale_ratio    log2(a/b) -> -log2(a/b)  (reflection)
+#: Bearings are AXIAL over [0, pi): reversing the pair leaves the axis
+#: unchanged, so they are deliberately absent (no reflection and no rotation).
+_U30_REFLECT_SLOTS = {
+    "EDGE_PROXIMITY": (2,),
+    "EDGE_CONTINUITY": (1,),
+    "EDGE_CONTAINMENT": (4,),
+}
+_U30_ROTATE_SLOTS = {
+    "EDGE_CONTAINMENT": (1,),
+}
+
+
+def _reverse_u30_params(ep: "EdgeParams") -> "EdgeParams":
+    """[U31 / M2] Schema-driven reversal over U30_EDGE_UNIT_TABLE.
+
+    Same conventions as the legacy branch: reflection about zero of a slot's
+    own span is (n_bins - 1 - b), and a rotation moves by half the axis.
+    """
+    specs = U30_EDGE_UNIT_TABLE.get(ep.class_, ())
+    q = list(ep.quantized)
+    for idx in _U30_REFLECT_SLOTS.get(ep.class_, ()):
+        if idx >= len(q) or idx >= len(specs):
+            continue
+        if q[idx] == UNKNOWN or not math.isfinite(q[idx]):
+            continue
+        n_levels = int(specs[idx].n_bins)
+        if n_levels <= 1:
+            continue
+        max_bin = float(n_levels - 1)
+        q[idx] = float(clamp(max_bin - q[idx], 0.0, max_bin))
+    for idx in _U30_ROTATE_SLOTS.get(ep.class_, ()):
+        if idx >= len(q) or idx >= len(specs):
+            continue
+        if q[idx] == UNKNOWN or not math.isfinite(q[idx]):
+            continue
+        n_levels = int(specs[idx].n_bins)
+        if n_levels <= 0:
+            continue
+        q[idx] = float((int(round(q[idx])) + n_levels // 2) % n_levels)
+    return _dc_replace(ep, quantized=tuple(q))
+
+
+def reverse_edge_params(ep: "EdgeParams") -> "EdgeParams":
+    """Reverse relational edge parameters on backward traversal.
+    Schema-driven (Stage 1.2): swaps, domain-aware reflections, and
+    rotations derived from EDGE_SCHEMAS. Maintains clean unsigned
+    non-negative bin bounds across all domains."""
+    if not isinstance(ep, EdgeParams):
+        return ep
+    if _is_u30_edge_params(ep):
+        return _reverse_u30_params(ep)
+    schema = EDGE_SCHEMAS.get(ep.class_)
+    if schema is None:
+        return ep
+
+    spec = EDGE_REVERSAL.get(ep.class_)
+    swaps = spec[0] if spec else ()
+    reflects = spec[1] if spec else ()
+    rotates = _EDGE_ROTATION_TABLE.get(ep.class_, {})
+
+    q = list(ep.quantized)
+
+    # 1. Swap asymmetric pairs (canonical, deduped at derivation time)
+    for pair in swaps:
+        if len(pair) == 2:
+            i, j = pair
+            if i < len(q) and j < len(q):
+                q[i], q[j] = q[j], q[i]
+
+    # 2. Reflect slots (domain-aware, never emits negative bins)
+    #
+    # [P2] The reflection is now read from the UNIT TABLE: a slot's level
+    # count is the table's n_bins, and the reflection of a bin about the
+    # zero of its own quantity is (n_bins - 1 - b).  The previous circular
+    # branch used (cycle - b) % cycle, which is off by one at b == 0 (the
+    # reflection of the bin CENTRE 0.5 about zero is the bin 7.5, i.e. bin
+    # 7, not bin 0) -- so reversing an edge whose turn was the lowest bin
+    # left the turn unchanged.
+    cycles = CIRCULAR_EDGE_CYCLE_LENGTHS.get(ep.class_, {})
+    specs = EDGE_UNIT_TABLE.get(ep.class_, ())
+    for idx in reflects:
+        if idx < len(q) and idx < len(schema) and q[idx] != UNKNOWN and math.isfinite(q[idx]):
+            n_levels = None
+            if idx < len(specs):
+                n_levels = specs[idx].n_bins
+            elif idx in cycles:
+                n_levels = int(cycles[idx])
+            else:
+                n_levels = int(round(schema[idx].n_bins))
+            if n_levels <= 1:
+                continue
+            max_bin = float(n_levels - 1)
+            q[idx] = float(clamp(max_bin - q[idx], 0.0, max_bin))
+
+    # 3. Rotate circular slots (e.g. EDGE_CONTACT normal +12 on cycle 24)
+    for idx, offset in rotates.items():
+        if idx < len(q) and q[idx] != UNKNOWN and math.isfinite(q[idx]):
+            c = cycles.get(idx, 24)
+            q[idx] = float((int(round(q[idx])) + offset) % c)
+
+    return _dc_replace(ep, quantized=tuple(q))
+
+def get_shared_subspace(class_a: str, class_b: str) -> List[Tuple[int, int, str]]:
+    """Returns list of (slot_idx_a, slot_idx_b, common_tag) for polymorphic projection.
+
+    [Stage 2 bug fix] The draft required sa.n_bins == sb.n_bins for a
+    shared slot. The draft's own OC/CC worked example pairs slots with
+    IDENTICAL bin counts (8.0/8.0 after the COCIRCULAR realignment), so
+    the guard never fires there — but as a general rule it is wrong: the
+    graded Gaussian metric compares slot VALUES (each normalized by its
+    own schema range), not raw bin counts. Two slots measuring the same
+    invariant at different resolutions are still comparable. Bin-count
+    equality (and arity differences) are already absorbed by the
+    Szymkiewicz-Simpson dim_discount in polymorphic_edge_similarity.
+    """
+    schema_a = EDGE_SCHEMAS.get(class_a, ())
+    schema_b = EDGE_SCHEMAS.get(class_b, ())
+    if not schema_a or not schema_b:
+        return []
+    shared = []
+    for i, sa in enumerate(schema_a):
+        for j, sb in enumerate(schema_b):
+            if sa.tag == sb.tag and sa.domain == sb.domain:
+                shared.append((i, j, sa.tag))
+    return shared
+
+def get_compatible_types(class_a: str) -> FrozenSet[str]:
+    """Returns compatible edge types for polymorphic matching."""
+    return EDGE_FAMILY_COMPATIBILITY.get(class_a, frozenset({class_a}))
+
+
+def _edge_ontology(ep: Any) -> str:
+    """'U30' for a v2 edge, '' for a legacy one."""
+    return str(getattr(ep, "ontology", "") or "")
+
+
+def polymorphic_edge_similarity(
+    ep1: "EdgeParams",
+    ep2: "EdgeParams",
+    use_confidence: bool = False,
+    edge_types: "Optional[Tuple[Any, Any]]" = None,
+    return_none: bool = False,
+) -> float:
+    """Relational edge similarity with cross-schema polymorphic support.
+
+    Strictly symmetric: polymorphic_edge_similarity(A, B) ==
+    polymorphic_edge_similarity(B, A) — the shared-subspace tags match
+    commutatively, the graded metric uses each side's own schema ranges,
+    and the confidence factor is a min().
+
+    Same schema: full multi-slot Gaussian fidelity via EdgeParams.similarity.
+    Compatible cross-schema pair: graded Gaussian over the shared tag
+    subspace, discounted by the Szymkiewicz-Simpson overlap coefficient
+    n_shared / min(len(s1), len(s2)) (no abstraction penalty) and the
+    EDGE_CROSS_FAMILY_PRIOR (default 0.90).
+    Incompatible pair: 0.0.
+    """
+    if ep1 is None or ep2 is None:
+        # [BLACK-HOLE FIX] Two edges of the SAME relational predicate that
+        # correspond to each other but carry no EdgeParams are a STRUCTURAL
+        # MATCH, not a mismatch. Returning 0.0 here zeroed every
+        # unparameterised edge, driving relational_consistency to 0 and
+        # capping evidence_score at EVIDENCE_ALPHA_CONJUNCTION. Many emitted
+        # EdgeTypes are topology-only and never receive params, so this is
+        # the common case rather than an edge case. Missing the edge-type
+        # pair (default) keeps the old strict-0.0 behaviour.
+        #
+        # [F6 / PHASE 1] The branch below used to `return 0.0` as well, so
+        # the fix described above was inert: a topology-only core edge could
+        # never be matched, whatever the query held. It now returns 1.0 when
+        #   * the caller supplied the predicate pair and the two are EQUAL, and
+        #   * BOTH sides carry no params (the "carry no EdgeParams" case).
+        # A pair with params on ONE side only stays 0.0: a missing
+        # measurement must not read as a perfect one, and it keeps
+        # EdgeParams.similarity(None) == 0.0 true from either direction.
+        # The result is a structural (topological) match with zero measured
+        # axes -- edge_measured_axes(None, None) == 0 -- so it earns no
+        # coverage facilitation in the matcher's edge mass.
+        # P.EDGE_UNPARAMETERISED_STRUCTURAL_MATCH = False restores the
+        # historical strict 0.0.
+        if (
+            ep1 is None
+            and ep2 is None
+            and edge_types is not None
+            and edge_types[0] is not None
+            and edge_types[0] == edge_types[1]
+            and getattr(P, "EDGE_UNPARAMETERISED_STRUCTURAL_MATCH", True)
+        ):
+            return 1.0
+        return 0.0
+
+    # 1. Same schema: full multi-slot Gaussian fidelity
+    if ep1.class_ == ep2.class_:
+        return float(ep1.similarity(ep2, use_confidence=use_confidence))
+
+    # 2. Family compatibility gate (symmetric — enforced by
+    # verify_schema_consistency)
+    if ep2.class_ not in get_compatible_types(ep1.class_):
+        # [PHASE2 B7] INCOMPARABLE is not CONTRADICTORY: a relation
+        # with no common ontology (the stage-6 relations, which have no
+        # U30 equivalent) projects to None.  Scoring it 0.0 makes a
+        # relation that merely has NO COUNTERPART look like evidence
+        # AGAINST a match.  The caller asks for the third state and
+        # SKIPS the relation (numerator AND denominator) instead.
+        if return_none:
+            return None
+        return 0.0
+
+    shared = get_shared_subspace(ep1.class_, ep2.class_)
+    if not shared:
+        return 0.0
+
+    schema1 = EDGE_SCHEMAS.get(ep1.class_, ())
+    schema2 = EDGE_SCHEMAS.get(ep2.class_, ())
+
+    n_shared = len(shared)
+    dim_discount = n_shared / float(max(1, min(len(schema1), len(schema2))))
+    cross_family_prior = float(getattr(P, "EDGE_CROSS_FAMILY_PRIOR", 0.90))
+
+    ranges1 = CONSTITUTIONAL_EDGE_RANGES.get(ep1.class_, ())
+    cycles1 = CIRCULAR_EDGE_CYCLE_LENGTHS.get(ep1.class_, {})
+
+    total_sq = 0.0
+    n_compared = 0
+    for idx_a, idx_b, _tag in shared:
+        if idx_a >= len(ep1.quantized) or idx_b >= len(ep2.quantized):
+            continue
+        va = ep1.quantized[idx_a]
+        vb = ep2.quantized[idx_b]
+        if va == UNKNOWN or vb == UNKNOWN:
+            continue
+        n_compared += 1
+        d = abs(va - vb)
+        if idx_a in cycles1:
+            n = cycles1[idx_a]
+            d = min(d, n - d)
+        sigma = (ranges1[idx_a] / 3.0) if idx_a < len(ranges1) and ranges1[idx_a] > 0 else 1.0
+        total_sq += (d / sigma) ** 2
+
+    if getattr(P, "EDGE_UNMEASURED_IS_NOT_EVIDENCE", True):
+        # [PHASE 4 / EDGE HONESTY] The mean runs over the shared axes that
+        # were MEASURED ON BOTH SIDES, as the same-schema Gaussian already
+        # does. Dividing by n_shared counted every unmeasured shared axis as
+        # a perfect agreement, and a pair with no measured shared axis read
+        # exp(0) = 1.0. The dimensional discount below is structure, not
+        # measurement, and is unchanged.
+        if n_compared == 0:
+            return 0.0
+        base_sim = math.exp(-total_sq / float(n_compared))
+    else:
+        base_sim = math.exp(-total_sq / float(max(1, n_shared)))
+    conf_factor = min(ep1.confidence, ep2.confidence) if use_confidence else 1.0
+    # [P2] The matching-time specificity cap (see EDGE_SPECIFICITY).
+    spec_w = min(edge_match_weight(ep1.class_),
+                 edge_match_weight(ep2.class_))
+    return float(base_sim * dim_discount * cross_family_prior * conf_factor
+                 * spec_w)
+
+def edge_table_disagreements() -> List[Tuple[str, str, str]]:
+    """[A4] Every place where EDGE_SCHEMAS and EDGE_UNIT_TABLE describe one
+    slot as two different KINDS of thing.
+
+    The two tables are two descriptions of the same slots: EDGE_SCHEMAS
+    carries the domain the similarity reads, EDGE_UNIT_TABLE the unit and
+    quantiser the writers use.  They agree on the KIND of a slot when
+
+      * the slot has the same name at the same index in both, and
+      * it is "categorical" in the schema exactly when it is a "lookup_key"
+        in the unit table (an index is an index in both).
+
+    Returns (class, slot, what differs) triples, sorted; empty when the
+    tables agree.  Classes present in only one table are reported too.
+    Categorical writer level counts need not equal their schema ranges.
+    """
+    out: List[Tuple[str, str, str]] = []
+    for cls in sorted(set(EDGE_SCHEMAS) | set(EDGE_UNIT_TABLE)):
+        slots = EDGE_SCHEMAS.get(cls)
+        specs = EDGE_UNIT_TABLE.get(cls)
+        if slots is None or specs is None:
+            out.append((cls, "*", "class is in only one of the two tables"))
+            continue
+        if len(slots) != len(specs):
+            out.append((cls, "*", f"arity {len(slots)} != {len(specs)}"))
+            continue
+        for s, u in zip(slots, specs):
+            if s.tag != u.name:
+                out.append((cls, s.tag, f"name {s.tag!r} != {u.name!r}"))
+                continue
+            is_cat = s.domain == "categorical"
+            is_key = u.quantiser == "lookup_key"
+            if is_cat != is_key:
+                out.append((cls, s.tag,
+                            f"schema domain {s.domain!r} but unit-table "
+                            f"quantiser {u.quantiser!r}"))
     return out
 
 
-def canonical_pair_key(source: Any, u: int, v: int) -> Tuple[Any, ...]:
-    """Order-independent content key of an unordered node pair."""
-    a = canonical_node_key(source, u)
-    b = canonical_node_key(source, v)
-    return (a, b) if a <= b else (b, a)
+def verify_schema_consistency() -> None:
+    """Diagnostic verification: asserts exact agreement across derived values
+    and the N/2 circular rule. Safe for testing; NOT called at module import
+    time (per Stage 1.2 directive).
 
-
-def _dist(a: Sequence[float], b: Sequence[float]) -> float:
-    k = min(len(a), len(b))
-    return math.sqrt(sum((float(a[i]) - float(b[i])) ** 2 for i in range(k)))
-
-
-def median_nn_distance(points: Iterable[Optional[Sequence[float]]]
-                       ) -> Optional[float]:
-    """Median nearest-neighbour Euclidean distance among positioned points.
-
-    Returns ``None`` for fewer than two finite points (no fake zero).  This is
-    the exact small-N reference implementation: it is O(N^2) over points, so
-    for large N use a spatial index / kNN structure or bound the candidate
-    set first.  Coordinates may be any dimension (common dimensions used).
+    [Stage 2] Also validates cross-type compatibility symmetry: every
+    (A -> B) mapping must have a reciprocal (B -> A) mapping, with every
+    referenced class present in the table.
     """
-    pts: List[Tuple[float, ...]] = []
-    for p in points:
-        if p is None:
-            continue
-        try:
-            q = tuple(float(x) for x in p)
-        except (TypeError, ValueError):
-            continue
-        if q and all(math.isfinite(x) for x in q):
-            pts.append(q)
-    if len(pts) < 2:
-        return None
-    nn_dists: List[float] = []
-    for i, pi in enumerate(pts):
-        best = math.inf
-        for j, pj in enumerate(pts):
-            if i == j:
+    derived_ranges = derive_edge_ranges()
+    derived_cycles = derive_circular_cycles()
+    for class_name, slots in EDGE_SCHEMAS.items():
+        assert len(slots) == len(derived_ranges[class_name]), f"Arity mismatch in {class_name}"
+        if class_name in derived_cycles:
+            for slot_idx, cycle_len in derived_cycles[class_name].items():
+                expected = cycle_len / 2.0
+                actual = derived_ranges[class_name][slot_idx]
+                assert abs(actual - expected) < 1e-9, (
+                    f"{class_name} slot {slot_idx}: range {actual} != cycle {cycle_len} / 2 = {expected}"
+                )
+    for c_a, compatible_set in EDGE_FAMILY_COMPATIBILITY.items():
+        for c_b in compatible_set:
+            assert c_b in EDGE_FAMILY_COMPATIBILITY, f"Missing compatibility entry for {c_b}"
+            assert c_a in EDGE_FAMILY_COMPATIBILITY[c_b], (
+                f"Asymmetric compatibility: {c_b} in {c_a}, but {c_a} not in {c_b}"
+            )
+    # Both slot tables must describe the same kind of measurement.
+    _disagree = edge_table_disagreements()
+    assert not _disagree, f"EDGE_SCHEMAS / EDGE_UNIT_TABLE disagree: {_disagree}"
+
+@dataclass(eq=False)
+class EdgeParamsMixture:
+    """Bounded, time-decayed mixture of joint EdgeParams prototypes.
+    Preserves true multimodal relational geometry across view changes without averaging.
+    """
+    protos: List[EdgeParams]
+    mass: List[float]
+    t_last: int
+
+    class_ = property(lambda s: s.protos[0].class_)
+    quantized = property(lambda s: s.protos[0].quantized)  # Founder prototype
+    identity_slots = property(lambda s: s.protos[0].identity_slots)
+    sign = property(lambda s: s.dominant.sign)
+
+    @property
+    def dominant(self) -> EdgeParams:
+        k = max(range(len(self.mass)), key=lambda i: (self.mass[i], -i))
+        return self.protos[k]
+
+    @property
+    def confidence(self) -> float:
+        m = sum(self.mass)
+        return sum(w * p.confidence for w, p in zip(self.mass, self.protos)) / m if m > 0.0 else 0.0
+
+    @classmethod
+    def from_point(cls, ep: EdgeParams, t: int, mass: float = 1.0) -> "EdgeParamsMixture":
+        return cls([ep], [float(mass)], int(t))
+
+    @staticmethod
+    def _close(a: EdgeParams, b: EdgeParams, tol: float) -> bool:
+        if a.class_ != b.class_ or a.sign != b.sign or len(a.quantized) != len(b.quantized):
+            return False
+        cyc = CIRCULAR_EDGE_CYCLE_LENGTHS.get(a.class_, {})
+        id_slots = set(EDGE_IDENTITY_SLOTS.get(a.class_, ()))
+        for i, (x, y) in enumerate(zip(a.quantized, b.quantized)):
+            fx, fy = math.isfinite(x), math.isfinite(y)
+            if fx != fy:
+                return False
+            if not fx or x == UNKNOWN or y == UNKNOWN:
                 continue
-            d = _dist(pi, pj)
-            if d < best:
-                best = d
-        if math.isfinite(best):
-            nn_dists.append(best)
-    if not nn_dists:
-        return None
-    nn_dists.sort()
-    mid = len(nn_dists) // 2
-    if len(nn_dists) % 2 == 1:
-        return nn_dists[mid]
-    return 0.5 * (nn_dists[mid - 1] + nn_dists[mid])
+            if i in id_slots:
+                if abs(x - y) >= 0.5:
+                    return False
+                continue
+            d = abs(x - y)
+            if i in cyc:
+                d = min(d, cyc[i] - d)
+            if d > tol:
+                return False
+        return True
+
+    def observe(self, ep: EdgeParams, t: int, weight: float = 1.0) -> None:
+        """Accumulate an observation decaying strictly by elapsed time steps."""
+        gamma = getattr(P, "EDGE_MIX_GAMMA", 0.98)
+        tol = getattr(P, "EDGE_MIX_MERGE_TOL", 1.0)
+        cap = getattr(P, "EDGE_MIX_MAX_MODES", 4)
+
+        dt = max(0, int(t) - self.t_last)
+        if dt > 0:
+            f = gamma ** dt
+            self.mass = [m * f for m in self.mass]
+            self.t_last = int(t)
+
+        w = max(float(weight), 1e-6)
+        for k, p in enumerate(self.protos):
+            if self._close(p, ep, tol):
+                self.mass[k] += w
+                return
+
+        self.protos.append(ep)
+        self.mass.append(w)
+        if len(self.protos) > cap:
+            drop_idx = min(range(len(self.mass)), key=lambda i: (self.mass[i], i))
+            del self.protos[drop_idx]
+            del self.mass[drop_idx]
+
+    def flipped_copy(self) -> "EdgeParamsMixture":
+        """Return a copy with all joint prototypes reversed for inverted endpoint traversals."""
+        return EdgeParamsMixture(
+            [reverse_edge_params(p) for p in self.protos],
+            list(self.mass),
+            self.t_last,
+        )
+
+    def _inner(self, other: "EdgeParamsMixture", use_confidence: bool = False) -> float:
+        ma, mb = sum(self.mass), sum(other.mass)
+        if ma <= 0.0 or mb <= 0.0:
+            return 0.0
+        return sum(
+            (wp / ma) * (wq / mb) * p.similarity(q, use_confidence=use_confidence)
+            for p, wp in zip(self.protos, self.mass)
+            for q, wq in zip(other.protos, other.mass)
+        )
+
+    def similarity(self, other: Any, use_confidence: bool = True) -> float:
+        if other is None:
+            return 0.0
+        if isinstance(other, EdgeParams):
+            other = EdgeParamsMixture([other], [1.0], self.t_last)
+        if not isinstance(other, EdgeParamsMixture):
+            return 0.0
+        if len(self.protos) == 1 and len(other.protos) == 1:
+            return self.protos[0].similarity(other.protos[0], use_confidence=use_confidence)
+
+        aa = self._inner(self, use_confidence=False)
+        bb = other._inner(other, use_confidence=False)
+        ab = self._inner(other, use_confidence=False)
+
+        geo = ab / math.sqrt(aa * bb) if (aa > 0.0 and bb > 0.0) else 0.0
+        conf = min(self.confidence, other.confidence) if use_confidence else 1.0
+        return clamp(geo, 0.0, 1.0) * conf
 
 
-def effective_degree_radius(l_med: Optional[float], *,
-                            kappa: float = 1.5,
-                            floor: float = 1e-6) -> float:
-    """Scale-adaptive radius ``max(kappa * l_med, floor)``.
-
-    ``l_med`` is the scene median nearest-neighbour distance; ``None`` or a
-    non-positive value returns the explicit floor.  Pure stateless replacement
-    for the Binder method that read ``self._step_l_med`` and P constants.
+def _verify_edge_circular_ranges() -> None:
+    """[Pass 22] Machine check: every circular slot in
+    CIRCULAR_EDGE_CYCLE_LENGTHS for an EDGE_* class must declare a range
+    exactly equal to cycle / 2, the same N_HALF convention the node-level
+    _verify_circular_ranges enforces. Guards the edge registries against
+    the silent arity/cycle drift that Pass 22 exists to fix.
     """
-    if l_med is None or not math.isfinite(float(l_med)) or float(l_med) <= 0.0:
-        return float(floor)
-    return max(float(kappa) * float(l_med), float(floor))
-
-
-def symmetric_knn_filter(candidates: List[Tuple],
-                         k: int,
-                         node_positions: Optional[Mapping[int, Sequence[float]]] = None
-                         ) -> List[Tuple]:
-    """Keep the symmetric UNION of both endpoints' k nearest candidates.
-
-    Candidates are tuples whose first two entries are endpoint ids and whose
-    third (optional) entry is a salience.  Neighbours are ranked by Euclidean
-    distance when both endpoints have valid positions (dimension-agnostic),
-    else by salience descending; node id is the final deterministic tie-break.
-    An edge survives when EITHER endpoint names the other among its own k
-    nearest, making the result independent of candidate order.  ``k <= 0``
-    returns the input list object unchanged.
-
-    Complexity: one pass over candidates plus a per-node ranking of its
-    incident edges (O(E + sum_v deg(v) log deg(v))); no all-pairs candidate
-    scan and no spatial-index requirement because the candidate graph is
-    supplied.  For large coordinate clouds build positions via a spatial hash
-    first if many non-candidate pairs must be excluded.
-    """
-    if k is None or int(k) <= 0 or len(candidates) <= 1:
-        return candidates
-    k = int(k)
-    nbrs: Dict[int, Dict[int, Tuple]] = {}
-    for c in candidates:
-        a, b = int(c[0]), int(c[1])
-        if a == b:
+    for class_name, cycles in CIRCULAR_EDGE_CYCLE_LENGTHS.items():
+        if not class_name.startswith("EDGE_"):
             continue
-        sal = float(c[2]) if len(c) > 2 else 0.0
-        dist: Optional[float] = None
-        if node_positions is not None:
-            pa, pb = node_positions.get(a), node_positions.get(b)
-            if (pa is not None and pb is not None
-                    and len(pa) >= 2 and len(pb) >= 2):
-                dist = _dist(pa, pb)
-        rank_a = (0, dist, -sal, b) if dist is not None else (1, -sal, b)
-        rank_b = (0, dist, -sal, a) if dist is not None else (1, -sal, a)
-        prev_a = nbrs.setdefault(a, {}).get(b)
-        if prev_a is None or rank_a < prev_a:
-            nbrs[a][b] = rank_a
-        prev_b = nbrs.setdefault(b, {}).get(a)
-        if prev_b is None or rank_b < prev_b:
-            nbrs[b][a] = rank_b
-    kept_pairs = set()
-    for node, rels in nbrs.items():
-        for other, _rk in sorted(rels.items(), key=lambda kv: kv[1])[:k]:
-            kept_pairs.add((min(node, other), max(node, other)))
-    return [c for c in candidates
-            if (min(int(c[0]), int(c[1])), max(int(c[0]), int(c[1])))
-            in kept_pairs]
+        ranges = CONSTITUTIONAL_EDGE_RANGES.get(class_name)
+        if ranges is None:
+            continue
+        for slot_idx, cycle_len in cycles.items():
+            if slot_idx >= len(ranges):
+                raise RuntimeError(
+                    f"{class_name}: circular slot {slot_idx} out of range "
+                    f"(arity {len(ranges)})"
+                )
+            expected = cycle_len / 2.0
+            actual = ranges[slot_idx]
+            if abs(actual - expected) > 1e-9:
+                raise RuntimeError(
+                    f"{class_name} slot {slot_idx}: range {actual} != "
+                    f"cycle {cycle_len} / 2 = {expected}"
+                )
+
+_verify_edge_circular_ranges()
+
 
 ```

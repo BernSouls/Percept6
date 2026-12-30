@@ -26,7 +26,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import parameters as P
+import mechanisms.contracts._text as P
 
 
 def _frame(size: int, seed: int = 0) -> np.ndarray:
@@ -53,7 +53,7 @@ def test_the_lattice_and_its_constants_are_gone():
 
 
 def test_no_node_sits_on_the_lattice_at_any_frame_size():
-    from perception.observation_2d import Observation2D
+    from mechanisms.fixed_features.observation_2d import Observation2D
     for size in (128, 192):
         obs = Observation2D.from_image(_frame(size), rich=False)
         cents = np.array([r["centroid"] for r in obs._regions], dtype=np.float64)
@@ -68,7 +68,7 @@ def test_no_node_sits_on_the_lattice_at_any_frame_size():
 
 
 def test_the_node_count_follows_the_content_not_the_frame():
-    from perception.observation_2d import Observation2D
+    from mechanisms.fixed_features.observation_2d import Observation2D
     a = Observation2D.from_image(_frame(128), rich=False)
     b = Observation2D.from_image(_frame(256), rich=False)
     # the same object at twice the size.  The LATTICE gave exactly 256 NON-BOUNDARY nodes at
@@ -80,7 +80,7 @@ def test_the_node_count_follows_the_content_not_the_frame():
 
 
 def test_the_content_nodes_still_carry_colour_texture_and_boundary():
-    from perception.observation_2d import Observation2D
+    from mechanisms.fixed_features.observation_2d import Observation2D
     obs = Observation2D.from_image(_frame(64), rich=True)
     kinds = {r.get("content_kind") for r in obs._regions}
     assert "keypoint" in kinds and "dense_cell" in kinds, kinds

@@ -16,14 +16,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from matching.m70 import CHANNELS                                  # noqa: E402
-from matching.m70 import contracts as C                            # noqa: E402
-from matching.m70 import continuity as CT                          # noqa: E402
-from matching.m70 import correspondence as COR                     # noqa: E402
-from matching.m70 import placemap as PM                            # noqa: E402
-from matching.m70 import query_weighting as QW                     # noqa: E402
-from matching.m70.correspondence_proposals import BEARING_TOL, _place_feature
-from matching.m70.correspondence_refine import _agreement_matrices, _pair_topology
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as C
+import mechanisms.channels_placemap.continuity as CT
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.channels_placemap.placemap as PM
+import mechanisms.similarity_scoring.query_weighting as QW
+from mechanisms.similarity_scoring.correspondence_proposals import BEARING_TOL, _place_feature
+from mechanisms.similarity_scoring.correspondence_refine import _agreement_matrices, _pair_topology
 
 
 # ------------------------------------------------- pooled tensor (2C-GEO)
@@ -268,7 +268,7 @@ def test_typed_structure_is_continuity_only(tmp_path):
 
 # ------------------------------------------- 1B.1 leak-freedom pins
 def test_vs_channel_similarity_ignores_metadata_slots():
-    from matching.m70 import variable_similarity as VS
+    import mechanisms.similarity_scoring.variable_similarity as VS
     p = VS.default_params("v1")
     rng = np.random.default_rng(5)
     for ch in ("BOUNDARY", "COLOUR"):

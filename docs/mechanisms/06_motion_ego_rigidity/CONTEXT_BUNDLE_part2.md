@@ -1,4 +1,4 @@
-### `p6ext/projectors.py:1-112`
+### `mechanisms/motion_ego_rigidity/projectors.py:1-112`
 
 ```python
 """Projectors and covariance-weighted pose fit. Points are camera frame, x right, y down, z forward."""
@@ -115,7 +115,7 @@ def fit_pose(X, cov, uv, proj, sigma, R, t, iters=50):
     return R, t, float(r @ r), int((sv > 1e-7 * sv[0]).sum())
 ```
 
-### `p6ext/rigidity.py:1-337`
+### `mechanisms/motion_ego_rigidity/rigidity.py:1-337`
 
 ```python
 from dataclasses import dataclass
@@ -125,7 +125,7 @@ from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 from scipy.stats import chi2
 
-from .projectors import fit_pose, whitener
+from mechanisms.motion_ego_rigidity.projectors import fit_pose, whitener
 
 
 def reference_cov(X_ref, f, baseline, sigma_px):
@@ -458,11 +458,11 @@ def rigidity_2d_test(part_id, xy_ref, xy_cur, track_ids, persist, *, sigma_px=2.
 
 ```
 
-### `p6ext/stage0b.py:1-54`
+### `mechanisms/motion_ego_rigidity/stage0b.py:1-54`
 
 ```python
 import numpy as np
-from .projectors import fit_pose
+from mechanisms.motion_ego_rigidity.projectors import fit_pose
 
 
 def two_predictions(X_ref, uv, ortho, persp, R0, t0_ortho, t0_persp, sigma=1.0):
@@ -517,7 +517,7 @@ def projection_test(cluster, pair, center, obs, ortho, persp, x_sigma=None,
                 identifiable_fraction=sxx / raw, sse_change=T[:, 3].sum())
 ```
 
-### `p6ext/tracking_view.py:1-428`
+### `mechanisms/motion_ego_rigidity/tracking_view.py:1-428`
 
 ```python
 """Tracked-view construction (extracted from runner).
@@ -536,8 +536,8 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from perception.local_difference import DenseField
-from matching.m70 import frontend
+from mechanisms.fixed_features.local_difference import DenseField
+import mechanisms.fixed_features.frontend as frontend
 
 
 def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
@@ -809,7 +809,7 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     if live_ids is not None and anchors is not None:
         _live = set(live_ids)
         _n_keep = sum(1 for _n in anchors if _n in _live)
-        from matching.m70.placemap_v2_precompute import PLACE_MIN as _PLACE_MIN
+        from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN as _PLACE_MIN
         if _n_keep >= int(_PLACE_MIN):
             _anchored = set(anchors)
             _dead = [n for n in anchors if n not in _live]
@@ -951,7 +951,7 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
 
 ```
 
-### `p6ext/views.py:1-107`
+### `mechanisms/motion_ego_rigidity/views.py:1-107`
 
 ```python
 import numpy as np
@@ -1063,78 +1063,19 @@ class NoveltyLedger:
         self._F.clear()
 ```
 
-### `matching/m70/camera_adapter.py:75-114` — class `CameraPose`
+### `mechanisms/channels_placemap/placemap_v2_precompute.py:23-23` — const `PLACE_MIN`
 
 ```python
-class CameraPose:
-    """One calibrated camera view.
-
-    ``R`` is the proper world-to-camera rotation (row-major 3x3
-    nested tuples): ``x_cam = R @ x_world (+ t)`` with the camera
-    looking down +z, x right, y down (the bundle3d/dorsal convention).
-    ``centre`` is the optional camera centre ``C`` in world units
-    (``C = -R^T t``).  ``intrinsics`` is an opaque metadata dict
-    (e.g. COLMAP model/params) carried for provenance; instances with
-    a dict intrinsics are therefore unhashable -- use ``view_id`` as
-    the key (CameraTable does).
-    """
-    view_id: str
-    R: Tuple[Tuple[float, float, float], ...]
-    centre: Optional[Tuple[float, float, float]] = None
-    intrinsics: Optional[dict] = None
-
-    def __post_init__(self):
-        if not isinstance(self.view_id, str) or not self.view_id:
-            raise ValueError("view_id must be a non-empty string")
-        A = validate_rotation(self.R)
-        object.__setattr__(
-            self, "R", tuple(tuple(float(v) for v in row) for row in A))
-        if self.centre is not None:
-            object.__setattr__(
-                self, "centre", _as_finite_tuple3(self.centre, "centre"))
-        if self.intrinsics is not None and not isinstance(
-                self.intrinsics, dict):
-            raise ValueError("intrinsics must be a dict or None")
-
-    @property
-    def R_array(self) -> np.ndarray:
-        return np.asarray(self.R, dtype=np.float64)
-
-    def translation(self) -> Optional[Tuple[float, float, float]]:
-        """COLMAP-style ``t = -R @ C`` (x_cam = R x_world + t)."""
-        if self.centre is None:
-            return None
-        t = -(self.R_array @ np.asarray(self.centre, dtype=float))
-        return tuple(float(x) for x in t)
+PLACE_MIN: int = 100
 ```
 
-### `matching/m70/camera_adapter.py:44-64` — def `validate_rotation`
+### `mechanisms/contracts/contracts.py:26-26` — const `CHANNELS`
 
 ```python
-def validate_rotation(R, *, tol: float = _ROT_TOL) -> np.ndarray:
-    """Return ``R`` as a float64 (3, 3) array after validating it is a
-    finite proper rotation: orthonormal within ``tol`` and det = +1.
-    Raises ValueError otherwise (loudly -- a reflection or NaN pose
-    must never silently enter the geometry path)."""
-    A = np.asarray(R, dtype=np.float64)
-    if A.shape != (3, 3):
-        raise ValueError("rotation must be 3x3, got shape %r" % (A.shape,))
-    if not np.isfinite(A).all():
-        raise ValueError("rotation contains non-finite values")
-    err = float(np.max(np.abs(A @ A.T - np.eye(3))))
-    if err > tol:
-        raise ValueError(
-            "rotation not orthonormal (max |R R^T - I| = %.3g > %g)"
-            % (err, tol))
-    det = float(np.linalg.det(A))
-    if abs(det - 1.0) > tol:
-        raise ValueError(
-            "rotation determinant must be +1 (got %.6g); reflections "
-            "and scalings are rejected" % det)
-    return A
+CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `matching/m70/contracts.py:502-552` — class `GeometryEdge`
+### `mechanisms/contracts/contracts.py:502-552` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -1190,7 +1131,7 @@ class GeometryEdge:
                    extra=tuple(tuple(p) for p in d.get("extra", ())))
 ```
 
-### `matching/m70/contracts.py:328-447` — class `Place`
+### `mechanisms/contracts/contracts.py:328-447` — class `Place`
 
 ```python
 class Place:
@@ -1315,7 +1256,7 @@ class Place:
                                     (d.get("edge_flags") or ())))
 ```
 
-### `matching/m70/contracts.py:770-856` — class `PlaceMap`
+### `mechanisms/contracts/contracts.py:770-856` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1407,7 +1348,7 @@ class PlaceMap:
                    colour_constancy=d.get("colour_constancy", "none"))
 ```
 
-### `matching/m70/contracts.py:451-498` — class `PlaceReadouts`
+### `mechanisms/contracts/contracts.py:451-498` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -1460,7 +1401,7 @@ class PlaceReadouts:
         return out
 ```
 
-### `matching/m70/contracts.py:627-711` — class `SharedAlignment`
+### `mechanisms/contracts/contracts.py:627-711` — class `SharedAlignment`
 
 ```python
 class SharedAlignment:
@@ -1550,7 +1491,7 @@ class SharedAlignment:
                    channel_scores=tuple(tuple(s) for s in d.get("channel_scores", ())))
 ```
 
-### `matching/m70/geometry_ops.py:24-44` — def `size_ratio`
+### `mechanisms/contracts/geometry_ops.py:24-44` — def `size_ratio`
 
 ```python
 def size_ratio(parent_scale: float, child_scale: float,
@@ -1576,13 +1517,91 @@ def size_ratio(parent_scale: float, child_scale: float,
     return None
 ```
 
-### `matching/m70/placemap_v2_precompute.py:25-25` — const `PLACE_MIN`
+### `mechanisms/fixed_features/local_difference.py:170-177` — class `DenseField`
 
 ```python
-PLACE_MIN: int = 100
+class DenseField:
+    """The field of one image: its nodes plus the maps they were read from."""
+
+    nodes: Tuple[DenseNode, ...]
+    #: per-scale (activity, energy, coherence) maps, for the measurements in
+    #: `coverage`/`stability` and for a test that wants to look at the field.
+    maps: Dict[str, Any] = field(default_factory=dict)
+    stats: Dict[str, Any] = field(default_factory=dict)
 ```
 
-### `matching/m70/salience.py:275-293` — class `CommonFateSocket`
+### `mechanisms/geometry_3d/camera_adapter.py:75-114` — class `CameraPose`
+
+```python
+class CameraPose:
+    """One calibrated camera view.
+
+    ``R`` is the proper world-to-camera rotation (row-major 3x3
+    nested tuples): ``x_cam = R @ x_world (+ t)`` with the camera
+    looking down +z, x right, y down (the bundle3d/dorsal convention).
+    ``centre`` is the optional camera centre ``C`` in world units
+    (``C = -R^T t``).  ``intrinsics`` is an opaque metadata dict
+    (e.g. COLMAP model/params) carried for provenance; instances with
+    a dict intrinsics are therefore unhashable -- use ``view_id`` as
+    the key (CameraTable does).
+    """
+    view_id: str
+    R: Tuple[Tuple[float, float, float], ...]
+    centre: Optional[Tuple[float, float, float]] = None
+    intrinsics: Optional[dict] = None
+
+    def __post_init__(self):
+        if not isinstance(self.view_id, str) or not self.view_id:
+            raise ValueError("view_id must be a non-empty string")
+        A = validate_rotation(self.R)
+        object.__setattr__(
+            self, "R", tuple(tuple(float(v) for v in row) for row in A))
+        if self.centre is not None:
+            object.__setattr__(
+                self, "centre", _as_finite_tuple3(self.centre, "centre"))
+        if self.intrinsics is not None and not isinstance(
+                self.intrinsics, dict):
+            raise ValueError("intrinsics must be a dict or None")
+
+    @property
+    def R_array(self) -> np.ndarray:
+        return np.asarray(self.R, dtype=np.float64)
+
+    def translation(self) -> Optional[Tuple[float, float, float]]:
+        """COLMAP-style ``t = -R @ C`` (x_cam = R x_world + t)."""
+        if self.centre is None:
+            return None
+        t = -(self.R_array @ np.asarray(self.centre, dtype=float))
+        return tuple(float(x) for x in t)
+```
+
+### `mechanisms/geometry_3d/camera_adapter.py:44-64` — def `validate_rotation`
+
+```python
+def validate_rotation(R, *, tol: float = _ROT_TOL) -> np.ndarray:
+    """Return ``R`` as a float64 (3, 3) array after validating it is a
+    finite proper rotation: orthonormal within ``tol`` and det = +1.
+    Raises ValueError otherwise (loudly -- a reflection or NaN pose
+    must never silently enter the geometry path)."""
+    A = np.asarray(R, dtype=np.float64)
+    if A.shape != (3, 3):
+        raise ValueError("rotation must be 3x3, got shape %r" % (A.shape,))
+    if not np.isfinite(A).all():
+        raise ValueError("rotation contains non-finite values")
+    err = float(np.max(np.abs(A @ A.T - np.eye(3))))
+    if err > tol:
+        raise ValueError(
+            "rotation not orthonormal (max |R R^T - I| = %.3g > %g)"
+            % (err, tol))
+    det = float(np.linalg.det(A))
+    if abs(det - 1.0) > tol:
+        raise ValueError(
+            "rotation determinant must be +1 (got %.6g); reflections "
+            "and scalings are rejected" % det)
+    return A
+```
+
+### `mechanisms/similarity_scoring/salience.py:275-293` — class `CommonFateSocket`
 
 ```python
 class CommonFateSocket:
@@ -1606,20 +1625,7 @@ class CommonFateSocket:
                    tuple(sorted(hinges)), 'ok' if valid else 'unobservable_flow')
 ```
 
-### `perception/local_difference.py:170-177` — class `DenseField`
-
-```python
-class DenseField:
-    """The field of one image: its nodes plus the maps they were read from."""
-
-    nodes: Tuple[DenseNode, ...]
-    #: per-scale (activity, energy, coherence) maps, for the measurements in
-    #: `coverage`/`stability` and for a test that wants to look at the field.
-    maps: Dict[str, Any] = field(default_factory=dict)
-    stats: Dict[str, Any] = field(default_factory=dict)
-```
-
-### caller `p6ext/runner.py:1-17` (references `Evidence`)
+### caller `mechanisms/orchestrator/runner.py:1-16` (references `tracked`)
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live
@@ -1638,44 +1644,43 @@ from __future__ import annotations
 import copy
 import math
 from collections import deque
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 ```
 
-### caller `p6ext/runner.py:22-50` (references `Evidence`)
+### caller `mechanisms/orchestrator/runner.py:20-48` (references `Evidence`)
 
 ```python
-from matching.m70 import query_weighting as QW
-from matching.m70.camera_adapter import validate_rotation
-from matching.m70 import bundle3d as _bundle3d
-from matching.m70 import dorsal as _dorsal
-from matching.m70.continuity import build_channel_geometries, extract_form_cues
-from matching.m70.contracts import CHANNELS, PlaceMap
-from matching.m70.correspondence import NoCorrespondence, match_pair
-from matching.m70.correspondence_score import _unified_channel_sum
-from matching.m70.placemap import build_place_map
-from matching.m70.verify3d import (cloud_depth_order_edges,
-                                   depth_order_agreement, planar_twin,
-                                   verify_cloud)
-from perception.local_difference import DenseField
 
-from .accumulate import Evidence
-from .adapters import require_frame, verify_anchor
-from .deform import DeformGraph, fit_similarity_2d
-from .ego import EgoRegime, classify_ego_regime, estimate_ego
-from .keyframe import (AnchorResult, KeyframeController, PartObs, Ports,
-                       Status, TopDownBelief)
-from .projectors import Ortho, Pinhole, fit_pose
-from .rigidity import (Persist, reference_cov, rigidity_2d_test,
-                       rigidity_test, seam_test, perspective_relief_px)
-from . import partgraph as _partgraph
-from .memory_attention import (AttentionConfig, AttentionVerdict,
-                               MemoryAttention, try_snapshot)
-from .attention_cfg import get_attn
-from .ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
-from .freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.similarity_scoring.query_weighting as QW
+from mechanisms.geometry_3d.camera_adapter import validate_rotation
+import mechanisms.geometry_3d.bundle3d as _bundle3d
+import mechanisms.motion_ego_rigidity.dorsal as _dorsal
+from mechanisms.channels_placemap.continuity import build_channel_geometries, extract_form_cues
+from mechanisms.contracts.contracts import CHANNELS, PlaceMap
+from mechanisms.similarity_scoring.correspondence import NoCorrespondence, match_pair
+from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
+from mechanisms.channels_placemap.placemap import build_place_map
+from mechanisms.geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
+from mechanisms.fixed_features.local_difference import DenseField
+
+from mechanisms.motion_ego_rigidity.accumulate import Evidence
+from mechanisms.attention_memory.adapters import require_frame, verify_anchor
+from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
+from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
+from mechanisms.motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
+from mechanisms.motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
+import mechanisms.attention_memory.partgraph as _partgraph
+from mechanisms.attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
+from mechanisms.attention_memory.attention_cfg import get_attn
+from mechanisms.motion_ego_rigidity.ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
+from mechanisms.attention_memory.freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
+from mechanisms.attention_memory.provisional_seeds import provisional_seed_points
+from mechanisms.motion_ego_rigidity.tracking_view import tracked_view_input
+
 ```
 
-### caller `p6ext/runner.py:88-116` (references `Lifecycle`)
+### caller `mechanisms/orchestrator/runner.py:83-111` (references `Lifecycle`)
 
 ```python
     except Exception:
@@ -1726,8 +1731,8 @@ class TrackIDMap:
 def run_capture(tag, frames, targets, tmp_root, z5=False):
     """Z4 closed-loop run; lightweight capture every frame, rich at targets."""
     import pc_eval_video as PEV
-    from p6ext.accumulate import Evidence
-    from p6ext.runner import Stage1Runner
+    from mechanisms.motion_ego_rigidity.accumulate import Evidence
+    from mechanisms.orchestrator.runner import Stage1Runner
     _enr = {}
     if z5:
         _enr = dict(coverage_fill=True)  # [Part 4] typed/additive/colour sole path
@@ -1786,8 +1791,8 @@ from matplotlib.collections import LineCollection  # noqa: E402
 from matplotlib.patches import FancyArrowPatch, Polygon, Rectangle  # noqa: E402
 
 import pc_eval_video as PEV  # noqa: E402
-from p6ext.accumulate import Evidence  # noqa: E402
-from p6ext.runner import Stage1Runner  # noqa: E402
+from mechanisms.motion_ego_rigidity.accumulate import Evidence
+from mechanisms.orchestrator.runner import Stage1Runner
 
 try:
     from scipy.spatial import ConvexHull
@@ -1837,6 +1842,108 @@ COMP_COLORS = ["#ff6b6b", "#4db8ff", "#ffd166", "#7dff6a", "#c792ff",
             cur_xy = np.zeros((0, 2)); bg_mask = np.zeros(0, bool)
 ```
 
+### caller `scripts/co3d_eval_adapter.py:8-36` (references `orbit_depth`)
+
+```python
+        --annotations /path/to/<category>.json[.gz/.jgz] \
+        --image-root /path/to/co3d_images \
+        --out /tmp/co3d_out.json
+
+  COLMAP:
+    .venv/bin/python scripts/co3d_eval_adapter.py --source colmap \
+        --annotations /path/to/sparse/0/images.txt \
+        --cameras /path/to/sparse/0/cameras.txt \
+        --image-root /path/to/images \
+        --out /tmp/colmap_out.json
+
+Pipeline: CameraTable -> per-sequence scale normalization ->
+parallax-band frame graph -> place extraction per view (shared
+frontend cache) -> pose-known matching along graph edges ->
+orbit_depth + bundle3d reframing/chaining into the root frame ->
+verify3d per non-root view.  View IDs are opaque strings throughout;
+no "elev-azim" parsing happens on this path.
+
+Smoke checks without a dataset:
+  .venv/bin/python scripts/co3d_eval_adapter.py --help
+  .venv/bin/python scripts/co3d_eval_adapter.py --source co3d \
+      --annotations <file> --out /tmp/out.json --no-chain
+(the latter writes table/graph/scale metadata only).
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+from dataclasses import replace as _dc_replace
+```
+
+### caller `scripts/co3d_eval_adapter.py:122-150` (references `orbit_depth`)
+
+```python
+
+    [Build N regression] the inner dict MUST be keyed by the full
+    (view_id, place_id) tuple: keying by bare local place_id lets
+    identical local IDs from different views overwrite each other
+    and silently drops correspondences at verify time."""
+    member_anchor = {}
+    for (p, v), pairs in matches.items():
+        for a, b in pairs.items():
+            member_anchor.setdefault(uf.find((p, a)), {})[(p, a)] = (p, a)
+            member_anchor.setdefault(uf.find((v, b)), {})[(v, b)] = (v, b)
+    return member_anchor
+
+def _lift_edge_obs(ga, p, depths, pose_p, root_pose, root_centroid, find,
+                 *, sigma_px=0.5):
+    """Reframe one BFS edge's ``orbit_depth`` output into root-frame obs.
+
+    [Build N-fix] ``dorsal.orbit_depth(map_a=ga, ...)`` measures depth
+    in the PARENT frame (map_a == ga, pose table[p]): each
+    ``d.place_id`` is a ga place, ``d.frame_view_id`` equals
+    ``ga.places.view_id`` and ``d.z`` is relative to ga's centroid
+    plane.  The anchor, centroid and source pose fed to
+    ``reframe_depth`` must therefore come from ga/table[p] -- never
+    from the child view (gb/table[v] pixels turn parent depth into a
+    pin twisted by the full inter-view rotation).  The frame assert
+    pins this contract; pin identity is ``find((p, d.place_id))``.
+    """
+    anchor_of = {pl.place_id: pl.anchor for pl in ga.places.places}
+    out = {}
+    for d in depths:
+```
+
+### caller `scripts/co3d_eval_adapter.py:344-372` (references `orbit_depth`)
+
+```python
+                else:
+                    #: pose-gate fallback must never be hidden [Build N]
+                    summary["n_fallback_unconstrained"] += 1
+                break
+            except COR.NoCorrespondence:
+                continue
+        if res is None:
+            _log("  no correspondence %r -> %r" % (p, v))
+            continue
+        pairs = dict(res["alignment"].pairs)
+        matches[(p, v)] = pairs
+        for a, b in pairs.items():
+            union((p, a), (v, b))
+        try:
+            _lifted, depths, _meta = DOR.orbit_depth(
+                ga.places, gb.places, res["alignment"],
+                table[p], table[v], sigma_px=0.5 * _px_scale,
+                max_rigidity_px=3.0 * _px_scale)
+        except Exception as exc:  # pragma: no cover - defensive
+            _log("  orbit_depth failed %r->%r: %s" % (p, v, exc))
+            continue
+        #: [Build N-fix] depths are parent-frame (ga/table[p]); see
+        #: _lift_edge_obs.  (Build N reframed with the child gb
+        #: anchor/centroid/table[v], twisting every pin by the
+        #: inter-view rotation before verify3d ever saw it.)
+        for pin, refs in _lift_edge_obs(
+                ga, p, depths, table[p], root_pose,
+                root_pm.centroid, find,
+                sigma_px=0.5 * _px_scale).items():
+```
+
 ### caller `scripts/make_traces_z8b.py:6-34` (references `Evidence`)
 
 ```python
@@ -1854,8 +1961,8 @@ import cv2; cv2.setNumThreads(1)
 import numpy as np
 from inspect_channels import load_frames
 import pc_eval_video as PEV
-from p6ext.accumulate import Evidence
-import p6ext.runner as R
+from mechanisms.motion_ego_rigidity.accumulate import Evidence
+import mechanisms.orchestrator.runner as R
 
 T = {'t': -1}
 SNAPS = {}
@@ -1881,7 +1988,7 @@ def run(tag):
     tmax = min(WINDOWS[tag], len(frames))
     tmp = tempfile.mkdtemp(prefix=f'z8af_trace_{tag}_')
     stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
                      allow_ordinal_depth_edges=True,
@@ -1922,14 +2029,14 @@ cv2.setNumThreads(1)
 import numpy as np  # noqa: E402
 from inspect_channels import load_frames  # noqa: E402
 import pc_eval_video as PEV  # noqa: E402
-from p6ext.accumulate import Evidence  # noqa: E402
-import p6ext.runner as R  # noqa: E402
+from mechanisms.motion_ego_rigidity.accumulate import Evidence
+import mechanisms.orchestrator.runner as R
 
 MODE = os.environ.get('Z95_MODE', 'unp')
 ABLATE = os.environ.get('ABLATE', '')
 
 if MODE == 'boff':
-    import p6ext.figure as _fig
+    import mechanisms.figure.figure as _fig
     _fig.border_appearance_modes = lambda *a, **k: None
 
 if ABLATE == 'F1':
@@ -1951,7 +2058,7 @@ def run(tag):
     gt_ts = sorted(gt)
     tmp = tempfile.mkdtemp(prefix=f'z95_trace_{MODE}_{tag}_')
     stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
                      allow_ordinal_depth_edges=True,
@@ -1998,10 +2105,10 @@ def render_parallax_strip():
     (c) convergent radial two-plane flow -> observable sign-
     correct WITHOUT any gyro witness (FOE branch);
     (d) pure yaw -> ego PLANAR_2D, dorsal abstains (0 false edges)."""
-    from matching.m70.contracts import Place, PlaceMap, PlaceReadouts
-    from matching.m70.dorsal import MotionField, Flow, GlobalMotion, motion_parallax_order, tracked
-    from p6ext.ego import EgoRegime, classify_ego_regime
-    from p6ext.figure import build_figure, rasterize_depth_order, seeds_from_points
+    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts
+    from mechanisms.motion_ego_rigidity.dorsal import MotionField, Flow, GlobalMotion, motion_parallax_order, tracked
+    from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime
+    from mechanisms.figure.figure import build_figure, rasterize_depth_order, seeds_from_points
     rng = np.random.default_rng(7)
     near = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
     far = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
@@ -2041,6 +2148,130 @@ def render_parallax_strip():
     axs[0].set_facecolor("black")
 ```
 
+### caller `scripts/pc_eval_build_i.py:2-30` (references `orbit_depth`)
+
+```python
+
+    .venv/bin/python scripts/pc_eval_build_i.py [--workers 2]
+
+Reuses the Build H harness helpers (pools, cache, profile) by import so
+the split (FIT 1-3 / CONFIRM 4-6 per category), image variants and the
+v2 calibration are identical to Build H.  Writes
+``docs/verification/i-results.json``.
+
+Arms (reported separately, never blended):
+  Step 0  Arm D re-verification (pose-known oracle, oop) post leak-fix,
+          plus a hard ``pairs subseteq allowed`` check on positive pairs.
+  Step 1  summary_sig shortlist Recall@1/3/5/8 on CONFIRM ring views.
+  Step 2  canonical-frame chaining over adjacent ~22deg orbit pairs:
+          rigidity-residual distribution, fused-pin counts, adjacent
+          orbit_depth observable_frac vs Build G blind-90deg 0.053.
+  Step 3  coarse-to-fine verification: (a) held-out intermediate angle
+          (090-045) interpolation; (b) wide-baseline (090-090 query vs
+          090-000 gallery) BAG head-to-head.  Reported separately.
+  Step 4  two-tier scrambled-parts controls (descriptor-level anchor
+          permutation; image-level patch permutation, features
+          re-measured by a full placemap build): BAG vs 3D separately.
+  Step 5  measured rigidity floor (Step 2 p99) for the dorsal hook.
+  Step 6  isolated warm corruption-aware weighting (cohort
+          query_weights): equal / standard / agreement_scaled fused
+          top-1 vs COMBINED / STRUCTURE / COLOUR / BAG.
+"""
+from __future__ import annotations
+
+import argparse
+```
+
+### caller `scripts/pc_eval_build_i.py:54-82` (references `orbit_depth`)
+
+```python
+import mechanisms.motion_ego_rigidity.dorsal as D
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.channels_placemap.placemap as PM
+import mechanisms.geometry_3d.verify3d as V
+from mechanisms.similarity_scoring.query_weighting import query_weights
+from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+
+CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
+RING_VIEWS = ["090-%03d" % a for a in
+              (0, 22, 45, 68, 90, 112, 135, 158, 180, 202, 225, 248, 270,
+               292, 315, 338)]
+CHAIN_SEGMENT = ["000-000", "022-000", "045-000", "068-000", "090-000"]
+# ^ azimuth-0 meridian, adjacent ~22deg elevation steps (parallax sin~0.37).
+# Elevation-90 azimuth steps are roll-only under bundle3d._camera
+# (sin_angle ~ 0, orbit_depth can never observe) -- not a usable orbit.
+REF_TAG = CHAIN_SEGMENT[0]
+HELD_OUT_TAG = "045-000"
+WIDE_QUERY_TAG = "090-000"
+GALLERY_TAGS = ["000-000", "022-000", "045-000", "068-000", "090-000",
+                "022-090", "045-090", "068-090",
+                "022-180", "045-180", "068-180",
+                "035-045", "035-135"]
+# ^ 13 hemisphere-spanning views/object (meridian + azimuth-90/180 columns
+# + elevation-35 pair).  Trimmed from 24 for cold-build cost; documented.
+PHASE_OOP = ("000-000", "090-022")       # Build H Arm D pose-known oracle pair
+
+
+def _log(msg):
+    print("[%s] %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
+```
+
+### caller `scripts/pc_eval_build_i.py:86-114` (references `orbit_depth`)
+
+```python
+    """ViewGraph -> its PlaceMap (PlaceMaps pass through)."""
+    return vg if hasattr(vg, "readouts") else vg.places
+
+
+# --------------------------------------------------------------------- views
+def _ring_path(folder: Path, tag: str) -> Path:
+    hits = sorted(folder.glob("-%s.png" % tag)) or sorted(
+        folder.glob("*%s.png" % tag))
+    if not hits:
+        raise FileNotFoundError("no %s view in %s" % (tag, folder))
+    return hits[0]
+
+
+def _load_ring(cache_dir, folder, label, tag, *, geoms):
+    """Ring views at 128x128 (the Build H/G working scale: orbit_depth's
+    sigma_px / max_rigidity_px gates are tuned there; native 256px builds
+    are ~100x slower and trip the 3px rigidity gate -> zero pins)."""
+    img_dir = Path(cache_dir) / "images"
+    img_dir.mkdir(parents=True, exist_ok=True)
+    f128 = img_dir / ("%s_%s@128_128x128.png" % (label, tag))
+    if not f128.exists():
+        from PIL import Image
+        with Image.open(_ring_path(folder, tag)) as im:
+            Image.fromarray(
+                np.asarray(im.convert("RGB").resize((128, 128)))).save(f128)
+    variant = "%s@128" % tag
+    if geoms:
+        return H.load_or_build_view(cache_dir, f128, label, variant,
+                                    size=128, descriptor_version="v1")  # [Part 3] was "v2"
+```
+
+### caller `scripts/pc_eval_video.py:1-17` (references `tracked`)
+
+```python
+"""Build T: real-sequence end-to-end driver for p6ext Stage1Runner.
+
+Runs the full stack (L0 ego -> L1 tracked placemap -> L2 Phase A/B ->
+L4 anchor port -> L5 Evidence, plus opt-in Stage-2 rigidity/seam and
+Stage-3 partgraph) over a real image sequence directory and writes a
+diagnostics JSON (per-frame L0-L6a traces + summary counters).
+
+Input honesty contract:
+- Tracks are REAL: pyramidal Lucas-Kanade (OpenCV) seeded from the
+  enrollment graph's anchor nodes, replenished with fresh Shi-Tomasi
+  features (negative ids, never colliding with graph node ids).
+- Background witnesses are REAL static-consensus tracks
+  (displacement <= bg_disp_px after >=2 frames); foreground is the
+  rest.  No GT masks, no GT poses, no GT depths are injected.
+- Depths are None (no depth sensor on these sequences): Stage-2
+  enrollment therefore abstains (`observable_z` unknown) on real
+  photos; Stage-3 abstains with <2 confirmed parts.  Dynamics of
+```
+
 ### caller `scripts/pc_eval_video.py:45-73` (references `DeformGraph`)
 
 ```python
@@ -2052,104 +2283,70 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import frontend  # noqa: E402
-from matching.m70.placemap import build_place_map  # noqa: E402
-from matching.m70.pipeline import StoredObject  # noqa: E402
-from matching.m70.recognition import ViewGraph  # noqa: E402
-from matching.m70.continuity import build_channel_geometries  # noqa: E402
-from p6ext.deform import DeformGraph, fit_similarity_2d  # noqa: E402
-from p6ext.fg_split import _spread_cells, split_bg_fg  # noqa: E402,F401  [Z9 Part 2] moved; re-exported for harness compatibility
-import p6ext.runner as R  # noqa: E402
-from p6ext.runner import Stage1Runner  # noqa: E402
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.fixed_features.frontend as frontend
+from mechanisms.channels_placemap.placemap import build_place_map
+from mechanisms.similarity_scoring.pipeline import StoredObject
+from mechanisms.similarity_scoring.recognition import ViewGraph
+from mechanisms.channels_placemap.continuity import build_channel_geometries
+from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from mechanisms.motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
+import mechanisms.orchestrator.runner as R
+from mechanisms.orchestrator.runner import Stage1Runner
 from dataclasses import replace as _dc_replace  # noqa: E402
 from types import SimpleNamespace as _NS  # noqa: E402
-from matching.m70 import dorsal as _DOR  # noqa: E402
-from matching.m70 import bundle3d as _B3D  # noqa: E402
-from matching.m70 import camera_adapter as _CA  # noqa: E402
-from matching.m70.correspondence import match_pair as _match_pair  # noqa: E402
-from matching.m70.correspondence import NoCorrespondence as _NoCorr  # noqa: E402
+import mechanisms.motion_ego_rigidity.dorsal as _DOR
+import mechanisms.geometry_3d.bundle3d as _B3D
+import mechanisms.geometry_3d.camera_adapter as _CA
+from mechanisms.similarity_scoring.correspondence import match_pair as _match_pair
+from mechanisms.similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 
 
 def harness_profile():
     """Same construction as tests/dense_harness.profile() (the shared
 ```
 
-### caller `scripts/pc_eval_video.py:574-602` (references `fit_similarity_2d`)
+### caller `scripts/pc_eval_video.py:246-274` (references `orbit_depth`)
 
 ```python
-    Pprev = np.array([pos_prev[i] for i in ids_prev], float)
-    match_of = {}
-    for pl in pm_prev.places:
-        d2 = np.linalg.norm(Pprev - np.asarray(pl.anchor, float), axis=1)
-        k = int(np.argmin(d2))
-        if float(d2[k]) > match_tol:
-            continue
-        tid = ids_prev[k]
-        if tid in pos_next:
-            match_of[pl.place_id] = tid
-    if len(match_of) < 4:
-        return None, [], match_of, None
-    _mp = np.array([pos_prev[match_of[pid]] for pid in match_of], float)
-    _mc = np.array([pos_next[match_of[pid]] for pid in match_of], float)
-    _sim = fit_similarity_2d(_mp, _mc)
-    syn_places, syn_reads, pairs = [], [], []
-    for pl, rd in zip(pm_prev.places, pm_prev.readouts):
-        syn_id = f"syn:{pl.place_id}"
-        if pl.place_id in match_of:
-            b_xy = tuple(map(float, pos_next[match_of[pl.place_id]]))
-            pairs.append((pl.place_id, syn_id))
-        elif _sim is not None:
-            _s, _R, _t = _sim
-            b_xy = tuple(map(float, _s * (_R @ np.asarray(pl.anchor, float)) + _t))
-        else:
-            continue
-        syn_places.append(_dc_replace(pl, place_id=syn_id, view_id=view_id,
-                                      anchor=b_xy))
-        syn_reads.append(_dc_replace(rd, place_id=syn_id))
+    h, w = gray.shape[:2]
+    b = max(1, min(band, h // 4, w // 4))
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    mag = np.hypot(gx, gy)
+    m = np.zeros((h, w), bool)
+    m[:b] = m[-b:] = True
+    m[:, :b] = m[:, -b:] = True
+    frac = float((mag[m] > grad_thresh).mean())
+    return frac >= min_frac, frac
+
+
+# ---------------------------------------------------------- [Build U]
+# Real triangulated geometry modes.  Depths fed to the runner come
+# ONLY from dorsal.orbit_depth triangulations of real correspondences
+# (match_pair at enrollment; LK two-step tracks per step) under
+# explicitly-labelled camera models:
+#   mode "herz": real calibrated EPFL poses (.png.P), loaded through
+#                camera_adapter.CameraTable.from_colmap_txt.
+#   mode "ring": COIL-20 turntable ring assumption (5deg steps,
+#                stated radius/focal; sign probed, see t-results).
+# orbit_depth returns ORTHOGRAPHIC signed depths (px rel. centroid);
+# conversion to the runner's metric camera depth uses a scale/shift
+# fit: Herz via DLT triangulation under the real P matrices on the
+# enrollment pairs; ring via the stated model (a=D, b=+-D/f).
+
+
+def _rq_from_P(P):
+    """P (3x4) -> (K, R_wc, C) with K upper-triangular, det(R)=+1."""
 ```
 
-### caller `scripts/pc_eval_video.py:666-694` (references `DeformGraph`)
-
-```python
-    pm0 = build_place_map(str(p0), view_id="stored:0", object_id=tag,
-                          descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
-                          coverage_fill=bool(coverage_fill))
-    geoms0 = build_channel_geometries(pm0, str(p0), view_fields=view.fields)
-    stored = StoredObject(tag, (ViewGraph(pm0, geoms0),))
-    return stored, view
-
-
-def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
-                 seed=0, bg_disp_px=1.0, verbose=True, geom=None,
-                 extra_frames=None, extra_tag=None, lift_idx=(0, 1, 2, 3),
-                 causal=False):
-    from collections import Counter
-    diag = {"verify": [], "channels": [], "deform": []}
-    _vs, _cu, _dg = R.Stage1Runner._verify_staged, R._unified_channel_sum, DeformGraph.step
-
-    def vs_wrap(self, cloud, corr, **kw):
-        r = _vs(self, cloud, corr, **kw)
-        diag["verify"].append({
-            "accepted": bool(r.accepted), "reason": r.reason,
-            "med": (None if r.median_residual_px is None
-                    else float(r.median_residual_px)),
-            "det": (None if r.pose is None else float(r.pose.det)),
-            "do": list(r.depth_order), "fdo": list(r.flipped_depth_order),
-            "nvis": int(r.n_visible), "nvis_m": int(r.n_visible_matched)})
-        return r
-
-    def cu_wrap(by_channel, fuse_channels, curves, combo, weights, conf):
-        s = _cu(by_channel, fuse_channels, curves, combo, weights, conf)
-```
-
-### caller `p6ext/adapters.py:1-17` (references `AnchorResult`)
+### caller `mechanisms/attention_memory/adapters.py:1-17` (references `AnchorResult`)
 
 ```python
 """Glue to your repo. Functions are injected, so nothing here imports it."""
 import numpy as np
-from .keyframe import AnchorResult, Status
-from .projectors import Ortho
+from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, Status
+from mechanisms.motion_ego_rigidity.projectors import Ortho
 
 
 def ortho_from_pose(pose, sample_points):
@@ -2165,7 +2362,7 @@ def ortho_from_pose(pose, sample_points):
 
 ```
 
-### caller `p6ext/adapters.py:23-51` (references `AnchorResult`)
+### caller `mechanisms/attention_memory/adapters.py:23-51` (references `AnchorResult`)
 
 ```python
 
@@ -2197,4 +2394,196 @@ def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
         if not r.accepted:
             return AnchorResult(Status.REJECTED)
         return AnchorResult(Status.ACCEPTED, tuple(inlier_ids(r)))
+```
+
+### caller `mechanisms/attention_memory/attention_wiring.py:134-162` (references `Depth`)
+
+```python
+    for p in pm.places:
+        r = readouts[p.place_id]
+        d = by_depth.get(p.place_id)
+        place_oz = bool(getattr(p, 'observable_z', False))
+        if d is not None:
+            depth_oz = bool(getattr(d, 'observable', False))
+            if place_oz:
+                if not depth_oz:
+                    raise ValueError('conflicting depth observability for ' + p.place_id)
+                z = float(d.z)
+                sigma = float(d.sigma_z)
+                if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
+                    raise ValueError('invalid explicit depth for ' + p.place_id)
+                if float(p.z) != z or float(p.sigma_z) != sigma:
+                    raise ValueError('conflicting Place and Depth values for ' + p.place_id)
+                oz = True
+            else:
+                oz = depth_oz
+                if oz:
+                    z = float(d.z)
+                    sigma = float(d.sigma_z)
+                    if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
+                        raise ValueError('invalid explicit depth for ' + p.place_id)
+                else:
+                    z = sigma = None
+        elif place_oz:
+            oz = True
+            z, sigma = float(p.z), float(p.sigma_z)
+            if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
+```
+
+### caller `mechanisms/attention_memory/attention_wiring.py:194-222` (references `orbit_depth`)
+
+```python
+        scale=kwargs.pop('scale', _scale), **kwargs)
+
+
+def filter_epipolar_candidates(pm_a, pm_b, view_a, view_b, **kwargs):
+    return bundle3d.filter_candidates(pm_a, pm_b, view_a, view_b, **kwargs)
+
+
+def fuse_depths(observations, **kwargs):
+    return bundle3d.fuse_depths(observations, **kwargs)
+
+
+def optional_orbit_depth(map_a, map_b, alignment, view_a, view_b, **kwargs):
+    """Dorsal orbit depth (wired at matching.m70.dorsal since Pack 1 M2)."""
+    import mechanisms.motion_ego_rigidity.dorsal as dorsal
+    return dorsal.orbit_depth(map_a, map_b, alignment, view_a, view_b, **kwargs)
+
+
+def knob_from_vsim(confidence, params, *, modulated_channel, secondary_cue_channel=None,
+                   secondary_cue_score=None, secondary_threshold,
+                   already_structure_modulated=False, failure_mode='reset',
+                   tau_min=0.8, tau_max=None, failure_scale=None,
+                   require_unmodulated=True, pin_id=None, place_id=None,
+                   query_id=None):
+    """VariableSimilarity + pre-modulation secondary score -> bounded KnobDecision.
+
+    A5 lower bound is locked to tau_min=0.8 by default even when the
+    VariableSimilarity profile has min_scale=0.75 (pass tau_min to override).
+    Pass a `SecondaryEvidence(..., modulated=False)` as secondary_cue_score;
+    provenance is enforced by default.  Pass already_structure_modulated=True
+```
+
+### caller `mechanisms/similarity_scoring/correspondence.py:1-17` (references `proposals`)
+
+```python
+"""[M70 / Item 4] ONE shared Place A -> Place B correspondence for a view pair.
+
+Sparse proposals vote pose families; the top families are refined into a
+single shared alignment scored by combined separable Place similarity PLUS the
+four typed continuity geometries; every channel is then scored at THAT SAME
+shared pair set -- binding comes free, with no CrossChannelBridge and no
+per-channel re-alignment.
+
+Pose tolerance (the ETH-80 45-90 degree rule): the warp is a 6-parameter
+affine (rotation + ANISOTROPIC x/y scale + bounded shear/translation), so
+out-of-plane views compress one axis without being rejected by a rigid-2D
+model.  ``SharedAlignment`` stores the decomposed rotation, sx/sy, translation
+and a tilt estimate ``arccos(min/max scale)`` in degrees.
+"""
+from __future__ import annotations
+
+import math
+```
+
+### caller `mechanisms/similarity_scoring/correspondence.py:19-47` (references `proposals`)
+
+```python
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+import mechanisms.contracts.contracts as CT
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.similarity_scoring.variable_similarity as VS
+import mechanisms.similarity_scoring.query_weighting as QW
+from mechanisms.channels_placemap.placemap import _in_region
+from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+
+# --- Stage 2 Step 4: pass decomposition behind this facade. ---
+# proposals/assign/score/refine live in correspondence_*.py;
+# match_pair + NoCorrespondence stay here.  Callers import pass
+# helpers directly from the owning correspondence_* module
+# (Phase 1 shim removal); no pipeline names are re-exported here.
+from mechanisms.similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
+from mechanisms.similarity_scoring.correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
+from mechanisms.similarity_scoring.correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
+from mechanisms.similarity_scoring.correspondence_score import _relational_term, _score
+from mechanisms.similarity_scoring.correspondence_refine import _agreement_matrices, _refine
+
+
+class NoCorrespondence(ValueError):
+    """No supported shared pose/assignment; no score is available."""
+
+
+```
+
+### caller `mechanisms/similarity_scoring/correspondence.py:121-149` (references `proposals`)
+
+```python
+               ) -> Dict[str, Any]:
+    """The one shared correspondence for (pm_a -> pm_b).
+
+    [Build A3] default assignment is one-to-one Hungarian with dustbin
+    ``c_out=0.5`` (abstains on occluded/infeasible Places).  ``selection":
+    * ``selection="blended"`` -- non-negative cost = distance +
+      FEAT_LAMBDA * (1 - readout feature) + topology mismatch; ``"geom_first"``
+      -- geometry+typed edges decide the pair, readout is a tiny tie-break.
+    ``active_channels`` limits score fusion AND proposal generation:
+    pose-Hough votes and the refinement feature matrix are computed
+    over the included channels only [1C.2]. Proper subsets disable
+    cross-channel motif scoring.
+    ``proposal_pool`` selects the proposal-vote matrix: ``"trimmed"``
+    (build-F default; drops the single weakest channel per pair so one
+    collapsed channel cannot veto proposals), ``"linear"`` (plain channel
+    mean), or ``"joint"`` (legacy geometric mean, kept only for A/B).
+    ``region=(cx, cy, extent)`` (fovea disk) restricts matching itself
+    to in-region Places on both sides [Build O] (index masks into
+    _refine; places/geoms are never sliced so ids stay aligned);
+    ``region=None`` (default) keeps every Place a candidate.
+    [Build P] ``region_a`` / ``region_b`` override the legacy
+    both-sides ``region`` per side (a side's effective region is its
+    ``region_*`` if given, else ``region``); pass ``region_a=region,
+    region_b=None`` semantics via ``region=None, region_a=region``
+    when the region lives in map A's frame only (pipeline).
+
+    [Build H] ``pose_known_views=(view_a, view_b)`` (elev-azim specs) is an
+    explicit ORACLE upper-bound diagnostic: candidate pairs are restricted
+    upstream via ``bundle3d.filter_candidates`` (epipolar bands) before
+```
+
+### caller `mechanisms/similarity_scoring/pipeline.py:391-419` (references `analyze`)
+
+```python
+            seen_obj.add(obj.object_id)
+            top_objects.append(obj)
+    bundles = []
+    for obj in top_objects:
+        if len(obj.views) < 2:
+            continue
+        src_views = tuple(v.places.view_id for v in obj.views)
+        for v in obj.views:
+            bundles.extend(AW.place_bundles(
+                v.places, provenance=(f"object:{obj.object_id}",),
+                source_views=src_views))
+    dorsal_state = {"used": False, "reason": "still_image_no_dorsal"}
+    if config.video and config.motion_field is not None:
+        import mechanisms.motion_ego_rigidity.dorsal as dorsal
+        scene = dorsal.analyze(query.places, config.motion_field)
+        dorsal_state = {"used": True, "reason": "video_motion_path",
+                        "scene": scene}
+    elif config.video:
+        dorsal_state = {"used": False, "reason": "video_without_motion_field"}
+    stages.append({"stage": "bundle3d",
+                   "n_bundles": len(bundles),
+                   "multi_view_objects": [o.object_id for o in top_objects
+                                          if len(o.views) >= 2],
+                   "dorsal": {k: v for k, v in dorsal_state.items()
+                              if k != "scene"}})
+
+    # ---- 4. salience + attention
+    circles = ()
+    region = config.region
 ```

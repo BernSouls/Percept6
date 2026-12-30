@@ -1,31 +1,31 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: ca50db38bb71625d0b56fe1f55100712fccac38f  (commit date 2026-12-30)
+HEAD: 828b71d5a41f31a18b15c36470c32efafd804879  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
-- `concept_graph.py` (269 lines)
-- `core/__init__.py` (0 lines)
-- `core/digests.py` (27 lines)
-- `core/graded_features.py` (90 lines)
-- `core/graph_types.py` (168 lines)
-- `core/hashing.py` (181 lines)
-- `core/junction_families.py` (2 lines)
-- `core/keypoint_classes.py` (262 lines)
-- `core/place_key.py` (127 lines)
-- `core/population.py` (508 lines)
-- `core/population_distance.py` (503 lines)
-- `core/quantize.py` (138 lines)
-- `core/registries.py` (2174 lines)
-- `core/schema.py` (2357 lines)
-- `core/slots.py` (371 lines)
-- `core/spatial.py` (107 lines)
-- `core/types.py` (921 lines)
-- `matching/m70/contracts.py` (856 lines)
-- `matching/m70/digests.py` (50 lines)
-- `matching/m70/geometry_ops.py` (44 lines)
-- `matching/m70/graph_keys.py` (174 lines)
-- `parameters/_text.py` (800 lines)
+- `mechanisms/contracts/__init__.py` (0 lines)
+- `mechanisms/contracts/_text.py` (800 lines)
+- `mechanisms/contracts/concept_graph.py` (269 lines)
+- `mechanisms/contracts/contracts.py` (856 lines)
+- `mechanisms/contracts/digests.py` (27 lines)
+- `mechanisms/contracts/geometry_ops.py` (44 lines)
+- `mechanisms/contracts/graded_features.py` (90 lines)
+- `mechanisms/contracts/graph_keys.py` (174 lines)
+- `mechanisms/contracts/graph_types.py` (168 lines)
+- `mechanisms/contracts/hashing.py` (181 lines)
+- `mechanisms/contracts/junction_families.py` (2 lines)
+- `mechanisms/contracts/keypoint_classes.py` (262 lines)
+- `mechanisms/contracts/m70_digests.py` (50 lines)
+- `mechanisms/contracts/place_key.py` (127 lines)
+- `mechanisms/contracts/population.py` (508 lines)
+- `mechanisms/contracts/population_distance.py` (503 lines)
+- `mechanisms/contracts/quantize.py` (138 lines)
+- `mechanisms/contracts/registries.py` (2174 lines)
+- `mechanisms/contracts/schema.py` (2346 lines)
+- `mechanisms/contracts/slots.py` (363 lines)
+- `mechanisms/contracts/spatial.py` (107 lines)
+- `mechanisms/contracts/types.py` (903 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -33,105 +33,916 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:concept_graph.py`
-- block 3: `owned:core/__init__.py`
-- block 4: `owned:core/digests.py`
-- block 5: `owned:core/graded_features.py`
-- block 6: `owned:core/graph_types.py`
-- block 7: `owned:core/hashing.py`
-- block 8: `owned:core/junction_families.py`
-- block 9: `owned:core/keypoint_classes.py`
-- block 10: `owned:core/place_key.py`
-- block 11: `owned:core/population.py`
-- block 12: `owned:core/population_distance.py`
-- block 13: `owned:core/quantize.py`
-- block 14: `owned:core/registries.py`
-- block 15: `owned:core/schema.py`
-- block 16: `owned:core/slots.py`
-- block 17: `owned:core/spatial.py`
-- block 18: `owned:core/types.py`
-- block 19: `owned:matching/m70/contracts.py`
-- block 20: `owned:matching/m70/digests.py`
-- block 21: `owned:matching/m70/geometry_ops.py`
-- block 22: `owned:matching/m70/graph_keys.py`
-- block 23: `owned:parameters/_text.py`
-- block 24: `ext:graph/cache.py:ROOT`
-- block 25: `ext:graph/cache.py:frontend_source_digest`
-- block 26: `ext:graph/recipe.py:ensure_recipe`
-- block 27: `ext:matching/m70/__init__.py:CHANNELS`
-- block 28: `caller:p6ext/runner.py:1`
-- block 29: `caller:p6ext/runner.py:22`
-- block 30: `caller:p6ext/runner.py:82`
-- block 31: `caller:scripts/inspect_channels.py:32`
-- block 32: `caller:scripts/inspect_channels.py:147`
-- block 33: `caller:scripts/inspect_channels.py:705`
-- block 34: `caller:scripts/make_xray_z8b.py:293`
-- block 35: `caller:scripts/make_xray_z8b.py:337`
-- block 36: `caller:graph/build.py:14`
-- block 37: `caller:graph/build.py:102`
-- block 38: `caller:graph/build.py:141`
-- block 39: `caller:graph/cache.py:1`
-- block 40: `caller:graph/cache.py:29`
-- block 41: `caller:graph/higher.py:1`
-- block 42: `caller:graph/higher.py:35`
-- block 43: `caller:graph/observation.py:1`
-- block 44: `caller:graph/observation.py:25`
-- block 45: `caller:graph/observation.py:54`
-- block 46: `caller:lenses/base.py:1`
-- block 47: `caller:lenses/base.py:25`
-- block 48: `caller:lenses/base.py:81`
-- block 49: `caller:lenses/chain_lens.py:33`
-- block 50: `caller:lenses/chain_lens.py:180`
-- block 51: `caller:lenses/chain_lens.py:260`
-- block 52: `caller:lenses/corner_lens.py:18`
-- block 53: `caller:lenses/corner_lens.py:103`
-- block 54: `caller:lenses/corner_lens.py:197`
-- block 55: `caller:lenses/derived_base.py:1`
-- block 56: `caller:lenses/derived_base.py:46`
-- block 57: `caller:lenses/derived_base.py:87`
-- block 58: `caller:lenses/derived_common.py:1`
-- block 59: `caller:lenses/derived_common.py:61`
-- block 60: `caller:lenses/derived_common.py:263`
-- block 61: `caller:lenses/keypoints.py:622`
-- block 62: `caller:lenses/keypoints.py:678`
-- block 63: `caller:lenses/peak_lens.py:1`
-- block 64: `caller:lenses/peak_lens.py:66`
-- block 65: `caller:lenses/v2.py:3`
-- block 66: `caller:lenses/v2.py:32`
-- block 67: `caller:lenses/v2.py:270`
-- block 68: `caller:lenses/v4.py:4`
-- block 69: `caller:lenses/v4.py:34`
-- block 70: `caller:lenses/v4.py:68`
-- block 71: `caller:matching/m70/bundle3d.py:8`
-- block 72: `caller:matching/m70/bundle3d.py:131`
-- block 73: `caller:matching/m70/continuity.py:1`
-- block 74: `caller:matching/m70/continuity.py:20`
-- block 75: `caller:matching/m70/continuity.py:140`
-- block 76: `caller:matching/m70/correspondence.py:1`
-- block 77: `caller:matching/m70/correspondence.py:19`
-- block 78: `caller:matching/m70/correspondence.py:65`
-- block 79: `caller:matching/m70/correspondence_assign.py:11`
-- block 80: `caller:matching/m70/correspondence_assign.py:47`
-- block 81: `caller:matching/m70/correspondence_proposals.py:11`
-- block 82: `caller:matching/m70/correspondence_proposals.py:87`
-- block 83: `caller:matching/m70/correspondence_proposals.py:120`
-- block 84: `caller:matching/m70/correspondence_refine.py:10`
-- block 85: `caller:matching/m70/correspondence_refine.py:158`
-- block 86: `caller:matching/m70/correspondence_refine.py:191`
-- block 87: `caller:matching/m70/correspondence_score.py:10`
-- block 88: `caller:matching/m70/correspondence_score.py:55`
-- block 89: `caller:matching/m70/correspondence_score.py:113`
-- block 90: `caller:matching/m70/dorsal.py:9`
-- block 91: `caller:matching/m70/dorsal.py:41`
-- block 92: `caller:matching/m70/dorsal.py:81`
-- block 93: `caller:matching/m70/placemap.py:1`
-- block 94: `caller:matching/m70/placemap.py:16`
-- block 95: `caller:matching/m70/placemap.py:52`
-- block 96: `caller:matching/m70/placemap_frame.py:3`
-- block 97: `caller:matching/m70/placemap_frame.py:132`
-- block 98: `__PINS__`
+- block 2: `owned:mechanisms/contracts/__init__.py`
+- block 3: `owned:mechanisms/contracts/_text.py`
+- block 4: `owned:mechanisms/contracts/concept_graph.py`
+- block 5: `owned:mechanisms/contracts/contracts.py`
+- block 6: `owned:mechanisms/contracts/digests.py`
+- block 7: `owned:mechanisms/contracts/geometry_ops.py`
+- block 8: `owned:mechanisms/contracts/graded_features.py`
+- block 9: `owned:mechanisms/contracts/graph_keys.py`
+- block 10: `owned:mechanisms/contracts/graph_types.py`
+- block 11: `owned:mechanisms/contracts/hashing.py`
+- block 12: `owned:mechanisms/contracts/junction_families.py`
+- block 13: `owned:mechanisms/contracts/keypoint_classes.py`
+- block 14: `owned:mechanisms/contracts/m70_digests.py`
+- block 15: `owned:mechanisms/contracts/place_key.py`
+- block 16: `owned:mechanisms/contracts/population.py`
+- block 17: `owned:mechanisms/contracts/population_distance.py`
+- block 18: `owned:mechanisms/contracts/quantize.py`
+- block 19: `owned:mechanisms/contracts/registries.py`
+- block 20: `owned:mechanisms/contracts/schema.py`
+- block 21: `owned:mechanisms/contracts/slots.py`
+- block 22: `owned:mechanisms/contracts/spatial.py`
+- block 23: `owned:mechanisms/contracts/types.py`
+- block 24: `ext:mechanisms/fixed_features/cache.py:ROOT`
+- block 25: `ext:mechanisms/fixed_features/cache.py:frontend_source_digest`
+- block 26: `ext:mechanisms/fixed_features/recipe.py:ensure_recipe`
+- block 27: `caller:mechanisms/orchestrator/runner.py:1`
+- block 28: `caller:mechanisms/orchestrator/runner.py:20`
+- block 29: `caller:mechanisms/orchestrator/runner.py:77`
+- block 30: `caller:scripts/inspect_channels.py:28`
+- block 31: `caller:scripts/inspect_channels.py:99`
+- block 32: `caller:scripts/inspect_channels.py:131`
+- block 33: `caller:scripts/make_xray_z8b.py:293`
+- block 34: `caller:scripts/make_xray_z8b.py:337`
+- block 35: `caller:scripts/pc_eval_build_f.py:1`
+- block 36: `caller:scripts/pc_eval_build_f.py:35`
+- block 37: `caller:scripts/pc_eval_build_f.py:163`
+- block 38: `caller:scripts/pc_eval_build_h.py:32`
+- block 39: `caller:scripts/pc_eval_build_h.py:180`
+- block 40: `caller:scripts/pc_eval_build_h.py:219`
+- block 41: `caller:core/hashing.py:1`
+- block 42: `caller:core/population.py:1`
+- block 43: `caller:core/quantize.py:1`
+- block 44: `caller:core/registries.py:1`
+- block 45: `caller:core/types.py:1`
+- block 46: `caller:mechanisms/attention_memory/attention_wiring.py:5`
+- block 47: `caller:mechanisms/attention_memory/attention_wiring.py:53`
+- block 48: `caller:mechanisms/attention_memory/attention_wiring.py:98`
+- block 49: `caller:mechanisms/channels_placemap/continuity.py:1`
+- block 50: `caller:mechanisms/channels_placemap/continuity.py:20`
+- block 51: `caller:mechanisms/channels_placemap/continuity.py:137`
+- block 52: `caller:mechanisms/channels_placemap/placemap.py:1`
+- block 53: `caller:mechanisms/channels_placemap/placemap.py:16`
+- block 54: `caller:mechanisms/channels_placemap/placemap.py:51`
+- block 55: `caller:mechanisms/channels_placemap/placemap_frame.py:3`
+- block 56: `caller:mechanisms/channels_placemap/placemap_frame.py:126`
+- block 57: `caller:mechanisms/channels_placemap/placemap_frame.py:315`
+- block 58: `caller:mechanisms/channels_placemap/placemap_readouts.py:2`
+- block 59: `caller:mechanisms/channels_placemap/placemap_readouts.py:109`
+- block 60: `caller:mechanisms/channels_placemap/placemap_readouts.py:139`
+- block 61: `caller:mechanisms/channels_placemap/placemap_v2_precompute.py:3`
+- block 62: `caller:mechanisms/channels_placemap/placemap_v2_precompute.py:34`
+- block 63: `caller:mechanisms/channels_placemap/placemap_v2_precompute.py:66`
+- block 64: `caller:mechanisms/consensus/consensus.py:245`
+- block 65: `caller:mechanisms/contours_ownership/chain_formation.py:542`
+- block 66: `caller:mechanisms/contours_ownership/chain_formation.py:580`
+- block 67: `caller:mechanisms/contours_ownership/chain_formation.py:693`
+- block 68: `caller:mechanisms/contours_ownership/chain_polylines.py:26`
+- block 69: `caller:mechanisms/contours_ownership/chain_polylines.py:174`
+- block 70: `caller:mechanisms/contours_ownership/chain_polylines.py:487`
+- block 71: `caller:mechanisms/contours_ownership/fragment_ownership.py:54`
+- block 72: `caller:mechanisms/contours_ownership/fragment_ownership.py:86`
+- block 73: `caller:mechanisms/contours_ownership/fragment_ownership.py:143`
+- block 74: `caller:mechanisms/diagnostics_eval/evaluation.py:13`
+- block 75: `caller:mechanisms/diagnostics_eval/evaluation.py:167`
+- block 76: `caller:mechanisms/diagnostics_eval/evaluation.py:213`
+- block 77: `caller:mechanisms/enclosure/interior_field.py:1`
+- block 78: `caller:mechanisms/enclosure/interior_field.py:44`
+- block 79: `caller:mechanisms/enclosure/interior_field.py:75`
+- block 80: `caller:mechanisms/fixed_features/_anchors.py:1`
+- block 81: `caller:mechanisms/fixed_features/_anchors.py:33`
+- block 82: `caller:mechanisms/fixed_features/base.py:1`
+- block 83: `caller:mechanisms/fixed_features/base.py:41`
+- block 84: `caller:mechanisms/fixed_features/base.py:90`
+- block 85: `caller:mechanisms/fixed_features/build.py:14`
+- block 86: `caller:mechanisms/fixed_features/build.py:102`
+- block 87: `caller:mechanisms/fixed_features/build.py:141`
+- block 88: `caller:mechanisms/fixed_features/cache.py:1`
+- block 89: `caller:mechanisms/fixed_features/cache.py:29`
+- block 90: `caller:mechanisms/fixed_features/chain_lens.py:5`
+- block 91: `caller:mechanisms/fixed_features/chain_lens.py:108`
+- block 92: `caller:mechanisms/fixed_features/chain_lens.py:177`
+- block 93: `caller:mechanisms/fixed_features/derived_common.py:1`
+- block 94: `caller:mechanisms/fixed_features/derived_common.py:54`
+- block 95: `caller:mechanisms/fixed_features/derived_common.py:256`
+- block 96: `caller:mechanisms/fixed_features/filters.py:4`
+- block 97: `__PINS__`
 
-### `concept_graph.py:1-269`
+### `mechanisms/contracts/__init__.py:1-0`
+
+```python
+
+```
+
+### `mechanisms/contracts/_text.py:1-800`
+
+```python
+"""Runtime defaults for perception, graph binding and structural matching."""
+from __future__ import annotations
+
+import math
+import os
+from typing import Dict, Optional, Tuple
+
+
+EPSILON = 1e-9
+
+
+THETA_ACT_MAX = 0.9
+
+THETA_ACT_FLOOR = 0.05
+
+
+BETA_W = 0.99  # Spec: β_edge
+
+
+TAU_EDGE_INACTIVE = 500  # Pruning threshold per edge type
+
+
+PRESENCE_EMA_BETA = 0.9              # presence EMA decay (all lenses)
+
+ORIENTATION_N_THETA = 24
+
+# Elongation bins over [0, 1].
+ORIENTATION_N_ELONG = 5
+
+# Above this elongation (near-circular region), the major axis is
+# ill-defined and the lens skips the entity.
+ORIENTATION_ELONG_SKIP = 0.9
+
+
+ORIENTATION_GRADIENT_MIN = 0.035
+
+ORIENTATION_SEGMENT_TARGET_N = 6
+
+ORIENTATION_SEGMENT_MIN_ARC = 4.0
+
+ORIENTATION_SEGMENT_MAX_PER_REGION = 8
+
+ORIENTATION_SEGMENT_N_ARC = 8
+
+ORIENTATION_SEGMENT_ARC_MAX = 32.0
+
+ORIENTATION_SEGMENT_N_POS = 8
+
+ORIENTATION_SEGMENT_MIN_POLYLINE = 12
+
+CHAIN_MIN_POLYLINE = 8
+
+T_JUNCTION_MAX_GAP = 6.0
+
+T_JUNCTION_MAX_PERP_DEV = 0.5
+
+T_JUNCTION_MIN_FOREIGN_ARC = 10.0
+
+CURVATURE_SIGMA_THETA = 0.3
+
+CURVATURE_MIN_DELTA_THETA = 0.05
+
+OCCLUSION_MIN_CONFIDENCE = 0.4
+
+
+OCCLUSION_3D_SIGMA_DEPTH = 0.20
+
+# All unmeasured priors, not tuned (futurework6.md §Stage 3).
+# Per-source trust applied to depth-constraint effective weights before cycle
+# invalidation; T-junctions are trusted above border-ownership votes.
+DEPTH_SOURCE_TRUST = {"tjunction": 1.0, "border_ownership": 0.5}
+
+DEPTH_BO_MIN_STRENGTH = 0.15
+
+# Pasupathy & Connor object-centred polar fragments: target arc length as a
+# fraction of the object envelope radius, and the Menger-curvature clamp.
+CONTOUR_FRAGMENT_LEN_FRAC = 0.35
+
+CONTOUR_FRAGMENT_KAPPA_CAP = 8.0
+
+
+# Angular tolerance: signal falls off as exp(-(Δθ/σ_θ)²), Δθ in radians.
+ORIENTATION_CONTINUITY_SIGMA_THETA = 0.3
+
+ORIENTATION_CONTINUITY_SIGMA_P_FRAC = 1.0
+
+# Along-axis gap decay as a multiple of scene L_med.
+ORIENTATION_CONTINUITY_TAU_GAP_FRAC = 2.0
+
+ORIENTATION_CONTINUITY_RANGE_TAU_MULT = 2.0      # search radius = this x tau_gap
+
+ORIENTATION_CONTINUITY_PORT_MIN_SIGNAL = 0.05    # floor for a port to count as supported
+
+ORIENTATION_CONTINUITY_MUTUAL_FLOOR = 0.7        # signal factor for non-mutual winners
+
+ORIENTATION_CONTINUITY_BIPOLE_STRONG = 0.4       # sqrt(s_fwd*s_bwd) cut for "strong interior"
+
+ORIENTATION_CONTINUITY_POLARITY_FLIP_GAIN = 1.0  # 1.0 = polarity is slot-only, no signal effect
+
+ORIENTATION_ANGLE_RELATION_SIGMA_THETA = math.pi / 12.0
+
+ORIENTATION_ANGLE_RELATION_KAPPA = 1.0
+
+# SIMILARITY_MODE selects TypedSignature.similarity implementation.
+# Read at import of parameters.py (restart required to change).
+SIMILARITY_MODE: str = os.environ.get("SIMILARITY_MODE", "gaussian")
+
+POPULATION_CODING_ENABLED: bool = os.environ.get(
+    "POPULATION_CODING_ENABLED", "1").strip().lower() not in ("0", "false", "no", "")
+
+EDGE_POPULATION_CODING_ENABLED: bool = os.environ.get(
+    "EDGE_POPULATION_CODING_ENABLED", "1").strip().lower() not in ("0", "false", "no", "")
+
+# Sigma fallback for range-0 slots (e.g. BOUNDARY_ANCHORED slot 2).
+SIGMA_FALLBACK_FOR_RANGE0: float = float(os.environ.get("SIGMA_FALLBACK_FOR_RANGE0", "5.0"))
+
+HIGHER_LENS_ENABLED: bool = True
+
+SPINE_IDENTITY_UNIFIED: bool = os.environ.get(
+    "SPINE_IDENTITY_UNIFIED", "1") != "0"
+
+JUNCTION_FAMILY_SPLIT: bool = os.environ.get(
+    "JUNCTION_FAMILY_SPLIT", "1") != "0"
+
+ORIENTATION_SPINE_WIRED: bool = os.environ.get(
+    "ORIENTATION_SPINE_WIRED", "1") != "0"
+
+ORIENTATION_SPINE_EXTRA: Tuple[Tuple[str, str], ...] = ()
+
+ORIENTATION_PIXEL_ANCHORS: bool = os.environ.get(
+    "ORIENTATION_PIXEL_ANCHORS", "1") != "0"
+
+FE_SUBPIXEL_GABOR_ANCHOR: bool = os.environ.get(
+    "FE_SUBPIXEL_GABOR_ANCHOR", "0") != "0"
+
+FE_KEYPOINTS: bool = os.environ.get("FE_KEYPOINTS", "0") != "0"
+
+FE_PLACE_LAYER: bool = os.environ.get("FE_PLACE_LAYER", "0") != "0"
+
+# Lenses minted per PLACE.  Attribute lenses are deliberately NOT here: an
+# attribute describes what a place is like, so folding its detections is right.
+PLACE_LAYER_LENSES: Tuple[str, ...] = ("Orientation", "OrientationPol",
+                                       "Texture", "Color",
+                                       "Contour", "Boundary",
+                                       "CornerPoint", "Blob", "BoundaryArc")
+
+ORIENTATION_ANCHOR_WINDOW_FRAC: float = float(os.environ.get(
+    "ORIENTATION_ANCHOR_WINDOW_FRAC", "0.625"))
+
+ORIENTATION_ANCHOR_RF_FRAC: float = float(os.environ.get(
+    "ORIENTATION_ANCHOR_RF_FRAC", "1.5"))
+
+ORIENTATION_ANCHOR_FOLLOW_RF_RATIO: float = float(os.environ.get(
+    "ORIENTATION_ANCHOR_FOLLOW_RF_RATIO", "0.5"))
+
+CONTOUR_SPINE_MAP: bool = os.environ.get("CONTOUR_SPINE_MAP", "1") != "0"
+
+KAPPA_SURROUND_SUPPRESS = 1.5
+
+KAPPA_CONTOUR_CONTINUITY = 2.0
+
+KAPPA_JUNCTION_CONTOUR = 2.5
+
+# B.4 surround suppression similarity gate (dimensionless; not a radius).
+THETA_SURROUND_SUPPRESS: float = 0.9
+
+THETA_CONTOUR_EDGE: float = 0.15
+
+# B.12 per-step pair caps that bound the O(n^2) emitter loops.
+MAX_CONTOUR_PAIRS_PER_STEP: int = 2000
+
+MAX_JUNCTION_CONTOUR_PAIRS: int = 2000
+
+
+CONTOUR_N_SEQ: int = 20
+
+CONTOUR_SEQ_LEVELS: int = 9                 # odd: zero sits on the centre level
+
+CONTOUR_CORNER_TURN_FRAC: float = 0.25      # corner if |turn| > 0.25 * pi
+
+CONTOUR_TOTAL_TURN_MAX: float = 8.0 * math.pi
+
+CONTOUR_GEOM_BAND_BINS: int = 3             # corners within this many bins of 90 deg use geometry
+
+BO_TEXTURE_BIN_MAX: float = 9.0
+
+BO_RICHNESS_FALLBACK: float = 0.0
+
+BO_CURVATURE_WEIGHT: float = 0.4
+
+BO_TEXTURE_WEIGHT: float = 0.3
+
+BO_COLOR_WEIGHT: float = 0.2
+
+BO_GRAVITY_WEIGHT: float = 0.1
+
+BO_CUE_SCALE: float = 2.0
+
+BO_GRAVITY_SCALE: float = 10.0
+
+BO_FRAGMENT_OWNERSHIP_ENABLED: bool = True
+
+# Chain-wide consensus: the per-member estimate is blended along the contour
+# (moving average) before it may switch side. A flip is allowed only at a
+# corner (|signed turn| above BO_CORNER_FLIP_MIN_TURN) or a junction member;
+# elsewhere a lone opposite member is absorbed into its neighbours.
+BO_CONSENSUS_WINDOW_FRAC: float = 0.25
+
+BO_CORNER_FLIP_MIN_TURN: float = 0.5
+
+# Partner search (edge derivation). Radius is a multiple of the fragment's own
+# flank offset (scale-relative); close same-chain neighbours inside
+# BO_PARTNER_EXCLUDE_NEIGHBOURS are never partners, but a circle's far side
+# (many members away) still pairs.
+BO_PARTNER_RADIUS_SCALE: float = 2.0
+
+BO_PARTNER_EXCLUDE_NEIGHBOURS: int = 2
+
+BO_CALIBRATION_SLOPE: float = 1.0
+
+BO_CALIBRATION_INTERCEPT: float = 0.0
+
+# Enclosure (interior-field difference across the edge) is sampled at several
+# scales, in multiples of INTERIOR_PROBE_PX. This replaces a separate
+# surroundedness weight with a multi-scale enclosure term.
+BO_SURROUND_PROBES: tuple = (1.0, 2.0, 4.0)
+
+# Log-odds weights for the ownership vote. Derived by logistic fit on a
+# synthetic ground-truth corpus (diagnostics/_round10_C_fit.py), never from a
+# score. Contrast polarity is deliberately NOT a voter: V2 ownership is largely
+# polarity-independent, so polarity stays a linking/descriptor property.
+BO_LOGODDS_WEIGHTS: dict = {"convexity": 1.0, "enclosure": 1.2, "t_junction": 0.8}
+
+
+# Color distance scale (RGB in [0, 1]³). Signal term exp(-d/σ_c).
+SURFACE_GROUPING_SIGMA_C = 0.2
+
+# Texture distance scale (2-dim quantized roughness/isotropy in [0, 1]²).
+SURFACE_GROUPING_SIGMA_T = 0.3
+
+# Absolute floor: candidate pairs below this raw signal are dropped
+# before max-normalization.
+SURFACE_GROUPING_MIN_SIGNAL = 0.05
+
+# Spread gate: if max(signal) - min(signal) across candidates is below
+# this, no edges are emitted (all-equal means nothing to discriminate).
+SURFACE_GROUPING_SPREAD_MIN = 0.05
+
+SURFACE_GROUPING_RADIUS_MULT = 1.5
+
+SURFACE_GROUPING_MAX_NORMAL_DEG = 30.0
+
+SURFACE_GROUPING_MAX_MATERIAL_DIFF = 0.30
+
+CONTACT_R_MED_BOOTSTRAP = 1.0  # §1.12 CONTACT bootstrap default
+
+TOPOLOGY_K_MAX = 4  # K_TOPOLOGY
+
+DEGREE_KAPPA = 1.5
+
+DEGREE_RADIUS_FLOOR = 1e-6
+
+
+Q_T = 1.0  # Time quantization
+
+
+THETA_CHANNEL_BASE_INIT = 0.15  # Lowered from 0.5. §2.7 thresholds must
+
+DELTA_CHANNEL_HYST = 0.02
+
+KAPPA_CHANNEL_THETA = 0.05
+
+RHO_CHANNEL_TARGET = 0.2
+
+ETA_CTX_CHANNEL = 0.05
+
+ETA_FAT_CHANNEL = 0.05
+
+BETA_F_CHANNEL = 0.95
+
+KAPPA_C_CHANNEL = 0.05
+
+KAPPA_R_CHANNEL = 0.05
+
+THETA_CHANNEL_MIN = 0.05        # Lowered from 0.1. A silent channel's
+
+THETA_CHANNEL_MAX = 0.9
+
+
+# [U31 / S2b] The graded population DISTANCE (core/population_distance.py)
+# as the edge-parameter metric, over the 8 U30 categories.  DARK: it changes
+# every v2 edge score, so it is switchable now and measured before any default
+# flip.  Legacy EdgeType classes never take this path.
+MATCHER_USE_POPULATION_DISTANCE: bool = True
+
+# Coverage/confidence factor: one measured axis must not read as four.
+# final = raw_similarity * (floor + (1 - floor) * measured_weight_fraction)
+MATCHER_POP_DIST_COVERAGE_FLOOR: float = 1.0  # 1.0 = absent axes neutral
+
+# Aggregation over measured axes: "mean" (compensatory) or "min" (a single
+# decisive-axis mismatch cannot be outvoted).
+MATCHER_POP_DIST_AGG: str = "mean"
+
+DENSE_NORMALISER: str = "local"
+
+VIEWGRAPH_DROP_CLASSES: Tuple[str, ...] = ()
+
+
+EDGE_UNPARAMETERISED_STRUCTURAL_MATCH: bool = True
+
+EDGE_UNMEASURED_IS_NOT_EVIDENCE: bool = True
+
+
+D_MAX = 10
+
+
+GABOR_N_THETA = 12
+
+GABOR_N_SF = 5
+
+ORIENTATION_RICH_MARGINAL_BINS: int = 60
+
+MAX_M_PREV_SIZE: int = 50_000
+
+GABOR_SF_MIN = 0.06
+
+GABOR_SF_MAX = 0.35
+
+GABOR_SIGMA_X_FRAC = 0.56
+
+GABOR_ASPECT = 0.5
+
+GABOR_KERNEL_MAX = 113
+
+GABOR_KERNEL_SIZE_FROM_MAX_SIGMA: bool = (
+    os.environ.get("GABOR_KERNEL_SIZE_FROM_MAX_SIGMA", "1") == "1"
+)
+
+# Orientation axes use a deliberately narrower tuning curve than the generic
+# DEFAULT_SIGMA_BINS=1.0 (adjacent-bin overlap 0.21 vs 0.61), so a one-bin
+# orientation step is already ~1.8 sigma. Kept as the calibrated value.
+POP_ORIENTATION_SIGMA_BINS: float = 0.566214533525346
+
+# [B.1] SIFT-style histogram clamp threshold
+B1_HIST_CLAMP = 0.2
+
+# [B.1] Minimum phase resultant length for phase-difference computation.
+# Below this, the phase is noise-dominated and differences are meaningless.
+B1_PHASE_R_MIN = 0.1
+
+GABOR_COMPLEX_POOL_RF_FRAC: float = 0.3
+
+# SIGMA_THETA: NO orientation smoothing in the front-end (0.0 = off).
+#   Cross-orientation competition is divisive (B1_NORM_*), not convolutional.
+GABOR_COMPLEX_POOL_SIGMA_THETA: float = 0.0
+
+# PHASE_ACROSS_SIGMA: phase pooling width ACROSS spatial positions (pixels),
+#   used to build pool_phase for the phase-consistency block.
+B1_PHASE_ACROSS_SIGMA: float = 2.0
+
+# [AUDIT #1] Heeger semisaturation on gain-normalised energy (fixed ruler,
+#   not a running max). B1_NORM_SIGMA_THETA: w(90 deg)=0.42.
+B1_NORM_SIGMA: float = 0.05
+
+B1_NORM_SIGMA_THETA: float = 1.2
+
+FFT_KERNEL_THRESHOLD = 31
+
+
+BINDER_COMPLETE_POSITION_MAP = True
+
+
+GRAPH_CONTOUR_SUCCESSOR = True
+
+CONTOUR_LANDMARK_KNN_K = 4
+
+MATERIAL_CLIQUE_KNN_K: int = int(os.environ.get("MATERIAL_CLIQUE_KNN_K", "6"))
+
+#: [M61 / STEP 4a] the MATERIAL DIVERGENCE FLOOR: a boundary between two regions that measure the
+#: SAME material is not a boundary.  The emitter already computes the mean divergence
+#: (`mat`, 0..1); this floor requires it to be at least this before an edge is emitted at all.
+#: 0.0 is OFF (every pair survives), so the flag ships inert.
+MATERIAL_DIVERGENCE_FLOOR: float = float(os.environ.get("MATERIAL_DIVERGENCE_FLOOR", "0.0"))
+
+
+FIELD_THREADS = 4
+
+PYRAMID_N_LEVELS = 4
+
+MIN_PYRAMID_DIM = 16
+
+DIVISIVE_SIGMA = 0.1
+
+DIVISIVE_POOL_RADIUS = 2.0
+
+DIVISIVE_POOL_SIGMA = 2.0
+
+DIVISIVE_W_SPATIAL = 0.7
+
+DIVISIVE_W_CROSS = 0.3
+
+# [B2b — AUDIT #2] Orientation pooling width for the lens across-anchor pool.
+# Formula: w_theta = exp(-0.5*(d_theta / σ)²)  (standard Gaussian).
+# With σ = 1.2: w(90°) = exp(-0.5*((π/2)/1.2)²) ≈ 0.424 — inside the
+#   0.3–0.6 biological band.
+DIVISIVE_SIGMA_THETA = 1.2          # orientation pooling width, radians
+
+FIELD_DIVISIVE_THETA_SELECTIVE: bool = True
+
+DIVISIVE_SIGMA_SF = 0.8             # log2 spatial-frequency width
+
+DIVISIVE_ANISO_POOL_RADIUS = 16.0   # px; NOT DIVISIVE_POOL_RADIUS
+
+COLOR_CONTRAST_RADIUS = 3
+
+ILLUMINANT_TOP_FRAC = 0.1
+
+#: [M53 / C2, D7; M54 / CLOSE-3] Attach already-computed opponent retinex channels on the rich=False
+#: path so Color nodes carry real opponent populations instead of raw-RGB COLOR_LEGACY. Shipped ON.
+OBSERVATION_RETINEX_ON_SPARSE = True
+
+#: [M53 / C3, D9; M54 / CLOSE-3] Orientation-divergence texture barrier in perception.interior_field
+#: so texture-defined boundaries at equal mean luminance and colour still enclose. Shipped ON.
+INTERIOR_TEXTURE_BARRIER = True
+
+#: [M54 / CLOSE-4, C1, D8] Run the oriented quadrature bank on opponent chroma planes (rg, by)
+#: alongside luminance and combine energy via elementwise max so isoluminant colour boundaries
+#: produce oriented responses, contours (PEAK_CHAIN), and dense nodes. Shipped ON.
+CHROMATIC_ORIENTED_BANK = True
+
+
+TEXTURE_BOUNDARY_GABOR: bool = True
+
+
+ORIENTATION_N_CONTRAST = 16
+
+ORIENTATION_MIN_RESPONSE = 0.02
+
+SIMPLE_CELL_GAIN = 0.8
+
+SIMPLE_PHASE_SNR_MIN = 0.4
+
+SIMPLE_SNR_FLOOR = 0.1
+
+# [B.30 Tier-1 Fix A / B.15] |normalized signed phase-0 response|
+# above this classifies the anchor as ON- or OFF-dominant; below, as
+# balanced. Consumed by polarity_lens.PolarityLens._anchor_polarity.
+POLARITY_ON_THRESHOLD = 0.35
+
+
+# [B.46] Retinal ON/OFF front end (draft: retinal_frontend.py).
+# Difference-of-Gaussians center/surround, then half-wave rectified
+# into the ON and OFF channels the Gabor bank runs on separately.
+RETINAL_CENTER_SIGMA = 1.0
+
+RETINAL_SURROUND_MULT = 3.0
+
+
+TEXTURE_MIN_WINDOW = 8
+
+CONTENT_WINDOW_ENERGY_FRAC: float = 0.5
+
+CONTENT_WINDOW_MAX_PX: float = 48.0
+
+CONTENT_CELL_ENERGY_FRAC: float = 0.30
+
+#: [M57 / 3.10] The dense tier's measurement floor on the field's normalised energy.  A cell
+#: whose peak is below this carries no measurable modulation of the adapted luminance, so it
+#: emits NO node.  (Units: the normalised V1 complex energy; a real material reads 0.1-30, the
+#: bank's own float noise on a constant frame reads ~1e-6.)
+CONTENT_CELL_ENERGY_FLOOR: float = 0.01
+
+#: [M57 / 3.10] Keypoint nodes are thinned to the MATERIAL scale: the strongest point within this
+#: many front-end pixels wins.  The detector's own 2 px NMS is right for corners and wrong for a
+#: texture sample (a dozen corner points down one edge are one material).
+CONTENT_KEYPOINT_SEP_PX: float = 8.0
+
+CONTENT_NODE_MAX_PER_KIND: int = 120
+
+
+AF_MAX_DELTA_THETA = math.pi / GABOR_N_THETA
+
+AF_PERP_FRAC = 0.3
+
+AF_LONGITUDINAL_MULT = 3.0
+
+AF_SIGMA_THETA = 0.15
+
+AF_GAIN = 1.0
+
+CONTOUR_PEAK_STRENGTH_CLIP = 29.84
+
+CONTOUR_PEAK_COHERENCE_CLIP = 0.4925
+
+BO_SIGNED_EDGE_ENABLED: bool = True
+
+INTERIOR_EDGE_PENALTY: float = 6.0
+
+INTERIOR_ENCLOSURE_SCALE: float = 3.0
+
+INTERIOR_WORK_SIZE: int = 64
+
+INTERIOR_PROBE_PX: float = 3.0
+
+INTERIOR_FIELD_CACHE_SIZE: int = 8
+
+INTERIOR_EDGE_FLOOR_PCT: float = 95.0
+
+INTERIOR_EDGE_NOISE_K: float = 2.0
+
+INTERIOR_EDGE_SCALE_PCT: float = 90.0
+
+
+COCIRCULAR_MAX_PATH_ANGLE: float = math.pi / 6.0
+
+# [STAGE 7 / PHASE 7] `lenses/v2.py` reads JUNCTION_ARM_CLUSTER_TOL with a
+# fallback of pi/36 and NO declaration anywhere: the knob existed only in the
+# call site.  Declared at the value the fallback already supplied.
+JUNCTION_ARM_CLUSTER_TOL: float = math.pi / 36.0
+
+SETTLE_MAX_ITERS = 6
+
+SETTLE_STABILITY_EPS = 0.02
+
+
+SPATIAL_CELL_MIN = 4.0
+
+EDGE_MIX_GAMMA: float = 0.98            # Per-step temporal mass decay (half-life ~34 steps)
+
+EDGE_MIX_MERGE_TOL: float = 1.0         # Bin tolerance for prototype clustering (L-infinity)
+
+EDGE_MIX_MAX_MODES: int = 4             # Maximum joint modes per edge mixture
+
+# Adaptation scale as a fraction of the short image side. SCENE-SCALE ON
+# PURPOSE: an object must not be its own illuminant estimate. This is the same
+# lesson as the B8 Retinex fix ([AUDIT #14]) -- tying the scale to
+# extraction_scale made large regions divide by themselves.
+LUM_ADAPT_FRAC: float = 0.15
+
+# Semisaturation = L0 + A * local_mean. A=1 maps local-mean luminance to 0.5.
+LUM_ADAPT_A: float = 1.0
+
+# Absolute floor so TRUE BLACK STAYS BLACK (without it, 0 maps to 0/TINY=0
+# anyway, but the floor is what bounds the response slope near zero).
+LUM_ADAPT_L0: float = 0.02
+
+LENS_POOL_NORMALIZE: bool = True
+
+LENS_POOL_PRIOR_MASS: float = 1.0
+
+B2_COS_SIGMA_SF: float = 0.8
+
+# [B18] Noise floor, expressed as a fraction of gain-normalised energy. Below
+# this the filter is responding to numerical noise, not structure. MUST be
+# re-measured after B19 lands: adaptation halves the mean energy, so a floor
+# calibrated on raw luminance silently discards real signal.
+B18_NOISE_FLOOR: float = 0.01
+
+B18_SIGMA0: float = 0.02         # semisaturation floor
+
+B18_W_CENTER: float = 1.0        # weight of the (theta, sf) cross-channel pool
+
+B18_W_SURROUND: float = 1.0      # weight of the spatial surround
+
+# Surround sigma = RATIO x typical RF sigma, derived from the bank rather than
+# hard-coded, so it tracks multi-scale banks automatically.
+B18_SURROUND_RATIO: float = 3.0
+
+ENDSTOP_FLANK_KAPPA: float = 1.5
+
+ENDSTOP_ENERGY_FRAC: float = 0.25
+
+ENDSTOP_DOUBLE_RATIO: float = 0.6
+
+ENDSTOP_EPS: float = 1e-6
+
+ENDSTOP_NMS_MULT: float = 2.0
+
+ENDSTOP_RIM_FRAC: float = 1.0
+
+ORIENTATION_PHASE_BINS: int = 24
+
+ORIENTATION_CONTRAST_BINS: int = 8
+
+ORIENTATION_C50: float = 0.5
+
+
+JUNCTION_COLLINEAR_TOL: float = math.pi / 6.0  # radians (30 deg) for T/X collinearity
+
+JUNCTION_STAR_TOL: float = math.pi / 12.0      # radians (15 deg) base tolerance for Star uniformity
+
+JUNCTION_SATURATION_ARMS: int = 4              # Arm count where z saturates to 1.0
+
+KAPPA_JUNCTION_RADIUS: float = 2.0
+
+COLOR_LUM_BINS: int = 8
+
+COLOR_RG_BINS: int = 16
+
+COLOR_BY_BINS: int = 12
+
+COLOR_SAT_BINS: int = 8
+
+COLOR_HUE_BINS: int = 16  # Circular -> range 8.0
+
+COLOR_RETINEX_SIGMA_FINE_RATIO: float = 1.0   # L/M channels (fine detail)
+
+COLOR_RETINEX_SIGMA_COARSE_RATIO: float = 4.0 # S channels (coarse detail)
+
+COLOR_LOG_OPPONENT_ALPHA_LM: float = 1.5
+
+COLOR_LOG_OPPONENT_ALPHA_S: float = 2.5 * 1.8  # = 4.5
+
+COLOR_BY_WEIGHT: float = 1.8
+
+COLOR_SAT_SCALE: float = 3.0
+
+COLOR_ILLUM_FRAC: float = 0.25
+
+COLOR_ACHROMATIC_EPS: float = 0.02
+
+CURVE_COMPLEX_PARALLEL_TOL_RAD: float = math.pi / 12.0
+
+CURVE_COMPLEX_TEMPLATE_BINS: int = 8
+
+REGION_SHAPE_CURV_BINS: int = 16
+
+REGION_SHAPE_HIST_LEVELS: int = 8
+
+REGION_SHAPE_AREA_BINS: int = 8
+
+REGION_SHAPE_ASPECT_BINS: int = 8
+
+SYM_RESAMPLE_N: int = 48
+
+SYM_N_AXES: int = 12
+
+SYM_TAU: float = 0.20
+
+SYM_FOLD_THRESHOLD: float = 0.80
+
+SYM_ISOTROPIC_SPREAD: float = 0.05
+
+SYM_AXIS_UNDEFINED_BIN: int = 12
+
+KAPPA_ILLUSORY_MAX_GAP: float = 6.0
+
+ILLUSORY_ANGLE_TOL_RAD: float = math.pi / 12.0
+
+ILLUSORY_MAX_CANDIDATES: int = 1000
+
+# Cross-type polymorphic family projection penalty (10% discount)
+EDGE_CROSS_FAMILY_PRIOR: float = float(
+    os.environ.get("EDGE_CROSS_FAMILY_PRIOR", "0.90")
+)
+
+FRONT_END_REF_DIAGONAL_PX: float = 362.0386719678744  # sqrt(256^2 + 256^2)
+
+CONTOUR_SIGMA_THETA: float = 0.45
+
+CONTOUR_SIGMA_DIST: float = 3.5
+
+CONTOUR_COS_POWER: float = 2.0
+
+CONTOUR_STRENGTH_THRESHOLD: float = 0.12
+
+CONTOUR_MIN_LENGTH: int = 12
+
+CONTOUR_MAX_TRACING_STEPS: int = 350
+
+CONTOUR_MAX_SEEDS: int = 180
+
+CONTOUR_INTERIOR_PERCENTILE: float = 99.5
+
+CONTOUR_MIN_ABS_STRENGTH: float = 1e-3
+
+# [Phase 2 / contour field] V1/V2/V4 field parameters.
+# Declared here so they are auditable and tunable rather than buried as
+# getattr defaults inside perception/contour_field.py.
+PEAK_RIDGE_SPACING_FRAC: float = 1.0
+
+# Relative peak gate (fraction of the summed-integration maximum).
+PEAK_MIN_INTEGRATION_FRAC: float = 0.15
+
+PEAK_MIN_INTEGRATION_ABS: float = 0.048
+
+COCIRCULAR_WIDE_SIGMA_FRAC: float = 2.0
+
+COCIRCULAR_WEIGHT: float = 0.25
+
+ENDSTOP_MAX_RADIUS_FRAC: float = 2.0
+
+# k for the endstopped-MAP floor: a sample is evidence only if the channel's
+# own map slice clears max(med + k*MAD, EPS_Q).
+ENDSTOP_ENERGY_K: float = 3.0
+
+ENDSTOP_EPS_Q: float = 0.00595069462503979
+
+CURVATURE_MAX_RADIUS_FRAC: float = 2.0
+
+PEAK_ANCHOR_BASE: int = 1_000_000_000
+
+# Chain anchors are offset from the peak base by this much so that a chain
+# ordinal can never collide with a peak index (peak indices are bounded by
+# the frame's peak count, far below this).
+CHAIN_ANCHOR_OFFSET: int = 100_000
+
+# [Phase 1 / singular points] Corner anchors form a third disjoint band above
+# the peak and chain bands so a corner ordinal cannot collide with either.
+CORNER_ANCHOR_OFFSET: int = 200_000
+
+# Minimum boundary turn for a chain vertex to be a corner rather than smooth
+# curvature (radians). ~34 deg: a structural sharp/smooth separation, not a
+# tuned detection threshold -- a right-angle corner is pi/2 (~1.57), a gentle
+# bend is well under this.
+CORNER_MIN_TURN: float = 0.60
+
+
+#: [L4] Corner turn threshold (degrees) for a CONTOUR_PEAK to count as a
+#: vertex: the chain tangent must turn this far against a chain-neighbour.
+#: Pre-registered from the tracer calibration (consecutive-peak angle q0.90).
+
+FE_SUBPIXEL_PEAK_POS: bool = False
+
+#: [L4] Corner de-duplication radius (px): two detected corners closer than
+#: this are one vertex (a box corner often carries two nearby turning peaks).
+
+
+#: [1a] Soft binder channel gate: replace the norm_sig >= threshold pass/fail
+#: with a weight in [0,1] rising smoothly across a band around the threshold.
+#: [FINAL CHECK G] turned ON by default: B (edge stability) passes (both
+#: families KEPT, preservation ~0.88, beats_null).
+FE_SOFT_CHANNEL_GATE: bool = True
+
+
+#: [1c] Signal percentile used to normalize candidate signals (instead of the
+#: maximum).  Derived on DEV from signal stability; q0.95 by the stated rule.
+FE_SOFT_GATE_PERCENTILE: float = 0.95
+
+#: [1c] Band half-width around the threshold (in normalized-signal units).
+#: Derived on DEV as the typical change in a counterpart candidate's measured
+#: value between a scene and its +2px shift.
+FE_SOFT_GATE_BAND: float = 0.10
+
+#: [1c] Absolute noise floor added to every graded weight.  Derived on DEV
+#: from blank/null-frame candidate values.
+FE_SOFT_GATE_NOISE_FLOOR: float = 0.05
+
+#: [1a] When True, the graded weight also becomes the edge's signal weight
+#: (not only the EdgeParams.confidence slot), so weight-aware downstream
+#: paths see it.  Old graphs without weights use the stated default (1.0).
+FE_SOFT_GATE_EDGE_WEIGHT: bool = True
+
+FE_SOFT_GATE_CENTRE_SHIFT: float = 0.0
+
+
+#: [2] Dimension of each symbol's fixed random vector.
+
+#: [2] Fixed self_weight on a node's own address term (stops a weak edge from
+#: being normalized up to full strength).
+
+#: [2] Number of WL levels kept (1..3), mirroring the existing L6 flag.
+
+
+GREY_FORM: str = os.environ.get("GREY_FORM", "linear")
+
+KP_GRADED_SIMILARITY: bool = os.environ.get(
+    "KP_GRADED_SIMILARITY", "0") != "0"
+
+KP_GRADED_VARIANT: str = os.environ.get("KP_GRADED_VARIANT", "wide")
+
+#: [M16] The POPULATION arm's tuning (core/keypoint_classes.POPULATION_SPECS).
+#: Measured on FIT, same cells: theta-sigma 1 bin with weights (8,1,1) 0.942;
+#: (4,1,2) 0.956; theta-sigma 2 bins (8,1,1) 0.952; **theta-sigma 2 bins (4,1,2)
+#: 0.959** -> "theta2-balanced".  This is the arm the mission ships.
+KP_GRADED_POP_VARIANT: str = os.environ.get(
+    "KP_GRADED_POP_VARIANT", "theta2-balanced")
+
+KP_GRADED_POPULATION: bool = os.environ.get(
+    "KP_GRADED_POPULATION", "0") != "0"
+
+
+KP_POPULATION_PAYLOAD_STRICT: bool = os.environ.get(
+    "KP_POPULATION_PAYLOAD_STRICT", "0") != "0"
+
+BOUNDARY_CIRCULARITY_RADIAL: bool = os.environ.get(
+    "BOUNDARY_CIRCULARITY_RADIAL", "1") != "0"
+
+
+KP_ANISOTROPY_RATIO: bool = os.environ.get("KP_ANISOTROPY_RATIO", "1") != "0"
+
+KP_NOISE_FLOOR_K: float = float(os.environ.get("KP_NOISE_FLOOR_K", "6.0"))
+
+INTERIOR_EDGE_ABS_MIN: float = float(os.environ.get("INTERIOR_EDGE_ABS_MIN", "%.10f" % (0.5 / 255.0)))
+
+INTERIOR_CHROMA_BARRIER: bool = os.environ.get("INTERIOR_CHROMA_BARRIER", "1") != "0"
+
+LENS_AREA_FROM_SHAPE: bool = os.environ.get("LENS_AREA_FROM_SHAPE", "1") != "0"
+
+LENS_ANCHOR_RESOLUTION: bool = os.environ.get("LENS_ANCHOR_RESOLUTION", "1") != "0"
+
+```
+
+### `mechanisms/contracts/concept_graph.py:1-269`
 
 ```python
 """Pattern nodes and typed edges recorded by the image graph writer."""
@@ -142,11 +953,11 @@ from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from typing import Any
 
-import parameters as P
-from core.population import merge_populations
-from core.registries import SELF_BINDER_TYPES, get_population_axes
-from core.schema import EdgeParams, EdgeParamsMixture
-from core.types import EdgeType, TypedSignature
+import mechanisms.contracts._text as P
+from mechanisms.contracts.population import merge_populations
+from mechanisms.contracts.registries import SELF_BINDER_TYPES, get_population_axes
+from mechanisms.contracts.schema import EdgeParams, EdgeParamsMixture
+from mechanisms.contracts.types import EdgeType, TypedSignature
 
 
 class ConceptFamily(Enum):
@@ -406,13 +1217,869 @@ class ConceptGraph:
 
 ```
 
-### `core/__init__.py:1-0`
+### `mechanisms/contracts/contracts.py:1-856`
 
 ```python
+"""[M70] Typed immutable contracts: Place, PlaceReadouts, GeometryEdge,
+ChannelGeometry, SharedAlignment, Evidence.
+
+Every type is a frozen dataclass with tuple-coerced, finite-float fields, a
+``schema`` version string, JSON-safe ``to_dict()`` / ``from_dict()`` round-trips
+(typed: wrong/missing schema refuses), and the Directed Frame Rule baked into
+construction: every angle is normalized to canonical ``[0, 2*pi)`` at build time,
+so a frame bearing can never silently become an undirected mod-pi axis.
+
+Storage contract (Item 2 reads these fields, never pixel-grid internals):
+  * ``Place.anchor`` / ``Place.centroid`` are pixels of the view image and come
+    strictly from the graph and dense-field measurements (never masks);
+  * ``Place.r_norm`` (r/extent) and ``Place.theta`` are the scale-normalized
+    object-centered polar coordinates in the Place's DIRECTED frame;
+  * ``Place.curvature_norm`` is the scale-normalized curvature of the supporting
+    contour/ridge at the anchor;
+  * readouts are four separable slots per Place (``PlaceReadouts``), one per
+    channel, with no cross-channel mixing.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Any, Dict, Mapping, Tuple
+
+CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
+
+TWO_PI = 2.0 * math.pi
+
+#: Schema keys -- bump the suffix on any field change; ``from_dict`` refuses others.
+SCHEMA_PLACE = "m70-place-v3"        #: [v2.1] signed isophote curvature_norm
+SCHEMA_READOUTS = "m70-readouts-v7"   #: [1D.5a] COLOUR edge-sided slot 60 (was v6 58/60/33/29; v5 39/57/33/7)
+SCHEMA_EDGE = "m70-geometry-edge-v2"   #: [M3] scale_ratio field removed
+SCHEMA_GEOMETRY = "m70-channel-geometry-v4"  #: [v2.2] channel-distinct selection
+SCHEMA_ALIGNMENT = "m70-shared-alignment-v1"
+SCHEMA_EVIDENCE = "m70-evidence-v1"
+SCHEMA_PLACEMAP = "m70-place-map-v6"   #: [1D.5a] COLOUR dim 60->61
+COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
+
+#: [v2.1] Fixed-mode agreement kernel selectable in every entry point.
+#: ``per_dim`` (DEFAULT): mean_d exp(-dz_d^2 / T_ch) -- one outlier
+#: dimension can no longer collapse the whole channel to 0; identical to
+#: variable_similarity's kernel.  ``legacy``: exp(-mean_d dz_d^2 / T_ch) --
+#: kept only for ablation / old-number comparison.
+KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
+KERNEL_MODE: str = "per_dim"
+
+#: [AUDIT 2/3] The canonical readout layout: 3 polar rings x 8 sectors = 24
+#: sector cells per channel vector.  READOUT_DIMS lives here (the contract,
+#: not the builder): BOUNDARY 24 + corner/junction/border-own/curvature +
+#: T-junction occlusion / 3D-vertex (Y/L/ARROW) presence + contour
+#: termination presence + 8 axial oriented-energy bins; COLOUR 48
+#: (a*, b*) pairs + 3 circular chroma (cos 2theta, sin 2theta, coh) +
+#: anchor (L, a*, b*) + 3 coarse low-frequency dims (L* mean, L*
+#: contrast, coarse chroma mean); SURFACE 24 + roughness/isotropy/mean
+#: activity/mean coh/cos2phi/sin2phi + 3 smooth-shading gradient dims;
+#: STRUCTURE (radius, axial canonical cos/sin, local landmark density,
+#: elongation, directional dispersion, radial alignment) = 7.
+#: [Part 4 extended representations] append-only modules (old slots
+#: bit-identical): BOUNDARY 39->58 (chroma-only axial hist8 +
+#: log(E_chroma/E_lum) + weighted isophote-curvature moments +
+#: orientation entropy + 2nd-harmonic tensor energy + signed normal
+#: polarity + normal-profile phase: detrended lag-1 autocorrelation
+#: and Gabor energies at lambda=4/8px); COLOUR 57->61 (inner-outer
+#: ΔL*, inner-outer Δchroma, chroma_share = dAB/(dL+dAB), and
+#: [1D.5a] edge-sided oriented Lab contrast across the dominant
+#: gradient normal at slot 60);
+#: STRUCTURE 7->29 (contour-tangent orientation hist 3 rings x 4
+#: axial bins + chromatic contour hists for opponents o1/o2 (4+4) +
+#: annulus valid-pixel fraction + annulus gradient energy).
+#: Ablation gate for FIT splits: list any appended slot in
+#: FEATURE_META_DIMS_V1 to exclude it from every channel distance
+#: without touching readout construction.
+READOUT_DIMS_V1: Dict[str, int] = {
+    "BOUNDARY": 58, "COLOUR": 61, "SURFACE": 33, "STRUCTURE": 29,
+}
+#: [Part 3] the compact v2 descriptor (READOUT_DIMS_V2 etc.) is DELETED:
+#: superseded by the atoms v3 basis for learned scoring and by this v1
+#: contract for m70 place readouts.  ``descriptor_version`` plumbing is
+#: kept (public API) but only "v1" is valid.
+DESCRIPTOR_VERSIONS: Tuple[str, ...] = ("v1",)
+DEFAULT_DESCRIPTOR_VERSION: str = "v1"
+_DESCRIPTOR_DIMS: Dict[str, Dict[str, int]] = {
+    "v1": READOUT_DIMS_V1,
+}
+READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
+
+
+def readout_dims_for(version: str = DEFAULT_DESCRIPTOR_VERSION) -> Dict[str, int]:
+    """Readout dimensions for a descriptor version (fail loud on unknown)."""
+    if version not in _DESCRIPTOR_DIMS:
+        raise ValueError("unknown descriptor_version %r" % (version,))
+    return dict(_DESCRIPTOR_DIMS[version])
+
+
+def descriptor_version_for_dims(dims: Mapping[str, int]) -> str:
+    """Recover the descriptor version from an exact four-channel dim map."""
+    got = {ch: int(dims.get(ch, -1)) for ch in CHANNELS}
+    for version, ref in _DESCRIPTOR_DIMS.items():
+        if got == ref:
+            return version
+    raise ValueError("readout dims do not match any descriptor version: %r"
+                     % (got,))
+
+
+def descriptor_version_of_readouts(readouts) -> str:
+    """Recover descriptor version from PlaceReadouts (never guesses)."""
+    seq = tuple(readouts)
+    if not seq:
+        raise ValueError("cannot infer descriptor version from empty readouts")
+    dims = {ch: len(getattr(seq[0], ch.lower())) for ch in CHANNELS}
+    return descriptor_version_for_dims(dims)
+
+
+def descriptor_version_of_map(pm) -> str:
+    """Recover descriptor version from a PlaceMap's readouts."""
+    return descriptor_version_of_readouts(pm.readouts)
+
+#: [AUDIT 2] FIXED cross-image scales for readout comparison -- division
+#: only, NO per-view mean/std subtraction (a per-view z-score erases
+#: absolute colour/texture identity: red vs green becomes "both average").
+#:
+#: These are the FROZEN per-dim population standard deviations of the fit32
+#: readouts (all 32 FIT objects, stored 000-000 + query 090-022 views,
+#: n = 9600 Places, label-free -- no outcomes/chance/null involved), derived
+#: once and hardcoded; SD_FLOOR 0.05 guards near-constant dims.
+#: [2026-12-20 re-fit] recomputed by work/tools/m70_fit_readouts.py:
+#: pool_mode=point, frame_mode=radial, all_places=True, n_per_view=all,
+#: views=(090-022, 000-000, 045-000), n_total=14400 (96 views), kernel=per_dim
+#: (T solved for random-pair mean per-dim agreement == e^-1).
+#: [1D.4] the Part-4 EXTENDED appends below are hand-set PLACEHOLDER
+#: scales (mirrored hist bins / round fractions), NOT fitted values:
+#: a FIT refit needs the cat/ETH corpus, which is Step-2 benchmarking
+#: territory.  Until then READOUT_SCALE_FLOORS guarantees the physical
+#: minima on every bounded extended slot (a placeholder below its
+#: floor, e.g. STRUCTURE annulus-valid 0.20 < 0.25, is raised by the
+#: floor application below -- effective scale, literal kept).
+READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
+    "BOUNDARY": (3.0225, 3.1227, 3.2103, 3.1160, 3.1035, 3.2569, 3.1990, 3.0398, 2.6903, 2.8058, 3.1060, 3.1409, 3.1485, 2.9468, 2.8301, 2.6746, 2.4508, 2.7018, 3.0929, 3.0245, 3.0318, 2.9292, 2.6527, 2.4884, 0.4236, 0.2500, 0.5000, 3.2047, 0.2500, 0.2500, 0.3850, 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
+                 # [Part 4 extended] chroma hist8 (mirror lum scales) +
+                 # logratio + curv moments + entropy/harmonic/polarity/phase
+                 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
+                 1.5000, 1.0000, 1.0000, 0.3000, 0.5000, 0.3000, 0.3000, 0.5000,
+                 0.5000, 0.3000, 0.3000),
+    "COLOUR": (10.5757, 31.4048, 10.8016, 31.7852, 11.0854, 32.0053, 11.3244, 32.2710, 11.3134, 32.2936, 11.0832, 32.1008, 10.7801, 31.7388, 10.5747, 31.4446, 9.9114, 29.8215, 10.4476, 31.1431, 11.2544, 32.3077, 11.7540, 32.5747, 11.7584, 32.4949, 11.2555, 32.3811, 10.4891, 31.2150, 9.9223, 29.8360, 9.1524, 27.8330, 10.0004, 30.1981, 11.3341, 32.4618, 11.9238, 32.3677, 11.9847, 32.4305, 11.3668, 32.6364, 10.0201, 30.1758, 9.1770, 27.8555, 0.7597, 0.6429, 0.1875, 19.8634, 10.6459, 31.2522, 13.6293, 3.5860, 10.5508,
+                 # [Part 4 extended + 1D.5a] ΔL/100, Δchroma/100,
+                 # chroma_share, edge-sided dAB/100 (placeholder)
+                 0.0800, 0.0500, 0.2500, 0.0500),
+    "SURFACE": (0.1594, 0.1616, 0.1662, 0.1674, 0.1675, 0.1659, 0.1628, 0.1585, 0.1554, 0.1591, 0.1635, 0.1586, 0.1612, 0.1618, 0.1582, 0.1551, 0.1492, 0.1573, 0.1639, 0.1628, 0.1619, 0.1623, 0.1568, 0.1480, 0.1529, 0.2191, 0.2500, 0.0973, 0.4754, 0.3674, 69.7800, 0.7782, 0.5497),
+    # C4 ETH-80 FIT-only calibration; see docs/wiring.md.
+    "STRUCTURE": (0.13844090283475205, 0.6984584516640034, 0.7086894911514621,
+                  0.25, 0.2960763470099562, 0.2574040960566302, 0.23846152741417245,
+                  # [Part 4 extended] tangent hist 3x4 + chroma contour 4+4
+                  # + annulus valid frac + annulus energy
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 3.0000),
+}
+#: [v2.1] Physical minimum scale per (channel, slot).  Sparse / bounded
+#: flag slots must NEVER collapse to the old 0.05 generic floor: a 0.05
+#: scale on a [0, 1] corner fraction turns a single flag mismatch into
+#: dz = 20 (exp(-400/T) = 0).  Floors: [0, 1] corner/junction fractions
+#: -> 0.25; [-1, 1] signed border ownership -> 0.5; mean activity and
+#: local landmark density (bounded physical quantities) -> 0.25; orientation
+#: energy bins -> 0.10; shading direction cos/sin -> 0.5.  The 0.05 floor is
+#: kept ONLY for genuinely continuous small-scale dims.  m70_fit_readouts
+#: applies these floors and m70_patch_contracts validates them.
+READOUT_SCALE_FLOORS: Dict[str, Dict[int, float]] = {
+    "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50, 28: 0.25, 29: 0.25,
+                 30: 0.25, 31: 0.10, 32: 0.10, 33: 0.10, 34: 0.10,
+                 35: 0.10, 36: 0.10, 37: 0.10, 38: 0.10,
+                 #: [1D.4] extended slots 39..57: chroma hist8 bins are
+                 #: orientation-energy bins (0.10, like 31..38); frac /
+                 #: entropy / harmonic / Gabor are [0,1] -> 0.25;
+                 #: imbalance / polarity / autocorr are signed [-1,1]
+                 #: -> 0.50.  Log-ratio (47) and curvature moments
+                 #: (48, 49) are continuous: SD_FLOOR regime.
+                 39: 0.10, 40: 0.10, 41: 0.10, 42: 0.10, 43: 0.10,
+                 44: 0.10, 45: 0.10, 46: 0.10, 50: 0.25, 51: 0.50,
+                 52: 0.25, 53: 0.25, 54: 0.50, 55: 0.50, 56: 0.25,
+                 57: 0.25},
+    #: [1D.4] slot 59 chroma_share is a [0,1] fraction -> 0.25;
+    #: 57 (signed dL/100) and 58 (dAB/100) are continuous.
+    "COLOUR": {59: 0.25},
+    "SURFACE": {26: 0.25, 30: 0.25, 31: 0.50, 32: 0.50},
+    #: [1D.4] extended tangent/chroma hist bins 7..26 are [0,1]
+    #: orientation fractions -> 0.10 bin floor; annulus valid
+    #: fraction (27) -> 0.25 (its 0.20 placeholder was below the
+    #: physical floor and is raised by the application below);
+    #: annulus energy (28) is continuous.
+    "STRUCTURE": {3: 0.25, 5: 0.10, 6: 0.10,
+                  **{s: 0.10 for s in range(7, 27)}, 27: 0.25},
+}
+SD_FLOOR: float = 0.05
+#: [v2.1] slots above carry their physical floor (not the old 0.05).
+for _ch, _dims in READOUT_SCALE_FLOORS.items():
+    _vals = list(READOUT_SCALES[_ch])
+    for _slot, _floor in _dims.items():
+        #: [v2.3 Block A] non-destructive floor: never overwrite a fitted
+        #: scale that is already above its physical floor.
+        _vals[_slot] = max(float(_vals[_slot]), float(_floor))
+    READOUT_SCALES[_ch] = tuple(_vals)
+
+#: [v2.3 Block A] import-time invariant: every live scale is finite, > 0
+#: and >= its declared physical floor.
+for _ch, _dims in READOUT_SCALE_FLOORS.items():
+    for _slot, _floor in _dims.items():
+        _v = float(READOUT_SCALES[_ch][_slot])
+        if (not math.isfinite(_v)) or _v < float(_floor) - 1e-12:
+            raise ImportError(
+                "READOUT_SCALES[%s][%d] = %r below physical floor %r"
+                % (_ch, _slot, _v, _floor))
+for _ch, _vals in READOUT_SCALES.items():
+    for _slot, _v in enumerate(_vals):
+        if (not math.isfinite(float(_v))) or float(_v) <= 0.0:
+            raise ImportError(
+                "READOUT_SCALES[%s][%d] must be finite > 0, got %r"
+                % (_ch, _slot, _v))
+
+for _ch, _dim in READOUT_DIMS.items():                # fail loud, not -O-able
+    if len(READOUT_SCALES.get(_ch, ())) != _dim:
+        raise ImportError("READOUT_SCALES[%s] length %d != READOUT_DIMS %d"
+                          % (_ch, len(READOUT_SCALES.get(_ch, ())), _dim))
+#: [AUDIT 2 / root-cause fix] per-channel similarity TEMPERATURE.
+#: [v2.1] Calibrated for the DEFAULT per-dim kernel
+#: mean_d exp(-dz_d^2 / T_ch): m70_fit_readouts solves T_ch by bisection
+#: so the mean random-pair per-dim agreement equals e^-1 (the legacy
+#: exp(-mean dz^2/T) has the same e^-1 target at T = mean random-pair
+#: dz^2).  Fitted label-free on fit32 (32 objects x 400 seeded random
+#: cross-view pairs each, stored 000-000 vs query 090-022).  No outcomes/
+#: chance/null involved -- pure distance statistics of the fit32 split.
+READOUT_TEMPERATURE: Dict[str, float] = {
+    "BOUNDARY": 0.0771, "COLOUR": 0.1695, "SURFACE": 0.4415, "STRUCTURE": 0.3593578805181601,
+}
+
+
+for _ch in READOUT_DIMS:
+    if READOUT_TEMPERATURE.get(_ch, 0.0) <= 0.0:
+        raise ImportError("READOUT_TEMPERATURE[%s] must be > 0" % _ch)
+
+
+def readout_scales_for(version: str = DEFAULT_DESCRIPTOR_VERSION
+                       ) -> Dict[str, Tuple[float, ...]]:
+    """Readout scales (v1 fitted; the v2 tables were deleted in Part 3)."""
+    if version == "v1":
+        return READOUT_SCALES
+    raise ValueError("unknown descriptor_version %r" % (version,))
+
+
+def readout_temperature_for(version: str = DEFAULT_DESCRIPTOR_VERSION
+                            ) -> Dict[str, float]:
+    """Similarity temperatures (fit-only; never shared across versions)."""
+    if version == "v1":
+        return READOUT_TEMPERATURE
+    raise ValueError("unknown descriptor_version %r" % (version,))
+
+
+def readout_scale_floors_for(version: str = DEFAULT_DESCRIPTOR_VERSION
+                             ) -> Dict[str, Dict[int, float]]:
+    """Physical scale floors (v1; v2 floors deleted in Part 3)."""
+    if version == "v1":
+        return READOUT_SCALE_FLOORS
+    raise ValueError("unknown descriptor_version %r" % (version,))
+
+#: Landmark families the master map may declare (Item 2 fills the extractor).
+#: [Part 2C-IND] v1 readout slots that are METADATA, not features:
+#: BOUNDARY slot 16 (strength) is an energy scalar used as a gate, not
+#: a feature dim; COLOUR slots 51..53 are the anchor LAB re-encoding of
+#: slots 0..5's a*/b* content (using them double-counts anchor chroma in
+#: every COLOUR distance), and slot 56 (coarse chroma mean) is a
+#: low-frequency duplicate of the 48 sector cells.  STRUCTURE has no
+#: metadata slot (all 7 dims are orientation/position features).
+FEATURE_META_DIMS_V1 = {
+    "BOUNDARY": (16,),
+    "COLOUR": (51, 52, 53, 56),
+}
+
+
+def feature_dims(channel: str):
+    """[Part 2C-IND] indices of the FEATURE dims of a channel's v1
+    readout (all dims minus FEATURE_META_DIMS_V1).  Channel
+    distance/agreement math must run over exactly these dims --
+    metadata slots (strength gates, anchor re-encodings,
+    coarse duplicates) otherwise dominate or double-count in
+    distances."""
+    _all = READOUT_DIMS_V1[channel]
+    _meta = FEATURE_META_DIMS_V1.get(channel, ())
+    return tuple(d for d in range(int(_all)) if d not in _meta)
+
+
+LANDMARK_FAMILIES = ("corner", "junction", "blob", "peak", "sample")
+
+
+def _finite(x: Any, name: str) -> float:
+    v = float(x)
+    if not math.isfinite(v):
+        raise ValueError("%s must be finite, got %r" % (name, x))
+    return v
+
+
+def _mod2pi(x: Any, name: str) -> float:
+    """Directed-angle normalization: canonical [0, 2*pi). Never fold to pi."""
+    return _finite(x, name) % TWO_PI
+
+
+def _f2(v: Any, name: str) -> Tuple[float, float]:
+    seq = tuple(v)
+    if len(seq) != 2:
+        raise ValueError("%s must be a 2-vector, got %r" % (name, v))
+    return (_finite(seq[0], name), _finite(seq[1], name))
+
+
+def _flist(v: Any, name: str) -> Tuple[float, ...]:
+    if v is None:
+        return ()
+    if isinstance(v, (str, bytes)):
+        raise ValueError("%s must be a sequence of floats, got %r" % (name, type(v)))
+    return tuple(_finite(x, name) for x in v)
+
+
+def _schema(d: Mapping[str, Any], want: str) -> None:
+    got = d.get("schema")
+    if got != want:
+        raise ValueError("schema mismatch: expected %r, got %r" % (want, got))
+
+
+@dataclass(frozen=True)
+class Place:
+    """One local Patch-Place in one view (Item 2's unit of shared identity)."""
+    place_id: str
+    view_id: str                    # f"{object_id}:{view_index}"
+    object_id: str
+    landmark: str                   # one of LANDMARK_FAMILIES
+    anchor: Tuple[float, float]     # pixel (x, y) in the view image
+    centroid: Tuple[float, float]   # perception-derived object centroid (pixel)
+    extent: float                   # active-object extent scale (px), > 0
+    frame_angle: float              # DIRECTED frame axis, canonical [0, 2*pi)
+    r_norm: float                   # object-centered radius, r/extent, >= 0
+    theta: float                    # object-centered angle in the directed frame, [0, 2*pi)
+    curvature_norm: float           # scale-normalized supporting curvature
+    n_rings: int                    # polar rings in the patch support
+    n_sectors: int                  # angular sectors per ring
+    #: [v2 / future fovea+3D hook] optional depth slot for the planned
+    #: motion-grouped sparse constellation (x, y, z, sigma_z).  Defaults are
+    #: inert 0.0: no 2D readout reads them yet, and no 3D machinery exists.
+    #:
+    #: [M70 Pack 1] ``observable_z`` is the observability gate for those
+    #: slots.  HAZARD: ``z = 0.0`` alone is a SENTINEL for "never lifted",
+    #: never a measurement of zero depth -- a reader MUST gate on
+    #: ``observable_z`` (set True only by a lift whose Depth.observable was
+    #: True) before trusting ``z`` / ``sigma_z``.  The default False keeps
+    #: every pre-Pack-1 dict / JSON / frozen artifact loading unchanged
+    #: (``from_dict`` reads the key with a False fallback, schema unchanged).
+    z: float = 0.0
+    sigma_z: float = 0.0
+    observable_z: bool = False
+    #: [Build A2] mask-free soft figure-ground weight in [0, 1].  1.0 means
+    #: the figure gate abstained (cluttered / non-uniform backdrop) or the
+    #: Place is fully figure; 0.0 means backdrop. Never a hard delete.
+    figure_weight: float = 1.0
+    #: [Build F2] boundary side-car flags carried on the Place for v2 edges
+    #: (corner/junction/border_own/t_junction/vertex_junction/termination).
+    #: Empty for v1 so the v1 serialized schema is byte-identical.
+    edge_flags: Tuple[Tuple[str, float], ...] = ()
+
+    def __post_init__(self) -> None:
+        for name in ("place_id", "view_id", "object_id"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        if self.landmark not in LANDMARK_FAMILIES:
+            raise ValueError("landmark %r not in %r" % (self.landmark, LANDMARK_FAMILIES))
+        object.__setattr__(self, "anchor", _f2(self.anchor, "anchor"))
+        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
+        ext = _finite(self.extent, "extent")
+        if ext <= 0.0:
+            raise ValueError("extent must be > 0, got %r" % (ext,))
+        object.__setattr__(self, "extent", ext)
+        object.__setattr__(self, "frame_angle", _mod2pi(self.frame_angle, "frame_angle"))
+        r = _finite(self.r_norm, "r_norm")
+        if r < 0.0:
+            raise ValueError("r_norm must be >= 0, got %r" % (r,))
+        object.__setattr__(self, "r_norm", r)
+        object.__setattr__(self, "theta", _mod2pi(self.theta, "theta"))
+        object.__setattr__(self, "curvature_norm", _finite(self.curvature_norm,
+                                                           "curvature_norm"))
+        z = _finite(self.z, "z")
+        sz = _finite(self.sigma_z, "sigma_z")
+        if sz < 0.0:
+            raise ValueError("sigma_z must be >= 0, got %r" % (sz,))
+        object.__setattr__(self, "z", z)
+        object.__setattr__(self, "sigma_z", sz)
+        if not isinstance(self.observable_z, bool):
+            raise ValueError("observable_z must be a JSON boolean")
+        if self.observable_z and (not math.isfinite(z) or not math.isfinite(sz)
+                                  or sz <= 0.0):
+            raise ValueError("observable depth requires finite z and sigma_z > 0")
+        fw = _finite(self.figure_weight, "figure_weight")
+        if fw < 0.0 or fw > 1.0:
+            raise ValueError("figure_weight must be in [0, 1], got %r" % (fw,))
+        object.__setattr__(self, "figure_weight", fw)
+        flags = tuple((str(k), _finite(v, "edge_flags"))
+                      for k, v in (self.edge_flags or ()))
+        object.__setattr__(self, "edge_flags", flags)
+        for name in ("n_rings", "n_sectors"):
+            n = int(getattr(self, name))
+            if n < 1:
+                raise ValueError("%s must be >= 1, got %r" % (name, getattr(self, name)))
+            object.__setattr__(self, name, n)
+
+    def to_dict(self) -> Dict[str, Any]:
+        out = {
+            "schema": SCHEMA_PLACE, "place_id": self.place_id, "view_id": self.view_id,
+            "object_id": self.object_id, "landmark": self.landmark,
+            "anchor": list(self.anchor), "centroid": list(self.centroid),
+            "extent": self.extent, "frame_angle": self.frame_angle,
+            "r_norm": self.r_norm, "theta": self.theta,
+            "curvature_norm": self.curvature_norm,
+            "n_rings": self.n_rings, "n_sectors": self.n_sectors,
+            "z": self.z, "sigma_z": self.sigma_z,
+            "observable_z": self.observable_z,
+            "figure_weight": self.figure_weight,
+        }
+        #: v1 keeps the exact old serialization; v2 side-car flags are added
+        #: only when present (atomic v2 metadata, no v1 schema break).
+        if self.edge_flags:
+            out["edge_flags"] = [[k, float(v)] for k, v in self.edge_flags]
+        return out
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "Place":
+        _schema(d, SCHEMA_PLACE)
+        return cls(place_id=d["place_id"], view_id=d["view_id"], object_id=d["object_id"],
+                   landmark=d["landmark"], anchor=tuple(d["anchor"]),
+                   centroid=tuple(d["centroid"]), extent=d["extent"],
+                   frame_angle=d["frame_angle"], r_norm=d["r_norm"], theta=d["theta"],
+                   curvature_norm=d["curvature_norm"], n_rings=int(d["n_rings"]),
+                   n_sectors=int(d["n_sectors"]), z=float(d.get("z", 0.0)),
+                   sigma_z=float(d.get("sigma_z", 0.0)),
+                   #: Older schema-v3 artifacts may omit this field.
+                   observable_z=(d.get("observable_z", False)
+                                 if isinstance(d.get("observable_z", False), bool)
+                                 else (_ for _ in ()).throw(ValueError(
+                                     "observable_z must be a JSON boolean"))),
+                   figure_weight=float(d.get("figure_weight", 1.0)),
+                   edge_flags=tuple((str(k), float(v)) for k, v in
+                                    (d.get("edge_flags") or ())))
+
+
+@dataclass(frozen=True)
+class PlaceReadouts:
+    """The four separable per-Place channel readout vectors (Item 2 defines dims)."""
+    place_id: str
+    boundary: Tuple[float, ...]
+    colour: Tuple[float, ...]
+    surface: Tuple[float, ...]
+    structure: Tuple[float, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.place_id, str) or not self.place_id:
+            raise ValueError("place_id must be a non-empty string")
+        object.__setattr__(self, "boundary", _flist(self.boundary, "boundary"))
+        object.__setattr__(self, "colour", _flist(self.colour, "colour"))
+        object.__setattr__(self, "surface", _flist(self.surface, "surface"))
+        object.__setattr__(self, "structure", _flist(self.structure, "structure"))
+
+    def channel(self, name: str) -> Tuple[float, ...]:
+        """The one separable readout vector for ``name`` (no cross-channel view)."""
+        if name not in CHANNELS:
+            raise KeyError("unknown channel %r" % (name,))
+        return getattr(self, name.lower())
+
+    @property
+    def dims(self) -> Dict[str, int]:
+        return {c: len(getattr(self, c.lower())) for c in CHANNELS}
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_READOUTS, "place_id": self.place_id,
+                **{c.lower(): list(getattr(self, c.lower())) for c in CHANNELS}}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceReadouts":
+        _schema(d, SCHEMA_READOUTS)
+        out = cls(place_id=d["place_id"], boundary=tuple(d.get("boundary", ())),
+                  colour=tuple(d.get("colour", ())), surface=tuple(d.get("surface", ())),
+                  structure=tuple(d.get("structure", ())))
+        #: [Finding B] deserialization must not silently default missing /
+        #: short vectors to (): the channel contract is READOUT_DIMS and
+        #: [Build F] also accepts the clean v2 descriptor layout.
+        dims = {ch: len(getattr(out, ch.lower())) for ch in CHANNELS}
+        try:
+            descriptor_version_for_dims(dims)
+        except ValueError:
+            bad = {ch: dims[ch] for ch in CHANNELS
+                   if dims[ch] != READOUT_DIMS[ch]}
+            raise ValueError("PlaceReadouts dims violate v1/v2 contracts: %r "
+                             "(v1 expected %r)" % (bad, READOUT_DIMS))
+        return out
+
+
+@dataclass(frozen=True)
+class GeometryEdge:
+    """One typed continuity relation between two Places of the SAME view.
+
+    All frame-to-frame quantities obey the Directed Frame Rule: ``bearing`` is
+    the signed mod-2pi bearing of ``b`` measured in ``a``'s directed frame
+    (canonical [0, 2*pi)), ``distance`` is a continuous normalized length
+    (r/extent, never floored).  [M3] ``scale_ratio`` was removed (schema v2):
+    within a single view's map it could only ever be the dead constant 0.0.
+    """
+    a: str
+    b: str
+    kind: str                      # channel-specific typed relation (see ChannelGeometry)
+    weight: float                  # graded, continuous in [0, 1]
+    bearing: float                 # signed mod-2pi bearing of b in a's frame
+    distance: float                # continuous normalized distance, >= 0
+    extra: Tuple[Tuple[str, float], ...] = ()   # kind-specific scalars
+
+    def __post_init__(self) -> None:
+        for name in ("a", "b", "kind"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        w = _finite(self.weight, "weight")
+        if not (0.0 <= w <= 1.0):
+            raise ValueError("weight must be in [0, 1], got %r" % (w,))
+        object.__setattr__(self, "weight", w)
+        object.__setattr__(self, "bearing", _mod2pi(self.bearing, "bearing"))
+        d = _finite(self.distance, "distance")
+        if d < 0.0:
+            raise ValueError("distance must be >= 0, got %r" % (d,))
+        object.__setattr__(self, "distance", d)
+        extra = tuple(self.extra or ())
+        for pair in extra:
+            if len(pair) != 2 or not isinstance(pair[0], str) or not pair[0]:
+                raise ValueError("extra entries must be (name, float): %r" % (pair,))
+        object.__setattr__(self, "extra",
+                           tuple((str(k), _finite(v, "extra.%s" % k))
+                                 for k, v in extra))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_EDGE, "a": self.a, "b": self.b, "kind": self.kind,
+                "weight": self.weight, "bearing": self.bearing,
+                "distance": self.distance,
+                "extra": [list(p) for p in self.extra]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "GeometryEdge":
+        _schema(d, SCHEMA_EDGE)
+        return cls(a=d["a"], b=d["b"], kind=d["kind"], weight=d["weight"],
+                   bearing=d["bearing"], distance=d["distance"],
+                   extra=tuple(tuple(p) for p in d.get("extra", ())))
+
+
+@dataclass(frozen=True)
+class ChannelGeometry:
+    """One channel's continuity graph over a view's shared Place IDs.
+
+    The four graphs built for a view MUST carry byte-identical ``place_ids``
+    sets (the Item-3 gate -- see :func:`assert_shared_place_ids`) while keeping
+    distinct typed edges.
+    """
+    channel: str
+    view_id: str
+    place_ids: Tuple[str, ...]      # canonical: sorted, unique
+    edges: Tuple[GeometryEdge, ...]
+
+    def __post_init__(self) -> None:
+        if self.channel not in CHANNELS:
+            raise ValueError("channel %r not in %r" % (self.channel, CHANNELS))
+        if not isinstance(self.view_id, str) or not self.view_id:
+            raise ValueError("view_id must be a non-empty string")
+        ids = tuple(sorted(set(self.place_ids)))
+        if not ids:
+            raise ValueError("place_ids must be non-empty")
+        object.__setattr__(self, "place_ids", ids)
+        edges = tuple(self.edges)
+        known = set(ids)
+        for e in edges:
+            if not isinstance(e, GeometryEdge):
+                raise ValueError("edges must be GeometryEdge instances: %r" % (e,))
+            if e.a not in known or e.b not in known:
+                raise ValueError(
+                    "edge %s->%s references a Place outside place_ids (%s)"
+                    % (e.a, e.b, self.channel))
+        object.__setattr__(self, "edges", edges)
+
+    @property
+    def edge_types(self) -> Tuple[str, ...]:
+        return tuple(sorted({e.kind for e in self.edges}))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_GEOMETRY, "channel": self.channel,
+                "view_id": self.view_id, "place_ids": list(self.place_ids),
+                "edges": [e.to_dict() for e in self.edges]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "ChannelGeometry":
+        _schema(d, SCHEMA_GEOMETRY)
+        return cls(channel=d["channel"], view_id=d["view_id"],
+                   place_ids=tuple(d["place_ids"]),
+                   edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
+
+
+def assert_shared_place_ids(geoms: Mapping[str, ChannelGeometry]) -> None:
+    """The Item-3 gate: four channel graphs over one identical Place-ID set."""
+    if set(geoms) != set(CHANNELS):
+        raise ValueError("expected geometries for exactly %r, got %r"
+                         % (CHANNELS, sorted(geoms)))
+    ref = None
+    ref_ch = None
+    for ch in CHANNELS:
+        g = geoms[ch]
+        if g.channel != ch:
+            raise ValueError("geometry %r filed under key %r" % (g.channel, ch))
+        if ref is None:
+            ref, ref_ch = g.place_ids, ch
+        elif g.place_ids != ref:
+            only_here = set(g.place_ids) - set(ref)
+            only_ref = set(ref) - set(g.place_ids)
+            raise ValueError(
+                "Place-ID sets differ: %s vs %s (only in %s: %s; only in %s: %s)"
+                % (ref_ch, ch, ch, sorted(only_here), ref_ch, sorted(only_ref)))
+
+
+@dataclass(frozen=True)
+class SharedAlignment:
+    """THE one shared Place A -> Place B correspondence for a view pair.
+
+    Pose carries anisotropic x/y scale and bounded tilt so 45-90 degree
+    out-of-plane ETH-80 views are representable without a rigid-2D rejection.
+    ``channel_scores`` are evaluated at THIS SAME pair (per channel, no
+    per-channel re-alignment).
+    """
+    query_view: str
+    stored_view: str
+    pairs: Tuple[Tuple[str, str], ...]      # (place_a, place_b), sorted by a, one-to-one
+    rotation: float                         # canonical [0, 2*pi)
+    scale_x: float                          # > 0
+    scale_y: float                          # > 0
+    translation: Tuple[float, float]
+    tilt_deg: float                         # out-of-plane tilt, [-90, 90]
+    combined_score: float                   # shared-reference score, finite
+    channel_scores: Tuple[Tuple[str, float], ...]   # sorted by channel, finite
+
+    def __post_init__(self) -> None:
+        for name in ("query_view", "stored_view"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        pairs = tuple(tuple(p) for p in self.pairs)
+        seen = set()
+        seen_b = set()
+        last = None
+        for p in pairs:
+            if len(p) != 2 or not all(isinstance(s, str) and s for s in p):
+                raise ValueError("pairs entries must be (place_id, place_id): %r" % (p,))
+            if p[0] in seen:
+                raise ValueError("duplicate query place in shared pairs: %r" % (p[0],))
+            #: [Finding A] one-to-one means BOTH sides: a duplicate stored
+            #: place would silently alias two query Places onto one target.
+            if p[1] in seen_b:
+                raise ValueError("duplicate stored place in shared pairs: %r" % (p[1],))
+            seen.add(p[0])
+            seen_b.add(p[1])
+            if last is not None and p[0] < last:
+                raise ValueError("pairs must be sorted by query place")
+            last = p[0]
+        object.__setattr__(self, "pairs", pairs)
+        object.__setattr__(self, "rotation", _mod2pi(self.rotation, "rotation"))
+        for name in ("scale_x", "scale_y"):
+            s = _finite(getattr(self, name), name)
+            if s <= 0.0:
+                raise ValueError("%s must be > 0, got %r" % (name, getattr(self, name)))
+            object.__setattr__(self, name, s)
+        object.__setattr__(self, "translation", _f2(self.translation, "translation"))
+        tilt = _finite(self.tilt_deg, "tilt_deg")
+        if not (-90.0 <= tilt <= 90.0):
+            raise ValueError("tilt_deg must be in [-90, 90], got %r" % (tilt,))
+        object.__setattr__(self, "tilt_deg", tilt)
+        object.__setattr__(self, "combined_score", _finite(self.combined_score,
+                                                           "combined_score"))
+        scores = tuple((str(c), _finite(s, "channel_score")) for c, s in
+                       tuple(self.channel_scores or ()))
+        got = [c for c, _ in scores]
+        if len(set(got)) != len(got) or any(c not in CHANNELS for c in got):
+            raise ValueError("channel_scores must be unique M70 channels: %r" % (got,))
+        object.__setattr__(self, "channel_scores", tuple(sorted(scores)))
+
+    @property
+    def place_pairs(self) -> Tuple[Tuple[str, str], ...]:
+        return self.pairs
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_ALIGNMENT, "query_view": self.query_view,
+                "stored_view": self.stored_view,
+                "pairs": [list(p) for p in self.pairs],
+                "rotation": self.rotation, "scale_x": self.scale_x,
+                "scale_y": self.scale_y, "translation": list(self.translation),
+                "tilt_deg": self.tilt_deg, "combined_score": self.combined_score,
+                "channel_scores": [list(s) for s in self.channel_scores]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "SharedAlignment":
+        _schema(d, SCHEMA_ALIGNMENT)
+        return cls(query_view=d["query_view"], stored_view=d["stored_view"],
+                   pairs=tuple(tuple(p) for p in d["pairs"]),
+                   rotation=d["rotation"], scale_x=d["scale_x"], scale_y=d["scale_y"],
+                   translation=tuple(d["translation"]), tilt_deg=d["tilt_deg"],
+                   combined_score=d["combined_score"],
+                   channel_scores=tuple(tuple(s) for s in d.get("channel_scores", ())))
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """One calibrated per-(channel, class, relation) log-likelihood-ratio entry.
+
+    ``support`` is the count of DISTINCT FIT objects backing the curve (the
+    >= 4 gate); ``chance`` is the res16-calibrated zero-signal LLR (== 0.0 at
+    chance) that divisive normalization and weak-channel protection read.
+    """
+    channel: str
+    class_: str                       # broad lens/node class the curve covers
+    relation: str                     # "" for pure readout/node relations
+    log_lr: float                     # calibrated LLR, finite
+    chance: float                     # res16 zero-signal LLR, == 0.0 at chance
+    support: int                      # distinct FIT objects backing this entry, >= 0
+    curve_digest: str                 # digest of the calibration curve of origin
+
+    def __post_init__(self) -> None:
+        if self.channel not in CHANNELS:
+            raise ValueError("channel %r not in %r" % (self.channel, CHANNELS))
+        for name in ("class_", "relation", "curve_digest"):
+            v = getattr(self, name)
+            if not isinstance(v, str):
+                raise ValueError("%s must be a string" % name)
+        if not self.class_:
+            raise ValueError("class_ must be non-empty")
+        object.__setattr__(self, "log_lr", _finite(self.log_lr, "log_lr"))
+        chance = _finite(self.chance, "chance")
+        if chance != 0.0:
+            raise ValueError("chance must be exactly 0.0 (res16 zero-signal), got %r"
+                             % (chance,))
+        object.__setattr__(self, "chance", chance)
+        support = int(self.support)
+        if support < 0:
+            raise ValueError("support must be >= 0, got %r" % (self.support,))
+        object.__setattr__(self, "support", support)
+
+    @property
+    def calibrated(self) -> bool:
+        """The >= 4 distinct-FIT-objects floor before departing neutral."""
+        return self.support >= 4
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_EVIDENCE, "channel": self.channel,
+                "class_": self.class_, "relation": self.relation,
+                "log_lr": self.log_lr, "chance": self.chance,
+                "support": self.support, "curve_digest": self.curve_digest}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "Evidence":
+        _schema(d, SCHEMA_EVIDENCE)
+        return cls(channel=d["channel"], class_=d["class_"], relation=d.get("relation", ""),
+                   log_lr=d["log_lr"], chance=d["chance"], support=int(d["support"]),
+                   curve_digest=d["curve_digest"])
+
+
+@dataclass(frozen=True)
+class PlaceMap:
+    """One view's shared Place map: Places + their four-slot readouts.
+
+    ``centroid``/``extent`` are the perception-derived object frame the
+    scale-normalized storage is measured against; ``support_radius`` is the
+    patch disk (10-15% of the active object extent) every readout was pooled
+    in.  ``places`` and ``readouts`` are parallel, canonical (sorted by
+    place_id), and length-matched -- the shared identity Item 3's four
+    geometries are keyed by.
+    """
+    view_id: str
+    object_id: str
+    centroid: Tuple[float, float]
+    extent: float
+    support_radius: float
+    places: Tuple[Place, ...]
+    readouts: Tuple[PlaceReadouts, ...]
+    colour_constancy: str = "none"
+
+    def __post_init__(self) -> None:
+        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
+            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
+        for name in ("view_id", "object_id"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
+        ext = _finite(self.extent, "extent")
+        if ext <= 0.0:
+            raise ValueError("extent must be > 0, got %r" % (ext,))
+        object.__setattr__(self, "extent", ext)
+        sr = _finite(self.support_radius, "support_radius")
+        if sr <= 0.0:
+            raise ValueError("support_radius must be > 0, got %r" % (sr,))
+        object.__setattr__(self, "support_radius", sr)
+        places = tuple(self.places)
+        reads = tuple(self.readouts)
+        if not places:
+            raise ValueError("places must be non-empty")
+        if len(places) != len(reads):
+            raise ValueError("places/readouts length mismatch: %d vs %d"
+                             % (len(places), len(reads)))
+        order = sorted(range(len(places)), key=lambda i: places[i].place_id)
+        p2 = tuple(places[i] for i in order)
+        r2 = tuple(reads[i] for i in order)
+        seen = set()
+        for p, r in zip(p2, r2):
+            if p.place_id in seen:
+                raise ValueError("duplicate place_id %r" % (p.place_id,))
+            seen.add(p.place_id)
+            if r.place_id != p.place_id:
+                raise ValueError("readouts %r misaligned with place %r"
+                                 % (r.place_id, p.place_id))
+            if p.view_id != self.view_id:
+                raise ValueError("place %r belongs to %r, not this map's %r"
+                                 % (p.place_id, p.view_id, self.view_id))
+        object.__setattr__(self, "places", p2)
+        object.__setattr__(self, "readouts", r2)
+
+    @property
+    def place_ids(self) -> Tuple[str, ...]:
+        return tuple(p.place_id for p in self.places)
+
+    @property
+    def by_id(self) -> Dict[str, Place]:
+        return {p.place_id: p for p in self.places}
+
+    def readout_by_id(self) -> Dict[str, PlaceReadouts]:
+        return {r.place_id: r for r in self.readouts}
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_PLACEMAP, "view_id": self.view_id,
+                "object_id": self.object_id, "centroid": list(self.centroid),
+                "extent": self.extent, "support_radius": self.support_radius,
+                "places": [p.to_dict() for p in self.places],
+                "readouts": [r.to_dict() for r in self.readouts],
+                "colour_constancy": self.colour_constancy}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
+        _schema(d, SCHEMA_PLACEMAP)
+        return cls(view_id=d["view_id"], object_id=d["object_id"],
+                   centroid=tuple(d["centroid"]), extent=d["extent"],
+                   support_radius=d["support_radius"],
+                   places=tuple(Place.from_dict(p) for p in d["places"]),
+                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
+                   colour_constancy=d.get("colour_constancy", "none"))
 
 ```
 
-### `core/digests.py:1-27`
+### `mechanisms/contracts/digests.py:1-27`
 
 ```python
 """Content identities for runtime settings and local source files."""
@@ -436,8 +2103,8 @@ def source_digest(root: Path, names: Iterable[str]) -> str:
 
 def settings_digest() -> str:
     """Hash the current values of the declared live production parameters."""
-    import parameters as P
-    from parameters import _text
+    import mechanisms.contracts._text as P
+    import mechanisms.contracts._text as _text
 
     names = sorted(name for name in vars(_text) if name.isupper() and not name.startswith("_"))
     values = tuple((name, getattr(P, name)) for name in names)
@@ -445,7 +2112,57 @@ def settings_digest() -> str:
 
 ```
 
-### `core/graded_features.py:1-90`
+### `mechanisms/contracts/geometry_ops.py:1-44`
+
+```python
+"""Pure, stateless geometry helpers for matching/m70.
+
+[Part 2C-GEO] unified dead-helper removal: this module previously also
+carried ``axial_wrap``, ``axial_mean``, ``assoc_pair_geometry``,
+``footprint`` and ``containment_values``.  A full-tree audit showed NO
+production caller for any of them (they were exercised only by their
+own hygiene tests; the live axial utilities are continuity's
+``_wrap``/``_axial_diff``/``_wrap_signed_pi``).  They are removed
+rather than kept as speculative API surface.  The sole survivor is
+``size_ratio``, consumed by ``dorsal`` for looming growth.  Every
+helper is pure (no Binder state) and returns ``None`` for a missing
+measurement instead of a fabricated zero.
+"""
+from __future__ import annotations
+
+import math
+from typing import Optional
+
+__all__ = [
+    "size_ratio",
+]
+
+
+def size_ratio(parent_scale: float, child_scale: float,
+               parent_extent: Optional[float] = None,
+               child_extent: Optional[float] = None) -> Optional[float]:
+    """log2(child / parent) from declared scales, else measured extents.
+
+    Two positive declared scales win.  Otherwise two positive measured
+    extents are used.  If neither pair is available the ratio is ``None``
+    (missing measurement), never log2(1) = 0.
+    """
+    try:
+        ps, cs = float(parent_scale), float(child_scale)
+    except (TypeError, ValueError):
+        ps = cs = 0.0
+    if math.isfinite(ps) and math.isfinite(cs) and ps > 0.0 and cs > 0.0:
+        return math.log2(cs / ps)
+    if (parent_extent is not None and child_extent is not None
+            and math.isfinite(float(parent_extent))
+            and math.isfinite(float(child_extent))
+            and float(parent_extent) > 0.0 and float(child_extent) > 0.0):
+        return math.log2(float(child_extent) / float(parent_extent))
+    return None
+
+```
+
+### `mechanisms/contracts/graded_features.py:1-90`
 
 ```python
 """Lossless named attribute features on a physical FRAME signature.
@@ -460,7 +2177,7 @@ from dataclasses import dataclass
 from typing import Tuple
 import math
 import struct
-from core.types import TypedSignature
+from mechanisms.contracts.types import TypedSignature
 
 
 def serialize_feature_payload(features) -> bytes:
@@ -541,7 +2258,187 @@ def feature_similarity(a: TypedSignature, b: TypedSignature, base: float) -> flo
 
 ```
 
-### `core/graph_types.py:1-168`
+### `mechanisms/contracts/graph_keys.py:1-174`
+
+```python
+"""Deterministic key and kNN helpers salvaged from orchestration/binder.py.
+
+Pure stateless implementations: no ConceptGraph cache mutation, no Binder
+state, explicit ``None`` when a distance is unmeasured, and deterministic
+tie-breaking by node id.  Large point sets should use a spatial index; the
+notes on each function say when the implementation is an exact small-N
+reference.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+__all__ = [
+    "canonical_node_key",
+    "canonical_pair_key",
+    "content_key_index",
+    "median_nn_distance",
+    "effective_degree_radius",
+    "symmetric_knn_filter",
+]
+
+
+def _pattern_table(source: Any) -> Mapping[Any, int]:
+    if hasattr(source, "items"):
+        return source
+    table = getattr(source, "_pattern_node_id_by_key", None)
+    return table or {}
+
+
+def canonical_node_key(source: Any, nid: int) -> Tuple[Any, ...]:
+    """Order-independent content key of a node (no build-order dependence).
+
+    ``source`` is either a ``{(lens, sig_hash): nid}`` mapping or an object
+    exposing ``_pattern_node_id_by_key``.  Pure and stateless: no cache is
+    written onto the graph.  The inverse lookup is a linear scan of the table
+    (O(pattern count)); precompute :func:`content_key_index` when keying many
+    nodes in a loop.  Falls back to the numeric id when no pattern exists.
+    """
+    table = _pattern_table(source)
+    target = int(nid)
+    for key, got in table.items():
+        if int(got) == target:
+            return (str(key[0]), bytes(key[1]))
+    return ("", b"", target)
+
+
+def content_key_index(source: Any) -> Dict[int, Tuple[Any, ...]]:
+    """Precompute ``nid -> canonical content key`` once (deterministic)."""
+    table = _pattern_table(source)
+    out: Dict[int, Tuple[Any, ...]] = {}
+    for key in sorted(table, key=lambda k: (str(k[0]), bytes(k[1]))):
+        nid = int(table[key])
+        out.setdefault(nid, (str(key[0]), bytes(key[1])))
+    return out
+
+
+def canonical_pair_key(source: Any, u: int, v: int) -> Tuple[Any, ...]:
+    """Order-independent content key of an unordered node pair."""
+    a = canonical_node_key(source, u)
+    b = canonical_node_key(source, v)
+    return (a, b) if a <= b else (b, a)
+
+
+def _dist(a: Sequence[float], b: Sequence[float]) -> float:
+    k = min(len(a), len(b))
+    return math.sqrt(sum((float(a[i]) - float(b[i])) ** 2 for i in range(k)))
+
+
+def median_nn_distance(points: Iterable[Optional[Sequence[float]]]
+                       ) -> Optional[float]:
+    """Median nearest-neighbour Euclidean distance among positioned points.
+
+    Returns ``None`` for fewer than two finite points (no fake zero).  This is
+    the exact small-N reference implementation: it is O(N^2) over points, so
+    for large N use a spatial index / kNN structure or bound the candidate
+    set first.  Coordinates may be any dimension (common dimensions used).
+    """
+    pts: List[Tuple[float, ...]] = []
+    for p in points:
+        if p is None:
+            continue
+        try:
+            q = tuple(float(x) for x in p)
+        except (TypeError, ValueError):
+            continue
+        if q and all(math.isfinite(x) for x in q):
+            pts.append(q)
+    if len(pts) < 2:
+        return None
+    nn_dists: List[float] = []
+    for i, pi in enumerate(pts):
+        best = math.inf
+        for j, pj in enumerate(pts):
+            if i == j:
+                continue
+            d = _dist(pi, pj)
+            if d < best:
+                best = d
+        if math.isfinite(best):
+            nn_dists.append(best)
+    if not nn_dists:
+        return None
+    nn_dists.sort()
+    mid = len(nn_dists) // 2
+    if len(nn_dists) % 2 == 1:
+        return nn_dists[mid]
+    return 0.5 * (nn_dists[mid - 1] + nn_dists[mid])
+
+
+def effective_degree_radius(l_med: Optional[float], *,
+                            kappa: float = 1.5,
+                            floor: float = 1e-6) -> float:
+    """Scale-adaptive radius ``max(kappa * l_med, floor)``.
+
+    ``l_med`` is the scene median nearest-neighbour distance; ``None`` or a
+    non-positive value returns the explicit floor.  Pure stateless replacement
+    for the Binder method that read ``self._step_l_med`` and P constants.
+    """
+    if l_med is None or not math.isfinite(float(l_med)) or float(l_med) <= 0.0:
+        return float(floor)
+    return max(float(kappa) * float(l_med), float(floor))
+
+
+def symmetric_knn_filter(candidates: List[Tuple],
+                         k: int,
+                         node_positions: Optional[Mapping[int, Sequence[float]]] = None
+                         ) -> List[Tuple]:
+    """Keep the symmetric UNION of both endpoints' k nearest candidates.
+
+    Candidates are tuples whose first two entries are endpoint ids and whose
+    third (optional) entry is a salience.  Neighbours are ranked by Euclidean
+    distance when both endpoints have valid positions (dimension-agnostic),
+    else by salience descending; node id is the final deterministic tie-break.
+    An edge survives when EITHER endpoint names the other among its own k
+    nearest, making the result independent of candidate order.  ``k <= 0``
+    returns the input list object unchanged.
+
+    Complexity: one pass over candidates plus a per-node ranking of its
+    incident edges (O(E + sum_v deg(v) log deg(v))); no all-pairs candidate
+    scan and no spatial-index requirement because the candidate graph is
+    supplied.  For large coordinate clouds build positions via a spatial hash
+    first if many non-candidate pairs must be excluded.
+    """
+    if k is None or int(k) <= 0 or len(candidates) <= 1:
+        return candidates
+    k = int(k)
+    nbrs: Dict[int, Dict[int, Tuple]] = {}
+    for c in candidates:
+        a, b = int(c[0]), int(c[1])
+        if a == b:
+            continue
+        sal = float(c[2]) if len(c) > 2 else 0.0
+        dist: Optional[float] = None
+        if node_positions is not None:
+            pa, pb = node_positions.get(a), node_positions.get(b)
+            if (pa is not None and pb is not None
+                    and len(pa) >= 2 and len(pb) >= 2):
+                dist = _dist(pa, pb)
+        rank_a = (0, dist, -sal, b) if dist is not None else (1, -sal, b)
+        rank_b = (0, dist, -sal, a) if dist is not None else (1, -sal, a)
+        prev_a = nbrs.setdefault(a, {}).get(b)
+        if prev_a is None or rank_a < prev_a:
+            nbrs[a][b] = rank_a
+        prev_b = nbrs.setdefault(b, {}).get(a)
+        if prev_b is None or rank_b < prev_b:
+            nbrs[b][a] = rank_b
+    kept_pairs = set()
+    for node, rels in nbrs.items():
+        for other, _rk in sorted(rels.items(), key=lambda kv: kv[1])[:k]:
+            kept_pairs.add((min(node, other), max(node, other)))
+    return [c for c in candidates
+            if (min(int(c[0]), int(c[1])), max(int(c[0]), int(c[1])))
+            in kept_pairs]
+
+```
+
+### `mechanisms/contracts/graph_types.py:1-168`
 
 ```python
 """core/graph_types.py -- the subgraph type shared by matching,
@@ -557,8 +2454,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from dataclasses import dataclass, field
 from typing import Any, Dict, Tuple, FrozenSet
-from core.schema import EdgeParams  # noqa: F401
-from core.types import EdgeType  # noqa: F401
+from mechanisms.contracts.schema import EdgeParams
+from mechanisms.contracts.types import EdgeType
 
 @dataclass
 class Subgraph:
@@ -707,7 +2604,7 @@ def _canonical_edge_key(src: int, dst: int, et) -> Tuple[int, int, Any]:
     memory/content.py, consolidator.py, mapper.py) returns the edge unchanged
     for the directed case; this one now does the same.
     """
-    from core.types import UNDIRECTED_EDGE_TYPES
+    from mechanisms.contracts.types import UNDIRECTED_EDGE_TYPES
 
     if et in UNDIRECTED_EDGE_TYPES:
         return (min(src, dst), max(src, dst), et)
@@ -715,7 +2612,7 @@ def _canonical_edge_key(src: int, dst: int, et) -> Tuple[int, int, Any]:
 
 ```
 
-### `core/hashing.py:1-181`
+### `mechanisms/contracts/hashing.py:1-181`
 
 ```python
 """core/hashing.py -- pure serialization, hashing and numeric utilities.
@@ -902,1578 +2799,10 @@ def _node_signature_hash(sigma: TypedSignature) -> bytes:
 
 ```
 
-### `core/junction_families.py:1-2`
+### `mechanisms/contracts/junction_families.py:1-2`
 
 ```python
 """Additional physical junction kinds, separate from the historical U20 pin."""
 JUNCTION_FAMILY_EXTENSIONS = ("L", "Arrow")
-
-```
-
-### `core/keypoint_classes.py:1-262`
-
-```python
-"""core/keypoint_classes.py -- the keypoint lens classes' CONSTITUTION (M16).
-
-WHY THIS FILE EXISTS (the verified defect, M16 report section 1)
-
-`lenses/keypoints.py::signature_of` writes a `TypedSignature(kind="CANONICAL",
-class_=<lens name>, quantized=(theta_bin, coherence_bin, scale, kind_index, dim))`
-with **no `population`** and with a `class_` that is the DISPLAY lens name
-(`CornerPoint`, `Blob`, `BoundaryArc`).  Every other lens in the tree writes the
-UPPER_SNAKE registry key (`CORNER`, `BOUNDARY`, `COLOR`, ...).  The registries are
-keyed by those UPPER_SNAKE names, so for a keypoint:
-
-  * `get_similarity_ranges("Blob")` is **None**  -> `core/types.py:494-496` returns 0.0,
-  * `get_population_axes("Blob")` is **None**     -> the graded branch is skipped,
-  * `self.quantized == other.quantized` -> 1.0    (`core/types.py:492-493`).
-
-So a keypoint pair scores exactly 1.0 when its quantised tuple is equal and exactly
-0.0 otherwise: `THETA_BINS = 12` over pi means a 15 deg rotation is ONE bin, and one
-bin is the difference between 1.0 and 0.0.  That is the mechanism behind Mission
-15's (ii)@2 falling 1.00 -> 0.40 (5 deg) -> 0.05 (15 deg); the anchor stays put
-((i)@2 0.82-0.93) while identity is destroyed by a bin edge.
-
-WHAT THIS FILE ADDS
-
-The three keypoint classes get a CONSTITUTION -- ranges, slot weights, circular
-cycle lengths and (optionally) population axes -- so the SAME quantised tuple is
-compared by the graded kernel that every other class uses.  Nothing here runs
-unless `parameters.KP_GRADED_SIMILARITY` is on: registration is a data change to
-the registries, and a graded reading changes every similarity the tree computes,
-which is exactly what a dark flag is for.
-
-UNITS (required by the mission, stated once here and repeated in the report)
-
-Slot 0 theta      : BIN units, 12 bins over pi (15 deg per bin), CIRCULAR.
-Slot 1 coherence  : BIN units, 4 bins over [0, 1].
-Slot 2 scale      : PIXELS of Gaussian sigma ({1.0, 1.6, 2.5, 4.0} in the tree).
-Slot 3 kind       : CATEGORICAL index (corner 0, blob 1, edge 2).
-Slot 4 dim        : CATEGORICAL (1 = line-like, 2 = blob-like).
-
-`CONSTITUTIONAL_RANGES[c]` is the axis span in the slot's OWN unit; the graded
-kernel uses sigma_i = ranges[i] / 3 (the house convention, `core/types.py:521-524`).
-So `ranges[0] = 3.0` means sigma_theta = ONE BIN = 15 deg, and `ranges[0] = 12.0`
-means sigma_theta = four bins = 60 deg.  Those are the two variants measured in
-`Topology/placement_m16_similarity.py`; the winner is selected on FIT, not by
-argument.
-"""
-from __future__ import annotations
-
-from typing import Any, Dict, Tuple
-
-#: The classes this file governs: the three keypoint lenses plus the fallback name
-#: `lenses/keypoints.py` uses for an unknown kind.
-KEYPOINT_CLASSES: Tuple[str, ...] = ("CornerPoint", "Blob", "BoundaryArc", "Keypoint")
-
-#: (theta_span_bins, weights) per variant.  theta span is in BINS; the kernel's
-#: sigma_theta = span / 3, so `narrow` = 1 bin = 15 deg and `wide` = 4 bins = 60 deg.
-VARIANTS: Dict[str, Dict[str, Any]] = {
-    "narrow": {
-        "ranges": (3.0, 4.0, 3.0, 1.0, 1.0),
-        "weights": (4.0, 1.0, 2.0, 1.0, 1.0),
-        "cycle": {0: 12},
-        "note": "sigma_theta = 1 bin = 15 deg; a 15 deg rotation is 1 sigma",
-    },
-    "wide": {
-        "ranges": (12.0, 4.0, 3.0, 1.0, 1.0),
-        "weights": (4.0, 1.0, 2.0, 1.0, 1.0),
-        "cycle": {0: 12},
-        "note": "sigma_theta = 4 bins = 60 deg; edge wobble is nearly free",
-    },
-}
-
-#: EVERY registration this module performed, and every REFUSAL, so a dark feature
-#: that silently does nothing cannot be mistaken for one that works (quality bar 3).
-REGISTRATIONS: Dict[str, Any] = {}
-REFUSALS: Dict[str, str] = {}
-#: The registries as they were BEFORE this module touched them, keyed by explicit
-#: TABLE NAME (never by `id()`: an id-keyed map silently restored one table's value
-#: into another and made `core.slots` read a string as a PopAxis).
-_PRIOR: Dict[str, Dict[str, Any]] = {}
-_INSTALLED: Dict[str, set] = {}
-_TABLES = ("CONSTITUTIONAL_RANGES", "SLOT_WEIGHT_PRIORS", "CIRCULAR_CYCLE_LENGTHS",
-           "POPULATION_AXES")
-
-
-def _registries() -> Any:
-    from core import registries as R
-    return R
-
-
-def _install(table_name: str, cls: str, value: Any) -> None:
-    R = _registries()
-    table = getattr(R, table_name)
-    _PRIOR.setdefault(table_name, {})
-    if cls not in _PRIOR[table_name]:
-        _PRIOR[table_name][cls] = table.get(cls, None)
-    table[cls] = value
-    _INSTALLED.setdefault(table_name, set()).add(cls)
-
-
-def unregister() -> None:
-    """Put back exactly what this module installed (idempotent, table by table)."""
-    R = _registries()
-    for table_name, classes in list(_INSTALLED.items()):
-        table = getattr(R, table_name)
-        prior = _PRIOR.get(table_name, {})
-        for cls in sorted(classes):
-            was = prior.get(cls, None)
-            if was is None:
-                table.pop(cls, None)
-            else:
-                table[cls] = was
-        _INSTALLED[table_name] = set()
-    REGISTRATIONS.clear()
-
-
-def register(variant: str = "narrow", *, strict: bool = True) -> Dict[str, Any]:
-    """Install the keypoint constitution into the live registries.  Idempotent.
-
-    `strict` raises on an unknown variant instead of silently registering nothing
-    (the programme has been bitten five times by a dark path that no-ops).
-    """
-    if variant not in VARIANTS:
-        REFUSALS["register:%s" % variant] = "unknown variant"
-        if strict:
-            raise ValueError("keypoint_class variant %r unknown; have %s"
-                             % (variant, sorted(VARIANTS)))
-        return {}
-    if variant in REGISTRATIONS:
-        return REGISTRATIONS[variant]
-    spec = VARIANTS[variant]
-    for cls in KEYPOINT_CLASSES:
-        _install("CONSTITUTIONAL_RANGES", cls, tuple(spec["ranges"]))
-        _install("SLOT_WEIGHT_PRIORS", cls, tuple(spec["weights"]))
-        _install("CIRCULAR_CYCLE_LENGTHS", cls, dict(spec["cycle"]))
-    REGISTRATIONS[variant] = {"classes": list(KEYPOINT_CLASSES),
-                              "ranges": list(spec["ranges"]),
-                              "weights": list(spec["weights"]),
-                              "cycle": dict(spec["cycle"]), "note": spec["note"]}
-    return REGISTRATIONS[variant]
-
-
-# --------------------------------------------------------------------- population
-#: [M16 / the thesis] Bins are the INDEX; the graded vector is the reading.  The
-#: population arm gives the keypoint classes tuning curves on the same axes their
-#: bins quantise, so a rotation that stays inside a bin still moves the reading
-#: (sub-bin resolution) instead of being invisible until the edge.
-#: (name, n_bins, circular, sigma_bins, weight) x 3 axes, per measured variant.
-#: The DEFAULT is the FIT winner ("theta2-balanced": mean AUC 0.959 over
-#: 0/5/15 deg/1.15x on the synthetic FIT images, against 0.942 for theta-sigma 1
-#: and 0.752 for the shipped 0/1 reading).
-POPULATION_SPECS: Dict[str, Tuple[Tuple[str, int, bool, float, float], ...]] = {
-    "theta1-heavy": (("theta", 12, True, 1.0, 8.0),
-                     ("coherence", 4, False, 1.0, 1.0),
-                     ("scale", 4, False, 1.0, 1.0)),
-    "theta1-balanced": (("theta", 12, True, 1.0, 4.0),
-                        ("coherence", 4, False, 1.0, 1.0),
-                        ("scale", 4, False, 1.0, 2.0)),
-    "theta2-heavy": (("theta", 12, True, 2.0, 8.0),
-                     ("coherence", 4, False, 1.0, 1.0),
-                     ("scale", 4, False, 1.0, 1.0)),
-    "theta2-balanced": (("theta", 12, True, 2.0, 4.0),
-                        ("coherence", 4, False, 1.0, 1.0),
-                        ("scale", 4, False, 1.0, 2.0)),
-}
-POPULATION_AXIS_SPEC = POPULATION_SPECS["theta2-balanced"]
-
-
-def population_spec() -> Tuple[Tuple[str, int, bool, float, float], ...]:
-    """The spec in force: the parameter's variant, refused loudly if unknown."""
-    import parameters as P
-    name = str(getattr(P, "KP_GRADED_POP_VARIANT", "theta2-balanced"))
-    spec = POPULATION_SPECS.get(name)
-    if spec is None:
-        REFUSALS["population_variant:%s" % name] = "unknown population variant"
-        raise ValueError("KP_GRADED_POP_VARIANT %r unknown; have %s"
-                         % (name, sorted(POPULATION_SPECS)))
-    return spec
-
-
-def population_axes() -> Tuple[Any, ...]:
-    from core.population import PopAxis
-    return tuple(PopAxis(name=n, n_bins=int(b), circular=bool(c),
-                         sigma_bins=float(s), weight=float(w))
-                 for (n, b, c, s, w) in population_spec())
-
-
-def register_population() -> Dict[str, Any]:
-    """Install the population axes for the keypoint classes.  Idempotent."""
-    axes = population_axes()
-    for cls in KEYPOINT_CLASSES:
-        _install("POPULATION_AXES", cls, axes)
-    REGISTRATIONS["population"] = {"axes": [a.name for a in axes],
-                                   "classes": list(KEYPOINT_CLASSES)}
-    return REGISTRATIONS["population"]
-
-
-def population_of(p: Any) -> Tuple[Tuple[float, ...], ...]:
-    """The graded activity vector of one keypoint, or () if the arm is off.
-
-    theta      : the SUB-BIN angle over [0, pi), circular.
-    coherence  : the measured coherence over [0, 1].
-    scale      : log2 of the Gaussian sigma, over the tree's four sigmas
-                 (1.0 .. 4.0 -> 0 .. 2 octaves), so a scale step is one octave.
-    """
-    import math
-    import parameters as P
-    if not bool(getattr(P, "KP_GRADED_POPULATION", False)):
-        return ()
-    from core.population import soft_bump_from_value
-    # NOTE (measured, not assumed): the axes come from the SPEC, not the registry, so
-    # this always returns a vector when the flag is on.  What decides whether the
-    # reader USES it is `get_population_axes(class_)` plus `POPULATION_CODING_ENABLED`
-    # at core/types.py:457-469 -- i.e. the arm needs the constitution REGISTERED on
-    # the reading side, and the payload PRESENT on the writing side.  A graph built
-    # with `KP_GRADED_POPULATION` off carries no payload even after re-registration;
-    # the graph harness's equivalence build is what caught that.
-    axes = population_axes()
-    th = float(p.theta) % math.pi
-    _fe = max(float(getattr(p, "fe_scale", 1.0)), 1e-9)
-    lvl = math.log2(max(float(p.scale) / _fe, 1e-6) / 1.0)
-    vals = ((th, 0.0, math.pi), (float(p.coherence), 0.0, 1.0), (lvl, 0.0, 2.0))
-    out = []
-    for (v, lo, hi), ax in zip(vals, axes):
-        out.append(soft_bump_from_value(v, lo, hi, ax))
-    return tuple(out)
-
-
-def active() -> bool:
-    import parameters as P
-    return bool(getattr(P, "KP_GRADED_SIMILARITY", False))
-
-
-def maybe_register(*, strict: bool = True) -> Dict[str, Any]:
-    """Register when the flag is on; report (never raise) when it is off.
-
-    Bar 3 -- NO SILENT FALLBACK: the population arm REQUIRES the graded arm (its
-    axes must be registered), so asking for it alone raises rather than quietly
-    producing bins-only signatures.
-    """
-    import parameters as P
-    if not active():
-        if bool(getattr(P, "KP_GRADED_POPULATION", False)):
-            REFUSALS["population_without_graded"] = (
-                "KP_GRADED_POPULATION needs KP_GRADED_SIMILARITY: the axes are not "
-                "registered, so the activity vector would never be read")
-            if strict:
-                raise RuntimeError(REFUSALS["population_without_graded"])
-        return {}
-    got = register(str(getattr(P, "KP_GRADED_VARIANT", "narrow")), strict=strict)
-    if bool(getattr(P, "KP_GRADED_POPULATION", False)):
-        got = dict(got)
-        got["population"] = register_population()
-    return got
-
-
-def report() -> Dict[str, Any]:
-    """What the registries hold for the keypoint classes RIGHT NOW."""
-    R = _registries()
-    return {cls: {"ranges": R.CONSTITUTIONAL_RANGES.get(cls),
-                  "weights": tuple(R.SLOT_WEIGHT_PRIORS.get(cls, ())),
-                  "cycle": R.CIRCULAR_CYCLE_LENGTHS.get(cls),
-                  "axes": R.get_population_axes(cls)}
-            for cls in KEYPOINT_CLASSES}
-
-```
-
-### `core/place_key.py:1-127`
-
-```python
-"""The place key: one node per physical place, not one per signature class.
-
-[MISSION 7] A pattern node is keyed by ``(lens_type, signature_hash)``, so every
-detection that quantises to the same signature folds into ONE node with ONE
-position (first write wins).  Measured on one control scene: Orientation 105
-detections -> 32 nodes, Texture 135 -> 27, Color 110 -> 7, Onset 64 -> 1,
-keypoints 405 -> 96.  A node was therefore a SIGNATURE CLASS, and "one place per
-physical feature" was not representable at all.
-
-The repair is to SALT the signature hash with the detection's own anchor -- a
-region/cell tuple for the tiling lenses, ``("kp", kind, idx)`` for the keypoint
-layer.  Each detection of a place lens then gets its own node, and because the
-position is carried on the node (never in the signature), matching is unchanged:
-the stored `TypedSignature` stays position-free.
-
-NO GRID ROUNDING is used anywhere here.  Rounding would merge two genuinely
-distinct detections that happen to land in one cell and split one that straddles
-a boundary; the anchor is the thing the lens actually emitted, so it is what the
-key is salted with.
-
-Determinism: the salt is a sha256 over the anchor's canonical serialization, so
-it is stable across processes and independent of dict order.
-"""
-from __future__ import annotations
-
-import hashlib
-
-import numpy as np
-from typing import Any, Iterable, Tuple
-
-#: Lenses minted per PLACE.  Everything else keeps the signature-class key,
-#: which is correct for it: an attribute lens describes what a place is like, so
-#: folding its detections is the intended behaviour.
-DEFAULT_PLACE_LENSES: Tuple[str, ...] = (
-    "Orientation",
-    "Texture",
-    "Color",
-    "Contour",
-    "Boundary",
-    # the keypoint layer (Mission 6)
-    "CornerPoint",
-    "Blob",
-    "BoundaryArc",
-)
-
-
-def place_lenses() -> Tuple[str, ...]:
-    """The place lenses, from the parameter if declared, else the default."""
-    try:
-        import parameters as P
-    except ImportError:
-        return DEFAULT_PLACE_LENSES
-    v = getattr(P, "PLACE_LAYER_LENSES", None)
-    return tuple(v) if v else DEFAULT_PLACE_LENSES
-
-
-def place_layer_on() -> bool:
-    """The dark flag."""
-    try:
-        import parameters as P
-    except ImportError:
-        return False
-    return bool(getattr(P, "FE_PLACE_LAYER", False))
-
-
-def is_place_lens(lens: str) -> bool:
-    return str(lens) in place_lenses()
-
-
-def _anchor_bytes(anchor: Any) -> bytes:
-    """Canonical bytes for an anchor, independent of dict/iteration order.
-
-    [M36/AUDIT] ``isinstance(np.int64(42), int)`` is False, so a numpy index fell
-    through to ``b"s" + str(...)`` and produced DIFFERENT bytes from the same value
-    as a Python int (b"i42" vs b"s42").  A salted node whose anchor came out of an
-    ``np.nonzero`` therefore minted a twin that no lookup using a Python int could
-    find.  The integer test now covers the numpy scalar types too, so one value has
-    one byte string whichever way it was produced (and ``True``/``False`` still do
-    not decode as integers: ``bool`` is tested first).
-    """
-    if isinstance(anchor, tuple):
-        return b"T(" + b"|".join(_anchor_bytes(a) for a in anchor) + b")"
-    if isinstance(anchor, (list,)):
-        return b"L(" + b"|".join(_anchor_bytes(a) for a in anchor) + b")"
-    if isinstance(anchor, bool):
-        return b"b" + (b"1" if anchor else b"0")
-    if isinstance(anchor, (int, np.integer)):
-        return b"i%d" % int(anchor)
-    if isinstance(anchor, float):
-        return b"f%.6f" % float(anchor)
-    return b"s" + str(anchor).encode()
-
-
-def salted_sig_hash(lens: str, sig_hash: bytes, anchor: Any) -> bytes:
-    """The node key's second element, salted with the place's anchor.
-
-    Flag off, or a non-place lens, returns `sig_hash` UNCHANGED, so the default
-    graph cannot move.
-    """
-    if not place_layer_on() or not is_place_lens(lens):
-        return sig_hash
-    h = hashlib.sha256()
-    h.update(b"place|")
-    h.update(bytes(sig_hash))
-    h.update(b"|")
-    h.update(_anchor_bytes(anchor))
-    return h.digest()[:16]
-
-
-def node_key(lens: str, sig_hash: bytes, anchor: Any) -> Tuple[str, bytes]:
-    """The key a mint site should use."""
-    return (str(lens), salted_sig_hash(lens, sig_hash, anchor))
-
-
-def sig_hash_of(det: Any) -> bytes:
-    """The salted signature hash for a DETECTION (the one call sites should use).
-
-    Every place that builds a `(lens, hash)` pair -- a mint, a lookup, a
-    presence set, an onset table -- must agree, or a salted node gets an
-    unsalted twin that nothing can find.  Measured: salting only the mint sites
-    made the graph LOSE its Orientation/Texture/Color/Boundary nodes entirely
-    (657 -> 496), because every downstream lookup was still unsalted.
-    """
-    from core.hashing import _node_signature_hash
-    lens = getattr(det, "k", "")
-    return salted_sig_hash(lens, _node_signature_hash(getattr(det, "sigma", None)),
-                           getattr(det, "alpha", None))
-
-```
-
-### `core/population.py:1-508`
-
-```python
-"""core/population.py -- population coding primitives.
-
-THESIS (representation is the hard problem; matching is trivial afterwards):
-a quantity is held as GRADED ACTIVITY over overlapping tuning curves, and
-similarity is read as the OVERLAP of those activity vectors. Bins are retained
-only as LOOKUP KEYS (for identity, indexing and the coarse graph). This is
-robust to bin-edge wobble -- the failure mode of argmax binning, where a value
-that sits just across a bin edge scores maximally far from its true neighbour.
-
-Design decisions (mine, stated so they can be audited):
-  * Tuning width. A population bump has standard deviation `sigma_bins`
-    expressed in BIN units. The default is 1.0 bin, i.e. the tuning width is
-    the front-end resolution: adjacent-bin overlap is high (exp(-0.5) ~ 0.61 at
-    one bin) which is exactly what removes edge wobble. For orientation the
-    filter bank has GABOR_N_THETA channels spanning [0, pi), so one channel = one
-    bin and the width IS the filter bandwidth, not a tuned free parameter.
-  * Circular axes use a WRAPPED Gaussian in bin units; no doubling trick is
-    needed because the axis is already the pi-periodic bin odometer.
-  * Activity vectors are non-negative and L1-normalised, so they are
-    distributions; the scale (how much evidence) travels separately in `z`,
-    never inside the shape vector.
-   * Similarity is the CHANCE-CORRECTED overlap: Pearson correlation of the
-     activity vectors (mean subtracted, i.e. against the uniform null), read as
-     its non-negative part. Identical shapes -> 1.0; unrelated bumps (orthogonal
-     or negatively correlated, as disjoint supports always are) -> 0.0; a
-     uniform (uninformative) vector -> 0.0. This is the overlap reading, and it
-     agrees with the fuzzy-Gaussian branch's "far apart -> ~0" behaviour.
-  * Deterministic; bounded compute (n_bins adds per axis); no randomness, no
-    iteration to convergence, no ODEs.
-
-Nothing here imports the rest of the project, so it can sit under core/.
-"""
-from __future__ import annotations
-
-import math
-from dataclasses import dataclass
-from typing import Any, Dict, Optional, Sequence, Tuple
-
-DEFAULT_SIGMA_BINS = 1.0
-
-import numpy as np
-
-
-
-@dataclass(frozen=True)
-class PopAxis:
-    """One tuning-curve axis of a population code.
-
-    name      : stable identifier (documentation + diagnostics)
-    n_bins    : number of tuning curves on the axis
-    circular  : True if the axis wraps (last bin adjacent to first)
-    sigma_bins: tuning width, in bins
-    weight    : contribution to the combined similarity (>= 0)
-    """
-    name: str
-    n_bins: int
-    circular: bool = False
-    sigma_bins: float = DEFAULT_SIGMA_BINS
-    weight: float = 1.0
-
-    def __post_init__(self):
-        if self.n_bins <= 0:
-            raise ValueError(f"PopAxis {self.name!r}: n_bins must be > 0")
-        if self.sigma_bins <= 0.0:
-            raise ValueError(f"PopAxis {self.name!r}: sigma_bins must be > 0")
-        if self.weight < 0.0:
-            raise ValueError(f"PopAxis {self.name!r}: weight must be >= 0")
-
-
-def _wrapped_bin_distance(d: float, n_bins: int, circular: bool) -> float:
-    d = abs(d)
-    if circular and n_bins > 0:
-        d = d % n_bins
-        d = min(d, n_bins - d)
-    return d
-
-
-def soft_bump_bins(center_bins: float, axis: PopAxis) -> Tuple[float, ...]:
-    """A normalised tuning bump centred at `center_bins` (a continuous bin index).
-
-    Deterministic Gaussian profile; circular axes wrap. Returns an L1-normalised
-    tuple of length `axis.n_bins`.
-    """
-    n = axis.n_bins
-    s = axis.sigma_bins
-    act = []
-    for j in range(n):
-        d = _wrapped_bin_distance(j - center_bins, n, axis.circular)
-        act.append(math.exp(-0.5 * (d / s) ** 2))
-    total = sum(act)
-    if total <= 0.0:
-        return tuple(1.0 / n for _ in range(n))
-    return tuple(a / total for a in act)
-
-
-def soft_bump_from_value(value: float, lo: float, hi: float,
-                         axis: PopAxis) -> Tuple[float, ...]:
-    """A normalised tuning bump for a CONTINUOUS value in [lo, hi], centred at
-    the sub-bin position (value - lo) / (hi - lo) * n_bins.
-
-    This is the graded companion of `population_for_bins`: the same axis, but
-    centred on the pre-quantization value so the activity vector carries the
-    sub-bin information the coarse bin throws away (the representation thesis:
-    keep the full vector on the detection, bins as index only).
-    """
-    span = hi - lo
-    if span <= 0.0:
-        center = 0.0
-    else:
-        if not axis.circular:
-            value = min(max(float(value), float(lo)), float(hi))
-        # [M38 / F7] THE BUMP LANDS ON A NEURON, NEVER PAST THE LAST ONE.  A linear axis maps its
-        # span onto its n neurons (`t * (n - 1)`), so `hi` centres on neuron n-1 exactly and no
-        # value can centre past it; the old `t * n` put `hi` a whole neuron outside the axis and
-        # collapsed the top interval onto the last neuron.  A circular axis has no last neuron and
-        # keeps `t * n`.
-        n = float(axis.n_bins if axis.circular else max(0, axis.n_bins - 1))
-        center = (float(value) - float(lo)) / span * n
-    return soft_bump_bins(center, axis)
-
-
-def population_centre_bins(vec: Sequence[float], axis: PopAxis) -> float:
-    """The CONTINUOUS bin position a tuning bump is centred at, recovered
-    from its activity vector.
-
-    The inverse of `soft_bump_bins`: a bump centred at a fractional bin
-    position has its activity distribution's centre at that same
-    fractional position.  This is what lets a reader address a population
-    WITHOUT going through the quantiser -- and therefore without the
-    quantiser's bin-edge jumps.
-
-    For a circular axis the centre is the CIRCULAR mean of the activity
-    weighted by the angle, so a bump straddling the wrap point still
-    reports its true centre.
-    """
-    n = axis.n_bins
-    if len(vec) != n or n == 0:
-        return 0.0
-    if axis.circular:
-        s = 0.0
-        c = 0.0
-        for j, a in enumerate(vec):
-            ang = 2.0 * math.pi * j / n
-            s += a * math.sin(ang)
-            c += a * math.cos(ang)
-        if abs(s) < 1e-15 and abs(c) < 1e-15:
-            return 0.0
-        frac = (math.atan2(s, c) / (2.0 * math.pi)) % 1.0
-        return frac * n
-    total = 0.0
-    acc = 0.0
-    for j, a in enumerate(vec):
-        acc += j * a
-        total += a
-    if total <= 0.0:
-        return 0.0
-    return acc / total
-
-
-def merge_populations(
-    pop_a: Sequence[Sequence[float]], n_a: float,
-    pop_b: Sequence[Sequence[float]], n_b: float,
-    axes: Sequence[PopAxis],
-) -> Tuple[Tuple[float, ...], ...]:
-    """Merge two member populations into a cluster centroid (a mixture).
-
-    Each axis's activity vectors are averaged with weights (n_a, n_b), then
-    L1-renormalised so the result stays a distribution. Averaging is valid for
-    circular axes too (a distribution over wrapped bins is just a vector).
-    Returns the more-populated side unchanged when layouts disagree, so a
-    merge never destroys evidence.
-    """
-    if pop_a is None or not pop_a:
-        return tuple(tuple(v) for v in (pop_b or ()))
-    if pop_b is None or not pop_b:
-        return tuple(tuple(v) for v in pop_a)
-    if len(pop_a) != len(pop_b) or len(pop_a) != len(axes):
-        return tuple(tuple(v) for v in pop_a) if n_a >= n_b else tuple(tuple(v) for v in pop_b)
-    wa = float(n_a) if n_a > 0.0 else 1.0
-    wb = float(n_b) if n_b > 0.0 else 1.0
-    wsum = wa + wb
-    out = []
-    for axis, va, vb in zip(axes, pop_a, pop_b):
-        if len(va) != len(vb):
-            out.append(tuple(va) if n_a >= n_b else tuple(vb))
-            continue
-        merged = [((wa * a) + (wb * b)) / wsum for a, b in zip(va, vb)]
-        total = sum(merged)
-        if total > 0.0:
-            merged = [m / total for m in merged]
-        out.append(tuple(merged))
-    return tuple(out)
-
-
-def mixture_bins(center_bins_list: Sequence[float], axis: PopAxis,
-                 weights: Optional[Sequence[float]] = None) -> Tuple[float, ...]:
-    """A break-stable distribution: the normalised sum of member bumps.
-
-    Used for ensembles (a chain has a DISTRIBUTION of member orientations, not a
-    single mean). Weights default to uniform.
-    """
-    n = axis.n_bins
-    acc = [0.0] * n
-    if not center_bins_list:
-        return tuple(1.0 / n for _ in range(n))
-    if weights is None:
-        weights = [1.0] * len(center_bins_list)
-    for c, w in zip(center_bins_list, weights):
-        bump = soft_bump_bins(c, axis)
-        for j in range(n):
-            acc[j] += float(w) * bump[j]
-    total = sum(acc)
-    if total <= 0.0:
-        return tuple(1.0 / n for _ in range(n))
-    return tuple(a / total for a in acc)
-
-
-#: [MISSION 12 / step 1c] THE CENTRED FORM OF A VECTOR IS A PROPERTY OF THE VECTOR.
-#: ``centered_cosine`` recomputed the mean, the centred vector and the sum of
-#: squares of BOTH sides on every call -- and a population vector is compared
-#: against every candidate of a match, so the same vector was re-centred millions
-#: of times.  The centred vector and its sum of squares are cached here, keyed on
-#: the identity of the vector object and VALIDATED against a digest of its
-#: contents, so a mutated vector can never be read through a stale entry and an
-#: id can never be recycled while the entry holds a reference to it.
-#:
-#: The cached values are the SAME floats in the SAME accumulation order the
-#: function computed before (mean, then the per-element difference, then the sums
-#: in element order), so every call returns the bit-identical result.
-_CENTERED_CACHE: Dict[Any, Tuple[Any, Any, Tuple[float, ...], float]] = {}
-_CENTERED_CACHE_MAX = 200000
-
-
-def _vec_digest(vec: Any) -> Any:
-    """A cheap, exact fingerprint of a vector's contents (validates the cache)."""
-    try:
-        return (len(vec), tuple(vec))
-    except TypeError:
-        return None
-
-
-def _centered_form(vec: Sequence[float]) -> Tuple[Tuple[float, ...], float]:
-    """(centred vector, sum of its squares), cached and bit-identical."""
-    #: [Build B3 audit] key the cache by the vector's content digest, never
-    #: by Python id(); identical content always gets identical centered form.
-    dig = _vec_digest(vec)
-    if dig is not None:
-        ent = _CENTERED_CACHE.get(dig)
-        if ent is not None and ent[0] == dig:
-            return ent[1], ent[2]
-    n = len(vec)
-    if n == 0:
-        return (), 0.0
-    m = sum(vec) / n
-    out = []
-    ss = 0.0
-    for x in vec:
-        d = x - m
-        out.append(d)
-        ss += d * d
-    c = tuple(out)
-    if dig is not None and len(_CENTERED_CACHE) < _CENTERED_CACHE_MAX:
-        _CENTERED_CACHE[dig] = (dig, c, ss)
-    return c, ss
-
-
-def centered_cosine(a: Sequence[float], b: Sequence[float]) -> float:
-    """Pearson correlation of two activity vectors (chance correction = the
-    uniform null). Returns 0.0 when either vector has ~no variance (uniform),
-    i.e. carries no information -> neutral similarity (see axis_similarity)."""
-    n = len(a)
-    if n == 0 or len(b) != n:
-        return 0.0
-    ca, va = _centered_form(a)
-    if va <= 1e-18:
-        return 0.0
-    cb, vb = _centered_form(b)
-    if vb <= 1e-18:
-        return 0.0
-    num = 0.0
-    for dx, dy in zip(ca, cb):
-        num += dx * dy
-    return max(-1.0, min(1.0, num / math.sqrt(va * vb)))
-
-
-def _informative(v: Sequence[float]) -> bool:
-    """True when the activity vector has any shape at all (non-zero centred variance).
-
-    The tolerance is exact-arithmetic only: a vector whose entries all equal its mean is the
-    uniform "no measurement" encoding, and every other vector carries a reading.
-
-    [M39B / item 2 + 6d] THE DECISION IS UNCHANGED AND IT IS NOW CHEAP.  `any(|x - mean| > 1e-12)`
-    is `max(x - mean) > 1e-12 or min(x - mean) < -1e-12`, and the centred form is already built and
-    memoised by `_centered_form` (the same `sum(...)/n` mean, so the same deviations and the same
-    decision).  The generator this replaces was 1.1 million Python-level comparisons per pair once
-    every axis comparison started asking the question -- measured: the pair went from 8.7 s to
-    20 s, ALL of it here.
-    """
-    try:
-        if len(v) == 0:
-            return False
-        c, _ss = _centered_form(v)
-        if not c:
-            return False
-        return bool(max(c) > 1e-12 or min(c) < -1e-12)
-    except (TypeError, ValueError):
-        return False
-
-
-def axis_similarity_measured(a: Sequence[float], b: Sequence[float]) -> Optional[float]:
-    """Chance-corrected overlap of ONE axis -- or None when the axis is not measured.
-
-    [M39B / item 2] AN UNMEASURED AXIS IS NOT A MEASUREMENT.  A flat activity vector is how this
-    tree encodes "not measured" (`population_from_values` writes it for an ABSENT value), and the
-    chance-corrected overlap of anything with a flat vector is UNDEFINED: there is no centred
-    vector to correlate.  M36 answered 1.0 (so a detection could match itself), M38 answered 0.0
-    (so "no information" would not read as perfect agreement) -- and 0.0 is the MAXIMALLY
-    DISSIMILAR reading, which is just as wrong: two nodes that both failed to measure an axis
-    were scored as the most distant pair on it.  The answer is neither: the axis is EXCLUDED from
-    the average, and a population with no informative axis has no graded reading at all (None).
-    The caller decides what a missing reading means for it; `axis_similarity` is the scalar view.
-
-    Identical INFORMATIVE vectors are 1.0 (the identity case, checked first so exact arithmetic
-    cannot turn a self-comparison into 0.99...).
-    """
-    if not _informative(a) or not _informative(b):
-        return None
-    if len(a) == len(b) and list(a) == list(b):
-        return 1.0
-    c = centered_cosine(a, b)
-    return c if c > 0.0 else 0.0
-
-
-def axis_similarity(a: Sequence[float], b: Sequence[float]) -> float:
-    """The scalar view of `axis_similarity_measured`: an unmeasured axis reads 0.0.
-
-    Kept for the callers that need a number per axis (reports, tests that print a table); every
-    AGGREGATE in this module uses `axis_similarity_measured`, so an unmeasured axis contributes
-    nothing rather than a zero.
-    """
-    v = axis_similarity_measured(a, b)
-    return 0.0 if v is None else float(v)
-
-
-def population_similarity_measured(
-    pop_a: Sequence[Sequence[float]],
-    pop_b: Sequence[Sequence[float]],
-    axes: Sequence[PopAxis],
-) -> Tuple[Optional[float], float]:
-    """(similarity or None, coverage) over the axes BOTH sides measured.
-
-    [M39B / item 2] The average runs over the MEASURED axes only, re-normalised by their weight:
-    a flat axis on either side is excluded, not scored.  `coverage` is the excluded-reading
-    fraction, `measured weight / total weight`, so a comparison that stands on one of four axes
-    says so instead of hiding inside a diluted mean.
-
-    None means UNDEFINED: no axis was measured on both sides, so this pair has no graded reading.
-    The old answer in that case was 0.0 -- "maximally dissimilar" -- which fires the matcher's
-    rejection on two nodes that simply agree about having nothing to say.
-
-    A LAYOUT MISMATCH still reads 0.0, not None: that is a different statement ("these two are not
-    comparable"), the callers rely on it to fall back to the bins, and it is not a missing reading
-    inside a comparable pair.
-    """
-    if pop_a is None or pop_b is None:
-        return 0.0, 0.0
-    if len(pop_a) != len(pop_b) or len(pop_a) != len(axes):
-        return 0.0, 0.0
-    total = 0.0
-    wsum = 0.0
-    wall = 0.0
-    for axis, va, vb in zip(axes, pop_a, pop_b):
-        if len(va) != axis.n_bins or len(vb) != axis.n_bins:
-            return 0.0, 0.0
-        w = float(axis.weight)
-        wall += w
-        got = axis_similarity_measured(va, vb)
-        if got is None:
-            continue
-        total += w * got
-        wsum += w
-    if wall <= 0.0:
-        return 0.0, 0.0
-    if wsum <= 0.0:
-        return None, 0.0
-    return total / wsum, wsum / wall
-
-
-def population_similarity(
-    pop_a: Sequence[Sequence[float]],
-    pop_b: Sequence[Sequence[float]],
-    axes: Sequence[PopAxis],
-) -> Optional[float]:
-    """Weighted mean of per-axis chance-corrected overlaps over the MEASURED axes.
-
-    Returns None when no axis was measured on both sides (see `population_similarity_measured`);
-    returns 0.0 on layout mismatch, which the caller reads as "population not applicable" and
-    falls back to bins.  A self-comparison is 1.0 whenever at least one axis is informative.
-    """
-    sim, _cov = population_similarity_measured(pop_a, pop_b, axes)
-    return sim
-
-
-def aligned_population_similarity(
-    pop_a: Sequence[Sequence[float]],
-    pop_b: Sequence[Sequence[float]],
-    axes: Sequence[PopAxis],
-) -> Optional[float]:
-    """The overlap over the axes BOTH sides actually carry.
-
-    [P2] A class' population LAYOUT may declare more graded axes than a given writer has been
-    taught to fill -- the CONTOUR_PEAK end-stop magnitude and the PEAK_CHAIN closure are exactly
-    that case.  The strict comparison would then return a layout mismatch and SILENTLY disable
-    the graded comparison for the whole class, so this skips the axes a side does not carry.
-
-    [M39B / item 2] It also skips an axis either side left FLAT, and returns None when nothing is
-    left: same rule as `population_similarity`, applied to the axes that exist on both sides.
-    """
-    if not pop_a or not pop_b or not axes:
-        return 0.0
-    total = 0.0
-    wsum = 0.0
-    n = 0
-    for i, axis in enumerate(axes):
-        if i >= len(pop_a) or i >= len(pop_b):
-            continue
-        va, vb = pop_a[i], pop_b[i]
-        if len(va) != axis.n_bins or len(vb) != axis.n_bins:
-            continue
-        n += 1
-        got = axis_similarity_measured(va, vb)
-        if got is None:
-            continue
-        total += axis.weight * got
-        wsum += axis.weight
-    if n == 0:
-        return 0.0
-    if wsum <= 0.0:
-        return None
-    return total / wsum
-
-
-def validate_population(pop: Sequence[Sequence[float]],
-                        axes: Sequence[PopAxis]) -> None:
-    """Contract check: one vector per axis, each of length axis.n_bins,
-    non-negative and finite. Raises ValueError on violation."""
-    if len(pop) != len(axes):
-        raise ValueError(
-            f"population has {len(pop)} axes but {len(axes)} were declared")
-    for axis, v in zip(axes, pop):
-        if len(v) != axis.n_bins:
-            raise ValueError(
-                f"axis {axis.name!r}: vector length {len(v)} != n_bins "
-                f"{axis.n_bins}")
-        for a in v:
-            if not math.isfinite(a) or a < 0.0:
-                raise ValueError(
-                    f"axis {axis.name!r}: activity must be finite and >= 0")
-
-
-def population_overlap_matrix(pop_a: Sequence[Sequence[Sequence[float]]],
-                              pop_b: Sequence[Sequence[Sequence[float]]],
-                              axes: Sequence["PopAxis"]) -> np.ndarray:
-    """[M48 / SEED] The same reading `population_similarity_measured` gives, for EVERY pair.
-
-    Pairwise loops over populations are what kept a pooled similarity out of the matcher: a
-    200 x 200 candidate rectangle is 40 000 pairs and each pair walks eight axes in Python.  This is
-    the matrix form of the SAME arithmetic -- centred cosine per axis (the uniform null), the flat
-    axis excluded on either side, the weighted mean over the axes both sides measured, 0.0 where
-    nothing was measured -- so `population_similarity_measured(a, b)` and
-    `population_overlap_matrix([a], [b], axes)[0, 0]` agree to floating-point tolerance.
-
-    Returns an (nA, nB) array in [0, 1].  It is a COMPARISON, never a score: callers that admit a
-    cell on it must say so (`matching/placement_pool.py`).
-    """
-    na, nb = len(pop_a), len(pop_b)
-    if na == 0 or nb == 0:
-        return np.zeros((na, nb), dtype=np.float64)
-    total = np.zeros((na, nb), dtype=np.float64)
-    wsum = np.zeros((na, nb), dtype=np.float64)
-    for k, axis in enumerate(axes):
-        #: ragged by construction (an axis of 12 bins beside axes of 8): one array PER AXIS
-        try:
-            pa = np.asarray([list(p[k]) for p in pop_a], dtype=np.float64)
-            pb = np.asarray([list(p[k]) for p in pop_b], dtype=np.float64)
-        except (IndexError, TypeError, ValueError):
-            return np.zeros((na, nb), dtype=np.float64)
-        if pa.ndim != 2 or pb.ndim != 2 or pa.shape[1] != pb.shape[1]:
-            return np.zeros((na, nb), dtype=np.float64)
-        ca = pa - pa.mean(axis=1, keepdims=True)
-        cb = pb - pb.mean(axis=1, keepdims=True)
-        #: "informative" is the centred form's own test, vectorised (tolerance as in `_informative`)
-        ia = (ca.max(axis=1) > 1e-12) | (ca.min(axis=1) < -1e-12)
-        ib = (cb.max(axis=1) > 1e-12) | (cb.min(axis=1) < -1e-12)
-        va = np.einsum("ij,ij->i", ca, ca)
-        vb = np.einsum("ij,ij->i", cb, cb)
-        num = ca @ cb.T
-        den = np.sqrt(np.outer(va, vb))
-        with np.errstate(divide="ignore", invalid="ignore"):
-            cos = np.where(den > 1e-18, num / den, 0.0)
-        cos = np.clip(cos, -1.0, 1.0)
-        measured = np.outer(ia, ib)
-        w = float(getattr(axis, "weight", 1.0))
-        total += np.where(measured, w * np.clip(cos, 0.0, None), 0.0)
-        wsum += np.where(measured, w, 0.0)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        out = np.where(wsum > 0.0, total / wsum, 0.0)
-    return np.clip(out, 0.0, 1.0)
-
-```
-
-### `core/population_distance.py:1-503`
-
-```python
-"""core/population_distance.py -- graded population distance over edge axes.
-
-Graded distance for measured population axes, used by ``EdgeParams`` and
-optional node similarity. Schema and physical axis units live in ``core``;
-no matcher or memory dependency is needed.
-
-Design (stated so it can be audited):
-
-* **One distance per axis, in the axis's own unit.**  The activity vectors are
-  distributions over bin centres; the distance between them is the 1-D
-  Wasserstein-1 (earth mover's) distance, which transports mass instead of
-  charging a full bin for a bump that moved half a bin.  It is therefore the
-  continuous reading of a quantity whose bins are only a lookup index -- the
-  codebase's own representation thesis (core/population.py).
-
-* **Topology comes from the axis declaration.**  A circular axis (axial bearing
-  over [0, pi), polar angle over [0, 2*pi), a wrapped turn angle) uses the
-  classic circular EMD: the optimal flow adds one constant circulation, and the
-  cost is minimised at the MEDIAN of the CDF difference.  A linear axis cuts at
-  the ends.  No doubling trick, no special-casing per category.
-
-* **ABSENT is not a value.**  A slot the writer could not measure carries a
-  uniform vector.  A uniform vector is skipped, never scored: absence lowers
-  the reported COVERAGE of the comparison and contributes no evidence either
-  way.  (The existing `population_similarity` divides by every axis weight,
-  including absent ones, so absence currently dilutes the score -- audit M5.)
-
-* **Lookup-key slots are topology, not distance.**  A categorical slot
-  (`topo_class`, `source_cue`, `relation`, `side`) is gated by
-  `identity_mismatch`, never by the mover's distance.
-
-* **Deterministic.**  Sorted/fixed iteration, `math.fsum` for the sums, no
-  randomness, no wall clock.  Same inputs -> bit-identical outputs.
-
-Pure: imports only `core.schema` (the U30 unit table) and stdlib.
-"""
-from __future__ import annotations
-
-import math
-from dataclasses import dataclass
-from typing import Any, Dict, Optional, Sequence, Tuple
-
-from core.schema import U30_EDGE_UNIT_TABLE, UNKNOWN
-
-#: Gaussian width on the NORMALISED distance, matching the codebase's
-#: `range / 3` convention for graded metrics.  At d = 1/3 the similarity is
-#: 0.61; at d = 1 it is 0.011.
-DEFAULT_SIGMA = 1.0 / 3.0
-
-#: Absence is NEUTRAL (AGIFINAL): an unmeasured axis contributes no evidence
-#: and must never dilute or penalise the score.  With
-#: `conf = floor + (1 - floor) * coverage`, neutrality is floor = 1.0 (floor
-#: 0.0 is the MAXIMUM discount).  `coverage` is still returned as the size of
-#: the evidence base; callers that want to weight it can, but the similarity
-#: itself is not charged for what is missing.
-DEFAULT_COVERAGE_FLOOR = 1.0
-
-#: Per-axis veto: an axis at the largest distance its own declaration allows
-#: is MAXIMALLY wrong.  One such axis zeroes the comparison, so four good axes
-#: can never outvote a decisive mismatch.  Measured in normalised units, so
-#: the threshold is the same for every axis.
-DEFAULT_VETO_DISTANCE = 1.0
-
-#: Two vectors within this of each other are the same constant -> uniform.
-_UNIFORM_TOL = 1e-9
-
-
-@dataclass(frozen=True)
-class AxisUnit:
-    """One graded axis plus the PHYSICAL declaration its distance needs.
-
-    `core.population.PopAxis` carries the bin count and circularity but not the
-    span, because it was built for the overlap metric (span-free).  A distance
-    in the axis's own unit needs the span, so this carries it alongside.
-    """
-    name: str
-    n_bins: int
-    lo: float = 0.0
-    hi: float = 1.0
-    circular: bool = False
-    weight: float = 1.0
-    quantiser: str = "floor"
-
-    @property
-    def span(self) -> float:
-        return float(self.hi) - float(self.lo)
-
-    @property
-    def is_key(self) -> bool:
-        """A categorical lookup key: topology, not a graded quantity."""
-        return self.quantiser == "lookup_key"
-
-    @property
-    def default_sigma(self) -> float:
-        """ONE BIN of slack, on the normalised distance scale.
-
-        Derived from the axis's own resolution, not a global constant: a
-        12-bin circular axis normalises by span/2, so one bin is 2/n; a
-        linear axis normalises by span*(n-1)/n, so one bin is 1/(n-1).
-        """
-        if self.circular:
-            return 2.0 / float(max(self.n_bins, 2))
-        return 1.0 / float(max(self.n_bins - 1, 1))
-
-    @property
-    def max_w1(self) -> float:
-        """The largest mover's distance the axis can express (normaliser).
-
-        Circular: antipodal point masses travel span/2 (half the
-        circumference).  Linear: point masses at the two extreme BIN CENTRES
-        travel (n-1)/n of the span, not the full span (the span includes the
-        half-bin margins outside the outermost centres)."""
-        if self.circular:
-            return self.span / 2.0
-        n = max(self.n_bins, 2)
-        return self.span * (n - 1) / float(n)
-
-
-def u30_axis_units(class_name: str) -> Tuple[AxisUnit, ...]:
-    """The graded axis declarations of one U30 edge class ("EDGE_PROXIMITY")."""
-    specs = U30_EDGE_UNIT_TABLE.get(class_name, ())
-    return tuple(
-        AxisUnit(
-            name=s.name,
-            n_bins=int(s.n_bins),
-            lo=float(s.lo),
-            hi=float(s.hi),
-            circular=bool(s.circular),
-            quantiser=str(getattr(s, "quantiser", "floor")),
-        )
-        for s in specs
-    )
-
-
-def category_axis_units(category: Any) -> Tuple[AxisUnit, ...]:
-    """`u30_axis_units` for an `EdgeCategory` member or a bare name."""
-    name = getattr(category, "name", None)
-    if name is None:
-        name = str(category)
-    if not name.startswith("EDGE_"):
-        name = "EDGE_" + name
-    return u30_axis_units(name)
-
-
-def _as_floats(vec: Sequence[float]) -> list:
-    return [float(v) for v in vec]
-
-
-def _is_uniform(vec: Sequence[float]) -> bool:
-    """True when the vector carries no usable measurement.
-
-    Informativeness is judged at the axis's own resolution: a population is
-    uninformative when it displaces less than ONE BIN's share of mass from
-    flat (total-variation distance from uniform < 1/n).  The earlier absolute
-    tolerance (max - min <= 1e-9) accepted a vector with 0.1% noise as
-    informative, so its "mode" was noise and the opposed-axes veto fired on
-    pairs with NO evidence (3.6-7.8% of noise-only axis pairs; a noise-only
-    CONTINUITY edge was forced to similarity 0.0 in 17.6% of pairs).
-    """
-    if not vec:
-        return True
-    vals = [float(v) for v in vec]
-    n = len(vals)
-    lo = min(vals)
-    hi = max(vals)
-    if (hi - lo) <= _UNIFORM_TOL:
-        return True
-    total = math.fsum(vals)
-    if total <= 0.0:
-        return True
-    flat = 1.0 / n
-    tv = 0.5 * math.fsum(abs(v / total - flat) for v in vals)
-    return tv < 0.05
-
-
-def _cdf(vec: Sequence[float]) -> list:
-    """Cumulative distribution, normalised so the last entry is 1."""
-    total = math.fsum(float(v) for v in vec)
-    if total <= 0.0:
-        return [0.0] * len(vec)
-    acc = 0.0
-    out = []
-    for v in vec:
-        acc += float(v)
-        out.append(acc / total)
-    return out
-
-
-def population_distance(
-    vec_a: Optional[Sequence[float]],
-    vec_b: Optional[Sequence[float]],
-    unit: AxisUnit,
-) -> Optional[float]:
-    """Normalised mover's distance on one axis, in [0, 1].
-
-    Returns None when the axis carries NO comparable measurement: either side
-    missing, arity mismatch, a lookup-key axis (topology, not distance), or a
-    uniform (uninformative) vector on either side.  None is "no evidence", and
-    must never be read as 0.0 (identical) or 1.0 (maximally different).
-    """
-    if vec_a is None or vec_b is None:
-        return None
-    if unit.is_key or unit.n_bins < 2 or unit.max_w1 <= 0.0:
-        return None
-    a = _as_floats(vec_a)
-    b = _as_floats(vec_b)
-    if len(a) != unit.n_bins or len(b) != unit.n_bins:
-        return None
-    if _is_uniform(a) or _is_uniform(b):
-        return None
-
-    n = unit.n_bins
-    delta = unit.span / float(n)
-    ca, cb = _cdf(a), _cdf(b)
-    if unit.circular:
-        # Optimal circulation: subtract the median of the CDF difference.
-        diff = [ca[k] - cb[k] for k in range(n)]
-        med = sorted(diff)[n // 2]
-        w1 = delta * math.fsum(abs(d - med) for d in diff)
-    else:
-        # The last CDF difference is identically 0 (both distributions sum to 1).
-        w1 = delta * math.fsum(abs(ca[k] - cb[k]) for k in range(n - 1))
-    return min(1.0, max(0.0, w1 / unit.max_w1))
-
-
-def axis_similarity_from_distance(distance: float, sigma: float = DEFAULT_SIGMA) -> float:
-    """Gaussian reading of a normalised axis distance, in (0, 1]."""
-    if sigma <= 0.0:
-        raise ValueError("sigma must be > 0")
-    return float(math.exp(-0.5 * (float(distance) / sigma) ** 2))
-
-
-def _mode_bin(vec: Sequence[float]) -> int:
-    """Deterministic mode of a population vector (smallest index on ties)."""
-    best_i, best_v = 0, float(vec[0])
-    for i in range(1, len(vec)):
-        v = float(vec[i])
-        if v > best_v:
-            best_i, best_v = i, v
-    return best_i
-
-
-def axes_opposed(vec_a: Sequence[float], vec_b: Sequence[float],
-                 unit: AxisUnit) -> bool:
-    """True when the two supports sit at the axis's MAXIMUM separation.
-
-    `population_distance` reaches 1.0 only for point masses; a soft bump
-    shifted antipodally tops out near 0.88 (the kernel's width costs a little
-    transport), so a literal `distance >= 1.0` veto would never fire on real
-    emitted populations.  The veto therefore reads the axis's own topology:
-    the two ends of a linear axis, or antipodal modes on a circular one.
-    Either is "maximally wrong" in the units the axis declares.
-    """
-    a = _as_floats(vec_a)
-    b = _as_floats(vec_b)
-    if len(a) != unit.n_bins or len(b) != unit.n_bins:
-        return False
-    if _is_uniform(a) or _is_uniform(b):
-        return False
-    i, j = _mode_bin(a), _mode_bin(b)
-    if unit.circular:
-        sep = abs(i - j)
-        sep = min(sep, unit.n_bins - sep)
-        return 2 * sep >= unit.n_bins
-    return abs(i - j) >= unit.n_bins - 1
-
-
-def population_similarity_masked(
-    pop_a: Optional[Sequence[Sequence[float]]],
-    pop_b: Optional[Sequence[Sequence[float]]],
-    units: Sequence[AxisUnit],
-    sigma: Optional[float] = None,
-    agg: str = "mean",
-    coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
-    veto: bool = True,
-) -> Tuple[Optional[float], float]:
-    """Axis similarity over the axes BOTH sides measured, plus its coverage.
-
-    Returns ``(similarity, coverage)``:
-      * similarity: `raw * (floor + (1 - floor) * coverage)`, where `raw` is the
-        weighted mean (or the MINIMUM, agg="min") over the measured axes only.
-        ABSENT axes cannot dilute `raw`; the floor makes a thin evidence base
-        pay, so one measured axis cannot read the same as four.
-      * coverage: measured weight / total non-key weight, in [0, 1].
-
-    `sigma=None` uses each axis's own one-bin width (`AxisUnit.default_sigma`).
-    Vectors are normalised to distributions before the distance is taken, so
-    raw mass cannot change the result.
-    """
-    if not units:
-        return None, 0.0
-    total_w = 0.0
-    measured: list = []
-    vetoed = False
-    for i, unit in enumerate(units):
-        if unit.is_key:
-            continue
-        total_w += unit.weight
-        if pop_a is None or pop_b is None:
-            continue
-        if i >= len(pop_a) or i >= len(pop_b):
-            continue
-        d = population_distance(pop_a[i], pop_b[i], unit)
-        if d is None:
-            continue
-        if veto and (d >= DEFAULT_VETO_DISTANCE - 1e-9
-                     or axes_opposed(pop_a[i], pop_b[i], unit)):
-            vetoed = True
-        s = axis_similarity_from_distance(
-            d, unit.default_sigma if sigma is None else sigma)
-        measured.append((unit.weight, s))
-    if not measured:
-        return None, 0.0
-    den = math.fsum(w for w, _ in measured)
-    if den <= 0.0:
-        return None, 0.0
-    if agg == "min":
-        raw = min(s for _, s in measured)
-    elif agg == "mean":
-        raw = math.fsum(w * s for w, s in measured) / den
-    else:
-        raise ValueError(f"unknown aggregation {agg!r}")
-    coverage = (den / total_w) if total_w > 0.0 else 0.0
-    if vetoed:
-        # A decisive mismatch: no amount of good evidence outvotes it.
-        return 0.0, min(1.0, max(0.0, coverage))
-    floor = min(1.0, max(0.0, float(coverage_floor)))
-    conf = floor + (1.0 - floor) * min(1.0, coverage)
-    return min(1.0, max(0.0, raw * conf)), min(1.0, max(0.0, coverage))
-
-
-def per_axis_distances(
-    pop_a: Optional[Sequence[Sequence[float]]],
-    pop_b: Optional[Sequence[Sequence[float]]],
-    units: Sequence[AxisUnit],
-) -> Tuple[Dict[str, Optional[float]], float]:
-    """Per-axis normalised distances (for diagnostics / a pre-filter), plus
-    the measured weight fraction.  `None` marks an axis with no evidence."""
-    out: Dict[str, Optional[float]] = {}
-    measured_w = 0.0
-    total_w = 0.0
-    for i, unit in enumerate(units):
-        if unit.is_key:
-            continue
-        total_w += unit.weight
-        if pop_a is None or pop_b is None or i >= len(pop_a) or i >= len(pop_b):
-            out[unit.name] = None
-            continue
-        d = population_distance(pop_a[i], pop_b[i], unit)
-        out[unit.name] = d
-        if d is not None:
-            measured_w += unit.weight
-    return out, (measured_w / total_w if total_w > 0.0 else 0.0)
-
-
-def _is_measured(value: float) -> bool:
-    if value == UNKNOWN:
-        return False
-    try:
-        return math.isfinite(float(value))
-    except (TypeError, ValueError):
-        return False
-
-
-def identity_mismatch(
-    quantized_a: Sequence[float],
-    quantized_b: Sequence[float],
-    units: Sequence[AxisUnit],
-) -> bool:
-    """True when the DISCRETE topology contradicts: a lookup-key slot differs.
-
-    Follows the codebase's NAP convention: UNKNOWN on either side is a wildcard
-    and passes; a measured difference of at least half a bin is a contradiction.
-    """
-    for i, unit in enumerate(units):
-        if not unit.is_key:
-            continue
-        if i >= len(quantized_a) or i >= len(quantized_b):
-            continue
-        a = quantized_a[i]
-        b = quantized_b[i]
-        if not _is_measured(a) or not _is_measured(b):
-            continue
-        if abs(float(a) - float(b)) >= 0.5:
-            return True
-    return False
-
-
-def edge_population_distance(
-    ep_a: Any,
-    ep_b: Any,
-    class_name: Optional[str] = None,
-    units: Optional[Sequence[AxisUnit]] = None,
-) -> Tuple[Optional[float], float]:
-    """Convenience for two `EdgeParams`: (similarity, coverage).
-
-    Returns (None, 0.0) when either side carries no stored population, which is
-    the signal for the caller to keep the existing bins path untouched.
-    """
-    if ep_a is None or ep_b is None:
-        return None, 0.0
-    cls = class_name or getattr(ep_a, "class_", None) or getattr(ep_b, "class_", None)
-    if not cls:
-        return None, 0.0
-    if getattr(ep_a, "class_", None) != getattr(ep_b, "class_", None):
-        return None, 0.0
-    if units is None:
-        units = u30_axis_units(str(cls))
-    if not units:
-        return None, 0.0
-    pop_a = getattr(ep_a, "population", ()) or ()
-    pop_b = getattr(ep_b, "population", ()) or ()
-    if not pop_a or not pop_b:
-        return None, 0.0
-    return population_similarity_masked(pop_a, pop_b, units)
-
-
-# ---------------------------------------------------------------------------
-# Self-test: the invariants the live wiring will rely on.
-# ---------------------------------------------------------------------------
-
-def _selftest() -> None:
-    from core.population import soft_bump_bins
-
-    # Linear axis, 8 bins over [0, 8) (spacings).
-    lin = AxisUnit("distance", 8, 0.0, 8.0, circular=False)
-    a = soft_bump_bins(2.0, _axis(lin))
-    b = soft_bump_bins(2.0, _axis(lin))
-    c = soft_bump_bins(6.0, _axis(lin))
-    assert population_distance(a, b, lin) == 0.0, "identical must be 0"
-    d = population_distance(a, c, lin)
-    assert d is not None and 0.4 < d <= 1.0, d
-    assert d == population_distance(c, a, lin), "symmetry"
-    assert 0.0 <= d <= 1.0
-
-    # Uniform => ABSENT (no evidence), never a penalty.
-    uniform = tuple([1.0 / 8] * 8)
-    assert population_distance(uniform, a, lin) is None
-    sim, cov = population_similarity_masked(
-        (uniform, a), (uniform, b), (lin, lin), coverage_floor=0.0)
-    # One of two axes is ABSENT: raw is 1.0, coverage 0.5, floor 0.0 -> 0.5.
-    assert sim is not None and abs(sim - 0.5) < 1e-12, (sim, cov)
-    assert abs(cov - 0.5) < 1e-12, cov
-    # Absence is neutral: one identical measured axis reads 1.0, not 0.75.
-    sim_floor, _ = population_similarity_masked((uniform, a), (uniform, b),
-                                                (lin, lin))
-    assert sim_floor is not None and abs(sim_floor - 1.0) < 1e-12, sim_floor
-    # Both axes measured identically: coverage 1.0 -> similarity 1.0.
-    sim_full, cov_full = population_similarity_masked(
-        (a, a), (b, b), (lin, lin))
-    assert abs(sim_full - 1.0) < 1e-12 and abs(cov_full - 1.0) < 1e-12
-
-    # No comparable axis at all => None, not 0.0.
-    sim_none, cov_none = population_similarity_masked((uniform,), (uniform,), (lin,))
-    assert sim_none is None and cov_none == 0.0
-
-    # Per-axis veto: opposite extremes on ONE axis zero the comparison even
-    # though the other measured axis is identical.
-    far_a = (1.0,) + (0.0,) * 7
-    far_b = (0.0,) * 7 + (1.0,)
-    sim_veto, cov_veto = population_similarity_masked(
-        (far_a, a), (far_b, b), (lin, lin), coverage_floor=0.0)
-    assert sim_veto == 0.0 and abs(cov_veto - 1.0) < 1e-12, (sim_veto, cov_veto)
-
-    # Circular axis over [0, pi) for 12 bins: 0.05pi and 0.95pi are adjacent.
-    circ = AxisUnit("bearing", 12, 0.0, math.pi, circular=True)
-    edge_lo = soft_bump_bins(0.05 * 12, _axis(circ, 12))
-    edge_hi = soft_bump_bins(0.95 * 12, _axis(circ, 12))
-    mid = soft_bump_bins(6.0, _axis(circ, 12))
-    assert population_distance(edge_lo, edge_hi, circ) < 0.3, "wrap must be cheap"
-    assert population_distance(edge_lo, mid, circ) > 0.5, "opposite must be far"
-
-    # Axial fold over [-pi/2, pi/2]: +1.4 and -1.4 are neighbours.
-    fold = AxisUnit("turn_angle", 12, -0.5 * math.pi, 0.5 * math.pi, circular=True)
-    plus = soft_bump_bins((1.4 - fold.lo) / fold.span * 12, _axis(fold, 12))
-    minus = soft_bump_bins((-1.4 - fold.lo) / fold.span * 12, _axis(fold, 12))
-    assert population_distance(plus, minus, fold) < 0.3, "fold must be cheap"
-
-    # Identity gate: lookup-key slots, with UNKNOWN as wildcard.
-    # EDGE_JUNCTION = (angle_delta, topo_class[key], arm_count).
-    units = u30_axis_units("EDGE_JUNCTION")
-    assert units and units[1].is_key
-    assert identity_mismatch((0.0, 0.0, 3.0), (0.0, 1.0, 3.0), units) is True
-    assert identity_mismatch((0.0, 2.0, 3.0), (0.0, 2.0, 5.0), units) is False
-    assert identity_mismatch((0.0, UNKNOWN, 3.0), (0.0, 4.0, 3.0), units) is False
-
-    # Lookup-key axes never enter the graded mean: EDGE_OCCLUSION has two keys
-    # and two graded axes; with everything uniform there is no evidence at all.
-    occ = u30_axis_units("EDGE_OCCLUSION")
-    occ_pop = tuple(tuple([1.0 / u.n_bins] * u.n_bins) for u in occ)
-    sim_key, cov_key = population_similarity_masked(occ_pop, occ_pop, occ)
-    assert sim_key is None and cov_key == 0.0, (sim_key, cov_key)
-    print("population_distance self-test: OK")
-
-
-def _axis(unit: AxisUnit, n_bins: Optional[int] = None):
-    """A PopAxis view of an AxisUnit, for soft_bump_bins in the self-test."""
-    from core.population import PopAxis
-    return PopAxis(unit.name, n_bins or unit.n_bins, circular=unit.circular)
-
-
-if __name__ == "__main__":
-    _selftest()
-
-```
-
-### `core/quantize.py:1-138`
-
-```python
-"""core/quantize.py -- pure bin/angle quantizers shared by the derived lenses.
-
-Sources: primitives.py (Move 2), lenses.py (Move 3c) and
-lenses/base.py (Move 3.5, _q_linear_safe). Zero project imports
-by contract.
-"""
-from __future__ import annotations
-
-from core.slots import slot_value  # noqa: F401
-import math
-
-
-_MAX_BINS = 20  # Generic cap for signature quantization
-
-
-def q_linear(value: float, n_bins: int, lo: float = 0.0, hi: float = 1.0) -> int:
-    """[C-ARITY.1 / C1] Canonical quantizer. Quantize value into
-    [0, n_bins-1] over [lo, hi].
-
-    Deterministic: floor of normalized value, clamped to [0, n_bins-1].
-    Bin k means value in [lo + k*(hi-lo)/n_bins, lo + (k+1)*(hi-lo)/n_bins).
-
-    [V9 Track 2] Prerequisite for the arity work: C-ARITY.2 (Contour
-    curvature-profile slots) and C-ARITY.3 (ObjectShape symmetry/aspect/
-    identity histogram) both quantize through this function.
-
-    Scope note on the other two wrappers, so nobody "unifies" them by
-    mistake:
-      * `_q_unsigned` / `_q_signed` below already reproduce the drafts'
-        bodies line-for-line (verified), so they are NOT rewritten here --
-        rewriting them is a no-op with a fingerprint risk and zero gain.
-      * `_q_arc_len` already derives its step from
-        P.ORIENTATION_SEGMENT_ARC_MAX / P.ORIENTATION_SEGMENT_N_ARC
-        (:325-327). The draft's B.26a calls that rewrite a behaviour
-        change and gates it; measured, it is arithmetically identical on
-        every input domain (only the exception type on +/-inf differs).
-        Left alone -- it is already canonical and the arity work does not
-        need it.
-    """
-    if n_bins <= 0:
-        raise ValueError(f"n_bins must be positive, got {n_bins}")
-    if not math.isfinite(value):
-        raise ValueError(f"cannot quantize non-finite value: {value}")
-    if hi <= lo:
-        raise ValueError(f"hi must be > lo, got lo={lo}, hi={hi}")
-    v = max(lo, min(hi, value))
-    norm = (v - lo) / (hi - lo)
-    q = int(math.floor(norm * n_bins))
-    return min(n_bins - 1, max(0, q))
-
-
-def _q_unsigned(value: float, step: float, max_bins: int = _MAX_BINS) -> int:
-    """Quantize a non-negative scalar into [0, max_bins].
-
-    Deterministic: floor of value / step, clamped to [0, max_bins].
-    Raises on non-finite input. Raises on non-positive step.
-    """
-    if step <= 0.0:
-        raise ValueError(f"quantize step must be positive, got {step}")
-    if not math.isfinite(value):
-        raise ValueError(f"cannot quantize non-finite value: {value}")
-    v = max(0.0, value)
-    q = int(math.floor(v / step))
-    if q > max_bins:
-        return max_bins
-    return q
-
-
-def _q_signed(value: float, max_bins: int = 8) -> int:
-    """Quantize a signed value in [-1, 1] into [0, max_bins - 1].
-
-    Values outside [-1, 1] are clamped. The mapping is (v + 1) / 2 * max_bins,
-    floored, and capped at max_bins - 1. Deterministic.
-    """
-    if not math.isfinite(value):
-        raise ValueError(f"cannot quantize non-finite value: {value}")
-    if max_bins <= 0:
-        raise ValueError(f"max_bins must be positive, got {max_bins}")
-    v = max(-1.0, min(1.0, value))
-    norm = (v + 1.0) * 0.5
-    q = int(math.floor(norm * max_bins))
-    if q >= max_bins:
-        return max_bins - 1
-    return q
-
-
-def _q_linear_safe(v: float, n_bins: int, lo: float, hi: float) -> int:
-    """Wrapper for q_linear that enforces half-open [lo, hi) contract."""
-    v = max(lo, min(hi, float(v)))
-    return int(min(n_bins - 1, max(0, q_linear(v, n_bins, lo, hi))))
-
-
-def _aang(a: float, b: float) -> float:
-    """Undirected angle difference in [0, pi/2] (orientations are axial)."""
-    d = abs(a - b) % math.pi
-    return min(d, math.pi - d)
-
-
-# ---------------------------------------------------------------------------
-# [AUDIT #7/#11] SINGLE SOURCE OF TRUTH for the orientation convention.
-# ---------------------------------------------------------------------------
-def carrier_to_tangent(theta_rad: float) -> float:
-    """Return the bar tangent for an orientation theta.
-
-    Verified against perception/filters.py:_gabor_kernel: channel `it` responds
-    to a bar at exactly `it * pi / n_theta` in image coordinates, so the bank
-    theta IS the bar tangent. The old +pi/2 rotation was a 90-degree error;
-    this identity alias is kept for callers that still import the name.
-    """
-    return float(theta_rad) % math.pi
-
-
-def _opens_toward(det, vec, n_theta: int) -> bool:
-    """Does this EndStopped terminator face along `vec`?
-
-    [AUDIT #7 FIX] `ends` (D1 slot 2): 0 = both flanks empty (short bar/dot,
-    directionless -> accept), 1 = open toward -a, 2 = open toward +a, where
-    a = the bar's long axis = (-sin th, cos th) in (x, y).
-    """
-    if len(det.sigma.quantized) < 3:
-        return True
-    # [O2] The ENDSTOPPED OPEN SIDE, by name.
-    ends = int(slot_value(det.sigma, "ENDSTOPPED", "ends",
-                           default=0.0))
-    if ends == 0:
-        return True
-    # [O2] The terminator THETA, by name.
-    # ENDSTOPPED uses a round quantizer with bin q at q * pi / n_theta and
-    # the bar axis is (cos(th), sin(th)) (no half-bin shift, no +pi/2).
-    th = slot_value(det.sigma, "ENDSTOPPED", "theta",
-                    default=0.0) * math.pi / n_theta
-    a = (math.cos(th), math.sin(th))  # +a in (x, y)
-    return (ends == 2) == ((a[0] * vec[0] + a[1] * vec[1]) > 0)
-
-
-def theta_to_bin(it: int, nt: int, n_theta: int) -> float:
-    """[AUDIT #6/#13 FIX] Map a bank theta INDEX to its signature bin."""
-    return float((it * n_theta) // nt)
 
 ```

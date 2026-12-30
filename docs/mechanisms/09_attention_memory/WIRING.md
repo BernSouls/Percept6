@@ -6,19 +6,19 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `p6ext/memory_attention.py` | 1202 | `AttentionConfig` :80, `AttentionVerdict` :208, `PlaceSnapshot` :178, `score_against` combine rule |
-| `matching/m70/attention_wiring.py` | 229 | pure dry-run wiring helpers (read-only to repo) |
-| `p6ext/adapters.py` | 52 | injection glue (no repo imports) |
-| `p6ext/partgraph.py` | 160 | part-graph bookkeeping |
-| `p6ext/freeze_witnesses.py` (Step 2) | 159 | `freeze_enc_contrast` :13, `freeze_fg_motion_frac` :56 (runner methods delegate) |
-| `p6ext/provisional_seeds.py` (Step 2) | 86 | `provisional_seed_points` :11 — pre-bank cold-start proposals; `provisional_no_store` guard stays at runner persist block |
-| `p6ext/attention_cfg.py` (Step 2) | 32 | `get_attn` :9 — attention config construction (freeze guards); runner `_get_attn` delegates |
+| `mechanisms/attention_memory/memory_attention.py` | 1202 | `AttentionConfig` :80, `AttentionVerdict` :208, `PlaceSnapshot` :178, `smechanisms.contracts_against` combine rule |
+| `mechanisms/attention_memory/attention_wiring.py` | 229 | pure dry-run wiring helpers (read-only to repo) |
+| `mechanisms/attention_memory/adapters.py` | 52 | injection glue (no repo imports) |
+| `mechanisms/attention_memory/partmechanisms.fixed_features.py` | 160 | part-mechanisms.fixed_features bookkeeping |
+| `mechanisms/attention_memory/freeze_witnesses.py` (Step 2) | 159 | `freeze_enc_contrast` :13, `freeze_fg_motion_frac` :56 (runner methods delegate) |
+| `mechanisms/attention_memory/provisional_seeds.py` (Step 2) | 86 | `provisional_seed_points` :11 — pre-bank cold-start proposals; `provisional_no_store` guard stays at runner persist block |
+| `mechanisms/attention_memory/attention_cfg.py` (Step 2) | 32 | `get_attn` :9 — attention config construction (freeze guards); runner `_get_attn` delegates |
 
 ## Purpose & 3-State Semantics
 
 **Memory-verified attention + keyframe bank + freeze witnesses**: decides whether a motion proposal is verified by stored evidence, and when the bank's slot-0 anchor may freeze. This is the folder with the repo's only live **VETO**.
 
-- **YES / NO / CAN'T-TELL are first-class here**: per-cue scores (COLOUR, SURFACE, BOUNDARY, STRUCTURE median cosines + COVERAGE Dice) — "A cue that cannot be measured abstains as `None`; it never votes 0.0" (memory_attention.py docstring). Verdicts: `hold|relax|veto|abstain` (`AttentionVerdict.action` :209), plus a `borderline_band` abstain instead of knife-edge decisions (config :91-94).
+- **YES / NO / CAN'T-TELL are first-class here**: per-cue smechanisms.contractss (COLOUR, SURFACE, BOUNDARY, STRUCTURE median cosines + COVERAGE Dice) — "A cue that cannot be measured abstains as `None`; it never votes 0.0" (memory_attention.py docstring). Verdicts: `hold|relax|veto|abstain` (`AttentionVerdict.action` :209), plus a `borderline_band` abstain instead of knife-edge decisions (config :91-94).
 - ⚠ **Abstain collapses (historical + live)**:
   - **[Cleanup-5, fixed]** B5 border can't-tell is encoded as neutral **0.5** in `enc_map`; both medians in `_freeze_enc_contrast` were abstain-dominated → contrast collapsed to exactly 0.0 → slot-0 freeze deferred forever (pro cat1 bank never formed vs baseline freeze t5). Fix: exclude exact-0.5 from BOTH medians (runner:3195-3210); a side with no measured pixels returns `None` (witness absent, never a deferral). **Lesson: audit every `enc_map` median/mean consumer for 0.5-poisoning.**
   - **B6a**: zeroed `g_mot` (no-motion) ≠ measured stillness — motion-frac witness requires displacement ≥0.5px on tracks present in BOTH frames; proximity alone never counts (runner:3217 docstring).

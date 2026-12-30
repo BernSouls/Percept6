@@ -31,8 +31,8 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
-import p6ext.runner as Rmod
-from p6ext.runner import Stage1Runner
+import mechanisms.orchestrator.runner as Rmod
+from mechanisms.orchestrator.runner import Stage1Runner
 
 
 def Rz(deg):

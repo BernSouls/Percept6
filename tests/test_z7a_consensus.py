@@ -19,11 +19,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
-                             CAUSE_MULTI, CAUSE_NONE, CAUSE_TEXTURE_ONLY,
-                             ConsensusConfig, compute_boundary_layers,
-                             cause_summary)
-from p6ext.memory_attention import (MemoryAttention, PlaceSnapshot)
+from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MULTI, CAUSE_NONE, CAUSE_TEXTURE_ONLY, ConsensusConfig, compute_boundary_layers, cause_summary
+from mechanisms.attention_memory.memory_attention import MemoryAttention, PlaceSnapshot
 
 H, W = 48, 64
 

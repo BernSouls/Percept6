@@ -29,11 +29,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from matching.m70 import contracts as C                    # noqa: E402
-from matching.m70 import correspondence as COR             # noqa: E402
-from matching.m70.calibration import (                      # noqa: E402
-    COVERAGE_CHANNEL, COVERAGE_RELATION, DUSTBIN_CHANNEL,
-    DUSTBIN_RELATION, LLRCurve)
+import mechanisms.contracts.contracts as C
+import mechanisms.similarity_scoring.correspondence as COR
+from mechanisms.similarity_scoring.calibration import COVERAGE_CHANNEL, COVERAGE_RELATION, DUSTBIN_CHANNEL, DUSTBIN_RELATION, LLRCurve
 
 
 # ------------------------------------------------------------------ helpers
@@ -71,7 +69,7 @@ def _orbit_pair_missing_mate(k_star: int = 10, offset_px: float = 6.0):
     distractor offset perpendicular to the epipolar band by
     ``offset_px`` (just outside the 5 px half-band at width 0.05 x
     extent 100, well inside the affine gate)."""
-    from matching.m70 import bundle3d as B3D
+    import mechanisms.geometry_3d.bundle3d as B3D
     anchors_a, vals, anchors_b = [], [], []
     R = B3D._camera("000-090") @ B3D._camera("000-000").T
     k = 0
@@ -124,7 +122,7 @@ def test_pose_known_llr_profile_no_out_of_band_leak():
     (dj ~ 0.15 < 0.16 from the affine prediction) must never be matched,
     even though its masked 0.0 feature previously scored pair_q ~ 0.42
     and beat the dustbin."""
-    from matching.m70 import bundle3d as B3D
+    import mechanisms.geometry_3d.bundle3d as B3D
     pm_a, pm_b, distractor_pid, victim_pid = _orbit_pair_missing_mate()
     allowed = B3D.filter_candidates(pm_a, pm_b, "000-000", "000-090",
                                     width_extent_frac=0.05)
@@ -166,8 +164,8 @@ def test_bag_score_anchor_permutation_purity():
     coordinate input, PRE_GATE_KQ=None so no truncation order either), so
     permuting place coordinates must leave bag_score unchanged."""
     from dataclasses import replace as _rep
-    from matching.m70 import evaluation as EV
-    from matching.m70 import retrieval as RT
+    import mechanisms.diagnostics_eval.evaluation as EV
+    import mechanisms.similarity_scoring.retrieval as RT
     assert RT.PRE_GATE_KQ is None
     pm_a, pm_b = _synthetic_pair()
     base = EV.bag_score(pm_a, pm_b)
@@ -190,7 +188,7 @@ def test_place_bundle3d_separate_slots_and_summary():
     enforced dims (58/60/33/29) [Part 3: was v2 17/8/10/24],
     summary_sig = per-slot mean/std (8 dims),
     retrieval_only=True, masked slot -> (0,0) + mask False."""
-    from matching.m70 import bundle3d as B3D
+    import mechanisms.geometry_3d.bundle3d as B3D
     pm_a, _ = _synthetic_pair()
     r = pm_a.readouts[3]
     pin = B3D.PlaceBundle3D.from_readouts(
@@ -230,7 +228,7 @@ def test_query_weights_agreement_scaled_suppresses_babbling_channel():
     """High-spread COLOUR whose best cohort LLR is ~0.1 must dominate under
     plain rel*spread but be suppressed once scaled by top-candidate
     agreement; STRUCTURE (max LLR 3.0) gains relatively."""
-    from matching.m70.query_weighting import query_weights
+    from mechanisms.similarity_scoring.query_weighting import query_weights
     cands = _cohort()
     std = query_weights(cands, "uniform")
     agr = query_weights(cands, "uniform", reliability_mode="agreement_scaled")
@@ -245,7 +243,7 @@ def test_query_weights_agreement_scaled_suppresses_babbling_channel():
 
 def test_query_weights_agreement_scaled_all_collapse_abstains():
     """Every channel non-positive cohort-wide -> clean abstention."""
-    from matching.m70.query_weighting import query_weights
+    from mechanisms.similarity_scoring.query_weighting import query_weights
     cands = {"obj%02d" % k: {ch: -0.2 - 0.15 * k
                              for ch in ("BOUNDARY", "COLOUR", "SURFACE",
                                         "STRUCTURE")}
@@ -266,7 +264,7 @@ def _dorsal_grid(cols=8, rows=4):
 
 
 def _field(pm, vel_fn):
-    from matching.m70.dorsal import Flow, MotionField
+    from mechanisms.motion_ego_rigidity.dorsal import Flow, MotionField
     return MotionField(tuple(
         Flow(place_id=p.place_id, vx=float(vel_fn(p)[0]),
              vy=float(vel_fn(p)[1]), confidence=0.9) for p in pm.places))
@@ -280,7 +278,7 @@ def test_rigidity_split_rigid_object_no_split():
     """Synthetic rigid whole object under global motion: dominant motion
     absorbs everything, moving stays empty, components == [] -- assert
     len <= 1 (NOT == 1), with the hook on or off."""
-    from matching.m70 import dorsal as D
+    import mechanisms.motion_ego_rigidity.dorsal as D
     pm = _dorsal_grid()
     G = (2.0, 0.5)
     field = _field(pm, lambda p: (G[0] + 0.03 * math.sin(p.anchor[0]),
@@ -298,7 +296,7 @@ def test_rigidity_split_hinged_two_part_splits():
     a moving part chained into ONE common-fate component pre-hook
     (neighbour shear <= tolerance); the hook splits it into exactly the
     flex zone and the moving part.  Default (hook off) is unchanged."""
-    from matching.m70 import dorsal as D
+    import mechanisms.motion_ego_rigidity.dorsal as D
     # 75% stationary majority locks the dominant fit; the flex column and
     # the moving part (neighbour shear 0.2 <= tolerance) chain into ONE
     # component whose residual velocities {0.75, 0.95} deviate +-0.10
@@ -331,7 +329,7 @@ def test_chained_covariance_rotation_and_offdiagonals():
     """Rotating a diagonal src covariance into the ref frame is exactly
     M Sigma M^T; off-diagonals are retained in cov_ref (and only dropped
     in the scalar Depth-facing sigma_z)."""
-    from matching.m70 import bundle3d as B3D
+    import mechanisms.geometry_3d.bundle3d as B3D
     src, ref = "045-022", "090-000"  # general rotation: mixes all axes
     M = B3D._camera(ref) @ B3D._camera(src).T
     assert abs(float(np.linalg.det(M)) - 1.0) < 1e-12
@@ -353,7 +351,7 @@ def test_canonical_frame_fusion_no_mixed_frames_overlap_inflation():
     overlap_inflation=sqrt(2) (adjacent pairs share the interior view in
     their provenance tags) inflates the fused sigma vs 1.0.  Genuinely
     mixed frames still refuse loudly."""
-    from matching.m70 import bundle3d as B3D
+    import mechanisms.geometry_3d.bundle3d as B3D
     ref, src = "090-000", "090-022"
     centroid = (64.0, 64.0)
     p_ref_true = np.array([10.0, -5.0, 25.0])
@@ -387,7 +385,7 @@ def test_canonical_frame_fusion_no_mixed_frames_overlap_inflation():
 def _cloud_and_query(n=40, seed=0, noise=0.0):
     """Synthetic canonical-frame cloud + query anchors under a known
     orthographic pose (scale 1.1).  Returns (cloud, corr_anchors, R, s, t)."""
-    from matching.m70 import bundle3d as B3D
+    import mechanisms.geometry_3d.bundle3d as B3D
     rng = np.random.default_rng(seed)
     X = np.column_stack([rng.uniform(-45, 45, n), rng.uniform(-45, 45, n),
                          rng.uniform(-30, 30, n)])
@@ -404,7 +402,7 @@ def _cloud_and_query(n=40, seed=0, noise=0.0):
 def test_orthographic_pose_det_plus_one_and_floors():
     """det(R)=+1 enforced; exact recovery at fixed scale; >=4
     non-collinear robustness floor enforced both ways."""
-    from matching.m70 import verify3d as V
+    import mechanisms.geometry_3d.verify3d as V
     cloud, corr, R_true, s_true, t_true = _cloud_and_query()
     ids = sorted(corr)[:20]
     pose = V.estimate_orthographic_pose([cloud[k] for k in ids],
@@ -430,7 +428,7 @@ def test_depth_sign_resolved_by_depth_order_not_point_count():
     """The det=-1 twin projects identically; depth_order edges (nearer
     pin has smaller camera z under the TRUE pose) agree with the proper
     pose and disagree with the twin -- the verifier returns det=+1."""
-    from matching.m70 import verify3d as V
+    import mechanisms.geometry_3d.verify3d as V
     cloud, corr, R_true, s_true, t_true = _cloud_and_query()
     z_true = {k: float((R_true @ np.asarray(v))[2]) for k, v in cloud.items()}
     order = sorted(z_true, key=z_true.get)
@@ -453,7 +451,7 @@ def test_depth_sign_resolved_by_depth_order_not_point_count():
 def test_visibility_conditioned_dustbin_both_modes():
     """[Part 4] occluded-unmatched pin is neutral (sole path);
     visible-unmatched pin pays LLR(0)."""
-    from matching.m70 import verify3d as V
+    import mechanisms.geometry_3d.verify3d as V
     cloud = {
         "front": (0.0, 0.0, -10.0),     # occluder (matched)
         "back": (1.0, 1.0, 10.0),       # occluded by front, unmatched
@@ -487,9 +485,9 @@ def test_verifier_rejects_descriptor_scrambled_correspondences():
     """Step 4(1): descriptor-level coordinate permutation leaves BAG
     unchanged (<1e-12) but the 3D geometric check rejects."""
     from dataclasses import replace as _rep
-    from matching.m70 import bundle3d as B3D
-    from matching.m70 import evaluation as EV
-    from matching.m70 import verify3d as V
+    import mechanisms.geometry_3d.bundle3d as B3D
+    import mechanisms.diagnostics_eval.evaluation as EV
+    import mechanisms.geometry_3d.verify3d as V
     anchors_a, vals, anchors_b = [], [], []
     R = B3D._camera("000-090") @ B3D._camera("000-000").T
     cloud, k = {}, 0
@@ -527,7 +525,7 @@ def test_verifier_rejects_descriptor_scrambled_correspondences():
 def _orbit_scene():
     """5x5 grid, B = same places under a 90-deg azimuth turn; ramp cloud
     in the A frame.  Shared by the Step 4 image-level control."""
-    from matching.m70 import bundle3d as B3D
+    import mechanisms.geometry_3d.bundle3d as B3D
     anchors_a, vals, anchors_b, cloud, k = [], [], [], {}, 0
     R = B3D._camera("000-090") @ B3D._camera("000-000").T
     for gy in range(5):
@@ -556,8 +554,8 @@ def test_image_level_patch_permutation_bag_high_3d_rejects():
     high (readout multiset ~preserved) while 3D verification rejects the
     geometrically impossible layout.  Reported separately, never blended."""
     from dataclasses import replace as _rep
-    from matching.m70 import evaluation as EV
-    from matching.m70 import verify3d as V
+    import mechanisms.diagnostics_eval.evaluation as EV
+    import mechanisms.geometry_3d.verify3d as V
     pm_a, _pm_b, cloud, vals = _orbit_scene()
 
     def anchored(gx, gy):

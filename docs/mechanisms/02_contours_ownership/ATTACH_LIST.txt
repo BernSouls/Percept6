@@ -1,16 +1,18 @@
 # ATTACH_LIST for 02_contours_ownership — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
-perception/chain_flanks.py
-perception/chain_formation.py
-perception/chain_polylines.py
-perception/complex_links.py
+mechanisms/contours_ownership/__init__.py
+mechanisms/contours_ownership/chain_flanks.py
+mechanisms/contours_ownership/chain_formation.py
+mechanisms/contours_ownership/chain_polylines.py
+mechanisms/contours_ownership/complex_links.py
+mechanisms/contours_ownership/fragment_ownership.py
+mechanisms/contours_ownership/ownership.py
 perception/contour_field.py
 perception/contour_peak.py
 perception/contour_structure.py
 perception/depth.py
-perception/fragment_ownership.py
-perception/ownership.py
 tests/dense_harness.py
+tests/test_atoms_part2.py
 tests/test_build_a1_contracts.py
 tests/test_build_a3_edges_correspondence.py
 tests/test_build_c1_real_stability.py
@@ -41,10 +43,14 @@ tests/test_m36_audit_fixes.py
 tests/test_m57_divisive_selective.py
 tests/test_m57_endstop_strength.py
 tests/test_m57_no_lattice.py
+tests/test_m57_polarity_split.py
 tests/test_m57_scale_invariance.py
 tests/test_m57_surface_hue.py
+tests/test_m57_texture_colour_roles.py
 tests/test_m58_dead_slots.py
 tests/test_m60c_c5_curvecomplex.py
+tests/test_m63_d14_elongation_arm.py
+tests/test_m63_p0_chroma_wiring.py
 tests/test_m64_phase2_2_chroma_polarity.py
 tests/test_m70_audit_fixes.py
 tests/test_m70_pack1.py

@@ -3,6 +3,20 @@
 > Generated from live inventory at HEAD `0da90bd` (2026-12-30). 133 live `.py` files outside `tests/` (84,586 lines): 130 owned by exactly one folder + 3 allowlisted package markers (`parameters/__init__.py`, `matching/m70/__init__.py`, `p6ext/__init__.py`).
 > Import counts below are AST-resolved per-name import references (a `from X import a, b` counts 2) — use for relative weight, not as exact coupling metric.
 
+## Physical layout (post-cutover)
+
+**Phase-2 cutover:** live modules now live in importable packages under
+repo-root `mechanisms/<bare_name>/` (e.g. `mechanisms/orchestrator/runner.py`,
+`mechanisms/channels_placemap/placemap_frame.py`); the legacy trees
+(`p6ext/`, `matching/`, `graph/`, `core/`, `parameters/`, `concept_graph.py`)
+are deleted except the 9 untouched foreign files (`dynamics/settle.py`,
+`lenses/{__init__,corner_lens,derived_base}.py`,
+`perception/{contour_field,contour_peak,contour_structure,depth,polar}.py`)
+and 12 minimum single-import shims serving them (listed in
+`DEAD_AND_LEGACY.md`). Scripts remain in `scripts/`, tests in `tests/`.
+The table below is the Stage-1 freeze inventory (folder-level; still
+valid — folder keys unchanged, only physical paths moved).
+
 ## Folder Table
 
 | Folder | Files | Lines | WIRING.md | Bundle | VETO / WRITE-BACK edges out |
@@ -56,8 +70,8 @@
 | 12 → 10/03 | 8 | 05 → 03 | 7 |
 
 Back-edges violating strict layering (flagged, small):
-- **00 → 01** (5): `matching/m70/digests.py:8-9` imports `graph.cache`/`graph.recipe` for provenance digests. Only back-edge out of the leaf layer.
-- **03 → 07** (2): `p6ext/consensus.py` imports `_rgb_to_lab` from placemap (private helper shared upward).
+- **00 → 01** (5): `mechanisms/contracts/m70_digests.py:8-9` imports `mechanisms.fixed_features.cache`/`mechanisms.fixed_features.recipe` for provenance digests. Only back-edge out of the leaf layer.
+- **03 → 07** (2): `mechanisms/consensus/consensus.py` imports `_rgb_to_lab` from placemap (private helper shared upward).
 - **01 → 04** (3), **02 → 04** (4): enclosure helpers (`_edge_magnitude` etc.) consumed by fixed/contour code.
 
 ## Reading Guide

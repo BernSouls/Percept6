@@ -22,8 +22,8 @@ import numpy as np
 import pytest
 
 import dense_harness as H
-from matching.m70.correspondence import match_pair
-from matching.m70.dorsal import Depth
+from mechanisms.similarity_scoring.correspondence import match_pair
+from mechanisms.motion_ego_rigidity.dorsal import Depth
 
 COARSE_ETH80_STD = 2.12   # Build Q chained pooled std @128px
 COARSE_ETH80_MED = 2.95
@@ -166,7 +166,7 @@ def test_part_hull_mask_lowers_structure_drift(hinge_run):
     hinge.  This gate asserts isolation + bounded drift; the drift
     numbers are reported honestly in the Build S records."""
     from PIL import Image
-    from matching.m70 import placemap as PM
+    import mechanisms.channels_placemap.placemap as PM
     out, frames = hinge_run["out"], hinge_run["frames"]
     r = out["runner"]
     sp = r.split_log[0]
@@ -200,7 +200,7 @@ def test_part_hull_mask_lowers_structure_drift(hinge_run):
     ent_b = r.child_keyframes["part:b"][0]
     assert ent_b.get("place_map") is not None
     assert "pruned" in ent_b
-    from matching.m70 import frontend
+    import mechanisms.fixed_features.frontend as frontend
     idx = next(i for i, pm in enumerate(out["pms"])
                if pm.view_id == str(sp["frame_view_id"]))
 

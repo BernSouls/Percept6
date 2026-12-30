@@ -30,7 +30,7 @@ import math
 import numpy as np
 import pytest
 
-import parameters as P
+import mechanisms.contracts._text as P
 
 
 def _image(kind: str, h: int = 96, w: int = 96):
@@ -67,7 +67,7 @@ class _Chain:
 
 
 def _flanks(rgb):
-    from perception.chain_flanks import planes_from_rgb, chain_flank_fields
+    from mechanisms.contours_ownership.chain_flanks import planes_from_rgb, chain_flank_fields
     h, w = rgb.shape[:2]
     base = int(P.PEAK_ANCHOR_BASE)
     ys = np.linspace(12, h - 12, 25)
@@ -106,7 +106,7 @@ def test_the_surface_hue_population_follows_the_measured_hue():
     """Two flank records whose hue differs must give different surface hue activity."""
     hue = _flanks(_image("hue_green_red"))
     lum = _flanks(_image("lum"))
-    from core.registries import population_for_slot_value
+    from mechanisms.contracts.registries import population_for_slot_value
     # [Audit] the pure-luminance chain is ACHROMATIC: no hue was measured,
     # so mean_hue abstains (None) instead of fabricating atan2(0, 0) = RED.
     assert lum["mean_hue"] is None

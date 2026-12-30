@@ -20,9 +20,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from matching.m70 import contracts as C                  # noqa: E402
-from matching.m70 import placemap as PM                  # noqa: E402
-from matching.m70.placemap_readouts import _boundary_extended, _gabor_wavelengths, _readouts_for, _structure_extended
+import mechanisms.contracts.contracts as C
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_readouts import _boundary_extended, _gabor_wavelengths, _readouts_for, _structure_extended
 
 
 def _fields(h=41, w=41):

@@ -50,23 +50,23 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from matching.m70 import calibration as CAL  # noqa: E402
-from matching.m70 import frontend  # noqa: E402
-from matching.m70.placemap import build_place_map  # noqa: E402
-from matching.m70.pipeline import StoredObject  # noqa: E402
-from matching.m70.recognition import ViewGraph  # noqa: E402
-from matching.m70.continuity import build_channel_geometries  # noqa: E402
-from p6ext.deform import DeformGraph, fit_similarity_2d  # noqa: E402
-from p6ext.fg_split import _spread_cells, split_bg_fg  # noqa: E402,F401  [Z9 Part 2] moved; re-exported for harness compatibility
-import p6ext.runner as R  # noqa: E402
-from p6ext.runner import Stage1Runner  # noqa: E402
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.fixed_features.frontend as frontend
+from mechanisms.channels_placemap.placemap import build_place_map
+from mechanisms.similarity_scoring.pipeline import StoredObject
+from mechanisms.similarity_scoring.recognition import ViewGraph
+from mechanisms.channels_placemap.continuity import build_channel_geometries
+from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from mechanisms.motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
+import mechanisms.orchestrator.runner as R
+from mechanisms.orchestrator.runner import Stage1Runner
 from dataclasses import replace as _dc_replace  # noqa: E402
 from types import SimpleNamespace as _NS  # noqa: E402
-from matching.m70 import dorsal as _DOR  # noqa: E402
-from matching.m70 import bundle3d as _B3D  # noqa: E402
-from matching.m70 import camera_adapter as _CA  # noqa: E402
-from matching.m70.correspondence import match_pair as _match_pair  # noqa: E402
-from matching.m70.correspondence import NoCorrespondence as _NoCorr  # noqa: E402
+import mechanisms.motion_ego_rigidity.dorsal as _DOR
+import mechanisms.geometry_3d.bundle3d as _B3D
+import mechanisms.geometry_3d.camera_adapter as _CA
+from mechanisms.similarity_scoring.correspondence import match_pair as _match_pair
+from mechanisms.similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 
 
 def harness_profile():

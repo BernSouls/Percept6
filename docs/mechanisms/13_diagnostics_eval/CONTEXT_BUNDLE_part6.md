@@ -1,4 +1,4 @@
-### `scripts/pc_eval_build_h.py:1-1309`
+### `scripts/pc_eval_build_h.py:1-1310`
 
 ```python
 #!/usr/bin/env python3
@@ -46,18 +46,19 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from matching.m70 import CHANNELS, contracts as CT                   # noqa: E402
-from matching.m70 import calibration as CAL                          # noqa: E402
-from matching.m70 import continuity as CON                           # noqa: E402
-from matching.m70 import correspondence as COR                      # noqa: E402
-from matching.m70 import diagnostics as DIAG                        # noqa: E402
-from matching.m70 import evaluation as EV                           # noqa: E402
-from matching.m70 import frontend                                   # noqa: E402
-from matching.m70 import motifs as MO                               # noqa: E402
-from matching.m70 import digests as DG                               # noqa: E402
-from matching.m70 import placemap as PM                             # noqa: E402
-from matching.m70.placemap_v2_precompute import PLACE_MIN
-from matching.m70.recognition import ViewGraph                      # noqa: E402
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as CT
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.channels_placemap.continuity as CON
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.diagnostics_eval.diagnostics as DIAG
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.similarity_scoring.motifs as MO
+import mechanisms.contracts.m70_digests as DG
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+from mechanisms.similarity_scoring.recognition import ViewGraph
 
 # [Build G] strictly disjoint multi-object split: FIT objects 1-3,
 # CONFIRM objects 4-6 (per-category count still caps CONFIRM),
@@ -1367,14 +1368,14 @@ H = importlib.util.module_from_spec(_spec)
 sys.modules["pc_eval_build_h"] = H   # so fork-pool pickling finds _score_one
 _spec.loader.exec_module(H)
 
-from matching.m70 import bundle3d as B3D                 # noqa: E402
-from matching.m70 import correspondence as COR           # noqa: E402
-from matching.m70 import dorsal as D                     # noqa: E402
-from matching.m70 import evaluation as EV                # noqa: E402
-from matching.m70 import placemap as PM                  # noqa: E402
-from matching.m70 import verify3d as V                   # noqa: E402
-from matching.m70.query_weighting import query_weights   # noqa: E402
-from matching.m70.placemap_v2_precompute import PLACE_MIN
+import mechanisms.geometry_3d.bundle3d as B3D
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.motion_ego_rigidity.dorsal as D
+import mechanisms.diagnostics_eval.evaluation as EV
+import mechanisms.channels_placemap.placemap as PM
+import mechanisms.geometry_3d.verify3d as V
+from mechanisms.similarity_scoring.query_weighting import query_weights
+from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 RING_VIEWS = ["090-%03d" % a for a in
@@ -1885,7 +1886,7 @@ def step4_scrambled(cache_dir, eth, confirm, chains):
         perm_path = cache_dir / "images" / (
             "eth_%s_%s_patchperm_128x128.png" % (cat, folder.name))
         Image.fromarray(arr2).save(perm_path)
-        from matching.m70 import frontend as FE
+        import mechanisms.fixed_features.frontend as FE
         view = FE.load_view(str(perm_path))
         pm_img = PM.build_place_map(
             str(perm_path), view_id="%s:patchperm" % label,

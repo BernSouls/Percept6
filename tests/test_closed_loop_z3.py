@@ -9,9 +9,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import numpy as np
 
-from p6ext.ego import EgoRegime
-from p6ext.keyframe import TopDownBelief
-from p6ext.runner import Stage1Runner, top_down_attention_mask
+from mechanisms.motion_ego_rigidity.ego import EgoRegime
+from mechanisms.motion_ego_rigidity.keyframe import TopDownBelief
+from mechanisms.orchestrator.runner import Stage1Runner, top_down_attention_mask
 
 IMG = np.zeros((128, 128, 3), np.uint8)
 

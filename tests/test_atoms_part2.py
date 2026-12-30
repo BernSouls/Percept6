@@ -20,9 +20,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import pytest
 
-from matching.atoms import detector, tracks
-from matching.atoms.detector import Detection
-from matching.atoms.tracks import PairRecord, TrackRow
+import mechanisms.learned_atoms.detector as detector
+import mechanisms.learned_atoms.tracks as tracks
+from mechanisms.learned_atoms.detector import Detection
+from mechanisms.learned_atoms.tracks import PairRecord, TrackRow
 
 R = 14.0
 
@@ -90,7 +91,7 @@ def test_trackrow_schema_fields_exact():
 
 
 def test_detector_tiers_structure_determinism():
-    from matching.atoms.v3_basis import radii_for_shape
+    from mechanisms.learned_atoms.v3_basis import radii_for_shape
     rng = np.random.RandomState(0)
     grey = rng.rand(240, 320)
     d1 = detector.detect(grey)

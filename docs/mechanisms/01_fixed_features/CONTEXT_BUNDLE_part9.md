@@ -1,1471 +1,1673 @@
-### `perception/rich.py:1-1461`
+### `mechanisms/contours_ownership/chain_formation.py:1052-1200` — def `continuous_orientations`
 
 ```python
-"""Per-region population measurements and texture readouts."""
-from __future__ import annotations
+def continuous_orientations(
+    complex_: np.ndarray, peaks: List[Dict], sfs: Optional[np.ndarray] = None
+) -> np.ndarray:
+    """[Q1 Route A] Continuous orientation per peak, from the field's complex
+    energy.
 
-import numpy as np
-from scipy.ndimage import gaussian_filter
-from scipy.signal import fftconvolve as fftconvolve
-import math
-import warnings
-import parameters as P
-from core.population import PopAxis
-from core.registries import (  # noqa: F401
-    ABSENT,
-    CIRCULAR_CYCLE_LENGTHS,
-    CONSTITUTIONAL_RANGES,
-    GABOR_NSF,
-    GABOR_NT,
-    POPULATION_AXES,
-    SLOT_WEIGHT_PRIORS,
-    _verify_circular_ranges,
-    b1_class_name,
-    b1_slot_layout,
-    b4_class_name,
-)
-from perception.filters import (  # noqa: F401
-    _TINY,
-    _conv2d,
-)
+    The discrete `theta` each peak carries is the ARGMAX over cached
+    orientation bins, which quantises the local direction onto a fixed grid.
+    Measured on real ETH-80 peaks, that quantisation is large: the median
+    nearest-neighbour alignment deviation between two peaks on the same
+    contour is 47 degrees, against a 35-degree bound set from geometry. So
+    the discrete theta is too coarse for the alignment rule to recover the
+    links it should.
 
-_B1_SLOT_WEIGHTS_BY_CLASS = {}
+    A first attempt sampled the field's `simple` array at the peak's own bin
+    instead. That is the wrong quantity: `simple`'s third axis holds the
+    Gabor even/odd PAIR, so `atan2(odd, even)` is the carrier phase, which
+    is arbitrary. The energy envelope over the theta bins is the orientation
+    information, which is what this uses.
 
-_B1_W_BASE = 4.0
+    `complex_` is the field's energy with shape (n_theta, n_sf, H, W) on a
+    PI-PERIODIC axis: channel i is centred on ``i * pi / n_theta`` (see
+    perception/filters.py), so the doubled-angle mean below is a DIRECTION on
+    the same pi-periodic axis, which is what the caller folds mod pi anyway.
 
-_B1_W_HIST = 3.0
+    At a peak's coordinate the energy as a function of theta peaks around the
+    local direction; an ENERGY-WEIGHTED CIRCULAR MEAN of that curve gives a
+    sub-bin direction. The mean is circular because the theta axis wraps at
+    2*pi, and energy-weighted so a narrow confident response dominates while
+    a flat ambiguous spread contributes its own mean.
 
-_B1_W_PHASE = 3.0
+    Peaks whose bin pair or coordinates fall outside the field, or whose
+    weighted curve is degenerate, fall back to the discrete theta so the
+    array is always the same length as ``peaks`` and index-aligned.
 
-_B1_W_SURROUND = 2.0
+    [B38] WHICH BIN, AND AT WHICH SCALE.  Two corrections, both to the input of
+    the estimator rather than to the estimator:
 
-_B1_W_SP_HIST = 3.0
+    1. The centre bin is the ARGMAX OF THE CURVE BEING READ, not the peak's
+       stored ``theta_idx``.  ``theta_idx`` is the argmax of `integration` (the
+       accumulated association field) while this function reads `complex_` (the
+       divisive-normalised energy envelope): two different arrays, so the
+       parabola was being fitted around a bin the read curve does not peak at.
+       `integration` accumulates along a contour and is inflated by any other
+       structure inside the filter's support, so its argmax can be perpendicular
+       to the contour the peak sits on; the normalised energy is not.
+    2. The scale is the field's MEDIAN-WAVELENGTH channel, passed in as ``sfs``,
+       not the peak's own ``sf_idx``.  ``sf_idx`` is chosen by `extract_peaks`
+       as the argmax over scales of the RAW integration maximum, and raw
+       integration grows with scale, so it selects the coarsest channel for
+       every peak -- measured: `sf_idx == 0` for 95/95, 94/94 and 84/84
+       on-contour peaks in box_over_box, cylinder_over_box and f_haze_a, i.e.
+       the index carries no information at all (B39, reported not fixed: it also
+       makes the peak's `sf`, `sf_cycles_per_px` and `sf_axis_pos` slots
+       constant).  The coarsest channel is also the most contaminated: at
+       (43,92) on f_haze_a's far box top edge -- a HORIZONTAL contour -- the
+       near box's vertical edge 14 px away is inside its support, and the
+       integration argmax there is 112.5 deg against the energy argmax's 7.5
+       deg.  The median wavelength is the field's own characteristic scale and
+       the one every distance bound in this module is denominated in
+       (`max_gap = chain_max_gap_factor * median_wavelength`), so the
+       orientation the alignment gate compares is read at the scale the gate's
+       other bounds are measured in.  With ``sfs`` omitted the caller's previous
+       behaviour (the peak's own ``sf_idx``) is kept.
 
-_B1_W_SP_NONHIST = 3.0
+    Scored against the RENDERER's own contour direction (the principal axis of
+    the object's boundary pixels within 3 px of the peak; `_u13_orient.py`,
+    straight-run peaks only, 246 peaks over 3 scenes, axial error in degrees):
 
-_B1_W_Q_PHASE_DIFF = 1.0
+        estimator                                   p50    p90    max   >35.3 deg
+        theta_idx (integration argmax, shipped)     7.50   7.50  89.97    0.0244
+        complex argmax, peak's own sf               7.51   8.02  89.65    0.0081
+        complex argmax, median-wavelength scale     7.50   7.62  35.99    0.0041
+        complex argmax, most coherent scale         7.50   7.53  51.34    0.0041
+        complex argmax, all scales summed           7.50   7.70  86.69    0.0081
 
-_B1_W_Q_THETA_DIFF = 0.5
+    (7.5 deg is the floor: the bank's 12 bin centres are 7.5 + 15k deg and the
+    corpus's contours are axis-aligned.)  The median-scale reading is used
+    because it is derived from a quantity the module already has, not because it
+    wins the table -- it ties the coherence-selected reading and beats the rest.
 
-_B1_W_ONOFF_SUBBIN = 1.0
-
-_B1_W_SF_CURV = 0.5
-
-_B1_SCHEMA_CACHE = {}  # C5 fix: cache by (nt, nsf)
-
-_B1_PREP_CACHE = {}    # per-bank prep, keyed on geometry + relevant params
-
-def _envelope_cov(env):
-    """Second-moment covariance of a filter-envelope map (real values)."""
-    kh, kw = env.shape
-    yy, xx = np.mgrid[0:kh, 0:kw].astype(np.float64)
-    w = env / (env.sum() + _TINY)
-    dy, dx = yy - (w * yy).sum(), xx - (w * xx).sum()
-    return np.array([[(w * dy * dy).sum(), (w * dy * dx).sum()],
-                     [(w * dy * dx).sum(), (w * dx * dx).sum()]])
-
-def _gaussian_kernel(cov, truncate=3.0, min_var=1e-6):
-    """Normalised Gaussian kernel from a 2x2 covariance (eigen-clamped)."""
-    vals, vecs = np.linalg.eigh(cov)
-    cov = (vecs * np.maximum(vals, min_var)) @ vecs.T
-    inv = np.linalg.inv(cov)
-    ry = max(1, int(math.ceil(truncate * math.sqrt(cov[0, 0]))))
-    rx = max(1, int(math.ceil(truncate * math.sqrt(cov[1, 1]))))
-    yy, xx = np.mgrid[-ry:ry + 1, -rx:rx + 1].astype(np.float64)
-    g = np.exp(-0.5 * (inv[0, 0] * yy * yy + 2 * inv[0, 1] * yy * xx + inv[1, 1] * xx * xx))
-    return g / (g.sum() + _TINY)
-
-def _phase_step_vec(z):
-    """Mean local per-pixel phase advance (kx, ky) for a complex kernel."""
-    row = np.angle(np.sum(np.conj(z[:-1, :]) * z[1:, :])) if z.shape[0] > 1 else 0.0
-    col = np.angle(np.sum(np.conj(z[:, :-1]) * z[:, 1:])) if z.shape[1] > 1 else 0.0
-    return np.array([col, row])
-
-def _gaussian_filter_sf(arr, sigma=1.0, mode="reflect"):
-    """Spatial Gaussian blur used by B18's surround term."""
-    return gaussian_filter(np.asarray(arr, dtype=np.float64), sigma=sigma, mode=mode)
-
-def _norm_weights(bank):
-    """[V3.1] Cross-channel competition weights (theta and log-sf).
-
-    Returns (Wt, Ws) row-stochastic pools: Wt competes across orientation,
-    Ws across spatial frequency.
+    Downstream effect, measured on 1099 truth-adjacent same-object peak pairs
+    over 14 development scenes (`_u13_links.py`): the ALIGNMENT gate is the only
+    geometric gate that refuses a real contour link (bend 0, wiggle 0, end-stop
+    0, tree 0), and it refuses 158 of 1099 = 14.4% of them.  Those refusals are
+    what breaks the occluded contour into the 2-member chains and the isolated
+    peaks the T-junction rule cannot use.
     """
-    th = np.asarray(bank.theta, dtype=np.float64)
-    d = np.abs(th[:, None] - th[None, :]) % math.pi
-    d = np.minimum(d, math.pi - d)
-    Wt = np.exp(-0.5 * (d / P.B1_NORM_SIGMA_THETA) ** 2)
-    Wt /= Wt.sum(1, keepdims=True)
-    ls = np.log2(np.maximum(np.asarray(bank.sf, dtype=np.float64), _TINY))
-    Ws = np.exp(-0.5 * ((ls[:, None] - ls[None, :]) / max(P.B2_COS_SIGMA_SF, 1e-6)) ** 2)
-    Ws /= Ws.sum(1, keepdims=True)
-    return Wt, Ws
-
-def _prepare_bank_b1(bank):
-    """Per-image prep for B1's divisive normalisation.
-
-    Caches pool/pool_phase/kvec/theta_w plus the B18 additions (norm_wt,
-    norm_ws, surround_sigma). Keyed on kernel shape, bank geometry AND all
-    relevant parameters so a changed floor/sigma never reuses a stale bank.
-    """
-    key = (bank.kernels.shape, tuple(bank.theta), tuple(bank.sf),
-           float(P.GABOR_COMPLEX_POOL_RF_FRAC), float(P.GABOR_COMPLEX_POOL_SIGMA_THETA),
-           float(P.B1_PHASE_ACROSS_SIGMA), float(P.B1_NORM_SIGMA),
-           float(P.B1_NORM_SIGMA_THETA), float(P.B18_NOISE_FLOOR),
-           float(P.B18_SIGMA0), float(P.B18_SURROUND_RATIO))
-    # [Tree note] GaborBank is a FROZEN dataclass, so the prep cache cannot be
-    # hung off the bank instance. A module-level dict keyed on the full geometry
-    # + parameter key is equivalent (the key already encodes shape and every
-    # constant that feeds the prep) and avoids the FrozenInstanceError.
-    c = _B1_PREP_CACHE.get(key)
-    if c is not None:
-        return c
-
-    nph = bank.kernels.shape[2]
-    if nph != 2:
-        warnings.warn(f"[B.1] Expected quadrature pair, got {nph}. Using first two.")
-
-    nt, nsf = bank.kernels.shape[:2]
-    kc = bank.kernels[:, :, 0].astype(np.float64) + 1j * bank.kernels[:, :, 1].astype(np.float64)
-    env = np.abs(kc)
-    gain = 0.5 * env.sum(axis=(2, 3))
-
-    pool = [[None] * nsf for _ in range(nt)]
-    pool_phase = [[None] * nsf for _ in range(nt)]
-    kvec = np.zeros((nt, nsf, 2))
-
-    frac = float(P.GABOR_COMPLEX_POOL_RF_FRAC)     # broad energy pool
-    sig_c = float(P.B1_PHASE_ACROSS_SIGMA)          # carrier-across phase pool
-
-    for it in range(nt):
-        for isf in range(nsf):
-            cov = _envelope_cov(env[it, isf])
-            pool[it][isf] = _gaussian_kernel(cov * frac ** 2)
-            kvec[it, isf] = _phase_step_vec(kc[it, isf])
-            n = math.hypot(*kvec[it, isf])
-            if n > _TINY:
-                # Phase is defined mod 2pi only along the carrier wave;
-                # orthogonal to it there is no phase progression. Build the
-                # phase pool anisotropic: sigma=0 along k, sig_c across.
-                u = np.array([kvec[it, isf][1], kvec[it, isf][0]]) / n   # (col, row)
-                p = np.array([-u[1], u[0]])                              # perpendicular
-                sa2 = float(p @ cov @ p) * frac ** 2
-                pool_phase[it][isf] = _gaussian_kernel(
-                    sa2 * np.outer(p, p) + sig_c ** 2 * np.outer(u, u))
-            else:
-                pool_phase[it][isf] = pool[it][isf]
-
-    th = np.asarray(bank.theta, dtype=np.float64)
-    sig = float(P.GABOR_COMPLEX_POOL_SIGMA_THETA)
-    if sig <= 0:
-        W = np.eye(nt)
-    else:
-        d = np.abs(th[:, None] - th[None, :]) % math.pi
-        d = np.minimum(d, math.pi - d)
-        W = np.exp(-0.5 * (d / sig) ** 2)
-        W /= (W.sum(axis=1, keepdims=True) + _TINY)
-
-    norm_wt, norm_ws = _norm_weights(bank)
-
-    # [B18] Surround sigma derived from the bank's own RF geometry (pixels).
-    rf_sigmas = [math.sqrt(max(np.trace(_envelope_cov(env[it, isf])) / 2.0, 1.0))
-                 for it in range(nt) for isf in range(nsf)]
-    surround_sigma = P.B18_SURROUND_RATIO * float(np.median(rf_sigmas))
-
-    c = dict(key=key, gain=gain, pool=pool, pool_phase=pool_phase, kvec=kvec,
-             theta_w=W, valid_sf=(np.asarray(bank.sf) > 0), env=env,
-             norm_wt=norm_wt, norm_ws=norm_ws, surround_sigma=surround_sigma)
-    _B1_PREP_CACHE[key] = c
-    return c
-
-def compute_responses_b1(bank, img, conv2d=None):
-    """[B.1] Run the bank and apply B18's contrast gain control.
-
-    Returns the base Gabor populations plus the gain-normalised energy map
-    `Eg_local` (precomputed once per image so `b1_region_signature` never
-    re-divides the whole image per region) and the ON/OFF gain-controlled maps.
-    `on_v1_local + off_v1_local == complex_local` exactly, because the noise
-    floor and `keep` factor are applied to both branches.
-    """
-    conv2d = conv2d or _conv2d
-    prep = _prepare_bank_b1(bank)
-    nt, nsf, nph = bank.kernels.shape[:3]
-    h, w = img.shape
-
-    simple = np.zeros((nt, nsf, nph, h, w), dtype=np.float32)
-    for it in range(nt):
-        for isf in range(nsf):
-            for ip in range(nph):
-                simple[it, isf, ip] = conv2d(img, bank.kernels[it, isf, ip])
-
-    E = np.hypot(simple[:, :, 0], simple[:, :, 1]).astype(np.float32)
-    phase = np.arctan2(simple[:, :, 1], simple[:, :, 0]).astype(np.float32)
-
-    # Local energy: spatially pooled (broader than the carrier) BEFORE gain control.
-    E_sp = np.empty_like(E)
-    for it in range(nt):
-        for isf in range(nsf):
-            ry, rx = prep["pool"][it][isf].shape
-            p = np.pad(E[it, isf][None].astype(np.float64),
-                       ((0, 0), (ry // 2, ry // 2), (rx // 2, rx // 2)), mode="reflect")
-            E_sp[it, isf] = fftconvolve(p, prep["pool"][it][isf][None],
-                                        mode="valid", axes=(1, 2))[0]
-
-    # --- [B18] Contrast gain control (replaces the old Heeger denom) --------
-    gain = prep["gain"][:, :, None, None] + _TINY
-
-    # 1. Noise floor, applied to the numerator AND to ON/OFF, so
-    #    on_loc + off_loc == E_loc stays EXACT.
-    E_c = np.maximum(E_sp - P.B18_NOISE_FLOOR * gain, 0.0)
-    keep = E_c / (E_sp + _TINY)                       # in [0, 1]
-
-    # B3c's V1 ON/OFF block lands later; derive ON/OFF from E_c using the
-    # quadrature pair. [B18 NOTE] explicit locals check, not dir().
-    s0 = simple[:, :, 0]
-    on_c = ((E_c + s0 * keep) * 0.5).astype(np.float32)
-    off_c = ((E_c - s0 * keep) * 0.5).astype(np.float32)
-
-    # 2. Center pool: shared across theta/sf (competition, NOT blurring).
-    Eg_c = E_c / gain
-    pool_c = np.einsum("ij,jsyx->isyx", prep["norm_wt"], Eg_c, optimize=True)
-    pool_c = np.einsum("ij,ajyx->aiyx", prep["norm_ws"], pool_c, optimize=True)
-
-    # 3. Spatial surround: broad local contrast energy (center-surround).
-    surround = _gaussian_filter_sf(Eg_c.mean(axis=(0, 1)),
-                                   sigma=prep["surround_sigma"], mode="reflect")
-
-    denom = (P.B18_SIGMA0 + P.B18_W_CENTER * pool_c
-             + P.B18_W_SURROUND * surround[None, None]).astype(np.float32)
-
-    E_loc, on_loc, off_loc = E_c / denom, on_c / denom, off_c / denom
-    Eg_local = E_loc / gain
-
-    return {"simple": simple, "complex": E, "complex_local": E_loc, "phase": phase,
-            "Eg_local": Eg_local, "on_v1_local": on_loc, "off_v1_local": off_loc}
-
-def b1_schema(nt, nsf):
-    """B1's slot schema for a (nt, nsf) bank. 433 slots at (12, 5).
-
-    Bug J fix: weight constants are part of the cache key.
-
-    [O1] THE SLOT LAYOUT COMES FROM THE REGISTRY.  The names, spans and
-    periods of the 433 slots are declared once, in
-    core.registries.b1_slot_layout -- the class' unit table.  This
-    function only attaches the WEIGHTS, which are the writer's business.
-    The two used to be separate copies of the same list, which is how the
-    ORIENTATION_RICH_CONTENT projection came to compare a phase slot as
-    if it spanned 1.0 when it spans 2*pi.
-    """
-    key = (nt, nsf, _B1_W_BASE, _B1_W_HIST, _B1_W_PHASE, _B1_W_SURROUND,
-           _B1_W_SP_HIST, _B1_W_SP_NONHIST, _B1_W_Q_PHASE_DIFF,
-           _B1_W_Q_THETA_DIFF, _B1_W_ONOFF_SUBBIN, _B1_W_SF_CURV)
-    if key in _B1_SCHEMA_CACHE:
-        return _B1_SCHEMA_CACHE[key]
-
-    # Per-slot weights derived from block targets
-    n_base = 15
-    w_base = _B1_W_BASE / n_base
-
-    n_hist = nt * nsf
-    w_hist = _B1_W_HIST / (3 * n_hist)
-
-    # Phase block: 33 value slots (Flag 2 fix: validity flags deleted)
-    n_phase = 33
-    w_phase = _B1_W_PHASE / n_phase
-
-    n_surround = 6 + nt * 2
-    w_surround = _B1_W_SURROUND / n_surround
-
-    n_sp_hist = nt * 3
-    w_sp_hist = _B1_W_SP_HIST / (4 * n_sp_hist)
-
-    # Bug A fix: phase_rel dropped (sub-pixel drift). Pairwise diffs suffice.
-    n_sp_nonhist = 5  # theta_rel, nonempty, R, dtheta, dlogsf
-    w_sp_nonhist = _B1_W_SP_NONHIST / (4 * n_sp_nonhist)
-
-    w_q_phase_diff = _B1_W_Q_PHASE_DIFF / 4
-    w_q_theta_diff = _B1_W_Q_THETA_DIFF / 2
-    w_onoff_subbin = _B1_W_ONOFF_SUBBIN / 4
-
-    _BLOCK_WEIGHT = {
-        "base": w_base,
-        "hist": w_hist,
-        "phase": w_phase,
-        "surround": w_surround,
-        "sp_hist": w_sp_hist,
-        "sp_nonhist": w_sp_nonhist,
-        "q_phase_diff": w_q_phase_diff,
-        "q_theta_diff": w_q_theta_diff,
-        "onoff_subbin": w_onoff_subbin,
-        "sf_curv": _B1_W_SF_CURV,
-    }
-
-    S = []
-    for (name, lo, hi, period, block) in b1_slot_layout(nt, nsf):
-        w = _BLOCK_WEIGHT[block]
-        if name == "is_2d_peak":
-            # C4 fix: low weight
-            w = 0.1 * w
-        S.append((name, lo, hi, period, w))
-
-    if len(S) != 433 and (nt, nsf) == (12, 5):
-        raise AssertionError(f"B1 schema has {len(S)} slots, expected 433")
-    _B1_SCHEMA_CACHE[key] = S
-    return S
-
-def b1_class_name(nt, nsf):
-    """A2 FIX: Shape-dependent class name prevents registry collision."""
-    return f"ORIENTATION_RICH_{nt}_{nsf}"
-
-_B4_REGISTERED_KEYS = set()
-
-_B4_W_TEXTURE_RICH = 3.0
-
-def b4_class_name(nt, nsf):
-    """A2 FIX: Shape-dependent class name prevents registry collision."""
-    return f"TEXTURE_RICH_{nt}_{nsf}"
-
-def b4_n_slots(nt, nsf):
-    """4*nt*nsf + 4.
-
-    Per (theta, sf) cell: autocorrelation peak, normalised period, and
-    relative direction (3), plus the cross-channel covariance with the next
-    theta bin (1). Then the FOUR invariant globals, in order: [-4] mean
-    orientation concentration, [-3] log-sf centroid, [-2] roughness (variance
-    of the theta x sf marginal), [-1] contrast-normalised energy. Note [-2]
-    is roughness and [-1] is contrast energy -- NOT the old TEXTURE 2-vector.
-    """
-    return 4 * nt * nsf + 4
-
-
-def b4_population_axes(nt: int, nsf: int):
-    """[O3] TEXTURE_RICH's graded population: the WINDOW DISTRIBUTION.
-
-    The class' bins are per-cell second-order scalars measured on the window
-    MEAN of the energy map.  The graded population must not repeat that
-    collapse: it is the window's own DISTRIBUTION over orientation and scale,
-
-      theta_marginal   nt bins -- the energy each orientation carries,
-      sf_marginal      nsf bins -- the energy each scale carries,
-      joint            nt*nsf bins -- the full (theta, sf) distribution.
-
-    A distribution, not a tuning bump: the activity on an axis IS the
-    measured mass in that bin, so `axis_similarity` (a Pearson correlation
-    against the uniform null) compares the SHAPE of two windows' content.
-    Measured on synthetic probes (diagnostics/o3_texture_population.py):
-    two identical half-tones -> 1.000; a half-tone and the same texture at
-    a different period -> 0.558; a bar and a half-tone -> 0.339 (the bins
-    path scores the same pair 0.712), so the distribution adds a real
-    distinction the per-cell scalars averaged away.
-
-    The theta axis is declared LINEAR on purpose: population similarity is a
-    correlation over ordered bins and does not read the circular flag, and
-    the class has no registered circular cycle at nt, so declaring it
-    circular would claim a wrap convention the bins path does not have.
-    """
-    return (
-        PopAxis("theta_marginal", int(nt), circular=False),
-        PopAxis("sf_marginal", int(nsf), circular=False),
-        PopAxis("joint", int(nt) * int(nsf), circular=False),
-    )
-
-
-def b1_population_axes(nt: int, nsf: int):
-    """[O3] ORIENTATION_RICH's graded population: the window's own DISTRIBUTION
-    over (theta, sf), not a tuning bump or the per-cell scalars the bins were
-    measured on.
-
-    theta_marginal   nt bins   -- energy each orientation carries
-    sf_marginal      nsf bins   -- energy each scale carries
-    joint            nt*nsf bins -- full (theta, sf) distribution
-
-    A distribution, not a tuning bump: the activity on an axis IS the
-    measured mass in that bin, so axis_similarity (a Pearson correlation
-    against the uniform null) compares the SHAPE of two windows' content.
-    Measured on synthetic probes: two identical half-tones -> 1.000; a
-    half-tone and the same texture at a different period -> 0.558; a bar
-    and a half-tone -> 0.339 (the bins path scores the same pair 0.712),
-    so the distribution adds a real distinction the per-cell scalars
-    averaged away.
-
-    The theta axis is declared LINEAR on purpose: population similarity is a
-    correlation over ordered bins and does not read the circular flag, and
-    the class has no registered circular cycle at nt, so declaring it
-    circular would claim a wrap convention the bins path does not have.
-    """
-    return (
-        PopAxis("theta_marginal", int(nt), circular=False),
-        PopAxis("sf_marginal", int(nsf), circular=False),
-        PopAxis("joint", int(nt) * int(nsf), circular=False),
-    )
-
-def b4_register(bank):
-    """Register TEXTURE_RICH_{nt}_{nsf} into CONSTITUTIONAL_RANGES /
-    _B1_SLOT_WEIGHTS_BY_CLASS / SLOT_WEIGHT_PRIORS. Returns the arity.
-
-    [Tree bridge] Same lesson as b1_register: this tree's similarity stack
-    resolves weights through SLOT_WEIGHT_PRIORS (resolve_slot_weights), and
-    get_similarity_ranges returns None for an unregistered class, which
-    makes _similarity_gaussian return 0.0 outright -- the exact silent-zero
-    failure b1_reset warns about. All THREE maps are therefore written.
-
-    Writes unconditionally rather than early-returning on the key, for the
-    same reason b1_register does: an early return skips re-registration when
-    something else has popped the range, and the class then compares as 0.0
-    forever. The key is still maintained so b1_reset's B4 sweep stays the
-    single reset path.
-
-    [O3] The class also gets a GRADED POPULATION LAYOUT: the window's own
-    distribution over (theta, sf), not a tuning bump and not the window mean
-    the per-cell scalars were measured on (see b4_population_axes).  The
-    layout is keyed by the shape-dependent class name, so two bank shapes
-    never share an axis list.
-
-    Every slot carries range 1.0, so sigma = 1/3 uniformly and the prior is
-    uniform. Only relative proportions are read (both kernels divide by the
-    weight sum), so the uniform prior is scale-invariant.
-    """
-    nt, nsf = len(bank.theta), len(bank.sf)
-    cls_name = b4_class_name(nt, nsf)
-    n_slots = b4_n_slots(nt, nsf)
-    CONSTITUTIONAL_RANGES[cls_name] = [1.0] * n_slots
-    POPULATION_AXES[cls_name] = b4_population_axes(nt, nsf)
-    w = [1.0 / n_slots] * n_slots
-    _B1_SLOT_WEIGHTS_BY_CLASS[cls_name] = w
-    SLOT_WEIGHT_PRIORS[cls_name] = tuple(w)
-    _B4_REGISTERED_KEYS.add((nt, nsf, float(_B4_W_TEXTURE_RICH)))
-    return n_slots
-
-def b1_register_content(nt: int, nsf: int) -> None:
-    """[O1] Register the two RICH CONTENT projections.
-
-    ORIENTATION_RICH_CONTENT is the FIRST 60 slots of ORIENTATION_RICH (the
-    marginals the content tier reads) and TEXTURE_RICH_CONTENT is the LAST
-    4 slots of TEXTURE_RICH (the invariant globals).  Both classes' ranges
-    and weights are derived from the SAME unit table the writer uses, so a
-    phase slot that spans 2*pi is compared as a 2*pi slot.
-
-    b1_reset used to POP these classes and never restore them: after a
-    reset the content tier had no range entry, get_similarity_ranges
-    returned None, and every content comparison scored 0.0 -- the exact
-    silent-zero failure the comment above warns about.
-    """
-    S = b1_schema(nt, nsf)
-    n_marg = min(len(S), int(getattr(P, "ORIENTATION_RICH_MARGINAL_BINS", 60)))
-    w_marg = [w for (_n, _lo, _hi, _p, w) in S[:n_marg]]
-    tot = sum(w_marg)
-    if tot <= 0.0:
-        w_marg = [1.0] * n_marg
-        tot = float(n_marg)
-    CONSTITUTIONAL_RANGES["ORIENTATION_RICH_CONTENT"] = tuple(
-        hi - lo for (_n, lo, hi, _p, _w) in S[:n_marg])
-    _B1_SLOT_WEIGHTS_BY_CLASS["ORIENTATION_RICH_CONTENT"] = [
-        w / tot for w in w_marg]
-    SLOT_WEIGHT_PRIORS["ORIENTATION_RICH_CONTENT"] = tuple(w / tot for w in w_marg)
-
-    b4_cls = b4_class_name(nt, nsf)
-    n_b4 = b4_n_slots(nt, nsf)
-    CONSTITUTIONAL_RANGES["TEXTURE_RICH_CONTENT"] = (1.0,) * 4
-    w4 = [1.0 / 4.0] * 4
-    _B1_SLOT_WEIGHTS_BY_CLASS["TEXTURE_RICH_CONTENT"] = w4
-    SLOT_WEIGHT_PRIORS["TEXTURE_RICH_CONTENT"] = tuple(w4)
-
-
-def b1_reset():
-    """C6 fix: clear all B1 global state. Call between tests.
-
-    [AUDIT #5 FIX] MUST also clear the B4 registry and pop every
-    TEXTURE_RICH_* range. Without this, b4_register() early-returns after a
-    reset, TEXTURE_RICH has no CONSTITUTIONAL_RANGES entry, and every
-    Gabor-path texture comparison silently returns similarity 0.0.
-
-    [O1] THE RESET MUST RE-REGISTER, NOT UNREGISTER.  It used to pop the
-    two rich CONTENT classes and leave them popped, so after any reset the
-    content tier compared as 0.0 forever.  The content classes are now
-    re-registered from the unit table by b1_register_content().
-    """
-    global _B1_SLOT_WEIGHTS_BY_CLASS, _B1_SCHEMA_CACHE
-    for class_name in list(_B1_SLOT_WEIGHTS_BY_CLASS):
-        CONSTITUTIONAL_RANGES.pop(class_name, None)
-        CIRCULAR_CYCLE_LENGTHS.pop(class_name, None)
-        SLOT_WEIGHT_PRIORS.pop(class_name, None)
-    _B1_SLOT_WEIGHTS_BY_CLASS.clear()
-    _B1_SCHEMA_CACHE.clear()
-    _B1_PREP_CACHE.clear()
-    # [AUDIT #5 FIX] B4 state is a SEPARATE registry keyed by (nt, nsf, W).
-    # Also clear the content-tier rich schemas that were registered directly
-    # in primitives.py (not via b1_register): ORIENTATION_RICH_CONTENT and
-    # TEXTURE_RICH_CONTENT. Without this, they survive the reset while their
-    # weight priors are gone, causing get_slot_weights to return None and
-    # silent-zero similarity for the rich content tier.
-    for cn in [k for k in CONSTITUTIONAL_RANGES if k.startswith("TEXTURE_RICH_") or k.startswith("ORIENTATION_RICH_")]:
-        CONSTITUTIONAL_RANGES.pop(cn, None)
-        _B1_SLOT_WEIGHTS_BY_CLASS.pop(cn, None)
-        SLOT_WEIGHT_PRIORS.pop(cn, None)
-    _b4_keys = globals().get("_B4_REGISTERED_KEYS")
-    if _b4_keys is not None:
-        _b4_keys.clear()
-    # [O1] Restore the content projections from the unit table.
-    b1_register_content(GABOR_NT, GABOR_NSF)
-
-def b1_register(bank):
-    """Register B1 schema into CONSTITUTIONAL_RANGES / CIRCULAR_CYCLE_LENGTHS
-    / SLOT_WEIGHT_PRIORS.
-
-    Always writes unconditionally. b1_schema is cached (O(1) on hit);
-    b1_register itself is O(n) per call over the slot list, but is
-    invoked once per image rather than once per region, so the
-    bookkeeping is negligible. This closes the staleness bug where
-    mutating and reverting weight constants would skip re-registration.
-
-    [Tree bridge] The blueprint wrote only `_B1_SLOT_WEIGHTS_BY_CLASS`;
-    this tree's similarity stack reads SLOT_WEIGHT_PRIORS via
-    get_slot_weights(), so we write both (identical normalised priors).
-    """
-    shape = (len(bank.theta), len(bank.sf))
-    nt, nsf = shape
-    S = b1_schema(nt, nsf)
-    class_name = b1_class_name(nt, nsf)
-    CONSTITUTIONAL_RANGES[class_name] = [hi - lo for (_, lo, hi, _, _) in S]
-    # [O3] ORIENTATION_RICH's graded population: the window's own
-    # distribution over (theta, sf), not per-cell scalars. Registered here
-    # so the similarity kernel can read POPULATION_AXES for this class.
-    POPULATION_AXES[class_name] = b1_population_axes(nt, nsf)
-    # [ROUND 10 / ITEM F] RADIAN-PERIOD CONVENTION. A rich slot's range is
-    # `hi - lo` in the slot's OWN units (radians) and spans exactly ONE full
-    # period, so the circular cycle equals the range here -- NOT the N/2
-    # integer-bin convention used by the quantized classes. The verifier is
-    # unit-aware (`_is_radian_period_class`) and is re-run below so this
-    # runtime registration is checked, not just the boot-time registry.
-    _cycles = {i: p for i, (_, _, _, p, _) in enumerate(S) if p}
-    CIRCULAR_CYCLE_LENGTHS[class_name] = _cycles
-    if _cycles:
-        _verify_circular_ranges(
-            {class_name: CONSTITUTIONAL_RANGES[class_name]},
-            {class_name: _cycles},
-            set(),
-        )
-    # Flag 1 fix: normalize weights to sum to 1.0 per class
-    w_list = [w for (_, _, _, _, w) in S]
-    total_w = sum(w_list)
-    norm = [w / total_w for w in w_list]
-    _B1_SLOT_WEIGHTS_BY_CLASS[class_name] = norm
-    SLOT_WEIGHT_PRIORS[class_name] = tuple(norm)
-    # [O1] The content projections are slices of this class' own unit
-    # table, so they are registered here too -- with the same spans and
-    # the same weights, not a flat 1.0 per slot.
-    b1_register_content(nt, nsf)
-    return len(S)
-
-def _compute_histogram(Eg, it_d, isf_d, nt_bins, nsf_bins, n_sf_bins=None):
-    """Dominant-peak-aligned histogram: 12 theta bins x (2*half_sf+1) sf slots,
-    L2-normalised, clamped to B1_HIST_CLAMP, re-normalised, floored at 0."""
-    if n_sf_bins is None:
-        n_sf_bins = nsf_bins
-    Eg_rolled = np.roll(Eg, -it_d, axis=0)
-    half_sf = n_sf_bins // 2
-    hist = []
-    for i_off in range(nt_bins):
-        for j_off in range(-half_sf, half_sf + 1):
-            isf_h = isf_d + j_off
-            if 0 <= isf_h < nsf_bins:
-                hist.append(float(Eg_rolled[i_off, isf_h]))
-            else:
-                hist.append(0.0)
-
-    hist_arr = np.array(hist, dtype=np.float64)
-    norm = np.linalg.norm(hist_arr)
-    if norm > _TINY:
-        hist_arr /= norm
-    hist_arr = np.minimum(hist_arr, float(P.B1_HIST_CLAMP))
-    norm = np.linalg.norm(hist_arr)
-    if norm > _TINY:
-        hist_arr /= norm
-    return [float(min(max(v, 0.0), 1.0)) for v in hist_arr]
-
-def _compute_phase_stats(F, it, isf, y0, y1, x0, x1, prep, location=None):
-    """(ph_mean, phase_R, phase_skew) from the anisotropic phase pool."""
-    H, W = F["simple"].shape[3:]
-    if location is not None:
-        yc, xc = location
-    else:
-        Ec = F["complex_local"][it, isf, y0:y1, x0:x1]
-        if Ec.size == 0:
-            return 0.0, 0.0, 0.0
-        py, px = np.unravel_index(int(np.argmax(Ec)), Ec.shape)
-        yc, xc = y0 + int(py), x0 + int(px)
-
-    kern = prep["pool_phase"][it][isf]
-    ry, rx = kern.shape[0] // 2, kern.shape[1] // 2
-    ya, yb = max(0, yc - ry), min(H, yc + ry + 1)
-    xa, xb = max(0, xc - rx), min(W, xc + rx + 1)
-
-    g = kern[ya - (yc - ry): yb - (yc - ry), xa - (xc - rx): xb - (xc - rx)]
-    sp = F["simple"][it, isf]
-    s0p = sp[0, ya:yb, xa:xb].astype(np.float64)
-    s1p = sp[1, ya:yb, xa:xb].astype(np.float64)
-    zp = s0p + 1j * s1p
-    ap = np.abs(zp)
-
-    gz = (g * zp).sum()
-    ga = (g * ap).sum()
-
-    if ga > _TINY and abs(gz) > _TINY:
-        ph_mean = float(np.angle(gz))
-        phase_R = min(abs(gz) / ga, 1.0)
-        wgt = g * ap
-        wgt_sum = wgt.sum()
-        if wgt_sum > _TINY:
-            third_moment = (wgt * np.exp(1j * 3 * (np.angle(zp) - ph_mean))).sum() / wgt_sum
-            phase_skew = float(abs(third_moment))
-        else:
-            phase_skew = 0.0
-        return ph_mean, phase_R, phase_skew
-    return 0.0, 0.0, 0.0
-
-def _compute_simple_flag(F, it, isf, y0, y1, x0, x1, prep):
-    """Complex-cell -> simple-cell dominance in [0, 1]."""
-    H, W = F["simple"].shape[3:]
-    Ec = F["complex_local"][it, isf, y0:y1, x0:x1]
-    if Ec.size == 0:
-        return 0.0
-    py, px = np.unravel_index(int(np.argmax(Ec)), Ec.shape)
-    yc, xc = y0 + int(py), x0 + int(px)
-
-    kern = prep["pool_phase"][it][isf]
-    ry, rx = kern.shape[0] // 2, kern.shape[1] // 2
-    ya, yb = max(0, yc - ry), min(H, yc + ry + 1)
-    xa, xb = max(0, xc - rx), min(W, xc + rx + 1)
-
-    g = kern[ya - (yc - ry): yb - (yc - ry), xa - (xc - rx): xb - (xc - rx)]
-    sp = F["simple"][it, isf]
-    s0p = sp[0, ya:yb, xa:xb].astype(np.float64)
-    ap = np.abs(s0p + 1j * sp[1, ya:yb, xa:xb].astype(np.float64))
-    ga = (g * ap).sum()
-    if ga > _TINY:
-        return min(float((g * np.abs(s0p)).sum() / ga), 1.0)
-    return 0.0
-
-def _compute_subbin(F, it, isf, y0, y1, x0, x1, yc, xc, prep, sf_arr):
-    """A1 FIX: uses sf_arr[isf] instead of gain. Computes dtheta/dlogsf."""
-    # Self-audit fix: clamp yc, xc to image bounds
-    H, W = F["simple"].shape[3:]
-    yc = max(0, min(H - 1, yc))
-    xc = max(0, min(W - 1, xc))
-
-    sx_px = P.GABOR_SIGMA_X_FRAC / max(float(sf_arr[isf]), _TINY)
-    sy_px = sx_px / P.GABOR_ASPECT
-    ry = int(round(1.5 * sy_px))
-    rx = int(round(1.5 * sx_px))
-    ya, yb = max(0, yc - ry), min(H, yc + ry + 1)
-    xa, xb = max(0, xc - rx), min(W, xc + rx + 1)
-
-    if yb - ya < 2 or xb - xa < 2:
-        return 0.0, 0.0
-
-    zw = (F["simple"][it, isf, 0, ya:yb, xa:xb].astype(np.float64) +
-          1j * F["simple"][it, isf, 1, ya:yb, xa:xb].astype(np.float64))
-    qr = np.sum(np.conj(zw[:-1, :]) * zw[1:, :])
-    qc = np.sum(np.conj(zw[:, :-1]) * zw[:, 1:])
-    if abs(qr) > _TINY and abs(qc) > _TINY:
-        q = np.array([np.angle(qc), np.angle(qr)])
-        k = prep["kvec"][it, isf]
-        nq, nk = np.hypot(*q), np.hypot(*k)
-        if nq > _TINY and nk > _TINY:
-            uq, uk = complex(*q) / nq, complex(*k) / nk
-            dtheta = 0.5 * float(np.angle(uq * uq * np.conj(uk * uk)))
-            dlogsf = float(np.clip(np.log2(nq / nk), -1.0, 1.0))
-            return dtheta, dlogsf
-    return 0.0, 0.0
-
-def _wrap_pi(angle):
-    return (angle + math.pi) % (2 * math.pi) - math.pi
-
-def _wrap_half_pi(angle):
-    return (angle + math.pi / 2) % math.pi - math.pi / 2
-
-def b1_region_signature(bank, F_lum, F_on, F_off, y0, y1, x0, x1,
-                        lum_full, on_img, off_img, cy, cx, radius_px):
-    """433-slot orientation-rich signature for one region window.
-
-    All histograms are rolled to the luminance dominant peak (it_d, isf_d)
-    so lum/ON/OFF/quadrant histograms share one cross-comparable frame.
-    Returns (quantized_tuple, raw_stats_dict).
-    """
-    prep = _prepare_bank_b1(bank)
-    th = np.asarray(bank.theta, dtype=np.float64)
-    sf = np.asarray(bank.sf, dtype=np.float64)
-    valid = prep["valid_sf"]
-    nt_bins, nsf_bins = len(th), len(sf)
-    H, W = F_lum["simple"].shape[3:]
-
-    S = b1_schema(nt_bins, nsf_bins)
-    # C2 fix: initialize to NaN so "never set" is distinguishable from
-    # "measured zero." The quantization step maps NaN -> lo.
-    st = dict.fromkeys([s[0] for s in S], float("nan"))
-
-    # --- Luminance channel ---
-    # [B18] Eg_local is precomputed once per image by compute_responses_b1.
-    Eg_map_full = F_lum["Eg_local"]
-    Eg = Eg_map_full[:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float64)
-
-    masked_Eg = np.where(valid[None, :], Eg, -np.inf)
-    it_d, isf_d = np.unravel_index(int(np.argmax(masked_Eg)), Eg.shape)
-
-    st["E_peak"] = min(max(float(Eg[it_d, isf_d]), 0.0), 1.0)
-
-    tot = Eg.sum()
-    if tot > _TINY:
-        raw = Eg.max() / (Eg.mean() + _TINY)
-        st["energy_conc"] = max(0.0, min(1.0, float(
-            (raw - 1.0) / (nt_bins * nsf_bins - 1.0 + _TINY))))
-
-        sf_marg = Eg[it_d, :]
-        if 0 < isf_d < nsf_bins - 1:
-            neighbors = (sf_marg[isf_d - 1] + sf_marg[isf_d + 1]) / 2.0
-            st["sf_peak_ratio"] = float(min(sf_marg[isf_d] / (neighbors + _TINY), 2.0))
-            curvature = sf_marg[isf_d - 1] - 2 * sf_marg[isf_d] + sf_marg[isf_d + 1]
-            st["sf_curvature"] = float(np.clip(curvature, -1.0, 1.0))
-        else:
-            st["sf_peak_ratio"] = 1.0
-
-        # A7 FIX: 8-neighbor 2D peak test.
-        # A2 NOTE: theta wraps (circular), sf clamps (not circular).
-        # This asymmetry is intentional: sf has no bins beyond the bank's range.
-        is_2d_peak = True
-        for di in [-1, 0, 1]:
-            for dj in [-1, 0, 1]:
-                if di == 0 and dj == 0:
-                    continue
-                it_nb = (it_d + di) % nt_bins
-                isf_nb = isf_d + dj
-                if 0 <= isf_nb < nsf_bins:
-                    if Eg[it_nb, isf_nb] > Eg[it_d, isf_d]:
-                        is_2d_peak = False
-                        break
-            if not is_2d_peak:
-                break
-        st["is_2d_peak"] = 1.0 if is_2d_peak else 0.0
-
-    # Dominant peak spatial location
-    Ec_d = F_lum["complex_local"][it_d, isf_d, y0:y1, x0:x1]
-    py_d, px_d = np.unravel_index(int(np.argmax(Ec_d)), Ec_d.shape)
-    yc_d, xc_d = y0 + int(py_d), x0 + int(px_d)
-
-    # Main histograms (A12: ON/OFF rolled to it_d)
-    hist_lum = _compute_histogram(Eg, it_d, isf_d, nt_bins, nsf_bins)
-    for k, v in enumerate(hist_lum):
-        st[f"hist_{k}"] = v
-
-    Eg_on = F_on["Eg_local"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float64)
-    it_on, isf_on = np.unravel_index(
-        int(np.argmax(np.where(valid[None, :], Eg_on, -np.inf))), Eg_on.shape)
-    # A1 FIX: Cross-comparable reference frame. All histograms roll to (it_d, isf_d).
-    # ON/OFF/quadrant histograms describe energy distribution around the lum peak.
-    # If ON energy is not at the lum peak, it appears in off-center bins.
-    hist_on = _compute_histogram(Eg_on, it_d, isf_d, nt_bins, nsf_bins)
-    for k, v in enumerate(hist_on):
-        st[f"on_hist_{k}"] = v
-
-    Eg_off = F_off["Eg_local"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float64)
-    it_off, isf_off = np.unravel_index(
-        int(np.argmax(np.where(valid[None, :], Eg_off, -np.inf))), Eg_off.shape)
-    hist_off = _compute_histogram(Eg_off, it_d, isf_d, nt_bins, nsf_bins)  # A1 FIX
-    for k, v in enumerate(hist_off):
-        st[f"off_hist_{k}"] = v
-
-
-    # --- Phase block (A8: no phase_mean emitted, used only as internal ref) ---
-    ph_mean, ph_R, ph_skew = _compute_phase_stats(
-        F_lum, it_d, isf_d, y0, y1, x0, x1, prep, location=(yc_d, xc_d))
-    st["phase_R"] = ph_R
-    st["phase_skew"] = ph_skew
-    # NOTE: ph_mean is NOT stored. It is the internal reference for all diffs.
-
-    # Marginal theta phase diffs + R (C2)
-    # A5 NOTE: For nt <= 4, theta+2 and theta-2 alias. Not a bug for nt=12.
-    for offset, name in [(1, "plus"), (-1, "minus"), (2, "plus2"), (-2, "minus2")]:
-        it_nb = (it_d + offset) % nt_bins
-        ph_nb, R_nb, _ = _compute_phase_stats(
-            F_lum, it_nb, isf_d, y0, y1, x0, x1, prep, location=(yc_d, xc_d))
-        st[f"phase_diff_theta_{name}"] = _wrap_pi(ph_nb - ph_mean)
-        st[f"phase_R_theta_{name}"] = R_nb
-
-    # Marginal sf phase diffs + R. Out-of-range sf neighbors -> NaN,
-    # which quantizes to `lo`. See known-limitation note in the schema.
-    for offset, name in [(1, "plus"), (-1, "minus"), (2, "plus2"), (-2, "minus2")]:
-        isf_nb = isf_d + offset
-        if 0 <= isf_nb < nsf_bins:
-            ph_nb, R_nb, _ = _compute_phase_stats(
-                F_lum, it_d, isf_nb, y0, y1, x0, x1, prep, location=(yc_d, xc_d))
-            st[f"phase_diff_sf_{name}"] = _wrap_pi(ph_nb - ph_mean)
-            st[f"phase_R_sf_{name}"] = R_nb
-        else:
-            st[f"phase_diff_sf_{name}"] = float("nan")
-            st[f"phase_R_sf_{name}"] = float("nan")
-
-    # C1: Diagonal joint phase diffs
-    for dtheta_off, dsf, name in [
-        (1, 1, "tp_sp"), (1, -1, "tp_sm"), (-1, 1, "tm_sp"), (-1, -1, "tm_sm")
-    ]:
-        it_nb = (it_d + dtheta_off) % nt_bins
-        isf_nb = isf_d + dsf
-        if 0 <= isf_nb < nsf_bins:
-            ph_nb, _, _ = _compute_phase_stats(
-                F_lum, it_nb, isf_nb, y0, y1, x0, x1, prep, location=(yc_d, xc_d))
-            st[f"phase_diff_{name}"] = _wrap_pi(ph_nb - ph_mean)
-        else:
-            st[f"phase_diff_{name}"] = float("nan")
-
-    # Phase gradients (differences, position-invariant)
-    amp_win = F_lum["complex"][:, :, y0:y1, x0:x1]
-    ph_win = F_lum["phase"][:, :, y0:y1, x0:x1]
-    cos_pm = (amp_win * np.cos(ph_win)).mean(axis=(2, 3))
-    sin_pm = (amp_win * np.sin(ph_win)).mean(axis=(2, 3))
-    phase_map = np.arctan2(sin_pm, cos_pm)
-
-    dph_th = np.diff(phase_map[:, isf_d])
-    wgt_th = Eg[:, isf_d]
-    if wgt_th[:-1].sum() > _TINY:
-        st["phase_grad_theta"] = float(math.atan2(
-            (wgt_th[:-1] * np.sin(dph_th)).sum(),
-            (wgt_th[:-1] * np.cos(dph_th)).sum()))
-
-    dph_sf = np.diff(phase_map[it_d, :])
-    wgt_sf = Eg[it_d, :]
-    if wgt_sf[:-1].sum() > _TINY:
-        st["phase_grad_sf"] = float(math.atan2(
-            (wgt_sf[:-1] * np.sin(dph_sf)).sum(),
-            (wgt_sf[:-1] * np.cos(dph_sf)).sum()))
-
-    # --- ON/OFF phase (A10 FIX: reference own peak) ---
-    ph_on_peak, on_ph_R, on_ph_skew = _compute_phase_stats(
-        F_on, it_on, isf_on, y0, y1, x0, x1, prep)
-    st["on_phase_R"], st["on_phase_skew"] = on_ph_R, on_ph_skew
-
-    ph_off_peak, off_ph_R, off_ph_skew = _compute_phase_stats(
-        F_off, it_off, isf_off, y0, y1, x0, x1, prep)
-    st["off_phase_R"], st["off_phase_skew"] = off_ph_R, off_ph_skew
-
-    for offset, name in [(1, "plus"), (-1, "minus")]:
-        it_nb_on = (it_on + offset) % nt_bins
-        ph_nb_on, _, _ = _compute_phase_stats(F_on, it_nb_on, isf_on, y0, y1, x0, x1, prep)
-        st[f"on_phase_diff_theta_{name}"] = _wrap_pi(ph_nb_on - ph_on_peak)
-
-        it_nb_off = (it_off + offset) % nt_bins
-        ph_nb_off, _, _ = _compute_phase_stats(F_off, it_nb_off, isf_off, y0, y1, x0, x1, prep)
-        st[f"off_phase_diff_theta_{name}"] = _wrap_pi(ph_nb_off - ph_off_peak)
-
-    # A6 FIX: use B1_PHASE_R_MIN from parameters
-    ph_on_at_lum, on_R_at_lum, _ = _compute_phase_stats(
-        F_on, it_d, isf_d, y0, y1, x0, x1, prep, location=(yc_d, xc_d))
-    ph_off_at_lum, off_R_at_lum, _ = _compute_phase_stats(
-        F_off, it_d, isf_d, y0, y1, x0, x1, prep, location=(yc_d, xc_d))
-    if on_R_at_lum > P.B1_PHASE_R_MIN and off_R_at_lum > P.B1_PHASE_R_MIN:
-        st["on_off_phase_diff"] = _wrap_pi(ph_on_at_lum - ph_off_at_lum)
-
-    # Simple flags
-    st["simple_flag"] = _compute_simple_flag(F_lum, it_d, isf_d, y0, y1, x0, x1, prep)
-    st["on_simple_flag"] = _compute_simple_flag(F_on, it_on, isf_on, y0, y1, x0, x1, prep)
-    st["off_simple_flag"] = _compute_simple_flag(F_off, it_off, isf_off, y0, y1, x0, x1, prep)
-
-
-    # Sub-bin (A1 FIX: pass sf array)
-    st["dtheta"], st["dlogsf"] = _compute_subbin(
-        F_lum, it_d, isf_d, y0, y1, x0, x1, yc_d, xc_d, prep, sf)
-
-    # Bug 1 fix: Compute ON/OFF sub-bin at their OWN spatial peaks,
-    # not the luminance peak. Measuring at the lum peak yields noise
-    # if the ON/OFF response is weak there.
-    Ec_on = F_on["complex_local"][it_on, isf_on, y0:y1, x0:x1]
-    py_on, px_on = np.unravel_index(int(np.argmax(Ec_on)), Ec_on.shape)
-    yc_on, xc_on = y0 + int(py_on), x0 + int(px_on)
-    st["on_dtheta"], st["on_dlogsf"] = _compute_subbin(
-        F_on, it_on, isf_on, y0, y1, x0, x1, yc_on, xc_on, prep, sf)
-
-    Ec_off = F_off["complex_local"][it_off, isf_off, y0:y1, x0:x1]
-    py_off, px_off = np.unravel_index(int(np.argmax(Ec_off)), Ec_off.shape)
-    yc_off, xc_off = y0 + int(py_off), x0 + int(px_off)
-    st["off_dtheta"], st["off_dlogsf"] = _compute_subbin(
-        F_off, it_off, isf_off, y0, y1, x0, x1, yc_off, xc_off, prep, sf)
-
-    # Cross-scale phase
-    valid_sf_indices = np.where(valid)[0]
-    if len(valid_sf_indices) > 1:
-        lowest_isf = valid_sf_indices[0]
-        sp_low = F_lum["simple"][it_d, lowest_isf]
-        sp_high = F_lum["simple"][it_d, isf_d]
-        kern_d = prep["pool_phase"][it_d][isf_d]
-        ry_dk, rx_dk = kern_d.shape[0] // 2, kern_d.shape[1] // 2
-        ya_dk, yb_dk = max(0, yc_d - ry_dk), min(H, yc_d + ry_dk + 1)
-        xa_dk, xb_dk = max(0, xc_d - rx_dk), min(W, xc_d + rx_dk + 1)
-        g_d = kern_d[ya_dk - (yc_d - ry_dk): yb_dk - (yc_d - ry_dk),
-                      xa_dk - (xc_d - rx_dk): xb_dk - (xc_d - rx_dk)]
-        zp_low = (sp_low[0, ya_dk:yb_dk, xa_dk:xb_dk].astype(np.float64) +
-                  1j * sp_low[1, ya_dk:yb_dk, xa_dk:xb_dk].astype(np.float64))
-        zp_high = (sp_high[0, ya_dk:yb_dk, xa_dk:xb_dk].astype(np.float64) +
-                   1j * sp_high[1, ya_dk:yb_dk, xa_dk:xb_dk].astype(np.float64))
-        amp_low = np.abs(zp_low)
-        ph_diff = np.angle(zp_low) - np.angle(zp_high)
-        wgt_cs = g_d * amp_low
-        wgt_cs_sum = wgt_cs.sum()
-        if wgt_cs_sum > _TINY:
-            st["cross_scale_phase"] = float(math.atan2(
-                (wgt_cs * np.sin(ph_diff)).sum(),
-                (wgt_cs * np.cos(ph_diff)).sum()))
-
-    # --- Spatial sub-blocks ---
-    ym = (y0 + y1) // 2
-    xm = (x0 + x1) // 2
-    quadrants = [(y0, ym, x0, xm), (y0, ym, xm, x1),
-                 (ym, y1, x0, xm), (ym, y1, xm, x1)]
-    sp_peaks_rel = []
-    sp_phases_rel = []
-    for q_idx, (qy0, qy1, qx0, qx1) in enumerate(quadrants):
-        is_nonempty = (qy1 > qy0 and qx1 > qx0)
-        st[f"sp_nonempty_{q_idx}"] = 1.0 if is_nonempty else 0.0
-
-        if is_nonempty:
-            Eg_q = Eg_map_full[:, :, qy0:qy1, qx0:qx1].mean(axis=(2, 3)).astype(np.float64)
-            masked_q = np.where(valid[None, :], Eg_q, -np.inf)
-            it_q, isf_q = np.unravel_index(int(np.argmax(masked_q)), Eg_q.shape)
-
-            # A4 FIX: signed relative theta in [-pi/2, pi/2)
-            sp_theta_rel = _wrap_half_pi(float(th[it_q]) - float(th[it_d]))
-            sp_peaks_rel.append(sp_theta_rel)
-            st[f"sp_theta_rel_{q_idx}"] = sp_theta_rel
-
-            hist_q = _compute_histogram(Eg_q, it_d, isf_d, nt_bins, nsf_bins, n_sf_bins=3)  # A1 FIX
-            for k, v in enumerate(hist_q):
-                st[f"sp_hist_{q_idx}_{k}"] = v
-
-            # Bug A fix: sp_phase_rel_q slot dropped to avoid emitting sub-pixel drift.
-            # However, we MUST compute the carrier-advance-corrected relative phase
-            # internally for the pairwise diffs, otherwise sp_phase_diff_* loses
-            # structural stability and becomes sensitive to exact quadrant peak offsets.
-            sp_ph, sp_R, _ = _compute_phase_stats(F_lum, it_q, isf_q, qy0, qy1, qx0, qx1, prep)
-            Ec_q = F_lum["complex_local"][it_q, isf_q, qy0:qy1, qx0:qx1]
-            py_q, px_q = np.unravel_index(int(np.argmax(Ec_q)), Ec_q.shape)
-            yc_q, xc_q = qy0 + int(py_q), qx0 + int(px_q)
-            kv = prep["kvec"][it_q, isf_q]  # (col, row)
-            carrier_advance = kv[0] * (xc_q - xc_d) + kv[1] * (yc_q - yc_d)
-            sp_phase_rel = _wrap_pi(sp_ph - ph_mean - carrier_advance)
-            sp_phases_rel.append(sp_phase_rel)
-            st[f"sp_R_{q_idx}"] = sp_R
-
-            # Sub-bin at quadrant peak.
-            st[f"sp_dtheta_{q_idx}"], st[f"sp_dlogsf_{q_idx}"] = _compute_subbin(
-                F_lum, it_q, isf_q, qy0, qy1, qx0, qx1, yc_q, xc_q, prep, sf)
-        else:
-            sp_peaks_rel.append(float("nan"))
-            sp_phases_rel.append(float("nan"))
-
-
-    # C3: Quadrant phase differences
-    if len(sp_phases_rel) >= 4:
-        pairs = [(0, 1, "01"), (2, 3, "23"), (0, 2, "02"), (1, 3, "13")]
-        for a, b, name in pairs:
-            if np.isfinite(sp_phases_rel[a]) and np.isfinite(sp_phases_rel[b]):
-                st[f"sp_phase_diff_{name}"] = _wrap_pi(sp_phases_rel[a] - sp_phases_rel[b])
-            else:
-                st[f"sp_phase_diff_{name}"] = float("nan")
-
-    # Cross-quadrant theta diffs (A4/B6 FIX: signed, proper wrap)
-    if len(sp_peaks_rel) >= 4:
-        for a, b, name in [(0, 1, "01"), (2, 3, "23")]:
-            if np.isfinite(sp_peaks_rel[a]) and np.isfinite(sp_peaks_rel[b]):
-                st[f"sp_theta_diff_{name}"] = _wrap_half_pi(sp_peaks_rel[a] - sp_peaks_rel[b])
-            else:
-                st[f"sp_theta_diff_{name}"] = float("nan")
-
-    # --- Luminance & Surround ---
-    lum_win = lum_full[y0:y1, x0:x1]
-    mean_lum = float(lum_win.mean())
-    std_lum = float(lum_win.std())
-    st["region_lum_mean"] = mean_lum
-    st["region_lum_rms"] = float(std_lum / math.sqrt(mean_lum**2 + std_lum**2 + _TINY))
-
-    yy_img, xx_img = np.ogrid[0:H, 0:W]
-    dist_img = np.sqrt((xx_img - cx)**2 + (yy_img - cy)**2)
-    surround_mask = (dist_img >= 1.5 * radius_px) & (dist_img <= 2.5 * radius_px)
-    if surround_mask.any():
-        Eg_sur = (Eg_map_full * surround_mask[None, None, :, :]).sum(axis=(2, 3))
-        tot_sur = Eg_sur.sum()
-        if tot_sur > _TINY:
-            Ev_sur = Eg_sur * valid[None, :]
-            c_th = (Ev_sur.sum(axis=1) * np.cos(2 * th)).sum()
-            s_th = (Ev_sur.sum(axis=1) * np.sin(2 * th)).sum()
-            st["surround_theta"] = (0.5 * math.atan2(s_th, c_th)) % math.pi
-            st["surround_theta_conc"] = min(math.hypot(c_th, s_th) / tot_sur, 1.0)
-            msf = Ev_sur.sum(axis=0)[valid]
-            lsf = np.log2(sf[valid])
-            mu = float((msf * lsf).sum() / (msf.sum() + _TINY))
-            st["surround_logsf_mean"] = mu
-            st["surround_logsf_std"] = float(math.sqrt(
-                (msf * (lsf - mu)**2).sum() / (msf.sum() + _TINY)))
-
-            sur_hist_2d = np.zeros((nt_bins, 2))
-            lsf_all = np.log2(sf)
-            sf_mid = float(np.median(lsf_all[valid]))
-            for it_i in range(nt_bins):
-                for isf_i in range(nsf_bins):
-                    if valid[isf_i]:
-                        sf_bin = 0 if lsf_all[isf_i] < sf_mid else 1
-                        sur_hist_2d[it_i, sf_bin] += Ev_sur[it_i, isf_i]
-            sur_hist_flat = sur_hist_2d.flatten()
-            norm = np.linalg.norm(sur_hist_flat)
-            if norm > _TINY:
-                sur_hist_flat /= norm
-            sur_hist_flat = np.minimum(sur_hist_flat, float(P.B1_HIST_CLAMP))
-            norm = np.linalg.norm(sur_hist_flat)
-            if norm > _TINY:
-                sur_hist_flat /= norm
-            for k in range(nt_bins * 2):
-                st[f"surround_hist_{k}"] = float(min(max(sur_hist_flat[k], 0.0), 1.0))
-
-        st["surround_lum_mean"] = float(lum_full[surround_mask].mean())
-        st["lum_mean_diff"] = float(st["region_lum_mean"] - st["surround_lum_mean"])
-        st["surround_on_mean"] = float(on_img[surround_mask].mean())
-        st["surround_off_mean"] = float(off_img[surround_mask].mean())
-
-    # Boundary-interior ratio
-    h_win = y1 - y0
-    w_win = x1 - x0
-    if h_win > 4 and w_win > 4:
-        ring = max(1, int(0.1 * min(h_win, w_win)))
-        boundary_mask = np.zeros((h_win, w_win), dtype=bool)
-        boundary_mask[:ring, :] = True
-        boundary_mask[-ring:, :] = True
-        boundary_mask[:, :ring] = True
-        boundary_mask[:, -ring:] = True
-        interior_mask = ~boundary_mask
-        E_win = Eg_map_full[:, :, y0:y1, x0:x1].sum(axis=(0, 1))
-        boundary_energy = float(E_win[boundary_mask].sum())
-        interior_energy = float(E_win[interior_mask].sum())
-        if interior_energy > _TINY:
-            st["boundary_interior_ratio"] = float(
-                min(boundary_energy / (interior_energy + _TINY), 1.0))
-
-    # Quantize and clamp
-    vals = [st[s[0]] for s in S]
-    out = []
-    for v, (_, lo, hi, per, _) in zip(vals, S):
-        if not np.isfinite(v):
-            # [O1] ABSENT, NOT THE MINIMUM.  The slot was never measured
-            # (an out-of-range spatial-frequency neighbour, an empty
-            # quadrant, a phase reference that does not exist).  Writing
-            # the slot's minimum asserts a measurement that was not made,
-            # and the reader then compares two unrelated regions as if
-            # they had both been measured at the bottom of the axis.
-            # The ABSENT marker is skipped by the similarity kernel
-            # (core/types.py): no information, no distance, no weight.
-            out.append(ABSENT)
+    n_theta, n_sf = complex_.shape[0], complex_.shape[1]
+    _h, _w = complex_.shape[2], complex_.shape[3]
+    # [B38] The field's characteristic scale: the channel whose wavelength is
+    # closest to the median wavelength of the bank's own frequency ladder.
+    read_sf: Optional[int] = None
+    if sfs is not None:
+        arr = np.asarray(sfs, dtype=np.float64).ravel()
+        if arr.size == n_sf and np.all(arr > 0.0):
+            wl = 1.0 / arr
+            med = float(np.median(wl))
+            if math.isfinite(med) and med > 0.0:
+                read_sf = int(np.argmin(np.abs(wl - med)))
+    # [C] The bank's orientation axis is PI-PERIODIC ([0, pi), n_theta
+    # bins), so the bin centres go on that axis and the weighted mean is
+    # taken on the DOUBLED angle (the standard way to average an axial
+    # quantity) and halved at the end. (The previous code used the full
+    # 2*pi axis, so the value was not comparable with the peak's own
+    # `theta` -- it was 2x off.)
+    bin_theta = [(math.pi * t / n_theta) for t in range(n_theta)]
+    out = np.zeros(len(peaks), dtype=np.float64)
+    window = 2
+    offsets = range(-window, window + 1)
+    for i, p in enumerate(peaks):
+        fallback = float(p.get("theta", 0.0))
+        si = read_sf if read_sf is not None else int(p.get("sf_idx", 0))
+        x = int(p.get("x", 0))
+        y = int(p.get("y", 0))
+        if not (0 <= si < n_sf) or not (0 <= y < _h and 0 <= x < _w):
+            out[i] = fallback
             continue
-        if per:
-            v = min(lo + ((v - lo) % per), hi)
-        out.append(float(min(max(v, lo), hi)))
-
-    # [O3] ORIENTATION_RICH graded population: the window's own DISTRIBUTION
-    # over (theta, sf), not a tuning bump or the per-cell scalars the bins
-    # were measured on.  Computed from the complex Gabor responses in the
-    # window; the axis_similarity kernel compares the SHAPE of two windows'
-    # content.  Empty (zero energy) -> () so the signature keeps its bins
-    # fallback rather than claiming a uniform distribution it did not see.
-    win_energy = np.abs(F_lum["complex_local"][:, :, y0:y1, x0:x1]).astype(np.float64)
-    raw_energy = float(win_energy.sum())
-    if raw_energy <= _TINY:
-        population = ()
-    else:
-        total_energy = raw_energy
-        theta_marginal = win_energy.sum(axis=(1, 2, 3)) / total_energy   # (nt,)
-        sf_marginal  = win_energy.sum(axis=(0, 2, 3)) / total_energy       # (nsf,)
-        joint        = win_energy.sum(axis=(2, 3)) / total_energy           # (nt, nsf)
-        population = (
-            tuple(float(v) for v in theta_marginal),
-            tuple(float(v) for v in sf_marginal),
-            tuple(float(v) for v in joint.reshape(-1)),
-        )
-
-    return tuple(out), population, st
-
-
-
-# [ITEM 4] Moved verbatim from perception/contours.py (thin-shim split; nothing deleted).
-from scipy.ndimage import maximum_filter  # noqa: E402
-from typing import Any, List, Tuple  # noqa: E402
-from core.hashing import clamp  # noqa: E402,F401
-
-def _region_energy_extent(total: np.ndarray) -> float:
-    """The radius that holds HALF of a 2-D energy map's MASS, in pixels.
-
-    The structure's own scale: the half-mass radius of the region's energy.
-    It is what a spatial statistic should be normalised BY, because it is a
-    property of the structure rather than of the frame it was measured in.
-
-    The map is SIGNED (a Gabor complex response can be negative), so the
-    mass is computed on the MAGNITUDE.
-    """
-    mag = np.abs(total)
-    s = float(mag.sum())
-    if s <= 0.0:
-        return 0.0
-    w = mag / s
-    yy, xx = np.mgrid[0:total.shape[0], 0:total.shape[1]]
-    my = float((w * yy).sum())
-    mx = float((w * xx).sum())
-    d = np.hypot(yy - my, xx - mx)
-    flat_d = d.ravel()
-    order = np.argsort(flat_d, axis=None)
-    cum = np.cumsum(w.ravel()[order])
-    i = int(np.searchsorted(cum, 0.5))
-    i = min(max(i, 0), len(cum) - 1)
-    return float(flat_d[order][i])
-
-
-def _compute_coarseness(window):
-    """The dominant spatial period of a region's texture, relative to the
-    region's OWN extent.
-
-    [O1] NORMALISED BY THE STRUCTURE'S SCALE.  The old normalisation
-    divided the spectral peak's index radius by the PADDED plane's
-    half-diagonal.  The padding is the next power of two of the window, so
-    that divisor is a STEP FUNCTION of the window size: the same texture
-    scored differently on either side of a power-of-two boundary, and the
-    value was a property of the frame rather than of the structure.
-
-    What it measures now: the dominant spatial PERIOD of the region's
-    energy (the SPECTRAL CENTROID's period, in pixels) over the region's
-    own half-extent (the radius holding half its energy mass).  A texture
-    whose period is half the region's radius scores 1.0; a fine texture
-    scores near 0.  Scale-free, padding-free, and it says what it is.
-
-    The centroid is used rather than the spectral PEAK because the peak of
-    a flat (noise-like) spectrum is a random frequency, which made the old
-    statistic unstable exactly where it mattered most.
-    """
-    if window.size == 0:
-        return 0.0
-    agg = window.sum(axis=0)
-    total = agg.sum(axis=0)
-    h, w = total.shape
-    hp = 1 << (h - 1).bit_length()
-    wp = 1 << (w - 1).bit_length()
-    padded = np.zeros((hp, wp), dtype=np.float32)
-    padded[:h, :w] = total
-    spec = np.abs(np.fft.fft2(padded))
-    spec = np.fft.fftshift(spec)
-    cy, cx = hp // 2, wp // 2
-    yy, xx = np.mgrid[0:hp, 0:wp]
-    r = np.sqrt((yy - cy) ** 2 + (xx - cx) ** 2)
-    spec[r < 2.0] = 0.0
-    # The dominant frequency in CYCLES PER SAMPLE: the sample spacing is
-    # unchanged by the padding, so this is exact.  The centroid is the
-    # energy-weighted mean frequency.
-    fy = np.abs(yy - cy) / float(hp)
-    fx = np.abs(xx - cx) / float(wp)
-    f = np.hypot(fy, fx)
-    tot = float(spec.sum())
-    if tot <= 1e-12:
-        return 0.0
-    f_centroid = float((spec * f).sum() / tot)
-    if f_centroid <= 1e-9:
-        return 0.0
-    period_px = 1.0 / f_centroid
-    extent = _region_energy_extent(total)
-    if extent <= 1e-9:
-        return 0.0
-    return float(min(1.0, max(0.0, period_px / extent)))
-
-#: [Part 4] _regularity_periodicity DELETED (L5c: rated tabby
-#: fur 0.99 periodic; sole production consumer was the deleted
-#: runner._freeze_median_reg guard). _REG_TROUGH/_REG_PEAK_MIN
-#: constants went with it.
-def _compute_regularity(window):
-    """How PERIODIC a region's response is: the peak of its NORMALISED
-    autocorrelation.
-
-    [O1] NORMALISED BY THE STRUCTURE'S SCALE.  The old statistic was the
-    peak-to-mean ratio of an UNNORMALISED autocorrelation divided by a
-    bare 10.0.  The autocorrelation's scale depends on the window's sample
-    count, so the same texture scored differently in a bigger window, and
-    the 10.0 said nothing about why.
-
-    What it measures now: the autocorrelation divided by its own DC term
-    (so it is a CORRELATION, in [-1, 1], independent of the window's size
-    and of the response's amplitude), and its peak outside the DC
-    neighbourhood.  A periodic texture drives the correlation towards 1 at
-    its period; white noise leaves it at the noise floor (a few 1/sqrt(N));
-    a smooth blob leaves it near 0.  Scale-free, and it says what it is.
-    """
-    if window.size == 0:
-        return 0.0
-    agg = window.sum(axis=(0, 1))
-    h, w = agg.shape
-    hp = 1 << (h - 1).bit_length()
-    wp = 1 << (w - 1).bit_length()
-    padded = np.zeros((hp, wp), dtype=np.float32)
-    padded[:h, :w] = agg
-    f = np.fft.fft2(padded)
-    ac = np.abs(np.fft.ifft2(f * np.conj(f)))
-    ac = np.fft.fftshift(ac)
-    cy, cx = hp // 2, wp // 2
-    dc = float(ac[cy, cx])
-    if dc <= 1e-12:
-        return 0.0
-    ac_wo = ac.copy()
-    ac_wo[max(0, cy - 2):cy + 3, max(0, cx - 2):cx + 3] = 0.0
-    peak = float(ac_wo.max()) / dc
-    return float(min(1.0, max(0.0, peak)))
-
-def _autocorr_peak(energy: np.ndarray, carrier_theta: float) -> Tuple[float, float, float]:
-    """(peak, period_norm, rel_dir) of the first non-DC autocorrelation peak.
-    rel_dir is measured from the BAR's long axis (carrier_theta IS the bar
-    axis per filters._gabor_kernel): 1.0 = lag ALONG the bars, 0.0 = lag
-    ACROSS the bars.
-    """
-    H, W = energy.shape
-    e = energy - energy.mean()
-    var = float((e * e).sum())
-    if var < 1e-12:
-        return 0.0, 0.0, 0.0
-    F = np.fft.rfft2(e, s=(2 * H, 2 * W))
-    ac = np.fft.fftshift(np.fft.irfft2(F * np.conj(F), s=(2 * H, 2 * W)))
-    cy, cx = H, W
-    ac = ac[cy - H // 2:cy + H // 2 + 1, cx - W // 2:cx + W // 2 + 1]
-    yy, xx = np.mgrid[-(H // 2):H // 2 + 1, -(W // 2):W // 2 + 1]
-    overlap = (H - np.abs(yy)) * (W - np.abs(xx))
-    ac = ac * (H * W) / np.maximum(overlap, 1) / var
-    c = (H // 2, W // 2)
-    r_dist = np.hypot(yy, xx)
-    dc_mask = r_dist <= 2.5
-    cand = (ac == maximum_filter(ac, size=3)) & (~dc_mask) & (ac > 0.2)
-    if not cand.any():
-        return 0.0, 0.0, 0.0
-    py, px = np.unravel_index(
-        int(np.argmax(np.where(cand, ac, -np.inf))), ac.shape
-    )
-    dy, dx = py - c[0], px - c[1]
-    max_dist = math.hypot(*c) + 1e-9
-    mag = math.hypot(dy, dx) / max_dist
-    bar_theta = carrier_theta
-    rel = abs(math.cos(math.atan2(dy, dx) - bar_theta))
-    return (
-        clamp(float(ac[py, px]), 0.0, 1.0),
-        clamp(mag, 0.0, 1.0),
-        clamp(rel, 0.0, 1.0),
-    )
-
-def _window_distributions(gabor_window: np.ndarray):
-    """The window's DISTRIBUTION over orientation and scale.
-
-    [O3] The per-cell scalars are measured on `complex_local`; the class'
-    graded population must carry the window's CONTENT, not a second copy of
-    the same scalar.  These are the theta marginal, the sf marginal and the
-    joint (theta, sf) distribution, all normalised by the window's total
-    energy (the same normaliser the globals below use, so the population and
-    the global slots describe the same measurement).
-    """
-    tot_energy = float(gabor_window.sum()) + 1e-9
-    p_theta = gabor_window.sum(axis=(1, 2, 3)) / tot_energy
-    p_sf = gabor_window.sum(axis=(0, 2, 3)) / tot_energy
-    joint_p = gabor_window.sum(axis=(2, 3)) / tot_energy
-    return p_theta, p_sf, joint_p
-
-
-def texture_rich_population(
-    complex_local: np.ndarray,
-    y0: int,
-    y1: int,
-    x0: int,
-    x1: int,
-    centre: Optional[Tuple[float, float]] = None,
-) -> Tuple[Tuple[float, ...], ...]:
-    """[O3] TEXTURE_RICH's graded population, from the window's distribution.
-
-    Returns (theta marginal, sf marginal, joint theta x sf), or () when the
-    window carries no energy at all: a zero total is NO MEASUREMENT, so the
-    signature keeps its bins fallback rather than claiming a uniform
-    distribution it did not observe.  The axis layout is
-    `b4_population_axes(nt, nsf)` / POPULATION_AXES[TEXTURE_RICH_{nt}_{nsf}].
-
-    [M57 / 3.10] `centre=(cx, cy)` weights the window by a GAUSSIAN centred on the node's own
-    sub-pixel position, with the window's own half width as its sigma.  Without it the
-    distribution is the window's flat mean, and a window that spans a boundary reports the mean
-    of two materials as one material.  With it the distribution is the material AT the node: the
-    centre pixel counts ~4x the corner of the box.  `centre=None` is the old flat mean.
-    """
-    win = complex_local[:, :, y0:y1, x0:x1].astype(np.float64)
-    if win.size == 0 or float(win.sum()) <= 1e-12:
-        return ()
-    if centre is not None:
-        hh, ww = win.shape[2], win.shape[3]
-        cy = float(centre[1]) - float(y0)
-        cx = float(centre[0]) - float(x0)
-        if 0.0 <= cy <= hh - 1 or 0.0 <= cx <= ww - 1:
-            sig = max(1.0, 0.5 * min(hh, ww))
-            yy, xx = np.mgrid[0:hh, 0:ww]
-            g = np.exp(-0.5 * (((yy - cy) / sig) ** 2 + ((xx - cx) / sig) ** 2))
-            if float(g.sum()) > 1e-12:
-                win = win * g[None, None, :, :]
-                if float(win.sum()) <= 1e-12:
-                    return ()
-    p_theta, p_sf, joint_p = _window_distributions(win)
-    return (
-        tuple(float(v) for v in p_theta),
-        tuple(float(v) for v in p_sf),
-        tuple(float(v) for v in joint_p.reshape(-1)),
-    )
-
-
-def compute_texture_rich(
-    complex_local: np.ndarray,
-    bank_theta: np.ndarray,
-    bank_sf: np.ndarray,
-    lum_mean: float,
-    y0: int,
-    y1: int,
-    x0: int,
-    x1: int,
-) -> Tuple[float, ...]:
-    """Compute second-order texture statistics from V1 pooled complex energy."""
-    nt, nsf, H_full, W_full = complex_local.shape
-    H = y1 - y0
-    W = x1 - x0
-
-    gabor_window = complex_local[:, :, y0:y1, x0:x1].astype(np.float64)
-    slots: List[float] = []
-
-    log_sf = np.log2(bank_sf + 1e-9)
-    log_sf_norm = (log_sf - log_sf.min()) / (log_sf.max() - log_sf.min() + 1e-9)
-
-    n_significant_cells = 0  # [O3] gate on more than one statistic
-    for it in range(nt):
-        carrier_theta = float(bank_theta[it])
-        for isf in range(nsf):
-            energy = gabor_window[it, isf]
-            if float(energy.sum()) < 1e-9:
-                # [O1] ABSENT, NOT ZERO.  The cell carries no energy at
-                # all, so the autocorrelation was never computed: writing
-                # 0.0 asserts "the autocorrelation peak is at zero".
-                slots.extend([ABSENT, ABSENT, ABSENT])
-                continue
-            pk, period_norm, rel_dir = _autocorr_peak(energy, carrier_theta)
-            slots.extend([pk, period_norm, rel_dir])
-            if pk > 0.15:
-                # A cell contributes to texture only if it carries a real
-                # periodic peak (pk > 0.15).  A single spurious cell must
-                # not be able to manufacture "texture" on its own.
-                n_significant_cells += 1
-
-    for it in range(nt):
-        it_next = (it + 1) % nt
-        for isf in range(nsf):
-            e1 = gabor_window[it, isf]
-            e2 = gabor_window[it_next, isf]
-            s1 = float(e1.sum())
-            s2 = float(e2.sum())
-            if s1 < 1e-9 or s2 < 1e-9:
-                # [O1] ABSENT, NOT ZERO -- the covariance was never computed.
-                slots.append(ABSENT)
-                continue
-            e1_n = e1 / (s1 + 1e-9)
-            e2_n = e2 / (s2 + 1e-9)
-            raw_overlap = float(np.sum(e1_n * e2_n))
-            hhi_e1 = float((e1_n ** 2).sum())
-            hhi_e2 = float((e2_n ** 2).sum())
-            max_overlap = math.sqrt(hhi_e1 * hhi_e2)
-            cross_corr = raw_overlap / (max_overlap + 1e-9) if max_overlap > 1e-9 else 0.0
-            slots.append(clamp(cross_corr, 0.0, 1.0))
-
-    tot_energy = float(gabor_window.sum()) + 1e-9
-
-    p_theta, p_sf, joint_p = _window_distributions(gabor_window)
-    orient_conc = float((p_theta ** 2).sum())
-
-    sf_centroid = float(np.sum(p_sf * log_sf_norm))
-
-    # [M36/AUDIT-A4] ROUGHNESS IS THE NORMALISED ENTROPY of the joint
-    # (theta, sf) distribution, H(p)/log N in [0, 1]: 1.0 = the energy
-    # is spread over every orientation and scale, 0.0 = one cell holds
-    # it all.  (The shipped var(p)*100 had no reference: a uniform
-    # distribution over a 40-cell grid already scored 2.4 and clipped,
-    # pinning 17.2% of the shipped cell at exactly 1.0.)
-    _jp = np.asarray(joint_p, dtype=np.float64).ravel()
-    _n_cells = int(_jp.size)
-    _jp = _jp[_jp > 0.0]
-    if _n_cells <= 1 or _jp.size <= 1:
-        roughness_slot = 0.0
-    else:
-        _tot = float(_jp.sum())
-        if _tot > 0.0:
-            _jp = _jp / _tot
-        roughness_slot = clamp(
-            float(-(_jp * np.log(_jp)).sum()) / math.log(float(_n_cells)),
-            0.0, 1.0)
-
-    # [M36/AUDIT-A5] CONTRAST IS AN ENERGY DENSITY, NOT AN ENERGY TOTAL.
-    # `tot_energy / (tot_energy + lum_mean)` compares a SUM over the window's
-    # cells with a per-pixel luminance, so once the Gabor energy passes a few
-    # hundred the ratio pins at 1.  Measured on the shipped cell: of the 256
-    # windows, 202 scored exactly ABSENT and the other 54 all fell in
-    # [0.99894, 0.99999] -- the slot had TWO values.  ON, the energy is
-    # normalised by the window's pixel count first, so the ratio compares
-    # like with like and keeps its range.
-    # [Audit] energy DENSITY: tot_energy sums the whole
-    # (nt, nsf, H_win, W_win) bank, so divide by the window's pixel
-    # count (NOT by nt*nsf -- this is a summed-across-channels density).
-    _e_dens = tot_energy / max(1, (y1 - y0) * (x1 - x0))
-    contrast_energy = _e_dens / (_e_dens + max(0.0, float(lum_mean)) + 1e-6)
-    # [O3] GATE ON MORE THAN ONE STATISTIC.  Texture is only emitted when
-    # at least two cells show a significant periodic peak; a single cell
-    # (noise, one edge, one bar) must not manufacture "texture" on its own.
-    contrast_slot = (ABSENT if n_significant_cells < 2
-                     else clamp(contrast_energy, 0.0, 1.0))
-    slots.extend([
-        clamp(orient_conc, 0.0, 1.0),
-        clamp(sf_centroid, 0.0, 1.0),
-        roughness_slot,
-        contrast_slot,
-    ])
-    return tuple(slots)
-
-def texture_richness(det: Any) -> float:
-    """Texture richness accessor for figure-ground and surface grouping."""
-    if det is None:
-        return 0.0
-    sig = getattr(det, "sigma", None)
-    if sig is None:
-        return 0.0
-    q, c = sig.quantized, sig.class_
-
-    def _measured(v: Any) -> Optional[float]:
-        # [Audit] ABSENT (<= -1e8) and non-finite slots are NOT
-        # measurements: the arithmetic below would turn ABSENT into a
-        # large-|richness| fabrication.  Unmeasured reads 0.0.
-        try:
-            _f = float(v)
-        except (TypeError, ValueError):
-            return None
-        return _f if (math.isfinite(_f) and _f > -1e8) else None
-
-    if c.startswith("TEXTURE_RICH_") and len(q) >= 4:
-        _rough = _measured(q[-2])
-        _conc = _measured(q[-4])
-        _contrast = _measured(q[-1])
-        if _rough is None or _conc is None or _contrast is None:
-            return 0.0
-        return float(_rough) * (1.0 - float(_conc))
-    if len(q) >= 2:
-        _a = _measured(q[0])
-        _b = _measured(q[1])
-        if _a is None or _b is None:
-            return 0.0
-        return (_a / 7.0) * (1.0 - _b / 7.0)
-    return 0.0
-
+        energies = complex_[:, si, y, x].astype(np.float64)
+        # [B38] the centre bin is this curve's own argmax: the parabola below
+        # refines the peak OF THE ARRAY BEING READ, and `theta_idx` is the
+        # argmax of a different array (`integration`).
+        ti = int(np.argmax(energies))
+        if not (0 <= ti < n_theta):
+            out[i] = fallback
+            continue
+        idxs = [(ti + d) % n_theta for d in offsets]
+        ws = np.array([max(0.0, float(energies[k])) for k in idxs])
+        if ws.sum() <= 1e-12:
+            out[i] = fallback
+            continue
+        # [C] The sub-bin estimate: a PARABOLIC interpolation of the
+        # peak. The energy-weighted mean over a five-bin window is
+        # sensitive to the profile's SHAPE, and the shape differs
+        # between resolutions (the Gabor's orientation bandwidth in
+        # pixels is fixed), so the chain's orientation statistics were
+        # not scale-stable. The quadratic through the peak bin and its
+        # two neighbours uses the peak and its curvature, and degrades
+        # to the bin centre when the peak is flat.
+        y0 = float(energies[(ti - 1) % n_theta])
+        y1 = float(energies[ti])
+        y2 = float(energies[(ti + 1) % n_theta])
+        denom = y0 - 2.0 * y1 + y2
+        offset = 0.0
+        if abs(denom) > 1e-12:
+            offset = 0.5 * (y0 - y2) / denom
+        offset = max(-0.5, min(0.5, offset))
+        out[i] = (bin_theta[ti] + offset * (math.pi / n_theta)) % math.pi
+    return out
 ```
 
-### `concept_graph.py:39-269` — class `ConceptGraph`
+### `mechanisms/contours_ownership/chain_formation.py:2541-2607` — def `form_chains`
+
+```python
+def form_chains(
+    peaks: List[Dict],
+    endstopped_map,
+    median_wavelength: float,
+    chain_max_gap_factor: float = 2.0,
+    chain_angle_tol: float = 0.3,  # [M2] superseded by co-circularity
+    chain_endstop_max: float = CHAIN_ENDSTOP_MAX,
+    chain_min_peaks: int = 2,
+    orientations: Optional[np.ndarray] = None,
+    integration: Optional[np.ndarray] = None,
+    sfs: Optional[np.ndarray] = None,
+    link_support_min: float = LINK_SUPPORT_MIN,
+) -> List[Tuple[List[int], bool]]:
+    """Group peaks into chains. Returns (chain, is_ring) tuples, each chain
+    being a list of indices into ``peaks`` ordered along the chain. Chains
+    smaller than ``chain_min_peaks`` are dropped. Uses only peak["x"],
+    peak["y"], peak["theta"] (or ``orientations`` when supplied, which is
+    the same length and index-aligned with ``peaks``).
+
+    ``integration``/``sfs`` are the field's integration array and spatial
+    frequencies. When supplied, the link-support rule (LINK_SUPPORT_MIN) is
+    applied; when omitted, only the geometric, corner and end-stop rules
+    gate adjacency, which is the behaviour callers that have no field (unit
+    tests, synthetic peak lists) rely on.
+
+    ``endstopped_map`` is the R-D3 v2 evidence bundle:
+    ``(rel_best, side[, thetas])`` from
+    ``lenses.derived_common.endstopped_map_for(observation)`` —
+    the RAW pre-normalization energy plane and the map's open-side sign,
+    or a plain 4-D raw-energy array (side=None — the chord gate then never
+    rejects), or None (no evidence, nothing rejects). The chord gate
+    follows the R-D3 v2 amendment: matched-orientation evidence floored
+    against the channel's med + 3*MAD_raw with an eps_q backstop; only
+    samples within one chain spacing of an endpoint count; mid-chord
+    claims are ignored; a claim rejects only with its open side facing
+    along the chord toward the other endpoint; subtractive over rejections
+    only.
+
+    This is the ORDINARY path: no occlusion bridging. Junction separation
+    is the SAME structural split `form_chains_detailed` uses (U4/CH-1):
+    `_apply_junction_split` runs on the spanning tree before path
+    decomposition, so a stem terminating on a through-contour is released as
+    its own component rather than stitched into it. Nothing here bridges an
+    occluded gap."""
+    g = _graph_components(
+        peaks,
+        endstopped_map,
+        median_wavelength,
+        chain_max_gap_factor,
+        chain_endstop_max,
+        orientations,
+        integration,
+        sfs,
+        link_support_min,
+    )
+    if g["n"] == 0:
+        return []
+    # [U4 / CH-1] One structural mechanism owns junction separation for BOTH
+    # entry points. Before this, the ordinary path applied a second, local
+    # >120-degree turn cutter inside `_chains_from`, which could not fire on a
+    # 90-degree T-junction and left the two entry points disagreeing.
+    tree, keys, _cuts, cut_keys = _apply_junction_split(g)
+    closure_keys = set(g.get("geo_keys", ())) - cut_keys
+    comps = _components_of(tree, g["n"], keep_isolated=True)
+    return _chains_from(
+        g, comps, tree, keys, chain_min_peaks, closure_keys=closure_keys
+    )
+```
+
+### `mechanisms/contours_ownership/chain_polylines.py:571-584` — def `chain_is_closed`
+
+```python
+def chain_is_closed(det: Any) -> bool:
+    """Whether a PEAK_CHAIN detection reports itself as a closed ring.
+
+    The flag is the chain's OWN closure slot (slot 3 of the six PEAK_CHAIN
+    slots), measured by the chain lens from the total turning of the chain
+    (the Hopf Umlaufsatz test). It is not inferred from a region.
+    """
+    try:
+        q = det.sigma.quantized
+        if len(q) < 4:
+            return False
+        return float(q[3]) >= 0.5
+    except Exception:
+        return False
+```
+
+### `mechanisms/contours_ownership/chain_polylines.py:587-611` — def `chain_polylines`
+
+```python
+def chain_polylines(
+    dets: Optional[List[Any]],
+    anchor_positions: Optional[Dict[Any, Any]],
+    with_closure: bool = False,
+) -> Dict[Any, Any]:
+    """anchor -> ordered polyline, one per PEAK_CHAIN (a contour FRAGMENT).
+
+    The chain's member order IS the polyline's order, so the polyline is
+    determined by the field rather than by a drawing routine, and the chain's
+    own closure slot says whether it is a ring. There is no region, no chord
+    envelope and no entity here: a fragment is what it is.
+
+    `with_closure=True` returns `anchor -> (polyline, closed)`.
+    """
+    out: Dict[Any, Any] = {}
+    for det in (dets or ()):
+        pts = chain_polyline(det, anchor_positions)
+        if not pts:
+            continue
+        closed = chain_is_closed(det)
+        if with_closure:
+            out[det.alpha] = (close_polyline(pts, closed), closed)
+        else:
+            out[det.alpha] = pts
+    return out
+```
+
+### `mechanisms/contours_ownership/chain_polylines.py:257-359` — def `order_ring_positions`
+
+```python
+def order_ring_positions(pts: List[Tuple[float, float]],
+                         indices: Optional[List[int]] = None,
+                         link_order: Optional[List[int]] = None
+                         ) -> Optional[List[int]]:
+    """Traversal order for a closed ring of points, or None if not a ring.
+
+    Why this exists
+    ---------------
+    A closed ring MUST be read in traversal order. `form_chains` emits a
+    ring in the traversal order of the fundamental cycle it was detected
+    from; the emission order IS the link order ([Ruling 1 / Part B.1]).
+    When a caller has exactly that sequence, pass it as `link_order` and
+    no geometry is consulted. This function exists for producers that
+    do NOT carry the link order: then the contour order is recovered
+    from positions alone, which is impossible to guarantee for a thin
+    outline, so it is best-effort and may return None.
+
+    Historically (before Part B.1) rings were reported as `sorted(members)`
+    -- index order -- and this function rescued the contour from that. The
+    sorted-members report is gone; the link order is preserved end to end.
+
+    Method (no thresholds)
+    ----------------------
+    Each point's two NEAREST neighbours are taken as its ring adjacency.
+    That is parameter-free: there is no distance cutoff to tune, and it
+    reduces exactly to ring topology for any ring sampled finely enough to
+    be a ring at all. Traversal starts at the lowest point under the same
+    (x, y, ...) key form `form_chains` uses for D7 tie-breaking, and the
+    first step goes toward the lower-index of that point's two neighbours.
+
+    [Ruling 1 / Part B.1] `link_order`, when supplied, is the traversal
+    the chain was BUILT with (the emission order of the chaining engine,
+    i.e. the traversal of the contour). Spatial coordinates alone cannot
+    resolve the sequence of a 6 px-wide outline, so when a valid link
+    order is in hand it is used; the geometry below exists only as the
+    fallback for producers that do not carry one. It must be a permutation
+    of the point positions and is accepted only when it passes
+    `_valid_ring_order` (distinct points, simple polygon, positive area,
+    total turning +/-2*pi); otherwise the reconstruction runs as before.
+    No threshold is introduced either way.
+
+    `indices` supplies the FIELD peak index of each entry, used for that
+    tie-break. It defaults to list position, which is only meaningful when
+    the caller is passing a list already in a stable order -- callers that
+    can permute the list must pass the real indices so the break is a
+    function of the data rather than of arrival order. Later steps continue
+    the cycle; where two unvisited continuations tie, the lower index wins,
+    keeping the order deterministic.
+
+    [SPEED] The traversal is a PURE function of (points, indices,
+    link_order) [Build L / #13: the memo key includes link_order], and the
+    four callers that need it (chain_formation, chain_flanks,
+    fragment_ownership, anti_phase) ask for the SAME ring of the SAME chain
+    up to four times per closed chain. The result is therefore memoised on
+    the exact (points, indices, link_order) triple [Build L / #13]. The key is the point coordinates
+    THEMSELVES, not their identity, so a re-derived chain with the same
+    geometry hits the cache; the returned list is a copy, so a consumer that
+    mutated it could not corrupt the cache. The cache is bounded and
+    FIFO-evicted.
+    """
+    n = len(pts)
+    if n < 3:
+        return None
+    if indices is None:
+        indices = list(range(n))
+    if len(indices) != n:
+        return None
+
+    #: [Build L / #13] the memo key MUST include link_order: the
+    #: result is a function of (points, indices, link_order), not of
+    #: (points, indices) alone.  Keying on the pair alone would serve
+    #: a link-order-derived traversal to a geometry-only caller (and
+    #: vice versa) for identical geometry.
+    _lo_key = (tuple(int(i) for i in link_order)
+               if link_order is not None else None)
+    key = (tuple((float(p[0]), float(p[1])) for p in pts),
+           tuple(int(i) for i in indices), _lo_key)
+    cached = _RING_ORDER_CACHE.get(key, _RING_ORDER_MISS)
+    # [Audit] a cache hit on the exact (points, indices, link_order)
+    # key is already the validated answer for this call: return it
+    # cleanly BEFORE re-running _valid_ring_order on a cached
+    # link_order (the validation result cannot differ for the same
+    # key, so the re-check only burned time).
+    if cached is not _RING_ORDER_MISS:
+        return list(cached) if cached is not None else None
+    if link_order is not None:
+        lo = [int(i) for i in link_order]
+        if (len(lo) == n and sorted(lo) == list(range(n))
+                and _valid_ring_order(pts, lo)):
+            order = lo
+            if len(_RING_ORDER_CACHE) >= _RING_ORDER_CACHE_MAX:
+                for k in list(_RING_ORDER_CACHE.keys())[:1]:
+                    _RING_ORDER_CACHE.pop(k, None)
+            _RING_ORDER_CACHE[key] = order
+            return list(order)
+
+    order = _order_ring_positions_uncached(pts, indices)
+    if len(_RING_ORDER_CACHE) >= _RING_ORDER_CACHE_MAX:
+        # FIFO eviction: drop the oldest entry.
+        for k in list(_RING_ORDER_CACHE.keys())[:1]:
+            _RING_ORDER_CACHE.pop(k, None)
+    _RING_ORDER_CACHE[key] = order
+    return list(order) if order is not None else None
+```
+
+### `mechanisms/contours_ownership/fragment_ownership.py:572-710` — def `fragment_ownership_records`
+
+```python
+def fragment_ownership_records(
+    chain_dets: Sequence[Any],
+    anchor_positions: Optional[Dict[Any, Any]],
+    observation: Any = None,
+    extraction_scale: float = 0.0,
+    t_junction_positions: Optional[Sequence[Any]] = None,
+) -> List[Dict[str, Any]]:
+    """One ownership record per chain member (an oriented edge fragment).
+
+    Record keys: alpha (the fragment's CONTOUR_PEAK anchor), partner (same-figure
+    fragment anchor or None), neighbor (occlusion fragment anchor or None),
+    signed ([-1, 1]; + = owner on the LEFT of travel), curvature ([-1, 1]),
+    arc (member position as a fraction of the chain), strength (|signed|),
+    vertex (member index).
+
+    Geometry is carried as non-identity data so a consumer does not have to
+    re-derive a second source of truth from the anchors:
+
+    * ``pos`` -- image position (x, y) of the member peak.
+    * ``normal`` -- unit LEFT normal of the travel direction, i.e. the side
+      the owner is on when ``signed > 0``.
+    * ``turn`` -- signed discrete turn in TRAVEL order, normalised by pi/2
+      into [-1, 1].  Owner-relative curvature is ``turn * sign(signed)``.
+    * ``chain``, ``n_chain``, ``closed`` -- chain membership and closure.
+
+    These keys are derived from the same travel walk as ``signed``; adding
+    them changes no existing value.
+    """
+    if not chain_dets or not anchor_positions:
+        return []
+
+    lum = _luminance(observation)
+    interior = None
+    try:
+        from mechanisms.enclosure.interior_field import interior_field_for
+        interior = interior_field_for(observation, luminance=lum)
+    except Exception:
+        interior = None
+    median_wl = _median_wavelength(observation)
+    if median_wl is None or median_wl <= 0.0:
+        base = float(extraction_scale) if extraction_scale > 0.0 else 1.0
+        median_wl = base * 0.5
+    offset = float(PERPENDICULAR_SCALE) * float(median_wl)
+    tjs = _t_junctions(observation, t_junction_positions)
+    junction_radius = float(P.BO_PARTNER_RADIUS_SCALE) * offset
+    weights = _weights()
+
+    fragments: List[Dict[str, Any]] = []
+    for det in sorted(chain_dets, key=_detection_sort_key):
+        anchors, positions, _idxs, closed = _travel_members(det, anchor_positions)
+        n = len(positions)
+        if n < 2:
+            continue
+        frames = _frame(positions, closed)
+        s_local: List[float] = []
+        lo_local: List[float] = []
+        enc_local: List[float] = []
+        for i in range(n):
+            fr = frames[i]
+            if fr is None:
+                s_local.append(0.0)
+                lo_local.append(0.0)
+                enc_local.append(0.0)
+                continue
+            nx, ny, curv = fr
+            enc_i = _enclosure_cue(interior, positions[i], (nx, ny))
+            cues = {
+                "convexity": curv,
+                "enclosure": enc_i,
+                "t_junction": _t_junction_cue(positions[i], (nx, ny), tjs,
+                                              junction_radius),
+            }
+            s_local.append(combine_ownership_logodds(cues, weights))
+            lo_local.append(ownership_logodds(cues, weights))
+            enc_local.append(float(enc_i) if enc_i is not None else 0.0)
+        s_final = _consensus(s_local, frames, closed, positions, tjs,
+                             junction_radius)
+        # The RAW log-odds get the same consensus smoothing.  They are carried
+        # alongside `signed` (which stays the tanh value, so nothing that reads
+        # it changes) and are what the calibrated probability is fitted on.
+        lo_final = _consensus(lo_local, frames, closed, positions, tjs,
+                              junction_radius)
+        cal = _calibration()
+        chain_key = serialize_value(det.alpha)
+        for i in range(n):
+            fr = frames[i]
+            if fr is None:
+                continue
+            fragments.append(dict(
+                alpha=anchors[i],
+                pos=positions[i],
+                normal=(fr[0], fr[1]),
+                curv=fr[2],
+                signed=s_final[i],
+                logodds=float(lo_final[i]),
+                logodds_local=float(lo_local[i]),
+                enclosure=float(enc_local[i]),
+                # Calibrated on ENCLOSURE, not on the log-odds: Session G
+                # measured the raw log-odds magnitude to carry no information
+                # about correctness (AUC 0.43-0.53), while |enclosure| carries
+                # 0.65 on held-out scenes and separates a silhouette from an
+                # occlusion boundary at AUC 0.9997.
+                owner_prob=ownership_probability(float(enc_local[i]),
+                                                 slope=cal["slope"],
+                                                 intercept=cal["intercept"]),
+                chain=chain_key,
+                index=i,
+                n_chain=n,
+                closed=closed,
+                offset=offset,
+            ))
+
+    _pair_edges(fragments)
+
+    records: List[Dict[str, Any]] = []
+    for f in fragments:
+        n = max(1, f["n_chain"])
+        signed = max(-1.0, min(1.0, float(f["signed"])))
+        records.append(dict(
+            alpha=f["alpha"],
+            partner=f["partner"],
+            neighbor=f["neighbor"],
+            signed=signed,
+            curvature=max(-1.0, min(1.0, float(f["curv"]))),
+            arc=(f["index"] + 0.5) / n,
+            strength=abs(signed),
+            vertex=int(f["index"]),
+            pos=(float(f["pos"][0]), float(f["pos"][1])),
+            normal=(float(f["normal"][0]), float(f["normal"][1])),
+            turn=max(-1.0, min(1.0, float(f["curv"]))),
+            chain=f["chain"],
+            n_chain=n,
+            closed=bool(f["closed"]),
+            logodds=float(f["logodds"]),
+            logodds_local=float(f["logodds_local"]),
+            enclosure=float(f["enclosure"]),
+            owner_prob=float(f["owner_prob"]),
+        ))
+    return records
+```
+
+### `mechanisms/contours_ownership/ownership.py:67-75` — def `ownership_signed`
+
+```python
+def ownership_signed(det: Any) -> float:
+    """The signed figure-ground value of a BorderOwnership detection, in
+    [-1, 1]: +1 = the entity (`alpha`) is the figure, -1 = the neighbour is.
+    Decoded as the bin CENTRE of the `_q_signed(..., 8)` slot, matching the
+    producer and `_bo_depth_constraints`."""
+    q = _quantized(det)
+    if len(q) < 2:
+        return 0.0
+    return (float(q[1]) + 0.5) / BO_BINS * 2.0 - 1.0
+```
+
+### `mechanisms/contracts/_text.py:557-557` — const `B18_NOISE_FLOOR`
+
+```python
+B18_NOISE_FLOOR: float = 0.01
+```
+
+### `mechanisms/contracts/_text.py:559-559` — const `B18_SIGMA0`
+
+```python
+B18_SIGMA0: float = 0.02         # semisaturation floor
+```
+
+### `mechanisms/contracts/_text.py:567-567` — const `B18_SURROUND_RATIO`
+
+```python
+B18_SURROUND_RATIO: float = 3.0
+```
+
+### `mechanisms/contracts/_text.py:561-561` — const `B18_W_CENTER`
+
+```python
+B18_W_CENTER: float = 1.0        # weight of the (theta, sf) cross-channel pool
+```
+
+### `mechanisms/contracts/_text.py:563-563` — const `B18_W_SURROUND`
+
+```python
+B18_W_SURROUND: float = 1.0      # weight of the spatial surround
+```
+
+### `mechanisms/contracts/_text.py:345-345` — const `B1_HIST_CLAMP`
+
+```python
+B1_HIST_CLAMP = 0.2
+```
+
+### `mechanisms/contracts/_text.py:363-363` — const `B1_NORM_SIGMA`
+
+```python
+B1_NORM_SIGMA: float = 0.05
+```
+
+### `mechanisms/contracts/_text.py:365-365` — const `B1_NORM_SIGMA_THETA`
+
+```python
+B1_NORM_SIGMA_THETA: float = 1.2
+```
+
+### `mechanisms/contracts/_text.py:359-359` — const `B1_PHASE_ACROSS_SIGMA`
+
+```python
+B1_PHASE_ACROSS_SIGMA: float = 2.0
+```
+
+### `mechanisms/contracts/_text.py:349-349` — const `B1_PHASE_R_MIN`
+
+```python
+B1_PHASE_R_MIN = 0.1
+```
+
+### `mechanisms/contracts/_text.py:551-551` — const `B2_COS_SIGMA_SF`
+
+```python
+B2_COS_SIGMA_SF: float = 0.8
+```
+
+### `mechanisms/contracts/_text.py:279-279` — const `BETA_F_CHANNEL`
+
+```python
+BETA_F_CHANNEL = 0.95
+```
+
+### `mechanisms/contracts/_text.py:370-370` — const `BINDER_COMPLETE_POSITION_MAP`
+
+```python
+BINDER_COMPLETE_POSITION_MAP = True
+```
+
+### `mechanisms/contracts/_text.py:193-193` — const `BO_COLOR_WEIGHT`
+
+```python
+BO_COLOR_WEIGHT: float = 0.2
+```
+
+### `mechanisms/contracts/_text.py:197-197` — const `BO_CUE_SCALE`
+
+```python
+BO_CUE_SCALE: float = 2.0
+```
+
+### `mechanisms/contracts/_text.py:189-189` — const `BO_CURVATURE_WEIGHT`
+
+```python
+BO_CURVATURE_WEIGHT: float = 0.4
+```
+
+### `mechanisms/contracts/_text.py:201-201` — const `BO_FRAGMENT_OWNERSHIP_ENABLED`
+
+```python
+BO_FRAGMENT_OWNERSHIP_ENABLED: bool = True
+```
+
+### `mechanisms/contracts/_text.py:199-199` — const `BO_GRAVITY_SCALE`
+
+```python
+BO_GRAVITY_SCALE: float = 10.0
+```
+
+### `mechanisms/contracts/_text.py:195-195` — const `BO_GRAVITY_WEIGHT`
+
+```python
+BO_GRAVITY_WEIGHT: float = 0.1
+```
+
+### `mechanisms/contracts/_text.py:187-187` — const `BO_RICHNESS_FALLBACK`
+
+```python
+BO_RICHNESS_FALLBACK: float = 0.0
+```
+
+### `mechanisms/contracts/_text.py:185-185` — const `BO_TEXTURE_BIN_MAX`
+
+```python
+BO_TEXTURE_BIN_MAX: float = 9.0
+```
+
+### `mechanisms/contracts/_text.py:191-191` — const `BO_TEXTURE_WEIGHT`
+
+```python
+BO_TEXTURE_WEIGHT: float = 0.3
+```
+
+### `mechanisms/contracts/_text.py:706-706` — const `CHAIN_ANCHOR_OFFSET`
+
+```python
+CHAIN_ANCHOR_OFFSET: int = 100_000
+```
+
+### `mechanisms/contracts/_text.py:429-429` — const `CHROMATIC_ORIENTED_BANK`
+
+```python
+CHROMATIC_ORIENTED_BANK = True
+```
+
+### `mechanisms/contracts/_text.py:620-620` — const `COLOR_ACHROMATIC_EPS`
+
+```python
+COLOR_ACHROMATIC_EPS: float = 0.02
+```
+
+### `mechanisms/contracts/_text.py:600-600` — const `COLOR_BY_BINS`
+
+```python
+COLOR_BY_BINS: int = 12
+```
+
+### `mechanisms/contracts/_text.py:614-614` — const `COLOR_BY_WEIGHT`
+
+```python
+COLOR_BY_WEIGHT: float = 1.8
+```
+
+### `mechanisms/contracts/_text.py:414-414` — const `COLOR_CONTRAST_RADIUS`
+
+```python
+COLOR_CONTRAST_RADIUS = 3
+```
+
+### `mechanisms/contracts/_text.py:604-604` — const `COLOR_HUE_BINS`
+
+```python
+COLOR_HUE_BINS: int = 16  # Circular -> range 8.0
+```
+
+### `mechanisms/contracts/_text.py:618-618` — const `COLOR_ILLUM_FRAC`
+
+```python
+COLOR_ILLUM_FRAC: float = 0.25
+```
+
+### `mechanisms/contracts/_text.py:610-610` — const `COLOR_LOG_OPPONENT_ALPHA_LM`
+
+```python
+COLOR_LOG_OPPONENT_ALPHA_LM: float = 1.5
+```
+
+### `mechanisms/contracts/_text.py:612-612` — const `COLOR_LOG_OPPONENT_ALPHA_S`
+
+```python
+COLOR_LOG_OPPONENT_ALPHA_S: float = 2.5 * 1.8  # = 4.5
+```
+
+### `mechanisms/contracts/_text.py:596-596` — const `COLOR_LUM_BINS`
+
+```python
+COLOR_LUM_BINS: int = 8
+```
+
+### `mechanisms/contracts/_text.py:608-608` — const `COLOR_RETINEX_SIGMA_COARSE_RATIO`
+
+```python
+COLOR_RETINEX_SIGMA_COARSE_RATIO: float = 4.0 # S channels (coarse detail)
+```
+
+### `mechanisms/contracts/_text.py:606-606` — const `COLOR_RETINEX_SIGMA_FINE_RATIO`
+
+```python
+COLOR_RETINEX_SIGMA_FINE_RATIO: float = 1.0   # L/M channels (fine detail)
+```
+
+### `mechanisms/contracts/_text.py:598-598` — const `COLOR_RG_BINS`
+
+```python
+COLOR_RG_BINS: int = 16
+```
+
+### `mechanisms/contracts/_text.py:602-602` — const `COLOR_SAT_BINS`
+
+```python
+COLOR_SAT_BINS: int = 8
+```
+
+### `mechanisms/contracts/_text.py:616-616` — const `COLOR_SAT_SCALE`
+
+```python
+COLOR_SAT_SCALE: float = 3.0
+```
+
+### `mechanisms/contracts/_text.py:471-471` — const `CONTENT_CELL_ENERGY_FLOOR`
+
+```python
+CONTENT_CELL_ENERGY_FLOOR: float = 0.01
+```
+
+### `mechanisms/contracts/_text.py:465-465` — const `CONTENT_CELL_ENERGY_FRAC`
+
+```python
+CONTENT_CELL_ENERGY_FRAC: float = 0.30
+```
+
+### `mechanisms/contracts/_text.py:476-476` — const `CONTENT_KEYPOINT_SEP_PX`
+
+```python
+CONTENT_KEYPOINT_SEP_PX: float = 8.0
+```
+
+### `mechanisms/contracts/_text.py:478-478` — const `CONTENT_NODE_MAX_PER_KIND`
+
+```python
+CONTENT_NODE_MAX_PER_KIND: int = 120
+```
+
+### `mechanisms/contracts/_text.py:461-461` — const `CONTENT_WINDOW_ENERGY_FRAC`
+
+```python
+CONTENT_WINDOW_ENERGY_FRAC: float = 0.5
+```
+
+### `mechanisms/contracts/_text.py:463-463` — const `CONTENT_WINDOW_MAX_PX`
+
+```python
+CONTENT_WINDOW_MAX_PX: float = 48.0
+```
+
+### `mechanisms/contracts/_text.py:179-179` — const `CONTOUR_CORNER_TURN_FRAC`
+
+```python
+CONTOUR_CORNER_TURN_FRAC: float = 0.25      # corner if |turn| > 0.25 * pi
+```
+
+### `mechanisms/contracts/_text.py:79-79` — const `CONTOUR_FRAGMENT_KAPPA_CAP`
+
+```python
+CONTOUR_FRAGMENT_KAPPA_CAP = 8.0
+```
+
+### `mechanisms/contracts/_text.py:77-77` — const `CONTOUR_FRAGMENT_LEN_FRAC`
+
+```python
+CONTOUR_FRAGMENT_LEN_FRAC = 0.35
+```
+
+### `mechanisms/contracts/_text.py:183-183` — const `CONTOUR_GEOM_BAND_BINS`
+
+```python
+CONTOUR_GEOM_BAND_BINS: int = 3             # corners within this many bins of 90 deg use geometry
+```
+
+### `mechanisms/contracts/_text.py:175-175` — const `CONTOUR_N_SEQ`
+
+```python
+CONTOUR_N_SEQ: int = 20
+```
+
+### `mechanisms/contracts/_text.py:177-177` — const `CONTOUR_SEQ_LEVELS`
+
+```python
+CONTOUR_SEQ_LEVELS: int = 9                 # odd: zero sits on the centre level
+```
+
+### `mechanisms/contracts/_text.py:156-156` — const `CONTOUR_SPINE_MAP`
+
+```python
+CONTOUR_SPINE_MAP: bool = os.environ.get("CONTOUR_SPINE_MAP", "1") != "0"
+```
+
+### `mechanisms/contracts/_text.py:181-181` — const `CONTOUR_TOTAL_TURN_MAX`
+
+```python
+CONTOUR_TOTAL_TURN_MAX: float = 8.0 * math.pi
+```
+
+### `mechanisms/contracts/_text.py:710-710` — const `CORNER_ANCHOR_OFFSET`
+
+```python
+CORNER_ANCHOR_OFFSET: int = 200_000
+```
+
+### `mechanisms/contracts/_text.py:716-716` — const `CORNER_MIN_TURN`
+
+```python
+CORNER_MIN_TURN: float = 0.60
+```
+
+### `mechanisms/contracts/_text.py:624-624` — const `CURVE_COMPLEX_TEMPLATE_BINS`
+
+```python
+CURVE_COMPLEX_TEMPLATE_BINS: int = 8
+```
+
+### `mechanisms/contracts/_text.py:269-269` — const `DELTA_CHANNEL_HYST`
+
+```python
+DELTA_CHANNEL_HYST = 0.02
+```
+
+### `mechanisms/contracts/_text.py:304-304` — const `DENSE_NORMALISER`
+
+```python
+DENSE_NORMALISER: str = "local"
+```
+
+### `mechanisms/contracts/_text.py:412-412` — const `DIVISIVE_ANISO_POOL_RADIUS`
+
+```python
+DIVISIVE_ANISO_POOL_RADIUS = 16.0   # px; NOT DIVISIVE_POOL_RADIUS
+```
+
+### `mechanisms/contracts/_text.py:396-396` — const `DIVISIVE_POOL_SIGMA`
+
+```python
+DIVISIVE_POOL_SIGMA = 2.0
+```
+
+### `mechanisms/contracts/_text.py:392-392` — const `DIVISIVE_SIGMA`
+
+```python
+DIVISIVE_SIGMA = 0.1
+```
+
+### `mechanisms/contracts/_text.py:410-410` — const `DIVISIVE_SIGMA_SF`
+
+```python
+DIVISIVE_SIGMA_SF = 0.8             # log2 spatial-frequency width
+```
+
+### `mechanisms/contracts/_text.py:406-406` — const `DIVISIVE_SIGMA_THETA`
+
+```python
+DIVISIVE_SIGMA_THETA = 1.2          # orientation pooling width, radians
+```
+
+### `mechanisms/contracts/_text.py:400-400` — const `DIVISIVE_W_CROSS`
+
+```python
+DIVISIVE_W_CROSS = 0.3
+```
+
+### `mechanisms/contracts/_text.py:398-398` — const `DIVISIVE_W_SPATIAL`
+
+```python
+DIVISIVE_W_SPATIAL = 0.7
+```
+
+### `mechanisms/contracts/_text.py:573-573` — const `ENDSTOP_DOUBLE_RATIO`
+
+```python
+ENDSTOP_DOUBLE_RATIO: float = 0.6
+```
+
+### `mechanisms/contracts/_text.py:571-571` — const `ENDSTOP_ENERGY_FRAC`
+
+```python
+ENDSTOP_ENERGY_FRAC: float = 0.25
+```
+
+### `mechanisms/contracts/_text.py:575-575` — const `ENDSTOP_EPS`
+
+```python
+ENDSTOP_EPS: float = 1e-6
+```
+
+### `mechanisms/contracts/_text.py:569-569` — const `ENDSTOP_FLANK_KAPPA`
+
+```python
+ENDSTOP_FLANK_KAPPA: float = 1.5
+```
+
+### `mechanisms/contracts/_text.py:577-577` — const `ENDSTOP_NMS_MULT`
+
+```python
+ENDSTOP_NMS_MULT: float = 2.0
+```
+
+### `mechanisms/contracts/_text.py:579-579` — const `ENDSTOP_RIM_FRAC`
+
+```python
+ENDSTOP_RIM_FRAC: float = 1.0
+```
+
+### `mechanisms/contracts/_text.py:9-9` — const `EPSILON`
+
+```python
+EPSILON = 1e-9
+```
+
+### `mechanisms/contracts/_text.py:275-275` — const `ETA_CTX_CHANNEL`
+
+```python
+ETA_CTX_CHANNEL = 0.05
+```
+
+### `mechanisms/contracts/_text.py:277-277` — const `ETA_FAT_CHANNEL`
+
+```python
+ETA_FAT_CHANNEL = 0.05
+```
+
+### `mechanisms/contracts/_text.py:136-136` — const `FE_KEYPOINTS`
+
+```python
+FE_KEYPOINTS: bool = os.environ.get("FE_KEYPOINTS", "0") != "0"
+```
+
+### `mechanisms/contracts/_text.py:138-138` — const `FE_PLACE_LAYER`
+
+```python
+FE_PLACE_LAYER: bool = os.environ.get("FE_PLACE_LAYER", "0") != "0"
+```
+
+### `mechanisms/contracts/_text.py:733-733` — const `FE_SOFT_CHANNEL_GATE`
+
+```python
+FE_SOFT_CHANNEL_GATE: bool = True
+```
+
+### `mechanisms/contracts/_text.py:743-743` — const `FE_SOFT_GATE_BAND`
+
+```python
+FE_SOFT_GATE_BAND: float = 0.10
+```
+
+### `mechanisms/contracts/_text.py:754-754` — const `FE_SOFT_GATE_CENTRE_SHIFT`
+
+```python
+FE_SOFT_GATE_CENTRE_SHIFT: float = 0.0
+```
+
+### `mechanisms/contracts/_text.py:747-747` — const `FE_SOFT_GATE_NOISE_FLOOR`
+
+```python
+FE_SOFT_GATE_NOISE_FLOOR: float = 0.05
+```
+
+### `mechanisms/contracts/_text.py:738-738` — const `FE_SOFT_GATE_PERCENTILE`
+
+```python
+FE_SOFT_GATE_PERCENTILE: float = 0.95
+```
+
+### `mechanisms/contracts/_text.py:133-134` — const `FE_SUBPIXEL_GABOR_ANCHOR`
+
+```python
+FE_SUBPIXEL_GABOR_ANCHOR: bool = os.environ.get(
+    "FE_SUBPIXEL_GABOR_ANCHOR", "0") != "0"
+```
+
+### `mechanisms/contracts/_text.py:723-723` — const `FE_SUBPIXEL_PEAK_POS`
+
+```python
+FE_SUBPIXEL_PEAK_POS: bool = False
+```
+
+### `mechanisms/contracts/_text.py:367-367` — const `FFT_KERNEL_THRESHOLD`
+
+```python
+FFT_KERNEL_THRESHOLD = 31
+```
+
+### `mechanisms/contracts/_text.py:331-331` — const `GABOR_ASPECT`
+
+```python
+GABOR_ASPECT = 0.5
+```
+
+### `mechanisms/contracts/_text.py:351-351` — const `GABOR_COMPLEX_POOL_RF_FRAC`
+
+```python
+GABOR_COMPLEX_POOL_RF_FRAC: float = 0.3
+```
+
+### `mechanisms/contracts/_text.py:355-355` — const `GABOR_COMPLEX_POOL_SIGMA_THETA`
+
+```python
+GABOR_COMPLEX_POOL_SIGMA_THETA: float = 0.0
+```
+
+### `mechanisms/contracts/_text.py:333-333` — const `GABOR_KERNEL_MAX`
+
+```python
+GABOR_KERNEL_MAX = 113
+```
+
+### `mechanisms/contracts/_text.py:335-337` — const `GABOR_KERNEL_SIZE_FROM_MAX_SIGMA`
+
+```python
+GABOR_KERNEL_SIZE_FROM_MAX_SIGMA: bool = (
+    os.environ.get("GABOR_KERNEL_SIZE_FROM_MAX_SIGMA", "1") == "1"
+)
+```
+
+### `mechanisms/contracts/_text.py:319-319` — const `GABOR_N_SF`
+
+```python
+GABOR_N_SF = 5
+```
+
+### `mechanisms/contracts/_text.py:317-317` — const `GABOR_N_THETA`
+
+```python
+GABOR_N_THETA = 12
+```
+
+### `mechanisms/contracts/_text.py:327-327` — const `GABOR_SF_MAX`
+
+```python
+GABOR_SF_MAX = 0.35
+```
+
+### `mechanisms/contracts/_text.py:325-325` — const `GABOR_SF_MIN`
+
+```python
+GABOR_SF_MIN = 0.06
+```
+
+### `mechanisms/contracts/_text.py:329-329` — const `GABOR_SIGMA_X_FRAC`
+
+```python
+GABOR_SIGMA_X_FRAC = 0.56
+```
+
+### `mechanisms/contracts/_text.py:765-765` — const `GREY_FORM`
+
+```python
+GREY_FORM: str = os.environ.get("GREY_FORM", "linear")
+```
+
+### `mechanisms/contracts/_text.py:117-117` — const `HIGHER_LENS_ENABLED`
+
+```python
+HIGHER_LENS_ENABLED: bool = True
+```
+
+### `mechanisms/contracts/_text.py:416-416` — const `ILLUMINANT_TOP_FRAC`
+
+```python
+ILLUMINANT_TOP_FRAC = 0.1
+```
+
+### `mechanisms/contracts/_text.py:648-648` — const `ILLUSORY_ANGLE_TOL_RAD`
+
+```python
+ILLUSORY_ANGLE_TOL_RAD: float = math.pi / 12.0
+```
+
+### `mechanisms/contracts/_text.py:650-650` — const `ILLUSORY_MAX_CANDIDATES`
+
+```python
+ILLUSORY_MAX_CANDIDATES: int = 1000
+```
+
+### `mechanisms/contracts/_text.py:503-503` — const `INTERIOR_PROBE_PX`
+
+```python
+INTERIOR_PROBE_PX: float = 3.0
+```
+
+### `mechanisms/contracts/_text.py:519-519` — const `JUNCTION_ARM_CLUSTER_TOL`
+
+```python
+JUNCTION_ARM_CLUSTER_TOL: float = math.pi / 36.0
+```
+
+### `mechanisms/contracts/_text.py:588-588` — const `JUNCTION_COLLINEAR_TOL`
+
+```python
+JUNCTION_COLLINEAR_TOL: float = math.pi / 6.0  # radians (30 deg) for T/X collinearity
+```
+
+### `mechanisms/contracts/_text.py:122-123` — const `JUNCTION_FAMILY_SPLIT`
+
+```python
+JUNCTION_FAMILY_SPLIT: bool = os.environ.get(
+    "JUNCTION_FAMILY_SPLIT", "1") != "0"
+```
+
+### `mechanisms/contracts/_text.py:592-592` — const `JUNCTION_SATURATION_ARMS`
+
+```python
+JUNCTION_SATURATION_ARMS: int = 4              # Arm count where z saturates to 1.0
+```
+
+### `mechanisms/contracts/_text.py:590-590` — const `JUNCTION_STAR_TOL`
+
+```python
+JUNCTION_STAR_TOL: float = math.pi / 12.0      # radians (15 deg) base tolerance for Star uniformity
+```
+
+### `mechanisms/contracts/_text.py:271-271` — const `KAPPA_CHANNEL_THETA`
+
+```python
+KAPPA_CHANNEL_THETA = 0.05
+```
+
+### `mechanisms/contracts/_text.py:160-160` — const `KAPPA_CONTOUR_CONTINUITY`
+
+```python
+KAPPA_CONTOUR_CONTINUITY = 2.0
+```
+
+### `mechanisms/contracts/_text.py:281-281` — const `KAPPA_C_CHANNEL`
+
+```python
+KAPPA_C_CHANNEL = 0.05
+```
+
+### `mechanisms/contracts/_text.py:646-646` — const `KAPPA_ILLUSORY_MAX_GAP`
+
+```python
+KAPPA_ILLUSORY_MAX_GAP: float = 6.0
+```
+
+### `mechanisms/contracts/_text.py:594-594` — const `KAPPA_JUNCTION_RADIUS`
+
+```python
+KAPPA_JUNCTION_RADIUS: float = 2.0
+```
+
+### `mechanisms/contracts/_text.py:283-283` — const `KAPPA_R_CHANNEL`
+
+```python
+KAPPA_R_CHANNEL = 0.05
+```
+
+### `mechanisms/contracts/_text.py:158-158` — const `KAPPA_SURROUND_SUPPRESS`
+
+```python
+KAPPA_SURROUND_SUPPRESS = 1.5
+```
+
+### `mechanisms/contracts/_text.py:790-790` — const `KP_ANISOTROPY_RATIO`
+
+```python
+KP_ANISOTROPY_RATIO: bool = os.environ.get("KP_ANISOTROPY_RATIO", "1") != "0"
+```
+
+### `mechanisms/contracts/_text.py:779-780` — const `KP_GRADED_POPULATION`
+
+```python
+KP_GRADED_POPULATION: bool = os.environ.get(
+    "KP_GRADED_POPULATION", "0") != "0"
+```
+
+### `mechanisms/contracts/_text.py:767-768` — const `KP_GRADED_SIMILARITY`
+
+```python
+KP_GRADED_SIMILARITY: bool = os.environ.get(
+    "KP_GRADED_SIMILARITY", "0") != "0"
+```
+
+### `mechanisms/contracts/_text.py:770-770` — const `KP_GRADED_VARIANT`
+
+```python
+KP_GRADED_VARIANT: str = os.environ.get("KP_GRADED_VARIANT", "wide")
+```
+
+### `mechanisms/contracts/_text.py:792-792` — const `KP_NOISE_FLOOR_K`
+
+```python
+KP_NOISE_FLOOR_K: float = float(os.environ.get("KP_NOISE_FLOOR_K", "6.0"))
+```
+
+### `mechanisms/contracts/_text.py:800-800` — const `LENS_ANCHOR_RESOLUTION`
+
+```python
+LENS_ANCHOR_RESOLUTION: bool = os.environ.get("LENS_ANCHOR_RESOLUTION", "1") != "0"
+```
+
+### `mechanisms/contracts/_text.py:798-798` — const `LENS_AREA_FROM_SHAPE`
+
+```python
+LENS_AREA_FROM_SHAPE: bool = os.environ.get("LENS_AREA_FROM_SHAPE", "1") != "0"
+```
+
+### `mechanisms/contracts/_text.py:547-547` — const `LENS_POOL_NORMALIZE`
+
+```python
+LENS_POOL_NORMALIZE: bool = True
+```
+
+### `mechanisms/contracts/_text.py:549-549` — const `LENS_POOL_PRIOR_MASS`
+
+```python
+LENS_POOL_PRIOR_MASS: float = 1.0
+```
+
+### `mechanisms/contracts/_text.py:541-541` — const `LUM_ADAPT_A`
+
+```python
+LUM_ADAPT_A: float = 1.0
+```
+
+### `mechanisms/contracts/_text.py:538-538` — const `LUM_ADAPT_FRAC`
+
+```python
+LUM_ADAPT_FRAC: float = 0.15
+```
+
+### `mechanisms/contracts/_text.py:545-545` — const `LUM_ADAPT_L0`
+
+```python
+LUM_ADAPT_L0: float = 0.02
+```
+
+### `mechanisms/contracts/_text.py:323-323` — const `MAX_M_PREV_SIZE`
+
+```python
+MAX_M_PREV_SIZE: int = 50_000
+```
+
+### `mechanisms/contracts/_text.py:390-390` — const `MIN_PYRAMID_DIM`
+
+```python
+MIN_PYRAMID_DIM = 16
+```
+
+### `mechanisms/contracts/_text.py:420-420` — const `OBSERVATION_RETINEX_ON_SPARSE`
+
+```python
+OBSERVATION_RETINEX_ON_SPARSE = True
+```
+
+### `mechanisms/contracts/_text.py:153-154` — const `ORIENTATION_ANCHOR_FOLLOW_RF_RATIO`
+
+```python
+ORIENTATION_ANCHOR_FOLLOW_RF_RATIO: float = float(os.environ.get(
+    "ORIENTATION_ANCHOR_FOLLOW_RF_RATIO", "0.5"))
+```
+
+### `mechanisms/contracts/_text.py:150-151` — const `ORIENTATION_ANCHOR_RF_FRAC`
+
+```python
+ORIENTATION_ANCHOR_RF_FRAC: float = float(os.environ.get(
+    "ORIENTATION_ANCHOR_RF_FRAC", "1.5"))
+```
+
+### `mechanisms/contracts/_text.py:147-148` — const `ORIENTATION_ANCHOR_WINDOW_FRAC`
+
+```python
+ORIENTATION_ANCHOR_WINDOW_FRAC: float = float(os.environ.get(
+    "ORIENTATION_ANCHOR_WINDOW_FRAC", "0.625"))
+```
+
+### `mechanisms/contracts/_text.py:102-102` — const `ORIENTATION_ANGLE_RELATION_KAPPA`
+
+```python
+ORIENTATION_ANGLE_RELATION_KAPPA = 1.0
+```
+
+### `mechanisms/contracts/_text.py:100-100` — const `ORIENTATION_ANGLE_RELATION_SIGMA_THETA`
+
+```python
+ORIENTATION_ANGLE_RELATION_SIGMA_THETA = math.pi / 12.0
+```
+
+### `mechanisms/contracts/_text.py:585-585` — const `ORIENTATION_C50`
+
+```python
+ORIENTATION_C50: float = 0.5
+```
+
+### `mechanisms/contracts/_text.py:583-583` — const `ORIENTATION_CONTRAST_BINS`
+
+```python
+ORIENTATION_CONTRAST_BINS: int = 8
+```
+
+### `mechanisms/contracts/_text.py:32-32` — const `ORIENTATION_ELONG_SKIP`
+
+```python
+ORIENTATION_ELONG_SKIP = 0.9
+```
+
+### `mechanisms/contracts/_text.py:35-35` — const `ORIENTATION_GRADIENT_MIN`
+
+```python
+ORIENTATION_GRADIENT_MIN = 0.035
+```
+
+### `mechanisms/contracts/_text.py:437-437` — const `ORIENTATION_MIN_RESPONSE`
+
+```python
+ORIENTATION_MIN_RESPONSE = 0.02
+```
+
+### `mechanisms/contracts/_text.py:435-435` — const `ORIENTATION_N_CONTRAST`
+
+```python
+ORIENTATION_N_CONTRAST = 16
+```
+
+### `mechanisms/contracts/_text.py:28-28` — const `ORIENTATION_N_ELONG`
+
+```python
+ORIENTATION_N_ELONG = 5
+```
+
+### `mechanisms/contracts/_text.py:25-25` — const `ORIENTATION_N_THETA`
+
+```python
+ORIENTATION_N_THETA = 24
+```
+
+### `mechanisms/contracts/_text.py:581-581` — const `ORIENTATION_PHASE_BINS`
+
+```python
+ORIENTATION_PHASE_BINS: int = 24
+```
+
+### `mechanisms/contracts/_text.py:130-131` — const `ORIENTATION_PIXEL_ANCHORS`
+
+```python
+ORIENTATION_PIXEL_ANCHORS: bool = os.environ.get(
+    "ORIENTATION_PIXEL_ANCHORS", "1") != "0"
+```
+
+### `mechanisms/contracts/_text.py:321-321` — const `ORIENTATION_RICH_MARGINAL_BINS`
+
+```python
+ORIENTATION_RICH_MARGINAL_BINS: int = 60
+```
+
+### `mechanisms/contracts/_text.py:45-45` — const `ORIENTATION_SEGMENT_ARC_MAX`
+
+```python
+ORIENTATION_SEGMENT_ARC_MAX = 32.0
+```
+
+### `mechanisms/contracts/_text.py:41-41` — const `ORIENTATION_SEGMENT_MAX_PER_REGION`
+
+```python
+ORIENTATION_SEGMENT_MAX_PER_REGION = 8
+```
+
+### `mechanisms/contracts/_text.py:39-39` — const `ORIENTATION_SEGMENT_MIN_ARC`
+
+```python
+ORIENTATION_SEGMENT_MIN_ARC = 4.0
+```
+
+### `mechanisms/contracts/_text.py:49-49` — const `ORIENTATION_SEGMENT_MIN_POLYLINE`
+
+```python
+ORIENTATION_SEGMENT_MIN_POLYLINE = 12
+```
+
+### `mechanisms/contracts/_text.py:43-43` — const `ORIENTATION_SEGMENT_N_ARC`
+
+```python
+ORIENTATION_SEGMENT_N_ARC = 8
+```
+
+### `mechanisms/contracts/_text.py:47-47` — const `ORIENTATION_SEGMENT_N_POS`
+
+```python
+ORIENTATION_SEGMENT_N_POS = 8
+```
+
+### `mechanisms/contracts/_text.py:37-37` — const `ORIENTATION_SEGMENT_TARGET_N`
+
+```python
+ORIENTATION_SEGMENT_TARGET_N = 6
+```
+
+### `mechanisms/contracts/_text.py:128-128` — const `ORIENTATION_SPINE_EXTRA`
+
+```python
+ORIENTATION_SPINE_EXTRA: Tuple[Tuple[str, str], ...] = ()
+```
+
+### `mechanisms/contracts/_text.py:125-126` — const `ORIENTATION_SPINE_WIRED`
+
+```python
+ORIENTATION_SPINE_WIRED: bool = os.environ.get(
+    "ORIENTATION_SPINE_WIRED", "1") != "0"
+```
+
+### `mechanisms/contracts/_text.py:701-701` — const `PEAK_ANCHOR_BASE`
+
+```python
+PEAK_ANCHOR_BASE: int = 1_000_000_000
+```
+
+### `mechanisms/contracts/_text.py:448-448` — const `POLARITY_ON_THRESHOLD`
+
+```python
+POLARITY_ON_THRESHOLD = 0.35
+```
+
+### `mechanisms/contracts/_text.py:23-23` — const `PRESENCE_EMA_BETA`
+
+```python
+PRESENCE_EMA_BETA = 0.9              # presence EMA decay (all lenses)
+```
+
+### `mechanisms/contracts/_text.py:388-388` — const `PYRAMID_N_LEVELS`
+
+```python
+PYRAMID_N_LEVELS = 4
+```
+
+### `mechanisms/contracts/_text.py:264-264` — const `Q_T`
+
+```python
+Q_T = 1.0  # Time quantization
+```
+
+### `mechanisms/contracts/_text.py:630-630` — const `REGION_SHAPE_AREA_BINS`
+
+```python
+REGION_SHAPE_AREA_BINS: int = 8
+```
+
+### `mechanisms/contracts/_text.py:632-632` — const `REGION_SHAPE_ASPECT_BINS`
+
+```python
+REGION_SHAPE_ASPECT_BINS: int = 8
+```
+
+### `mechanisms/contracts/_text.py:626-626` — const `REGION_SHAPE_CURV_BINS`
+
+```python
+REGION_SHAPE_CURV_BINS: int = 16
+```
+
+### `mechanisms/contracts/_text.py:628-628` — const `REGION_SHAPE_HIST_LEVELS`
+
+```python
+REGION_SHAPE_HIST_LEVELS: int = 8
+```
+
+### `mechanisms/contracts/_text.py:454-454` — const `RETINAL_CENTER_SIGMA`
+
+```python
+RETINAL_CENTER_SIGMA = 1.0
+```
+
+### `mechanisms/contracts/_text.py:456-456` — const `RETINAL_SURROUND_MULT`
+
+```python
+RETINAL_SURROUND_MULT = 3.0
+```
+
+### `mechanisms/contracts/_text.py:273-273` — const `RHO_CHANNEL_TARGET`
+
+```python
+RHO_CHANNEL_TARGET = 0.2
+```
+
+### `mechanisms/contracts/_text.py:521-521` — const `SETTLE_MAX_ITERS`
+
+```python
+SETTLE_MAX_ITERS = 6
+```
+
+### `mechanisms/contracts/_text.py:523-523` — const `SETTLE_STABILITY_EPS`
+
+```python
+SETTLE_STABILITY_EPS = 0.02
+```
+
+### `mechanisms/contracts/_text.py:439-439` — const `SIMPLE_CELL_GAIN`
+
+```python
+SIMPLE_CELL_GAIN = 0.8
+```
+
+### `mechanisms/contracts/_text.py:441-441` — const `SIMPLE_PHASE_SNR_MIN`
+
+```python
+SIMPLE_PHASE_SNR_MIN = 0.4
+```
+
+### `mechanisms/contracts/_text.py:443-443` — const `SIMPLE_SNR_FLOOR`
+
+```python
+SIMPLE_SNR_FLOOR = 0.1
+```
+
+### `mechanisms/contracts/_text.py:526-526` — const `SPATIAL_CELL_MIN`
+
+```python
+SPATIAL_CELL_MIN = 4.0
+```
+
+### `mechanisms/contracts/_text.py:119-120` — const `SPINE_IDENTITY_UNIFIED`
+
+```python
+SPINE_IDENTITY_UNIFIED: bool = os.environ.get(
+    "SPINE_IDENTITY_UNIFIED", "1") != "0"
+```
+
+### `mechanisms/contracts/_text.py:644-644` — const `SYM_AXIS_UNDEFINED_BIN`
+
+```python
+SYM_AXIS_UNDEFINED_BIN: int = 12
+```
+
+### `mechanisms/contracts/_text.py:640-640` — const `SYM_FOLD_THRESHOLD`
+
+```python
+SYM_FOLD_THRESHOLD: float = 0.80
+```
+
+### `mechanisms/contracts/_text.py:642-642` — const `SYM_ISOTROPIC_SPREAD`
+
+```python
+SYM_ISOTROPIC_SPREAD: float = 0.05
+```
+
+### `mechanisms/contracts/_text.py:636-636` — const `SYM_N_AXES`
+
+```python
+SYM_N_AXES: int = 12
+```
+
+### `mechanisms/contracts/_text.py:634-634` — const `SYM_RESAMPLE_N`
+
+```python
+SYM_RESAMPLE_N: int = 48
+```
+
+### `mechanisms/contracts/_text.py:638-638` — const `SYM_TAU`
+
+```python
+SYM_TAU: float = 0.20
+```
+
+### `mechanisms/contracts/_text.py:432-432` — const `TEXTURE_BOUNDARY_GABOR`
+
+```python
+TEXTURE_BOUNDARY_GABOR: bool = True
+```
+
+### `mechanisms/contracts/_text.py:459-459` — const `TEXTURE_MIN_WINDOW`
+
+```python
+TEXTURE_MIN_WINDOW = 8
+```
+
+### `mechanisms/contracts/_text.py:14-14` — const `THETA_ACT_FLOOR`
+
+```python
+THETA_ACT_FLOOR = 0.05
+```
+
+### `mechanisms/contracts/_text.py:12-12` — const `THETA_ACT_MAX`
+
+```python
+THETA_ACT_MAX = 0.9
+```
+
+### `mechanisms/contracts/_text.py:267-267` — const `THETA_CHANNEL_BASE_INIT`
+
+```python
+THETA_CHANNEL_BASE_INIT = 0.15  # Lowered from 0.5. §2.7 thresholds must
+```
+
+### `mechanisms/contracts/_text.py:287-287` — const `THETA_CHANNEL_MAX`
+
+```python
+THETA_CHANNEL_MAX = 0.9
+```
+
+### `mechanisms/contracts/_text.py:285-285` — const `THETA_CHANNEL_MIN`
+
+```python
+THETA_CHANNEL_MIN = 0.05        # Lowered from 0.1. A silent channel's
+```
+
+### `mechanisms/contracts/_text.py:167-167` — const `THETA_CONTOUR_EDGE`
+
+```python
+THETA_CONTOUR_EDGE: float = 0.15
+```
+
+### `mechanisms/contracts/_text.py:165-165` — const `THETA_SURROUND_SUPPRESS`
+
+```python
+THETA_SURROUND_SUPPRESS: float = 0.9
+```
+
+### `mechanisms/contracts/_text.py:306-306` — const `VIEWGRAPH_DROP_CLASSES`
+
+```python
+VIEWGRAPH_DROP_CLASSES: Tuple[str, ...] = ()
+```
+
+### `mechanisms/contracts/concept_graph.py:39-269` — class `ConceptGraph`
 
 ```python
 class ConceptGraph:
@@ -1701,20 +1903,20 @@ class ConceptGraph:
             self._remove_edge(key)
 ```
 
-### `core/digests.py:20-27` — def `settings_digest`
+### `mechanisms/contracts/digests.py:20-27` — def `settings_digest`
 
 ```python
 def settings_digest() -> str:
     """Hash the current values of the declared live production parameters."""
-    import parameters as P
-    from parameters import _text
+    import mechanisms.contracts._text as P
+    import mechanisms.contracts._text as _text
 
     names = sorted(name for name in vars(_text) if name.isupper() and not name.startswith("_"))
     values = tuple((name, getattr(P, name)) for name in names)
     return hashlib.sha256(repr(values).encode()).hexdigest()
 ```
 
-### `core/digests.py:9-17` — def `source_digest`
+### `mechanisms/contracts/digests.py:9-17` — def `source_digest`
 
 ```python
 def source_digest(root: Path, names: Iterable[str]) -> str:
@@ -1728,7 +1930,7 @@ def source_digest(root: Path, names: Iterable[str]) -> str:
     return h.hexdigest()
 ```
 
-### `core/graph_types.py:18-77` — class `Subgraph`
+### `mechanisms/contracts/graph_types.py:18-77` — class `Subgraph`
 
 ```python
 class Subgraph:
@@ -1793,7 +1995,7 @@ class Subgraph:
         return not self.nodes and not self.edges
 ```
 
-### `core/graph_types.py:113-141` — def `anchor_positions_for`
+### `mechanisms/contracts/graph_types.py:113-141` — def `anchor_positions_for`
 
 ```python
 def anchor_positions_for(
@@ -1827,7 +2029,7 @@ def anchor_positions_for(
     return out
 ```
 
-### `core/graph_types.py:79-111` — def `edge_params_for`
+### `mechanisms/contracts/graph_types.py:79-111` — def `edge_params_for`
 
 ```python
 def edge_params_for(cg, edges) -> Dict[Tuple[int, int, Any], Any]:
@@ -1865,7 +2067,7 @@ def edge_params_for(cg, edges) -> Dict[Tuple[int, int, Any], Any]:
     return out
 ```
 
-### `core/hashing.py:166-172` — def `_detection_sort_key`
+### `mechanisms/contracts/hashing.py:166-172` — def `_detection_sort_key`
 
 ```python
 def _detection_sort_key(d: Detection) -> Tuple[Any, ...]:
@@ -1877,7 +2079,7 @@ def _detection_sort_key(d: Detection) -> Tuple[Any, ...]:
     )
 ```
 
-### `core/hashing.py:174-180` — def `_node_signature_hash`
+### `mechanisms/contracts/hashing.py:174-180` — def `_node_signature_hash`
 
 ```python
 def _node_signature_hash(sigma: TypedSignature) -> bytes:
@@ -1889,14 +2091,14 @@ def _node_signature_hash(sigma: TypedSignature) -> bytes:
     raise ValueError(f"Unknown sigma kind: {sigma.kind}")
 ```
 
-### `core/hashing.py:157-158` — def `clamp`
+### `mechanisms/contracts/hashing.py:157-158` — def `clamp`
 
 ```python
 def clamp(x: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, x))
 ```
 
-### `core/hashing.py:112-123` — def `hash_64`
+### `mechanisms/contracts/hashing.py:112-123` — def `hash_64`
 
 ```python
 def hash_64(data: bytes) -> int:
@@ -1913,7 +2115,7 @@ def hash_64(data: bytes) -> int:
     return int.from_bytes(hashlib.sha256(data).digest()[:8], "little", signed=False)
 ```
 
-### `core/hashing.py:125-133` — def `hash_64_signed`
+### `mechanisms/contracts/hashing.py:125-133` — def `hash_64_signed`
 
 ```python
 def hash_64_signed(data: bytes) -> int:
@@ -1927,7 +2129,7 @@ def hash_64_signed(data: bytes) -> int:
     return hash_64(data) & 0x7FFFFFFFFFFFFFFF
 ```
 
-### `core/hashing.py:54-62` — def `serialize_bytes`
+### `mechanisms/contracts/hashing.py:54-62` — def `serialize_bytes`
 
 ```python
 def serialize_bytes(b: bytes) -> bytes:
@@ -1941,7 +2143,7 @@ def serialize_bytes(b: bytes) -> bytes:
     return serialize_int(len(b)) + b
 ```
 
-### `core/hashing.py:34-52` — def `serialize_float`
+### `mechanisms/contracts/hashing.py:34-52` — def `serialize_float`
 
 ```python
 def serialize_float(x: float) -> bytes:
@@ -1965,7 +2167,7 @@ def serialize_float(x: float) -> bytes:
     return serialize_int(int(scaled))
 ```
 
-### `core/hashing.py:18-32` — def `serialize_int`
+### `mechanisms/contracts/hashing.py:18-32` — def `serialize_int`
 
 ```python
 def serialize_int(x: int) -> bytes:
@@ -1985,7 +2187,7 @@ def serialize_int(x: int) -> bytes:
     return data
 ```
 
-### `core/hashing.py:78-85` — def `serialize_set`
+### `mechanisms/contracts/hashing.py:78-85` — def `serialize_set`
 
 ```python
 def serialize_set(elems: List[bytes]) -> bytes:
@@ -1998,7 +2200,7 @@ def serialize_set(elems: List[bytes]) -> bytes:
     return serialize_int(len(elems)) + b"".join(sorted(elems))
 ```
 
-### `core/hashing.py:64-76` — def `serialize_tuple`
+### `mechanisms/contracts/hashing.py:64-76` — def `serialize_tuple`
 
 ```python
 def serialize_tuple(elems: List[bytes]) -> bytes:
@@ -2016,7 +2218,7 @@ def serialize_tuple(elems: List[bytes]) -> bytes:
     return serialize_int(len(elems)) + b"".join(elems)
 ```
 
-### `core/hashing.py:87-110` — def `serialize_value`
+### `mechanisms/contracts/hashing.py:87-110` — def `serialize_value`
 
 ```python
 def serialize_value(value: Any) -> bytes:
@@ -2045,32 +2247,32 @@ def serialize_value(value: Any) -> bytes:
         return serialize_bytes(f"{type(value).__name__}:{value}".encode("utf-8"))
 ```
 
-### `core/junction_families.py:2-2` — const `JUNCTION_FAMILY_EXTENSIONS`
+### `mechanisms/contracts/junction_families.py:2-2` — const `JUNCTION_FAMILY_EXTENSIONS`
 
 ```python
 JUNCTION_FAMILY_EXTENSIONS = ("L", "Arrow")
 ```
 
-### `core/place_key.py:66-67` — def `is_place_lens`
+### `mechanisms/contracts/place_key.py:66-67` — def `is_place_lens`
 
 ```python
 def is_place_lens(lens: str) -> bool:
     return str(lens) in place_lenses()
 ```
 
-### `core/place_key.py:57-63` — def `place_layer_on`
+### `mechanisms/contracts/place_key.py:57-63` — def `place_layer_on`
 
 ```python
 def place_layer_on() -> bool:
     """The dark flag."""
     try:
-        import parameters as P
+        import mechanisms.contracts._text as P
     except ImportError:
         return False
     return bool(getattr(P, "FE_PLACE_LAYER", False))
 ```
 
-### `core/place_key.py:94-107` — def `salted_sig_hash`
+### `mechanisms/contracts/place_key.py:94-107` — def `salted_sig_hash`
 
 ```python
 def salted_sig_hash(lens: str, sig_hash: bytes, anchor: Any) -> bytes:
@@ -2089,7 +2291,7 @@ def salted_sig_hash(lens: str, sig_hash: bytes, anchor: Any) -> bytes:
     return h.digest()[:16]
 ```
 
-### `core/place_key.py:115-127` — def `sig_hash_of`
+### `mechanisms/contracts/place_key.py:115-127` — def `sig_hash_of`
 
 ```python
 def sig_hash_of(det: Any) -> bytes:
@@ -2101,13 +2303,13 @@ def sig_hash_of(det: Any) -> bytes:
     made the graph LOSE its Orientation/Texture/Color/Boundary nodes entirely
     (657 -> 496), because every downstream lookup was still unsalted.
     """
-    from core.hashing import _node_signature_hash
+    from mechanisms.contracts.hashing import _node_signature_hash
     lens = getattr(det, "k", "")
     return salted_sig_hash(lens, _node_signature_hash(getattr(det, "sigma", None)),
                            getattr(det, "alpha", None))
 ```
 
-### `core/population.py:46-67` — class `PopAxis`
+### `mechanisms/contracts/population.py:46-67` — class `PopAxis`
 
 ```python
 class PopAxis:
@@ -2134,7 +2336,7 @@ class PopAxis:
             raise ValueError(f"PopAxis {self.name!r}: weight must be >= 0")
 ```
 
-### `core/population.py:195-215` — def `mixture_bins`
+### `mechanisms/contracts/population.py:195-215` — def `mixture_bins`
 
 ```python
 def mixture_bins(center_bins_list: Sequence[float], axis: PopAxis,
@@ -2160,7 +2362,7 @@ def mixture_bins(center_bins_list: Sequence[float], axis: PopAxis,
     return tuple(a / total for a in acc)
 ```
 
-### `core/population.py:122-157` — def `population_centre_bins`
+### `mechanisms/contracts/population.py:122-157` — def `population_centre_bins`
 
 ```python
 def population_centre_bins(vec: Sequence[float], axis: PopAxis) -> float:
@@ -2201,7 +2403,7 @@ def population_centre_bins(vec: Sequence[float], axis: PopAxis) -> float:
     return acc / total
 ```
 
-### `core/population.py:78-93` — def `soft_bump_bins`
+### `mechanisms/contracts/population.py:78-93` — def `soft_bump_bins`
 
 ```python
 def soft_bump_bins(center_bins: float, axis: PopAxis) -> Tuple[float, ...]:
@@ -2222,7 +2424,7 @@ def soft_bump_bins(center_bins: float, axis: PopAxis) -> Tuple[float, ...]:
     return tuple(a / total for a in act)
 ```
 
-### `core/population.py:96-119` — def `soft_bump_from_value`
+### `mechanisms/contracts/population.py:96-119` — def `soft_bump_from_value`
 
 ```python
 def soft_bump_from_value(value: float, lo: float, hi: float,
@@ -2251,13 +2453,13 @@ def soft_bump_from_value(value: float, lo: float, hi: float,
     return soft_bump_bins(center, axis)
 ```
 
-### `core/quantize.py:13-13` — const `_MAX_BINS`
+### `mechanisms/contracts/quantize.py:13-13` — const `_MAX_BINS`
 
 ```python
 _MAX_BINS = 20  # Generic cap for signature quantization
 ```
 
-### `core/quantize.py:93-96` — def `_aang`
+### `mechanisms/contracts/quantize.py:93-96` — def `_aang`
 
 ```python
 def _aang(a: float, b: float) -> float:
@@ -2266,7 +2468,7 @@ def _aang(a: float, b: float) -> float:
     return min(d, math.pi - d)
 ```
 
-### `core/quantize.py:113-133` — def `_opens_toward`
+### `mechanisms/contracts/quantize.py:113-133` — def `_opens_toward`
 
 ```python
 def _opens_toward(det, vec, n_theta: int) -> bool:
@@ -2292,7 +2494,7 @@ def _opens_toward(det, vec, n_theta: int) -> bool:
     return (ends == 2) == ((a[0] * vec[0] + a[1] * vec[1]) > 0)
 ```
 
-### `core/quantize.py:87-90` — def `_q_linear_safe`
+### `mechanisms/contracts/quantize.py:87-90` — def `_q_linear_safe`
 
 ```python
 def _q_linear_safe(v: float, n_bins: int, lo: float, hi: float) -> int:
@@ -2301,7 +2503,7 @@ def _q_linear_safe(v: float, n_bins: int, lo: float, hi: float) -> int:
     return int(min(n_bins - 1, max(0, q_linear(v, n_bins, lo, hi))))
 ```
 
-### `core/quantize.py:69-84` — def `_q_signed`
+### `mechanisms/contracts/quantize.py:69-84` — def `_q_signed`
 
 ```python
 def _q_signed(value: float, max_bins: int = 8) -> int:
@@ -2322,7 +2524,7 @@ def _q_signed(value: float, max_bins: int = 8) -> int:
     return q
 ```
 
-### `core/quantize.py:52-66` — def `_q_unsigned`
+### `mechanisms/contracts/quantize.py:52-66` — def `_q_unsigned`
 
 ```python
 def _q_unsigned(value: float, step: float, max_bins: int = _MAX_BINS) -> int:
@@ -2342,7 +2544,7 @@ def _q_unsigned(value: float, step: float, max_bins: int = _MAX_BINS) -> int:
     return q
 ```
 
-### `core/quantize.py:102-110` — def `carrier_to_tangent`
+### `mechanisms/contracts/quantize.py:102-110` — def `carrier_to_tangent`
 
 ```python
 def carrier_to_tangent(theta_rad: float) -> float:
@@ -2356,7 +2558,7 @@ def carrier_to_tangent(theta_rad: float) -> float:
     return float(theta_rad) % math.pi
 ```
 
-### `core/quantize.py:16-49` — def `q_linear`
+### `mechanisms/contracts/quantize.py:16-49` — def `q_linear`
 
 ```python
 def q_linear(value: float, n_bins: int, lo: float = 0.0, hi: float = 1.0) -> int:
@@ -2395,13 +2597,13 @@ def q_linear(value: float, n_bins: int, lo: float = 0.0, hi: float = 1.0) -> int
     return min(n_bins - 1, max(0, q))
 ```
 
-### `core/registries.py:35-35` — const `ABSENT`
+### `mechanisms/contracts/registries.py:35-35` — const `ABSENT`
 
 ```python
 ABSENT: float = -1.0e9
 ```
 
-### `core/registries.py:294-344` — const `CIRCULAR_CYCLE_LENGTHS`
+### `mechanisms/contracts/registries.py:294-344` — const `CIRCULAR_CYCLE_LENGTHS`
 
 ```python
 CIRCULAR_CYCLE_LENGTHS: Dict[str, Dict[int, int]] = {
@@ -2454,5 +2656,319 @@ CIRCULAR_CYCLE_LENGTHS: Dict[str, Dict[int, int]] = {
     "EDGE_CONTAINMENT": {1: 24},
     # [aIT Holistic Shape] slot 3 sym_axis is a 12-cycle (12 = undefined),
     # same convention as REGION_SHAPE slot 19.
+}
+```
+
+### `mechanisms/contracts/registries.py:46-292` — const `CONSTITUTIONAL_RANGES`
+
+```python
+CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
+    # --- Lens classes (§2.2) ---
+    # Boundary, collapsed form: Ch 0 = circularity (10 bins), Ch 1 =
+    # boundary complexity (10 bins). Emitted by the Boundary lens when the
+    # observation exposes NO per-entity shape channels (symbolic envs), where
+    # same-shape entities deliberately share one pattern node.
+    "BOUNDARY": (10, 10),
+    # Boundary, anchored form: [Arm C / ANCHOR-IN-SIGNATURE FIX] Arity-3:
+    # (circularity_range, complexity_range, anchor_range). The anchor
+    # component is a CATEGORICAL discriminator; its range is 0.0. In the
+    # sum-form similarity (total_diff / sum(ranges)), a nonzero anchor
+    # difference saturates total_diff → clamps to 0.0 for cross-anchor pairs;
+    # same-anchor pairs contribute 0 on this slot, preserving graded shape
+    # similarity on slots 0/1 exactly as before. Emitted by the Boundary lens
+    # when the observation DOES expose shape channels (Observation2D/3D).
+    "BOUNDARY_ANCHORED": (10, 10, 0.0),
+    # B.8 Color: Opponent channels (Lum, RG, BY, Sat, Hue).
+    "COLOR": (8.0, 16.0, 12.0, 8.0, 8.0),
+    "COLOR_LEGACY": (12.0, 12.0, 12.0),
+    "COLOR_CONTENT": (8.0, 8.0),
+    "COLOR_LEGACY_CONTENT": (8.0, 8.0),
+    # Motion: speed (20 bins), 3D direction (8 bins/axis)
+    "MOTION": (20, 8, 8, 8),
+    # Onset: age-since-onset normalized (20 bins)
+    "ONSET": (20,),
+    # Polarity: single categorical slot, 3 classes (OFF/balanced/ON).
+    # Value is the draft's declared 3.0; no pair of classes can differ
+    # by 3.0 (max diff 2), noted for the first POLARITY matching
+    # calibration (register section 39).
+    "POLARITY": (3.0,),
+    # [Option (b)] Polarized orientation: the single-region ORIENTATION
+    # slots (theta bin, elongation bin, 4x4 position class) plus the
+    # 3-class polarity slot. Ranges mirror ORIENTATION_N_THETA = 24 and
+    # ORIENTATION_N_ELONG = 4. NOTE: the adjacent "ORIENTATION" entry
+    # still reads (12, 4, 0.0) and the same class also carries arity-6
+    # GABOR_RESPONSE signatures -- pre-existing, recorded, not changed.
+    "ORIENTATION_POL": (24, 4, 16.0, 3.0),
+    # Position: Object-centric relative dx, relative dy, elevation
+    # (16 bins per axis — fallback ladder refinement for layout resolution)
+    "POSITION": (16, 16, 16),
+    # RelativePosition: position relative to macro envelope centroid,
+    # normalized by envelope extent. 16 bins per axis (fallback ladder:
+    # 10 bins measured too coarse for layout discrimination). View-stable.
+    "RELATIVE_POSITION": (16, 16),
+    # Size: Ch 0 = radial scale (10 bins), Ch 1 = inertia aspect ratio / roundness (10 bins)
+    "SIZE": (10, 10),
+    # Texture: Ch 0 = surface roughness (10 bins), Ch 1 = directional isotropy (10 bins)
+    "TEXTURE": (10, 10),
+    # --- Binder classes (§2.3) ---
+    "TOPOLOGY": (4, 20, 20, 20, 20),
+    "DEGREE": (10,),
+    "EDGE": (10,),
+    "CONTACT": (10,),
+    "CO_MOTION": (10,),
+    "CONTRAST": (10,),
+    "PERIODICITY": (20, 20),
+    "PERSISTENCE": (10,),
+    # --- Structure binder classes ---
+    "STRUCTURE": (4, 4, 4, 4, 4, 4, 4, 4),
+    # --- Order-2 binder classes (§2.3) ---
+    "SEQUENCE": (20, 1, 1, 1, 1, 1, 1, 1, 1),
+    # [v8] ORIENTATION signature (arity 3).
+    # Slot 0 (angle): circular; range = N_theta / 2 = 12.
+    # Slot 1 (elongation): N_ELONG - 1 = 4.
+    # Slot 2 (anchor trunk): 0.0 categorical discriminator.
+    # NOTE: hard-coded to mirror parameters.ORIENTATION_N_THETA and
+    # parameters.ORIENTATION_N_ELONG; primitives.py does not import
+    # parameters.py for layering reasons.
+    "ORIENTATION": (12, 4, 0.0),
+    # [v9] ORIENTATION_SEGMENT signature (arity 4).
+    # Slot 0 (theta): circular; range = N_theta / 2 = 12.
+    # Slot 1 (arc_len): ORIENTATION_SEGMENT_N_ARC - 1 = 7.
+    # Slot 2 (chain_id): 0.0 categorical discriminator.
+    # Slot 3 (chain_pos): ORIENTATION_SEGMENT_N_POS - 1 = 7.
+    "ORIENTATION_SEGMENT": (12, 7, 0.0, 7),
+    # [v32 CONTENT TIER] Position-invariant content classes. Registered
+    # here (primitives) rather than parameters.py because parameters.py
+    # does not import these dicts — primitives does not import parameters
+    # for layering reasons, so the registries must live in primitives.
+    # Content signatures are the anchor-stripped forms produced by
+    # content.content_signature().
+    # BOUNDARY_CONTENT: quantized[:2] of BOUNDARY/BOUNDARY_ANCHORED.
+    "BOUNDARY_CONTENT": (10.0, 10.0),
+    # ORIENTATION_CONTENT: (theta, e_b). Slot 0 circular; slot 1 elongation.
+    "ORIENTATION_CONTENT": (12.0, 5.0),
+        # --- [PHASE B] higher-lens classes (futurework3.md B.5–B.10) ---
+    # Values mirror parameters.py for layering reasons (primitives does
+    # not import parameters): ORIENTATION_N_THETA = 24,
+    # COLOR_QUANT_BINS = 12.
+    #
+    # A CIRCULAR slot's range must be exactly N/2 (see the
+    # CIRCULAR_CYCLE_LENGTHS note below): the wrap-around formula
+    # min(d, N-d) caps that slot's contribution at N/2, so a larger
+    # range would under-penalize opposite angles.
+    #
+    # [B6 FIX v2 / ROUND 10 C] BorderOwnership: PER-FRAGMENT signed direction.
+    # Arity 4: (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin).
+    # Slot 1 is a SIGNED LINEAR scalar, NOT circular: + means the owner (figure)
+    # is on the LEFT of the fragment's TRAVEL direction, magnitude is the
+    # confidence, near zero is ambiguous. Slot 2 is signed linear too; no slot
+    # is circular. One detection is emitted per oriented edge fragment (a chain
+    # member), so a boundary is a field of fragments. The population axis for
+    # slot 1 is therefore linear (see POPULATION_AXES derivation below), and
+    # every reader uses the same signed convention.
+    "BORDER_OWNERSHIP": (8.0, 8.0, 8.0, 8.0),
+    # [Stage 3] ContourFragment: Pasupathy & Connor object-centred polar
+    # fragment. Arity 4: (kappa_bin 0..8, theta_bin 0..23 circular, r_bin 0..7,
+    # tangent_vs_radial_bin 0..7). Slot 1 is the polar angle on a 24-cycle, so
+    # its range is 24/2 = 12.0 under the N/2 convention (registered in
+    # CIRCULAR_CYCLE_LENGTHS below).
+    "CONTOUR_FRAGMENT": (9.0, 12.0, 8.0, 8.0),
+    # [B5] Contour: arity 27 (7 base slots + 20 curvature sequence).
+    #   0 length_bin, 1 mean_theta_bin (circular on 24 -> range 12),
+    #   2 circ_var_bin (dispersion), 3 closure_bin,
+    #   4 total_abs_turn_bin, 5 corner_count_bin,
+    #   6 chirality_bin (net signed turn / 2pi),
+    #   7..26 canonical signed curvature sequence (CONTOUR_N_SEQ = 20 bins, range 8.0).
+    "CONTOUR": (8.0, 12.0, 8.0, 2.0, 8.0, 8.0, 8.0) + (8.0,) * 20,
+    # [Stage A2] CONTOUR_PEAK: a peak of the continuous V1/V2 integration field
+    # (perception/contour_field.py), NOT a shock segment. Arity 8:
+    #   0 theta_bin              circular, 12 bins over [0, pi)
+    #   1 sf_bin                 graded, 5 bins
+    #   2 signed_curvature_bin   graded, 8 bins, clipped to +-0.6
+    #   3 bend_angle_bin         graded, 8 bins, clipped to 1.5
+    #   4 phase_bin              circular, 4 bins
+    #   5 end_stop_flag          binary
+    #   6 integration_strength_bin graded, 8 bins, clipped to 20
+    #   7 coherence_bin          graded, 8 bins, clipped to 0.15
+    # Bin edges are fixed in perception/contour_peak.py and documented there.
+    # Circular slots obey the N/2 convention: range[slot] == cycle/2, AND the
+    # cycle equals the emitter's bin count (contour_peak.py: theta_idx %12,
+    # phase_bin %4) so the wrap actually fires. A cycle larger than the bin
+    # count never wraps and makes adjacent bins maximally far apart.
+    #   slot 0: theta_bin, contour_peak.py theta_idx in [0,11] -> cycle 12, range 6
+    #   slot 4: phase_bin, contour_peak.py phase_bin in [0,3] -> cycle 4, range 2
+    "CONTOUR_PEAK": (6.0, 4.0, 7.0, 7.0, 2.0, 1.0, 7.0, 7.0),
+    # [A5] PEAK_CHAIN, arity 6. A chain of CONTOUR_PEAK detections grouped by
+    # perception/chain_formation.form_chains (proximity + axial orientation +
+    # end-stop clearance). Slots:
+    #   0 n_peaks_bin          graded, 0..15
+    #   1 mean_theta_bin       circular over 12 (see N/2 note below)
+    #   2 theta_var_bin        graded, 0..7
+    #   3 closure_bin          binary
+    #   4 curvature_summary_bin graded, 0..7
+    #   5 length_bin           graded, 0..7
+    # Bin edges are fixed in lenses/chain_lens.py.
+    "PEAK_CHAIN": (15.0, 6.0, 7.0, 1.0, 7.0, 7.0),
+    "CONTOUR_CONTENT": (8.0, 2.0, 8.0, 8.0, 8.0),
+    # B.7+B21 Junction, arity 19:
+    #   0-7 as B7 (degree, ref_theta, topo, spread, gap_0..3)
+    #   8  arm_support: mean #oriented segments per arm, capped (linear 8)
+    #   9  arm_sharp_mean, 10 arm_sharp_min: doubled-angle resultant of the arm's
+    #      segment tangents (8 bins). Only meaningful when arm_support > 1.
+    #   11-18 pairwise arm-angle counts over (0, pi], 8 bins of 22.5 deg, capped at 7.
+    "JUNCTION": (6.0, 12.0, 7.0, 8.0, 8.0, 8.0, 8.0, 8.0,
+                 8.0, 8.0, 8.0,
+                 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    # Content: rotation-invariant. degree, topo, spread, arm_sharp_mean,
+    # pair histogram. (arm_sharp_min and ref_theta are dropped: ref_theta is
+    # already 0 for symmetric topologies, and min is a duplicate of mean.)
+    "JUNCTION_CONTENT": (6.0, 7.0, 8.0, 8.0,
+                         8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    # B12 Surface: (shape, lum, hue, sat, tex, grad_mag, grad_side), arity 7.
+    # Slot 2 (hue) is circular on 16 -> range 8.0.
+    "SURFACE_PATCH": (8.0,) * 7,
+    "SURFACE_PATCH_CONTENT": (8.0,) * 6,
+    # B.8/B13 CurveComplex: arity 24.
+    # 0 n_contours, 1 n_junctions, 2 extent, 3 closure, 4-11 signed spatial bins,
+    # 12-23 V4 template population.
+    "CURVE_COMPLEX": (8.0,) * 44,
+    "CURVE_COMPLEX_CONTENT": (8.0,) * 42,
+    # B14+B22 RegionShape: arity 21 (was 18).
+    # 0-15 curvature histogram, 16 area, 17 elongation,
+    # 18 sym_score (8 bins), 19 sym_axis (circular 12 -> 6.0),
+    # 20 sym_fold (k-1, 0..5).
+    "REGION_SHAPE": (8.0,) * 18 + (8.0, 6.0, 6.0),
+    "REGION_SHAPE_CONTENT": (8.0,) * 18 + (6.0,),
+    # B.9/B15 Part: arity 23.
+    # 0 n_complexes, 1-8 spatial layout, 9-20 V4 templates (12), 21 hue (circ 16 -> 8.0), 22 sat.
+    # B.10/B16 ObjectShape: arity 33 (was 37/17).
+    # 0-7 boundary sym, 8-15 part sym, 16 n_parts, 17-24 ring presence, 25-32 ring template.
+    # B17 Illusory Contour: V2 modal completion. Arity 3.
+    # 0: orientation_bin (circular 24 -> 12.0)
+    # 1: length_bin (linear 8, gap distance normalized)
+    # 2: strength_bin (linear 8, completion confidence)
+    "ILLUSORY_CONTOUR": (12.0, 8.0, 8.0),
+    "ILLUSORY_CONTOUR_CONTENT": (12.0,),
+    # [D1] End-Stopped (Hypercomplex): line terminations and short bars/dots.
+    # (theta_bin, sf_bin, ends_bin, strength_bin).
+    "ENDSTOPPED": (12.0, 8.0, 3.0, 8.0),
+    "ENDSTOPPED_CONTENT": (12.0, 8.0),
+    # [FIGURE-GROUND / singular points] CORNER: a boundary vertex where the
+    # tangent turns sharply, derived from the CONTINUOUS FIELD's chain relations
+    # (lenses/corner_lens.py reads PEAK_CHAIN member order and the
+    # member peak positions), NOT from the dead shock graph. One typed node per
+    # local turn-angle extremum. Arity 4:
+    #   0 turn_mag_bin    graded, |signed turn| over [0, pi] -> 0..7
+    #   1 orient_bin      circular, corner-bisector orientation over [0, pi),
+    #                     cycle 12 -> range 6.0 (N/2 convention)
+    #   2 prom_bin        graded, local prominence (|turn| - max neighbour
+    #                     |turn|) over [0, pi/2] -> 0..7
+    #   3 scale_bin       graded, corner arm length / (8 * extraction_scale)
+    "CORNER": (8.0, 6.0, 8.0, 8.0),
+    "CORNER_CONTENT": (8.0, 6.0, 8.0),
+    # [B3a/b] ORIENTATION_GABOR: (theta, sf, phase, contrast, elong, simple_flag, asym)
+    # [Pass 17.2] phase slot (slot 2) holds a 0..23 bin (ORIENTATION_PHASE_BINS
+    # = 24): range must be N/2 = 12.0 under the circular convention, and slot 2
+    # must be listed in CIRCULAR_CYCLE_LENGTHS, or cross-image simple-cell
+    # similarity collapses to exp(-400) ~ 0.
+    "ORIENTATION_GABOR": (6.0, 4.0, 12.0, 15.0, 4.0, 1.0, 8.0),
+    "ORIENTATION_GABOR_CONTENT": (6.0, 4.0),
+    # [B11] Motion Population & Content. Arity 16, matching the emitter
+    # (lenses/base.py motion emitter). Slots: 0-7 dir_bins (8-way energy
+    # fraction, linear 8), 8 coherence, 9 speed, 10 transparency,
+    # 11 dir1 / 12 dir2 (circular 8 -> range 4.0), 13 div / 14 curl
+    # (signed 8), 15 shear (8). The registry previously carried only the
+    # first 13 slots, so every emitted 16-slot motion signature failed the
+    # arity length guard and silently scored 0.0.
+    "MOTION_POPULATION": (8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0,
+                          8.0, 4.0, 4.0, 8.0, 8.0, 8.0),
+    "MOTION_CONTENT": (4.0, 4.0, 8.0),
+    # [B20] Texture-Defined Boundary
+    "TEXTURE_BOUNDARY": (8.0, 12.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    "TEXTURE_BOUNDARY_CONTENT": (12.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    # [M57 / B3.3] THE COLOUR BOUNDARY, the sibling role the texture boundary used to
+    # absorb: the same eight-slot layout (arc, the circular direction of the colour step,
+    # the log scale ratio, the opponent-contrast drop, the opponent-vector distance, the
+    # luminance distance and the two flank concentrations), measured on the OPPONENT
+    # planes.  It exists so that a colour-only boundary has somewhere to be emitted that is
+    # not "a texture boundary with a colour measurement inside it".
+    "COLOR_BOUNDARY": (8.0, 12.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    "COLOR_BOUNDARY_CONTENT": (12.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    # [U30] The 8 canonical physical edge-categories (see _u30_inventory.md).
+    "EDGE_PROXIMITY": (6.0, 6.0, 4.0),
+    "EDGE_CONTINUITY": (4.0, 6.0, 3.0, 2.0),
+    "EDGE_CONTAINMENT": (5.0, 12.0, 4.0, 1.0, 2.0),
+    "EDGE_OCCLUSION": (4.0, 4.0, 1.0, 2.0),
+    "EDGE_JUNCTION": (math.pi / 2.0, 6.0, 5.0),
+    "EDGE_SURFACE": (math.pi, 1.0, math.pi / 2.0, 1.0),
+    "EDGE_SHAPE": (1.0, 4.0, 2.0),
+    "EDGE_MATERIAL": (1.0, 1.0, 1.0),
+    # [aIT Holistic Shape] Arity 6 — global boundary-shape summary emitted by
+    # HolisticShapeLens, from the same polyline_shape_descriptor as RegionShape:
+    # 0 area_bin (8.0), 1 elong_bin (8.0), 2 sym_score_bin (8.0),
+    # 3 sym_axis (circular 12 -> 6.0, 12 = undefined),
+    # 4 fold (0..5), 5 curvature-histogram summary bin (8.0).
+}
+```
+
+### `mechanisms/contracts/registries.py:1508-1508` — const `GABOR_NSF`
+
+```python
+GABOR_NSF: int = _GABOR_NSF
+```
+
+### `mechanisms/contracts/registries.py:1506-1506` — const `GABOR_NT`
+
+```python
+GABOR_NT: int = _GABOR_NT
+```
+
+### `mechanisms/contracts/registries.py:442-486` — const `POPULATION_AXES`
+
+```python
+POPULATION_AXES: Dict[str, Tuple[PopAxis, ...]] = {
+    # The CONTOUR_PEAK and PEAK_CHAIN layouts are declared BELOW, next to
+    # their comments: the end-stop magnitude and the closure axes are
+    # appended to them, and keeping each class' layout in one place is what
+    # makes the append visible.
+    # PEAK_CHAIN: an ensemble. The orientation axis holds the DISTRIBUTION of
+    # member orientations (a break-stable mixture), not the circular mean, so a
+    # chain is described by its spread of evidence and not one collapsed number.
+    "PEAK_CHAIN": (
+        PopAxis("theta_dist", 12, circular=True,
+                sigma_bins=float(P.POP_ORIENTATION_SIGMA_BINS)),
+        PopAxis("curvature", 8, circular=False),
+        PopAxis("length", 8, circular=False),
+        # [P2] THE CLOSURE, AS A 0/1 ACTIVITY.  Closure is TOPOLOGICAL, not
+        # a gradient: the chain either returns to its start or it does not,
+        # and there is no continuous quantity between the two answers (a
+        # "slightly open" chain is still open).  The axis therefore carries
+        # TWO levels -- closed and open -- and the activity is the bump on
+        # the level the chain actually has.  Two closed chains overlap at
+        # 1.0, a closed and an open chain at 0.0, which is the whole
+        # statement the relation makes.
+        #
+        # The axis is APPENDED, so the writer side's existing vectors keep
+        # their positions: until the writer fills this axis, the comparison
+        # SKIPS it (core.population.aligned_population_similarity), so the
+        # graded comparison of the class keeps working.
+        PopAxis("closure", 2, circular=False),
+    ),
+    # CONTOUR_PEAK: the field peak. The axes are in the WRITER's slot order
+    # (theta, sf, curvature, bend, phase, endstop, strength, coherence), the
+    # same order as the quantized bins. Slot 5's index is the end-stop FLAG;
+    # the graded axis on that position carries the continuous end-stop
+    # MAGNITUDE, whose flag is its lookup key.
+    "CONTOUR_PEAK": (
+        PopAxis("theta", 12, circular=True,
+                sigma_bins=float(P.POP_ORIENTATION_SIGMA_BINS)),
+        PopAxis("sf", 5, circular=False),
+        PopAxis("curvature", 8, circular=False),
+        PopAxis("bend", 8, circular=False),
+        PopAxis("phase", 4, circular=True),
+        PopAxis("endstop", 8, circular=False),
+        PopAxis("strength", 8, circular=False),
+        PopAxis("coherence", 8, circular=False),
+    ),
 }
 ```

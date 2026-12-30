@@ -21,15 +21,16 @@ import types
 import numpy as np
 import pytest
 
-from matching.m70 import CHANNELS, contracts as C
-from matching.m70 import continuity as CT
-from matching.m70 import correspondence as COR
-from matching.m70 import placemap as PM
-from matching.m70 import motifs as MO
-from matching.m70.correspondence_proposals import _proposal_matrix, _vote_conflict
-from matching.m70.correspondence_score import _extra_agreement
-from matching.m70.placemap_readouts import surface_activity_map
-from matching.m70.placemap_v2_precompute import _border_illuminant_gains, _rgb_to_lab, _view_precompute
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as C
+import mechanisms.channels_placemap.continuity as CT
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.channels_placemap.placemap as PM
+import mechanisms.similarity_scoring.motifs as MO
+from mechanisms.similarity_scoring.correspondence_proposals import _proposal_matrix, _vote_conflict
+from mechanisms.similarity_scoring.correspondence_score import _extra_agreement
+from mechanisms.channels_placemap.placemap_readouts import surface_activity_map
+from mechanisms.channels_placemap.placemap_v2_precompute import _border_illuminant_gains, _rgb_to_lab, _view_precompute
 
 
 # ------------------------------------------------------------------ #1
@@ -167,7 +168,7 @@ def test_bent_beam_arc_not_beaten_by_s_bend():
 
 # ------------------------------------------------------------------ #5
 def test_dense_field_luminance_orientation_is_chroma_free():
-    from perception import local_difference as LD
+    import mechanisms.fixed_features.local_difference as LD
     h = w = 40
     # isoluminant red/green vertical stripes: luminance ~flat, chroma step
     img = np.zeros((h, w, 3), dtype=np.uint8)
@@ -322,7 +323,7 @@ def test_field_cache_key_uses_all_triple_components():
 
 # ------------------------------------------------------------------ #11
 def test_color_constancy_linear_light_and_scale_unified():
-    from perception import filters as F
+    import mechanisms.fixed_features.filters as F
     # identical content as uint8, float255, float01 -> identical output
     rgb = np.array([[[200, 80, 60], [120, 90, 70]],
                     [[60, 50, 200], [240, 230, 220]]], dtype=np.uint8)
@@ -360,7 +361,7 @@ def test_motif_similarity_v1_and_fails_loud_on_mixed():
         MO.motif_similarity(m1, m3)
 
 def test_bundle3d_accepts_v1_rejects_v2():
-    from matching.m70.bundle3d import PlaceBundle3D
+    from mechanisms.geometry_3d.bundle3d import PlaceBundle3D
 
     def mk(version):
         dims = C.readout_dims_for(version)
@@ -379,7 +380,7 @@ def test_bundle3d_accepts_v1_rejects_v2():
 
 # ------------------------------------------------------------------ #14
 def test_selective_clip_thresholds_are_linear():
-    from perception.filters import srgb_to_linear
+    from mechanisms.fixed_features.filters import srgb_to_linear
     lo = float(srgb_to_linear(np.array([248.0 / 255.0]))[0])
     hi = float(srgb_to_linear(np.array([1.0]))[0])
     assert lo == pytest.approx(0.9393, abs=0.002)
@@ -389,7 +390,7 @@ def test_selective_clip_thresholds_are_linear():
 
 # ------------------------------------------------------------------ #16
 def test_texture_barrier_absolute_floor():
-    from perception import interior_field as IF
+    import mechanisms.enclosure.interior_field as IF
     # flat frame: gradients are float noise far below INTERIOR_EDGE_ABS_MIN
     arr = np.full((16, 16, 3), 0.5)
     out = IF._texture_orientation_barrier(arr)

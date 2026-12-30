@@ -25,7 +25,7 @@ spec = importlib.util.spec_from_file_location(
 BAF = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(BAF)
 
-from matching.atoms import fit_artifacts as FA  # noqa: E402
+import mechanisms.learned_atoms.fit_artifacts as FA
 
 
 def _clip(path, seed):

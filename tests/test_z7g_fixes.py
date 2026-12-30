@@ -18,18 +18,14 @@ cv2.setNumThreads(1)
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from matching.m70.contracts import Place, PlaceMap, PlaceReadouts
-from matching.m70.dorsal import (Flow, GlobalMotion, MotionField,
-                                 motion_parallax_order)
-from matching.m70.placemap_v2_precompute import _rgb_to_lab
-from p6ext.consensus import compute_boundary_layers
-from p6ext.ego import EgoRegime, classify_ego_regime
-from p6ext.figure import FigureConfig, SeedFilterConfig, _bilateral_lstd, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
-from p6ext.enclosure import _diffuse_enclosure
-from p6ext.memory_attention import (AttentionConfig, MemoryAttention,
-                                    PlaceSnapshot, _colour_pair_valid,
-                                    _colour_prototype, snapshot_richness,
-                                    try_snapshot)
+from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts
+from mechanisms.motion_ego_rigidity.dorsal import Flow, GlobalMotion, MotionField, motion_parallax_order
+from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from mechanisms.consensus.consensus import compute_boundary_layers
+from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime
+from mechanisms.figure.figure import FigureConfig, SeedFilterConfig, _bilateral_lstd, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
+from mechanisms.enclosure.enclosure import _diffuse_enclosure
+from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention, PlaceSnapshot, _colour_pair_valid, _colour_prototype, snapshot_richness, try_snapshot
 
 _NEW = FigureConfig()
 
@@ -382,7 +378,7 @@ def test_neutral_chroma_floor():
 # 10. runner: corroboration >=3, published trim, stale clear (bug #4)
 # ----------------------------------------------------------------------
 def _runner_harness():
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     rng = np.random.default_rng(0)
     H, W = 96, 128
     yy, xx = np.mgrid[0:H, 0:W]

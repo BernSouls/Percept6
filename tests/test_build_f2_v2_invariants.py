@@ -12,16 +12,17 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from matching.m70 import CHANNELS, contracts as C
-from matching.m70 import calibration as CAL
-from matching.m70 import continuity as CT
-from matching.m70 import correspondence as COR
-from matching.m70 import frontend
-from matching.m70 import placemap as PM
-from matching.m70 import recognition as REC
-from matching.m70.correspondence_score import _score
-from matching.m70.placemap_frame import figure_weight_map
-from matching.m70.placemap_v2_precompute import FIGURE_BORDER_FRAC, _rgb_to_lab, colour_fields
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.contracts.contracts as C
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.channels_placemap.continuity as CT
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.channels_placemap.placemap as PM
+import mechanisms.similarity_scoring.recognition as REC
+from mechanisms.similarity_scoring.correspondence_score import _score
+from mechanisms.channels_placemap.placemap_frame import figure_weight_map
+from mechanisms.channels_placemap.placemap_v2_precompute import FIGURE_BORDER_FRAC, _rgb_to_lab, colour_fields
 
 
 def _reads(pid, version="v1", seed=None, value=0.5, scales=False):
@@ -239,7 +240,7 @@ def test_border_gate_is_one_shared_cielab_rule():
 
 
 def test_border_illuminant_does_not_rescale_global_peak():
-    from perception.filters import srgb_to_linear
+    from mechanisms.fixed_features.filters import srgb_to_linear
     h = w = 64
     scene = np.full((h, w, 3), (200, 150, 100), dtype=np.uint8)
     scene[20:44, 20:44] = (255, 255, 255)

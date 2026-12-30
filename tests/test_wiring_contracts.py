@@ -5,7 +5,8 @@ Pins the docs/mechanisms/ layout produced by Stage 1:
     ATTACH_LIST.txt and CONTEXT_BUNDLE* files;
   * every live .py outside tests/ has exactly one primary owner
     in docs/mechanisms/manifest.json (package-marker allowlist);
-  * matching/ (incl. matching/atoms/) stays cv2-free;
+  * former matching/ packages (now under mechanisms/, incl.
+    mechanisms/learned_atoms/) stay cv2-free;
   * a frozen reverse-import baseline: passes today, fails when a
     NEW forbidden cross-folder import appears;
   * scripts/build_wiring_bundles.py --check exits 0.
@@ -47,8 +48,10 @@ ALLOWED_LAYER_EDGES = {
     ("01_fixed_features", "02_contours_ownership"),
     ("02_contours_ownership", "00_contracts"),
     ("02_contours_ownership", "01_fixed_features"),
+    ("03_consensus", "00_contracts"),  # Phase 2: parameters->_text home
     ("03_consensus", "01_fixed_features"),
     ("03_consensus", "02_contours_ownership"),
+    ("04_enclosure", "00_contracts"),  # Phase 2: parameters->_text home
     ("04_enclosure", "01_fixed_features"),
     ("04_enclosure", "02_contours_ownership"),  # planes_from_rgb
     ("04_enclosure", "03_consensus"),  # TYPE_CHECKING BoundaryLayers
@@ -112,9 +115,22 @@ FORBIDDEN_BASELINE = ALLOWED_LAYER_EDGES | KNOWN_BACK_EDGES_TO_FIX
 
 
 ALLOWLIST = {
+    # Phase-2 cutover: package marker + minimum shims serving the 9
+    # untouched foreign legacy files (see docs/mechanisms manifest).
+    "mechanisms/__init__.py",
     "parameters/__init__.py",
-    "matching/m70/__init__.py",
-    "p6ext/__init__.py",
+    "parameters/_text.py",
+    "core/__init__.py",
+    "core/hashing.py",
+    "core/registries.py",
+    "core/types.py",
+    "core/quantize.py",
+    "core/population.py",
+    "lenses/base.py",
+    "lenses/derived_common.py",
+    "perception/chain_polylines.py",
+    "perception/filters.py",
+    "perception/noise_floor.py",
 }
 
 
@@ -200,21 +216,31 @@ def test_every_live_py_owned_exactly_once():
         f"owned but not live: {sorted(set(owner) - live)}"
 
 
+# Phase-2 cutover: every package that received former matching/ files
+# (incl. mechanisms/learned_atoms/, ex matching/atoms/) stays cv2-free.
+CV2_BAN_DIRS = ("mechanisms/learned_atoms", "mechanisms/contracts",
+                "mechanisms/fixed_features", "mechanisms/motion_ego_rigidity",
+                "mechanisms/channels_placemap", "mechanisms/similarity_scoring",
+                "mechanisms/attention_memory", "mechanisms/geometry_3d",
+                "mechanisms/diagnostics_eval")
+
+
 def test_matching_has_zero_cv2_imports():
     offenders = []
-    for py in (ROOT / "matching").rglob("*.py"):
-        tree = ast.parse(py.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                names = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                names = [node.module or ""]
-            else:
-                continue
-            for n in names:
-                if n == "cv2" or n.startswith("cv2."):
-                    offenders.append(f"{py.relative_to(ROOT)}:{node.lineno}")
-    assert offenders == [], f"cv2 imports in matching/: {offenders}"
+    for ban_dir in CV2_BAN_DIRS:
+        for py in (ROOT / ban_dir).rglob("*.py"):
+            tree = ast.parse(py.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    names = [node.module or ""]
+                else:
+                    continue
+                for n in names:
+                    if n == "cv2" or n.startswith("cv2."):
+                        offenders.append(f"{py.relative_to(ROOT)}:{node.lineno}")
+    assert offenders == [], f"cv2 imports in former matching/ packages: {offenders}"
 
 
 def test_no_new_forbidden_cross_folder_imports():

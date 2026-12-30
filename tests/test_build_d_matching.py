@@ -4,8 +4,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from matching.m70 import correspondence as COR, motifs as M
-from matching.m70.correspondence_proposals import _proposal_matrix
+import mechanisms.similarity_scoring.correspondence as COR
+import mechanisms.similarity_scoring.motifs as M
+from mechanisms.similarity_scoring.correspondence_proposals import _proposal_matrix
 
 
 def test_proposals_trim_one_channel_without_changing_evidence():
@@ -30,7 +31,7 @@ def test_motifs_require_the_correct_shared_pair(monkeypatch):
 
 
 def test_evaluation_reports_abstentions_without_inventing_scores(monkeypatch):
-    from matching.m70 import evaluation as EV
+    import mechanisms.diagnostics_eval.evaluation as EV
 
     ids = ('eth_1_a', 'eth_2_b')
     views = {oid: {'base': SimpleNamespace(places=oid, channels={})} for oid in ids}

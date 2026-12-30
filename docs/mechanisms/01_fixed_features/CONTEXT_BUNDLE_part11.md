@@ -1,1860 +1,176 @@
-### `perception/chain_formation.py:1052-1200` — def `continuous_orientations`
+### caller `scripts/pc_eval_video.py:651-679` (references `load_view`)
 
 ```python
-def continuous_orientations(
-    complex_: np.ndarray, peaks: List[Dict], sfs: Optional[np.ndarray] = None
-) -> np.ndarray:
-    """[Q1 Route A] Continuous orientation per peak, from the field's complex
-    energy.
+                              sigma_z=float(abs(b_t) * float(d.sigma_z)),
+                              rigidity_err=float(d.rigidity_err or 0.0),
+                              observable=True, reason="ok",
+                              frame_view_id=pm_prev.view_id))
+    diag["n_observable"] = len(out)
+    return out, diag
 
-    The discrete `theta` each peak carries is the ARGMAX over cached
-    orientation bins, which quantises the local direction onto a fixed grid.
-    Measured on real ETH-80 peaks, that quantisation is large: the median
-    nearest-neighbour alignment deviation between two peaks on the same
-    contour is 47 degrees, against a 35-degree bound set from geometry. So
-    the discrete theta is too coarse for the alignment rule to recover the
-    links it should.
 
-    A first attempt sampled the field's `simple` array at the peak's own bin
-    instead. That is the wrong quantity: `simple`'s third axis holds the
-    Gabor even/odd PAIR, so `atan2(odd, even)` is the carrier phase, which
-    is arbitrary. The energy envelope over the theta bins is the orientation
-    information, which is what this uses.
+def enroll(frames, tag, tmp_root, *, coverage_fill=True):  # [Part 4] sole path
+    """Stored object from frame 0 (no depth lift: observable_z False)."""
+    d = Path(tmp_root) / tag
+    d.mkdir(parents=True, exist_ok=True)
+    p0 = d / "frame0.png"
+    Image.fromarray(frames[0]).save(p0)
+    view = frontend.load_view(str(p0))
+    pm0 = build_place_map(str(p0), view_id="stored:0", object_id=tag,
+                          descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
+                          coverage_fill=bool(coverage_fill))
+    geoms0 = build_channel_geometries(pm0, str(p0), view_fields=view.fields)
+    stored = StoredObject(tag, (ViewGraph(pm0, geoms0),))
+    return stored, view
 
-    `complex_` is the field's energy with shape (n_theta, n_sf, H, W) on a
-    PI-PERIODIC axis: channel i is centred on ``i * pi / n_theta`` (see
-    perception/filters.py), so the doubled-angle mean below is a DIRECTION on
-    the same pi-periodic axis, which is what the caller folds mod pi anyway.
 
-    At a peak's coordinate the energy as a function of theta peaks around the
-    local direction; an ENERGY-WEIGHTED CIRCULAR MEAN of that curve gives a
-    sub-bin direction. The mean is circular because the theta axis wraps at
-    2*pi, and energy-weighted so a narrow confident response dominates while
-    a flat ambiguous spread contributes its own mean.
-
-    Peaks whose bin pair or coordinates fall outside the field, or whose
-    weighted curve is degenerate, fall back to the discrete theta so the
-    array is always the same length as ``peaks`` and index-aligned.
-
-    [B38] WHICH BIN, AND AT WHICH SCALE.  Two corrections, both to the input of
-    the estimator rather than to the estimator:
-
-    1. The centre bin is the ARGMAX OF THE CURVE BEING READ, not the peak's
-       stored ``theta_idx``.  ``theta_idx`` is the argmax of `integration` (the
-       accumulated association field) while this function reads `complex_` (the
-       divisive-normalised energy envelope): two different arrays, so the
-       parabola was being fitted around a bin the read curve does not peak at.
-       `integration` accumulates along a contour and is inflated by any other
-       structure inside the filter's support, so its argmax can be perpendicular
-       to the contour the peak sits on; the normalised energy is not.
-    2. The scale is the field's MEDIAN-WAVELENGTH channel, passed in as ``sfs``,
-       not the peak's own ``sf_idx``.  ``sf_idx`` is chosen by `extract_peaks`
-       as the argmax over scales of the RAW integration maximum, and raw
-       integration grows with scale, so it selects the coarsest channel for
-       every peak -- measured: `sf_idx == 0` for 95/95, 94/94 and 84/84
-       on-contour peaks in box_over_box, cylinder_over_box and f_haze_a, i.e.
-       the index carries no information at all (B39, reported not fixed: it also
-       makes the peak's `sf`, `sf_cycles_per_px` and `sf_axis_pos` slots
-       constant).  The coarsest channel is also the most contaminated: at
-       (43,92) on f_haze_a's far box top edge -- a HORIZONTAL contour -- the
-       near box's vertical edge 14 px away is inside its support, and the
-       integration argmax there is 112.5 deg against the energy argmax's 7.5
-       deg.  The median wavelength is the field's own characteristic scale and
-       the one every distance bound in this module is denominated in
-       (`max_gap = chain_max_gap_factor * median_wavelength`), so the
-       orientation the alignment gate compares is read at the scale the gate's
-       other bounds are measured in.  With ``sfs`` omitted the caller's previous
-       behaviour (the peak's own ``sf_idx``) is kept.
-
-    Scored against the RENDERER's own contour direction (the principal axis of
-    the object's boundary pixels within 3 px of the peak; `_u13_orient.py`,
-    straight-run peaks only, 246 peaks over 3 scenes, axial error in degrees):
-
-        estimator                                   p50    p90    max   >35.3 deg
-        theta_idx (integration argmax, shipped)     7.50   7.50  89.97    0.0244
-        complex argmax, peak's own sf               7.51   8.02  89.65    0.0081
-        complex argmax, median-wavelength scale     7.50   7.62  35.99    0.0041
-        complex argmax, most coherent scale         7.50   7.53  51.34    0.0041
-        complex argmax, all scales summed           7.50   7.70  86.69    0.0081
-
-    (7.5 deg is the floor: the bank's 12 bin centres are 7.5 + 15k deg and the
-    corpus's contours are axis-aligned.)  The median-scale reading is used
-    because it is derived from a quantity the module already has, not because it
-    wins the table -- it ties the coherence-selected reading and beats the rest.
-
-    Downstream effect, measured on 1099 truth-adjacent same-object peak pairs
-    over 14 development scenes (`_u13_links.py`): the ALIGNMENT gate is the only
-    geometric gate that refuses a real contour link (bend 0, wiggle 0, end-stop
-    0, tree 0), and it refuses 158 of 1099 = 14.4% of them.  Those refusals are
-    what breaks the occluded contour into the 2-member chains and the isolated
-    peaks the T-junction rule cannot use.
-    """
-    n_theta, n_sf = complex_.shape[0], complex_.shape[1]
-    _h, _w = complex_.shape[2], complex_.shape[3]
-    # [B38] The field's characteristic scale: the channel whose wavelength is
-    # closest to the median wavelength of the bank's own frequency ladder.
-    read_sf: Optional[int] = None
-    if sfs is not None:
-        arr = np.asarray(sfs, dtype=np.float64).ravel()
-        if arr.size == n_sf and np.all(arr > 0.0):
-            wl = 1.0 / arr
-            med = float(np.median(wl))
-            if math.isfinite(med) and med > 0.0:
-                read_sf = int(np.argmin(np.abs(wl - med)))
-    # [C] The bank's orientation axis is PI-PERIODIC ([0, pi), n_theta
-    # bins), so the bin centres go on that axis and the weighted mean is
-    # taken on the DOUBLED angle (the standard way to average an axial
-    # quantity) and halved at the end. (The previous code used the full
-    # 2*pi axis, so the value was not comparable with the peak's own
-    # `theta` -- it was 2x off.)
-    bin_theta = [(math.pi * t / n_theta) for t in range(n_theta)]
-    out = np.zeros(len(peaks), dtype=np.float64)
-    window = 2
-    offsets = range(-window, window + 1)
-    for i, p in enumerate(peaks):
-        fallback = float(p.get("theta", 0.0))
-        si = read_sf if read_sf is not None else int(p.get("sf_idx", 0))
-        x = int(p.get("x", 0))
-        y = int(p.get("y", 0))
-        if not (0 <= si < n_sf) or not (0 <= y < _h and 0 <= x < _w):
-            out[i] = fallback
-            continue
-        energies = complex_[:, si, y, x].astype(np.float64)
-        # [B38] the centre bin is this curve's own argmax: the parabola below
-        # refines the peak OF THE ARRAY BEING READ, and `theta_idx` is the
-        # argmax of a different array (`integration`).
-        ti = int(np.argmax(energies))
-        if not (0 <= ti < n_theta):
-            out[i] = fallback
-            continue
-        idxs = [(ti + d) % n_theta for d in offsets]
-        ws = np.array([max(0.0, float(energies[k])) for k in idxs])
-        if ws.sum() <= 1e-12:
-            out[i] = fallback
-            continue
-        # [C] The sub-bin estimate: a PARABOLIC interpolation of the
-        # peak. The energy-weighted mean over a five-bin window is
-        # sensitive to the profile's SHAPE, and the shape differs
-        # between resolutions (the Gabor's orientation bandwidth in
-        # pixels is fixed), so the chain's orientation statistics were
-        # not scale-stable. The quadratic through the peak bin and its
-        # two neighbours uses the peak and its curvature, and degrades
-        # to the bin centre when the peak is flat.
-        y0 = float(energies[(ti - 1) % n_theta])
-        y1 = float(energies[ti])
-        y2 = float(energies[(ti + 1) % n_theta])
-        denom = y0 - 2.0 * y1 + y2
-        offset = 0.0
-        if abs(denom) > 1e-12:
-            offset = 0.5 * (y0 - y2) / denom
-        offset = max(-0.5, min(0.5, offset))
-        out[i] = (bin_theta[ti] + offset * (math.pi / n_theta)) % math.pi
-    return out
+def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
+                 seed=0, bg_disp_px=1.0, verbose=True, geom=None,
+                 extra_frames=None, extra_tag=None, lift_idx=(0, 1, 2, 3),
+                 causal=False):
+    from collections import Counter
+    diag = {"verify": [], "channels": [], "deform": []}
 ```
 
-### `perception/chain_formation.py:2541-2607` — def `form_chains`
+### caller `lenses/base.py:1-1` (references `LensExecutor`)
 
 ```python
-def form_chains(
-    peaks: List[Dict],
-    endstopped_map,
-    median_wavelength: float,
-    chain_max_gap_factor: float = 2.0,
-    chain_angle_tol: float = 0.3,  # [M2] superseded by co-circularity
-    chain_endstop_max: float = CHAIN_ENDSTOP_MAX,
-    chain_min_peaks: int = 2,
-    orientations: Optional[np.ndarray] = None,
-    integration: Optional[np.ndarray] = None,
-    sfs: Optional[np.ndarray] = None,
-    link_support_min: float = LINK_SUPPORT_MIN,
-) -> List[Tuple[List[int], bool]]:
-    """Group peaks into chains. Returns (chain, is_ring) tuples, each chain
-    being a list of indices into ``peaks`` ordered along the chain. Chains
-    smaller than ``chain_min_peaks`` are dropped. Uses only peak["x"],
-    peak["y"], peak["theta"] (or ``orientations`` when supplied, which is
-    the same length and index-aligned with ``peaks``).
-
-    ``integration``/``sfs`` are the field's integration array and spatial
-    frequencies. When supplied, the link-support rule (LINK_SUPPORT_MIN) is
-    applied; when omitted, only the geometric, corner and end-stop rules
-    gate adjacency, which is the behaviour callers that have no field (unit
-    tests, synthetic peak lists) rely on.
-
-    ``endstopped_map`` is the R-D3 v2 evidence bundle:
-    ``(rel_best, side[, thetas])`` from
-    ``lenses.derived_common.endstopped_map_for(observation)`` —
-    the RAW pre-normalization energy plane and the map's open-side sign,
-    or a plain 4-D raw-energy array (side=None — the chord gate then never
-    rejects), or None (no evidence, nothing rejects). The chord gate
-    follows the R-D3 v2 amendment: matched-orientation evidence floored
-    against the channel's med + 3*MAD_raw with an eps_q backstop; only
-    samples within one chain spacing of an endpoint count; mid-chord
-    claims are ignored; a claim rejects only with its open side facing
-    along the chord toward the other endpoint; subtractive over rejections
-    only.
-
-    This is the ORDINARY path: no occlusion bridging. Junction separation
-    is the SAME structural split `form_chains_detailed` uses (U4/CH-1):
-    `_apply_junction_split` runs on the spanning tree before path
-    decomposition, so a stem terminating on a through-contour is released as
-    its own component rather than stitched into it. Nothing here bridges an
-    occluded gap."""
-    g = _graph_components(
-        peaks,
-        endstopped_map,
-        median_wavelength,
-        chain_max_gap_factor,
-        chain_endstop_max,
-        orientations,
-        integration,
-        sfs,
-        link_support_min,
-    )
-    if g["n"] == 0:
-        return []
-    # [U4 / CH-1] One structural mechanism owns junction separation for BOTH
-    # entry points. Before this, the ordinary path applied a second, local
-    # >120-degree turn cutter inside `_chains_from`, which could not fire on a
-    # 90-degree T-junction and left the two entry points disagreeing.
-    tree, keys, _cuts, cut_keys = _apply_junction_split(g)
-    closure_keys = set(g.get("geo_keys", ())) - cut_keys
-    comps = _components_of(tree, g["n"], keep_isolated=True)
-    return _chains_from(
-        g, comps, tree, keys, chain_min_peaks, closure_keys=closure_keys
-    )
+from mechanisms.fixed_features.base import LensExecutor  # noqa: F401  (Phase-2 cutover shim: untouched foreign files still import the legacy path)
 ```
 
-### `perception/chain_polylines.py:571-584` — def `chain_is_closed`
+### caller `lenses/derived_common.py:1-1` (references `compute_endstopped_map`)
 
 ```python
-def chain_is_closed(det: Any) -> bool:
-    """Whether a PEAK_CHAIN detection reports itself as a closed ring.
-
-    The flag is the chain's OWN closure slot (slot 3 of the six PEAK_CHAIN
-    slots), measured by the chain lens from the total turning of the chain
-    (the Hopf Umlaufsatz test). It is not inferred from a region.
-    """
-    try:
-        q = det.sigma.quantized
-        if len(q) < 4:
-            return False
-        return float(q[3]) >= 0.5
-    except Exception:
-        return False
+from mechanisms.fixed_features.derived_common import compute_endstopped_map  # noqa: F401  (Phase-2 cutover shim: untouched foreign files still import the legacy path)
 ```
 
-### `perception/chain_polylines.py:587-611` — def `chain_polylines`
+### caller `mechanisms/channels_placemap/continuity.py:289-317` (references `ViewFields`)
 
 ```python
-def chain_polylines(
-    dets: Optional[List[Any]],
-    anchor_positions: Optional[Dict[Any, Any]],
-    with_closure: bool = False,
-) -> Dict[Any, Any]:
-    """anchor -> ordered polyline, one per PEAK_CHAIN (a contour FRAGMENT).
+        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
+    aa = np.asarray(a, dtype=np.float64)
+    bb = np.asarray(b, dtype=np.float64)
+    d2 = (aa - bb) ** 2
+    t = float(temp)
+    if kernel_mode == "legacy":
+        return float(math.exp(-float(np.mean(d2)) / t))
+    return float(np.mean(np.exp(-d2 / t)))
 
-    The chain's member order IS the polyline's order, so the polyline is
-    determined by the field rather than by a drawing routine, and the chain's
-    own closure slot says whether it is a ring. There is no region, no chord
-    envelope and no entity here: a fragment is what it is.
 
-    `with_closure=True` returns `anchor -> (polyline, closed)`.
-    """
-    out: Dict[Any, Any] = {}
-    for det in (dets or ()):
-        pts = chain_polyline(det, anchor_positions)
-        if not pts:
-            continue
-        closed = chain_is_closed(det)
-        if with_closure:
-            out[det.alpha] = (close_polyline(pts, closed), closed)
-        else:
-            out[det.alpha] = pts
-    return out
+def build_channel_geometries(pm: PlaceMap, path: str, *,
+                             top_k: int = TOP_K,
+                             kernel_mode: str = KERNEL_MODE,
+                             edge_graph_mode: str = "hybrid",
+                             view_fields: Optional[frontend.ViewFields] = None
+                             ) -> Dict[str, ChannelGeometry]:
+    """The four typed continuity graphs for one view.
+
+    [Part 4] ``emit_mode="top2"`` DELETED: each source Place keeps its
+    ``top_k`` strongest edges (``"hard"`` sole path; the top-2-per-kind
+    variant was never passed by the runner and only densified graphs).
+    ``kernel_mode`` (default ``per_dim``) selects the agreement kernel.
+    ``edge_graph_mode`` (default ``"hybrid"``): dense local spatial
+    neighbours (LOCAL_K) plus sparse typed long-range links to feature-similar
+    Places (LONG_RANGE_K); ``"all_pairs"`` scans every pair O(n^2) and
+    ``"knn"`` restricts candidates to k=8 nearest spatial neighbors.
+    [Part 4] STRUCTURE typing, additive-first BOUNDARY cue order and
+    the local colour-step threshold are the SOLE path (the opt-in
+    params and legacy fallbacks were deleted): typed STRUCTURE
 ```
 
-### `perception/chain_polylines.py:257-359` — def `order_ring_positions`
+### caller `mechanisms/channels_placemap/placemap.py:1-19` (references `load_view`)
 
 ```python
-def order_ring_positions(pts: List[Tuple[float, float]],
-                         indices: Optional[List[int]] = None,
-                         link_order: Optional[List[int]] = None
-                         ) -> Optional[List[int]]:
-    """Traversal order for a closed ring of points, or None if not a ring.
+"""[M70 / Item 2] The master Place map: one shared map per view.
 
-    Why this exists
-    ---------------
-    A closed ring MUST be read in traversal order. `form_chains` emits a
-    ring in the traversal order of the fundamental cycle it was detected
-    from; the emission order IS the link order ([Ruling 1 / Part B.1]).
-    When a caller has exactly that sequence, pass it as `link_order` and
-    no geometry is consulted. This function exists for producers that
-    do NOT carry the link order: then the contour order is recovered
-    from positions alone, which is impossible to guarantee for a thin
-    outline, so it is best-effort and may return None.
+Salient landmarks (corners / junctions / blobs / peaks) plus non-redundant
+sampling over the view's ACTIVE perception and dense-contrast structure --
+``frontend.load_view`` graph anchors and ``dense_field`` nodes, never a
+background-only scan and never an external mask.  Local patch support is
+``SUPPORT_FRAC`` (12.5%, spec 10-15%) of the perception-derived active object
+extent, pooled as polar rings x angular sectors in each Place's DIRECTED frame.
 
-    Historically (before Part B.1) rings were reported as `sorted(members)`
-    -- index order -- and this function rescued the contour from that. The
-    sorted-members report is gone; the link order is preserved end to end.
+Frame provenance (Directed Frame Rule): ``frame_angle`` and ``theta`` are the
+outward radial vector from the perception-derived centroid -- a directed axis
+by construction, canonical [0, 2*pi).  Two frame modes are selectable:
+``frame_mode="radial"`` (default, shipped behaviour) and
+``frame_mode="polarity_gated"`` (opt-in ablation: gradient polarity wins at
+EVERY radius when the local structure coherence clears the floor).
 
-    Method (no thresholds)
-    ----------------------
-    Each point's two NEAREST neighbours are taken as its ring adjacency.
-    That is parameter-free: there is no distance cutoff to tune, and it
-    reduces exactly to ring topology for any ring sampled finely enough to
-    be a ring at all. Traversal starts at the lowest point under the same
-    (x, y, ...) key form `form_chains` uses for D7 tie-breaking, and the
-    first step goes toward the lower-index of that point's two neighbours.
-
-    [Ruling 1 / Part B.1] `link_order`, when supplied, is the traversal
-    the chain was BUILT with (the emission order of the chaining engine,
-    i.e. the traversal of the contour). Spatial coordinates alone cannot
-    resolve the sequence of a 6 px-wide outline, so when a valid link
-    order is in hand it is used; the geometry below exists only as the
-    fallback for producers that do not carry one. It must be a permutation
-    of the point positions and is accepted only when it passes
-    `_valid_ring_order` (distinct points, simple polygon, positive area,
-    total turning +/-2*pi); otherwise the reconstruction runs as before.
-    No threshold is introduced either way.
-
-    `indices` supplies the FIELD peak index of each entry, used for that
-    tie-break. It defaults to list position, which is only meaningful when
-    the caller is passing a list already in a stable order -- callers that
-    can permute the list must pass the real indices so the break is a
-    function of the data rather than of arrival order. Later steps continue
-    the cycle; where two unvisited continuations tie, the lower index wins,
-    keeping the order deterministic.
-
-    [SPEED] The traversal is a PURE function of (points, indices,
-    link_order) [Build L / #13: the memo key includes link_order], and the
-    four callers that need it (chain_formation, chain_flanks,
-    fragment_ownership, anti_phase) ask for the SAME ring of the SAME chain
-    up to four times per closed chain. The result is therefore memoised on
-    the exact (points, indices, link_order) triple [Build L / #13]. The key is the point coordinates
-    THEMSELVES, not their identity, so a re-derived chain with the same
-    geometry hits the cache; the returned list is a copy, so a consumer that
-    mutated it could not corrupt the cache. The cache is bounded and
-    FIFO-evicted.
-    """
-    n = len(pts)
-    if n < 3:
-        return None
-    if indices is None:
-        indices = list(range(n))
-    if len(indices) != n:
-        return None
-
-    #: [Build L / #13] the memo key MUST include link_order: the
-    #: result is a function of (points, indices, link_order), not of
-    #: (points, indices) alone.  Keying on the pair alone would serve
-    #: a link-order-derived traversal to a geometry-only caller (and
-    #: vice versa) for identical geometry.
-    _lo_key = (tuple(int(i) for i in link_order)
-               if link_order is not None else None)
-    key = (tuple((float(p[0]), float(p[1])) for p in pts),
-           tuple(int(i) for i in indices), _lo_key)
-    cached = _RING_ORDER_CACHE.get(key, _RING_ORDER_MISS)
-    # [Audit] a cache hit on the exact (points, indices, link_order)
-    # key is already the validated answer for this call: return it
-    # cleanly BEFORE re-running _valid_ring_order on a cached
-    # link_order (the validation result cannot differ for the same
-    # key, so the re-check only burned time).
-    if cached is not _RING_ORDER_MISS:
-        return list(cached) if cached is not None else None
-    if link_order is not None:
-        lo = [int(i) for i in link_order]
-        if (len(lo) == n and sorted(lo) == list(range(n))
-                and _valid_ring_order(pts, lo)):
-            order = lo
-            if len(_RING_ORDER_CACHE) >= _RING_ORDER_CACHE_MAX:
-                for k in list(_RING_ORDER_CACHE.keys())[:1]:
-                    _RING_ORDER_CACHE.pop(k, None)
-            _RING_ORDER_CACHE[key] = order
-            return list(order)
-
-    order = _order_ring_positions_uncached(pts, indices)
-    if len(_RING_ORDER_CACHE) >= _RING_ORDER_CACHE_MAX:
-        # FIFO eviction: drop the oldest entry.
-        for k in list(_RING_ORDER_CACHE.keys())[:1]:
-            _RING_ORDER_CACHE.pop(k, None)
-    _RING_ORDER_CACHE[key] = order
-    return list(order) if order is not None else None
+Fovea hook (M70 v2 / section 7): ``region=(cx, cy, extent)`` restricts the
+active anchor population (and therefore ``object_frame``) to a disk of
+radius ``extent / 2`` around ``(cx, cy)``. ``region=None`` uses the full view.
 ```
 
-### `perception/contour_field.py:244-280` — def `field_fingerprint`
-
-```python
-def field_fingerprint() -> Tuple:
-    """Constants that determine field_from_luminance's output.
-
-    Folded into the observation-attached field cache key so a flag/constant
-    change -- or a different input luminance (e.g. grayscale vs colour) -- can
-    never return a stale cached field.
-    """
-    return (
-        _FIELD_FORMULA_VERSION,
-        _FRONT_END_REF_DIAGONAL_PX,
-        _GABOR_N_THETA, _GABOR_N_SF, _GABOR_SF_MIN, _GABOR_SF_MAX,
-        _GABOR_SIGMA_X_FRAC, _GABOR_ASPECT,
-        _GABOR_KERNEL_SIZE_FROM_MAX_SIGMA, _GABOR_KERNEL_MAX,
-        _DIVISIVE_SIGMA, _DIVISIVE_POOL_RADIUS, _DIVISIVE_POOL_SIGMA,
-        # [M57 / 3.4] the orientation-selective divisor's own constants: a change to any of them
-        # changes every normalised response, so no cached field may survive it.
-        float(_p("DIVISIVE_SIGMA_THETA", 1.2)), float(_p("DIVISIVE_SIGMA_SF", 0.8)),
-        float(_p("DIVISIVE_W_SPATIAL", 0.7)), float(_p("DIVISIVE_W_CROSS", 0.3)),
-        bool(getattr(P, "FIELD_DIVISIVE_THETA_SELECTIVE", True)),
-        _AF_LONGITUDINAL_MULT, _AF_PERP_FRAC, _AF_MAX_DELTA_THETA,
-        _AF_SIGMA_THETA, _AF_GAIN,
-        _COCIRCULAR_WIDE_SIGMA_FRAC, _COCIRCULAR_WEIGHT,
-        _CURV_GRAD_FLOOR_FRAC,
-        _CURV_EPS_FRAC,
-        _PEAK_RIDGE_SPACING_FRAC, _SPACING_PERP_FRAC,
-        _PEAK_MIN_INTEGRATION_FRAC, _PEAK_MIN_INTEGRATION_ABS,
-        _FIELD_MIN_INTERIOR_FRAC, _ENDSTOP_MAX_RADIUS_FRAC,
-        _CURVATURE_MAX_RADIUS_FRAC, _FFT_KERNEL_THRESHOLD,
-        _PEAK_BORDER_MARGIN_PX, _RIDGE_NMS_EPS_FRACS,
-        _FIELD_THREADS,
-        float(_p("ENDSTOP_ENERGY_K", 3.0)),
-        float(_p("ENDSTOP_EPS_Q", 0.00595069462503979)),
-        # [T4/PART1] The sub-pixel peak-position flag changes the peak dict
-        # (adds x_sub/y_sub), so it must fold into the cache key or a cached
-        # field would return peaks without the refined positions.
-        bool(_p("FE_SUBPIXEL_PEAK_POS", False)),
-    )
-```
-
-### `perception/contour_field.py:1608-1740` — def `field_from_luminance`
-
-```python
-def field_from_luminance(
-    lum: np.ndarray, scale: Optional[float] = None,
-    v1_triple: Optional[Tuple[np.ndarray, np.ndarray, np.ndarray]] = None,
-) -> Dict:
-    """Run the full field pipeline on a luminance image.
-
-    Returns a dict with: simple, complex, phase, integration,
-    integration_driving, endstop, curvature_signed, bend_angle, peaks, scale,
-    sfs.  The arrays are shared with the one-entry cache (read-only by
-    contract); `peaks` and `sfs` are cloned per call.
-    """
-    lum = np.asarray(lum)
-    # [U25 C11] An empty/3-D/non-finite plane must fail HERE, not inside the
-    # cache key: a NaN luminance poisons the key (NaN != NaN, so every call
-    # misses) and a 3-D plane silently reads as a stack of rows.
-    # [A5#9] An EMPTY plane passes the isfinite test, gives scale = 0 and
-    # reaches GaborBank.build_default(scale=0).
-    if lum.ndim != 2 or lum.size == 0:
-        raise ValueError(
-            "field_from_luminance expects a non-empty 2-D luminance plane, "
-            "got shape %r" % (lum.shape,))
-    if not np.all(np.isfinite(lum)):
-        raise ValueError(
-            "field_from_luminance expects finite luminance (NaN/inf found)")
-    if lum.dtype != np.float32:
-        lum = lum.astype(np.float32)
-    H, W = lum.shape
-    if scale is None:
-        scale = front_end_scale(H, W)
-    scale = float(scale)
-    if not (math.isfinite(scale) and scale > 0.0):
-        raise ValueError("scale must be positive and finite, got %r" % (scale,))
-
-    # [SPEED] Same (luminance, scale, constants) -> same field, by
-    # construction (the field is a pure function of those three).
-    # [M60 / AUDIT A1] The cache key must cover the INPUT ACTUALLY USED.
-    #
-    # Once a caller-supplied triple is accepted, the field is a function of that
-    # triple and not of `lum` alone. Keying on luminance only would serve the
-    # previous triple's field for the same frame -- the same class of bug the
-    # one-entry V1 cache had. The triple contributes a digest of its complex
-    # energy (the array the field is built from).
-    cache_key = _field_cache_key(lum, scale)
-    if v1_triple is not None:
-        # [Build F3 / #10] key on ALL THREE components (simple, complex,
-        # phase), not just complex: the field consumed below is built
-        # from the whole triple (phase drives peak descriptors), so a
-        # triple differing only in simple/phase must not hit this entry.
-        cache_key = cache_key + tuple(
-            hashlib.blake2b(
-                np.ascontiguousarray(np.asarray(comp, dtype=np.float32)
-                                     ).tobytes(), digest_size=16).digest()
-            for comp in v1_triple)
-    hit = _FIELD_CACHE.get(cache_key)
-    if hit is not None:
-        # [U25 C7] The arrays are shared (the consumers only read them); the
-        # peak dicts AND the sfs list are cloned, so a consumer that mutated
-        # either cannot corrupt the cached field.
-        return _clone_result(hit)
-
-    # [A5#2] Fetch the bank WITHOUT passing it on: `v1_responses` uses the O5
-    # raw-response cache only for the DEFAULT bank, and passing `bank=` made
-    # every call miss it, recomputing 120 convolutions per frame.
-    bank = _get_bank(scale)
-    _check_field_bank(bank)
-    # [M60 / AUDIT A1] A TRIPLE THE OBSERVATION ALREADY OWNS WINS.
-    #
-    # `v1_responses` consults `_V1_RESPONSE_CACHE`, a ONE-ENTRY dict that clears
-    # itself on every write. The settle loop's throwaway coarse pass evicted the
-    # full-resolution entry, so this call missed the cache and recomputed the
-    # contour field from LUMINANCE ONLY -- silently discarding the chromatic
-    # max-combine the front end had already computed, and making isoluminant
-    # boundaries invisible to CONTOUR_PEAK, PEAK_CHAIN, BorderOwnership, Corner
-    # and RegionShape. The observation's own triple cannot be evicted by another
-    # object's constructor, so when it is available it is used directly.
-    #
-    # The arrays are contractually read-only here (the same contract the one-entry
-    # cache already relies on): consumers read simple/complex/phase and never
-    # mutate them, and `_clone_result` clones the peak dicts and sfs list per call.
-    if v1_triple is not None:
-        _s, _c, _p = (np.asarray(x, dtype=np.float32) for x in v1_triple)
-        # A triple measured on a different frame is not this frame's field: fall
-        # back rather than serve a field at the wrong resolution. The spatial
-        # axes are the LAST two for both arrays (simple is
-        # (n_theta, n_sf, 2, H, W), complex/phase are (n_theta, n_sf, H, W)).
-        if _c.shape[-2:] == (H, W) and _s.shape[-2:] == (H, W):
-            simple, complex_raw, phase = _s, _c, _p
-        else:
-            simple, complex_raw, phase = v1_responses(lum, scale=scale)
-    else:
-        simple, complex_raw, phase = v1_responses(lum, scale=scale)
-    # [M57 / 3.4] THE ARM IS THE DECLARED SWITCH, not a bare default: the flat sum is the
-    # measurement arm (what the tree did before the repair) and the orientation-selective pool is
-    # the shipped one.  Reading it here is what makes an A/B on the same frame possible.
-    complex_ = divisive_normalize(
-        complex_raw, scale=scale,
-        theta_selective=bool(getattr(P, "FIELD_DIVISIVE_THETA_SELECTIVE", True)))
-
-    sfs = np.geomspace(
-        _GABOR_SF_MIN / max(scale, 1e-6),
-        _GABOR_SF_MAX / max(scale, 1e-6),
-        _GABOR_N_SF,
-    ).astype(np.float32)
-    wavelength_mean = _median_wavelength(sfs)
-    cocirc = cocircular_context(complex_, wavelength_mean)
-
-    integration, endstop, integration_driving = integration_field(
-        complex_, sfs, cocircular_wide=cocirc,
-    )
-    curvature_signed, bend_angle = curvature_field(
-        integration, wavelength_mean, lum=lum)
-    peaks = extract_peaks(
-        integration, endstop, curvature_signed, bend_angle,
-        complex_, phase, sfs,
-        border_margin_px=_border_margin_px(bank),
-        raw_energy=complex_raw,
-    )
-    result = {
-        "simple": simple,
-        "complex": complex_,
-        "phase": phase,
-        "integration": integration,
-        "integration_driving": integration_driving,
-        "endstop": endstop,
-        "curvature_signed": curvature_signed,
-        "bend_angle": bend_angle,
-        "peaks": peaks,
-        "scale": float(scale),
-        "sfs": sfs.tolist(),
-    }
-    _FIELD_CACHE.clear()
-    _FIELD_CACHE[cache_key] = result
-    return _clone_result(result)
-```
-
-### `perception/contour_field.py:339-343` — def `front_end_scale`
-
-```python
-def front_end_scale(h: int, w: int) -> float:
-    """Image-diagonal ratio versus the reference. 1.0 at 256x256."""
-    return math.hypot(float(h), float(w)) / max(
-        _FRONT_END_REF_DIAGONAL_PX, 1e-6
-    )
-```
-
-### `perception/contour_field.py:433-473` — def `v1_responses`
-
-```python
-def v1_responses(
-    lum: np.ndarray,
-    scale: float = 1.0,
-    bank: Optional[GaborBank] = None,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """V1 simple, complex, and phase responses.
-
-    simple  : (n_theta, n_sf, 2, H, W) float32 — even and odd
-    complex : (n_theta, n_sf, H, W)    float32 — sqrt(even^2 + odd^2)
-    phase   : (n_theta, n_sf, H, W)    float32 — atan2(odd, even)
-    """
-    # [U25 C8] One bank helper, and the raw-response cache is only valid for
-    # the DEFAULT bank: its key is (luminance, scale, parameter fingerprint) and
-    # carries no identity for a caller-supplied bank, so caching a custom bank's
-    # triple would serve the default bank's response for the same luminance.
-    bank = _get_bank(scale, bank)
-    n_theta, n_sf, n_phase = bank.kernels.shape[:3]
-    H, W = lum.shape
-    simple = np.zeros((n_theta, n_sf, n_phase, H, W), dtype=np.float32)
-    tasks = [
-        (it, isf, ip)
-        for it in range(n_theta)
-        for isf in range(n_sf)
-        for ip in range(n_phase)
-    ]
-    workers = min(_FIELD_THREADS, len(tasks)) if tasks else 1
-    if workers > 1:
-        def _convolve_one(task: Tuple[int, int, int]) -> None:
-            simple[task] = _convolve_same(lum, bank.kernels[task])
-        with ThreadPoolExecutor(max_workers=workers) as ex:
-            list(ex.map(_convolve_one, tasks))
-    else:
-        for task in tasks:
-            simple[task] = _convolve_same(lum, bank.kernels[task])
-    complex_ = np.sqrt(
-        simple[:, :, 0].astype(np.float32) ** 2
-        + simple[:, :, 1].astype(np.float32) ** 2
-    )
-    phase = np.arctan2(simple[:, :, 1], simple[:, :, 0])
-    out = (simple, complex_.astype(np.float32), phase.astype(np.float32))
-    return out
-```
-
-### `perception/contour_peak.py:198-332` — def `peaks_to_contour_peak_detections`
-
-```python
-def peaks_to_contour_peak_detections(
-    peaks: List[Dict],
-    anchor_allocator: Callable[[int, int], Any],
-    anchor_positions: Dict,
-    extraction_scale: float,
-    preserve_input_order: bool = False,
-    t: int = 0,
-) -> List[Detection]:
-    """Field peak dicts -> one CONTOUR_PEAK Detection per peak.
-
-    Anchor is supplied by `anchor_allocator(y, x)`; the caller owns the
-    allocator and `anchor_positions`. `anchor_positions` is written here only so
-    that later callers (e.g. Position detections) can share the same anchors.
-
-    `extraction_scale` is accepted for signature compatibility with the other
-    adapters and is NOT used: CONTOUR_PEAK carries no spatial extent, and the
-    bin edges above are absolute rather than scale-relative so that a peak
-    means the same thing at every image size.
-    """
-    # Chain membership refers to the original field-list index, not sorted order.
-    ordered = list(peaks) if preserve_input_order else sorted(
-        peaks,
-        key=lambda p: (int(p.get("y", 0)), int(p.get("x", 0)),
-                       float(p.get("theta", 0.0))),
-    )
-
-    out: List[Detection] = []
-    for pk in ordered:
-        y = int(pk.get("y", 0))
-        x = int(pk.get("x", 0))
-        anchor = anchor_allocator(y, x)
-        if anchor is None:
-            continue
-
-        # [T4/PART1] Sub-pixel position when FE_SUBPIXEL_PEAK_POS is on.
-        # The anchor identity stays the integer grid site (anchor_allocator
-        # above); only the (x, y) written to the position map is the
-        # parabolic-interpolated maximum of the response field.
-        if bool(getattr(P, "FE_SUBPIXEL_PEAK_POS", False)):
-            _px = float(pk.get("x_sub", x))
-            _py = float(pk.get("y_sub", y))
-        else:
-            _px = float(x)
-            _py = float(y)
-        anchor_positions[anchor] = (_px, _py)
-
-        theta_idx = int(pk.get("theta_idx", 0)) % 12
-        sf_idx = int(pk.get("sf_idx", 0))
-        phase_bin = int(pk.get("phase_bin", 0)) % 4
-        # [P1-7] THE END-STOP SLOT IS AN INDEX, NOT A GRADIENT.
-        #
-        # The field's end-stop array is GRADED (the normalised |forward -
-        # backward| of the terminator's channel); the slot's flag says only
-        # "this terminator is above half its channel's asymmetry". The
-        # graded magnitude is computed by the field and carried on the peak
-        # ("endstop_magnitude"), so the flag is the INDEX of a measurement
-        # the system holds, not a stand-in for one.
-        #
-        # The POPULATION cannot carry it yet: the class' population layout
-        # (core.registries.POPULATION_AXES) declares one axis per graded
-        # quantity and is owned by core/registries.py, which this mission
-        # does not edit. Appending an axis from the emitter would (a) make
-        # `population_for_bins("CONTOUR_PEAK", ...)` zip the axes onto the
-        # bins in the WRONG order (the bins' order is theta, sf, curvature,
-        # bend, phase, end-stop, strength, coherence -- the axes' order is
-        # not that), and (b) silently disable the graded comparison for the
-        # class (the layout arity would disagree). The measurement is
-        # therefore carried on the peak and available to every reader of
-        # the peak dict; the flag stays the index.
-        endstop_flag = 1 if int(pk.get("endstop_flag", 0)) else 0
-        # Curvature is a SIGNED axis over [-CURV_CLIP, +CURV_CLIP]; the centre is
-        # continuous and the bin is its floor (population + index agree).
-        curv_bin = _floor_bin(
-            _signed_center(pk.get("signed_curvature"), CURV_CLIP, N_CURV_BINS),
-            N_CURV_BINS)
-        bend_bin = _floor_bin(
-            _unsigned_center(pk.get("bend_angle"), BEND_CLIP, N_BEND_BINS),
-            N_BEND_BINS)
-        strength_bin = _floor_bin(
-            _unsigned_center(pk.get("integration_strength"), STRENGTH_CLIP,
-                             N_STRENGTH_BINS), N_STRENGTH_BINS)
-        coherence_bin = _floor_bin(
-            _unsigned_center(pk.get("coherence"), COHERENCE_CLIP,
-                             N_COHERENCE_BINS), N_COHERENCE_BINS)
-
-        quantized = (
-            float(theta_idx),
-            float(sf_idx),
-            float(curv_bin),
-            float(bend_bin),
-            float(phase_bin),
-            float(endstop_flag),
-            float(strength_bin),
-            float(coherence_bin),
-        )
-
-        sigma = TypedSignature(
-            kind="CANONICAL",
-            class_=CLASS_PEAK,
-            relation=RELATION_PEAK,
-            quantized=quantized,
-            population=build_peak_population(pk),
-        )
-
-        # z is a CONFIDENCE in [0, 1]. The raw field value is NOT normalised:
-        # measured over 2643 peaks from 5 real ETH-80 images it runs from
-        # 0.029 (min) through 17.015 (p50) to 25.446 (max), so clamping it
-        # to [0, 1] reported z = 1.0 for EVERY peak -- a constant, not a
-        # confidence. The confidence is now the measured strength normalised
-        # by the range the field actually produces:
-        # core.registries.CONTOUR_PEAK_STRENGTH_Z_SCALE = 25.0, the measured
-        # upper bound rounded down, so a peak at or above the observed
-        # maximum saturates at z = 1.0 and the median peak (17.0) reports
-        # z ~ 0.68.
-        # The strength SLOT's own clip (STRENGTH_CLIP = 20.0) is untouched:
-        # the bin edge is a question about the measurement's resolution, the
-        # confidence is a question about how much evidence there is.
-        strength = pk.get("integration_strength", 0.0)
-        if not isinstance(strength, (int, float)) or \
-                not math.isfinite(float(strength)):
-            strength = 0.0
-        z = float(min(max(strength / CONTOUR_PEAK_STRENGTH_Z_SCALE,
-                          Z_CLAMP_LO), Z_CLAMP_HI))
-
-        out.append(Detection(
-            k=K_PEAK,
-            source_layer=1,
-            scale=0,
-            sigma=sigma,
-            alpha=anchor,
-            z=z,
-            t=t,
-            rho=(("entity", anchor, 0, "+"),),
-        ))
-    return out
-```
-
-### `perception/contour_structure.py:168-228` — def `_detect_t_junctions`
-
-```python
-def _detect_t_junctions(
-    regions: List[Dict[str, Any]],
-) -> List[Tuple[int, int, Tuple[float, float], float]]:
-    """[v9] Geometric T-junction detection. Returns
-    [(stem_region_idx, top_region_idx, contact_point, confidence)]."""
-    tjs: List[Tuple[int, int, Tuple[float, float], float]] = []
-    for i, r_stem in enumerate(regions):
-        poly_stem = r_stem.get("boundary_polyline", [])
-        if not poly_stem or len(poly_stem) < 2:
-            continue
-        for is_start in (True, False):
-            pt = poly_stem[0] if is_start else poly_stem[-1]
-            tan_stem_in = _tangent_at(poly_stem, at_start=is_start)
-            tan_stem_out = (tan_stem_in + math.pi) % (2.0 * math.pi)
-            for j, r_top in enumerate(regions):
-                if i == j:
-                    continue
-                poly_top = r_top.get("boundary_polyline", [])
-                if not poly_top or len(poly_top) < 2:
-                    continue
-                top_arc = _polyline_arc_length(poly_top)
-                if top_arc < P.T_JUNCTION_MIN_FOREIGN_ARC:
-                    continue
-                best_d = float("inf")
-                best_idx = -1
-                for k, q in enumerate(poly_top):
-                    dd = math.sqrt(
-                        (pt[0] - q[0]) ** 2 + (pt[1] - q[1]) ** 2
-                    )
-                    if dd < best_d:
-                        best_d = dd
-                        best_idx = k
-                if best_d > P.T_JUNCTION_MAX_GAP:
-                    continue
-                lo = max(0, best_idx - 3)
-                hi = min(len(poly_top) - 1, best_idx + 3)
-                if hi - lo < 1:
-                    continue
-                p_lo, p_hi = poly_top[lo], poly_top[hi]
-                tan_top = math.atan2(
-                    p_hi[1] - p_lo[1], p_hi[0] - p_lo[0]
-                )
-                ang = abs(_angle_diff(tan_stem_out, tan_top))
-                ang = min(ang, math.pi - ang)
-                perp_dev = abs(ang - math.pi / 2.0)
-                if perp_dev > P.T_JUNCTION_MAX_PERP_DEV:
-                    continue
-                gap_conf = 1.0 - best_d / P.T_JUNCTION_MAX_GAP
-                perp_conf = 1.0 - perp_dev / P.T_JUNCTION_MAX_PERP_DEV
-                len_conf = min(
-                    1.0, top_arc / (2.0 * P.T_JUNCTION_MIN_FOREIGN_ARC)
-                )
-                confidence = gap_conf * perp_conf * len_conf
-                if confidence < P.OCCLUSION_MIN_CONFIDENCE:
-                    continue
-                contact_pt = (
-                    (pt[0] + poly_top[best_idx][0]) / 2.0,
-                    (pt[1] + poly_top[best_idx][1]) / 2.0,
-                )
-                tjs.append((i, j, contact_pt, confidence))
-    return tjs
-```
-
-### `perception/contour_structure.py:230-414` — def `_detect_vertex_junctions`
-
-```python
-def _detect_vertex_junctions(
-    regions: List[Dict[str, Any]], *, scale: float = 1.0
-) -> List[Tuple[str, Tuple[float, float], float]]:
-    """[Build C1] Geometric 3D-vertex / corner junction detection over the
-    observation's own boundary polylines.
-
-    Returns ``[(subtype, contact_point, confidence)]`` with subtype in
-    ``{"Y", "L", "ARROW"}``.  Every candidate is read from contour geometry:
-
-    * ``L`` -- one polyline turns sharply with support on both arms, OR two
-      contour endpoints meet at a non-collinear angle;
-    * ``Y`` -- three contour arms converge at one point with no collinear pair
-      and every angular gap <= pi;
-    * ``ARROW`` -- three arms converge with one gap > pi (all arms in one
-      half-plane, a crow's foot).
-
-    Three-arm clusters with a collinear pair are T-junctions and are left to
-    :func:`_detect_t_junctions`.  Coordinates follow the boundary polyline
-    convention ``(x, y)``; pixel thresholds scale with the front-end scale.
-    """
-    sc = max(float(scale), 1e-3)
-    span = max(2, int(round(6.0 * sc)))
-    join_tol = max(4.0, 10.0 * sc)
-    min_arm = max(2.0, 3.0 * sc)
-    turn_min = 0.45                      # rad (~26 deg)
-    arm_cluster_tol = 0.35               # rad (~20 deg)
-    collinear_tol = 0.35                 # rad (~20 deg)
-    min_conf = 0.30
-
-    lines: List[Tuple[int, List[Tuple[float, float]], bool]] = []
-    for idx, region in enumerate(regions):
-        if not isinstance(region, dict):
-            continue
-        raw = region.get("boundary_polyline")
-        if not raw or len(raw) < 4:
-            continue
-        pts: List[Tuple[float, float]] = []
-        for p in raw:
-            try:
-                x, y = float(p[0]), float(p[1])
-            except (TypeError, ValueError, IndexError):
-                continue
-            if math.isfinite(x) and math.isfinite(y):
-                pts.append((x, y))
-        if len(pts) < 4:
-            continue
-        closed = (math.hypot(pts[0][0] - pts[-1][0],
-                             pts[0][1] - pts[-1][1]) <= 1e-6
-                  or bool(region.get("is_closed")))
-        lines.append((idx, pts, closed))
-
-    cands: List[Tuple[str, float, float, float]] = []   # subtype, x, y, conf
-
-    # 1. Interior sharp bends on each polyline -> L.
-    for _idx, pts, _closed in lines:
-        n = len(pts)
-        if n < 2 * span + 1:
-            continue
-        for i in range(span, n - span):
-            ax = pts[i][0] - pts[i - span][0]
-            ay = pts[i][1] - pts[i - span][1]
-            bx = pts[i + span][0] - pts[i][0]
-            by = pts[i + span][1] - pts[i][1]
-            la = math.hypot(ax, ay)
-            lb = math.hypot(bx, by)
-            if la < min_arm or lb < min_arm:
-                continue
-            turn = math.atan2(abs(ax * by - ay * bx), ax * bx + ay * by)
-            if turn < turn_min:
-                continue
-            conf = min(1.0, turn / (math.pi / 3.0))
-            cands.append(("L", pts[i][0], pts[i][1], float(conf)))
-
-    # 2. Endpoint convergence clusters -> L / Y / ARROW.
-    ends: List[Tuple[float, float, float, int]] = []    # x, y, outward ang, line
-    arm_span = max(2, min(span, 3))
-    for idx, pts, closed in lines:
-        if closed:
-            continue
-        arc = _polyline_arc_length([(int(p[0]), int(p[1])) for p in pts])
-        if arc < max(2.0, 4.0 * sc):
-            continue
-        for at_start in (True, False):
-            if at_start:
-                p = pts[0]
-                q = pts[min(arm_span, len(pts) - 1)]
-            else:
-                p = pts[-1]
-                q = pts[max(0, len(pts) - 1 - arm_span)]
-            dx, dy = p[0] - q[0], p[1] - q[1]
-            if math.hypot(dx, dy) < 1e-9:
-                continue
-            # Outward direction: from the contour interior toward the endpoint.
-            ang = math.atan2(dy, dx) % (2.0 * math.pi)
-            ends.append((float(p[0]), float(p[1]), float(ang), int(idx)))
-    ends.sort(key=lambda e: (round(e[0], 6), round(e[1], 6),
-                             round(e[2], 6), e[3]))
-
-    m = len(ends)
-    parent = list(range(m))
-
-    def _find(a: int) -> int:
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def _union(a: int, b: int) -> None:
-        ra, rb = _find(a), _find(b)
-        if ra != rb:
-            parent[max(ra, rb)] = min(ra, rb)
-
-    for i in range(m):
-        for j in range(i + 1, m):
-            if ends[i][3] == ends[j][3]:
-                continue
-            if math.hypot(ends[i][0] - ends[j][0],
-                          ends[i][1] - ends[j][1]) <= join_tol:
-                _union(i, j)
-    groups: Dict[int, List[int]] = {}
-    for i in range(m):
-        groups.setdefault(_find(i), []).append(i)
-
-    for root in sorted(groups):
-        grp = groups[root]
-        if len(grp) < 2:
-            continue
-        xs = [ends[k][0] for k in grp]
-        ys = [ends[k][1] for k in grp]
-        cx = sum(xs) / len(xs)
-        cy = sum(ys) / len(ys)
-        # Merge duplicate/parallel arm directions (same side of the point).
-        arms: List[float] = []
-        for k in grp:
-            a = ends[k][2]
-            if any(abs(math.atan2(math.sin(a - b), math.cos(a - b)))
-                   < arm_cluster_tol for b in arms):
-                continue
-            arms.append(a)
-        n_arms = len(arms)
-        if n_arms < 2 or n_arms > 3:
-            continue
-        arms.sort()
-        gaps = [((arms[(i + 1) % n_arms] - arms[i]) % (2.0 * math.pi))
-                for i in range(n_arms)]
-        mean_d = sum(math.hypot(x - cx, y - cy)
-                     for x, y in zip(xs, ys)) / len(grp)
-        compact = max(0.0, min(1.0, 1.0 - mean_d / max(join_tol, 1e-9)))
-        compact_factor = 0.75 + 0.25 * compact
-        if n_arms == 2:
-            bend = min(gaps[0], 2.0 * math.pi - gaps[0])
-            # Nearly opposite arms are a broken straight continuation, not a vertex.
-            if bend > math.pi - collinear_tol:
-                continue
-            dev = math.pi - bend
-            conf = min(1.0, dev / (math.pi / 3.0)) * compact_factor
-            if conf >= min_conf:
-                cands.append(("L", cx, cy, float(conf)))
-        else:  # n_arms == 3
-            # A collinear pair is a T-junction (handled by _detect_t_junctions).
-            if any(abs(g - math.pi) < collinear_tol for g in gaps):
-                continue
-            balance = min(gaps) / (2.0 * math.pi / 3.0)
-            conf = min(1.0, 0.4 + 0.6 * balance) * compact_factor
-            if max(gaps) > math.pi + collinear_tol:
-                subtype = "ARROW"
-            else:
-                subtype = "Y"
-            if conf >= min_conf:
-                cands.append((subtype, cx, cy, float(conf)))
-
-    # 3. Deterministic non-maximum suppression (keep highest confidence).
-    prio = {"Y": 2, "ARROW": 2, "L": 1}
-    cands.sort(key=lambda c: (-round(c[3], 9), -prio.get(c[0], 0),
-                              round(c[2], 6), round(c[1], 6), c[0]))
-    nms_r = max(2.5, 5.0 * sc)
-    kept: List[Tuple[str, Tuple[float, float], float]] = []
-    for subtype, x, y, conf in cands:
-        if conf < min_conf:
-            continue
-        if any(math.hypot(x - kx, y - ky) <= nms_r
-               for _s, (kx, ky), _c in kept):
-            continue
-        kept.append((subtype, (float(x), float(y)), float(conf)))
-    return kept
-```
-
-### `perception/contour_structure.py:429-625` — def `_extract_association_field_contours`
-
-```python
-def _extract_association_field_contours(
-    complex_energy: np.ndarray,
-    bank_theta: np.ndarray,
-    bank_sf: np.ndarray,
-    h: int,
-    w: int,
-) -> List[Dict[str, Any]]:
-    """Extract continuous curvilinear contours from oriented energy via association fields.
-
-    Field, Hayes & Hess (1993): Collinear and co-circular integration along
-    the edge tangent ridge (orthogonal to Gabor carrier orientation).
-
-    [Scale-relative] Pixel-denominated constants (sigma_dist, min_length,
-    max_seeds, closure distance) are scaled by _front_end_scale(h, w); the
-    normalised/angular ones are resolution-independent and left as-is.
-    """
-    scale = _front_end_scale(h, w)
-    min_len = getattr(P, "CONTOUR_MIN_LENGTH", 12) * scale
-    s_theta = getattr(P, "CONTOUR_SIGMA_THETA", 0.45)
-    s_dist = getattr(P, "CONTOUR_SIGMA_DIST", 3.5) * scale
-    p_cos = getattr(P, "CONTOUR_COS_POWER", 2.0)
-    s_thresh = getattr(P, "CONTOUR_STRENGTH_THRESHOLD", 0.12)
-    max_steps = getattr(P, "CONTOUR_MAX_TRACING_STEPS", 350)
-    max_seeds = max(1, int(round(getattr(P, "CONTOUR_MAX_SEEDS", 180) * scale)))
-
-    nt = len(bank_theta)
-
-    # 1. Energy pooling and dominant carrier orientation
-    energy_over_sf = complex_energy.max(axis=1)  # (nt, H, W)
-    strength_map = energy_over_sf.max(axis=0).astype(np.float64)  # (H, W)
-    carrier_idx = np.argmax(energy_over_sf, axis=0)  # (H, W)
-
-    # [Front-end fix 2026-10-10] Global-max normalisation let the frame-edge
-    # convolution artifacts (the reflect-padded lowest-SF kernel manufactures
-    # ridges at ~3*sigma_x inside the border) set the reference, so a small
-    # object's edge energy was diluted below CONTOUR_STRENGTH_THRESHOLD and it
-    # vanished entirely -- measured on the synthetic zoom sweep: a disc at
-    # r <= 0.20 of a 256^2 frame yielded ZERO contours. Normalise against a
-    # high percentile of the INTERIOR, with the border margin taken from the
-    # lowest-SF kernel's support (scale-relative via _front_end_scale).
-    sf_min = float(np.min(bank_sf)) if len(bank_sf) else P.GABOR_SF_MIN
-    # bank_sf is already scale-adjusted by GaborBank.build_default(scale), so
-    # this is the EFFECTIVE kernel sigma in pixels at this resolution.
-    sigma_min = P.GABOR_SIGMA_X_FRAC / max(sf_min, 1e-6)
-    margin = int(max(1, math.ceil(3.0 * sigma_min)))
-    margin = min(margin, max(1, (min(h, w) - 1) // 2))
-    interior = strength_map[margin:h - margin, margin:w - margin]
-    if interior.size == 0:
-        interior = strength_map
-    s_ref = float(np.percentile(interior, P.CONTOUR_INTERIOR_PERCENTILE))
-    if s_ref < 1e-9:
-        s_ref = float(strength_map.max())
-    # [front-end fix, gate 1] Absolute floor. A percentile reference has no
-    # notion of "is there structure at all": on a uniform field it normalises
-    # numerical noise into ridges. Measured on a blank 256^2 frame the interior
-    # p99.5 is 6.9e-07 while the hardest real small object is 2.75e-01, so the
-    # floor separates the two by ~5 orders of magnitude.
-    if s_ref < P.CONTOUR_MIN_ABS_STRENGTH:
-        return []
-    strength_norm = strength_map / s_ref
-
-    # 2. THE BANK'S INDEX IS THE TANGENT.  [STAGE 7 / PHASE 1]
-    # The dominant channel's angle, AS THE INDEX STANDS, is the boundary
-    # TANGENT on this bank: measured against renderer truth on 18 synthetic
-    # scenes it is a median 0.0 deg from the true tangent on every
-    # axis-aligned scene (single_box 0.0, f_box_b 0.0, box_over_box 0.0) and
-    # 14-45 deg on the curved ones, where a 15-deg channel quantises a
-    # tangent that moves across the aperture; adding pi/2 gives a median
-    # 49.5 deg with 3 % under 20 deg (diagnostics/results/
-    # phase7_p1_tangent_before.txt / phase7_p1_tangent.txt).
-    # The old line added pi/2 ("the Gabor carrier is normal"), which made
-    # every traced polyline run ACROSS its edge: the polylines' own local
-    # direction was a median 90.0 deg from truth, which is where the
-    # fragment's chord -- and so `tau_angle` and the stream-2 channel index
-    # -- got a constant quarter turn.  Nothing downstream is patched for it;
-    # the tracer now follows the ridge it was already following.
-    carrier_rad = carrier_idx.astype(np.float64) * (math.pi / float(nt))
-    tangent_rad = carrier_rad % math.pi
-
-    # 3. Dense Non-Maximum Suppression with bounded seed budget
-    local_max = maximum_filter(strength_norm, size=3)
-    ridge_mask = (strength_norm == local_max) & (strength_norm >= s_thresh)
-
-    ys, xs = np.where(ridge_mask)
-    if len(xs) == 0:
-        return []
-
-    ridge_seeds = [(int(x), int(y), float(strength_norm[y, x])) for x, y in zip(xs, ys)]
-    ridge_seeds.sort(key=lambda s: -s[2])
-    ridge_seeds = ridge_seeds[:max_seeds]
-
-    used = np.zeros((h, w), dtype=bool)
-    contours: List[Dict[str, Any]] = []
-
-    neighbor_offsets = [
-        (1, 0), (-1, 0), (0, 1), (0, -1),
-        (1, 1), (1, -1), (-1, 1), (-1, -1),
-    ]
-
-    def _trace_branch(start_x: int, start_y: int, heading_angle: float) -> Tuple[List[Tuple[int, int]], List[float], List[float]]:
-        path: List[Tuple[int, int]] = []
-        thetas: List[float] = []
-        strengths: List[float] = []
-
-        cx, cy = start_x, start_y
-        curr_heading = heading_angle
-
-        for _ in range(max_steps):
-            best_next = None
-            best_w = 0.0
-            best_heading = curr_heading
-
-            for dx, dy in neighbor_offsets:
-                nx, ny = cx + dx, cy + dy
-                if not (0 <= nx < w and 0 <= ny < h) or used[ny, nx]:
-                    continue
-                if strength_norm[ny, nx] < (s_thresh * 0.4):
-                    continue
-
-                step_dist = math.hypot(dx, dy)
-                step_dir = math.atan2(dy, dx)
-
-                # Forward cone check: must step in forward hemisphere
-                d_head = abs((step_dir - curr_heading + math.pi) % (2.0 * math.pi) - math.pi)
-                if d_head > (math.pi / 2.0):
-                    continue
-
-                # Tangent agreement (axial mod pi)
-                n_tangent = tangent_rad[ny, nx]
-                d_theta = _axial_angle_diff(n_tangent, curr_heading)
-
-                # Association field equation
-                w_assoc = (
-                    math.exp(-(d_theta ** 2) / (s_theta ** 2))
-                    * math.exp(-(step_dist ** 2) / (s_dist ** 2))
-                    * (max(0.0, math.cos(d_head)) ** p_cos)
-                    * float(strength_norm[ny, nx])
-                )
-
-                if w_assoc > best_w:
-                    best_w = w_assoc
-                    best_next = (nx, ny)
-                    best_heading = step_dir
-
-            if best_next is None or best_w < 0.05:
-                break
-
-            nx, ny = best_next
-            path.append((nx, ny))
-            thetas.append(float(tangent_rad[ny, nx]))
-            strengths.append(float(strength_norm[ny, nx]))
-            used[ny, nx] = True
-
-            cx, cy = nx, ny
-            curr_heading = best_heading
-
-        return path, thetas, strengths
-
-    for sx, sy, _ in ridge_seeds:
-        if used[sy, sx]:
-            continue
-
-        used[sy, sx] = True
-        tan_0 = tangent_rad[sy, sx]
-
-        # Trace both branches starting from seed
-        fwd_pts, fwd_th, fwd_st = _trace_branch(sx, sy, tan_0)
-        bwd_pts, bwd_th, bwd_st = _trace_branch(sx, sy, (tan_0 + math.pi) % (2.0 * math.pi))
-
-        full_pts = list(reversed(bwd_pts)) + [(sx, sy)] + fwd_pts
-        full_th = list(reversed(bwd_th)) + [float(tan_0)] + fwd_th
-        full_st = list(reversed(bwd_st)) + [float(strength_norm[sy, sx])] + fwd_st
-
-        if len(full_pts) < min_len:
-            continue
-
-        d_close = math.hypot(full_pts[0][0] - full_pts[-1][0], full_pts[0][1] - full_pts[-1][1])
-        is_closed = (d_close <= 3.0 * scale and len(full_pts) >= 16)
-        if is_closed:
-            full_pts.append(full_pts[0])
-            full_th.append(full_th[0])
-            full_st.append(full_st[0])
-
-        arc_len = sum(
-            math.hypot(full_pts[i+1][0] - full_pts[i][0], full_pts[i+1][1] - full_pts[i][1])
-            for i in range(len(full_pts) - 1)
-        )
-
-        contours.append({
-            "polyline": full_pts,
-            "theta_profile": full_th,
-            "strength_profile": full_st,
-            "length": float(arc_len),
-            "is_closed": bool(is_closed),
-        })
-
-    return contours
-```
-
-### `perception/contour_structure.py:417-427` — def `_front_end_scale`
-
-```python
-def _front_end_scale(h: int, w: int) -> float:
-    """Scale of this frame relative to the calibrated reference resolution.
-
-    Pixel-denominated front-end thresholds are multiplied by this factor and
-    the Gabor cycles-per-pixel band is divided by it, so the same physical
-    tuning holds at any resolution. 1.0 at the 256x256 reference frame, so
-    behaviour there is unchanged. See the note on
-    P.FRONT_END_REF_DIAGONAL_PX for the A/B/C experiment that motivated this.
-    """
-    ref = float(getattr(P, "FRONT_END_REF_DIAGONAL_PX", 362.0386719678744))
-    return math.hypot(float(h), float(w)) / max(ref, 1e-6)
-```
-
-### `perception/contour_structure.py:28-44` — def `_local_edge_at`
-
-```python
-def _local_edge_at(lum, cy, cx):
-    """(contrast, polarity, sharpness, orientation) at one pixel."""
-    h, w = lum.shape
-
-    def at(y, x):
-        return lum[max(0, min(h - 1, y)), max(0, min(w - 1, x))]
-
-    gx = (at(cy, cx + 1) - at(cy, cx - 1)) * 0.5
-    gy = (at(cy + 1, cx) - at(cy - 1, cx)) * 0.5
-    contrast = math.sqrt(gx * gx + gy * gy)
-    gxx = at(cy, cx + 1) - 2 * at(cy, cx) + at(cy, cx - 1)
-    gyy = at(cy + 1, cx) - 2 * at(cy, cx) + at(cy - 1, cx)
-    lap = gxx + gyy
-    polarity = 1.0 if lap < 0 else -1.0
-    sharpness = min(1.0, abs(lap) / (contrast + 1e-6))
-    orient = math.atan2(gy, gx) % math.pi
-    return (contrast, polarity, sharpness, orient)
-```
-
-### `perception/depth.py:23-34` — def `_extract_member_anchors`
-
-```python
-def _extract_member_anchors(det: Detection) -> List[Any]:
-    """Observation anchors of a higher-tier detection's members, in rho
-    ordinal order."""
-    pairs: List[Tuple[int, bytes, Any]] = []
-    for role in det.rho:
-        if not role or role[0] != "member":
-            continue
-        if len(role) < 3 or not isinstance(role[2], int):
-            continue
-        pairs.append((role[2], serialize_value(role[1]), role[1]))
-    pairs.sort(key=lambda p: (p[0], p[1]))
-    return [a for _, _, a in pairs]
-```
-
-### `perception/depth.py:116-172` — def `spatial_clustering`
-
-```python
-def spatial_clustering(
-    dets: List[Detection],
-    anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
-    radius: float,
-    unpositioned: str = "drop",
-) -> List[List[Detection]]:
-    """Connected components by spatial proximity.
-
-    A detection whose anchor has no position cannot be placed in any
-    component.  ``unpositioned="drop"`` (the historical behaviour) omits it
-    from the output; ``"singleton"`` returns it as its own one-member
-    component so the caller can see it was not clustered.  Either way the
-    choice is now explicit instead of an unlogged ``continue``.
-    """
-    if unpositioned not in ("drop", "singleton"):
-        raise ValueError("unpositioned must be 'drop' or 'singleton'")
-    if not dets:
-        return []
-    if not anchor_positions:
-        # [U30 D6] An empty position table cannot place ANY detection:
-        # "singleton" yields one one-member component per detection;
-        # "drop" yields nothing.  Never fall back to "all dets as one
-        # component" — that binds mutually unplaceable detections.
-        if unpositioned == "singleton":
-            return [[d] for d in dets]
-        return []
-    components: List[List[Detection]] = []
-    assigned: Set[Detection] = set()
-    for d in dets:
-        if d in assigned:
-            continue
-        pos = anchor_positions.get(d.alpha)
-        if pos is None or len(pos) < 2:
-            if unpositioned == "singleton":
-                assigned.add(d)
-                components.append([d])
-            continue
-        comp = [d]
-        assigned.add(d)
-        stack = [d]
-        while stack:
-            curr = stack.pop()
-            p_curr = anchor_positions.get(curr.alpha)
-            if p_curr is None or len(p_curr) < 2:
-                continue
-            for other in dets:
-                if other in assigned:
-                    continue
-                p_other = anchor_positions.get(other.alpha)
-                if p_other is None or len(p_other) < 2:
-                    continue
-                if math.hypot(p_curr[0] - p_other[0], p_curr[1] - p_other[1]) <= radius:
-                    comp.append(other)
-                    assigned.add(other)
-                    stack.append(other)
-        components.append(comp)
-    return components
-```
-
-### `perception/fragment_ownership.py:574-712` — def `fragment_ownership_records`
-
-```python
-def fragment_ownership_records(
-    chain_dets: Sequence[Any],
-    anchor_positions: Optional[Dict[Any, Any]],
-    observation: Any = None,
-    extraction_scale: float = 0.0,
-    t_junction_positions: Optional[Sequence[Any]] = None,
-) -> List[Dict[str, Any]]:
-    """One ownership record per chain member (an oriented edge fragment).
-
-    Record keys: alpha (the fragment's CONTOUR_PEAK anchor), partner (same-figure
-    fragment anchor or None), neighbor (occlusion fragment anchor or None),
-    signed ([-1, 1]; + = owner on the LEFT of travel), curvature ([-1, 1]),
-    arc (member position as a fraction of the chain), strength (|signed|),
-    vertex (member index).
-
-    Geometry is carried as non-identity data so a consumer does not have to
-    re-derive a second source of truth from the anchors:
-
-    * ``pos`` -- image position (x, y) of the member peak.
-    * ``normal`` -- unit LEFT normal of the travel direction, i.e. the side
-      the owner is on when ``signed > 0``.
-    * ``turn`` -- signed discrete turn in TRAVEL order, normalised by pi/2
-      into [-1, 1].  Owner-relative curvature is ``turn * sign(signed)``.
-    * ``chain``, ``n_chain``, ``closed`` -- chain membership and closure.
-
-    These keys are derived from the same travel walk as ``signed``; adding
-    them changes no existing value.
-    """
-    if not chain_dets or not anchor_positions:
-        return []
-
-    lum = _luminance(observation)
-    interior = None
-    try:
-        from perception.interior_field import interior_field_for
-        interior = interior_field_for(observation, luminance=lum)
-    except Exception:
-        interior = None
-    median_wl = _median_wavelength(observation)
-    if median_wl is None or median_wl <= 0.0:
-        base = float(extraction_scale) if extraction_scale > 0.0 else 1.0
-        median_wl = base * 0.5
-    offset = float(PERPENDICULAR_SCALE) * float(median_wl)
-    tjs = _t_junctions(observation, t_junction_positions)
-    junction_radius = float(P.BO_PARTNER_RADIUS_SCALE) * offset
-    weights = _weights()
-
-    fragments: List[Dict[str, Any]] = []
-    for det in sorted(chain_dets, key=_detection_sort_key):
-        anchors, positions, _idxs, closed = _travel_members(det, anchor_positions)
-        n = len(positions)
-        if n < 2:
-            continue
-        frames = _frame(positions, closed)
-        s_local: List[float] = []
-        lo_local: List[float] = []
-        enc_local: List[float] = []
-        for i in range(n):
-            fr = frames[i]
-            if fr is None:
-                s_local.append(0.0)
-                lo_local.append(0.0)
-                enc_local.append(0.0)
-                continue
-            nx, ny, curv = fr
-            enc_i = _enclosure_cue(interior, positions[i], (nx, ny))
-            cues = {
-                "convexity": curv,
-                "enclosure": enc_i,
-                "t_junction": _t_junction_cue(positions[i], (nx, ny), tjs,
-                                              junction_radius),
-            }
-            s_local.append(combine_ownership_logodds(cues, weights))
-            lo_local.append(ownership_logodds(cues, weights))
-            enc_local.append(float(enc_i) if enc_i is not None else 0.0)
-        s_final = _consensus(s_local, frames, closed, positions, tjs,
-                             junction_radius)
-        # The RAW log-odds get the same consensus smoothing.  They are carried
-        # alongside `signed` (which stays the tanh value, so nothing that reads
-        # it changes) and are what the calibrated probability is fitted on.
-        lo_final = _consensus(lo_local, frames, closed, positions, tjs,
-                              junction_radius)
-        cal = _calibration()
-        chain_key = serialize_value(det.alpha)
-        for i in range(n):
-            fr = frames[i]
-            if fr is None:
-                continue
-            fragments.append(dict(
-                alpha=anchors[i],
-                pos=positions[i],
-                normal=(fr[0], fr[1]),
-                curv=fr[2],
-                signed=s_final[i],
-                logodds=float(lo_final[i]),
-                logodds_local=float(lo_local[i]),
-                enclosure=float(enc_local[i]),
-                # Calibrated on ENCLOSURE, not on the log-odds: Session G
-                # measured the raw log-odds magnitude to carry no information
-                # about correctness (AUC 0.43-0.53), while |enclosure| carries
-                # 0.65 on held-out scenes and separates a silhouette from an
-                # occlusion boundary at AUC 0.9997.
-                owner_prob=ownership_probability(float(enc_local[i]),
-                                                 slope=cal["slope"],
-                                                 intercept=cal["intercept"]),
-                chain=chain_key,
-                index=i,
-                n_chain=n,
-                closed=closed,
-                offset=offset,
-            ))
-
-    _pair_edges(fragments)
-
-    records: List[Dict[str, Any]] = []
-    for f in fragments:
-        n = max(1, f["n_chain"])
-        signed = max(-1.0, min(1.0, float(f["signed"])))
-        records.append(dict(
-            alpha=f["alpha"],
-            partner=f["partner"],
-            neighbor=f["neighbor"],
-            signed=signed,
-            curvature=max(-1.0, min(1.0, float(f["curv"]))),
-            arc=(f["index"] + 0.5) / n,
-            strength=abs(signed),
-            vertex=int(f["index"]),
-            pos=(float(f["pos"][0]), float(f["pos"][1])),
-            normal=(float(f["normal"][0]), float(f["normal"][1])),
-            turn=max(-1.0, min(1.0, float(f["curv"]))),
-            chain=f["chain"],
-            n_chain=n,
-            closed=bool(f["closed"]),
-            logodds=float(f["logodds"]),
-            logodds_local=float(f["logodds_local"]),
-            enclosure=float(f["enclosure"]),
-            owner_prob=float(f["owner_prob"]),
-        ))
-    return records
-```
-
-### `perception/interior_field.py:466-535` — def `interior_field_for`
-
-```python
-def interior_field_for(observation: Any = None,
-                       luminance: Any = None,
-                       chroma: Any = None) -> Optional[Dict[str, np.ndarray]]:
-    """Share one interior field per observation, memoised by content hash +
-    fingerprint (module-level, bounded). Returns None when no luminance is
-    reachable."""
-    cached = None
-    if observation is not None:
-        c = getattr(observation, "_interior_field_cache", None)
-        if isinstance(c, dict) and "interior" in c:
-            cached = c
-    lum = luminance
-    if lum is None and observation is not None:
-        getter = getattr(observation, "get_luminance", None)
-        if callable(getter):
-            lum = getter()
-    if lum is None:
-        # [U30 D7] The observation's cached field is only handed back when
-        # the fingerprint it was computed under is still the current one.
-        # Without this check the observation cache silently outlived
-        # changes to any INTERIOR_* constant that moved enclosure — the
-        # cached field was handed back with no parameters verification at
-        # all.  Unverifiable -> abstain (the caller keeps its own
-        # default), never a stale field.
-        fp = getattr(observation, "_interior_field_fingerprint", None)
-        if (cached is not None
-                and fp is not None
-                and fp == interior_fingerprint()):
-            return cached
-        return None
-    arr = np.asarray(lum)
-    if arr.ndim == 3:
-        from perception.filters import luminance_adapt, opponent_channels
-        opp = opponent_channels(arr.astype(np.float32))
-        if chroma is None:
-            # [M53 / D1] Preserve opponent chroma when an RGB image is passed directly.
-            chroma = np.stack([opp[..., 1], opp[..., 2]], axis=-1).astype(np.float32)
-        arr = luminance_adapt(opp[..., 0])
-    if arr.ndim != 2:
-        return cached
-    arr = arr.astype(np.float32, copy=False)
-    if chroma is None:
-        chroma = _chroma_planes(observation)
-    else:
-        chroma = np.asarray(chroma, dtype=np.float32)
-    key = _cache_key(arr)
-    if chroma is not None:
-        #: [M38 / F8] the field now depends on the colour as well as on the luminance, so the
-        #: content hash must too -- otherwise two frames with the same grey and different
-        #: colours share one cached field.
-        key = key + (":c" + str(zlib.crc32(np.ascontiguousarray(chroma).tobytes()) & 0xFFFFFFFF),)
-    if cached is not None and getattr(
-            observation, "_interior_field_cache_key", None) == key:
-        return cached
-    hit = _CACHE.get(key)
-    if hit is None:
-        hit = interior_field(arr, chroma=chroma)
-        size = int(P.INTERIOR_FIELD_CACHE_SIZE)
-        if size > 0:
-            if len(_CACHE) >= size:
-                _CACHE.pop(next(iter(_CACHE)))
-            _CACHE[key] = hit
-    if observation is not None:
-        try:
-            observation._interior_field_cache = hit
-            observation._interior_field_cache_key = key
-            observation._interior_field_fingerprint = interior_fingerprint()
-        except (AttributeError, TypeError):
-            pass
-    return hit
-```
-
-### `perception/interior_field.py:374-427` — def `interior_weighted_sample`
-
-```python
-def interior_weighted_sample(
-    plane: np.ndarray,
-    interior: np.ndarray,
-    x: float,
-    y: float,
-    radius: float,
-    sigma: Optional[float] = None,
-) -> Optional[float]:
-    """Soft interior-weighted mean of `plane` around (x, y).
-
-    The weight of each pixel is the product of the CONTINUOUS interior field
-    (an enclosure strength in [0, 1], never thresholded) and a Gaussian falloff
-    of radius `sigma` (default `radius`). No hard mask is ever formed: a pixel
-    on the exterior simply contributes proportionally less, so a surface sample
-    is pulled toward the enclosed material without a boundary cut. Returns None
-    when the window falls entirely outside the plane or the weights vanish, so
-    the caller can keep its own default rather than read a fabricated 0.
-    """
-    if plane is None or interior is None:
-        return None
-    p = np.asarray(plane, dtype=np.float64)
-    enc = np.asarray(interior, dtype=np.float64)
-    if p.ndim != 2 or enc.ndim != 2 or p.shape != enc.shape:
-        return None
-    h, w = p.shape
-    r = max(1, int(math.ceil(float(radius))))
-    s = float(sigma) if sigma and sigma > 0.0 else max(float(radius), 1e-6)
-    x0, x1 = int(math.floor(x - r)), int(math.ceil(x + r))
-    y0, y1 = int(math.floor(y - r)), int(math.ceil(y + r))
-    x0, y0 = max(0, x0), max(0, y0)
-    x1, y1 = min(w - 1, x1), min(h - 1, y1)
-    if x1 < x0 or y1 < y0:
-        return None
-    num = 0.0
-    den = 0.0
-    for yy in range(y0, y1 + 1):
-        dy = (yy - y) / s
-        for xx in range(x0, x1 + 1):
-            dx = (xx - x) / s
-            gw = math.exp(-0.5 * (dx * dx + dy * dy))
-            iw = float(enc[yy, xx])
-            if not math.isfinite(iw):
-                continue
-            wgt = gw * iw
-            if wgt <= 0.0:
-                continue
-            v = float(p[yy, xx])
-            if not math.isfinite(v):
-                continue
-            num += wgt * v
-            den += wgt
-    if den <= 1e-12:
-        return None
-    return float(num / den)
-```
-
-### `perception/ownership.py:67-75` — def `ownership_signed`
-
-```python
-def ownership_signed(det: Any) -> float:
-    """The signed figure-ground value of a BorderOwnership detection, in
-    [-1, 1]: +1 = the entity (`alpha`) is the figure, -1 = the neighbour is.
-    Decoded as the bin CENTRE of the `_q_signed(..., 8)` slot, matching the
-    producer and `_bo_depth_constraints`."""
-    q = _quantized(det)
-    if len(q) < 2:
-        return 0.0
-    return (float(q[1]) + 0.5) / BO_BINS * 2.0 - 1.0
-```
-
-### caller `p6ext/runner.py:20-48` (references `DenseField`)
-
-```python
-
-from matching.m70 import frontend
-from matching.m70 import query_weighting as QW
-from matching.m70.camera_adapter import validate_rotation
-from matching.m70 import bundle3d as _bundle3d
-from matching.m70 import dorsal as _dorsal
-from matching.m70.continuity import build_channel_geometries, extract_form_cues
-from matching.m70.contracts import CHANNELS, PlaceMap
-from matching.m70.correspondence import NoCorrespondence, match_pair
-from matching.m70.correspondence_score import _unified_channel_sum
-from matching.m70.placemap import build_place_map
-from matching.m70.verify3d import (cloud_depth_order_edges,
-                                   depth_order_agreement, planar_twin,
-                                   verify_cloud)
-from perception.local_difference import DenseField
-
-from .accumulate import Evidence
-from .adapters import require_frame, verify_anchor
-from .deform import DeformGraph, fit_similarity_2d
-from .ego import EgoRegime, classify_ego_regime, estimate_ego
-from .keyframe import (AnchorResult, KeyframeController, PartObs, Ports,
-                       Status, TopDownBelief)
-from .projectors import Ortho, Pinhole, fit_pose
-from .rigidity import (Persist, reference_cov, rigidity_2d_test,
-                       rigidity_test, seam_test, perspective_relief_px)
-from . import partgraph as _partgraph
-from .memory_attention import (AttentionConfig, AttentionVerdict,
-                               MemoryAttention, try_snapshot)
-from .attention_cfg import get_attn
-```
-
-### caller `p6ext/runner.py:533-561` (references `coverage`)
-
-```python
-        self.last_dorsal_scene = None
-        self.last_common_fate = None
-        self.ref2d_refreshes = 0
-        self._ref2d_age: Dict[str, int] = {}
-        self._cf_weights: Dict[str, float] = {}
-        self._track_age: Dict[Any, int] = {}
-        self._pred2d: Dict[Any, Tuple[float, float]] = {}
-        #: [Build Z3] loop-closing state (all opt-in, default OFF).
-        #: [Build Z4 opt-in] debug-loop fixes; ALL default False so
-        #: legacy behaviour is bit-identical.  cf spatial smoothing,
-        #: robust belief bbox, local-only ordinal edges, maintained
-        #  _ref2d population, motion-gated tracked places.
-        #: [Build Z5 opt-in] channel-geometry fixes (additive boundary
-        #: cues, typed STRUCTURE enumeration/selection, local COLOUR
-        #: step threshold, coverage-fill place pool).  Default OFF ->
-        #: legacy geometry emission bit-identical.
-        #: [Build Z7e] read-only F (figure) gain layer.  Default OFF:
-        #: Stage-1 behaviour above is bit-identical.  When ON, each
-        #: frame additionally computes B layers + a verified-seed F
-        #: region (cold matched anchors and/or verified-F temporal
-        #: persistence, both through figure.filter_seed_points) and
-        #: stores it on ``last_figure_region``.  F NEVER writes back
-        #: into the tracked map, evidence, or any raw channel map
-        #: (Roelfsema et al. 1998 gain-layer contract); depth order
-        #: from the real dorsal parallax cue modulates ownership
-        #: gain only (near != figure).
-        # [Build Z8d L10] cold-corroborated F_{t-1} exclusion from
-        # the ego background witness set (opt-in; default off =
-        # legacy bg_eff bit-for-bit).
-```
-
-### caller `p6ext/runner.py:2055-2083` (references `coverage`)
-
-```python
-        boundary = geoms.get("BOUNDARY")
-        # verified in-repo border_own sign: positive = owner/figure
-        results.append(_dorsal.occlusion_order_cue(
-            pm, boundary, scene=scene, track_ages=dict(self._track_age),
-            place_to_track=place_to_tid, bo_sign=+1,
-            max_edge_px=(2.0 * float(getattr(pm, "support_radius", 0.0)
-                                     or 0.0)
-                         if float(getattr(pm, "support_radius", 0.0)
-                                  or 0.0) > 0 else None)))  # [Part 4] local ordinal unconditional
-        # verified in-repo surface bands: 0=finest, 2=coarsest
-        _ch, _summ, _tex = extract_form_cues(
-            pm, geoms, surface_convention=(0, 2, True))
-        self.last_form_summary = _summ
-        if _tex:
-            # cue confidence = SURFACE channel coverage confidence
-            # (extract_form_cues' designed confidence); per-edge
-            # confidences already carry edge strength, so a mean-edge
-            # cue confidence would double-shrink them in fusion.
-            _tex_conf = 0.0
-            if isinstance(_ch, dict):
-                _tex_conf = float(_ch.get("SURFACE", {}).get(
-                    "confidence", 0.0) or 0.0)
-            results.append(_dorsal.CueResult(
-                "texture_gradient", True, _tex_conf, "ok",
-                ordinal_edges=tuple(_dorsal.OrdinalEdge(
-                    n_, f_, "texture_gradient", float(c_), float(m_))
-                    for n_, f_, c_, m_ in _tex)))
-        else:
-            _why = ""
-```
-
-### caller `scripts/make_xray_z8b.py:383-411` (references `linear_grey`)
-
-```python
-            "radial_observable": bool(cue_rad.observable),
-            "radial_abstain": cue_rad.abstain_reason,
-            "radial_n_edges": len(cue_rad.ordinal_edges),
-            "radial_sign_correct": ok_r, "radial_sign_total": tot_r,
-            "yaw_ego_regime": obs_y.regime.name, "yaw_dorsal_abstain": cue_y.abstain_reason,
-            "yaw_edges": len(cue_y.ordinal_edges)}
-
-def render_l3_strip():
-    """[Build Z8a L3] clipped-white readout: COLOUR blind at the paw
-    (COLOUR[7]=1) while luminance validity keeps BOUNDARY[16]>0.05
-    at the rim and STRUCTURE nonzero."""
-    import types as _t
-    from matching.m70 import placemap as PM
-    from matching.m70 import frontend as FE
-    from perception.filters import linear_grey
-    h, w = 192, 256
-    rng = np.random.default_rng(11)
-    img = np.full((h, w, 3), 128, dtype=np.uint8)
-    img = np.clip(img.astype(float) + rng.normal(0, 6, (h, w, 1)), 0, 255).astype(np.uint8)
-    yy, xx = np.mgrid[0:h, 0:w]
-    blob = (xx-128)**2 + (yy-96)**2 <= 30**2
-    img[blob] = (255, 255, 255)
-    anchors, sigs, nodes = {}, {}, []; u = 0
-    for y in range(8, h-4, 8):
-        for x in range(8, w-4, 8):
-            anchors[u] = (float(x), float(y)); cls = "Corner" if (x+y) % 2 == 0 else "Blob"
-            sigs[u] = (cls, _t.SimpleNamespace(class_=cls.upper()))
-            nodes.append(_t.SimpleNamespace(x=float(x), y=float(y), activity=0.5, theta=0.2, coh=0.7, scale_index=0, chroma=(0.0, 0.0))); u += 1
-    field = _t.SimpleNamespace(nodes=tuple(nodes), maps={})
-```
-
-### caller `matching/m70/digests.py:1-22` (references `ROOT`)
-
-```python
-"""Source and settings provenance for M70 maps, geometries, and profiles."""
-from __future__ import annotations
-
-from pathlib import Path
-from typing import Mapping
-
-from core.digests import settings_digest, source_digest
-from graph.cache import ROOT, frontend_source_digest
-from graph.recipe import ensure_recipe
-
-_PACKAGE = Path(__file__).resolve().parent
-_MAP_SOURCES = ("__init__.py", "contracts.py", "digests.py", "frontend.py", "placemap.py")
-_GEOMS_SOURCES = _MAP_SOURCES + ("continuity.py", "graph_keys.py")
-
-
-def m70_code_digest(root: Path | None = None) -> str:
-    base = _PACKAGE if root is None else Path(root)
-    return source_digest(base, (p.name for p in base.glob("*.py")))
-
-
-def map_code_digest(root: Path | None = None) -> str:
-    return source_digest(_PACKAGE if root is None else Path(root), _MAP_SOURCES)
-```
-
-### caller `matching/m70/digests.py:23-50` (references `ensure_recipe`)
+### caller `mechanisms/channels_placemap/placemap.py:71-99` (references `ViewInput`)
 
 ```python
 
 
-def geoms_code_digest(root: Path | None = None) -> str:
-    return source_digest(_PACKAGE if root is None else Path(root), _GEOMS_SOURCES)
+def build_place_map(path: str, *, view_id: str, object_id: str,
+                    target: int = PLACE_TARGET,
+                    region: Optional[Sequence[float]] = None,
+                    pool_mode: str = "point",
+                    frame_mode: str = "radial",
+                    boundary_orient_mode: str = "hist8",
+                    boundary_flag_mode: str = "soft",
+                                        colour_constancy: Optional[str] = None,
+                    surface_lum_only: bool = True,
+                    frame_source: str = "anchors",
+                    structure_mode: str = "canonical_moments",
+                    descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
+                    view_input: Optional[frontend.ViewInput] = None,
+                    support_radius: Optional[float] = None,
+                    coverage_fill: bool = True,  # [Part 4] sole path (param kept for call-site compat; value ignored)
+                    interior_map: Optional[np.ndarray] = None) -> PlaceMap:
+    """One view image -> its shared Place map + four-slot readouts.
 
+    Sources are strictly
+    ``frontend.load_view``: graph anchors, signatures and dense measurements,
+    with no masks. A caller may supply that snapshot as ``view_input``.
 
-def provenance(pkg_root: Path | None = None, kind: str = "code", *,
-               repo_root: Path | None = None) -> dict[str, str]:
-    """Stamp the graph input, live settings, and only the requested artifact kind."""
-    key, digest = {
-        "map": ("map_code_digest", map_code_digest),
-        "geoms": ("geoms_code_digest", geoms_code_digest),
-        "code": ("m70_code_digest", m70_code_digest),
-    }[kind]
-    ensure_recipe()
-    return {"settings_digest": settings_digest(),
-            "frontend_digest": frontend_source_digest(ROOT if repo_root is None else Path(repo_root)),
-            key: digest(pkg_root)}
-
-
-def verify(stored: Mapping[str, str], pkg_root: Path | None = None,
-           kind: str = "code", *, repo_root: Path | None = None) -> None:
-    """Reject missing, stale, or wrong-kind provenance."""
-    expected = provenance(pkg_root, kind, repo_root=repo_root)
-    if stored != expected:
-        changed = sorted(key for key in stored.keys() | expected.keys()
-                         if stored.get(key) != expected.get(key))
-        raise ValueError(f"stale M70 {kind} provenance: {', '.join(changed)}")
+    Readout and region options:
+    * ``region`` -- fovea ROI ``(cx, cy, extent)``; only anchors inside it
+      enter candidates and ``object_frame``.
+    * ``pool_mode`` -- "point" (bilinear at the 24 polar sites, default) or
+      "area" (true small box/disk area mean at each site, M5).
 ```
 
-### caller `matching/m70/placemap.py:471-499` (references `srgb_to_linear`)
+### caller `mechanisms/channels_placemap/placemap.py:144-172` (references `load_view`)
 
 ```python
-    # candidates only; the anchor frame is used when the border abstains.
-    # Preserve dense activity in un-clipped views. As selective channel
-    # clipping increases, blend toward median per-channel local contrast
-    # so a clipped channel cannot dominate the candidate cutoff.
-    #: [Build F] ranking contrast and saturation fallback use raw scene
-    #: luminance only (never RGB chroma / chromatic dense activity).
-    smooth = _gfilter(_lg_rank, sigma=1.0)
-    local = _gfilter(_lg_rank, sigma=3.0)
-    contrast = np.abs(smooth - local)
-    px = np.clip(np.rint(xs).astype(int), 0, grey.shape[1] - 1)
-    py = np.clip(np.rint(ys).astype(int), 0, grey.shape[0] - 1)
-    dense_ids = [i for i, k in enumerate(cand_node)
-                 if k >= 0 and getattr(nodes[k], "scale_index", None) == GRID_SCALE_INDEX]
-    #: [Build F3 / #14] `grey` here is LINEAR light: the 248/255 and 7/255
-    #: sRGB-code thresholds must be converted with `srgb_to_linear`
-    #: BEFORE comparing against it (the old raw comparison treated
-    #: 248/255 = 0.9725 as a linear value, starting the ramp at sRGB
-    #: ~251 instead of 248 and compressing the blend window).
-    from perception.filters import srgb_to_linear
-    _clip_lo = float(srgb_to_linear(np.array([248.0 / 255.0]))[0])
-    _clip_hi = float(srgb_to_linear(np.array([255.0 / 255.0]))[0])
-    high = np.clip((grey - _clip_lo) / max(_clip_hi - _clip_lo, 1e-9),
-                   0.0, 1.0)
-    selective_clip = high
-    # A small saturated highlight should not switch the whole rank policy.
-    robust_mix = min(1., 12. * float(selective_clip.mean()))
-    if robust_mix == 0.:
-        rank = dense_acts
-    else:
+    if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
+        raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
+    #: [Part 3] v1 keeps the historical explicit default "none"
+    #: (the v2 border_illuminant default died with the v2 descriptor).
+    #: [1B.2 aligned photometry] ONE default policy for m70 COLOUR
+    #: and the v3 basis (_view_precompute): border-illuminant
+    #: correction whenever the shared uniform-border gate supports
+    #: it, raw Lab otherwise.  (Was "none" here vs unconditional
+    #: correction in v3 -- the same frame measured under two
+    #: photometries depending on the consumer.)
+    if colour_constancy is None:
+        colour_constancy = "border_illuminant"
+    if colour_constancy not in COLOUR_CONSTANCY_MODES:
+        raise ValueError("unknown colour_constancy %r" % (colour_constancy,))
+    view = frontend.load_view(path) if view_input is None else view_input
+    img, field, g = view.fields.image, view.fields.dense, view.graph
+    nodes = getattr(field, "nodes", ())
+    maps = dict(getattr(field, "maps", {}) or {})
+
+    # --- active structure (the ONLY populations anchors/coverage read) -------
+    anchors_u = getattr(g.subgraph, "anchor_of_node", {}) or {}
+    gids = sorted(int(u) for u in anchors_u)
+    graph_pts = np.asarray([(float(anchors_u[u][0]), float(anchors_u[u][1]))
+                            for u in gids], dtype=np.float64)
+    #: [v2.2] READ-ONLY side-car: positions of higher-tier detections that
+    #: are present in the graph/node_positions but have no anchor_of_node entry
+    #: (border ownership, contour peaks, corners, junctions, end-stopped,
+    #: colour/texture boundaries, region shape).  anchor_of_node is untouched.
+    _sc_ids, _sc_pts = _sidecar_positions(g)
 ```
 
-### caller `matching/m70/placemap_frame.py:263-291` (references `load_view`)
+### caller `mechanisms/channels_placemap/placemap_frame.py:257-285` (references `load_view`)
 
 ```python
     ax = np.asarray([a[0] for a in acc_xy])
@@ -1871,7 +187,7 @@ def active_anchors(path: str,
     ``region`` (fovea) filters the population exactly as ``build_place_map``
     does, so coverage at a ROI is measured only against in-ROI anchors.
     """
-    from matching.m70.frontend import load_view
+    from mechanisms.fixed_features.frontend import load_view
 
     view = load_view(path)
     g, field = view.graph, view.fields.dense
@@ -1888,7 +204,7 @@ def active_anchors(path: str,
         frame_pts2 = graph_pts
 ```
 
-### caller `matching/m70/placemap_readouts.py:65-93` (references `linear_grey`)
+### caller `mechanisms/channels_placemap/placemap_readouts.py:63-91` (references `linear_grey`)
 
 ```python
     """
@@ -1912,7 +228,7 @@ def smoothed_grey_grad(img, support_r):
     Returns ``(grey, log_sm, gx, gy, grad_mag)``.
     """
     from scipy.ndimage import gaussian_filter
-    from perception.filters import linear_grey
+    from mechanisms.fixed_features.filters import linear_grey
     grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
     sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
     log_g = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
@@ -1922,7 +238,7 @@ def smoothed_grey_grad(img, support_r):
     gx = np.where(valid, gx, 0.0)
 ```
 
-### caller `matching/m70/placemap_v2_precompute.py:62-90` (references `linear_grey`)
+### caller `mechanisms/channels_placemap/placemap_v2_precompute.py:60-88` (references `linear_grey`)
 
 ```python
 #: directed-frame upgrade: below this object-centered radius the radial axis
@@ -1956,7 +272,7 @@ RGH_FLOOR: float = 0.05
 ISOTROPY_SHRINK: float = 3.0
 ```
 
-### caller `matching/m70/placemap_v2_precompute.py:166-194` (references `srgb_to_linear`)
+### caller `mechanisms/channels_placemap/placemap_v2_precompute.py:164-192` (references `srgb_to_linear`)
 
 ```python
 
@@ -1973,7 +289,7 @@ def _snr_valid_mask(grey, rgb=None):
     black / clipped highlights / noisy ultra-dark pixels abstain."""
     g = np.asarray(grey, dtype=np.float64)
     if rgb is not None:
-        from perception.filters import srgb_to_linear
+        from mechanisms.fixed_features.filters import srgb_to_linear
         arr = np.asarray(rgb, dtype=np.float64)
         if arr.ndim == 3 and arr.shape[-1] >= 3:
             a = arr[..., :3]
@@ -1990,7 +306,7 @@ def _snr_valid_mask(grey, rgb=None):
 
 ```
 
-### caller `matching/m70/placemap_v2_precompute.py:256-284` (references `M_srgb_to_xyz`)
+### caller `mechanisms/channels_placemap/placemap_v2_precompute.py:254-282` (references `M_srgb_to_xyz`)
 
 ```python
     means = border.mean(axis=0)
@@ -2007,7 +323,7 @@ def _lab_from_linear(lin: np.ndarray
     already linearized (`colour_fields`, `_view_precompute`) do not
     re-linearize (and re-estimate gains) on the border-illuminant
     path."""
-    from perception.filters import M_srgb_to_xyz
+    from mechanisms.fixed_features.filters import M_srgb_to_xyz
     xyz = lin @ M_srgb_to_xyz.T
     wp = np.array([0.95047, 1.0, 1.08883])
     t = xyz / wp
@@ -2024,7 +340,7 @@ def _illuminant_valid_mask(lin: np.ndarray) -> np.ndarray:
     """[S2.2-15] THE shared border-illuminant validity definition:
 ```
 
-### caller `p6ext/consensus.py:1-21` (references `coverage`)
+### caller `mechanisms/consensus/consensus.py:1-21` (references `coverage`)
 
 ```python
 """[Build Z7a→Z7b] Dense typed cross-channel boundary layer ``B(x,y)``.
@@ -2050,7 +366,7 @@ colour replica is bit-comparable to the enrollment maps, max diff
 scale and cached; responses cost ~0.15 s on a 128×228 frame, and the
 ```
 
-### caller `p6ext/consensus.py:70-98` (references `GaborBank`)
+### caller `mechanisms/consensus/consensus.py:70-98` (references `GaborBank`)
 
 ```python
 the colour cue is ``None`` for single-channel (greyscale) input.
@@ -2065,12 +381,10 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
 
-from matching.m70.placemap_v2_precompute import _rgb_to_lab
-from perception.chain_flanks import planes_from_rgb
-from perception.filters import GaborBank, compute_responses, opponent_channels
-from perception.local_difference import (CENTRE_FRAC, DENOM_FLOOR_FRAC,
-                                         POOL_FRAC, SURROUND_FRAC,
-                                         bank_sigma)
+from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from mechanisms.contours_ownership.chain_flanks import planes_from_rgb
+from mechanisms.fixed_features.filters import GaborBank, compute_responses, opponent_channels
+from mechanisms.fixed_features.local_difference import CENTRE_FRAC, DENOM_FLOOR_FRAC, POOL_FRAC, SURROUND_FRAC, bank_sigma
 
 CAUSE_NONE = 0
 CAUSE_LUMINANCE_ONLY = 1
@@ -2082,9 +396,11 @@ CAUSE_MULTI = 5
 CAUSE_NAMES: Dict[int, str] = {
     CAUSE_NONE: "none",
     CAUSE_LUMINANCE_ONLY: "luminance_only",
+    CAUSE_COLOUR_ONLY: "colour_only",
+    CAUSE_TEXTURE_ONLY: "texture_only",
 ```
 
-### caller `p6ext/consensus.py:108-136` (references `GaborBank`)
+### caller `mechanisms/consensus/consensus.py:106-134` (references `GaborBank`)
 
 ```python
 # [-0.5, 0.5]); +-1 uint8 JPEG ripples on a neutral wall are
@@ -2118,63 +434,7 @@ class ConsensusConfig:
     lum_thr: float = 0.25         # activity_lum ratio (== DENSE_TAU)
 ```
 
-### caller `p6ext/tracking_view.py:3-31` (references `DenseField`)
-
-```python
-Stage-2 Step 2: verbatim move of ``_restrict_graph_nodes`` and
-``tracked_view_input`` (incl. B1 capped borrowing/ego/stale-sidecar
-propagation and B2 colour-continuity proposals via
-``graph.b2_proposers``) out of ``p6ext.runner``; runner re-exports
-both names so every import path stays stable.  Zero behaviour
-change.
-"""
-from __future__ import annotations
-
-import copy
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
-
-import numpy as np
-
-from perception.local_difference import DenseField
-from matching.m70 import frontend
-
-
-def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
-    """Prune a (deep-copied) ImageGraph to ``keep_ids`` nodes.
-
-    [Build S] mirrors ``graph.build.without_classes``: the node set,
-    edge set and every per-node/per-edge side dict are restricted
-    together so no dangling edge or signature reference survives.
-    Id matching is type-tolerant (graph node ids are ints; runner
-    position maps may key them as str)."""
-    from dataclasses import replace as _dc_rep
-    keep = set(keep_ids) | {str(k) for k in keep_ids}
-
-```
-
-### caller `p6ext/tracking_view.py:412-428` (references `DenseField`)
-
-```python
-        _keep = set(keep_ids) if keep_ids is not None else set(_sub_nodes)
-        _stale_str = {str(_s) for _s in _stale}
-        _keep = {k for k in _keep
-                 if k not in _stale and str(k) not in _stale_str}
-        if _keep:
-            import dataclasses as _dc
-            if _dc.is_dataclass(graph):
-                graph = _restrict_graph_nodes(graph, _keep)
-            elif getattr(graph.subgraph, "nodes", None) is not None:
-                # plain-namespace graphs (unit-test fakes are not
-                # dataclasses): restrict the node set in place.
-                graph.subgraph.nodes = frozenset(
-                    n for n in graph.subgraph.nodes
-                    if n in _keep or str(n) in _keep)
-    empty_dense = DenseField(nodes=(), maps={}, stats={})
-    return frontend.ViewInput(
-        frontend.ViewFields(np.asarray(image), empty_dense), graph)
-```
-
-### caller `perception/chain_flanks.py:105-133` (references `luminance_adapt`)
+### caller `mechanisms/contours_ownership/chain_flanks.py:105-133` (references `luminance_adapt`)
 
 ```python
 
@@ -2208,11 +468,11 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
         return None
 ```
 
-### caller `perception/chain_flanks.py:138-166` (references `compute_opponent_retinex`)
+### caller `mechanisms/contours_ownership/chain_flanks.py:138-166` (references `compute_opponent_retinex`)
 
 ```python
         a = a.astype(np.float32) / 255.0
-    from perception.filters import luminance_adapt, opponent_channels
+    from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
     opp = opponent_channels(a.astype(np.float32), linear_chroma=linear_chroma)
     lum = luminance_adapt(opp[..., 0])
     if np.asarray(lum).ndim != 2 or np.asarray(lum).size == 0:
@@ -2242,7 +502,7 @@ class ChannelSampler:
             # so an older caller still resolves.
 ```
 
-### caller `perception/chain_flanks.py:230-258` (references `GaborBank`)
+### caller `mechanisms/contours_ownership/chain_flanks.py:230-258` (references `GaborBank`)
 
 ```python
 # described by a direction (the energy-weighted axial mean of the two orientations that straddle
@@ -2259,8 +519,8 @@ def _tb_bank(image_shape: Tuple[int, int], wavelength_px: float):
     give the side's scale a measured spread instead of a constant.  Returned with the whole
     bank's geometry so every caller reads the same `theta` and `sf` vectors.
     """
-    from perception.filters import GaborBank
-    from perception.observation_2d import _front_end_scale
+    from mechanisms.fixed_features.filters import GaborBank
+    from mechanisms.fixed_features.observation_2d import _front_end_scale
     import numpy as _np
     h, w = int(image_shape[0]), int(image_shape[1])
     full = GaborBank.build_default(_front_end_scale(h, w))
@@ -2276,106 +536,290 @@ def _tb_orient_energy(lum_plane: np.ndarray, image_shape: Tuple[int, int],
                       wavelength_px: float):
 ```
 
-### caller `perception/contour_field.py:57-85` (references `GaborBank`)
+### caller `mechanisms/contracts/m70_digests.py:1-22` (references `ROOT`)
 
 ```python
-
+"""Source and settings provenance for M70 maps, geometries, and profiles."""
 from __future__ import annotations
 
-import hashlib
-import math
-from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, List, Optional, Sequence, Tuple
+from pathlib import Path
+from typing import Mapping
+
+from mechanisms.contracts.digests import settings_digest, source_digest
+from mechanisms.fixed_features.cache import ROOT, frontend_source_digest
+from mechanisms.fixed_features.recipe import ensure_recipe
+
+_PACKAGE = Path(__file__).resolve().parent
+_MAP_SOURCES = ("__init__.py", "contracts.py", "digests.py", "frontend.py", "placemap.py")
+_GEOMS_SOURCES = _MAP_SOURCES + ("continuity.py", "graph_keys.py")
+
+
+def m70_code_digest(root: Path | None = None) -> str:
+    base = _PACKAGE if root is None else Path(root)
+    return source_digest(base, (p.name for p in base.glob("*.py")))
+
+
+def map_code_digest(root: Path | None = None) -> str:
+    return source_digest(_PACKAGE if root is None else Path(root), _MAP_SOURCES)
+```
+
+### caller `mechanisms/contracts/m70_digests.py:23-50` (references `ensure_recipe`)
+
+```python
+
+
+def geoms_code_digest(root: Path | None = None) -> str:
+    return source_digest(_PACKAGE if root is None else Path(root), _GEOMS_SOURCES)
+
+
+def provenance(pkg_root: Path | None = None, kind: str = "code", *,
+               repo_root: Path | None = None) -> dict[str, str]:
+    """Stamp the graph input, live settings, and only the requested artifact kind."""
+    key, digest = {
+        "map": ("map_code_digest", map_code_digest),
+        "geoms": ("geoms_code_digest", geoms_code_digest),
+        "code": ("m70_code_digest", m70_code_digest),
+    }[kind]
+    ensure_recipe()
+    return {"settings_digest": settings_digest(),
+            "frontend_digest": frontend_source_digest(ROOT if repo_root is None else Path(repo_root)),
+            key: digest(pkg_root)}
+
+
+def verify(stored: Mapping[str, str], pkg_root: Path | None = None,
+           kind: str = "code", *, repo_root: Path | None = None) -> None:
+    """Reject missing, stale, or wrong-kind provenance."""
+    expected = provenance(pkg_root, kind, repo_root=repo_root)
+    if stored != expected:
+        changed = sorted(key for key in stored.keys() | expected.keys()
+                         if stored.get(key) != expected.get(key))
+        raise ValueError(f"stale M70 {kind} provenance: {', '.join(changed)}")
+```
+
+### caller `mechanisms/diagnostics_eval/evaluation.py:424-452` (references `load_view`)
+
+```python
+            lines.append(f"{name:28s} {method:6s} {m['n_pos']:5d} {m['n_neg']:5d}"
+                         f"  {m['abstain_pos']:7d} {m['abstain_neg']:7d}"
+                         f"  {fmt(m['positive_mean'], '.4f'):>8s} {fmt(m['negative_mean'], '.4f'):>8s}"
+                         f"  {fmt(m['margin'], '+.4f'):>7s}  {m['top1_accuracy']:.3f}")
+    return "\n".join(lines)
+
+
+@lru_cache(maxsize=160)
+def _cached_view(root, label, vname, shape, pixels, target, edge_mode,
+                 colour_constancy, surface_lum_only=True,
+                 descriptor_version="v1"):
+    from mechanisms.similarity_scoring.recognition import ViewGraph
+    path = root / f"{label}_{vname}.png"
+    Image.fromarray(np.frombuffer(pixels, dtype=np.uint8).reshape(shape)).save(path)
+    view = frontend.load_view(path)
+    pm = PM.build_place_map(str(path), view_id=f"{label}:{vname}",
+                            object_id=f"obj/{label}", view_input=view, target=target,
+                            colour_constancy=colour_constancy,
+                            surface_lum_only=surface_lum_only,
+                            descriptor_version=descriptor_version)
+    return ViewGraph(pm, CON.build_channel_geometries(
+        pm, str(path), edge_graph_mode=edge_mode, view_fields=view.fields))
+
+
+def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
+              colour_constancy: Optional[str] = None,
+              surface_lum_only: bool = True,
+              descriptor_version: str = "v1") -> Any:
+    return _cached_view(root, label, vname, img.shape, img.tobytes(), PLACE_MIN,
+```
+
+### caller `mechanisms/enclosure/interior_field.py:443-471` (references `opponent_channels`)
+
+```python
+    `_raw_image` is what `get_luminance` falls back to; the same source gives the colour, and the
+    barrier needs it: an isoluminant boundary is invisible to luminance alone (measured: a
+    red-on-green disc at equal BT.709 luminance produces `edge.max() = 0.000` from luminance and
+    `1.000` once chroma is consulted).
+    """
+    if observation is None or not bool(getattr(P, "INTERIOR_CHROMA_BARRIER", True)):
+        return None
+    raw = getattr(observation, "_raw_image", None)
+    if raw is None:
+        return None
+    a = np.asarray(raw)
+    if a.ndim != 3 or a.shape[-1] < 3:
+        return None
+    try:
+        from mechanisms.fixed_features.filters import opponent_channels
+        opp = opponent_channels(a)
+    except Exception:
+        return None
+    if opp.ndim != 3 or opp.shape[-1] < 3:
+        return None
+    return np.stack([opp[..., 1], opp[..., 2]], axis=-1)
+
+
+def interior_field_for(observation: Any = None,
+                       luminance: Any = None,
+                       chroma: Any = None) -> Optional[Dict[str, np.ndarray]]:
+    """Share one interior field per observation, memoised by content hash +
+    fingerprint (module-level, bounded). Returns None when no luminance is
+    reachable."""
+```
+
+### caller `mechanisms/enclosure/interior_field.py:484-512` (references `luminance_adapt`)
+
+```python
+        # the fingerprint it was computed under is still the current one.
+        # Without this check the observation cache silently outlived
+        # changes to any INTERIOR_* constant that moved enclosure — the
+        # cached field was handed back with no parameters verification at
+        # all.  Unverifiable -> abstain (the caller keeps its own
+        # default), never a stale field.
+        fp = getattr(observation, "_interior_field_fingerprint", None)
+        if (cached is not None
+                and fp is not None
+                and fp == interior_fingerprint()):
+            return cached
+        return None
+    arr = np.asarray(lum)
+    if arr.ndim == 3:
+        from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
+        opp = opponent_channels(arr.astype(np.float32))
+        if chroma is None:
+            # [M53 / D1] Preserve opponent chroma when an RGB image is passed directly.
+            chroma = np.stack([opp[..., 1], opp[..., 2]], axis=-1).astype(np.float32)
+        arr = luminance_adapt(opp[..., 0])
+    if arr.ndim != 2:
+        return cached
+    arr = arr.astype(np.float32, copy=False)
+    if chroma is None:
+        chroma = _chroma_planes(observation)
+    else:
+        chroma = np.asarray(chroma, dtype=np.float32)
+    key = _cache_key(arr)
+    if chroma is not None:
+```
+
+### caller `mechanisms/motion_ego_rigidity/tracking_view.py:3-31` (references `DenseField`)
+
+```python
+Stage-2 Step 2: verbatim move of ``_restrict_graph_nodes`` and
+``tracked_view_input`` (incl. B1 capped borrowing/ego/stale-sidecar
+propagation and B2 colour-continuity proposals via
+``graph.b2_proposers``) out of ``p6ext.runner``; runner re-exports
+both names so every import path stays stable.  Zero behaviour
+change.
+"""
+from __future__ import annotations
+
+import copy
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
-from scipy.ndimage import convolve as nd_convolve
-from scipy.ndimage import maximum_filter
-from scipy.signal import fftconvolve
 
-import parameters as P
-from perception.filters import GaborBank
+from mechanisms.fixed_features.local_difference import DenseField
+import mechanisms.fixed_features.frontend as frontend
 
 
-# =============================================================================
-# Parameters
-# =============================================================================
+def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
+    """Prune a (deep-copied) ImageGraph to ``keep_ids`` nodes.
 
-def _p(name: str, default):
-    return getattr(P, name, default)
+    [Build S] mirrors ``graph.build.without_classes``: the node set,
+    edge set and every per-node/per-edge side dict are restricted
+    together so no dangling edge or signature reference survives.
+    Id matching is type-tolerant (graph node ids are ints; runner
+    position maps may key them as str)."""
+    from dataclasses import replace as _dc_rep
+    keep = set(keep_ids) | {str(k) for k in keep_ids}
 
-
-_FRONT_END_REF_DIAGONAL_PX = _p("FRONT_END_REF_DIAGONAL_PX",
-                                362.0386719678744)
-
-# [A5#6] The bank parameters are captured ONCE, here, and used by both the
 ```
 
-### caller `perception/contour_field.py:270-298` (references `GaborBank`)
+### caller `mechanisms/motion_ego_rigidity/tracking_view.py:51-79` (references `ViewInput`)
 
 ```python
-        _FIELD_MIN_INTERIOR_FRAC, _ENDSTOP_MAX_RADIUS_FRAC,
-        _CURVATURE_MAX_RADIUS_FRAC, _FFT_KERNEL_THRESHOLD,
-        _PEAK_BORDER_MARGIN_PX, _RIDGE_NMS_EPS_FRACS,
-        _FIELD_THREADS,
-        float(_p("ENDSTOP_ENERGY_K", 3.0)),
-        float(_p("ENDSTOP_EPS_Q", 0.00595069462503979)),
-        # [T4/PART1] The sub-pixel peak-position flag changes the peak dict
-        # (adds x_sub/y_sub), so it must fold into the cache key or a cached
-        # field would return peaks without the refined positions.
-        bool(_p("FE_SUBPIXEL_PEAK_POS", False)),
-    )
+                         anchor_of_node=restrict(sub.anchor_of_node, nodes),
+                         signature_overrides=restrict(
+                             sub.signature_overrides, nodes)),
+        sigs=restrict(graph.sigs, nodes),
+        node_anchor=restrict(graph.node_anchor, nodes),
+        node_positions=restrict(graph.node_positions, nodes))
 
 
-# [BUG-03] Gabor bank cache keyed by (scale, parameter fingerprint)
-_GABOR_BANK_CACHE: Dict[Tuple, GaborBank] = {}
+def tracked_view_input(prev_graph: Any, image: np.ndarray,
+                       positions: Mapping[Any, Sequence[float]],
+                       keep_ids: Any = None,
+                       live_ids: Any = None,
+                       support_radius: Any = None,
+                       ego_sim: Any = None
+                       ) -> frontend.ViewInput:
+    """Zero-Gabor tracked snapshot: previous graph, moved anchors.
 
+    The dense field is EMPTY (no Gabor bank is built); readouts are
+    re-pooled from ``image`` at the moved anchor positions by
+    `build_place_map`.  ``positions`` maps graph node id -> (x, y) in
+    the new frame; nodes absent from the map keep their old anchor
+    (the caller controls the tracked population).
 
-def _check_field_bank(bank) -> None:
-    """[A5#6] Verify the bank this module is about to read.
-
-    `field_from_luminance` builds the spatial-frequency ladder from THIS
-    module's constants and indexes it by the bank's channel axis, so a bank
-    built with a different (n_theta, n_sf) would silently assign every
-    wavelength to the wrong channel.  A non-square or even kernel would also
-    break `_convolve_same`'s centred "same" contract.
-    """
-    nt, ns, nph = (int(v) for v in bank.kernels.shape[:3])
-    kh, kw = int(bank.kernels.shape[-2]), int(bank.kernels.shape[-1])
-    if (nt, ns) != (_GABOR_N_THETA, _GABOR_N_SF) or nph != 2:
+    [Phase B/Addendum-1] position validity: measured updates
+    landing out of frame are NEVER clipped -- the node is marked
+    stale and removed.  Sidecar displacement borrowing is capped
+    at 1 support radius (enrollment geometry); farther points
+    take the ego similarity ``ego_sim`` ((s, R, t) from
+    ``fit_similarity_2d`` on background tracks) instead of a
 ```
 
-### caller `perception/contour_field.py:406-434` (references `GaborBank`)
+### caller `mechanisms/motion_ego_rigidity/tracking_view.py:412-428` (references `DenseField`)
 
 ```python
-    cap = int(0.5 * (1.0 - _FIELD_MIN_INTERIOR_FRAC) * min(int(h), int(w)))
-    return max(0, min(raw, cap))
+        _keep = set(keep_ids) if keep_ids is not None else set(_sub_nodes)
+        _stale_str = {str(_s) for _s in _stale}
+        _keep = {k for k in _keep
+                 if k not in _stale and str(k) not in _stale_str}
+        if _keep:
+            import dataclasses as _dc
+            if _dc.is_dataclass(graph):
+                graph = _restrict_graph_nodes(graph, _keep)
+            elif getattr(graph.subgraph, "nodes", None) is not None:
+                # plain-namespace graphs (unit-test fakes are not
+                # dataclasses): restrict the node set in place.
+                graph.subgraph.nodes = frozenset(
+                    n for n in graph.subgraph.nodes
+                    if n in _keep or str(n) in _keep)
+    empty_dense = DenseField(nodes=(), maps={}, stats={})
+    return frontend.ViewInput(
+        frontend.ViewFields(np.asarray(image), empty_dense), graph)
+```
+
+### caller `mechanisms/similarity_scoring/recognition.py:40-68` (references `load_view`)
+
+```python
+            raise ValueError(f"unknown colour_constancy {cc!r}")
+        if self.edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
+            raise ValueError(f"unknown edge_graph_mode {self.edge_graph_mode!r}")
 
 
+@dataclass(frozen=True)
+class ViewGraph:
+    places: PlaceMap
+    channels: dict[str, ChannelGeometry]
 
 
+def build_view(path: str, *, view_id: str, object_id: str,
+               config: ViewConfig = ViewConfig()) -> ViewGraph:
+    """Build shared Places and their four separate channel geometries."""
+    view = frontend.load_view(path)
+    places = build_place_map(path, view_id=view_id, object_id=object_id,
+                             colour_constancy=config.colour_constancy,
+                             surface_lum_only=config.surface_lum_only,
+                             descriptor_version=config.descriptor_version,
+                             view_input=view)
+    channels = build_channel_geometries(places, path,
+                                        edge_graph_mode=config.edge_graph_mode,
+                                        view_fields=view.fields)
+    return ViewGraph(places, channels)
 
 
-
-
-
-
-
-
-def _get_bank(scale: float, bank: Optional[GaborBank] = None):
-    """[U25 C8] The Gabor bank for `scale`; caches the DEFAULT bank only."""
-    if bank is not None:
-        return bank
-    # [BUG-03] Cache Gabor bank by (scale, parameter fingerprint)
-    scale_key = (float(scale), _gabor_bank_fingerprint())
-    cached = _GABOR_BANK_CACHE.get(scale_key)
-    if cached is None:
-        cached = GaborBank.build_default(scale=scale)
-        _GABOR_BANK_CACHE[scale_key] = cached
-    return cached
-
-
-def v1_responses(
-    lum: np.ndarray,
+def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
+                motif_model=None, motif_weight: float = 0.25,
+                query_weighting: bool = False,
 ```
 
 ### caller `perception/contour_structure.py:7-35` (references `_angle_diff`)
@@ -2480,70 +924,155 @@ def _local_edge_at(lum, cy, cx):
 
 ```
 
-### caller `perception/interior_field.py:443-471` (references `opponent_channels`)
+### caller `perception/filters.py:1-1` (references `GaborBank`)
 
 ```python
-    `_raw_image` is what `get_luminance` falls back to; the same source gives the colour, and the
-    barrier needs it: an isoluminant boundary is invisible to luminance alone (measured: a
-    red-on-green disc at equal BT.709 luminance produces `edge.max() = 0.000` from luminance and
-    `1.000` once chroma is consulted).
-    """
-    if observation is None or not bool(getattr(P, "INTERIOR_CHROMA_BARRIER", True)):
-        return None
-    raw = getattr(observation, "_raw_image", None)
-    if raw is None:
-        return None
-    a = np.asarray(raw)
-    if a.ndim != 3 or a.shape[-1] < 3:
-        return None
-    try:
-        from perception.filters import opponent_channels
-        opp = opponent_channels(a)
-    except Exception:
-        return None
-    if opp.ndim != 3 or opp.shape[-1] < 3:
-        return None
-    return np.stack([opp[..., 1], opp[..., 2]], axis=-1)
-
-
-def interior_field_for(observation: Any = None,
-                       luminance: Any = None,
-                       chroma: Any = None) -> Optional[Dict[str, np.ndarray]]:
-    """Share one interior field per observation, memoised by content hash +
-    fingerprint (module-level, bounded). Returns None when no luminance is
-    reachable."""
+from mechanisms.fixed_features.filters import GaborBank  # noqa: F401  (Phase-2 cutover shim: untouched foreign files still import the legacy path)
 ```
 
-### caller `perception/interior_field.py:484-512` (references `luminance_adapt`)
+### caller `perception/noise_floor.py:1-1` (references `measured_floor`)
 
 ```python
-        # the fingerprint it was computed under is still the current one.
-        # Without this check the observation cache silently outlived
-        # changes to any INTERIOR_* constant that moved enclosure — the
-        # cached field was handed back with no parameters verification at
-        # all.  Unverifiable -> abstain (the caller keeps its own
-        # default), never a stale field.
-        fp = getattr(observation, "_interior_field_fingerprint", None)
-        if (cached is not None
-                and fp is not None
-                and fp == interior_fingerprint()):
-            return cached
-        return None
-    arr = np.asarray(lum)
-    if arr.ndim == 3:
-        from perception.filters import luminance_adapt, opponent_channels
-        opp = opponent_channels(arr.astype(np.float32))
-        if chroma is None:
-            # [M53 / D1] Preserve opponent chroma when an RGB image is passed directly.
-            chroma = np.stack([opp[..., 1], opp[..., 2]], axis=-1).astype(np.float32)
-        arr = luminance_adapt(opp[..., 0])
-    if arr.ndim != 2:
-        return cached
-    arr = arr.astype(np.float32, copy=False)
-    if chroma is None:
-        chroma = _chroma_planes(observation)
-    else:
-        chroma = np.asarray(chroma, dtype=np.float32)
-    key = _cache_key(arr)
-    if chroma is not None:
+from mechanisms.fixed_features.noise_floor import measured_floor  # noqa: F401  (Phase-2 cutover shim: untouched foreign files still import the legacy path)
 ```
+
+## Pin tests (index only — bodies live in tests/)
+
+- `tests/conftest.py`: (helpers)
+- `tests/dense_harness.py`: (helpers)
+- `tests/test_atoms_part1.py`: `test_axial_contrast_independent_of_polarity`, `test_boundary_aligned_to_patch_ang0_invariance`, `test_boundary_chroma_share_isoluminant`, `test_boundary_collapsed_raw_mag_nonconstant`, `test_colour_centre_surround_dims`, `test_empty_disk_no_fabrication`, `test_flat_colour_valid`, `test_form_contracts_and_radii`, `test_golden_precompute_bit_identity`, `test_isoluminant_boundary_valid`, `test_layout_ax_sector_centered_on_ridge`, `test_layout_logcontrast_and_polarity_dims`, `test_layout_separates_junctions`, `test_polar_smooth_cached_per_precompute`, `test_surface_band_ratios_present_and_gated`, `test_tier_agreement_blocks`, `test_two_sided_form_selection`, `test_valid_mask_partial_clipping`, `test_zero_cv2_in_atoms_package`
+- `tests/test_atoms_part2.py`: `test_assign_splits_group_isolation_and_smoke`, `test_assign_splits_stable_under_group_addition`, `test_builder_rejects_unknown_pid_and_frame_reuse`, `test_carried_chains_excluded_from_consensus_voting`, `test_carried_excluded_from_support_and_pairs`, `test_clean_local_deformation_fires_geometric`, `test_detector_flat_image_grid_only`, `test_detector_rejects_3d_grey`, `test_detector_tiers_structure_determinism`, `test_fail_closed_mask_rejection`, `test_fit_affine_ls_matches_lstsq`, `test_flat_grid_chain_retires_after_bad_streak`, `test_grid_cell_corner_endpoint_claims_node_no_duplicate`, `test_grid_chain_keeps_lk_endpoint_not_lattice_node`, `test_high_fb_chains_excluded_from_consensus_voting`, `test_independent_affine_compensation_rejects_drift`, `test_interior_grid_pairs_via_global_consensus`, `test_isolated_point_gets_no_local_consensus`, `test_kf_err_evaluated_at_emitted_point`, `test_nonrigid_deformation_is_geometric`, `test_pan_jitter_08px_no_geometric_pairs`, `test_photometric_positives_colour_surface_only`, `test_pooled_noise_sigma_ignores_deformed_fits`, `test_redetect_requires_matching_kind`, `test_same_radius_matching_only`, `test_trackrow_schema_fields_exact`, `test_translated_clip_consecutive_noncarried_grid_rows`, `test_unlabelled_session_isolation`, `test_yield_reporting`, `test_zero_pairs_identical_frames_50`, `test_zero_pairs_pure_pan`
+- `tests/test_atoms_part2_5a.py`: `test_artifact_roundtrip_and_guards`, `test_blob_layout_abstains_low_coherence`, `test_boundary_collapsed_survives_partial_occlusion`, `test_compute_globals_mean_spread_and_floor`, `test_fit_form_curve_gate_and_neutral_abstain`, `test_fit_kernel_temperature_bisection`, `test_fit_temperature_bisection`, `test_flat_patch_colour_pair_level_abstain`, `test_invariance_gate_exposure_and_rotation`, `test_old_artifact_schema_raises`, `test_raw_distance_mask_overlap_and_value`, `test_split_isolation_and_unlabelled_guards`, `test_textured_patch_layout_valid_small_radius`
+- `tests/test_atoms_part2_5b.py`: `test_endpoint_cache_equivalence`, `test_full_mode_hygiene_fail_closed`, `test_full_mode_report_structure`, `test_variant_transforms_monotone_and_bounded`
+- `tests/test_build_a1_contracts.py`: `test_absent_is_not_clamped_to_zero_in_texture_contrast`, `test_build_graph_mints_nodes_without_binder_edges`, `test_carrier_to_tangent_matches_gabor_bar_axis`, `test_contour_peak_slot_order_and_endpoint_clamping`, `test_curve_complex_template_hits_skip_absent_sequence_slots`, `test_junction_lens_absent_gaps_are_sentinel_and_none`, `test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize`, `test_population_distance_soft_bumps_are_not_uniform_for_small_axes`, `test_signed_curvature_sequence_on_circle_arc_recovers_one_over_radius`, `test_unknown_sentinel_does_not_collide_with_edge_containment_side_keys`, `test_wrapped_bin_distance_wraps_before_min`
+- `tests/test_build_a2_place.py`: `test_a2_canonical_frame_surface_and_colour_invariant_to_90deg`, `test_a2_cluttered_border_abstains_with_weight_one`, `test_a2_place_stability_under_rotation_and_brightness`, `test_a2_real_pipeline_place_stability`, `test_a2_uniform_border_soft_figure_weight_prefers_object`
+- `tests/test_build_a3_edges_correspondence.py`: `test_a3_amodal_link_surface_fold_border_ownership_symmetry`, `test_a3_arc_with_20deg_tangents_emits_cocircular`, `test_a3_border_ownership_does_not_swallow_vertex_or_amodal_cues`, `test_a3_collinear_corner_junction_and_graded_single_flag`, `test_a3_default_is_hungarian_dustbin_occlusion`, `test_a3_figure_weight_modulates_edges_and_pair_score`, `test_a3_fit_block_sign_contract`, `test_a3_geometry_only_conf_is_rotation_tolerant_and_feature_independent`, `test_a3_local_consistency_beats_single_global_affine_on_piecewise_depth`, `test_a3_parallel_lines_emit_parallel_not_cocircular`, `test_a3_r_geom_drops_on_noisy_alignment_and_conf_is_independent`, `test_a3_sparse_long_range_edges_and_decoupled_geom_photo_fields`, `test_a3_structure_survives_90_degree_rotation`, `test_a3_t_junction_and_vertex_reach_place_flags_and_family`, `test_a3_termination_is_capped_and_part_offset_has_no_agr_gate`
+- `tests/test_build_atoms_fit_smoke.py`: `test_build_atoms_fit_two_clip_smoke`, `test_make_negatives_restored_assignment`
+- `tests/test_build_b1_variable_similarity.py`: `test_b1_conf_and_r_geom_do_not_depend_on_readout_weights`, `test_b1_fit_feature_and_edge_kind_sign_and_bounds`, `test_b1_structure_modulation_both_directions_and_support_shrink`
+- `tests/test_build_b3_wiring_eval.py`: `test_b3_audit_checklist_typed_anchors_cache_and_narrow_excepts`, `test_b3_evaluation_is_explicit_disjoint_and_has_bag_baseline`, `test_b3_pipeline_wires_modules_in_order_and_gates_dorsal_for_stills`, `test_eth80_builder_split_and_view_cache`
+- `tests/test_build_c1_real_stability.py`: `test_graph_flags_reads_junction_sidecar_within_support`, `test_real_128_place_stability_and_scale_normalized_drift`, `test_real_scene_t_and_vertex_junction_signals`, `test_vertex_detector_emits_y_l_and_arrow_subtypes`
+- `tests/test_build_c2_structure.py`: `test_canonical_readout_quarter_turn`, `test_explicit_query_weights_change_fusion_not_channel_scores`, `test_motif_score_counts_distinct_query_centers`, `test_structure_relations_coexist_and_cover_middle_gap`
+- `tests/test_build_d_matching.py`: `test_evaluation_reports_abstentions_without_inventing_scores`, `test_motifs_require_the_correct_shared_pair`, `test_proposals_trim_one_channel_without_changing_evidence`
+- `tests/test_build_e0_evaluation.py`: `test_auc_and_means_omit_abstentions_and_give_ties_half_credit`, `test_expanded_eth80_excludes_maps_and_freezes_fit`
+- `tests/test_build_f2_v2_invariants.py`: `test_border_gate_is_one_shared_cielab_rule`, `test_border_illuminant_beats_grey_world_and_clutter_abstains`, `test_border_illuminant_does_not_rescale_global_peak`, `test_pava_coverage_and_dustbin_llr_hooks`, `test_pc_motif_llr_is_real_same_vs_diff_fit_evidence`, `test_vote_mode_default_per_channel_and_vote_conflict`
+- `tests/test_build_f3_audit_fixes.py`: `test_bent_beam_arc_not_beaten_by_s_bend`, `test_border_illuminant_abstains_on_black_border`, `test_bundle3d_accepts_v1_rejects_v2`, `test_color_constancy_linear_light_and_scale_unified`, `test_dense_field_luminance_orientation_is_chroma_free`, `test_extra_agreement_allowlist`, `test_f3b_proposal_matrix_ignores_masked_colour`, `test_f3b_vote_conflict_denominator_excludes_removed_colour`, `test_field_cache_key_uses_all_triple_components`, `test_motif_similarity_v1_and_fails_loud_on_mixed`, `test_pc_eval_motif_llr_symmetric_pairing`, `test_pc_eval_vote_conflict_raw_and_cache_keys`, `test_rgb_to_lab_scale_normalisation_is_unified`, `test_sample_lab_masks_invalid_pixels`, `test_selective_clip_thresholds_are_linear`, `test_surface_activity_is_pure_log_difference_no_floor`, `test_texture_barrier_absolute_floor`, `test_view_precompute_equivalence_and_speed`, `test_w_cross_has_no_w_th_factor`
+- `tests/test_build_f_channel_independence.py`: `test_active_channels_gates_proposals_and_feature`, `test_build_place_map_v1_dims_and_gates`, `test_channel_independence_for_readouts_edges_and_repetition`, `test_collapsed_channel_does_not_collapse_default_proposals`, `test_colour_constancy_is_clutter_gated`, `test_descriptor_no_nan_on_flat_empty_and_tiny_patches`, `test_isoluminant_colour_stripes_do_not_change_non_colour_readouts`, `test_linear_fusion_keeps_dissenting_channel`, `test_match_pair_smoke_v1`, `test_retrieval_and_bag_work_for_v1`, `test_struct_floor_does_not_damp_other_channels_by_default`
+- `tests/test_build_g_warp_orbit.py`: `test_binder_module_is_deleted_and_unimported`, `test_bounded_local_warp_deleted`, `test_build_graph_mints_without_binder_edges`, `test_folded_attribute_never_claims_a_position`, `test_match_pair_orbit_wiring_and_graceful_abstention`, `test_orbit_depth_abstains_on_degenerate_view_change`, `test_orbit_depth_abstains_on_rigidity_violation`, `test_orbit_depth_recovers_depth_on_v1`
+- `tests/test_build_h.py`: `test_border_illuminant_applies_no_post_gain_clip`, `test_junction_grid_matches_bruteforce_including_borders`, `test_pose_known_invalid_views_fail_loudly_and_off_by_default`, `test_pose_known_orbit_still_abstains_on_degenerate_views`, `test_pose_known_restricts_candidates_upstream`, `test_query_weighting_prevents_corrupted_channel_dilution`
+- `tests/test_build_i.py`: `test_bag_score_anchor_permutation_purity`, `test_canonical_frame_fusion_no_mixed_frames_overlap_inflation`, `test_chained_covariance_rotation_and_offdiagonals`, `test_depth_sign_resolved_by_depth_order_not_point_count`, `test_image_level_patch_permutation_bag_high_3d_rejects`, `test_orthographic_pose_det_plus_one_and_floors`, `test_place_bundle3d_separate_slots_and_summary`, `test_pose_known_llr_profile_no_out_of_band_leak`, `test_query_weights_agreement_scaled_all_collapse_abstains`, `test_query_weights_agreement_scaled_suppresses_babbling_channel`, `test_rigidity_split_hinged_two_part_splits`, `test_rigidity_split_rigid_object_no_split`, `test_verifier_rejects_descriptor_scrambled_correspondences`, `test_visibility_conditioned_dustbin_both_modes`
+- `tests/test_build_j.py`: `test_channel_llr_curves_fit_dead_channel_flat`, `test_cloud_depth_order_edges_live_and_pose_transported`, `test_combo_weights_do_not_double_count_correlated_duplicate`, `test_condition_confidence_signed_llr_suppression`, `test_decide_channel_scales_all_channels_and_guard`, `test_llr_profile_roundtrip_and_legacy_backcompat`, `test_lm_refine_never_increases_robust_cost`, `test_part1a_coverage_cliff_flip_and_ablation`, `test_pipeline_unified_wiring_bypasses_knob`, `test_pose_floors_unchanged`, `test_ransac_recovers_at_matcher_noise_floor`, `test_ransac_recovers_pose_with_gross_outliers`, `test_stored_object_weights_enrollment_only_and_shrunk`, `test_unified_sum_formula_and_nonstacking`, `test_verify_accepts_correspondences_from_nonref_view`, `test_vsim_bad_dims_fail_loud`, `test_vsim_v1_bit_identical_and_roundtrip`, `test_vsim_v1_fit_and_eval`
+- `tests/test_build_k.py`: `test_l3_mean_one_normalization_and_differentiation`, `test_l3_saturation_guard_and_counts_audit`, `test_l4_nonstacking_invariant_k3_modes`, `test_l4_reliability_only_and_smoothed_agreement`, `test_multiview_pool_parity_constants`, `test_smoothed_llr_monotone_bounded_and_ramped`, `test_smoothed_llr_zero_signal_neutral_and_legacy_default`
+- `tests/test_build_l.py`: `test_chain_formation_type_hints_resolve`, `test_condition_confidence_finite_guards`, `test_decide_channel_scales_finite_filter`, `test_fit_channel_weights_default_mean_normalized`, `test_fit_combo_weights_bounded_lbfgsb`, `test_pose_known_diag_out_finite_and_efficient`, `test_query_self_weights_colour_view_guard`, `test_ring_order_cache_keys_link_order`, `test_run_query_single_pass_unified`, `test_unified_skips_coverage_multiply_and_modifiers`, `test_verify3d_planar_z0_recovers_and_depth_disambiguates`, `test_verify3d_rejects_nonfinite_cloud`, `test_verify3d_tilted_arbitrary_plane_recovers`
+- `tests/test_build_m.py`: `test_camera_pose_validation`, `test_co3d_loader_dicts_and_gz`, `test_colmap_loader`, `test_end_to_end_synthetic_scene`, `test_filter_candidates_equivalence`, `test_frame_graph_band_and_determinism`, `test_fusion_gated_ranking_direction`, `test_fusion_helper_contract`, `test_hygiene_invariants`, `test_match_pair_pose_known_camera_pose_gate`, `test_normalize_scale_invariance`, `test_orbit_depth_equivalence_and_arbitrary_pose`, `test_resolve_camera_rejects_bad_inputs`, `test_tag_pose_equivalence_bundle3d`
+- `tests/test_build_n.py`: `test_binder_module_deleted`, `test_cli_help_shows_build_n_defaults`, `test_cli_nochain_px_thresholds_scale_with_size`, `test_cli_nochain_summary_defaults_and_counters`, `test_co3d_focal_pair_and_principal_point`, `test_co3d_ndarray_R_T_records`, `test_co3d_pytorch3d_convention_exact`, `test_co3d_rejects_bad_focal_length`, `test_co3d_rejects_bad_principal_point`, `test_co3d_scalar_focal_expands_to_pair`, `test_co3d_unknown_convention_rejected`, `test_frame_graph_dot_clause_isolated_at_90deg`, `test_frame_graph_keeps_20_and_35deg_neighbors`, `test_frame_graph_rejects_150deg_flip`, `test_frame_graph_rejects_duplicate_and_keys_every_view`, `test_frame_graph_rejects_opposite_hemisphere_axes`, `test_frame_graph_rejects_roll_only_pair`, `test_lift_edge_obs_asserts_parent_frame`, `test_lift_edge_obs_parent_frame_exact_pins`, `test_member_anchor_three_view_overlapping_place_ids`, `test_structure_temperature_pinned`, `test_verify3d_is_tag_free`
+- `tests/test_build_o.py`: `test_adapter_fit_view_pose_rotated_target`, `test_adapter_load_places_wires_geoms`, `test_chromatic_edge_opponent_signal_present`, `test_cohort_matrix_none_becomes_nan_rows_kept`, `test_colmap_txt_comments_blanks_nonmonotonic`, `test_colmap_txt_malformed_raises`, `test_fuse_chained_points_fallbacks`, `test_fuse_chained_points_information_form`, `test_mutual_feat_displacement_cap_rejects_far_identical`, `test_near_coherence_windowed_luminance`, `test_pooled_tensor_not_gated_by_flat_anchor_pixel`, `test_region_degenerate_fallback_keeps_matching_alive`, `test_region_mask_keeps_all_pairs_inside_disk`, `test_shading_continuity_abstains_on_zero_coherence`, `test_surface_edges_never_abstain`, `test_surface_step_floors_pinned_v1_only`, `test_tanh_enrollment_bounds_ordering_mean_one`, `test_tanh_enrollment_extreme_negative_gap_floored`, `test_verify3d_affine_tilt_candidates`, `test_verify3d_correct_and_empty_edges_never_reject`, `test_verify3d_gross_depth_inversion_rejected`, `test_view_precompute_surface_maps_masked_at_clipped_pixels`
+- `tests/test_build_p.py`: `test_fit_view_pose_hint_beyond_30deg`, `test_load_view_resize_contract`, `test_match_pair_region_side_scoping`, `test_mutcap_refine_unit_affine_residual`, `test_mutcap_system_pan_survival`, `test_pipeline_no_correspondence_abstains_not_crashes`, `test_radial_relief_null_on_noise_and_shuffle`, `test_radial_relief_recovers_inverse_depth`
+- `tests/test_build_q.py`: `test_deformgraph_all_edges_cut_and_add_after_tear`, `test_deformgraph_single_node_and_no_edges`, `test_eth80_sequential_residual_cached`, `test_fg_mask_kwarg_rejected`, `test_fit_pose_empty_input_safe`, `test_fit_pose_lam_clamp_terminates`, `test_fit_pose_rank_deficient_subset_safe`, `test_fit_pose_singular_whitener_safe`, `test_high_parallax_180_novel_bin_still_reaches_l5`, `test_ortho_from_pose_convention`, `test_partgraph_permutation_null_below_true`, `test_repeated_rejections_trigger_reinit_and_clear_evidence`, `test_require_frame_contract_direct`, `test_runner_depth_frame_mismatch_no_crash`, `test_runner_ego_unobservable_abstains`, `test_runner_reinit_archives_evidence_and_clears_tracks`, `test_runner_static_inplane_no_l5_spam`, `test_scorer_non_stacking`, `test_seam_test_rank_deficient_subsets_safe`, `test_synthetic_sequential_deform_residual`, `test_tracked_map_geom_reuse_guard`, `test_trackidmap_inherit_and_reset`, `test_verify_anchor_allow3d_enforced`, `test_viewbins_ref_dist_zero_is_not_missing`
+- `tests/test_build_r.py`: `test_abstention_observable_z_false`, `test_abstention_ortho_relief_exceeds_sigma`, `test_drop_part_observable_exactly_once`, `test_hinge_split_clean`, `test_part_hull_mask_lowers_structure_drift`, `test_residual_table_dense_vs_coarse`, `test_rigid_orbit_zero_false_splits`
+- `tests/test_build_s.py`: `test_affine_scale_none_tilted_plane`, `test_drift_uses_anchor_predicted_residuals`, `test_estimator_recovers_twin_depth_order`, `test_fuse_chained_points_drops_sentinel_and_validates`, `test_global_scale_regions_independent`, `test_keyframe_track_id_snapshot`, `test_partgraph_calibrate_permutation_null`, `test_partgraph_dustbin_4_vs_6`, `test_partgraph_legs_vs_spokes`, `test_partgraph_polarity_abstains_isotropic_top`, `test_planar_twin_proper_and_involution`, `test_ptp_per_axis_ortho_scale`, `test_reference_cov_frozen_baseline_and_z_guard`, `test_reinit_clears_all_stage2_state`, `test_require_frame_rejects_stale_despite_consistency`, `test_reslice_child_prunes_and_fallback`, `test_score_uses_child_place_map`, `test_seam_band_margin_classification`, `test_stage3_non_stacking_and_abstention`, `test_stage3_top_unambiguous_only`, `test_verify_staged_recovers_proper_pose`, `test_verify_staged_twin_branch_never_mirror`
+- `tests/test_build_t.py`: `test_lk_fb_filter_keeps_tracks_despite_patch_ssd`, `test_repeated_rejection_triggers_reinit`, `test_split_bg_moving_consensus_fallback`, `test_split_bg_static_consensus_preferred`, `test_stage3_scores_never_stack_into_evidence`, `test_track_gray_gain_invariance`, `test_verified_pose_det_positive`, `test_zero_crash_all_abstained_frames`
+- `tests/test_build_u.py`: `test_border_texture_metric_separates_gradient_from_noise`, `test_featureless_border_refuses_dominant_promotion`, `test_legacy_caller_keeps_static_consensus`, `test_phaseb_steps_receive_observations`, `test_ring_cameras_proper_and_chiral`, `test_rq_decomposition_proper_rotation`, `test_slow_rotator_excluded_from_strict_witnesses`, `test_static_turntable_parallax_from_caller_pose`, `test_textured_border_still_promotes_dominant`
+- `tests/test_build_v.py`: `test_articulated_hinge_stage3_end_to_end`, `test_causal_pair_selection`, `test_child_live_pose_and_per_part_parallax`, `test_deformgraph_metric_units_pairing`, `test_depth_order_dropped_past_80deg_nonplanar`, `test_enroll_stores_per_pin_covariance`, `test_epipolar_band_scale`, `test_grandchild_routing`, `test_meas_depth_uses_head_pid_vintage`, `test_mixed_baseline_pins_stay_rigid`, `test_perspective_relief_outlier_safe`, `test_phaseb_obs_lock_1to1`, `test_reslice_observable_places_nonempty`, `test_rotation_validation`, `test_score_never_stale_child_map`, `test_stage3_world_frame_unification`, `test_staged_accept_capped_with_outlier_pin`, `test_stale_map_guard_abstains`, `test_synth_map_b_centroid_unbiased`
+- `tests/test_build_w.py`: `test_evidence_survives_reinit_totals`, `test_no_double_count_recycled_part_id`, `test_reinit_zero_stale_geometry`, `test_split_keyframe_skip_and_masked_frame`, `test_verify_staged_gt80_finite_det_guards`
+- `tests/test_build_x.py`: `test_cov_ref_not_scaled_by_sigma`, `test_mask_place_map_helper_and_floor`, `test_phaseb_centered_depths_fall_back_to_ortho`, `test_refresh_2d_preserves_fg_mask_and_view_id`, `test_unobservable_hygiene_and_trust_bypass`
+- `tests/test_build_y.py`: `test_build_inputs_weak_perspective_feed`, `test_drift_abstention_honoured_in_assemble`
+- `tests/test_calibration_ties.py`: `test_assign_splits_size_balanced`, `test_atomsfit_un_curved_fallback_and_score2`, `test_llr_curve_score2_breaks_top_bin_ties`, `test_tpr_at_fpr_heavy_ties_fast_and_exact`, `test_tpr_at_fpr_lexicographic_tie_break`
+- `tests/test_closed_loop_z3.py`: `test_ablate_top_down_ego_only`, `test_internal_video_depth_build`, `test_ref2d_grace_hysteresis`, `test_split_2d_registers_parts_and_stage3`, `test_top_down_decay_within_3_frames`, `test_top_down_suppression_restores_ego`
+- `tests/test_extended_representations.py`: `test_append_only_old_slots_bit_identical`, `test_boundary_extended_coverage_abstention`, `test_boundary_extended_gabor_tied_to_support`, `test_boundary_extended_log_ratio_scale_invariant`, `test_boundary_extended_valid_col_gates_chroma_slots`, `test_boundary_log_ratio_matched_logopp_units`, `test_chroma_only_vs_lum_only_edge`, `test_chroma_share_material_vs_shadow`, `test_colour_axial_triple_fires_zero_gabor`, `test_colour_centre_surround_gated_by_valid_col`, `test_colour_dab_is_vector_norm_hue_rotation_counts`, `test_colour_edge_sided_contrast_slot60`, `test_colour_slot60_isoluminant_edge_fires`, `test_colour_slot60_lab_fallback_scaled`, `test_curvature_circle_vs_straight_edge`, `test_extended_slot_scale_floors`, `test_gabor_wavelengths_scale_below_r10`, `test_pooled_chroma_orientation_gates_invalid_sites`, `test_structure_annulus_valid_fraction_through_readouts_for`, `test_structure_extended_annulus_valid_fraction_counts_valid`, `test_structure_extended_histograms_sum_to_one`, `test_structure_extended_ring_landmark_floor`, `test_structure_extended_valid_col_gates_chroma_hists`, `test_structure_lum_hist_gates_by_valid`, `test_texture_phase_stripes_vs_ramp`
+- `tests/test_graph_cache.py`: `test_graph_cache_normalizes_strided_pixels`, `test_graph_cache_reuses_identical_pixels_and_invalidates_inputs`, `test_graph_source_identity_ignores_matching_code`
+- `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l13_amodal_metadata_only_and_gates`, `test_l13_flank_grade_dim0_is_luminance`, `test_l13_flank_tip_dim0_is_luminance_arithmetic_mean`, `test_l13_flank_tip_incoherent_values_do_not_abstain`, `test_l13_flank_tip_skipped_tip_member_keeps_all`, `test_l13_flank_tip_steps_back_one_member`, `test_l13_flat_flank_abstains_never_grade_one`, `test_l13_tangent_mismatch_rejects`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
+- `tests/test_l7_l8_l9_l15b_flags.py`: `test_all_new_flags_default_off`, `test_l15b_region_shape_shadow_attenuation`, `test_l15b_shadow_mean_accepts_array_points`, `test_l15b_surface_member_vertices_sampled`, `test_l15b_surface_shadow_attenuation`, `test_l7_age_once_per_call_and_permanence`, `test_l7_border_frac_veto_and_boundary`, `test_l7_enc_motion_or_rescue`, `test_l7_fg_motion_ego_compensation`, `test_l7_freeze_garbage_kwargs_never_raise`, `test_l7_frozen_guards_flagoff_freezes`, `test_l7_guard_parsers_reject_bool_and_inf`, `test_l7_hold_resets_veto_streak`, `test_l7_note_inert_when_flag_off`, `test_l7_periodic_reg_veto`, `test_l7_provisional_revocation_three_vetoes`, `test_l7_runner_freeze_helpers`, `test_l7_runner_tick_revokes_and_clears_z4_region`, `test_l7_static_tracks_do_not_rescue_low_enclosure`, `test_l7_step_frame_freeze_frame_not_aged`, `test_l8_build_place_map_descriptors_invariant`, `test_l8_interior_map_helper_contract`, `test_l8_nonfinite_interior_abstains`, `test_l8_place_figure_weight_cluttered`, `test_l8_reslice_child_passes_interior`, `test_l8_runner_info_floor`, `test_l8_step_frame_primary_build_passes_interior`, `test_l9_parts2d_live_resolution_in_motion_gate`, `test_l9_static_candidates_when_all_fg_lapsed`, `test_l9_static_readmit_blocked_unless_hold`, `test_l9_static_readmit_hold_admits_without_cold_effects`
+- `tests/test_lenses_audit_fixes.py`: `test_anchor_polarity_clamps_to_declared_span`, `test_anchor_polarity_non_finite_split_abstains`, `test_chain_clip_bin_rejects_bool_and_degenerate_span`, `test_contour_tangent_hairpin_one_sided_fallback`, `test_contour_tangent_is_local_and_ring_aware`, `test_contour_tangent_malformed_ordinal_skipped`, `test_contour_tangent_ring_matches_travel_members`, `test_contourlens_fg_gate_drops_u_contradicted_edge`, `test_contourlens_fg_gate_drops_v_only_contradicted_edge`, `test_contourlens_fg_gate_measures_from_bo_anchor_position`, `test_endstopped_argmax_ignores_low_energy_channels`, `test_endstopped_flat_plateau_emits_nothing`, `test_illusory_strength_is_clamped_before_bin_and_population`, `test_junction_lens_rejects_two_slot_rows`, `test_keypoint_nms_matches_reference_algorithm`, `test_keypoint_nms_non_positive_scales_do_not_produce_nan`, `test_open_polyline_endpoints_do_not_pollute_curvature_histogram`, `test_ownership_contradiction_helper`, `test_region_shape_fold_population_uses_bin_centre`, `test_surface_degraded_fallback_abstains_flat_on_absent_slots`, `test_surface_flank_none_hue_abstains_on_both_paths`, `test_surface_full_pooled_unpopulated_colour_still_governs`, `test_surface_partial_pooled_falls_back_per_axis_to_colour`, `test_surface_partial_pooled_unpopulated_colour_agrees_with_bins`, `test_surface_pooled_material_overrides_colour_in_bins`
+- `tests/test_m36_audit_fixes.py`: `test_anchor_bands_are_disjoint_and_the_lookups_missed`, `test_anchor_bytes_numpy_scalar_is_the_same_bytes`, `test_chain_and_region_anchors_resolve_through_their_producer`, `test_circularity_moves_with_shape`, `test_endstopped_claims_mask_low_energy_channels`, `test_filters_handle_grayscale_and_rgba_shapes`, `test_identical_population_scores_one`, `test_image_area_comes_from_the_frame_shape`, `test_keypoint_variances_are_the_two_axes`, `test_observation_and_dense_field_accept_grayscale`, `test_regularity_is_periodicity_not_brightness_or_smoothness`, `test_roughness_is_normalised_entropy_not_var_times_100`, `test_texture_contrast_is_not_a_two_valued_slot`, `test_texture_richness_guards_absent_and_nonfinite_slots`
+- `tests/test_m36_dense.py`: `test_b4_content_driven_on_fixtures`, `test_d3_class_is_registered_everywhere`, `test_d5_determinism_at_1_2_4_workers`, `test_textured_region_beats_smooth_in_one_image`
+- `tests/test_m37_mission.py`: `test_b7b_colour_activity_sees_an_isoluminant_edge`, `test_d6_no_shipped_module_imports_the_harness`
+- `tests/test_m37_populations.py`: `test_each_emitted_payload_satisfies_the_contract`, `test_each_layout_pairs_a_slot_with_an_axis_of_the_same_name`, `test_the_log_slot_names_the_emitters_own_bin`, `test_the_orientation_axis_is_the_registered_cycle`
+- `tests/test_m38_b_fixes.py`: `test_an_isoluminant_boundary_is_a_wall`, `test_an_unmeasured_hue_is_a_flat_axis_not_bin_zero`, `test_the_field_reads_the_observation_colour`, `test_the_grey_is_bt709_on_linear_light`
+- `tests/test_m38_f6_keypoints.py`: `test_a_blank_frame_emits_nothing`, `test_across_the_edge_is_tighter_than_along_it`, `test_the_floor_does_not_cost_a_real_image_a_keypoint`, `test_the_pair_is_two_numbers`, `test_the_variance_is_not_the_clip_and_has_more_than_one_value`
+- `tests/test_m39b_fixes.py`: `test_2_a_self_comparison_is_one_whenever_one_axis_is_informative`, `test_2_an_all_flat_population_is_undefined_not_zero_and_not_one`, `test_2_every_caller_handles_undefined`, `test_6a_the_blob_scale_is_the_detection_scale`, `test_6c_the_grey_switch_defaults_to_linear_and_is_not_run`
+- `tests/test_m40_fixes.py`: `test_6_axial_features_keeps_coherence`
+- `tests/test_m42_node_rule.py`: `test_the_rule_charges_the_candidate_through_its_weak_side`
+- `tests/test_m47_dense_vector.py`: `test_bin_index_average_would_have_said_the_opposite`
+- `tests/test_m47_pooling.py`: `test_place_pool_is_registered_in_all_four_tables`, `test_population_builds_and_is_round_trippable`, `test_unregistered_class_is_not_compared`
+- `tests/test_m48_illuminant.py`: `test_illuminant_selects_linear_light_not_encoded_luma`
+- `tests/test_m53_part_a.py`: `test_a2_isoluminant_probe_chroma_vs_no_chroma`, `test_a4_surface_population_abstains_when_unmeasured`, `test_c3_texture_barrier_separates_orthogonal_gratings`
+- `tests/test_m57_content_windows.py`: `test_the_dense_tier_emits_nothing_where_there_is_no_content`, `test_the_nodes_carry_their_own_windows_and_kinds`, `test_the_observation_has_no_lattice_nodes_and_no_unmeasured_boundary`, `test_the_texture_population_is_weighted_to_the_node`, `test_the_window_is_measured_from_the_content`
+- `tests/test_m57_divisive_selective.py`: `test_an_orthogonal_orientation_barely_suppresses_an_isotropic_pool_suppresses_it_fully`, `test_the_divisor_at_a_channel_depends_on_where_the_activity_sits`, `test_the_scaling_of_the_response_depends_on_the_pool`, `test_the_two_arms_are_different_fields`, `test_the_two_arms_respond_differently_to_a_contrast_range`
+- `tests/test_m57_endstop_strength.py`: `test_the_graded_strength_axis_separates_two_terminations_in_the_same_bin`, `test_the_strength_the_lens_reports_is_continuous`, `test_two_sharpnesses_give_different_endstopped_signatures`
+- `tests/test_m57_no_lattice.py`: `test_no_node_sits_on_the_lattice_at_any_frame_size`, `test_the_content_nodes_still_carry_colour_texture_and_boundary`, `test_the_lattice_and_its_constants_are_gone`, `test_the_node_count_follows_the_content_not_the_frame`
+- `tests/test_m57_polarity_split.py`: `test_the_on_and_off_halves_are_separated_and_reach_the_class`, `test_the_reading_is_taken_at_the_subpixel_position`, `test_the_two_sides_of_a_stripe_have_opposite_polarity`
+- `tests/test_m57_scale_invariance.py`: `test_a_keypoint_is_found_at_the_same_relative_scale_at_every_size`, `test_the_endstopped_flank_length_scales_with_the_frame`, `test_the_sigma_ladder_is_the_same_ladder_in_object_units_at_every_size`
+- `tests/test_m57_surface_hue.py`: `test_a_colour_step_and_a_luminance_step_of_the_same_contrast_are_different_hues`, `test_the_flank_reports_its_own_hue_and_the_hue_step`, `test_the_surface_hue_population_follows_the_measured_hue`
+- `tests/test_m57_texture_colour_roles.py`: `test_colour_only_boundary_fires_the_colour_role_and_not_the_texture_role`, `test_texture_only_boundary_fires_the_texture_role_and_not_the_colour_role`, `test_the_two_roles_carry_their_own_class_and_unit_table`
+- `tests/test_m58_chromatic_field.py`: `test_chroma_class_is_registered_separately`, `test_dense_field_arity_is_unchanged`
+- `tests/test_m58_dead_slots.py`: `test_dlogsf_slot_is_signed_on_paper`, `test_dtheta_is_written_in_its_registered_span`, `test_the_emitter_writes_the_sign_the_slot_admits`, `test_the_slot_helper_can_produce_a_negative_value`
+- `tests/test_m58_no_lattice.py`: `test_a_constant_frame_emits_no_dense_nodes`, `test_no_grid_arange_is_used_for_seeding`, `test_the_lattice_parameter_has_no_live_consumer`
+- `tests/test_m60_p7_chroma.py`: `test_the_class_is_registered_with_the_kernel_it_will_be_compared_by`
+- `tests/test_m60_part2b_orientation_family.py`: `test_a_lens_that_runs_and_emits_nothing_is_not_silently_healthy`, `test_a_segment_detection_yields_a_representative`, `test_representatives_are_one_per_anchor_and_prefer_the_polarised_family`, `test_segment_admission_is_not_a_blanket_acceptance`, `test_the_orientation_family_admits_every_class_the_lens_emits`, `test_the_ran_empty_record_names_the_kind_and_the_input_counts`
+- `tests/test_m60c_c4_abstain.py`: `test_a_real_turn_is_still_measured`, `test_an_empty_turn_is_absent_not_the_median_level`, `test_the_slot_count_is_unchanged`
+- `tests/test_m60c_c5_curvecomplex.py`: `test_the_anchor_is_unwrapped_from_the_role_tuple`
+- `tests/test_m60c_contour_units.py`: `test_a_half_cycle_jump_is_not_a_corner`, `test_a_sharp_corner_is_counted`, `test_a_straight_chain_records_no_corner`, `test_the_corner_count_varies_with_shape`, `test_the_threshold_is_a_fraction_of_pi_not_a_fraction_of_a_count`
+- `tests/test_m62_absent.py`: `test_canonical_curvature_allzero_splats_absent`, `test_canonical_curvature_empty_returns_absent`, `test_canonical_curvature_measured_slot_is_not_absent`, `test_null_reader_skips_absent_slots`
+- `tests/test_m62_r1g_reader.py`: `test_absent_slots_are_skipped`, `test_circular_wrap_reduces_distance`, `test_pair_null_handles_different_node_counts`, `test_range_normalisation_widens_tolerance`, `test_reader_matches_kernel_formula`
+- `tests/test_m63_audit_defects.py`: `test_m4_paired_ci_sign_convention`
+- `tests/test_m63_d14_elongation_arm.py`: `test_unmeasured_elongation_preserves_peak_with_absent_slot`
+- `tests/test_m63_d15_curve_edge_strength.py`: `test_fresh_edge_with_pending_signal_links_the_chain`
+- `tests/test_m63_d16_illusory_class.py`: `test_endstopped_and_illusory_theta_share_slot_index_today`, `test_illusory_pairing_reads_endstopped_class_for_input_theta`
+- `tests/test_m63_d17_polarity.py`: `test_mixed_type_anchor_keys_do_not_raise`, `test_no_duplicate_anchor_polarity_call`
+- `tests/test_m63_d1_paired_ci.py`: `test_paired_ci_is_mean_b_minus_a`, `test_rule1_place_effect_direction`, `test_rule2_clique_effect_positive_when_clique_wins`
+- `tests/test_m63_d21_chromatic_winner.py`: `test_symmetric_mask_selects_correct_winner`
+- `tests/test_m63_p0_chroma_wiring.py`: `test_chroma_credit_combined_with_luminance`
+- `tests/test_m64_phase2_2_chroma_polarity.py`: `test_polarity_uses_rich_summary_before_field`
+- `tests/test_m64_phase2_3_edge_slots_curve.py`: `test_curvature_chord_none_when_same_point`, `test_curve_complex_absent_members_excluded`, `test_curve_complex_all_absent_position_abstains`, `test_curve_complex_source_excludes_absent_in_max`, `test_derived_circular_radian_range_keeps_radians`, `test_derived_circular_slot_bin_count_metadata`, `test_derived_slots_quantise_correctly`, `test_derived_slots_registered_from_constitutional_ranges`, `test_orientation_texture_rich_left_unregistered`
+- `tests/test_m64c_c5_mask_isolation.py`: `test_no_production_module_reads_masks`
+- `tests/test_m70_audit_fixes.py`: `test_aniso_params_rejects_bool_components`, `test_batch3_bag_channel_weights`, `test_batch3_boundary_upgrades`, `test_batch3_build_place_map_hooks`, `test_batch3_continuity_and_correspondence_hooks`, `test_batch3_continuity_knn_and_missing_edges`, `test_batch3_retrieval_and_pooling`, `test_border_ownership_edge_emits_opposite_signs_only`, `test_calibration_profile_load_refuses_missing_stale_and_tampered_provenance`, `test_dense_field_cache_invalidates_same_path_rewrite`, `test_depth_frame_roundtrip_and_mixed_frame_rejection`, `test_epipolar_band_width_scales_to_map_b_pixels`, `test_estimate_orthographic_pose_tilted_planar_regression`, `test_estimate_orthographic_pose_vertical_plane_regression`, `test_extra_agreement_dtheta_wrap_and_signed_border_own`, `test_extract_motifs_frame_aligned_bearings`, `test_fit_evidence_drops_nonfinite_rows`, `test_item2_hungarian_c_out_validation_and_no_drop`, `test_item2_rel_holdout_guard`, `test_item4_continuity_knn_duplicate_anchors_zero_self_loops`, `test_item6_surface_lum_only_dark_background_guard`, `test_modulation_rejects_nonfinite_confidence`, `test_parallax_parallel_flow_admits_near_zero_negative_rho`, `test_place_bool_and_observable_depth_contract`, `test_place_bundles_falls_back_to_lifted_place_depth_and_rejects_conflicts`, `test_place_channel_scores_and_discrimination_run`, `test_refine_stable_ties_and_edge_denominators`, `test_reliability_rejects_nonfinite_auc`, `test_reliability_requires_every_channel`, `test_score_colour_query_weights_sliced_to_features`, `test_score_zero_agreement_edge_counts_evaluated`, `test_structure_mirror_sector_reflection_mapping`, `test_veto_weights_preserve_mean_and_all_veto_abstains`
+- `tests/test_m70_calibration.py`: `test_loo_fit_excludes_held_out_pairs`, `test_loo_over_all_21_produces_curves_for_each`, `test_nonzero_chance_is_rejected_at_construction`, `test_pure_tail_bins_keep_smoothed_log_odds`, `test_score_is_non_decreasing_on_dense_grid`, `test_signal_fit_keeps_chance_exactly_zero`, `test_stale_code_digest_refuses_load`, `test_support_is_audit_only_and_score_never_floors`, `test_support_is_recorded_per_bin_and_curve_has_signal`, `test_zero_signal_same_only_is_exact_neutral`
+- `tests/test_m70_continuity.py`: `test_kind_vocabularies_are_pairwise_disjoint`
+- `tests/test_m70_contracts.py`: `test_channel_geometry_rejects_foreign_place_ids_and_channels`, `test_contract_round_trips_through_dict_and_json`, `test_contracts_are_frozen`, `test_evidence_contract_and_calibration_floor`, `test_geometry_edge_applies_the_directed_frame_rule_to_bearing`, `test_m70_code_digest_moves_with_package_bytes`, `test_map_provenance_is_narrow_and_kind_checked`, `test_place_normalizes_angles_without_folding_to_undirected_pi`, `test_provenance_carries_source_and_settings_digests_and_verify_refuses_stale`, `test_readouts_keep_four_separable_slots`, `test_schema_mismatch_is_refused`, `test_shared_alignment_contract`, `test_shared_place_ids_gate_accepts_identical_sets_and_names_the_diff`
+- `tests/test_m70_correspondence.py`: `test_absolute_colour_shift_preserves_ranking`, `test_bearing_agreement_wraps_at_the_2pi_seam`, `test_coverage_penalty_caps_lucky_pairs`, `test_struct_floor_damps_the_collapse_but_not_a_mid_value`, `test_typed_edge_agreement_rules`
+- `tests/test_m70_frontend_isolation.py`: `test_constancy_is_stored_and_used_by_colour_edges`, `test_dense_cache_keys_only_dense_settings`, `test_dense_frontend_uses_linear_opponents_and_reflected_borders`, `test_grey_world_keeps_linear_channel_ratios_at_highlights`, `test_image_to_segregated_structural_match_in_clean_process`
+- `tests/test_m70_hygiene.py`: `test_agreement_matrices_match_scalar_kernel_both_modes`, `test_canonical_keys_are_pure_and_order_independent`, `test_m70_hot_path_never_imports_binder`, `test_median_nn_distance_and_effective_radius`, `test_relational_term_vectorized_matches_scalar_formula`, `test_size_ratio_absent_rules`, `test_symmetric_knn_filter_union_distance_and_identity`, `test_vote_conflict_is_none_for_non_per_channel_source_contract`
+- `tests/test_m70_pack1.py`: `test_abstentions`, `test_affine_report_roundtrip_edge`, `test_affine_shear`, `test_affine_twist`, `test_bundle`, `test_capped_weights`, `test_contours`, `test_contracts`, `test_depths`, `test_distinct_objects`, `test_dorsal_fixes`, `test_ior_firewall_and_local_geometry`, `test_knob`, `test_projection`, `test_proposals_and_fallback`, `test_small_gallery`, `test_socket`, `test_stage1_metric`
+- `tests/test_m70_pack1_upgrades.py`: `test_conf_bit_identical_under_recomputed_readout_weights`, `test_conf_independent_of_edge_weight_mode`, `test_conf_neutral_without_edges`, `test_lift_sets_observable_z_only_when_measured`, `test_match_pair_conf_geometry_is_readout_independent_on_fixed_correspondence`, `test_match_pair_exports_raw_affine_and_uniqueness_margin`, `test_match_pair_rejects_bad_rel_knob_values`, `test_orbit_depth_alignment_scale_is_informational_only`, `test_orbit_depth_planar_foreshortening_adds_no_false_error`, `test_orbit_depth_rigidity_drift_widens_sigma_z`, `test_orbit_depth_sigma_z_uses_hypot_over_s_not_s_squared`, `test_place_observable_z_default_and_backward_roundtrip`, `test_query_weights_same_scheme_reliabilities_accepted`, `test_query_weights_uniform_reliability_isolates_spread`, `test_query_weights_veto_below_chance_is_experimental`, `test_relational_term_default_uses_full_pair_set`, `test_relational_term_pools_mean_trimmed_median`, `test_relational_term_use_warp_toggle`, `test_struct_floor_toggle`
+- `tests/test_m70_part2c.py`: `test_agreement_matrices_metadata_never_enters_distance`, `test_bearing_tol_tightened`, `test_pair_topology_per_channel_averaging`, `test_place_channel_scores_and_place_feature_ignore_metadata`, `test_pooled_tensor_coherent_field`, `test_pooled_tensor_isotropic_noise_low_coherence`, `test_pooled_tensor_zero_field_and_edge_window`, `test_query_self_edge_weights_use_breadth_not_count`, `test_query_self_feat_weights_stop_rewarding_jitter_dims`, `test_query_self_weights_coherence_gate`, `test_slice_feature_rows_widths`, `test_typed_structure_is_continuity_only`, `test_vs_channel_similarity_ignores_metadata_slots`
+- `tests/test_m70_placemap.py`: `test_bilinear_sample_is_exact_on_ramps_and_constants`, `test_border_illuminant_mask_excludes_saturated_dark`, `test_chroma_and_fold_slots_are_circularly_encoded`, `test_constancy_unified_m70_v3_clipped_border_robust`, `test_coverage_and_count_variation_math`, `test_directed_frame_is_radial_and_never_mod_pi`, `test_directed_frame_prefers_coherent_polarity_near_the_centroid`, `test_object_frame_is_median_based_and_robust`, `test_polar_offsets_are_rings_by_sectors_in_the_directed_frame`, `test_readout_dims_and_scales_are_pinned`, `test_rgb_to_lab_known_values`
+- `tests/test_m70_retrieval.py`: `test_divisive_normalize_is_order_preserving_and_cohort_relative`, `test_pre_gate_ranks_the_true_candidate_first`, `test_soft_pool_is_a_smooth_max_not_a_linear_graph_average`
+- `tests/test_m70_stress_clutter.py`: `test_bundle_fixed_summary_and_frames`, `test_bundle_freshness_and_views`, `test_centroid_shift_miss_rate`, `test_common_fate_socket_cases`, `test_diagnostics_affine_differential`, `test_diagnostics_pre_gate_differential`, `test_extreme_aspect_ratio`, `test_heavy_clutter_centroid`, `test_illumination_gradient_and_occlusion`, `test_ior_distractor_loop_and_firewall`, `test_knob_adversarial_and_stack_guard`, `test_metrics_summary`, `test_outlier_depth_sensitivity_and_guard`, `test_query_cohort_scaling`, `test_query_view_imbalance_and_extremes`, `test_query_weight_fuzz_1000`, `test_robustness_determinism_and_speed`, `test_salience_targeted_fixes`, `test_speckle_does_not_steal_slots`
+- `tests/test_m70_v23_synthetic.py`: `test_block_a_fitted_scale_literals_survive_floor_application`, `test_block_d_displaced_counterpart_found_by_union_best_not_local`, `test_block_d_match_pair_exposes_assignment_diagnostics`, `test_block_e_coverage_aware_stats_and_relational_without_edges`, `test_block_f_adjacent_pose_bins_agree_and_disjoint_conflict`, `test_block_f_unpruned_proposals_reach_per_channel_diagnostic`
+- `tests/test_m70_v2_e2e_synthetic.py`: `test_e2e_synthetic_image_chain`
+- `tests/test_m70_v2_synthetic.py`: `test_border_ownership_opposite_detections_cancel_to_zero`, `test_channel_similarity_and_modulation_are_bounded_and_monotone`, `test_coarse_gate_region_restricts_query_places`, `test_coarse_gate_ties_are_deterministic`, `test_continuity_emit_mode_validates_and_hard_is_default`, `test_edge_similarity_weights_and_co_present_signal`, `test_edge_terms_are_real_four_component_dict_not_composite_label`, `test_every_m70_module_is_covered_by_the_code_digest`, `test_explicit_vsim_mode_overrides_learned_static_profile_mode`, `test_fit_edge_parameters_loo_fold_does_not_leak_held_out_object`, `test_fit_edge_parameters_prefers_discriminative_term`, `test_fit_edge_parameters_zero_signal_and_low_support_uniform`, `test_fovea_region_isolates_frame_scale_and_summary`, `test_geometry_only_edge_weights_and_co_presence_are_selectable`, `test_geometry_only_weights_ignore_readout_swap_and_coupled_reacts`, `test_independent_per_channel_vote_unaffected_by_vetoing_channels`, `test_llr_curve_score_is_non_decreasing_on_dense_grid_synthetic`, `test_missing_edge_rows_do_not_poison_geometric_edge_terms`, `test_per_channel_voting_converges_to_one_shared_alignment`, `test_readouts_for_rejects_mismatched_nodes_and_dense_pts`, `test_refine_rollback_keeps_pairs_and_affine_in_sync`, `test_robust_affine_downweights_outliers_and_bounds_reject`, `test_signed_border_ownership_flips_with_figure_side`, `test_soft_edge_kind_compat_and_modes`, `test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact`, `test_variable_similarity_is_bounded_and_shrinks_toward_uniform`, `test_variable_similarity_low_support_and_zero_signal_return_uniform`, `test_vote_conflict_metric_behaves_sensibly`, `test_vsim_outputs_exposed_separately_and_raw_node_untouched`
+- `tests/test_m70_v2_v21_synthetic.py`: `test_bilateral_symmetry_fires_on_mirrored_points`, `test_chamfer_distance_per_dim_kernel_and_legacy_selectable`, `test_cocircular_curvature_sign_separates_c_and_s_curves`, `test_collinear_requires_both_endpoints_aligned`, `test_flat_patch_emits_no_spurious_boundary_edges`, `test_geometry_only_weight_corner_turn_keeps_half_weight_at_90deg`, `test_isophote_curvature_distinguishes_curved_contour_and_flat_ramp`, `test_opponent_deadband_and_part_offset_survival`, `test_roughness_floor_and_count_one_isotropy_shrink`, `test_single_outlier_dim_does_not_collapse_channel`, `test_uniform_tiny_noise_emits_zero_step_kinds`
+- `tests/test_m70_v2_v21_upgrades_synthetic.py`: `test_bend_sign_zero_is_neutral_not_c_curve`, `test_coarse_colour_dims_are_written_for_low_frequency_stability`, `test_colour_anchor_lab_slice_excludes_coarse_dims`, `test_comb_geometric_mean_vetoes_one_collapsed_channel`, `test_edge_reciprocity_cue_is_soft_in_extra_agreement`, `test_frame_angle_blend_has_no_180_degree_jump_at_r_norm_012`, `test_junction_type_split_distinguishes_T_from_3d_vertices`
+- `tests/test_m70_v2_v22_synthetic.py`: `test_bilateral_symmetry_accepts_mirror_and_rejects_point_reflection`, `test_channel_distinct_selection_priorities_and_jaccard_diagnostic`, `test_collinear_emitter_weight_matches_geometry_only_weight`, `test_curvature_is_gated_by_gradient_magnitude_floor`, `test_estimate_mirror_axis_prefers_vertical_on_wide_bilateral_shape`, `test_estimated_mirror_axis_reflects_principal_orientation`, `test_flags_use_saturated_presence_not_fraction_of_all_nodes`, `test_long_range_part_offset_survives_weight_floor_and_structure_bands`, `test_oriented_energy_histogram_bins_and_slots`, `test_sidecar_detections_feed_flags_in_readouts`, `test_sidecar_positions_are_read_without_touching_anchor_of_node`, `test_stale_sidecar_ids_without_signature_are_skipped`, `test_step_weights_use_strength_and_gap_not_endpoint_agreement`, `test_structure_slot3_is_local_landmark_density_not_local_extent`, `test_surface_shading_gradient_magnitude_and_directed_frame`, `test_termination_kind_is_in_disjoint_vocabulary_and_weight`, `test_v_shape_is_rejected_by_mutual_tangent_alignment`
+- `tests/test_m70_wiring_smoke.py`: `test_adapter_foveated_center_and_channel_mask`, `test_dorsal_geometry_edge_schema_matches_repo`, `test_pack1_end_to_end_smoke`
+- `tests/test_new_cues.py`: `test_build_2d`, `test_common_fate_pause_holds`, `test_ego_gate_unblocks_parallax_map_build`, `test_ego_regimes`, `test_form_cues_segregated`, `test_fusion_conflict_and_ablation`, `test_looming`, `test_occlusion_and_accretion`, `test_ordinal_pairs_populated_and_ablated`, `test_parallax_order_and_yaw_ambiguity`, `test_ref2d_refresh_on_overlap_drop`, `test_rigidity_2d`, `test_track_mask_and_split`
+- `tests/test_p6ext.py`: `test_ego_static`, `test_lifecycle_and_liveness`, `test_polarity_separates_legs_from_spokes`, `test_pose_fit_recovers_rotation`, `test_rigid_vs_hinge`, `test_sparse_deformation_follows_translation`, `test_stage0b_recovers_known_slope`, `test_static_camera_moving_lid_reaches_l5`
+- `tests/test_p6ext_audit_fixes.py`: `test_belief_uses_live_evidence_only`, `test_enclosure_colour_fallback_is_2d`, `test_greedy_assignment_nan_row_cannot_steal_place`, `test_greyscale_store_prototype_is_Lstar`, `test_greyscale_texture_on_Lstar_scale`, `test_par_hard_stripping_all_seeds_abstains`, `test_ref2d_population_frame1_stamps`, `test_refresh_2d_inherits_ids_and_reuses_gate`, `test_refresh_2d_stub_maps_without_places`, `test_reinit_clears_positions_and_freeze_state`, `test_scale_helpers_dark_uint8_and_float01_agree`, `test_split_transfers_founded_and_canon_epoch`, `test_static_matched_entry_popped_on_early_return`, `test_step_frame_nan_bg_row`, `test_step_frame_nan_fg_row_alignment`, `test_tracked_view_input_legacy_str_keys`, `test_tracked_view_input_live_prune_keeps_sidecars`, `test_tracked_view_input_moves_unanchored_sidecars`, `test_verify_undercued_slot0_cannot_veto`
+- `tests/test_phaseB_figure.py`: `test_b3_fallback_excludes_neutral_abstain`, `test_disputed_head_admitted_by_enclosure_witness`, `test_disputed_witness_border_abstain_is_neutral`, `test_enclosure_abstains_at_frame_borders`, `test_fb_consistency_abstains_motion`, `test_motion_valid_mask_distinguishes_abstain`, `test_periodic_suppression_synthetic_and_default_off`, `test_phaseD_white_skip_and_stats_flush`, `test_phaseD_xray_harness_titles_axes_white`, `test_thin_ridge_assign_no_isotropic_widening`, `test_wall_blocks_disputed_head`, `test_xray_figure_panel_renders_runner_region`
+- `tests/test_phaseB_tracked_view.py`: `test_active_anchors_region_only_proposers_guarded`, `test_b2_proposal_cap_never_exceeds_live`, `test_distant_sidecar_follows_ego_not_neighbour_drag`, `test_distant_sidecar_stale_when_ego_abstains`, `test_freeze_enc_contrast_excludes_border_abstain`, `test_no_proposal_when_ego_abstains`, `test_out_of_frame_measured_anchor_dropped_not_clipped`, `test_provisional_motion_seeds_pre_bank`, `test_still_part_proposed_by_colour_continuity`
+- `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
+- `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
+- `tests/test_z4_flags.py`: `test_cf_smoothing_pulls_isolated_mover`, `test_local_ordinal_locality_gate`, `test_motion_gate_off_is_legacy_passthrough`, `test_motion_gate_region_and_disjoint_rejection`, `test_ref2d_population_admits_new_tracks_without_refresh`, `test_ref2d_population_retires_stale_tracks`, `test_robust_fg_keep_dominant_cluster`, `test_robust_fg_keep_small_or_connected`, `test_z4_flags_default_off`, `test_z4_flags_opt_in`
+- `tests/test_z5_fixes.py`: `test_amodal_swallowed_legacy_fires_additive`, `test_bilateral_typed_suppresses_part_offset`, `test_colour_local_threshold_emits_steps`, `test_colour_local_threshold_uniform_view_stays_silent`, `test_colour_step_mode_validated`, `test_containment_typed_suppresses_part_offset`, `test_coverage_fill_reaches_low_texture_region`, `test_mem_coast_holds_when_memory_matches`, `test_mem_coast_relaxes_on_false_lock`, `test_mem_occlusion_relaxes_and_empty_abstains`, `test_mem_off_and_no_ref_abstain`, `test_mem_proposal_rejected_on_false_lock`, `test_mem_small_object_synthetic`, `test_structure_selection_reserves_typed_kinds`, `test_support_radius_pin_honored_and_validated`, `test_z5_flag_removed`
+- `tests/test_z6_attention.py`: `test_common_fate_border_outlier_cluster_split`, `test_config_carries_all_thresholds`, `test_false_lock_rejection_margin_and_antipoison`, `test_noncat_synthetic_object`, `test_occlusion_and_departure_honest`, `test_pause_hold_multicue_with_one_cue_abstention`, `test_pose_keyframe_admitted_then_holds`, `test_runner_memory_expansion_widens_seed_region`, `test_single_cue_corruption_cannot_flip_decision`
+- `tests/test_z7a_consensus.py`: `test_consensus_bitwise_deterministic`, `test_eval_script_pins_cv2_single_thread`, `test_flat_frame_is_honest_zero`, `test_greyscale_abstains_on_colour`, `test_interior_reflectance_stripe_preserved_in_B`, `test_isoluminant_colour_only_preserved`, `test_motion_only_observable_and_honest_abstention`, `test_multi_cue_stronger_than_single_cue`, `test_shadow_not_upgraded_at_centreline`, `test_texture_only_at_matched_mean_and_hue`, `test_typed_errors_only`, `test_unscorable_anchor_weak_keyframe_abstains_not_relaxes`, `test_unseen_object_typed_ring_empty_interior`
+- `tests/test_z7b_figure.py`: `test_abstain_band_borderline_and_default_off`, `test_activity_col_isoluminant_centreline`, `test_brown_on_blue_silhouette_typed_at_centreline`, `test_figure_unites_moving_head_still_torso`, `test_flat_empty_honest_abstention_and_typed_errors`, `test_flat_field_all_none_and_motion_abstains`, `test_greyscale_figure_seals_step`, `test_interior_stripe_filled_in_f_preserved_in_b`, `test_parallax_seals_and_abstains_honestly`, `test_place_capture_and_bbox`, `test_same_colour_different_texture_separates`, `test_shadow_centreline_is_luminance_only`
+- `tests/test_z7c_reconcile.py`: `test_abstain_band_borderline_z7c`, `test_act_col_brown_on_blue_and_isoluminant`, `test_depth_order_near_is_not_figure`, `test_interior_field_dense_act_col_barrier`, `test_moving_head_still_torso_united_stripe_in_f_not_b`, `test_noncat_object_and_empty_scene_abstention`, `test_parallax_unobservable_and_invalid_inputs_abstain`, `test_shadow_hue_change_fails_part1`, `test_shadow_pure_cast_shadow_passes_both_parts`, `test_shadow_specular_highlight_and_flat`, `test_shadow_textured_dark_material_fails_part2`
+- `tests/test_z7d_enclosure_seeding.py`: `test_filter_seed_points_appearance_gate_and_abstentions`, `test_filter_seed_points_enclosure_gate_stops_poisoned_belief`, `test_filter_seed_points_rejects_off_object_distractors`, `test_fuse_gain_no_flood_when_consistency_negative`, `test_fuse_gain_vectorised_matches_scalar_reference`, `test_near_not_figure_regression`, `test_shadow_two_part_regressions`
+- `tests/test_z7e_runner_persistence.py`: `test_cross_regime_verify_production_path`, `test_eval_figure_iou_exact`, `test_parallax_rasterizer_and_near_ne_figure`, `test_persistence_prototype_purity_from_seeds`, `test_runner_figure_gain_wiring`, `test_temporal_decay_and_prototype_freeze`, `test_temporal_persistence_recovers_still_frame`, `test_temporal_persistence_terminates_on_drift`
+- `tests/test_z7f_info_consistency.py`: `test_cold_pool_abstains_without_fg_identity`, `test_colour_v2_metadata_excluded_neutrals_abstain`, `test_default_cfg_bit_identical_and_near_not_figure`, `test_eval_harness_persistence_wiring`, `test_freeze_anchor_default_is_legacy`, `test_freeze_anchor_defers_low_info_then_freezes_structured`, `test_freeze_warmup_resets_on_lowinfo_and_proto_jump`, `test_fuse_gain_exterior_plateau_no_glow_interior_no_holes`, `test_grey_normalization_float_uint8_and_dark`, `test_interior_stripe_holefill_survives_in_F_typed_in_B`, `test_orientation_gate_seals_stripes_control_unites`, `test_origin_lut_cold_priority_and_ttl_reset`, `test_pooling_ridges_stay_distinct`, `test_recall_coverage_asymmetric_cross_regime`, `test_regressions_bundle_rasterize_fingerprint_persist`, `test_richness_archetype_ordering`, `test_sample_bilinear_outside_domain_zero`, `test_shading_step_unites_and_hue_step_seals`, `test_shading_trio_audit_criteria`, `test_shadow_achroma_zero_warm_coloured_high`, `test_single_ridge_enclosure_no_clip1_ring_contrast_kept`, `test_slot0_veto_never_emits_verified`, `test_z7e_ttl_decay_guard_untouched`
+- `tests/test_z7g_fixes.py`: `test_bilateral9_no_edge_hole_and_seam_recall`, `test_boundary_magnitude_weighted_richness`, `test_cold_reacquisition_filter`, `test_colour_pair_valid_outer_ring`, `test_colour_prototype_and_ungated_streak_reset`, `test_cumulative_chroma_bound_and_mean_neighbour`, `test_neutral_chroma_floor`, `test_runner_corroboration_trim_and_stale_clear`, `test_runner_ungated_frame_resets_freeze_streak`, `test_scale_normalised_probes_2x_and_thin_limb`, `test_screened_poisson_enclosure_no_midline_cliff`, `test_sideways_translation_parallax_observable`
+- `tests/test_z7h_fixes.py`: `test_build_figure_precomputed_enclosure_bit_parity`, `test_colour_prototype_requires_two_valid_rows`, `test_runner_enclosure_exactly_once`, `test_screened_poisson_probe_table`, `test_temporal_validation_empty_clears_prob_and_ownership`
+- `tests/test_z8a1_fixes.py`: `test_z8a1_1_gyro_witness_recovers_correct_edges`, `test_z8a1_1_parallel_flow_abstains_without_gyro_witness`, `test_z8a1_1_translate_plus_yaw_centred_near_never_inverts`, `test_z8a1_2_common_fate_not_gated_on_drift_valid`, `test_z8a1_3_place_matching_uses_cur_xy`, `test_z8a1_4_visibility_nan_clamps_zero_and_stays_finite`, `test_z8a1_4_visibility_never_reduces_positive_llr`, `test_z8a1_6_border_app_absent_without_modes`, `test_z8a1_6_border_app_abstains_subject_fills_frame`, `test_z8a1_6_border_app_applies_at_plurality_share`, `test_z8a1_6_border_app_fallback_keeps_all_matching_subject`, `test_z8a1_6_border_app_rejects_dominant_border_seeds`
+- `tests/test_z8a_phase1.py`: `test_diffuse_enclosure_bounds_empty_and_ringed`, `test_l12_reinit_clears_witnesses`, `test_l12_score_softens_only_verified_object`, `test_l12_verify_caches_visibility_witness_post_twin`, `test_l14_fg_only_looming_not_drowned_by_background`, `test_l14_gate_cap_reads_tminus1_looming`, `test_l14_looming_subtracts_ego_exactly_once`, `test_l1_pan_sweep_observable_rate`, `test_l1_pure_yaw_abstains`, `test_l1_runner_bg_tracks_feed_parallax_static_set_only`, `test_l1_tilted_plane_preserves_planar_fallback`, `test_l1_two_plane_pan_abstains_without_gyro_witness`, `test_l2a_fuse_gain_gate_and_figure_mask_identity`, `test_l2a_resolved_dag_rasterizes_without_parallax`, `test_l3_clipped_white_paw_keeps_luminance_channels`, `test_sp_assemble_dirichlet_single_count`
+- `tests/test_z8b_phase2a.py`: `test_l2b_moving_disk_sealed_same_appearance`, `test_l2b_moving_tail_same_fur_not_sliced`, `test_l4_cast_shadow_allowance_crosses_when_lstd_ablated`, `test_l4_neutral_and_material_steps_stay_sealed`, `test_l4_smooth_ramp_walks_with_widened_drift`, `test_l5a_ramp_and_step_own_side_not_vetoed`, `test_l6a_ridge_flag_augments_without_flooding`, `test_l8_stays_unwired_after_flood_measurement`, `test_raw_specialist_maps_unmodified_by_build_figure`
+- `tests/test_z8d_phase3.py`: `test_l10_abstains_when_witness_set_would_collapse`, `test_l10_excludes_persist_interior_from_ego_witnesses`, `test_l7_enc_deferral_resets_warmup_streak`, `test_l7_low_enc_contrast_defers_freeze`, `test_l7_runner_contrast_same_frame_and_cached`, `test_l7_unmeasured_or_disabled_never_defers`, `test_l9_static_matched_witness_never_resets_ttl`, `test_p1_border_modes_corners_counted_once`, `test_p1_corroboration_rejects_weak_cold_minority`, `test_p1_depth_order_never_alters_binary_mask`, `test_p1_guardrail_lines_untouched`, `test_p1_parallax_hard_025_seals_diagonal_boundary`, `test_p1_parallax_hard_025_seals_moving_disk`, `test_p1_raw_specialist_maps_never_mutated`, `test_p1_temporal_only_support_never_resets_ttl`, `test_p1_uncorroborated_drift_expires_at_ttl`, `test_p1_vis_zero_positive_llr_keeps_full_weight`
+- `tests/test_z95_checkpoint1.py`: `test_f11_abstained_colour_rows_do_not_inflate_richness`, `test_f11_all_abstained_colour_term_zero`, `test_f14_cf_weights_keyed_by_track_id_bounded`, `test_f1_collision_nearest_wins_loser_unassigned`, `test_f1_far_tracks_never_claim_cat_places`, `test_f2_no_live_ids_legacy_update_only`, `test_f2_prune_floored_at_place_min`, `test_f2_replenished_added_dead_pruned`, `test_f4_hold_still_expands`, `test_f4_veto_relax_abstain_never_expand`, `test_f7_2d_only_valid_map_is_liveness`, `test_f7_reinit_clears_session_state`
+- `tests/test_z95_checkpoint2.py`: `test_both_achroma_shadow_is_zero_pin`, `test_f10_consensus_uint8_dark_frame_is_dark`, `test_f10_texture_ridge_noise_floor`, `test_f12_derived_visibility_radius_occludes_far_pin`, `test_f12_legacy_dustbin_off_unchanged`, `test_f13_diagonal_neighbours_enter_scan`, `test_f15_common_epoch_cohort_restriction`, `test_f15_outliers_do_not_flip_verdict`, `test_f17_diagonal_barrier_sealed`, `test_f18_opposite_hue_below_eps_scores_zero`, `test_f19_collapsed_dst_returns_none`, `test_f6_parallax_similarity_from_inliers`, `test_f6_static_and_pan_drift_valid`, `test_f6_tilted_plane_fallback_not_drift_trusted`, `test_f8_positional_border_fallback_removed`, `test_f9_chromatic_material_step_stays_sealed`, `test_f9_textured_shadow_grows_across_at_default_gate`
+- `tests/test_z95_checkpoint3.py`: `test_f16_link_radius_threaded_to_seed_filter`, `test_f16_synthetic_smoke_runs`, `test_f20_catchup_mint_when_texture_boundary_skipped`, `test_f21_nonplanar_inversion_not_twin_corrected`, `test_f21_planar_scene_still_verifies`, `test_f22_extra_dict_cache_bounded`, `test_f23_crop_translation_invariance`
+- `tests/test_z95_checkpoint4.py`: `test_f15_winsorize_bounds_gross_outliers`, `test_f15_winsorize_preserves_hinge_power`, `test_founding_cohort_restriction`, `test_stage2_enroll_records_epoch`, `test_stage2_test_part_uses_founding_cohort_and_sigma_floor`
+- `tests/test_z95_phaseA_cohort.py`: `test_founding_cohort_fold_cap`, `test_founding_cohort_numeric_epoch_order`, `test_full_coverage_cohort_not_extended`, `test_one_sided_founding_cohort_expands_for_coverage`
+- `tests/test_z95_phaseA_sigma.py`: `test_reference_cov_uses_frozen_floor_not_live_sigma`, `test_sigma_floor_constant_value`
+- `tests/test_z95_phaseA_widths.py`: `test_boundary17_legacy_weighting_unchanged`, `test_boundary58_flat_noise_jitter_suppressed`, `test_boundary58_structured_stays_rich`, `test_colour_pair_valid_v1_width_passes_all`, `test_colour_pair_valid_v2_stub_still_filters`, `test_colour_stripped_and_prototype_v1_identity`
+- `tests/test_z9_phase2.py`: `test_ambiguous_split_abstains_empty_fg`, `test_featureless_border_refuses_promotion_new_module`, `test_reexport_identity`, `test_shaken_camera_twelve_still_points_dominant_wins`, `test_still_camera_keeps_strict_witnesses`, `test_z95_age1_pan_tracks_classified_bg_under_dominant`, `test_z95_age1_static_tracks_classified_bg`, `test_z95_ambiguous_abstains_empty_bg_contract`, `test_z95_fourteen_still_hundred_pan_dominant_bg`
+- `tests/test_z9_phase3.py`: `test_fg_mask_from_box_clips_and_half_open`, `test_gate_caller_mask_gates_and_arms_seed`, `test_gate_caller_mask_gates_even_without_motion_flag`, `test_gate_no_mask_flag_off_legacy`, `test_prompted_box_converts_at_enrollment`, `test_prompted_mask_gates_build_and_freezes_inside_mask`, `test_unprompted_freeze_waits_for_fg_witness`

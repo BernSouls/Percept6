@@ -13,18 +13,13 @@ from types import SimpleNamespace as NS
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from p6ext.ego import (EgoRegime, classify_ego_regime,
-                       filter_tracks_by_mask)
-from p6ext.fg_split import split_bg_fg
-from p6ext.rigidity import Persist, rigidity_2d_test
-from p6ext.partgraph import build_2d, match
-from matching.m70.contracts import (ChannelGeometry, GeometryEdge, Place, PlaceMap,
-                                    PlaceReadouts)
-from matching.m70.dorsal import (CueResult, Flow, GlobalMotion, MotionField, OrdinalEdge,
-                                 common_fate_fg_weights, looming_scale_cue,
-                                 motion_parallax_order, occlusion_order_cue,
-                                 resolve_depth_order_edges)
-from matching.m70.continuity import extract_form_cues
+from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, filter_tracks_by_mask
+from mechanisms.motion_ego_rigidity.fg_split import split_bg_fg
+from mechanisms.motion_ego_rigidity.rigidity import Persist, rigidity_2d_test
+from mechanisms.attention_memory.partgraph import build_2d, match
+from mechanisms.contracts.contracts import ChannelGeometry, GeometryEdge, Place, PlaceMap, PlaceReadouts
+from mechanisms.motion_ego_rigidity.dorsal import CueResult, Flow, GlobalMotion, MotionField, OrdinalEdge, common_fate_fg_weights, looming_scale_cue, motion_parallax_order, occlusion_order_cue, resolve_depth_order_edges
+from mechanisms.channels_placemap.continuity import extract_form_cues
 
 WH = (128, 128)
 
@@ -240,8 +235,8 @@ def _drive_cues(monkeypatch, **kw):
     import sys
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import dense_harness as H
-    import p6ext.runner as Rmod
-    from p6ext.runner import Stage1Runner as _SR
+    import mechanisms.orchestrator.runner as Rmod
+    from mechanisms.orchestrator.runner import Stage1Runner as _SR
 
     frames, keep = H.make_sequence(n_frames=2, step_deg=1.5, clutter=False)
     case = H.build_case(frames, keep, "z2_drive")
@@ -333,7 +328,7 @@ def test_ordinal_pairs_populated_and_ablated(monkeypatch):
     assert d.r._ordinal_pairs == ()            # honest v1 abstention
     assert d.r.last_ordinal_conf == {}
 
-    import p6ext.runner as Rmod
+    import mechanisms.orchestrator.runner as Rmod
     real_form = Rmod.extract_form_cues
 
     def fake_form(pm, geoms, **k):
@@ -360,7 +355,7 @@ def test_ref2d_refresh_on_overlap_drop():
     # (c) _ref2d re-anchors cleanly when live overlap drops below 6
     # (after at least one evaluated frame), counted in
     # ref2d_refreshes; a healthy-overlap frame does not refresh.
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
 
     r = Stage1Runner([], enable_rigidity_2d=True)
     r.controller.step = lambda obs_list: "t"

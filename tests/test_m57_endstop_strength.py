@@ -21,7 +21,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import parameters as P
+import mechanisms.contracts._text as P
 
 
 def _image(size: int = 128, soft: float = 0.0) -> np.ndarray:
@@ -84,8 +84,8 @@ def test_two_sharpnesses_give_different_endstopped_signatures():
 # ------------------------------------------------------------------ 2. the signature
 def test_the_graded_strength_axis_separates_two_terminations_in_the_same_bin():
     """Same BIN (the lookup key), different graded strength: two placements must differ."""
-    from core.registries import population_from_values
-    from core.types import TypedSignature
+    from mechanisms.contracts.registries import population_from_values
+    from mechanisms.contracts.types import TypedSignature
     common = dict(kind="CANONICAL", class_="ENDSTOPPED", relation="LINE_TERMINATION",
                   quantized=(4.0, 2.0, 1.0, 7.0))
     a = TypedSignature(population=population_from_values(

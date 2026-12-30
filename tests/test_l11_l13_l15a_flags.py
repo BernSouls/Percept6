@@ -21,14 +21,14 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
-from matching.m70.correspondence_refine import _aniso_d_tilde, _aniso_params, _refine
+from mechanisms.similarity_scoring.correspondence_refine import _aniso_d_tilde, _aniso_params, _refine
 
 # ---------------------------------------------------------------- helpers
 
 def _grid_graph(spacing_frac=0.4):
     """Two rows of 7 points along x (edge direction = x)."""
-    from p6ext.deform import DeformGraph
-    from p6ext.projectors import Ortho
+    from mechanisms.motion_ego_rigidity.deform import DeformGraph
+    from mechanisms.motion_ego_rigidity.projectors import Ortho
     pts = {}
     k = 0
     for y in (0.0, 20.0):
@@ -82,7 +82,7 @@ def _amodal(cands, a=None, b=None):
 
 
 def _fake_pm(anchors, tag):
-    from matching.m70.contracts import CHANNELS, READOUT_DIMS
+    from mechanisms.contracts.contracts import CHANNELS, READOUT_DIMS
     places = [NS(anchor=tuple(a), place_id="%s%d" % (tag, i))
               for i, a in enumerate(anchors)]
     reads = tuple(
@@ -96,13 +96,12 @@ def _fake_pm(anchors, tag):
 # ------------------------------------------------------------ flags default
 
 def test_all_new_flags_default_false():
-    from matching.m70 import correspondence as COR
-    from perception.chain_formation import (_find_bridges, form_chains,
-                                            form_chains_detailed)
-    from p6ext import memory_attention as MA
-    from p6ext.deform import DeformGraph
-    from p6ext.memory_attention import PlaceSnapshot
-    from p6ext.runner import Stage1Runner
+    import mechanisms.similarity_scoring.correspondence as COR
+    from mechanisms.contours_ownership.chain_formation import _find_bridges, form_chains, form_chains_detailed
+    import mechanisms.attention_memory.memory_attention as MA
+    from mechanisms.motion_ego_rigidity.deform import DeformGraph
+    from mechanisms.attention_memory.memory_attention import PlaceSnapshot
+    from mechanisms.orchestrator.runner import Stage1Runner
 
     def _p(fn, name):
         return inspect.signature(fn).parameters[name]
@@ -141,9 +140,9 @@ def test_all_new_flags_default_false():
 # ------------------------------------------------------------------- L11
 
 def test_aniso_param_laws_and_fallbacks():
-    from matching.m70 import correspondence as COR
-    from p6ext import memory_attention as MA
-    from p6ext.deform import _aniso_params as deform_params
+    import mechanisms.similarity_scoring.correspondence as COR
+    import mechanisms.attention_memory.memory_attention as MA
+    from mechanisms.motion_ego_rigidity.deform import _aniso_params as deform_params
 
     # dim 1: fixed 1/sqrt(10) ratio whatever the variances say.
     # [L11 audit fix] sigma_n = sigma_px * max(1, sqrt(var/ref_var)),
@@ -244,7 +243,7 @@ def test_deform_dim1_less_strain_no_false_tear_and_attenuation():
 
 
 def test_refine_flags_off_identical_and_parallel_preference():
-    from matching.m70 import correspondence as COR
+    import mechanisms.similarity_scoring.correspondence as COR
     A = [(50., 50.), (20., 20.), (80., 20.), (20., 80.), (80., 80.),
          (50., 20.), (20., 50.), (80., 50.), (50., 80.)]
     # B[8] = across-near (10px in +y), B[9] = parallel-near (+10px x)
@@ -277,9 +276,7 @@ def test_refine_flags_off_identical_and_parallel_preference():
 
 def test_memory_greedy_pairs_and_score_against_flags():
     import math as _math
-    from p6ext.memory_attention import (AttentionConfig, PlaceSnapshot,
-                                        _greedy_pairs, score_against,
-                                        snapshot_from_pm)
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, PlaceSnapshot, _greedy_pairs, score_against, snapshot_from_pm
     ref = np.array([[0., 0.], [100., 0.]])
     cand = np.array([[0., 10.], [10., 0.], [100., 0.5]])
     meta = [(_math.pi / 2, 0.25, 1.0, 1), None]
@@ -297,7 +294,7 @@ def test_memory_greedy_pairs_and_score_against_flags():
     # snapshot_from_pm leaves the side-car None (no descriptor
     # mutation -- the field is written by no factory here).
     rng = np.random.default_rng(0)
-    from p6ext.memory_attention import DESCRIPTOR_CUES
+    from mechanisms.attention_memory.memory_attention import DESCRIPTOR_CUES
 
     def snap(anchors, base, ameta=None):
         mats = {c: base[c] + rng.normal(0, 0.01, (len(anchors), 4))
@@ -319,7 +316,7 @@ def test_memory_greedy_pairs_and_score_against_flags():
     s_on = score_against(ref_s, cand_s, cfg)
     assert s_on.n_matched >= cfg.min_pairs
 
-    from matching.m70.contracts import READOUT_DIMS, PlaceReadouts
+    from mechanisms.contracts.contracts import READOUT_DIMS, PlaceReadouts
     places = [NS(anchor=a) for a in anchors]
     reads = [PlaceReadouts("p%d" % i, *(
         tuple([0.1] * READOUT_DIMS[ch])
@@ -330,7 +327,7 @@ def test_memory_greedy_pairs_and_score_against_flags():
 
 
 def test_keypoint_sidecar_and_runner_extraction():
-    from lenses.keypoints import Keypoint, aniso_meta_of, detect
+    from mechanisms.fixed_features.keypoints import Keypoint, aniso_meta_of, detect
     # Edge keypoints store tangent theta; the side-car reports the
     # NORMAL angle with var_x/var_y as (across, along).
     kp = Keypoint("edge", 10.0, 10.0, 1.0, 0.5, 0.5, 1.0,
@@ -351,7 +348,7 @@ def test_keypoint_sidecar_and_runner_extraction():
     assert edge_kps
     p0 = edge_kps[0]
 
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     r = Stage1Runner([])
     r._image = rgb
     obs = {"tid": (np.array([p0.x, p0.y]), 1.0)}
@@ -378,9 +375,8 @@ def test_keypoint_sidecar_and_runner_extraction():
 # ------------------------------------------------------------------- L13
 
 def test_l13_amodal_metadata_only_and_gates():
-    from perception.chain_formation import (LAST_BRIDGE_CANDIDATES,
-                                            form_chains_detailed)
-    import perception.chain_formation as CF
+    from mechanisms.contours_ownership.chain_formation import LAST_BRIDGE_CANDIDATES, form_chains_detailed
+    import mechanisms.contours_ownership.chain_formation as CF
     peaks = _arc_peaks()
     ch_off, acc_off = form_chains_detailed(peaks, None, 10.0)
     assert _amodal(CF.LAST_BRIDGE_CANDIDATES) == []     # flag off: none
@@ -476,8 +472,8 @@ def test_l13_amodal_metadata_only_and_gates():
 
 
 def test_l13_tangent_mismatch_rejects():
-    from perception.chain_formation import form_chains_detailed
-    import perception.chain_formation as CF
+    from mechanisms.contours_ownership.chain_formation import form_chains_detailed
+    import mechanisms.contours_ownership.chain_formation as CF
     peaks = []
     for x in range(10, 41, 5):        # horizontal piece, theta = 0
         peaks.append({"x": x, "y": 60, "theta": 0.0})
@@ -510,8 +506,8 @@ def test_cut_by_labels_standalone():
     # Idempotent: a second identical call adds nothing new.
     assert g.cut_by_labels(labels) == 0
     # Empty / unbuilt / degenerate graphs abstain.
-    from p6ext.deform import DeformGraph
-    from p6ext.projectors import Ortho
+    from mechanisms.motion_ego_rigidity.deform import DeformGraph
+    from mechanisms.motion_ego_rigidity.projectors import Ortho
     assert g.cut_by_labels({}) == 0
     assert g.cut_by_labels(None) == 0
     assert DeformGraph(Ortho(1.0)).cut_by_labels({0: 1}) == 0
@@ -590,9 +586,9 @@ def test_cut_by_labels_majority_tie_and_w_fallback():
 
 
 def _bent_runner(pts_xy, cut_flag):
-    from p6ext.deform import DeformGraph
-    from p6ext.projectors import Ortho
-    from p6ext.runner import Stage1Runner
+    from mechanisms.motion_ego_rigidity.deform import DeformGraph
+    from mechanisms.motion_ego_rigidity.projectors import Ortho
+    from mechanisms.orchestrator.runner import Stage1Runner
     r = Stage1Runner([], enable_rigidity_2d=True,
                      enable_instant_cut_set=cut_flag)
     r.controller.step = lambda obs_list: "t"
@@ -608,7 +604,7 @@ def _bent_runner(pts_xy, cut_flag):
 
 
 def test_l15a_site_a_lk_translation_and_t_plus_1():
-    from p6ext.deform import DeformGraph  # noqa: F401 (used in helper)
+    from mechanisms.motion_ego_rigidity.deform import DeformGraph
     rng = np.random.default_rng(0)
     x = np.r_[np.linspace(-50, -3, 15), np.linspace(3, 50, 15)]
     base = np.c_[x, rng.uniform(-20, 20, 30)] + 64.0
@@ -656,9 +652,9 @@ def test_l15a_site_a_lk_translation_and_t_plus_1():
 
 
 def test_l15a_site_b_stage2_split_cut():
-    from p6ext.deform import DeformGraph
-    from p6ext.projectors import Ortho
-    from p6ext.runner import Stage1Runner
+    from mechanisms.motion_ego_rigidity.deform import DeformGraph
+    from mechanisms.motion_ego_rigidity.projectors import Ortho
+    from mechanisms.orchestrator.runner import Stage1Runner
 
     def run(cut_flag):
         r = Stage1Runner([], enable_stage2=True,
@@ -692,7 +688,7 @@ def test_l15a_site_b_stage2_split_cut():
 # ------------------------------------------------------- audit fixes
 
 def test_l13_flat_flank_abstains_never_grade_one():
-    from perception.chain_formation import _amodal_flank_grade
+    from mechanisms.contours_ownership.chain_formation import _amodal_flank_grade
     # Completely flat flank on every channel: no informative
     # dimension -> None (caller abstains), NEVER grade 1.0 from
     # no evidence.
@@ -705,8 +701,8 @@ def test_l13_flat_flank_abstains_never_grade_one():
     out = _amodal_flank_grade(a, b, a, b)
     assert out is not None and out[0] == pytest.approx(1.0)
     # Form-level: uniform channels -> flank_abstain, not accepted.
-    from perception.chain_formation import form_chains_detailed
-    import perception.chain_formation as CF
+    from mechanisms.contours_ownership.chain_formation import form_chains_detailed
+    import mechanisms.contours_ownership.chain_formation as CF
     lum = np.full((120, 120), 100.0)
     z = np.zeros_like(lum)
     form_chains_detailed(_arc_peaks(), None, 10.0,
@@ -717,8 +713,8 @@ def test_l13_flat_flank_abstains_never_grade_one():
 
 
 def test_l13_flank_tip_steps_back_one_member(monkeypatch):
-    import perception.chain_flanks as CFL
-    import perception.chain_formation as CF
+    import mechanisms.contours_ownership.chain_flanks as CFL
+    import mechanisms.contours_ownership.chain_formation as CF
 
     def fake(det, anchors, wl, channels):
         # member i (presented order) carries its position in dim 1
@@ -776,8 +772,8 @@ def test_l13_flank_tip_dim0_is_luminance_arithmetic_mean(monkeypatch):
     # different luminances whose mean is ~pi/2, not a seam-straddling
     # axis at ~0.
     import math as _math
-    import perception.chain_flanks as CFL
-    import perception.chain_formation as CF
+    import mechanisms.contours_ownership.chain_flanks as CFL
+    import mechanisms.contours_ownership.chain_formation as CF
     ths = [1.57, 0.05, _math.pi - 0.05, 0.05, _math.pi - 0.05, 1.57]
 
     def fake(det, anchors, wl, channels):
@@ -804,8 +800,8 @@ def test_l13_flank_tip_incoherent_values_do_not_abstain(monkeypatch):
     # average arithmetically to pi/4 -- there is no circular coherence
     # to lose, so the tip mean exists (the old axial reading abstained).
     import math as _math
-    import perception.chain_flanks as CFL
-    import perception.chain_formation as CF
+    import mechanisms.contours_ownership.chain_flanks as CFL
+    import mechanisms.contours_ownership.chain_formation as CF
     ths = [0.3, 0.0, _math.pi / 2, 0.0, _math.pi / 2, 0.3]
 
     def fake(det, anchors, wl, channels):
@@ -830,8 +826,8 @@ def test_l13_flank_tip_skipped_tip_member_keeps_all(monkeypatch):
     # (presented index 5 absent): index-based exclusion keeps
     # all 4 nearest survivors (1..4); blind slicing _all[-5:-1]
     # would have dropped the good member at index 4 instead.
-    import perception.chain_flanks as CFL
-    import perception.chain_formation as CF
+    import mechanisms.contours_ownership.chain_flanks as CFL
+    import mechanisms.contours_ownership.chain_formation as CF
 
     def fake(det, anchors, wl, channels):
         return {"members": [
@@ -853,7 +849,7 @@ def test_l13_flank_grade_dim0_is_luminance():
     # an orthogonal-looking swap [0, pi/2] vs [pi/2, 0] is likewise
     # just two swapped luminance pairs -> err 2.0, rejected.
     import math as _math
-    from perception.chain_formation import _amodal_flank_grade
+    from mechanisms.contours_ownership.chain_formation import _amodal_flank_grade
     a = np.array([0.05, 0.0, 2.0])
     b = np.array([_math.pi - 0.05, 0.0, 2.0])
     # straight assignment agrees perfectly (a vs a, b vs b)...
@@ -881,7 +877,7 @@ def test_l13_flank_grade_dim0_is_luminance():
 def test_l11_aniso_params_reject_bool():
     # [Audit fix 4] bool floats are not measurements: float(True)
     # == 1.0 must not pass as theta/variance/sigma_px.
-    from p6ext.deform import _aniso_params
+    from mechanisms.motion_ego_rigidity.deform import _aniso_params
     base = (0.3, 0.25, 0.25, 1)
     assert _aniso_params(base, 1.0) is not None
     assert _aniso_params((True, 0.25, 0.25, 1), 1.0) is None

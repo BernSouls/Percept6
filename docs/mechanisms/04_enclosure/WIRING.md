@@ -6,8 +6,8 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `perception/interior_field.py` | 535 | `interior_field` :249 (chamfer-based), `interior_field_for` :466, `ownership_from_enclosure` :351, `_edge_magnitude` :130, `_normalise_magnitude` :84, `_chamfer` :158 |
-| `p6ext/enclosure.py` (extracted Step 1) | 304 | `_sp_assemble` :55, `_diffuse_enclosure` :115 (screened-Poisson, Z7h live path), `_texture_ridge` :201, `_enclosure_map` :250. `_fuse_gain` stayed in figure (05) |
+| `mechanisms/enclosure/interior_field.py` | 535 | `interior_field` :249 (chamfer-based), `interior_field_for` :466, `ownership_from_enclosure` :351, `_edge_magnitude` :130, `_normalise_magnitude` :84, `_chamfer` :158 |
+| `mechanisms/enclosure/enclosure.py` (extracted Step 1) | 304 | `_sp_assemble` :55, `_diffuse_enclosure` :115 (screened-Poisson, Z7h live path), `_texture_ridge` :201, `_enclosure_map` :250. `_fuse_gain` stayed in figure (05) |
 
 Live path note: figure's `_enclosure_map` (enclosure.py:250) drives `_diffuse_enclosure` directly from a noise-floor-normalised composed barrier — it does **not** call `interior_field(edge=...)`, whose unconditional texture-orientation barrier "floods textured frames" (enclosure.py _diffuse_enclosure docstring).
 
@@ -49,7 +49,7 @@ Live path note: figure's `_enclosure_map` (enclosure.py:250) drives `_diffuse_en
 | Direction | Peer | Signal | Mode | Provenance field? | 1-round? | Circular risk? |
 |---|---|---|---|---|---|---|
 | BOTTOM-UP | 05 figure, 07 BOUNDARY | interior field | READ-ONLY | n/a (dense map) | n/a | none |
-| TOP-DOWN | 12 runner config | `_params` via `parameters` | config | n/a | n/a | none |
+| TOP-DOWN | 12 runner config | `_params` via `mechanisms.contracts._text` | config | n/a | n/a | none |
 
 No veto/write-back. Both paths (chamfer in `interior_field.py`, Poisson in figure slice) are pure functions of the current frame.
 
@@ -59,7 +59,7 @@ No veto/write-back. Both paths (chamfer in `interior_field.py`, Poisson in figur
 - **Texture flood trap**: `interior_field(edge=...)` unconditionally maxes the texture-orientation barrier → floods textured frames (enclosure.py _diffuse_enclosure docstring). The `_enclosure_map` bypass exists because of this.
 - **Degenerate collapse**: <3px frames → all-zero field = "exterior" (enclosure.py _diffuse_enclosure).
 - **Dead reserved keys**: `BO_WEIGHTS` enclosure/convexity/symmetry keys "DEFINED but never consumed" (interior_field.py docstring) — check before wiring anything to them.
-- Downsample is block-MAX (aliases thin barriers on the coarse grid) — `perception.interior_field._downsample` reused verbatim by figure.
+- Downsample is block-MAX (aliases thin barriers on the coarse grid) — `mechanisms.enclosure.interior_field._downsample` reused verbatim by figure.
 
 ## Pin Tests & Standalone Audit Checklist
 

@@ -11,12 +11,12 @@ import math
 
 import numpy as np
 import pytest
-from matching.m70.correspondence_score import _score, _unified_channel_sum
+from mechanisms.similarity_scoring.correspondence_score import _score, _unified_channel_sum
 
 
 def _synthetic_cloud(n=40, seed=7, noise=0.0):
     """Cloud + exact query anchors under a known pose (scale 1.1)."""
-    from matching.m70 import bundle3d as B3D
+    import mechanisms.geometry_3d.bundle3d as B3D
     rng = np.random.default_rng(seed)
     X = np.column_stack([rng.uniform(-45, 45, n), rng.uniform(-45, 45, n),
                          rng.uniform(-30, 30, n)])
@@ -35,7 +35,7 @@ def test_ransac_recovers_pose_with_gross_outliers():
     """Deterministic RANSAC: 35% gross mismatches must not drag the
     pose (plain whole-set lstsq did).  Recovery on inliers is exact,
     det(R)=+1, and repeated calls are bit-identical (determinism)."""
-    from matching.m70 import verify3d as V
+    import mechanisms.geometry_3d.verify3d as V
     cloud, corr, R_true, s_true, _ = _synthetic_cloud(n=40)
     rng = np.random.default_rng(99)
     ids = sorted(corr)
@@ -67,7 +67,7 @@ def test_ransac_recovers_at_matcher_noise_floor():
     """Noise at the Build I matcher floor (radial p90 = 8.51px ->
     per-axis sigma ~ 3.97px) still recovers the pose: rotation error
     small, median residual at noise level, det=+1."""
-    from matching.m70 import verify3d as V
+    import mechanisms.geometry_3d.verify3d as V
     sigma_axis = 8.51 / math.sqrt(2.0 * math.log(10.0))   # Rayleigh p90
     cloud, corr, R_true, s_true, _ = _synthetic_cloud(n=60, seed=11,
                                                       noise=sigma_axis)
@@ -89,7 +89,7 @@ def test_lm_refine_never_increases_robust_cost():
     """Step rejection: the LM refiner returns a pose whose Huber
     reprojection cost is <= the initializer's, even from a perturbed
     start with outliers present (plain GN always accepted its step)."""
-    from matching.m70 import verify3d as V
+    import mechanisms.geometry_3d.verify3d as V
     cloud, corr, R_true, s_true, t_true = _synthetic_cloud(n=30, seed=3)
     ids = sorted(corr)
     X = np.array([cloud[k] for k in ids], dtype=float)
@@ -110,7 +110,7 @@ def test_lm_refine_never_increases_robust_cost():
 def test_pose_floors_unchanged():
     """Robust path keeps the contract: <4 raises, collinear raises,
     exactly-4 works, scale=None fallback works."""
-    from matching.m70 import verify3d as V
+    import mechanisms.geometry_3d.verify3d as V
     with pytest.raises(ValueError):
         V.estimate_orthographic_pose([(0, 0, 0), (1, 0, 0), (0, 1, 0)],
                                      [(0, 0), (1, 0), (0, 1)])
@@ -128,7 +128,7 @@ def test_cloud_depth_order_edges_live_and_pose_transported():
     """Live edges: canonical-z ordering with pose=None; pose-transported
     ordering under a rotated pose; min_dz filtering; agreement with the
     true pose is total, with the flipped twin is zero."""
-    from matching.m70 import verify3d as V
+    import mechanisms.geometry_3d.verify3d as V
     cloud, corr, R_true, s_true, t_true = _synthetic_cloud(n=12, seed=4)
     pairs = [("pin00", "pin01"), ("pin02", "pin03"), ("pin04", "pin05"),
              ("pin06", "pin07"), ("pin08", "pin09")]
@@ -157,7 +157,7 @@ def test_verify_accepts_correspondences_from_nonref_view():
     """Multi-view mechanism (library level): correspondences obtained
     by matching the query against a NON-reference enrolled view still
     verify the canonical cloud (pin identity is view-independent)."""
-    from matching.m70 import verify3d as V
+    import mechanisms.geometry_3d.verify3d as V
     cloud, corr, R_true, s_true, _ = _synthetic_cloud(n=30, seed=6)
     res = V.verify_cloud(cloud, corr, scale=s_true,
                          accept_median_px=1.0)
@@ -174,8 +174,8 @@ def test_part1a_coverage_cliff_flip_and_ablation():
     flips, all to eth_6_5).  coverage_llr_weight=0 recovers the
     by_channel ranking; weight=1 is the legacy identity; negative
     weights are refused."""
-    from matching.m70 import calibration as CAL
-    from matching.m70 import correspondence as COR
+    import mechanisms.similarity_scoring.calibration as CAL
+    import mechanisms.similarity_scoring.correspondence as COR
 
     pm_a, pm_b = _fake_pm_pair(4)
     dims = {"BOUNDARY": 58, "COLOUR": 61, "SURFACE": 33, "STRUCTURE": 29}  # [Part 3] v1
@@ -220,8 +220,8 @@ def test_part1a_coverage_cliff_flip_and_ablation():
 def _fit_matrix(version, n_same=60, n_cross=60, seed=0):
     """Labelled feature matrix: same pairs have SMALLER mse (distance
     contract, higher_is_more_similar=False) with per-dim signal."""
-    from matching.m70 import contracts as CT
-    from matching.m70 import variable_similarity as VS
+    import mechanisms.contracts.contracts as CT
+    import mechanisms.similarity_scoring.variable_similarity as VS
     dims = CT.readout_dims_for(version)
     total = sum(dims.values())
     rng = np.random.default_rng(seed)
@@ -243,7 +243,7 @@ def test_vsim_v1_fit_and_eval():
     with v1 dims; the discriminative dim gets the largest weight /
     smallest tolerance; channel_similarity evaluates v1 vectors.
     [Part 3: was the v2-width (59) form; v2 deleted.]"""
-    from matching.m70 import variable_similarity as VS
+    import mechanisms.similarity_scoring.variable_similarity as VS
     X, y, objs = _fit_matrix("v1")
     p = VS.fit_variable_similarity(X, y, objs,
                                    higher_is_more_similar=False,
@@ -273,7 +273,7 @@ def test_vsim_v1_fit_and_eval():
 def test_vsim_bad_dims_fail_loud():
     """L1: mixed/bad dims raise ValueError everywhere -- constructor,
     fit width, and evaluation against the wrong version's vectors."""
-    from matching.m70 import variable_similarity as VS
+    import mechanisms.similarity_scoring.variable_similarity as VS
     p1 = VS.default_params("v1")
     p2 = p1  # [Part 3] v2 profiles no longer exist; v1 is the only version
     # wrong-length vector against a profile
@@ -315,7 +315,7 @@ def test_vsim_v1_bit_identical_and_roundtrip():
     """L1 backward compat: v1 default/fit values unchanged; dict
     round-trip preserves version; pre-J dicts (no version key) load
     as v1."""
-    from matching.m70 import variable_similarity as VS
+    import mechanisms.similarity_scoring.variable_similarity as VS
     p = VS.default_params()
     assert p.descriptor_version == "v1"
     assert all(v == (1.0,) * len(v) for v in p.weights.values())
@@ -325,7 +325,7 @@ def test_vsim_v1_bit_identical_and_roundtrip():
     assert p1.descriptor_version == "v1"
     assert len(p1.weights["BOUNDARY"]) == 58
     # uniform v1 reproduces the fixed temperature kernel exactly
-    from matching.m70 import contracts as CT
+    import mechanisms.contracts.contracts as CT
     mse = [0.01] * 58
     expect = math.exp(-0.01 / CT.READOUT_TEMPERATURE["BOUNDARY"])
     got = VS.similarity_from_mse(mse, VS.default_params(), "BOUNDARY")
@@ -374,7 +374,7 @@ def test_channel_llr_curves_fit_dead_channel_flat():
     """L2: per-channel PAVA curves fit on FIT; the dead channel's curve
     is (near-)flat with LLR ~ 0; chance stays exactly 0.0; curves are
     monotone and score same > cross on average for live channels."""
-    from matching.m70 import calibration as CAL
+    import mechanisms.similarity_scoring.calibration as CAL
     vals, y, objs = _llr_fit_data()
     curves = CAL.fit_channel_llrs(vals, y, objs, objs)
     for ch in ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE"):
@@ -397,7 +397,7 @@ def test_llr_profile_roundtrip_and_legacy_backcompat():
     """L2: channel curves + combo weights survive as_dict/from_dict;
     a legacy F2 dict (coverage/dustbin only) loads with empty channels
     and serializes back WITHOUT the new keys (byte-level legacy)."""
-    from matching.m70 import calibration as CAL
+    import mechanisms.similarity_scoring.calibration as CAL
     vals, y, objs = _llr_fit_data()
     curves = CAL.fit_channel_llrs(vals, y, objs, objs)
     prof = CAL.CalibratedLLRProfile(
@@ -437,7 +437,7 @@ def test_combo_weights_do_not_double_count_correlated_duplicate():
     """L2: with BOUNDARY == SURFACE (exact duplicate LLR), the ridge
     fit splits the evidence: w_B + w_S ~= the single-copy weight, NOT
     2x it.  Zero-signal input returns uniform 1.0."""
-    from matching.m70 import calibration as CAL
+    import mechanisms.similarity_scoring.calibration as CAL
     rng = np.random.default_rng(1)
     n = 200
     y = np.array([True] * (n // 2) + [False] * (n // 2))
@@ -470,7 +470,7 @@ def test_stored_object_weights_enrollment_only_and_shrunk():
     enforced; a query can never enter the fit (no such parameter)."""
     import inspect
     from types import SimpleNamespace as NS
-    from matching.m70 import pipeline as PL
+    import mechanisms.similarity_scoring.pipeline as PL
     sig = inspect.signature(PL.fit_stored_object_weights)
     assert not any("quer" in p or "test" in p or "label" in p
                    for p in sig.parameters)
@@ -541,10 +541,10 @@ def test_unified_sum_formula_and_nonstacking():
     and legacy channel weights (vsim.channel_weights x query-self
     channel_weights) cannot move it (non-stacking invariant)."""
     from types import SimpleNamespace as NS
-    from matching.m70 import calibration as CAL
-    from matching.m70 import correspondence as COR
-    from matching.m70 import query_weighting as QW
-    from matching.m70 import variable_similarity as VS
+    import mechanisms.similarity_scoring.calibration as CAL
+    import mechanisms.similarity_scoring.correspondence as COR
+    import mechanisms.similarity_scoring.query_weighting as QW
+    import mechanisms.similarity_scoring.variable_similarity as VS
 
     curves = {ch: CAL.fit_channel_llr(
         [0.1 + 0.05 * i for i in range(10)] + [0.6 + 0.04 * i
@@ -624,7 +624,7 @@ def test_condition_confidence_signed_llr_suppression():
     """L4: real signed-LLR agreement_scaled suppresses a channel that
     never goes positive cohort-wide (warm COLOUR); all-collapsed ->
     all-zero abstention; visibility scales STRUCTURE only."""
-    from matching.m70 import query_weighting as QW
+    import mechanisms.similarity_scoring.query_weighting as QW
     rel = {ch: 0.8 for ch in ("BOUNDARY", "COLOUR", "SURFACE",
                                "STRUCTURE")}
     cohort = [
@@ -648,8 +648,8 @@ def test_condition_confidence_signed_llr_suppression():
 def test_decide_channel_scales_all_channels_and_guard():
     """L4/BK: per-channel scales for all 4 channels; an already-modulated
     channel is refused at scale 1.0; scales stay in [0.75, 1.25]."""
-    from matching.m70 import bounded_knobs as BK
-    from matching.m70 import variable_similarity as VS
+    import mechanisms.similarity_scoring.bounded_knobs as BK
+    import mechanisms.similarity_scoring.variable_similarity as VS
     params = VS.active_params("v1")      # [Part 3] was "v2"; structure_gain 0.25
     conf = {"BOUNDARY": 0.9, "COLOUR": 0.2, "SURFACE": 0.8,
             "STRUCTURE": 0.7}
@@ -668,8 +668,8 @@ def test_pipeline_unified_wiring_bypasses_knob(tmp_path):
     knob mutation, and leaves query weights untouched; legacy mode
     passes none of it."""
     from types import SimpleNamespace as NS
-    from matching.m70 import pipeline as PL
-    from matching.m70 import query_weighting as QW
+    import mechanisms.similarity_scoring.pipeline as PL
+    import mechanisms.similarity_scoring.query_weighting as QW
 
     pm_q = NS(places=[NS(place_id="q%d" % i) for i in range(4)],
               readouts=_fake_readouts(), view_id="q")
@@ -684,7 +684,7 @@ def test_pipeline_unified_wiring_bypasses_knob(tmp_path):
     stored = [PL.StoredObject("objA", (vg_g,), channel_weights=wts_a),
               PL.StoredObject("objB", (vg_g,), channel_weights=wts_b)]
 
-    import matching.m70.attention_wiring as AW
+    import mechanisms.attention_memory.attention_wiring as AW
     orig_gate = AW.coarse_gate_with_circle
     orig_mp = PL.match_pair
     calls = []

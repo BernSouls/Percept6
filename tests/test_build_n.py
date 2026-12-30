@@ -33,9 +33,8 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 
-from matching.m70 import contracts as C
-from matching.m70.camera_adapter import (CameraPose, CameraTable,
-                                         build_frame_graph)
+import mechanisms.contracts.contracts as C
+from mechanisms.geometry_3d.camera_adapter import CameraPose, CameraTable, build_frame_graph
 
 
 # ----------------------------------------------------------------------
@@ -306,7 +305,7 @@ def test_lift_edge_obs_parent_frame_exact_pins():
     #: view (here a wildly different Ry(35) pose with absurd anchors)
     #: must not enter the computation at all.
     from types import SimpleNamespace
-    from matching.m70 import dorsal as DOR
+    import mechanisms.motion_ego_rigidity.dorsal as DOR
     mod = _load_adapter_module()
     ga = SimpleNamespace(places=SimpleNamespace(
         view_id="va:frame", centroid=(100.0, 100.0),
@@ -349,7 +348,7 @@ def test_lift_edge_obs_asserts_parent_frame():
     #: A depth stamped with any other frame (e.g. the child view's, the
     #: Build N corruption) must be refused loudly, not reframed.
     from types import SimpleNamespace
-    from matching.m70 import dorsal as DOR
+    import mechanisms.motion_ego_rigidity.dorsal as DOR
     mod = _load_adapter_module()
     ga = SimpleNamespace(places=SimpleNamespace(
         view_id="va:frame", centroid=(0.0, 0.0),
@@ -405,6 +404,6 @@ def test_structure_temperature_pinned():
 
 
 def test_verify3d_is_tag_free():
-    text = (REPO / "matching" / "m70" / "verify3d.py").read_text("utf-8")
+    text = (REPO / "mechanisms" / "geometry_3d" / "verify3d.py").read_text("utf-8")
     assert "camera_adapter" not in text
     assert "_degrees" not in text

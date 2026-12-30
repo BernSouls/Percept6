@@ -17,15 +17,15 @@ cv2.setNumThreads(1)
 
 from scipy.ndimage import binary_dilation, binary_erosion, gaussian_filter
 
-from p6ext.consensus import (CAUSE_TEXTURE_ONLY, compute_boundary_layers)
-from p6ext.figure import FigureConfig, build_figure
-from p6ext.enclosure import _enclosure_map
-from p6ext.runner import build_tracked_map
-from matching.m70 import placemap as _pm
+from mechanisms.consensus.consensus import CAUSE_TEXTURE_ONLY, compute_boundary_layers
+from mechanisms.figure.figure import FigureConfig, build_figure
+from mechanisms.enclosure.enclosure import _enclosure_map
+from mechanisms.orchestrator.runner import build_tracked_map
+import mechanisms.channels_placemap.placemap as _pm
 
 
 def _lab_rgb(rgb):
-    from p6ext.figure import _rgb_to_lab
+    from mechanisms.figure.figure import _rgb_to_lab
     L, A, B = _rgb_to_lab(rgb)
     return np.stack([L, A, B], axis=-1)
 

@@ -8,8 +8,11 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-import parameters as P
-from matching.m70 import CHANNELS, continuity, frontend, placemap
+import mechanisms.contracts._text as P
+from mechanisms.contracts.contracts import CHANNELS
+import mechanisms.channels_placemap.continuity as continuity
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.channels_placemap.placemap as placemap
 
 
 def _image(path, *, size=80):
@@ -33,16 +36,15 @@ class DenyLegacy(MetaPathFinder):
     def find_spec(self, fullname, *args):
         if (fullname.split('.')[0] in {'eth80_frontend', 'derived_lenses', 'sensory_floor',
                                       'action', 'consolidator', 'memory', 'learning',
-                                      'work', 'Topology', '_bootstrap'}
-                or fullname == 'orchestration.pipeline'
-                or (fullname.startswith('matching.') and
-                    fullname != 'matching.m70' and not fullname.startswith('matching.m70.'))):
-            raise AssertionError(f'legacy dependency on M70 path: {fullname}')
+                                      'work', 'Topology', '_bootstrap',
+                                      'matching', 'p6ext', 'graph'}
+                or fullname == 'orchestration.pipeline'):
+            raise AssertionError(f'legacy dependency on pre-cutover path: {fullname}')
 
 sys.meta_path.insert(0, DenyLegacy())
-from matching.m70 import CHANNELS
-from matching.m70.recognition import ViewConfig, build_view, match_views
-from matching.m70.frontend import load_view
+from mechanisms.contracts.contracts import CHANNELS
+from mechanisms.similarity_scoring.recognition import ViewConfig, build_view, match_views
+from mechanisms.fixed_features.frontend import load_view
 
 pixel_path = sys.argv[1]
 raw = load_view(pixel_path)
@@ -105,7 +107,8 @@ def test_constancy_is_stored_and_used_by_colour_edges(tmp_path, monkeypatch):
 
 
 def test_dense_frontend_uses_linear_opponents_and_reflected_borders(monkeypatch):
-    from perception import filters, local_difference
+    import mechanisms.fixed_features.filters as filters
+    import mechanisms.fixed_features.local_difference as local_difference
     import scipy.ndimage
 
     mid_red = np.asarray([[[128, 0, 0]]], dtype=np.uint8)
@@ -131,7 +134,7 @@ def test_dense_frontend_uses_linear_opponents_and_reflected_borders(monkeypatch)
 
 
 def test_dense_cache_keys_only_dense_settings(tmp_path, monkeypatch):
-    from perception import local_difference as dense
+    import mechanisms.fixed_features.local_difference as dense
 
     path = tmp_path / "source.png"
     _image(path)
@@ -160,7 +163,7 @@ def test_grey_world_keeps_linear_channel_ratios_at_highlights():
     clip matches the gains-only Lab exactly, and clipped channels sit
     exactly at the saturated value.
     """
-    from perception.filters import srgb_to_linear
+    from mechanisms.fixed_features.filters import srgb_to_linear
 
     # A mostly red field gives blue and green gains > 1 at the white highlight.
     rgb = np.full((4, 4, 3), (230, 70, 45), dtype=np.uint8)

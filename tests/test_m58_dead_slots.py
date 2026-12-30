@@ -25,7 +25,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from core import registries as R  # noqa: E402
+import mechanisms.contracts.registries as R
 
 
 def _spec(name):
@@ -42,7 +42,7 @@ def test_dlogsf_slot_is_signed_on_paper():
 
 
 def test_the_emitter_writes_the_sign_the_slot_admits():
-    src = open(os.path.join(ROOT, "perception", "chain_flanks.py")).read()
+    src = open(os.path.join(ROOT, "mechanisms", "contours_ownership", "chain_flanks.py")).read()
     #: a magnitude can never be negative, so this is the defect, in one line
     assert "dlogsf=float(sf_l - sf_r)" in src
     assert "dlogsf=float(dlogsf)" not in src
@@ -50,7 +50,7 @@ def test_the_emitter_writes_the_sign_the_slot_admits():
 
 def test_the_slot_helper_can_produce_a_negative_value():
     """The half of the span the old emitter could not reach."""
-    from lenses.v2 import _tb_slot_dlogsf
+    from mechanisms.fixed_features.v2 import _tb_slot_dlogsf
     assert _tb_slot_dlogsf(-0.40) < 0.0
     assert _tb_slot_dlogsf(0.40) > 0.0
     assert _tb_slot_dlogsf(-0.40) == pytest.approx(-_tb_slot_dlogsf(0.40))
@@ -58,7 +58,7 @@ def test_the_slot_helper_can_produce_a_negative_value():
 
 def test_dtheta_is_written_in_its_registered_span():
     """`dtheta` is [0, pi]; a helper that can only produce [0, pi/2] loses half the bins."""
-    from lenses.v2 import _tb_slot_dtheta
+    from mechanisms.fixed_features.v2 import _tb_slot_dtheta
     assert 0.0 <= _tb_slot_dtheta(0.0) < math.pi
     assert _tb_slot_dtheta(math.pi / 2.0) <= math.pi
     #: and it is monotone in the raw divergence, so it is a rescaling and not a clamp

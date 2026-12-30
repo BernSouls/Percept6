@@ -1,4 +1,4 @@
-### `matching/atoms/v3_basis.py:1-915`
+### `mechanisms/learned_atoms/v3_basis.py:1-915`
 
 ```python
 """Percept6 Learned Atoms - patch basis (spec v11.0; BASIS_VERSION below).
@@ -405,7 +405,7 @@ def _colour_block(patch: _Patch):
     below V2_SNR_ABSTAIN (or valid fraction below V2_VALID_FRAC_MIN)
     invalidates every dim instead of emitting dark-noise chroma.
     """
-    from matching.m70.placemap_v2_precompute import V2_SHADOW_CONF, V2_SNR_ABSTAIN, V2_VALID_FRAC_MIN
+    from mechanisms.channels_placemap.placemap_v2_precompute import V2_SHADOW_CONF, V2_SNR_ABSTAIN, V2_VALID_FRAC_MIN
     valid_col = patch.plane("valid_col")
     a_s = patch.plane("a_s").astype(np.float64)
     b_s = patch.plane("b_s").astype(np.float64)
@@ -871,7 +871,7 @@ class MultiScaleV3:
     def precompute(self, radius) -> dict:
         key = float(radius)
         if key not in self._cache:
-            from matching.m70.placemap_v2_precompute import _view_precompute
+            from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
             self._cache[key] = _view_precompute(self.grey, self.rgb, key)
         return self._cache[key]
 
@@ -919,293 +919,25 @@ class MultiScaleV3:
 
 ```
 
-### `matching/m70/calibration.py:119-244` — class `LLRCurve`
-
-```python
-class LLRCurve:
-    """A calibrated LLR curve for one (channel, relation)
-    (exported as ``Evidence`` for backward compatibility -- distinct from
-    contracts.Evidence, the per-pair record).
-
-    ``llr[i]`` is the PAVA-monotone, shrinkage-attenuated log p(stat in
-    quantile bin i | same) / p(stat in bin i | cross) computed for EVERY
-    bin (pure tails included); ``support[i]`` = min(distinct same-label,
-    distinct cross-label objects) behind bin i and ``n_same``/``n_cross``
-    the pair counts -- AUDIT ONLY, score() never floors on them.
-    ``chance`` is frozen at 0.0 (zero-signal contract).
-    """
-    channel: str
-    relation: str
-    edges: Tuple[float, ...]
-    llr: Tuple[float, ...]
-    support: Tuple[int, ...]
-    chance: float
-    n_same: Tuple[int, ...] = ()
-    n_cross: Tuple[int, ...] = ()
-    provenance: Dict[str, str] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        if self.chance != 0.0:
-            raise ValueError(
-                "LLRCurve.chance must be frozen at exactly 0.0 "
-                "(zero-signal contract), got %r" % (self.chance,))
-        k = len(self.edges) - 1
-        if k < 1 or len(self.edges) < 2:
-            raise ValueError("LLRCurve needs >= 2 edges, got %r"
-                             % (self.edges,))
-        if len(self.llr) != k or len(self.support) != k:
-            raise ValueError(
-                "LLRCurve llr/support must have len(edges)-1 = %d bins" % k)
-        if any(s < 0 for s in self.support):
-            raise ValueError("support must be non-negative")
-        if not all(math.isfinite(float(x)) for x in self.llr):
-            raise ValueError("llr must be finite")
-        #: [P0-2] the calibrator output is non-decreasing (isotonic)
-        for a, b in zip(self.llr, self.llr[1:]):
-            if b < a - 1e-9:
-                raise ValueError(
-                    "LLRCurve llr must be non-decreasing (PAVA), "
-                    "got %r then %r" % (a, b))
-        ns = tuple(int(x) for x in self.n_same) or (0,) * k
-        nc = tuple(int(x) for x in self.n_cross) or (0,) * k
-        if len(ns) != k or len(nc) != k:
-            raise ValueError("n_same/n_cross must have %d bins" % k)
-        object.__setattr__(self, "n_same", ns)
-        object.__setattr__(self, "n_cross", nc)
-        #: knot midpoints for continuous interpolation at score time
-        mids = tuple(0.5 * (a + b)
-                     for a, b in zip(self.edges, self.edges[1:]))
-        object.__setattr__(self, "_mids", mids)
-
-    def score(self, value: float) -> float:
-        """Calibrated LLR for a raw agreement in [0, 1].
-
-        Continuous midpoint interpolation of the knots -- NO per-bin floor
-        (a hard ``support < MIN_SUPPORT -> 0`` check zeroed 54% of knots,
-        broke monotonicity at score time, and wiped the discriminative
-        pure tails; the zero-signal guarantee is the CURVE-LEVEL guard in
-        ``fit_evidence`` instead).  Non-decreasing because the knots are.
-        """
-        v = float(value)
-        if not math.isfinite(v):
-            return 0.0
-        v = min(1.0, max(0.0, v))
-        k = len(self.llr)
-        mids = self._mids                                  # type: ignore[attr-defined]
-        if k == 1 or v <= mids[0]:
-            return float(self.llr[0])
-        if v >= mids[-1]:
-            return float(self.llr[-1])
-        j = int(np.searchsorted(mids, v, side="right")) - 1
-        j = min(k - 2, max(0, j))
-        lo, hi = mids[j], mids[j + 1]
-        t = (v - lo) / (hi - lo) if hi > lo else 0.0
-        return float(self.llr[j] + t * (self.llr[j + 1] - self.llr[j]))
-
-    def score2(self, value: float) -> Tuple[float, float]:
-        """(llr, clamped raw value) for tie-break-aware ranking.
-
-        [1C.1] ``score`` flat-clamps beyond the end knots, so every
-        raw value in the top region ties at the same LLR.  Ranking
-        consumers (``fit_artifacts.tpr_at_fpr``) break those ties
-        lexicographically on the returned raw value -- exact, with
-        no epsilon perturbation of the calibrated LLR itself (the
-        zero-signal ``channel_llr == 0.0`` contract is preserved)."""
-        v = float(value)
-        cv = min(1.0, max(0.0, v)) if math.isfinite(v) else 0.0
-        return self.score(value), cv
-
-    @property
-    def max_abs(self) -> float:
-        return float(np.max(np.abs(self.llr))) if self.llr else 0.0
-
-    @classmethod
-    def neutral(cls, channel: str, relation: str,
-                provenance: Optional[Mapping[str, str]] = None) -> "LLRCurve":
-        """The zero-signal curve: exact zeros everywhere, chance 0.0."""
-        return cls(channel=channel, relation=relation, edges=EDGES,
-                   llr=(0.0,) * NBINS, support=(0,) * NBINS, chance=0.0,
-                   provenance=dict(provenance or {}))
-
-    def as_dict(self) -> Dict[str, object]:
-        #: [M15] round float-noise out of the serialized knots/edges
-        return {"channel": self.channel, "relation": self.relation,
-                "edges": [round(float(x), 10) for x in self.edges],
-                "llr": [round(float(x), 6) for x in self.llr],
-                "support": [int(x) for x in self.support],
-                "n_same": [int(x) for x in self.n_same],
-                "n_cross": [int(x) for x in self.n_cross],
-                "chance": float(self.chance),
-                "provenance": dict(self.provenance)}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, object]) -> "LLRCurve":
-        return cls(channel=str(d["channel"]), relation=str(d["relation"]),
-                   edges=tuple(float(x) for x in d["edges"]),  # type: ignore
-                   llr=tuple(float(x) for x in d["llr"]),      # type: ignore
-                   support=tuple(int(x) for x in d["support"]),  # type: ignore
-                   n_same=tuple(int(x) for x in d.get("n_same") or ()),
-                   n_cross=tuple(int(x) for x in d.get("n_cross") or ()),
-                   chance=float(d["chance"]),                  # type: ignore
-                   provenance=dict(d.get("provenance") or {}))  # type: ignore
-```
-
-### `matching/m70/calibration.py:251-382` — def `fit_evidence`
-
-```python
-def fit_evidence(values: Sequence[float], labels: Sequence[bool],
-                 objs_a: Sequence[str], objs_b: Sequence[str],
-                 channel: str, relation: str, *,
-                 alpha: Optional[float] = None,
-                 shrink: Optional[float] = None,
-                 max_abs_llr: Optional[float] = None,
-                 root: Optional[Path] = None) -> LLRCurve:
-    """Fit one monotone LLR curve on fit32 values (P0-1 + P0-2).
-
-    CURVE-LEVEL zero-signal guard: no positive pairs, no negative pairs,
-    or < MIN_SUPPORT distinct objects overall -> exact neutral curve.
-    Otherwise quantile bins; EVERY bin (including pure tails) gets a
-    Jeffreys-smoothed log-odds; knots shrink by the bin's total distinct
-    objects and PAVA is weighted by pair counts (n_same + n_cross).
-    ``support`` = min(per-class distinct objects), audit-only.
-
-    [Build K / L2-fix; Part 4] smoothing is the SOLE path: ``alpha``
-    pseudo-count replacing ALPHA, ``shrink`` replacing SHRINK,
-    ``max_abs_llr`` hard bound on |LLR| (applied after PAVA; clipping
-    preserves monotonicity), and one monotone-preserving 3-tap
-    ([0.25, 0.5, 0.25]) smoothing pass over the PAVA knots so a
-    pure-tail jump ramps over neighbouring bins instead of stepping
-    at a single knot.  (The ``smooth_knots`` opt-in is deleted.)
-    """
-    vals = np.asarray(values, dtype=np.float64)
-    labs = np.asarray(labels, dtype=bool)
-    #: [Audit] drop non-finite evidence rows (aligned across vals /
-    #: labs / objs_a / objs_b) BEFORE the empty/single-class guard and
-    #: the length assert, so a NaN/inf pair can neither poison the
-    #: quantile bins nor masquerade as a class by itself.
-    _keep = np.isfinite(vals)
-    if not _keep.all():
-        vals = vals[_keep]
-        labs = labs[_keep]
-        objs_a = [o for o, _k in zip(objs_a, _keep) if _k]
-        objs_b = [o for o, _k in zip(objs_b, _keep) if _k]
-    if vals.size == 0 or not np.any(labs) or not np.any(~labs):
-        return LLRCurve.neutral(channel, relation)
-    assert len(objs_a) == len(objs_b) == vals.size
-    #: [P0-1 curve-level] too few distinct objects overall -> no evidence
-    if len(set(objs_a) | set(objs_b)) < MIN_SUPPORT:
-        return LLRCurve.neutral(channel, relation)
-
-    #: quantile edges on the pooled fit values (deduped, rounded -- M15);
-    #: [Part 2A1] FIT_NBINS levels warped toward 1 for tail resolution
-    _u = np.linspace(0.0, 1.0, FIT_NBINS + 1)
-    _levels = 1.0 - (1.0 - _u) ** 1.5
-    q = np.quantile(vals, _levels)
-    edges = np.unique(np.round(q, 10))
-    if edges.size < 3:
-        return LLRCurve.neutral(channel, relation)
-    k = edges.size - 1
-
-    n_same = np.zeros(k, dtype=np.int64)
-    n_cross = np.zeros(k, dtype=np.int64)
-    sup = np.zeros(k, dtype=np.int64)
-    tot = np.zeros(k, dtype=np.int64)
-    for b in range(k):
-        lo, hi = float(edges[b]), float(edges[b + 1])
-        #: outer bins are open-ended so M15's edge rounding can never drop
-        #: the min/max value out of every bin (counts must sum to n)
-        if k == 1:
-            mask = np.ones(vals.size, dtype=bool)
-        elif b == 0:
-            mask = vals < hi
-        elif b == k - 1:
-            mask = vals >= lo
-        else:
-            mask = (vals >= lo) & (vals < hi)
-        s_idx = np.flatnonzero(mask & labs)
-        c_idx = np.flatnonzero(mask & ~labs)
-        n_same[b] = s_idx.size
-        n_cross[b] = c_idx.size
-        #: [P0-1 audit] distinct objects per class (both endpoints count)
-        s_objs = {objs_a[i] for i in s_idx} | {objs_b[i] for i in s_idx}
-        c_objs = {objs_a[i] for i in c_idx} | {objs_b[i] for i in c_idx}
-        sup[b] = min(len(s_objs), len(c_objs))
-        #: [P0-2] TOTAL distinct objects in the bin -- the shrink weight
-        tot[b] = len(s_objs | c_objs)
-
-    a_s = ALPHA if alpha is None else float(alpha)
-    s_k = SHRINK if shrink is None else float(shrink)
-    if not (math.isfinite(a_s) and a_s > 0.0):
-        raise ValueError("alpha must be finite > 0, got %r" % (alpha,))
-    if not (math.isfinite(s_k) and s_k >= 0.0):
-        raise ValueError("shrink must be finite >= 0, got %r" % (shrink,))
-    cap = None
-    if max_abs_llr is not None:
-        cap = float(max_abs_llr)
-        if not (math.isfinite(cap) and cap >= 0.0):
-            raise ValueError("max_abs_llr must be finite >= 0, got %r"
-                             % (max_abs_llr,))
-    n_s = int(n_same.sum())
-    n_c = int(n_cross.sum())
-    raw = np.zeros(k, dtype=np.float64)
-    w = np.zeros(k, dtype=np.float64)
-    for b in range(k):
-        #: [bugfix] Jeffreys-smoothed log-odds for EVERY bin, pure tails
-        #: included (the old `continue` wiped exactly the most
-        #: discriminative bins and their evidence)
-        raw[b] = (math.log((n_same[b] + a_s) / (n_s + a_s * k))
-                  - math.log((n_cross[b] + a_s) / (n_c + a_s * k)))
-        #: PAVA weight = pair counts: empty/sparse knots never distort
-        #: well-supported neighbours
-        w[b] = float(n_same[b] + n_cross[b])
-    #: [P0-2] shrink by TOTAL bin distinct objects BEFORE the isotonic fit
-    #: (so PAVA's output stays non-decreasing; min(same,cross) here would
-    #: zero every pure-tail bin -- the Phase-B floor bug)
-    shrunk = [raw[b] * (tot[b] / (tot[b] + s_k)) for b in range(k)]
-    llr_list = _pava_non_decreasing(shrunk, w)
-    if len(llr_list) >= 3:  # [Part 4] knot smoothing sole path
-        #: [Build K] 3-tap smoothing of a non-decreasing sequence stays
-        #: non-decreasing (each output difference is a non-negative
-        #: combination of input differences) while spreading a tail
-        #: jump over the neighbouring knots.
-        sm = list(llr_list)
-        sm[0] = 0.75 * llr_list[0] + 0.25 * llr_list[1]
-        sm[-1] = 0.25 * llr_list[-2] + 0.75 * llr_list[-1]
-        for i in range(1, len(llr_list) - 1):
-            sm[i] = (0.25 * llr_list[i - 1] + 0.5 * llr_list[i]
-                     + 0.25 * llr_list[i + 1])
-        llr_list = sm
-    if cap is not None:
-        llr_list = [min(cap, max(-cap, float(x))) for x in llr_list]
-    llr = tuple(float(x) for x in llr_list)
-    return LLRCurve(channel=channel, relation=relation,
-                    edges=tuple(float(x) for x in edges),
-                    llr=llr,
-                    support=tuple(int(x) for x in sup),
-                    n_same=tuple(int(x) for x in n_same),
-                    n_cross=tuple(int(x) for x in n_cross),
-                    chance=0.0)
-```
-
-### `matching/m70/placemap_v2_precompute.py:171-171` — const `V2_SHADOW_CONF`
+### `mechanisms/channels_placemap/placemap_v2_precompute.py:169-169` — const `V2_SHADOW_CONF`
 
 ```python
 V2_SHADOW_CONF = 0.01          # SNR confidence half-saturation luminance
 ```
 
-### `matching/m70/placemap_v2_precompute.py:172-172` — const `V2_SNR_ABSTAIN`
+### `mechanisms/channels_placemap/placemap_v2_precompute.py:170-170` — const `V2_SNR_ABSTAIN`
 
 ```python
 V2_SNR_ABSTAIN = 0.20          # confidence below this abstains chroma
 ```
 
-### `matching/m70/placemap_v2_precompute.py:173-173` — const `V2_VALID_FRAC_MIN`
+### `mechanisms/channels_placemap/placemap_v2_precompute.py:171-171` — const `V2_VALID_FRAC_MIN`
 
 ```python
 V2_VALID_FRAC_MIN = 0.50       # usable-pixel fraction below this abstains
 ```
 
-### `matching/m70/placemap_v2_precompute.py:393-546` — def `_view_precompute`
+### `mechanisms/channels_placemap/placemap_v2_precompute.py:391-544` — def `_view_precompute`
 
 ```python
 def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
@@ -1362,6 +1094,754 @@ def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
         "gx_raw": gx_raw, "gy_raw": gy_raw,
         "surface_maps": surface_maps, "sigma": sigma,
     }
+```
+
+### `mechanisms/similarity_scoring/calibration.py:119-244` — class `LLRCurve`
+
+```python
+class LLRCurve:
+    """A calibrated LLR curve for one (channel, relation)
+    (exported as ``Evidence`` for backward compatibility -- distinct from
+    contracts.Evidence, the per-pair record).
+
+    ``llr[i]`` is the PAVA-monotone, shrinkage-attenuated log p(stat in
+    quantile bin i | same) / p(stat in bin i | cross) computed for EVERY
+    bin (pure tails included); ``support[i]`` = min(distinct same-label,
+    distinct cross-label objects) behind bin i and ``n_same``/``n_cross``
+    the pair counts -- AUDIT ONLY, score() never floors on them.
+    ``chance`` is frozen at 0.0 (zero-signal contract).
+    """
+    channel: str
+    relation: str
+    edges: Tuple[float, ...]
+    llr: Tuple[float, ...]
+    support: Tuple[int, ...]
+    chance: float
+    n_same: Tuple[int, ...] = ()
+    n_cross: Tuple[int, ...] = ()
+    provenance: Dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.chance != 0.0:
+            raise ValueError(
+                "LLRCurve.chance must be frozen at exactly 0.0 "
+                "(zero-signal contract), got %r" % (self.chance,))
+        k = len(self.edges) - 1
+        if k < 1 or len(self.edges) < 2:
+            raise ValueError("LLRCurve needs >= 2 edges, got %r"
+                             % (self.edges,))
+        if len(self.llr) != k or len(self.support) != k:
+            raise ValueError(
+                "LLRCurve llr/support must have len(edges)-1 = %d bins" % k)
+        if any(s < 0 for s in self.support):
+            raise ValueError("support must be non-negative")
+        if not all(math.isfinite(float(x)) for x in self.llr):
+            raise ValueError("llr must be finite")
+        #: [P0-2] the calibrator output is non-decreasing (isotonic)
+        for a, b in zip(self.llr, self.llr[1:]):
+            if b < a - 1e-9:
+                raise ValueError(
+                    "LLRCurve llr must be non-decreasing (PAVA), "
+                    "got %r then %r" % (a, b))
+        ns = tuple(int(x) for x in self.n_same) or (0,) * k
+        nc = tuple(int(x) for x in self.n_cross) or (0,) * k
+        if len(ns) != k or len(nc) != k:
+            raise ValueError("n_same/n_cross must have %d bins" % k)
+        object.__setattr__(self, "n_same", ns)
+        object.__setattr__(self, "n_cross", nc)
+        #: knot midpoints for continuous interpolation at score time
+        mids = tuple(0.5 * (a + b)
+                     for a, b in zip(self.edges, self.edges[1:]))
+        object.__setattr__(self, "_mids", mids)
+
+    def score(self, value: float) -> float:
+        """Calibrated LLR for a raw agreement in [0, 1].
+
+        Continuous midpoint interpolation of the knots -- NO per-bin floor
+        (a hard ``support < MIN_SUPPORT -> 0`` check zeroed 54% of knots,
+        broke monotonicity at score time, and wiped the discriminative
+        pure tails; the zero-signal guarantee is the CURVE-LEVEL guard in
+        ``fit_evidence`` instead).  Non-decreasing because the knots are.
+        """
+        v = float(value)
+        if not math.isfinite(v):
+            return 0.0
+        v = min(1.0, max(0.0, v))
+        k = len(self.llr)
+        mids = self._mids                                  # type: ignore[attr-defined]
+        if k == 1 or v <= mids[0]:
+            return float(self.llr[0])
+        if v >= mids[-1]:
+            return float(self.llr[-1])
+        j = int(np.searchsorted(mids, v, side="right")) - 1
+        j = min(k - 2, max(0, j))
+        lo, hi = mids[j], mids[j + 1]
+        t = (v - lo) / (hi - lo) if hi > lo else 0.0
+        return float(self.llr[j] + t * (self.llr[j + 1] - self.llr[j]))
+
+    def score2(self, value: float) -> Tuple[float, float]:
+        """(llr, clamped raw value) for tie-break-aware ranking.
+
+        [1C.1] ``score`` flat-clamps beyond the end knots, so every
+        raw value in the top region ties at the same LLR.  Ranking
+        consumers (``fit_artifacts.tpr_at_fpr``) break those ties
+        lexicographically on the returned raw value -- exact, with
+        no epsilon perturbation of the calibrated LLR itself (the
+        zero-signal ``channel_llr == 0.0`` contract is preserved)."""
+        v = float(value)
+        cv = min(1.0, max(0.0, v)) if math.isfinite(v) else 0.0
+        return self.score(value), cv
+
+    @property
+    def max_abs(self) -> float:
+        return float(np.max(np.abs(self.llr))) if self.llr else 0.0
+
+    @classmethod
+    def neutral(cls, channel: str, relation: str,
+                provenance: Optional[Mapping[str, str]] = None) -> "LLRCurve":
+        """The zero-signal curve: exact zeros everywhere, chance 0.0."""
+        return cls(channel=channel, relation=relation, edges=EDGES,
+                   llr=(0.0,) * NBINS, support=(0,) * NBINS, chance=0.0,
+                   provenance=dict(provenance or {}))
+
+    def as_dict(self) -> Dict[str, object]:
+        #: [M15] round float-noise out of the serialized knots/edges
+        return {"channel": self.channel, "relation": self.relation,
+                "edges": [round(float(x), 10) for x in self.edges],
+                "llr": [round(float(x), 6) for x in self.llr],
+                "support": [int(x) for x in self.support],
+                "n_same": [int(x) for x in self.n_same],
+                "n_cross": [int(x) for x in self.n_cross],
+                "chance": float(self.chance),
+                "provenance": dict(self.provenance)}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, object]) -> "LLRCurve":
+        return cls(channel=str(d["channel"]), relation=str(d["relation"]),
+                   edges=tuple(float(x) for x in d["edges"]),  # type: ignore
+                   llr=tuple(float(x) for x in d["llr"]),      # type: ignore
+                   support=tuple(int(x) for x in d["support"]),  # type: ignore
+                   n_same=tuple(int(x) for x in d.get("n_same") or ()),
+                   n_cross=tuple(int(x) for x in d.get("n_cross") or ()),
+                   chance=float(d["chance"]),                  # type: ignore
+                   provenance=dict(d.get("provenance") or {}))  # type: ignore
+```
+
+### `mechanisms/similarity_scoring/calibration.py:251-382` — def `fit_evidence`
+
+```python
+def fit_evidence(values: Sequence[float], labels: Sequence[bool],
+                 objs_a: Sequence[str], objs_b: Sequence[str],
+                 channel: str, relation: str, *,
+                 alpha: Optional[float] = None,
+                 shrink: Optional[float] = None,
+                 max_abs_llr: Optional[float] = None,
+                 root: Optional[Path] = None) -> LLRCurve:
+    """Fit one monotone LLR curve on fit32 values (P0-1 + P0-2).
+
+    CURVE-LEVEL zero-signal guard: no positive pairs, no negative pairs,
+    or < MIN_SUPPORT distinct objects overall -> exact neutral curve.
+    Otherwise quantile bins; EVERY bin (including pure tails) gets a
+    Jeffreys-smoothed log-odds; knots shrink by the bin's total distinct
+    objects and PAVA is weighted by pair counts (n_same + n_cross).
+    ``support`` = min(per-class distinct objects), audit-only.
+
+    [Build K / L2-fix; Part 4] smoothing is the SOLE path: ``alpha``
+    pseudo-count replacing ALPHA, ``shrink`` replacing SHRINK,
+    ``max_abs_llr`` hard bound on |LLR| (applied after PAVA; clipping
+    preserves monotonicity), and one monotone-preserving 3-tap
+    ([0.25, 0.5, 0.25]) smoothing pass over the PAVA knots so a
+    pure-tail jump ramps over neighbouring bins instead of stepping
+    at a single knot.  (The ``smooth_knots`` opt-in is deleted.)
+    """
+    vals = np.asarray(values, dtype=np.float64)
+    labs = np.asarray(labels, dtype=bool)
+    #: [Audit] drop non-finite evidence rows (aligned across vals /
+    #: labs / objs_a / objs_b) BEFORE the empty/single-class guard and
+    #: the length assert, so a NaN/inf pair can neither poison the
+    #: quantile bins nor masquerade as a class by itself.
+    _keep = np.isfinite(vals)
+    if not _keep.all():
+        vals = vals[_keep]
+        labs = labs[_keep]
+        objs_a = [o for o, _k in zip(objs_a, _keep) if _k]
+        objs_b = [o for o, _k in zip(objs_b, _keep) if _k]
+    if vals.size == 0 or not np.any(labs) or not np.any(~labs):
+        return LLRCurve.neutral(channel, relation)
+    assert len(objs_a) == len(objs_b) == vals.size
+    #: [P0-1 curve-level] too few distinct objects overall -> no evidence
+    if len(set(objs_a) | set(objs_b)) < MIN_SUPPORT:
+        return LLRCurve.neutral(channel, relation)
+
+    #: quantile edges on the pooled fit values (deduped, rounded -- M15);
+    #: [Part 2A1] FIT_NBINS levels warped toward 1 for tail resolution
+    _u = np.linspace(0.0, 1.0, FIT_NBINS + 1)
+    _levels = 1.0 - (1.0 - _u) ** 1.5
+    q = np.quantile(vals, _levels)
+    edges = np.unique(np.round(q, 10))
+    if edges.size < 3:
+        return LLRCurve.neutral(channel, relation)
+    k = edges.size - 1
+
+    n_same = np.zeros(k, dtype=np.int64)
+    n_cross = np.zeros(k, dtype=np.int64)
+    sup = np.zeros(k, dtype=np.int64)
+    tot = np.zeros(k, dtype=np.int64)
+    for b in range(k):
+        lo, hi = float(edges[b]), float(edges[b + 1])
+        #: outer bins are open-ended so M15's edge rounding can never drop
+        #: the min/max value out of every bin (counts must sum to n)
+        if k == 1:
+            mask = np.ones(vals.size, dtype=bool)
+        elif b == 0:
+            mask = vals < hi
+        elif b == k - 1:
+            mask = vals >= lo
+        else:
+            mask = (vals >= lo) & (vals < hi)
+        s_idx = np.flatnonzero(mask & labs)
+        c_idx = np.flatnonzero(mask & ~labs)
+        n_same[b] = s_idx.size
+        n_cross[b] = c_idx.size
+        #: [P0-1 audit] distinct objects per class (both endpoints count)
+        s_objs = {objs_a[i] for i in s_idx} | {objs_b[i] for i in s_idx}
+        c_objs = {objs_a[i] for i in c_idx} | {objs_b[i] for i in c_idx}
+        sup[b] = min(len(s_objs), len(c_objs))
+        #: [P0-2] TOTAL distinct objects in the bin -- the shrink weight
+        tot[b] = len(s_objs | c_objs)
+
+    a_s = ALPHA if alpha is None else float(alpha)
+    s_k = SHRINK if shrink is None else float(shrink)
+    if not (math.isfinite(a_s) and a_s > 0.0):
+        raise ValueError("alpha must be finite > 0, got %r" % (alpha,))
+    if not (math.isfinite(s_k) and s_k >= 0.0):
+        raise ValueError("shrink must be finite >= 0, got %r" % (shrink,))
+    cap = None
+    if max_abs_llr is not None:
+        cap = float(max_abs_llr)
+        if not (math.isfinite(cap) and cap >= 0.0):
+            raise ValueError("max_abs_llr must be finite >= 0, got %r"
+                             % (max_abs_llr,))
+    n_s = int(n_same.sum())
+    n_c = int(n_cross.sum())
+    raw = np.zeros(k, dtype=np.float64)
+    w = np.zeros(k, dtype=np.float64)
+    for b in range(k):
+        #: [bugfix] Jeffreys-smoothed log-odds for EVERY bin, pure tails
+        #: included (the old `continue` wiped exactly the most
+        #: discriminative bins and their evidence)
+        raw[b] = (math.log((n_same[b] + a_s) / (n_s + a_s * k))
+                  - math.log((n_cross[b] + a_s) / (n_c + a_s * k)))
+        #: PAVA weight = pair counts: empty/sparse knots never distort
+        #: well-supported neighbours
+        w[b] = float(n_same[b] + n_cross[b])
+    #: [P0-2] shrink by TOTAL bin distinct objects BEFORE the isotonic fit
+    #: (so PAVA's output stays non-decreasing; min(same,cross) here would
+    #: zero every pure-tail bin -- the Phase-B floor bug)
+    shrunk = [raw[b] * (tot[b] / (tot[b] + s_k)) for b in range(k)]
+    llr_list = _pava_non_decreasing(shrunk, w)
+    if len(llr_list) >= 3:  # [Part 4] knot smoothing sole path
+        #: [Build K] 3-tap smoothing of a non-decreasing sequence stays
+        #: non-decreasing (each output difference is a non-negative
+        #: combination of input differences) while spreading a tail
+        #: jump over the neighbouring knots.
+        sm = list(llr_list)
+        sm[0] = 0.75 * llr_list[0] + 0.25 * llr_list[1]
+        sm[-1] = 0.25 * llr_list[-2] + 0.75 * llr_list[-1]
+        for i in range(1, len(llr_list) - 1):
+            sm[i] = (0.25 * llr_list[i - 1] + 0.5 * llr_list[i]
+                     + 0.25 * llr_list[i + 1])
+        llr_list = sm
+    if cap is not None:
+        llr_list = [min(cap, max(-cap, float(x))) for x in llr_list]
+    llr = tuple(float(x) for x in llr_list)
+    return LLRCurve(channel=channel, relation=relation,
+                    edges=tuple(float(x) for x in edges),
+                    llr=llr,
+                    support=tuple(int(x) for x in sup),
+                    n_same=tuple(int(x) for x in n_same),
+                    n_cross=tuple(int(x) for x in n_cross),
+                    chance=0.0)
+```
+
+### caller `scripts/analyze_2_5b_phaseE.py:1-25` (references `dz2_vector`)
+
+```python
+#!/usr/bin/env python3
+"""[Phase E] 2.5b hardening analysis on the --full artifact:
+
+  * Wilson 95% CIs for TPR@1%FPR (raw distances, production-gated
+    lists) per form x split, plus rec-cluster bootstrap CIs
+    (pairs sharing a positive/negative record are not independent;
+    Wilson alone is anti-conservative -- both reported, bootstrap
+    is the headline).
+  * Abstention breakdown by cause per form x split:
+    block_invalid / achromatic_pair / mask_overlap_lt_min_dims /
+    scored (replicating dz2_vector's gates on the selected form).
+  * BOUNDARY-collapsed d~0 diagnosis: negative/positive distance
+    mass at exactly 0 / <1e-6 / <1e-3, quantiles, and the raw
+    (mean_mag_inner, mean_mag_outer) vectors of near-zero pairs.
+  * sim_cal vs sim_inv parity + dspace behaviour read from the
+    --full report variants (verification, no recomputation).
+
+Reads atoms_mining/atoms_fit_full.{json,report.json} (build via
+build_atoms_fit.py --full after mine_atom_tracks.py).  Writes
+docs/verification/xray_2_5b/phaseE_analysis.json and prints tables.
+tier_agreement is NOT wired (report-only, unchanged).
+"""
+import importlib.util
+import json
+import sys
+```
+
+### caller `scripts/analyze_2_5b_phaseE.py:46-74` (references `dz2_vector`)
+
+```python
+SEED = 20261223
+
+
+def wilson(k, n, z=1.959964):
+    if n == 0:
+        return (None, None)
+    p = k / n
+    den = 1.0 + z * z / n
+    cen = (p + z * z / (2 * n)) / den
+    half = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
+    return (float(max(0.0, cen - half)), float(min(1.0, cen + half)))
+
+
+def classify_abstain(artifact, form, fa, fb):
+    """Replicate dz2_vector gates for the selected form's blocks."""
+    blk_a = fa.get(form) if hasattr(fa, "get") else None
+    blk_b = fb.get(form) if hasattr(fb, "get") else None
+    if blk_a is None or blk_b is None:
+        return "block_missing"
+    if not (blk_a.valid and blk_b.valid):
+        return "block_invalid"
+    if (blk_a.chroma_mean < V3.COLOUR_CHROMA_FLOOR
+            and blk_b.chroma_mean < V3.COLOUR_CHROMA_FLOOR):
+        return "achromatic_pair"
+    both = sum(1 for x, y in zip(blk_a.valid_mask, blk_b.valid_mask)
+               if x and y)
+    if both < int(V3.MIN_DIMS[form]):
+        return "mask_overlap_lt_min_dims"
+    return "scored"
+```
+
+### caller `scripts/analyze_2_5b_phaseE.py:82-110` (references `FORMS`)
+
+```python
+    rng = np.random.default_rng(SEED)
+    sessions, negs = {}, {}
+    for stem in sorted(VIDEOS):
+        recs = BAF._load_pairs(str(MINING), stem)
+        negs[stem] = BAF._make_negatives(recs, rng)
+        sessions[stem] = (recs, BAF._extract_session(
+            str(VIDEOS[stem]), recs, cache_dir=CACHE))
+    print("sessions extracted", file=sys.stderr)
+
+    # Per (form, split): distance lists WITH rec ids + abstain causes.
+    data = {}
+    for split in ("dev", "test", "fit"):
+        forms = {f: {"pos": [], "neg": [], "pos_rec": [], "neg_rec": [],
+                     "abs_pos": {}, "abs_neg": {}}
+                 for f in FA.FORMS}
+        for stem in sorted(VIDEOS):
+            if SPLIT_MAP[stem] != split:
+                continue
+            recs, sess = sessions[stem]
+            for i, r in enumerate(recs):
+                if not r.get("use_for_identity"):
+                    continue
+                for ch in (r.get("channels") or ()):
+                    fa, fb = BAF._endpoints_of(sess, r, None, recs)
+                    form, d = artifact.form_distance(ch, fa, fb)
+                    if d is not None and artifact.curves_raw.get(form) is not None:
+                        forms[form]["pos"].append(float(d))
+                        forms[form]["pos_rec"].append(i)
+                    elif d is not None:
+```
+
+### caller `scripts/build_atoms_fit.py:1-21` (references `assign_splits`)
+
+```python
+#!/usr/bin/env python3
+"""Build frozen Learned Atoms FIT artifacts (Part 2.5a raw mode).
+
+Reads mined pair JSONL from ``scripts/mine_atom_tracks.py`` plus the
+source videos, extracts v3 forms at every pair endpoint, and fits
+pair endpoint, and fits - on the FIT split ONLY (instance_group
+disjoint splits via ``tracks.assign_splits``, fail-closed hygiene):
+
+* per-form ``global_mean`` / ``global_spread`` over FIT blocks
+  (unlabelled FIT sessions contribute globals/view-spread only),
+* per-form kernel temperatures ``T_dim`` + ``READOUT_TEMPERATURE_V3``
+  (label-free bisections on FIT negatives),
+* per-form raw LLR curves ``L_c^raw`` over the bounded-kernel
+  distance (abstain < 200 pos + 200 neg).
+
+Negatives are deterministic within-session mismatches: for each
+positive pair, one endpoint-matched other point (same frame pair +
+radius tier, spatially > 2.5 radii away), seeded RNG.  Objects for
+calibration support are ``session:point_id``.
+
+[Part 3] Arm A (the placemap v2 calibration comparison,
+```
+
+### caller `scripts/build_atoms_fit.py:62-90` (references `PairRecord`)
+
+```python
+#: READOUT_TEMPERATURE_V2 agreement) deleted with the v2
+#: descriptor; this script fits/evaluates the atoms v3
+#: basis (Arm B) only.
+
+
+# ------------------------------------------------------------------ io
+def _load_pairs(mining_dir: str, stem: str) -> List[dict]:
+    path = os.path.join(mining_dir, "%s_pairs.jsonl" % stem)
+    if not os.path.exists(path):
+        raise SystemExit("pairs file not found: %s" % path)
+    with open(path) as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def _pair_records(recs: List[dict]) -> List[tracks.PairRecord]:
+    out = []
+    for r in recs:
+        d = dict(r)
+        d["channels"] = tuple(d.get("channels") or ())
+        out.append(tracks.PairRecord(**d))
+    return out
+
+
+# --------------------------------------------------------------- negatives
+def _make_negatives(recs: List[dict], rng: np.random.Generator
+                    ) -> Dict[int, int]:
+    """positive index -> negative partner index (deterministic).
+
+    Partner: another positive in the same (frame_a, frame_b, radius)
+```
+
+### caller `scripts/build_atoms_fit.py:168-196` (references `extract_forms`)
+
+```python
+                break
+            frame_idx += 1
+            pts = wanted.pop(frame_idx, None)
+            if pts is None:
+                continue
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            by_radius: Dict[float, List[Tuple[float, float]]] = {}
+            for (x, y, rad) in pts:
+                by_radius.setdefault(rad, []).append((x, y))
+            for rad, xy_list in by_radius.items():
+                grey, _s, _x, _y, _gm = smoothed_grey_grad(
+                    rgb, rad)
+                pre = _view_precompute(grey, rgb, rad)
+                for (x, y) in xy_list:
+                    forms = V3.extract_forms(pre, (x, y), rad)
+                    key = data.key(frame_idx, x, y, rad)
+
+                    data.endpoints[key] = (forms,)
+    finally:
+        cap.release()
+    missing = sorted(wanted)
+    if missing:
+        raise SystemExit("video %r ended before frames %s"
+                         % (video_path, missing[:5]))
+    if _cache_file:
+        import pickle as _pickle
+        os.makedirs(cache_dir, exist_ok=True)
+        with open(_cache_file, "wb") as _fh:
+            _pickle.dump(data.endpoints, _fh)
+```
+
+### caller `scripts/diag_atoms_curves.py:1-17` (references `sim_cal`)
+
+```python
+#!/usr/bin/env python3
+"""[Part 2.5b diagnostic (a)] Curve-variant comparison on ONE mined
+corpus.  Variants: sim_cal (current) vs d-space (-d/T) vs sim_inv
+(exp(-d/T)).  Per form x split (dev/test) prints raw TPR@1%FPR
+(score-only on -d/T), post-curve score-only, post-curve tie-broken
+(production score2 semantics), coverage.  FIT split only for curves;
+globals/temps mirror build_atoms_fit.build() exactly.
+"""
+import sys, os, math
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO = os.path.dirname(_HERE)
+sys.path.insert(0, _REPO)
+sys.path.insert(0, _HERE)
+
+import numpy as np
+import build_atoms_fit as BAF
+import mechanisms.learned_atoms.fit_artifacts as FA
+```
+
+### caller `scripts/diag_atoms_curves.py:25-53` (references `select_form`)
+
+```python
+    dz_pos = {f: [] for f in FA.FORMS}
+    dz_neg = {f: [] for f in FA.FORMS}
+    o_pos = {f: [] for f in FA.FORMS}
+    o_neg = {f: [] for f in FA.FORMS}
+    tot = {f: [0, 0] for f in FA.FORMS}
+    for stem in stems:
+        if split_map[stem] != split:
+            continue
+        recs, data = sessions[stem]
+        for i, r in enumerate(recs):
+            if not r.get('use_for_identity'):
+                continue
+            for ch in (r.get('channels') or ()):
+                fa, fb = BAF._endpoints_of(data, r, None, recs)
+                form = FA.select_form(ch, fa, fb)
+                z = FA.dz2_vector(fa[form], fb[form], spread[form],
+                                  V3.MIN_DIMS[form])
+                tot[form][0] += 1
+                dz_pos[form].append(z)
+                o_pos[form].append((BAF._obj(stem, r['point_id']),
+                                    BAF._obj(stem, r['point_id'])))
+                j = negs[stem].get(i)
+                if j is not None:
+                    fa2, fb2 = BAF._endpoints_of(data, r, j, recs)
+                    form2 = FA.select_form(ch, fa2, fb2)
+                    z2 = FA.dz2_vector(fa2[form2], fb2[form2],
+                                       spread[form2], V3.MIN_DIMS[form2])
+                    tot[form2][1] += 1
+                    dz_neg[form2].append(z2)
+```
+
+### caller `scripts/diag_atoms_curves.py:54-82` (references `sim_inv`)
+
+```python
+                    o_neg[form2].append(
+                        (BAF._obj(stem, r['point_id']),
+                         BAF._obj(stem, recs[j]['point_id'])))
+                else:
+                    dz_neg[form].append(None)
+                    o_neg[form].append((BAF._obj(stem, r['point_id']),
+                                        BAF._obj(stem, r['point_id'])))
+    return dz_pos, dz_neg, o_pos, o_neg, tot
+
+
+def _xforms(T):
+    return {
+        'sim_cal': lambda d: FA.sim_cal(d, T),
+        'dspace': lambda d: -float(d) / T,
+        'sim_inv': lambda d: FA.sim_inv(d, T),
+    }
+
+
+def _fit_variant(form, d_pos, o_pos, d_neg, o_neg, xf):
+    vp = [(xf(d), o) for d, o in zip(d_pos, o_pos)
+          if d is not None and math.isfinite(float(d))]
+    vn = [(xf(d), o) for d, o in zip(d_neg, o_neg)
+          if d is not None and math.isfinite(float(d))]
+    if len(vp) < FA.MIN_PAIRS_PER_CURVE or len(vn) < FA.MIN_PAIRS_PER_CURVE:
+        return None
+    curve = fit_evidence([v for v, _ in vp + vn],
+                         [True] * len(vp) + [False] * len(vn),
+                         [o for _, o in vp + vn], [o for _, o in vp + vn],
+                         form, FA.RELATION_RAW)
+```
+
+### caller `scripts/make_xray_2_5b.py:25-53` (references `AtomsFit`)
+
+```python
+spec.loader.exec_module(BAF)
+import mechanisms.learned_atoms.fit_artifacts as FA
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
+MINING = ROOT / "atoms_mining"
+OUT = ROOT / "docs" / "verification" / "xray_2_5b"
+OUT.mkdir(parents=True, exist_ok=True)
+VIDEOS = {"cat1": ROOT / "cat1.mov", "cat3": ROOT / "cat3.mov",
+          "cat5": ROOT / "cat5.mov", "white": Path("/tmp/white.mp4")}
+SPLIT_MAP = {"cat3": "fit", "cat1": "fit", "cat5": "dev", "white": "test"}
+CACHE = "/tmp/atoms_endpoints_cache"
+
+artifact = FA.AtomsFit.load(str(MINING / "atoms_fit_full.json"))
+report = json.loads((MINING / "atoms_fit_full.report.json").read_text())
+assert report["split_map"] == SPLIT_MAP, report["split_map"]
+
+stems = sorted(VIDEOS)
+rng = np.random.default_rng(20261223)
+sessions, negs = {}, {}
+for stem in stems:
+    recs = BAF._load_pairs(str(MINING), stem)
+    negs[stem] = BAF._make_negatives(recs, rng)
+    sessions[stem] = (recs, BAF._extract_session(str(VIDEOS[stem]), recs,
+                                                 cache_dir=CACHE))
+print("sessions extracted (cache-warm expected)", file=sys.stderr)
+
+lists = {}
+```
+
+### caller `scripts/make_xray_2_5b.py:67-95` (references `FORMS`)
+
+```python
+                form, d = artifact.form_distance(
+                    ch, *BAF._endpoints_of(data, r, None, recs))
+                if d is not None and artifact.curves_raw.get(form):
+                    detail.setdefault((form, split), []).append(
+                        (stem, i, None, float(d), 1))
+                j = negs[stem].get(i)
+                if j is not None:
+                    form2, d2 = artifact.form_distance(
+                        ch, *BAF._endpoints_of(data, r, j, recs))
+                    if d2 is not None and artifact.curves_raw.get(form2):
+                        detail.setdefault((form2, split), []).append(
+                            (stem, i, j, float(d2), 0))
+print("detail lists built", file=sys.stderr)
+
+FORMS = list(FA.FORMS)
+
+# ---- 1. raw distance histograms -------------------------------------
+fig, axes = plt.subplots(2, 3, figsize=(15, 8))
+for ax, f in zip(axes.ravel(), FORMS):
+    for split, ls in (("dev", "-"), ("test", "--")):
+        (dp, dn), _ = lists[split][0][f], lists[split][1]
+        if dp:
+            ax.hist(dp, bins=60, alpha=0.45, density=True, ls=ls,
+                    color="tab:blue", label="%s pos" % split)
+        if dn:
+            ax.hist(dn, bins=60, alpha=0.45, density=True, ls=ls,
+                    color="tab:orange", label="%s neg" % split)
+    ax.set_title("%s  raw d (verdict %s)" % (f, report["verdicts"][f]))
+    ax.set_xlabel("raw distance d"); ax.set_ylabel("density")
+```
+
+### caller `scripts/make_xray_2_5b.py:119-147` (references `sim_cal`)
+
+```python
+                       0, len(centers) - 1)
+        idxn = np.clip(np.searchsorted(edges, sn, side="right") - 1,
+                       0, len(centers) - 1)
+        emp, ctr = [], []
+        for b in range(len(centers)):
+            npb = int((idxp == b).sum()); nnb = int((idxn == b).sum())
+            if npb + nnb >= 10:
+                emp.append(np.log((npb + 0.5) / (len(dp) + 0.5))
+                           - np.log((nnb + 0.5) / (len(dn) + 0.5)))
+                ctr.append(centers[b])
+        ax.plot(ctr, emp, "o", ms=4, color="tab:red",
+                label="empirical LLR (dev+test pooled)")
+    ax.axhline(0, color="k", lw=0.8)
+    ax.set_title("%s LLR calibration" % f)
+    ax.set_xlabel("sim_cal bin"); ax.set_ylabel("LLR")
+    ax.legend(fontsize=7)
+fig.suptitle("Part 2.5b: fitted LLR curve vs empirical held-out LLR")
+fig.tight_layout(); fig.savefig(OUT / "llr_calibration.png", dpi=110)
+plt.close(fig)
+
+# ---- 3. ROC + coverage ------------------------------------------------
+def roc(pos, neg):
+    order = np.argsort(-np.concatenate([pos, neg]))
+    y = np.concatenate([np.ones(len(pos)), np.zeros(len(neg))])[order]
+    tp = np.cumsum(y == 1) / max(len(pos), 1)
+    fp = np.cumsum(y == 0) / max(len(neg), 1)
+    return np.concatenate([[0], fp]), np.concatenate([[0], tp])
+
+fig, axes = plt.subplots(2, 3, figsize=(15, 8))
+```
+
+### caller `scripts/mine_atom_tracks.py:1-23` (references `SessionBuilder`)
+
+```python
+#!/usr/bin/env python3
+"""Mine LK track pairs for Percept6 Learned Atoms (Part 2).
+
+The ONLY place cv2 (PyrLK) is used - strictly scripts-only,
+single-threaded for determinism.  Detector + all schema/pairing
+rules live in ``matching/atoms/`` (pure NumPy/SciPy); this script
+is glue: decode frames, step LK chains frame-to-frame, and at
+each keyframe hand detections + LK endpoints + patch photometric
+deltas to ``tracks.SessionBuilder``.  Zero masks (enforced by the
+library, fail-closed).
+
+Usage:
+    python scripts/mine_atom_tracks.py cat1.mov cat3.mov cat5.mov \
+        --out atoms_mining --max-frames 300
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from typing import Dict
+
+```
+
+### caller `scripts/mine_atom_tracks.py:86-114` (references `fit_affine_ls`)
+
+```python
+    raises BOTH medians, so the min stays sensitive to real
+    photometric change while suppressing motion artifacts.
+
+    MEDIAN, not mean: exposure/blur shifts move the whole disk,
+    while a few-px endpoint error on high-frequency texture moves
+    only edge pixels - the median responds to the former and is
+    robust to the latter.  Shadow pixels (grey <= 0.01 in either
+    frame) are excluded so log-noise in the dark cannot masquerade
+    as photometric change."""
+    h, w = log_a.shape
+    out: Dict[int, float] = {}
+    pids_all = [p for p in incoming if p in anchor_pos]
+    if len(pids_all) >= 3:
+        try:
+            A = tracks.fit_affine_ls(
+                np.array([anchor_pos[p] for p in pids_all],
+                         dtype=np.float64),
+                np.array([(incoming[p][0], incoming[p][1])
+                          for p in pids_all], dtype=np.float64))
+            log_bw = cv2.warpAffine(
+                log_b, A.astype(np.float64), (w, h),
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                borderMode=cv2.BORDER_REPLICATE)
+            grey_bw = cv2.warpAffine(
+                grey_b, A.astype(np.float64), (w, h),
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                borderMode=cv2.BORDER_REPLICATE)
+        except Exception:
+            log_bw, grey_bw = log_b, grey_b
+```
+
+### caller `scripts/mine_atom_tracks.py:225-253` (references `SessionBuilder`)
+
+```python
+    ok = (st.reshape(-1).astype(bool) & bst.reshape(-1).astype(bool)
+          & np.isfinite(fb))
+    return {p: float(min(fb[i], _KF_FB_CAP))
+            for i, p in enumerate(pids) if ok[i]}
+
+
+def mine_video(path: str, *, gap: int = 8, stride: int = 1,
+               max_frames=None, max_points_per_tier: int = 700,
+               grid_spacing_frac: float = 1.25,
+               instance_group=None, labelled: bool = True,
+               max_carried_streak: int = 3):
+    session_id = os.path.splitext(os.path.basename(path))[0]
+    group = (instance_group if instance_group is not None
+             else (session_id if labelled else None))
+    builder = tracks.SessionBuilder(session_id, group)
+    cap = cv2.VideoCapture(path)
+    if not cap.isOpened():
+        raise SystemExit("cannot open video %r" % path)
+    active: dict = {}
+    chain_fb: dict = {}
+    anchor_pos: dict = {}
+    radii: dict = {}
+    carried_streak: dict = {}
+    prev_grey_u8 = None
+    prev_kf_log = None
+    prev_kf_grey = None
+    prev_kf_u8 = None
+    frame_idx = -1
+    proc_idx = -1
 ```
 
 ## Pin tests (index only — bodies live in tests/)

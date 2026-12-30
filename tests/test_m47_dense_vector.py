@@ -21,8 +21,8 @@ import random
 import numpy as np
 import pytest
 
-from core import population as POP
-from core.registries import POPULATION_AXES, population_from_values
+import mechanisms.contracts.population as POP
+from mechanisms.contracts.registries import POPULATION_AXES, population_from_values
 
 AXES = POPULATION_AXES["DENSE_FIELD"]
 

@@ -13,7 +13,7 @@ import pytest
 
 
 def _verdict(action):
-    from p6ext.memory_attention import AttentionVerdict
+    from mechanisms.attention_memory.memory_attention import AttentionVerdict
     return AttentionVerdict(action=action, combined_score=None,
                             median_score=None)
 
@@ -21,11 +21,11 @@ def _verdict(action):
 # --------------------------------------------------------------- defaults
 
 def test_all_new_flags_default_off():
-    from p6ext.memory_attention import AttentionConfig
-    from p6ext.runner import Stage1Runner, build_tracked_map
-    from matching.m70.placemap import build_place_map
-    from matching.m70.placemap_frame import _place_figure_weight
-    from lenses.v4 import RegionShapeLens, SurfaceLens
+    from mechanisms.attention_memory.memory_attention import AttentionConfig
+    from mechanisms.orchestrator.runner import Stage1Runner, build_tracked_map
+    from mechanisms.channels_placemap.placemap import build_place_map
+    from mechanisms.channels_placemap.placemap_frame import _place_figure_weight
+    from mechanisms.fixed_features.v4 import RegionShapeLens, SurfaceLens
 
     assert AttentionConfig().enable_l7_full_guards is False
     init = inspect.signature(Stage1Runner.__init__).parameters
@@ -50,15 +50,15 @@ def test_all_new_flags_default_off():
 # ------------------------------------------------------------------- L7
 
 def _snap(n=6, gated=True):
-    from p6ext.memory_attention import PlaceSnapshot
+    from mechanisms.attention_memory.memory_attention import PlaceSnapshot
     anchors = np.array([[10.0 + 5 * i, 20.0] for i in range(n)])
-    from p6ext.memory_attention import DESCRIPTOR_CUES
+    from mechanisms.attention_memory.memory_attention import DESCRIPTOR_CUES
     mats = {c: np.zeros((n, 4)) for c in DESCRIPTOR_CUES}
     return PlaceSnapshot(anchors, mats, 10.0, gated)
 
 
 def _attn(**kw):
-    from p6ext.memory_attention import AttentionConfig, MemoryAttention
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
     kw.setdefault("enable_l7_full_guards", True)
     return MemoryAttention(AttentionConfig(**kw))
 
@@ -100,7 +100,7 @@ def test_l7_enc_motion_or_rescue():
     assert att3.freeze_anchor(_snap(), enc_contrast=0.01,
                               fg_motion_frac=None) is False
     # Flag OFF: kwargs ignored entirely (legacy deferral).
-    from p6ext.memory_attention import AttentionConfig, MemoryAttention
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
     att4 = MemoryAttention(AttentionConfig(freeze_min_enc_contrast=0.05))
     assert att4.freeze_anchor(_snap(), enc_contrast=0.01,
                               fg_motion_frac=0.95,
@@ -111,7 +111,7 @@ def test_l7_enc_motion_or_rescue():
 
 
 def test_l7_frozen_guards_flagoff_freezes():
-    from p6ext.memory_attention import AttentionConfig, MemoryAttention
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
     att = MemoryAttention(AttentionConfig())
     assert att.freeze_anchor(_snap(), border_frac=0.99,
                              median_reg=0.99) is True
@@ -164,7 +164,7 @@ def test_l7_age_once_per_call_and_permanence():
 
 
 def test_l7_note_inert_when_flag_off():
-    from p6ext.memory_attention import AttentionConfig, MemoryAttention
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
     att = MemoryAttention(AttentionConfig())
     assert att.freeze_anchor(_snap()) is True
     for _ in range(3):
@@ -173,7 +173,7 @@ def test_l7_note_inert_when_flag_off():
 
 
 def test_l7_runner_tick_revokes_and_clears_z4_region():
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     r = Stage1Runner([])
     attn = r._get_attn()
     assert attn is not None
@@ -194,7 +194,7 @@ def test_l7_runner_tick_revokes_and_clears_z4_region():
 
 
 def test_l7_runner_freeze_helpers():
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     r = Stage1Runner([])
     h = w = 96
     yy, xx = np.mgrid[0:h, 0:w]
@@ -243,7 +243,7 @@ def test_l7_static_tracks_do_not_rescue_low_enclosure():
     # [Audit] static foreground tracks (0 px/frame) must NOT
     # rescue a low enclosure contrast; genuinely moving tracks
     # (>= 0.5 px) do.
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     r = Stage1Runner([])
     snap_m = NS(anchors=np.array([[20.0, 20.0], [21.0, 21.0],
                                   [80.0, 80.0]]), support_radius=10.0)
@@ -274,7 +274,7 @@ def test_l7_fg_motion_ego_compensation():
     # [Audit] with a valid same-frame ego transform, pure camera
     # translation is compensated away (residual < 0.5 px -> not
     # moving); without a valid ego the raw displacement counts.
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     r = Stage1Runner([])
     snap_m = NS(anchors=np.array([[20.0, 20.0], [21.0, 21.0]]),
                 support_radius=10.0)
@@ -303,7 +303,7 @@ def test_l7_fg_motion_ego_compensation():
 # ------------------------------------------------------------------- L8
 
 def test_l8_place_figure_weight_cluttered():
-    from matching.m70.placemap_frame import _place_figure_weight
+    from mechanisms.channels_placemap.placemap_frame import _place_figure_weight
     fig = np.zeros((40, 40))
     interior = np.zeros((40, 40))
     interior[:, :20] = 0.9
@@ -338,7 +338,7 @@ def test_l8_place_figure_weight_cluttered():
 
 def test_l8_build_place_map_descriptors_invariant(tmp_path):
     import cv2
-    from matching.m70.placemap import build_place_map
+    from mechanisms.channels_placemap.placemap import build_place_map
     rng = np.random.default_rng(0)
     img = rng.integers(0, 255, (128, 128, 3), dtype=np.uint8)
     img = cv2.GaussianBlur(img, (3, 3), 0)
@@ -368,7 +368,7 @@ def test_l8_build_place_map_descriptors_invariant(tmp_path):
 def test_l8_runner_info_floor():
     # Stubbed step_frame drive (probe-verified): places carry
     # figure_weight 0.1; [Part 4] the L8 info floor is unconditional.
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     rng = np.random.default_rng(0)
     IMG = rng.integers(0, 255, (128, 128, 3), dtype=np.uint8)
     anchors = [(20.0 + 20 * i, 20.0 + 20 * j)
@@ -414,8 +414,8 @@ def test_l8_step_frame_primary_build_passes_interior(monkeypatch):
     # interior_map unconditionally (no L8 flag anymore).  The
     # builder is captured (not executed): the drive reaches the
     # primary path via a static-ego frame with a stub prev graph.
-    import p6ext.runner as runner_mod
-    from p6ext.runner import Stage1Runner
+    import mechanisms.orchestrator.runner as runner_mod
+    from mechanisms.orchestrator.runner import Stage1Runner
     rng = np.random.default_rng(0)
     IMG = rng.integers(0, 255, (96, 96, 3), dtype=np.uint8)
     anchors = [(20.0 + 15 * i, 20.0 + 15 * j)
@@ -473,7 +473,7 @@ def test_l8_step_frame_primary_build_passes_interior(monkeypatch):
 def test_l8_interior_map_helper_contract():
     # [Part 4] the shared helper returns the enclosure map of the
     # current frame (None without an image); no flag tuple anymore.
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     rng = np.random.default_rng(1)
     r = Stage1Runner([])
     assert r._l8_interior_map() is None            # no image yet
@@ -486,7 +486,7 @@ def test_l8_interior_map_helper_contract():
 def test_l8_nonfinite_interior_abstains():
     # [Audit] a NaN-poisoned interior map abstains to legacy 1.0
     # instead of propagating NaN into figure_weight.
-    from matching.m70.placemap_frame import _place_figure_weight
+    from mechanisms.channels_placemap.placemap_frame import _place_figure_weight
     fig = np.zeros((40, 40))
     bad = np.full((40, 40), np.nan)
     kw = dict(interior_map=bad)  # [Part 4] L8 unconditional
@@ -502,8 +502,8 @@ def test_l8_nonfinite_interior_abstains():
 def test_l8_reslice_child_passes_interior(monkeypatch):
     # [Audit] _reslice_child's build_place_map calls carry the
     # same interior_map + flag (single _l8_interior_map helper).
-    import p6ext.runner as runner_mod
-    from p6ext.runner import Stage1Runner
+    import mechanisms.orchestrator.runner as runner_mod
+    from mechanisms.orchestrator.runner import Stage1Runner
     calls = []
 
     def fake_bpm(*a, **k):
@@ -532,7 +532,7 @@ def test_l8_reslice_child_passes_interior(monkeypatch):
 def test_l15b_shadow_mean_accepts_array_points():
     # [Audit] ndarray point clouds must not raise (ambiguous truth
     # on `points or ()`); they sample identically to point lists.
-    from lenses.v4 import _shadow_mean_at_points
+    from mechanisms.fixed_features.v4 import _shadow_mean_at_points
     sm = np.full((30, 30), 0.5)
     pts_arr = np.array([[5.0, 5.0], [10.0, 10.0]])
     assert _shadow_mean_at_points(sm, pts_arr) == pytest.approx(0.5)
@@ -571,9 +571,9 @@ def test_l7_step_frame_freeze_frame_not_aged(monkeypatch):
     # end-of-frame tick is skipped on the freeze frame: no
     # ageing, no verdict overwrite) -- 10 full future frames
     # remain; the t+1 frame ticks normally.
-    import p6ext.runner as runner_mod
-    from p6ext.memory_attention import (AttentionConfig, MemoryAttention)
-    from p6ext.runner import Stage1Runner
+    import mechanisms.orchestrator.runner as runner_mod
+    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
+    from mechanisms.orchestrator.runner import Stage1Runner
     rng = np.random.default_rng(0)
     IMG = rng.integers(0, 255, (96, 96, 3), dtype=np.uint8)
     anchors = [(20.0 + 15 * i, 20.0 + 15 * j)
@@ -649,8 +649,8 @@ def test_l7_freeze_garbage_kwargs_never_raise():
 # ------------------------------------------------------------------- L9
 
 def _l9_setup(monkeypatch, action, flag=True, fg_identity=True):
-    from p6ext.figure import TemporalFigurePersistence
-    from p6ext.runner import Stage1Runner
+    from mechanisms.figure.figure import TemporalFigurePersistence
+    from mechanisms.orchestrator.runner import Stage1Runner
 
     img = np.full((96, 96, 3), (200, 200, 200), np.uint8)
     img[24:73, 24:73] = (50, 50, 50)
@@ -759,7 +759,7 @@ def test_l9_static_candidates_when_all_fg_lapsed(monkeypatch):
 
 
 def test_l9_parts2d_live_resolution_in_motion_gate():
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     bel_pts = tuple((20.0 + dx, 20.0 + dy)
                     for dx in (-2, 0, 2) for dy in (-2, 0, 2))[:8]
 
@@ -814,7 +814,7 @@ def test_l9_parts2d_live_resolution_in_motion_gate():
 # ----------------------------------------------------------------- L15b
 
 def test_l15b_surface_shadow_attenuation():
-    from lenses.v4 import SurfaceLens
+    from mechanisms.fixed_features.v4 import SurfaceLens
     lens = SurfaceLens()
     apos = {"a": (5.0, 5.0)}
 
@@ -839,7 +839,7 @@ def test_l15b_surface_shadow_attenuation():
 
 
 def test_l15b_surface_member_vertices_sampled():
-    from lenses.v4 import SurfaceLens
+    from mechanisms.fixed_features.v4 import SurfaceLens
     lens = SurfaceLens()
     lens.enable_l15b_shadow_conf = True
     sm = np.zeros((30, 30))
@@ -853,8 +853,8 @@ def test_l15b_surface_member_vertices_sampled():
 
 
 def test_l15b_region_shape_shadow_attenuation():
-    from core.types import Detection, TypedSignature
-    from lenses.v4 import RegionShapeLens
+    from mechanisms.contracts.types import Detection, TypedSignature
+    from mechanisms.fixed_features.v4 import RegionShapeLens
     base = 1_000_000_000
     pts = [(10.0 + 5 * i, 20.0 + 2.0 * math.sin(i * 0.7)) for i in range(8)]
     rho = tuple(("member", base + i, 0, "+") for i in range(8))

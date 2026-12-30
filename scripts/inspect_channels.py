@@ -42,7 +42,7 @@ from PIL import Image
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 CH_ATTR = {"BOUNDARY": "boundary", "COLOUR": "colour",
            "SURFACE": "surface", "STRUCTURE": "structure"}
-from matching.m70 import contracts as _CT  # [Step 1D] single source
+import mechanisms.contracts.contracts as _CT
 DIMS = {ch: int(_CT.READOUT_DIMS[ch]) for ch in CHANNELS}
 TARGETS = {"cat1": [15, 19, 22, 26, 38, 54, 81],
            "cat5": [51, 238, 239], "cat3": [25, 100, 200],
@@ -158,8 +158,8 @@ def geom_edges(geoms, idx_of):
 def run_capture(tag, frames, targets, tmp_root, z5=False):
     """Z4 closed-loop run; lightweight capture every frame, rich at targets."""
     import pc_eval_video as PEV
-    from p6ext.accumulate import Evidence
-    from p6ext.runner import Stage1Runner
+    from mechanisms.motion_ego_rigidity.accumulate import Evidence
+    from mechanisms.orchestrator.runner import Stage1Runner
     _enr = {}
     if z5:
         _enr = dict(coverage_fill=True)  # [Part 4] typed/additive/colour sole path
@@ -260,9 +260,9 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
 
 
 def full_build(image, tag, t, tmpdir, z5=False):
-    from matching.m70 import frontend
-    from matching.m70.continuity import build_channel_geometries
-    from matching.m70.placemap import build_place_map
+    import mechanisms.fixed_features.frontend as frontend
+    from mechanisms.channels_placemap.continuity import build_channel_geometries
+    from mechanisms.channels_placemap.placemap import build_place_map
     pth = Path(tmpdir) / f"{tag}_full_{t}.png"
     Image.fromarray(image).save(pth)
     view = frontend.load_view(str(pth))
@@ -291,7 +291,7 @@ def _tracked_short():
 
 
 def legacy_tracked(cap, tag, t):
-    from p6ext.runner import build_tracked_map
+    from mechanisms.orchestrator.runner import build_tracked_map
     _kw = {}
     if _Z5_FLAG:
         _kw = dict(coverage_fill=True)  # [Part 4] sole path
@@ -600,8 +600,8 @@ def panel_lenses(view, stats_out, tag, t, outdir):
 
 
 def panel_nodes(view, pm_full, cap, stats_out, tag, t, outdir):
-    from matching.m70.placemap_v2_precompute import OBJECT_CORE_FRAC
-    from matching.m70.placemap_readouts import _sig_family
+    from mechanisms.channels_placemap.placemap_v2_precompute import OBJECT_CORE_FRAC
+    from mechanisms.channels_placemap.placemap_readouts import _sig_family
     img = cap["image"]
     field = view.fields.dense
     graph = view.graph
@@ -984,10 +984,7 @@ def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
     web.  The two objects are DIFFERENT: B is a per-pixel typed
     boundary layer (p6ext.consensus); the web is the sparse PlaceMap
     sampling.  Side-by-side rendering never implies the web IS B."""
-    from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
-                                 CAUSE_MOTION_ONLY, CAUSE_MULTI,
-                                 CAUSE_TEXTURE_ONLY,
-                                 compute_boundary_layers, cause_summary)
+    from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MOTION_ONLY, CAUSE_MULTI, CAUSE_TEXTURE_ONLY, compute_boundary_layers, cause_summary
     flow = None
     flow_bwd = None
     if prev_img is not None:
@@ -1104,7 +1101,7 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir,
     runner abstained (or produced no region) the panel shows the
     honest abstention.  The 150-place web is read-only (capture
     rate reported)."""
-    from p6ext.figure import mask_bbox, place_capture_rate
+    from mechanisms.figure.figure import mask_bbox, place_capture_rate
     anch = pm_z4["anchors"]
     if fig_region is None:
         class _FR:  # minimal abstention record (runner had no region)
@@ -1234,7 +1231,7 @@ def main():
     args = ap.parse_args()
     outdir = Path(args.out_dir)
     outdir.mkdir(parents=True, exist_ok=True)
-    from matching.m70.contracts import READOUT_DIMS_V1  # noqa: F401 (sanity) [Part 3]
+    from mechanisms.contracts.contracts import READOUT_DIMS_V1
     global _Z5_FLAG
     _Z5_FLAG = bool(args.enable_z5)
     stats = {"meta": {

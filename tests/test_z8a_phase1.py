@@ -33,16 +33,16 @@ import numpy as np
 import pytest
 from scipy.sparse.linalg import spsolve
 
-from matching.m70 import contracts as C
-from matching.m70 import dorsal as D
-from matching.m70 import frontend
-from matching.m70 import placemap as PM
-from matching.m70.placemap_v2_precompute import _view_precompute
-from p6ext import ego as EGO
-from p6ext import figure as FIG
-from p6ext.ego import EgoObs, EgoRegime, classify_ego_regime
-from p6ext.figure import _fuse_gain
-from p6ext.enclosure import _SP_K_LAM, _diffuse_enclosure, _sp_assemble
+import mechanisms.contracts.contracts as C
+import mechanisms.motion_ego_rigidity.dorsal as D
+import mechanisms.fixed_features.frontend as frontend
+import mechanisms.channels_placemap.placemap as PM
+from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
+import mechanisms.motion_ego_rigidity.ego as EGO
+import mechanisms.figure.figure as FIG
+from mechanisms.motion_ego_rigidity.ego import EgoObs, EgoRegime, classify_ego_regime
+from mechanisms.figure.figure import _fuse_gain
+from mechanisms.enclosure.enclosure import _SP_K_LAM, _diffuse_enclosure, _sp_assemble
 
 W0, H0 = 640, 480
 
@@ -227,7 +227,7 @@ def test_l1_tilted_plane_preserves_planar_fallback():
 
 # --------------------------------------------------------------- runner rig
 def _bare_runner(pm):
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     r = object.__new__(Stage1Runner)
     r._pm = pm
     r._cur_view_id = pm.view_id
@@ -364,8 +364,8 @@ def test_l2a_fuse_gain_gate_and_figure_mask_identity():
     assert np.array_equal(p0[gro <= 0.05], p1[gro <= 0.05])
     assert not np.array_equal(p0[gro > 0.05], p1[gro > 0.05])
     # build_figure: binary mask bit-identical with/without dord
-    from p6ext.consensus import compute_boundary_layers
-    from p6ext.figure import build_figure, seeds_from_points
+    from mechanisms.consensus.consensus import compute_boundary_layers
+    from mechanisms.figure.figure import build_figure, seeds_from_points
     h, wdt = 96, 128
     rng = np.random.default_rng(3)
     yy, xx = np.mgrid[0:h, 0:wdt]
@@ -436,7 +436,7 @@ def test_l3_clipped_white_paw_keeps_luminance_channels():
     assert rim_b > 0.05           # silhouette survives in BOUNDARY
     assert struct_ok                # ... and in STRUCTURE
     # validity split at the paw centre: luminance valid, colour not
-    from perception.filters import linear_grey
+    from mechanisms.fixed_features.filters import linear_grey
     pc = _view_precompute(linear_grey(img), img, 8.0)
     assert bool(pc["valid"][96, 128]) is True
     assert bool(pc["valid_col"][96, 128]) is False
@@ -463,7 +463,7 @@ def _l12_cloud_corr(kind):
 
 
 def _l12_runner():
-    from p6ext import runner as R
+    import mechanisms.orchestrator.runner as R
     r = object.__new__(R.Stage1Runner)
     r._staged_scale = None
     r._staged_accept = None
@@ -593,7 +593,7 @@ def test_l12_reinit_clears_witnesses():
 
 # -------------------------------------------------------------------- L14
 def _gate_runner(looming):
-    from p6ext.runner import Stage1Runner
+    from mechanisms.orchestrator.runner import Stage1Runner
     r = object.__new__(Stage1Runner)
     r._pm = types.SimpleNamespace(extent=100.0, support_radius=10.0)
     r._z4_max_extent = 100.0

@@ -21,7 +21,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import parameters as P
+import mechanisms.contracts._text as P
 
 
 class _Simple:
@@ -49,7 +49,7 @@ class _Simple:
 
 
 def _polarity_at(x: float, y: float = 16.3):
-    from lenses.base import PolarityLens
+    from mechanisms.fixed_features.base import PolarityLens
     simple = _Simple()
     pos = {("a",): (float(x), float(y), 0.0)}
     g = PolarityLens._field_quadrature_at(simple, pos, ("a",))
