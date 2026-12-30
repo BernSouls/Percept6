@@ -1009,16 +1009,29 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             return np.zeros(0, dtype=np.float64)
         return np.clip(_sample(fig_map, pts[:, 0], pts[:, 1]), 0.0, 1.0)
 
+    #: [Phase B/Addendum-2] colour-continuity PROPOSALS (graph
+    #: b2_proposers, stamped by tracked_view_input) may become
+    #: places but must NOT steer this frame: centroid / extent /
+    #: core / seed orientation are computed from measured anchors
+    #: only (helped results never count back as evidence).
+    _b2_prop = getattr(g, "b2_proposers", None) or {}
+    _b2_str = {str(k) for k in _b2_prop}
+    if _b2_str and len(graph_pts):
+        _frame_mask = np.array([str(u) not in _b2_str for u in gids])
+        frame_pts = (graph_pts[_frame_mask]
+                     if _frame_mask.any() else graph_pts)
+    else:
+        frame_pts = graph_pts
     pixel_frame = None
     if frame_source == "objectness":
         if len(dense_pts):
-            all_pts = np.vstack([graph_pts, dense_pts])
+            all_pts = np.vstack([frame_pts, dense_pts])
             d_acts = np.asarray([max(float(n.activity), 0.0) for n in nodes], dtype=np.float64)
-            g_acts = np.ones(len(graph_pts), dtype=np.float64) * (float(d_acts.mean()) if len(d_acts) else 1.0)
+            g_acts = np.ones(len(frame_pts), dtype=np.float64) * (float(d_acts.mean()) if len(d_acts) else 1.0)
             w_obj = np.concatenate([g_acts, d_acts])
         else:
-            all_pts = graph_pts
-            w_obj = np.ones(len(graph_pts), dtype=np.float64)
+            all_pts = frame_pts
+            w_obj = np.ones(len(frame_pts), dtype=np.float64)
         if uniform_border:
             w_obj = w_obj * _fig_vals(all_pts)
         w_sum = float(w_obj.sum())
@@ -1032,8 +1045,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             extent = max(2.0 * p90, 8.0)
             core_r = p90 * OBJECT_CORE_FRAC
         else:
-            centroid, extent, core_r = object_frame(graph_pts)
-        seed_orientation = _moment_seed(graph_pts, centroid)
+            centroid, extent, core_r = object_frame(frame_pts)
+        seed_orientation = _moment_seed(frame_pts, centroid)
     else:
         #: [Build C1] prefer the pixel-level figure frame when the border gate
         #: produced real figure mass: it is invariant under a 90 deg turn and
@@ -1045,10 +1058,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         else:
             if uniform_border:
                 centroid, extent, core_r = _weighted_object_frame(
-                    graph_pts, _fig_vals(graph_pts))
+                    frame_pts, _fig_vals(frame_pts))
             else:
-                centroid, extent, core_r = object_frame(graph_pts)
-            seed_orientation = _moment_seed(graph_pts, centroid)
+                centroid, extent, core_r = object_frame(frame_pts)
+            seed_orientation = _moment_seed(frame_pts, centroid)
     support_r = SUPPORT_FRAC * extent
     if support_radius is not None:
         #: [Build Z5] pinned pooling support (enrollment scale); every
@@ -2703,9 +2716,19 @@ def active_anchors(path: str,
     anchors_u = getattr(g.subgraph, "anchor_of_node", {}) or {}
     graph_pts = np.asarray([(float(a[0]), float(a[1]))
                             for a in anchors_u.values()], dtype=np.float64)
+    #: [Phase B/Addendum-2] mirror exclude proposals from the frame
+    _b2_prop2 = getattr(g, "b2_proposers", None) or {}
+    _b2_str2 = {str(k) for k in _b2_prop2}
+    if _b2_str2 and len(graph_pts):
+        _fm2 = np.array([str(u) not in _b2_str2 for u in anchors_u])
+        frame_pts2 = (graph_pts[_fm2] if _fm2.any() else graph_pts)
+    else:
+        frame_pts2 = graph_pts
     if region is not None:
         if len(graph_pts):
-            graph_pts = graph_pts[_in_region(graph_pts, region)]
+            _inreg = _in_region(graph_pts, region)
+            graph_pts = graph_pts[_inreg]
+            frame_pts2 = frame_pts2[_in_region(frame_pts2, region)]
     #: [Build C1] mirror build_place_map's pixel-level figure frame whenever
     #: the view supplies one, so gate coverage is measured against the same
     #: active core the builder used.
@@ -2714,16 +2737,16 @@ def active_anchors(path: str,
                              region=region)
     if pf is not None:
         centroid, _extent, core_r, _seed = pf
-    elif uniform_border and len(graph_pts):
+    elif uniform_border and len(frame_pts2):
         #: [Audit] mirror build_place_map:992's soft-figure weighted
         #: frame on a uniform border (same fig_map weights), so the
         #: coverage core matches the builder's active core instead of
         #: the unweighted object_frame.
-        _fw = np.clip(_sample(fig_map, graph_pts[:, 0], graph_pts[:, 1]),
+        _fw = np.clip(_sample(fig_map, frame_pts2[:, 0], frame_pts2[:, 1]),
                       0.0, 1.0)
-        centroid, _extent, core_r = _weighted_object_frame(graph_pts, _fw)
+        centroid, _extent, core_r = _weighted_object_frame(frame_pts2, _fw)
     else:
-        centroid, _extent, core_r = object_frame(graph_pts)
+        centroid, _extent, core_r = object_frame(frame_pts2)
     graph_pts = graph_pts[np.linalg.norm(graph_pts - centroid, axis=1)
                           <= core_r]
     dense_pts = np.asarray([(float(n.x), float(n.y))

@@ -70,3 +70,44 @@ def test_out_of_frame_measured_anchor_dropped_not_clipped():
     assert all(0.0 <= x < 128 and 0.0 <= y < 128
                for x, y in anch.values())
     assert 1 in anch
+
+
+# ----------------------------------------------------------- Addendum-2
+
+def _b2_graph():
+    anch = {}
+    for i in range(110):                    # live white-region grid
+        anch[i] = (8.0 + (i % 13) * 4.0, 8.0 + (i // 13) * 12.0)
+    anch[200] = (60.0, 10.0)                # dead, white, near live
+    anch[201] = (70.0, 60.0)                # dead, black, near live
+    anch[202] = (16.0, 124.0)               # dead, white, far (>cap)
+    img = np.zeros((128, 128, 3), np.uint8)
+    img[:, :64] = 240                       # BGR white; right black
+    return NS(subgraph=NS(nodes=frozenset(anch), anchor_of_node=dict(anch)),
+              node_positions=dict(anch),
+              t_junction_positions=[], vertex_junction_positions=[]), img
+
+
+_IDENT = (1.0, np.eye(2), np.zeros(2))
+
+
+def test_still_part_proposed_by_colour_continuity():
+    g, img = _b2_graph()
+    live = {i: g.subgraph.anchor_of_node[i] for i in range(110)}
+    view = tracked_view_input(g, img, live, live_ids=set(live),
+                              support_radius=16.0, ego_sim=_IDENT)
+    anch = view.graph.subgraph.anchor_of_node
+    assert 200 in anch                      # still part kept
+    assert view.graph.b2_proposers[200] == "colour_surface"
+    assert 201 not in anch                  # colour disagrees: prune
+    assert 202 not in anch                  # disconnected (>1 radius)
+    assert 200 in view.graph.node_positions
+
+
+def test_no_proposal_when_ego_abstains():
+    g, img = _b2_graph()
+    live = {i: g.subgraph.anchor_of_node[i] for i in range(110)}
+    view = tracked_view_input(g, img, live, live_ids=set(live),
+                              support_radius=16.0, ego_sim=None)
+    anch = view.graph.subgraph.anchor_of_node
+    assert 200 not in anch                  # abstain -> legacy prune

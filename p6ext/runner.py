@@ -207,6 +207,16 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     measured (stale if that leaves the frame) and keep the F2
     legacy position when ego abstains.
 
+    [Phase B/Addendum-2] ``object`` is decoupled from ``what
+    moves``: the F2 anchored-dead prune no longer lets motion
+    membership veto a place.  Colour/surface continuity PROPOSES
+    still connected parts (patch-colour match within 1 support
+    radius of a LIVE anchor, capped at 20% of live count);
+    proposals are recorded in ``graph.b2_proposers``, excluded
+    from derive's frame computation, sig-demoted in selection,
+    and never feed back as motion evidence.  Ego abstain -> no
+    proposal (legacy prune).
+
     ``keep_ids`` [Build S]: when given, non-kept nodes are PRUNED
     from the copied graph (child re-slicing), so the built map
     cannot carry parent/sibling Places.
@@ -398,8 +408,98 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
         from matching.m70.placemap import PLACE_MIN as _PLACE_MIN
         if _n_keep >= int(_PLACE_MIN):
             _anchored = set(anchors)
-            for _nid in [n for n in anchors if n not in _live]:
+            _dead = [n for n in anchors if n not in _live]
+            # [Phase B/Addendum-2] motion no longer vetoes places:
+            # an anchored-but-idle node (its track read as
+            # background/still this frame) is KEPT when
+            # colour/surface continuity PROPOSES it -- its current
+            # patch colour matches (mean |dRGB| <= 20) a LIVE
+            # anchor within 1 support radius, proposals capped
+            # at 20% of the live count, best matches first
+            # (single step; chained variants flooded ~2000
+            # anchors/frame on cat1 and starved figure seeds --
+            # measured, see commit).  The proposal is
+            # recorded on the graph (b2_proposers); proposed
+            # places keep their ego/legacy position and never
+            # count back as motion evidence.  Ego abstain ->
+            # no proposal -> legacy prune (abstention, not yes).
+            _proposed = {}
+            if _dead and ego_sim is not None:
+                _img3 = _img_arr
+                if _img3.ndim == 3 and _img3.shape[2] >= 3:
+                    _img3 = _img3[:, :, :3]
+                def _patch_col(_xy):
+                    _cx = int(round(float(_xy[0])))
+                    _cy = int(round(float(_xy[1])))
+                    _x0 = max(0, _cx - 2); _x1 = min(_fw, _cx + 3)
+                    _y0 = max(0, _cy - 2); _y1 = min(_fh, _cy + 3)
+                    if _x1 <= _x0 or _y1 <= _y0:
+                        return None
+                    _pat = _img3[_y0:_y1, _x0:_x1]
+                    _org = _pat.reshape(-1, _pat.shape[-1]) \
+                        if _pat.ndim == 3 else _pat.reshape(-1, 1)
+                    return _org.astype(np.float64).mean(axis=0)
+                _src_ids = [n for n in anchors if n in _live]
+                _src_pos = {}
+                _src_col = {}
+                for _n in _src_ids:
+                    _c = _patch_col(anchors[_n])
+                    if _c is not None:
+                        _src_pos[_n] = (float(anchors[_n][0]),
+                                        float(anchors[_n][1]))
+                        _src_col[_n] = _c
+                _cand = {}
+                for _n in _dead:
+                    _c = _patch_col(anchors[_n])
+                    if _c is not None:
+                        _cand[_n] = (float(anchors[_n][0]),
+                                     float(anchors[_n][1]), _c)
+                from scipy.spatial import cKDTree as _KD2
+                # [Phase B/Addendum-2 fix] single-step proposals
+                # only (no chaining/snap search -- measured on
+                # cat1 those flooded ~2000 anchors/frame and
+                # starved figure seeds): a dead anchor proposes
+                # only if it sits within 1 support radius of a
+                # LIVE anchor with patch-colour diff <= 20, and
+                # total proposals are capped at 20% of the live
+                # count (best colour matches first).
+                if _src_pos:
+                    _sids = list(_src_pos)
+                    _tree2 = _KD2(np.array([_src_pos[n]
+                                            for n in _sids]))
+                    _cids = sorted(_cand)
+                    _dd, _ii = _tree2.query(
+                        np.array([_cand[n][:2] for n in _cids]))
+                    _scored = []
+                    for _k, _n in enumerate(_cids):
+                        if float(_dd[_k]) > _cap:
+                            continue
+                        _ref = _src_col[_sids[int(_ii[_k])]]
+                        _diff = float(np.abs(_cand[_n][2] - _ref)
+                                      .mean())
+                        if _diff <= 20.0:
+                            _scored.append((_diff, _n))
+                    _scored.sort()
+                    _max_prop = max(8, len(_src_ids) // 5)
+                    for _diff, _n in _scored[:_max_prop]:
+                        _proposed[_n] = "colour_surface"
+            _prune = [n for n in _dead if n not in _proposed]
+            for _nid in _prune:
                 del anchors[_nid]
+            if _proposed:
+                try:
+                    graph.b2_proposers = dict(_proposed)
+                except Exception:
+                    pass
+                # demote: drop stale sigs so derive_place_map ranks
+                # proposals at the lowest family priority ("sample")
+                # -- they fill unclaimed slots, never displacing a
+                # measured anchor at ego-approximate positions.
+                _sigs = getattr(graph, "sigs", None)
+                if isinstance(_sigs, dict):
+                    for _n in _proposed:
+                        _sigs.pop(_n, None)
+                        _sigs.pop(str(_n), None)
             if node_positions:
                 #: [S2.2-5] unanchored sidecar detections (border
                 #: ownership / end-stopped / corner / junction:
@@ -410,7 +510,8 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
                 #: (they ride the propagation above instead).
                 #: Anchored-but-dead nodes are still pruned.
                 for _nid in [n for n in node_positions
-                             if n not in _live and n in _anchored]:
+                             if n not in _live and n in _anchored
+                             and n not in _proposed]:
                     del node_positions[_nid]
     if _stale:
         if anchors is not None:
