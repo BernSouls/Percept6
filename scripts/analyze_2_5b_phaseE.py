@@ -19,6 +19,25 @@ Reads atoms_mining/atoms_fit_full.{json,report.json} (build via
 build_atoms_fit.py --full after mine_atom_tracks.py).  Writes
 docs/verification/xray_2_5b/phaseE_analysis.json and prints tables.
 tier_agreement is NOT wired (report-only, unchanged).
+
+[Phase 3.3] bootstrap honesty fix.  The legacy "cluster" bootstrap
+resampled POSITIVE recs only, with the 1%-quantile threshold fixed
+at its full-sample value, and rec ids were bare per-stem indices
+(colliding across stems in the fit split).  Worse, in dev/test
+every scored rec contributes exactly one pos per form
+(n_pos_clusters == n_pos_scored), so it was exactly i.i.d.  Now:
+rec keys are stem-prefixed; Option A = legacy method (pos-only
+resample, fixed thr) kept for continuity as tpr_boot95_A_legacy;
+Option B = real rec-cluster bootstrap (headline
+tpr_cluster_boot95): recs resampled JOINTLY over their pos+neg
+distances with the threshold recomputed per replicate.  A
+stem-level bootstrap is reported infeasible (dev/test have one
+stem, fit has two).  The diagnostic also carries the exact
+FP-budget threshold rule (production tpr_at_fpr semantics:
+FP <= 1% * n_neg) next to the interpolated-quantile rule -- at
+n_neg=33 the budget is 0 FP while the quantile rule admits 1
+(FPR 0.0303), which reconciles TEST BOUNDARY-collapsed
+0.78125 (report) vs 0.8125 (quantile rule).
 """
 import importlib.util
 import json
@@ -35,6 +54,21 @@ BAF = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(BAF)
 import mechanisms.learned_atoms.fit_artifacts as FA
 import mechanisms.learned_atoms.v3_basis as V3
+
+# [Phase 3.3] endpoint-cache compat: /tmp/atoms_endpoints_cache
+# pickles predate the Phase-2 cutover and name the V3 block class
+# via matching.atoms.v3_basis.  Alias that module path to the
+# moved class (same class object; one-time bridge, no repo shim).
+import types as _types_sa
+for _pkg in ("matching", "matching.atoms"):
+    if _pkg not in sys.modules:
+        _stub = _types_sa.ModuleType(_pkg)
+        _stub.__path__ = []
+        sys.modules[_pkg] = _stub
+if "matching.atoms.v3_basis" not in sys.modules:
+    _alias_v3 = _types_sa.ModuleType("matching.atoms.v3_basis")
+    _alias_v3.__dict__.update(vars(V3))
+    sys.modules["matching.atoms.v3_basis"] = _alias_v3
 
 MINING = ROOT / "atoms_mining"
 OUT = ROOT / "docs" / "verification" / "xray_2_5b" / "phaseE_analysis.json"
@@ -74,6 +108,80 @@ def classify_abstain(artifact, form, fa, fb):
     return "scored"
 
 
+def _group_flat(vals, recs):
+    """(unique keys, values grouped by key, key index per entry)."""
+    vals = np.asarray(vals, float)
+    recs = np.asarray(recs, dtype=object)
+    uniq, inv = np.unique(recs, return_inverse=True)
+    order = np.argsort(inv, kind="stable")
+    return uniq, vals[order], inv[order]
+
+
+def _boot_ci(boots):
+    if not boots:
+        return None
+    return [float(np.quantile(boots, 0.025)),
+            float(np.quantile(boots, 0.975))]
+
+
+def _draw_counts(rng, n):
+    return np.bincount(rng.integers(0, n, size=n), minlength=n)
+
+
+def exact_budget_stats(pos, neg, fpr=0.01):
+    """Production tpr_at_fpr semantics in distance space: largest
+    threshold with FP <= fpr * n_neg (strict <), returned as
+    (thr, tpr, fpr_actual, fp_budget).  At small n_neg the budget
+    is 0 FP -- the interpolated-quantile rule silently admits
+    1 FP instead (FPR 0.0303 at n_neg=33)."""
+    pos = np.asarray(pos, float)
+    neg = np.asarray(neg, float)
+    max_fp = int(fpr * len(neg))
+    thr = float(np.sort(neg)[max_fp])
+    return (thr, float((pos < thr).mean()),
+            float((neg < thr).mean()), int(max_fp))
+
+
+def boot_tpr_option_a(pos, pos_rec, thr, rng, n_boot=1000):
+    """[Phase 3.3 Option A, legacy] resample POSITIVE rec-clusters
+    only; threshold fixed at the full-sample quantile.  Negative
+    (threshold) uncertainty is ignored -- anti-conservative."""
+    uniq, flat, inv = _group_flat(pos, pos_rec)
+    if not len(uniq):
+        return None
+    boots = []
+    for _ in range(n_boot):
+        samp = np.repeat(flat, _draw_counts(rng, len(uniq))[inv])
+        if len(samp):
+            boots.append(float((samp < thr).mean()))
+    return _boot_ci(boots)
+
+
+def boot_tpr_option_b(pos, pos_rec, neg, neg_rec, rng, n_boot=1000):
+    """[Phase 3.3 Option B, headline] real rec-cluster bootstrap:
+    resample recs JOINTLY over pos+neg (pairs share the rec key),
+    recompute the 1%-quantile threshold per replicate."""
+    p_uniq, p_flat, p_inv = _group_flat(pos, pos_rec)
+    n_uniq, n_flat, n_inv = _group_flat(neg, neg_rec)
+    keys = sorted(set(p_uniq.tolist()) | set(n_uniq.tolist()))
+    if not keys:
+        return None
+    kmap = {k: j for j, k in enumerate(keys)}
+    p_grp = np.asarray([kmap[k] for k in p_uniq], int)[p_inv]
+    n_grp = np.asarray([kmap[k] for k in n_uniq], int)[n_inv]
+    boots = []
+    for _ in range(n_boot):
+        cnt = _draw_counts(rng, len(keys))
+        neg_b = np.repeat(n_flat, cnt[n_grp])
+        if not len(neg_b):
+            continue
+        thr_b = float(np.quantile(neg_b, 0.01))
+        pos_b = np.repeat(p_flat, cnt[p_grp])
+        if len(pos_b):
+            boots.append(float((pos_b < thr_b).mean()))
+    return _boot_ci(boots)
+
+
 def main():
     artifact = FA.AtomsFit.load(str(MINING / "atoms_fit_full.json"))
     report = json.loads((MINING / "atoms_fit_full.report.json")
@@ -106,7 +214,7 @@ def main():
                     form, d = artifact.form_distance(ch, fa, fb)
                     if d is not None and artifact.curves_raw.get(form) is not None:
                         forms[form]["pos"].append(float(d))
-                        forms[form]["pos_rec"].append(i)
+                        forms[form]["pos_rec"].append(f"{stem}:{i}")
                     elif d is not None:
                         forms[form]["abs_pos"]["unfitted_curve_gate"] = \
                             forms[form]["abs_pos"].get("unfitted_curve_gate", 0) + 1
@@ -120,7 +228,7 @@ def main():
                         form2, d2 = artifact.form_distance(ch, fa2, fb2)
                         if d2 is not None and artifact.curves_raw.get(form2) is not None:
                             forms[form2]["neg"].append(float(d2))
-                            forms[form2]["neg_rec"].append(i)
+                            forms[form2]["neg_rec"].append(f"{stem}:{i}")
                         elif d2 is not None:
                             forms[form2]["abs_neg"]["unfitted_curve_gate"] = \
                                 forms[form2]["abs_neg"].get("unfitted_curve_gate", 0) + 1
@@ -151,20 +259,29 @@ def main():
                 entry["fpr"] = fp / len(neg)
                 entry["tpr_wilson95"] = wilson(tp, len(pos))
                 entry["fpr_wilson95"] = wilson(fp, len(neg))
-                # rec-cluster bootstrap for TPR (resample pos recs)
-                recs_u = np.unique(fd["pos_rec"])
-                by_rec = {r: pos[np.asarray(fd["pos_rec"]) == r]
-                          for r in recs_u}
-                boots = []
-                for _ in range(400):
-                    pick = boot_rng.choice(recs_u, size=len(recs_u),
-                                           replace=True)
-                    samp = np.concatenate([by_rec[r] for r in pick])
-                    boots.append(float((samp < thr).mean()))
-                entry["tpr_cluster_boot95"] = [
-                    float(np.quantile(boots, 0.025)),
-                    float(np.quantile(boots, 0.975))]
-                entry["n_pos_clusters"] = int(len(recs_u))
+                # [Phase 3.3] exact FP-budget rule (production
+                # tpr_at_fpr semantics): largest threshold with
+                # FP <= 1% * n_neg, strict < in distance space.
+                thr_ex, _tpr_ex, _fpr_ex, max_fp = exact_budget_stats(
+                    pos, neg)
+                entry["fp_budget"] = int(max_fp)
+                entry["thr_exact_budget"] = thr_ex
+                entry["tpr_exact_budget"] = _tpr_ex
+                entry["fpr_exact_budget"] = _fpr_ex
+                # [Phase 3.3] Option A (legacy pos-only, fixed thr)
+                # vs Option B (joint rec-cluster, thr recomputed;
+                # headline tpr_cluster_boot95).  Rec keys are
+                # stem-prefixed (legacy collided across stems).
+                entry["tpr_boot95_A_legacy"] = boot_tpr_option_a(
+                    pos, fd["pos_rec"], thr, boot_rng)
+                entry["tpr_cluster_boot95"] = boot_tpr_option_b(
+                    pos, fd["pos_rec"], neg, fd["neg_rec"], boot_rng)
+                entry["n_pos_clusters"] = int(
+                    len(np.unique(fd["pos_rec"])))
+                entry["n_neg_clusters"] = int(
+                    len(np.unique(fd["neg_rec"])))
+                entry["n_pos_clusters_legacy_collided"] = int(len(
+                    {int(r.split(":")[1]) for r in fd["pos_rec"]}))
             out["forms"][split][form] = entry
 
     # d~0 diagnosis for BOUNDARY-collapsed (dev+test negatives)
@@ -186,6 +303,46 @@ def main():
             }
     out["boundary_collapsed_d0"] = diag
 
+    # [Phase 3.3] Option A/B diagnostic: CI widths under the legacy
+    # pos-only fixed-threshold bootstrap vs the real joint clustered
+    # bootstrap, plus the quantile-vs-exact-budget threshold rules.
+    # Stem-level resampling is infeasible here (dev/test: 1 stem,
+    # fit: 2 stems) -- recs are the viable cluster unit.
+    stems_per_split = {sp: sum(1 for st in VIDEOS
+                               if SPLIT_MAP[st] == sp)
+                       for sp in ("dev", "test", "fit")}
+    ab = {"stems_per_split": stems_per_split,
+          "stem_level_bootstrap":
+              "infeasible (need >>4 stems; dev/test have 1, fit 2)",
+          "forms": {}}
+    for split, forms in out["forms"].items():
+        ab["forms"][split] = {}
+        for form, e in forms.items():
+            if "tpr" not in e:
+                continue
+            ci_a, ci_b = e.get("tpr_boot95_A_legacy"), e.get(
+                "tpr_cluster_boot95")
+            w_a = (ci_a[1] - ci_a[0]) if ci_a else None
+            w_b = (ci_b[1] - ci_b[0]) if ci_b else None
+            ab["forms"][split][form] = {
+                "n_pos": e["n_pos_scored"], "n_neg": e["n_neg_scored"],
+                "n_pos_clusters": e["n_pos_clusters"],
+                "n_neg_clusters": e["n_neg_clusters"],
+                "n_pos_clusters_legacy_collided":
+                    e["n_pos_clusters_legacy_collided"],
+                "clusters_eq_scored":
+                    bool(e["n_pos_clusters"] == e["n_pos_scored"]),
+                "width_A_legacy": w_a, "width_B_clustered": w_b,
+                "width_ratio_B_over_A":
+                    (w_b / w_a) if (w_a and w_b is not None) else None,
+                "tpr_quantile_rule": e["tpr"],
+                "fpr_quantile_rule": e["fpr"],
+                "tpr_exact_budget": e["tpr_exact_budget"],
+                "fpr_exact_budget": e["fpr_exact_budget"],
+                "fp_budget": e["fp_budget"],
+            }
+    out["option_ab_diagnostic"] = ab
+
     # variant parity straight from the --full report
     out["report_variants"] = report.get("variants", {})
     out["report_verdicts"] = report.get("verdicts", {})
@@ -197,9 +354,13 @@ def main():
         print(f"== {split} ({'cat5' if split == 'dev' else 'white'}) ==")
         for form, e in out["forms"][split].items():
             if "tpr" in e:
+                _bA = e.get("tpr_boot95_A_legacy")
+                _bB = e.get("tpr_cluster_boot95")
                 print(f"{form:22s} TPR={e['tpr']:.4f} "
+                      f"(exactBudget {e['tpr_exact_budget']:.4f}@{e['fpr_exact_budget']:.4f}) "
                       f"Wilson[{e['tpr_wilson95'][0]:.3f},{e['tpr_wilson95'][1]:.3f}] "
-                      f"boot[{e['tpr_cluster_boot95'][0]:.3f},{e['tpr_cluster_boot95'][1]:.3f}] "
+                      f"bootB[{_bB[0]:.3f},{_bB[1]:.3f}] "
+                      f"bootA[{_bA[0]:.3f},{_bA[1]:.3f}] "
                       f"n_pos={e['n_pos_scored']} n_neg={e['n_neg_scored']} "
                       f"abs_pos={e['abstain_pos_causes']} abs_neg={e['abstain_neg_causes']}")
             else:
