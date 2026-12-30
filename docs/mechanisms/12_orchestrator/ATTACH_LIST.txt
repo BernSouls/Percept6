@@ -47,3 +47,4 @@ docs/mechanisms/12_orchestrator/CONTEXT_BUNDLE_part4.md
 docs/mechanisms/12_orchestrator/CONTEXT_BUNDLE_part5.md
 docs/mechanisms/12_orchestrator/CONTEXT_BUNDLE_part6.md
 docs/mechanisms/12_orchestrator/CONTEXT_BUNDLE_part7.md
+docs/mechanisms/12_orchestrator/CONTEXT_BUNDLE_part8.md

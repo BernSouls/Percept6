@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
+HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -8,15 +8,14 @@ HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
 - `p6ext/accumulate.py` (57 lines)
 - `p6ext/deform.py` (397 lines)
 - `p6ext/ego.py` (299 lines)
+- `p6ext/ego_cohort.py` (83 lines)
 - `p6ext/fg_split.py` (183 lines)
 - `p6ext/keyframe.py` (269 lines)
 - `p6ext/projectors.py` (112 lines)
 - `p6ext/rigidity.py` (337 lines)
 - `p6ext/stage0b.py` (54 lines)
+- `p6ext/tracking_view.py` (428 lines)
 - `p6ext/views.py` (107 lines)
-- slice `p6ext/runner.py:183-552` — tracked_view_input incl. B2 colour-continuity proposals
-- slice `p6ext/runner.py:589-603` — _ego_similarity_2d
-- slice `p6ext/runner.py:848-890` — _founding_cohort
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -28,48 +27,49 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 3: `owned:p6ext/accumulate.py`
 - block 4: `owned:p6ext/deform.py`
 - block 5: `owned:p6ext/ego.py`
-- block 6: `owned:p6ext/fg_split.py`
-- block 7: `owned:p6ext/keyframe.py`
-- block 8: `owned:p6ext/projectors.py`
-- block 9: `owned:p6ext/rigidity.py`
-- block 10: `owned:p6ext/stage0b.py`
-- block 11: `owned:p6ext/views.py`
-- block 12: `slice:p6ext/runner.py:183`
-- block 13: `slice:p6ext/runner.py:589`
-- block 14: `slice:p6ext/runner.py:848`
-- block 15: `ext:matching/m70/camera_adapter.py:CameraPose`
-- block 16: `ext:matching/m70/camera_adapter.py:validate_rotation`
-- block 17: `ext:matching/m70/contracts.py:GeometryEdge`
-- block 18: `ext:matching/m70/contracts.py:Place`
-- block 19: `ext:matching/m70/contracts.py:PlaceMap`
-- block 20: `ext:matching/m70/contracts.py:PlaceReadouts`
-- block 21: `ext:matching/m70/contracts.py:SharedAlignment`
-- block 22: `ext:matching/m70/geometry_ops.py:size_ratio`
+- block 6: `owned:p6ext/ego_cohort.py`
+- block 7: `owned:p6ext/fg_split.py`
+- block 8: `owned:p6ext/keyframe.py`
+- block 9: `owned:p6ext/projectors.py`
+- block 10: `owned:p6ext/rigidity.py`
+- block 11: `owned:p6ext/stage0b.py`
+- block 12: `owned:p6ext/tracking_view.py`
+- block 13: `owned:p6ext/views.py`
+- block 14: `ext:matching/m70/camera_adapter.py:CameraPose`
+- block 15: `ext:matching/m70/camera_adapter.py:validate_rotation`
+- block 16: `ext:matching/m70/contracts.py:GeometryEdge`
+- block 17: `ext:matching/m70/contracts.py:Place`
+- block 18: `ext:matching/m70/contracts.py:PlaceMap`
+- block 19: `ext:matching/m70/contracts.py:PlaceReadouts`
+- block 20: `ext:matching/m70/contracts.py:SharedAlignment`
+- block 21: `ext:matching/m70/geometry_ops.py:size_ratio`
+- block 22: `ext:matching/m70/placemap.py:PLACE_MIN`
 - block 23: `ext:matching/m70/salience.py:CommonFateSocket`
-- block 24: `caller:p6ext/runner.py:1`
-- block 25: `caller:p6ext/runner.py:21`
-- block 26: `caller:p6ext/runner.py:82`
-- block 27: `caller:scripts/inspect_channels.py:147`
-- block 28: `caller:scripts/inspect_memory.py:1`
-- block 29: `caller:scripts/inspect_memory.py:49`
-- block 30: `caller:scripts/inspect_memory.py:1624`
-- block 31: `caller:scripts/make_traces_z8b.py:6`
-- block 32: `caller:scripts/make_traces_z8b.py:35`
-- block 33: `caller:scripts/make_traces_z95.py:20`
-- block 34: `caller:scripts/make_traces_z95.py:98`
-- block 35: `caller:scripts/make_xray_z8b.py:284`
-- block 36: `caller:scripts/make_xray_z8b.py:326`
-- block 37: `caller:scripts/pc_eval_cues_video.py:7`
-- block 38: `caller:scripts/pc_eval_cues_video.py:37`
-- block 39: `caller:scripts/pc_eval_cues_video.py:88`
-- block 40: `caller:scripts/pc_eval_video.py:45`
-- block 41: `caller:scripts/pc_eval_video.py:574`
-- block 42: `caller:scripts/pc_eval_video.py:666`
-- block 43: `caller:scripts/pc_eval_w_trackA_bonn.py:477`
-- block 44: `caller:scripts/pc_eval_w_trackA_bonn.py:584`
-- block 45: `caller:p6ext/adapters.py:1`
-- block 46: `caller:p6ext/adapters.py:23`
-- block 47: `__PINS__`
+- block 24: `ext:perception/local_difference.py:DenseField`
+- block 25: `caller:p6ext/runner.py:1`
+- block 26: `caller:p6ext/runner.py:21`
+- block 27: `caller:p6ext/runner.py:89`
+- block 28: `caller:scripts/inspect_channels.py:147`
+- block 29: `caller:scripts/inspect_memory.py:1`
+- block 30: `caller:scripts/inspect_memory.py:49`
+- block 31: `caller:scripts/inspect_memory.py:1624`
+- block 32: `caller:scripts/make_traces_z8b.py:6`
+- block 33: `caller:scripts/make_traces_z8b.py:35`
+- block 34: `caller:scripts/make_traces_z95.py:20`
+- block 35: `caller:scripts/make_traces_z95.py:98`
+- block 36: `caller:scripts/make_xray_z8b.py:284`
+- block 37: `caller:scripts/make_xray_z8b.py:326`
+- block 38: `caller:scripts/pc_eval_cues_video.py:7`
+- block 39: `caller:scripts/pc_eval_cues_video.py:37`
+- block 40: `caller:scripts/pc_eval_cues_video.py:88`
+- block 41: `caller:scripts/pc_eval_video.py:45`
+- block 42: `caller:scripts/pc_eval_video.py:574`
+- block 43: `caller:scripts/pc_eval_video.py:666`
+- block 44: `caller:scripts/pc_eval_w_trackA_bonn.py:477`
+- block 45: `caller:scripts/pc_eval_w_trackA_bonn.py:584`
+- block 46: `caller:p6ext/adapters.py:1`
+- block 47: `caller:p6ext/adapters.py:23`
+- block 48: `__PINS__`
 
 ### `matching/m70/dorsal.py:1-1430`
 
@@ -2277,6 +2277,95 @@ def split_tracks_bg_fg(prev_xy, cur_xy, image_wh, *, noise_px=0.35, fg_mask=None
 
 ```
 
+### `p6ext/ego_cohort.py:1-83`
+
+```python
+"""Ego similarity + founding cohort (extracted from runner).
+
+Stage-2 Step 2: verbatim move of ``_ego_similarity_2d`` and
+``_founding_cohort`` (with ``_epoch_order``) out of
+``p6ext.runner``; runner re-exports both public-ish names.
+Zero behaviour change.
+"""
+import numpy as np
+
+from .deform import fit_similarity_2d
+
+
+def _ego_similarity_2d(prev_xy, cur_xy, bg_mask):
+    """[Phase B/Addendum-1] ego similarity from background tracks
+    (prev -> cur) for tracked_view_input's distant-point
+    transform.  Returns fit_similarity_2d's (s, R, t) or None
+    when ego abstains (<3 finite background pairs / degenerate)."""
+    try:
+        _p = np.asarray(prev_xy, float)
+        _c = np.asarray(cur_xy, float)
+        _m = np.asarray(bg_mask, bool) & np.isfinite(_p).all(1) \
+            & np.isfinite(_c).all(1)
+        if int(_m.sum()) < 3:
+            return None
+        return fit_similarity_2d(_p[_m], _c[_m])
+    except Exception:
+        return None
+
+
+def _epoch_order(e):
+    """[Phase A3d] numeric-aware epoch ordering: numeric epochs
+    (and numeric strings) order by VALUE (2 < 10 -- the lexical
+    str() order sorts "10" < "2"); non-numeric labels sort
+    lexically after all numeric ones."""
+    try:
+        return (0, float(e), "")
+    except (TypeError, ValueError):
+        return (1, 0.0, str(e))
+
+
+def _founding_cohort(tids, epochs, founded_at, min_n=8):
+    """[Z9.5 CP4] Stage-2 test cohort: pins enrolled at the part's
+    founding frame, window expanded chronologically until the
+    cohort reaches ``min_n`` pins (or exhausts ``tids``).
+
+    Canon is frozen per pin at enrollment, mapped into the part
+    frame (defined at FIRST enrollment) by the RIGID camera pose
+    of that epoch.  Under articulation a pin enrolled late therefore
+    encodes the BENT configuration: mixing epochs in one rigidity
+    test lets the pose fit absorb the deformation (and inflates
+    dof), diluting the chi2 until a real hinge reads 'rigid'
+    forever (test_build_v articulated + test_build_r hinge
+    regressions, bisected to CP1's wider cand admission).  This is
+    the Stage-2 analogue of F15's common-epoch restriction in
+    ``rigidity_2d_test``: one test, one reference snapshot -- the
+    founding one.  Split children inherit same-epoch canon by
+    construction (Build S frame transform), so for them the
+    cohort is simply all pins.  Missing epoch info (hand-built
+    part dicts) falls back to the legacy all-pins cohort."""
+    tids = list(tids)
+    if not tids or not epochs:
+        return tids
+    ep = {t: epochs.get(t, founded_at) for t in tids}
+    if founded_at is None:
+        founded_at = min(ep.values(), key=_epoch_order)
+    groups = {}
+    for t in tids:
+        groups.setdefault(ep[t], []).append(t)
+    chosen = []
+    _epochs_used = 0
+    for e in sorted(groups, key=_epoch_order):
+        # [Phase A3d] fold cap: reaching min_n by folding MANY
+        # later epochs (long tracks whose founding pins died down
+        # to 1-2 survivors) silently re-mixes epochs -- the exact
+        # CP4 failure this helper exists to prevent.  Expansion
+        # is now bounded to the founding epoch + the NEXT one; a
+        # still-small cohort (< min_n, possibly < 4 -> caller
+        # abstains) is honest where a 5-epoch blend is not.
+        if chosen and (len(chosen) >= min_n or _epochs_used >= 2):
+            break
+        chosen.extend(groups[e])
+        _epochs_used += 1
+    return chosen or tids
+
+```
+
 ### `p6ext/fg_split.py:1-183`
 
 ```python
@@ -2738,121 +2827,4 @@ class KeyframeController:
             self.reset()
             self.ports.reinit(why)
         return why
-```
-
-### `p6ext/projectors.py:1-112`
-
-```python
-"""Projectors and covariance-weighted pose fit. Points are camera frame, x right, y down, z forward."""
-import numpy as np
-from scipy.spatial.transform import Rotation
-
-
-class Pinhole:
-    is_perspective = True
-
-    def __init__(self, f, cx=0.0, cy=0.0):
-        self.f, self.c = f, np.array([cx, cy], float)
-
-    def project(self, X):
-        return self.f * X[:, :2] / np.maximum(X[:, 2:], 1e-6) + self.c
-
-    def jacobian(self, X):
-        Z = np.maximum(X[:, 2], 1e-6)
-        J = np.zeros((len(X), 2, 3))
-        J[:, 0, 0] = J[:, 1, 1] = self.f / Z
-        J[:, :, 2] = -self.f * X[:, :2] / Z[:, None] ** 2
-        return J
-
-
-class Ortho:
-    is_perspective = False
-
-    def __init__(self, scale, cx=0.0, cy=0.0):
-        self.s, self.c = scale, np.array([cx, cy], float)
-
-    def project(self, X):
-        return self.s * X[:, :2] + self.c
-
-    def jacobian(self, X):
-        J = np.zeros((len(X), 2, 3))
-        J[:, 0, 0] = J[:, 1, 1] = self.s
-        return J
-
-
-def whitener(Xc, cov_cam, proj, sigma):
-    J = proj.jacobian(Xc)
-    S = sigma ** 2 * np.eye(2) + J @ cov_cam @ J.transpose(0, 2, 1)
-    #: [Build Q guard] jittered Cholesky retry: a singular S (sigma=0
-    #: with rank-deficient cov, e.g. seam_test n=4 subsets) must not
-    #: crash the fit -- escalate diagonal jitter, re-raise only if
-    #: every retry fails (fit_pose catches that).
-    jitter = 0.0
-    for _ in range(8):
-        try:
-            L = np.linalg.cholesky(S + jitter * np.eye(2))
-            break
-        except np.linalg.LinAlgError:
-            jitter = 1e-12 if jitter == 0.0 else jitter * 10.0
-    else:
-        raise np.linalg.LinAlgError("whitener: S not PD even with jitter")
-    return np.linalg.inv(L), J
-
-
-def fit_pose(X, cov, uv, proj, sigma, R, t, iters=50):
-    """Returns R, t, chi2, rank (number of observable pose DOF).
-
-    [Build Q guards] empty input returns (R0, t0, inf, 0); the LM
-    damping lam is clamped to [1e-12, 1e12] (previously unbounded
-    growth could overflow to inf/nan on divergent residuals); a
-    singular (H + lam*D) solve escalates lam instead of crashing,
-    and a linearise failure stops the loop keeping the current
-    estimate.  Rank-deficient subsets (n=4 seams) therefore return
-    cleanly.  Numerics on well-posed inputs are unchanged."""
-    X = np.asarray(X, float)
-    if len(X) == 0:
-        return np.array(R, float), np.array(t, float), float("inf"), 0
-    R, t, lam = np.array(R, float), np.array(t, float), 1e-3
-    I = np.tile(np.eye(3), (len(X), 1, 1))
-
-    def linearise(R, t):
-        Xr = X @ R.T
-        W, J = whitener(Xr + t, R @ cov @ R.T, proj, sigma)
-        r = np.einsum("nij,nj->ni", W, uv - proj.project(Xr + t)).ravel()
-        dw = -np.cross(np.eye(3)[None], Xr[:, None, :])     # d(exp(w)x)/dw = -[x]x
-        A = (W @ J @ np.concatenate([dw, I], 2)).reshape(-1, 6)
-        return W, r, A
-
-    r = A = None
-    for _ in range(iters):
-        try:
-            W, r, A = linearise(R, t)
-        except np.linalg.LinAlgError:
-            break
-        H = A.T @ A
-        D = np.diag(np.diag(H) + 1e-6)
-        try:
-            step = np.linalg.solve(H + lam * D, A.T @ r)
-        except np.linalg.LinAlgError:
-            if lam >= 1e12:
-                break
-            lam = min(lam * 10, 1e12)
-            continue
-        R1 = Rotation.from_rotvec(step[:3]).as_matrix() @ R
-        t1 = t + step[3:]
-        r1 = np.einsum("nij,nj->ni", W, uv - proj.project(X @ R1.T + t1)).ravel()
-        if r1 @ r1 < r @ r:
-            R, t, lam = R1, t1, max(lam / 3, 1e-12)
-            if np.linalg.norm(step) < 1e-9:
-                break
-        else:
-            lam = min(lam * 10, 1e12)
-    if A is None:
-        return R, t, float("inf"), 0
-    try:
-        _, r, A = linearise(R, t)
-    except np.linalg.LinAlgError:
-        return R, t, float(r @ r), 0
-    sv = np.linalg.svd(A, compute_uv=False)
-    return R, t, float(r @ r), int((sv > 1e-7 * sv[0]).sum())
 ```

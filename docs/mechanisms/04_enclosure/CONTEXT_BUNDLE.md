@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
+HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -34,8 +34,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 20: `caller:lenses/v4.py:377`
 - block 21: `caller:lenses/v4.py:413`
 - block 22: `caller:p6ext/figure.py:47`
-- block 23: `caller:p6ext/figure.py:94`
-- block 24: `caller:p6ext/figure.py:414`
+- block 23: `caller:p6ext/figure.py:95`
+- block 24: `caller:p6ext/figure.py:415`
 - block 25: `caller:perception/fragment_ownership.py:281`
 - block 26: `caller:perception/fragment_ownership.py:594`
 - block 27: `__PINS__`
@@ -1235,10 +1235,9 @@ def _region_shape_measurements(poly, observation, closed):
   spirit of the association field (Field, Hayes & Hess 1993); the
 ```
 
-### caller `p6ext/figure.py:94-122` (references `_SP_FREE_CACHE`)
+### caller `p6ext/figure.py:95-123` (references `_SP_FREE_CACHE`)
 
 ```python
-from dataclasses import dataclass, field
 from typing import Dict, Optional, Sequence, Tuple
 import warnings
 
@@ -1249,6 +1248,7 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            sobel, uniform_filter)
 
 from matching.m70.placemap import _rgb_to_lab
+from perception.chain_flanks import planes_from_rgb  # noqa: F401 (re-export; enclosure uses its own)
 from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
                              CAUSE_MOTION_ONLY, CAUSE_MULTI,
                              CAUSE_TEXTURE_ONLY, BoundaryLayers)
@@ -1269,7 +1269,7 @@ _CAUSE_W = {
 
 ```
 
-### caller `p6ext/figure.py:414-442` (references `_enclosure_map`)
+### caller `p6ext/figure.py:415-443` (references `_enclosure_map`)
 
 ```python
     off-object candidates survived both gates and locked F onto

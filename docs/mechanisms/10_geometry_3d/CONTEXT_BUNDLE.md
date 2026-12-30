@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 10_geometry_3d
 
-HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
+HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -21,8 +21,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 6: `ext:matching/m70/contracts.py:READOUT_DIMS`
 - block 7: `ext:matching/m70/contracts.py:descriptor_version_for_dims`
 - block 8: `caller:p6ext/runner.py:9`
-- block 9: `caller:p6ext/runner.py:48`
-- block 10: `caller:p6ext/runner.py:979`
+- block 9: `caller:p6ext/runner.py:55`
+- block 10: `caller:p6ext/runner.py:503`
 - block 11: `caller:scripts/co3d_eval_adapter.py:5`
 - block 12: `caller:scripts/co3d_eval_adapter.py:48`
 - block 13: `caller:scripts/co3d_eval_adapter.py:221`
@@ -2102,7 +2102,7 @@ from .adapters import require_frame, verify_anchor
 from .deform import DeformGraph, fit_similarity_2d
 ```
 
-### caller `p6ext/runner.py:48-76` (references `verify_cloud`)
+### caller `p6ext/runner.py:55-83` (references `verify_cloud`)
 
 ```python
 #: [Phase A3c] THE frozen sigma convention (px) shared by every
@@ -2136,7 +2136,7 @@ def _corr_arrays(cloud, corr, kw):
             pairs = [(by[k], tuple(map(float, v)))
 ```
 
-### caller `p6ext/runner.py:979-1007` (references `VerificationResult`)
+### caller `p6ext/runner.py:503-531` (references `VerificationResult`)
 
 ```python
         self._persist2d = {}

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
+HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -24,9 +24,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 11: `ext:perception/local_difference.py:POOL_FRAC`
 - block 12: `ext:perception/local_difference.py:SURROUND_FRAC`
 - block 13: `ext:perception/local_difference.py:bank_sigma`
-- block 14: `caller:p6ext/runner.py:3153`
-- block 15: `caller:p6ext/runner.py:3361`
-- block 16: `caller:p6ext/runner.py:3399`
+- block 14: `caller:p6ext/runner.py:2657`
+- block 15: `caller:p6ext/runner.py:2729`
+- block 16: `caller:p6ext/runner.py:2767`
 - block 17: `caller:scripts/inspect_channels.py:972`
 - block 18: `caller:scripts/inspect_channels.py:1001`
 - block 19: `caller:scripts/inspect_channels.py:1031`
@@ -38,9 +38,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 25: `caller:p6ext/enclosure.py:14`
 - block 26: `caller:p6ext/enclosure.py:188`
 - block 27: `caller:p6ext/enclosure.py:237`
-- block 28: `caller:p6ext/figure.py:91`
-- block 29: `caller:p6ext/figure.py:691`
-- block 30: `caller:p6ext/figure.py:857`
+- block 28: `caller:p6ext/figure.py:92`
+- block 29: `caller:p6ext/figure.py:692`
+- block 30: `caller:p6ext/figure.py:858`
 - block 31: `__PINS__`
 
 ### `p6ext/consensus.py:1-785`
@@ -1101,7 +1101,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
     return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
 ```
 
-### caller `p6ext/runner.py:3153-3181` (references `compute_boundary_layers`)
+### caller `p6ext/runner.py:2657-2685` (references `compute_boundary_layers`)
 
 ```python
             _claimed_t.add(tid3)
@@ -1127,15 +1127,15 @@ def bank_sigma(bank: Any, isf: int) -> float:
         return _enc
 
     def _freeze_enc_contrast(self, snap):
-        """[Build Z8d L7] same-frame pre-pop enclosure contrast
-        at candidate snapshot anchors: median enc_map at anchors
-        minus the 2px frame-border median.  None (witness absent,
-        never a deferral) when the current frame or anchors are
-        unavailable or anything raises."""
-        try:
+        """Delegate: see p6ext.freeze_witnesses.freeze_enc_contrast."""
+        return freeze_enc_contrast(self._image, self._frame_enc_map, snap)
+
+    def _freeze_fg_motion_frac(self, snap, prev_pos=None, cur_pos=None):
+        """Delegate: see p6ext.freeze_witnesses.freeze_fg_motion_frac."""
+        return freeze_fg_motion_frac(
 ```
 
-### caller `p6ext/runner.py:3361-3389` (references `compute_boundary_layers`)
+### caller `p6ext/runner.py:2729-2757` (references `compute_boundary_layers`)
 
 ```python
         # [Part 4] figure gain unconditional; the RW/FB/log-ratio
@@ -1169,7 +1169,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
             # [Build Z7f audit fix] cv2 colour conversion and
 ```
 
-### caller `p6ext/runner.py:3399-3427` (references `compute_boundary_layers`)
+### caller `p6ext/runner.py:2767-2795` (references `compute_boundary_layers`)
 
 ```python
             return np.clip(np.round(af), 0, 255).astype(np.uint8)
@@ -1577,10 +1577,9 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     the enclosure clipped to 1.0 across ~95% of real frames.
 ```
 
-### caller `p6ext/figure.py:91-119` (references `CAUSE_COLOUR_ONLY`)
+### caller `p6ext/figure.py:92-120` (references `CAUSE_COLOUR_ONLY`)
 
 ```python
-"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -1594,6 +1593,7 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            sobel, uniform_filter)
 
 from matching.m70.placemap import _rgb_to_lab
+from perception.chain_flanks import planes_from_rgb  # noqa: F401 (re-export; enclosure uses its own)
 from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
                              CAUSE_MOTION_ONLY, CAUSE_MULTI,
                              CAUSE_TEXTURE_ONLY, BoundaryLayers)
@@ -1611,7 +1611,7 @@ _CAUSE_W = {
     CAUSE_LUMINANCE_ONLY: 0.25,
 ```
 
-### caller `p6ext/figure.py:691-719` (references `BoundaryLayers`)
+### caller `p6ext/figure.py:692-720` (references `BoundaryLayers`)
 
 ```python
     if len(kept_idx) < int(cfg.min_kept_points):
@@ -1645,7 +1645,7 @@ def _barrier_weight(layers: BoundaryLayers, cfg: FigureConfig,
         if m.any():
 ```
 
-### caller `p6ext/figure.py:857-885` (references `BoundaryLayers`)
+### caller `p6ext/figure.py:858-886` (references `BoundaryLayers`)
 
 ```python
         # dark uint8 frame with max <= 1 missed the > 1.5 test).

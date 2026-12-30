@@ -1594,7 +1594,7 @@ from .projectors import Ortho, Pinhole, fit_pose
 from .rigidity import (Persist, reference_cov, rigidity_2d_test,
 ```
 
-### caller `p6ext/runner.py:110-138` (references `match_pair`)
+### caller `p6ext/runner.py:117-145` (references `match_pair`)
 
 ```python
         if prev is not None and prev != place_id:
@@ -1628,38 +1628,38 @@ from .rigidity import (Persist, reference_cov, rigidity_2d_test,
     def reset(self) -> None:
 ```
 
-### caller `p6ext/runner.py:545-573` (references `match_pair`)
+### caller `p6ext/runner.py:417-445` (references `match_pair`)
 
 ```python
-                # plain-namespace graphs (unit-test fakes are not
-                # dataclasses): restrict the node set in place.
-                graph.subgraph.nodes = frozenset(
-                    n for n in graph.subgraph.nodes
-                    if n in _keep or str(n) in _keep)
-    empty_dense = DenseField(nodes=(), maps={}, stats={})
-    return frontend.ViewInput(
-        frontend.ViewFields(np.asarray(image), empty_dense), graph)
+class Stage1Runner:
+    """Sequential Stage-1 driver for ONE tracked part.
 
-
-def _geoms_reusable(prev_geoms: Optional[Mapping[str, Any]],
-                    pm: PlaceMap) -> bool:
-    """Reuse iff every channel exists, view matches, IDs identical.
-
-    `match_pair` looks geom edges up by place_id string, so mismatched
-    IDs would silently assert nothing — the guard must be exact.
+    Wiring (all opt-in):
+      * L0: `ego.estimate_ego` on background tracks; "unobservable"
+        frames submit an empty observation (liveness handles it).
+      * L2: Phase A `fit_similarity_2d` residuals pre-parallax;
+        Phase B `DeformGraph` once observable depth exists
+        (`Place.observable_z` / `dorsal.Depth.observable` via
+        `require_frame`).  No depth -> no 3D claim, ever.
+      * L1: tracked-frame placemap (zero-Gabor, geom reuse guarded,
+        optional fg_mask) via `build_tracked_map`.
+      * L4<->L5: `adapters.verify_anchor` + `Evidence` +
+        `KeyframeController`; the scorer applies model_prior and
+        condition_confidence EXACTLY ONCE (pass-1 `match_pair` +
+        one `_unified_channel_sum`, the pipeline.py:512 template).
+        Anchor-time correspondences come from the SAME pass-1 cache
+        (per-frame, keyed by map identity) — no stale pairs.
     """
-    if not prev_geoms:
-        return False
-    for ch in CHANNELS:
-        g = prev_geoms.get(ch)
-        if g is None or g.view_id != pm.view_id:
-            return False
-        if tuple(g.place_ids) != tuple(pm.place_ids):
-            return False
-    return True
 
-
-def fg_mask_from_box(shape, box):
+    def __init__(self, stored_objects: Sequence[Any], *,
+                 llr_profile: Any = None, sigma_px: float = 1.0,
+                 patch_radius: float = 0.1, min_parallax_deg: float = 2.0,
+                 accept_median_px: float = 2.0,
+                 min_correspondences: int = 4,
+                 focal_px: Optional[float] = None,
+                 enable_stage2: bool = False,
+                 stage2_baseline: float = 1.0,
+                 keyframe_buffer: int = 8,
 ```
 
 ### caller `scripts/build_atoms_fit.py:43-71` (references `fit_evidence`)
@@ -2408,38 +2408,4 @@ MV_CONDITIONS = {
         pool_tags=("000-000", "022-000", "068-000", "090-000"),
         segment=tuple(I.CHAIN_SEGMENT),
         exclude_tags=frozenset({"045-000"})),
-```
-
-### caller `scripts/pc_eval_build_k.py:302-330` (references `ViewGraph`)
-
-```python
-    jobs = []
-    for lab, folder in sorted(fit.items()):
-        cat = lab.split("_")[1]
-        for vn in ("base", "oop", "inplane"):
-            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
-            jobs.append((str(cache_dir), str(pth), lab, vn))
-    I._prewarm(cache_dir, jobs, [], 2)
-    fit_views = {}
-    for lab, folder in sorted(fit.items()):
-        cat = lab.split("_")[1]
-        for vn in ("base", "oop", "inplane"):
-            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
-            pm = H.load_or_build_places(cache_dir, pth, lab, vn, size=SIZE,
-                                        descriptor_version="v1")  # [Part 3] was "v2"
-            fit_views[(lab, vn)] = ViewGraph(pm, None)
-    return fit_views
-
-
-# ------------------------------------------------------------------ arms
-def _fused_score(rec, curves, combo, prior=None, conf=None):
-    if not rec or not rec.get("ok"):
-        return None
-    total = 0.0
-    for ch in rec["fuse"]:
-        w = float(combo.get(ch, 1.0))
-        if prior is not None:
-            w *= float(prior.get(ch, 1.0))
-        if conf is not None:
-            w *= float(conf.get(ch, 1.0))
 ```

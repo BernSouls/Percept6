@@ -1,67 +1,3 @@
-### `p6ext/keyframe.py:122-136` — class `PartObs`
-
-```python
-class PartObs:
-    part_id: str
-    info: Dict[str, float]                  # persistent track id -> quality in [0,1]
-    residual_px: Dict[str, np.ndarray] = field(default_factory=dict)
-    R_cam_part: Optional[np.ndarray] = None
-    c_cam: Optional[np.ndarray] = None
-    canon: Dict[str, np.ndarray] = field(default_factory=dict)   # id -> part-frame xyz
-    parents: Dict[str, str] = field(default_factory=dict)        # newborn -> parent
-    J_new: Optional[np.ndarray] = None      # (2m,6)
-    parallax_rad: float = 0.0
-    ref_dist: Optional[float] = None
-    #: [Build S] anchor-predicted residuals for Drift (obs minus the
-    #: rigid prediction from anchor geometry -- see Drift).  None
-    #: falls back to residual_px (legacy callers/tests).
-    drift_residual_px: Optional[Dict[str, np.ndarray]] = None
-```
-
-### `p6ext/keyframe.py:166-172` — class `Ports`
-
-```python
-class Ports:
-    anchor: Callable        # (PartObs, reasons, allow_3d) -> AnchorResult
-    accumulate: Callable    # (part_id, bin_key, {track_id: quality})
-    reinit: Callable        # (reason); must also reset the L5 evidence
-    # [Build Z hook] opt-in SEPARATE 2D evidence sink (its own
-    # Evidence instance); never mixed into 3D ACCEPTED totals.
-    accumulate_2d: Optional[Callable] = None
-```
-
-### `p6ext/keyframe.py:15-19` — class `Status`
-
-```python
-class Status(Enum):
-    ACCEPTED = 1
-    REJECTED = 2
-    ABSTAINED = 3       # not enough to judge
-    REFRESHED_2D = 4    # 2D keyframe refresh; no L5
-```
-
-### `p6ext/keyframe.py:146-162` — class `TopDownBelief`
-
-```python
-class TopDownBelief:
-    """[Build Z3] gated top-down object belief (off by default).
-
-    ``active`` is strictly False unless confidence clears the
-    runner's threshold (>= 0.6) AND the belief was confirmed within
-    the last ``max_stale`` frames (runner decays confidence x0.7 per
-    unconfirmed frame).  When inactive, suppression/points/labels
-    are sanitized to empty by the runner -- no stale mask persists.
-    """
-    active: bool = False
-    source: str = "abstain"          # "3d_verified"|"2d_common_fate"|"abstain"
-    object_id: Optional[str] = None
-    confidence: float = 0.0          # [0, 1]
-    expected_fg_points: Tuple[Tuple[float, float], ...] = ()
-    expected_fg_bbox: Optional[Tuple[float, float, float, float]] = None
-    part_labels: Dict[Any, str] = field(default_factory=dict)   # tid -> part_id
-    suppress_from_ego: Tuple[Any, ...] = ()                     # object tids
-```
-
 ### `p6ext/memory_attention.py:80-174` — class `AttentionConfig`
 
 ```python
@@ -779,6 +715,87 @@ def fit_pose(X, cov, uv, proj, sigma, R, t, iters=50):
     return R, t, float(r @ r), int((sv > 1e-7 * sv[0]).sum())
 ```
 
+### `p6ext/provisional_seeds.py:11-86` — def `provisional_seed_points`
+
+```python
+def provisional_seed_points(bg_tracks, enc_map, w, h):
+    """Motion-proposed provisional seed points for cold start.
+
+    Verbatim logic: fg rows whose displacement residual vs the
+    frame median (ego proxy) is >= 1.5px (top-250); if fewer than
+    3, fall back to fg rows ranked by enclosure (top-150, enc > 0.5
+    STRICT — B5's neutral 0.5 abstain must not count as positive
+    enclosure evidence [Cleanup-1]).  Returns the (N, 2) point set
+    when >= 3 in-frame points survive, else None; any failure
+    returns None (never raises), matching the original inline
+    try/except-pass.
+    """
+    if bg_tracks is None:
+        return None
+    _lbt = bg_tracks
+    try:
+            _pv = np.asarray(_lbt[0], float)
+            _cv = np.asarray(_lbt[1], float)
+            _bgv = np.asarray(_lbt[2], bool)
+            _fin = (np.isfinite(_pv).all(1)
+                    & np.isfinite(_cv).all(1))
+            if _fin.any() and len(_pv) == len(_cv):
+                _disp = _cv - _pv
+                _med = np.median(_disp[_fin], axis=0)
+                _res = np.linalg.norm(_disp - _med, axis=1)
+                _sel = _fin & (~_bgv) & (_res >= 1.5)
+                _pts_p = _cv[_sel].copy()
+                _res_p = _res[_sel]
+                if len(_pts_p) > 250:
+                    _top = np.argsort(-_res_p)[:250]
+                    _pts_p = _pts_p[_top]
+                if len(_pts_p) < 3:
+                    # [Phase B/Addendum-3 fix] no
+                    # independent motion this frame (cat1
+                    # t15: residuals ~0.06px -- the split
+                    # abstained for the same reason).
+                    # Motion's honest output is can't-tell:
+                    # propose the fg rows by figure's OWN
+                    # enclosure measurement (top-150 with
+                    # enc > 0.5 STRICT; measured cat1 t15:
+                    # GT tracks 94% >= 0.5 vs background
+                    # 29%), still labelled provisional; the
+                    # seed filter re-checks enclosure/
+                    # border/Lab.  [Cleanup-1] STRICT >:
+                    # B5 encodes border can't-tell as the
+                    # neutral 0.5, which must NOT count as
+                    # positive enclosure evidence here.
+                    # (Proposing all rows flooded 79% of
+                    # the frame -- measured, rejected.)
+                    _rows = _cv[_fin & (~_bgv)]
+                    if len(_rows) and enc_map is not None:
+                        _rx = np.clip(np.round(
+                            _rows[:, 0]).astype(int), 0, w - 1)
+                        _ry = np.clip(np.round(
+                            _rows[:, 1]).astype(int), 0, h - 1)
+                        _ev = np.asarray(
+                            enc_map, float)[_ry, _rx]
+                        _keep_r = _ev > 0.5  # [Cleanup-1] excludes B5 0.5 abstain
+                        _rows = _rows[_keep_r]
+                        _ev = _ev[_keep_r]
+                        if len(_rows) > 150:
+                            _rows = _rows[
+                                np.argsort(-_ev)[:150]]
+                        _pts_p = _rows.copy()
+                    else:
+                        _pts_p = _rows.copy()
+                if len(_pts_p):
+                    _inb = ((_pts_p[:, 0] >= 0)
+                            & (_pts_p[:, 0] < w)
+                            & (_pts_p[:, 1] >= 0)
+                            & (_pts_p[:, 1] < h))
+                    _pts_p = _pts_p[_inb]
+                if len(_pts_p) >= 3:
+                    return _pts_p
+    except Exception:
+        return None
+```
+
 ### `p6ext/rigidity.py:78-90` — class `Persist`
 
 ```python
@@ -1036,6 +1053,422 @@ def seam_test(X, cov, uv, s, proj, sigma, R0, t0, widths=(0.15, 0.35),
     if best[name][0] + margin >= c_rigid + 6 * pen:
         return SeamResult("rigid")
     return SeamResult(name, *best[name][1:])
+```
+
+### `p6ext/tracking_view.py:21-56` — def `_restrict_graph_nodes`
+
+```python
+def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
+    """Prune a (deep-copied) ImageGraph to ``keep_ids`` nodes.
+
+    [Build S] mirrors ``graph.build.without_classes``: the node set,
+    edge set and every per-node/per-edge side dict are restricted
+    together so no dangling edge or signature reference survives.
+    Id matching is type-tolerant (graph node ids are ints; runner
+    position maps may key them as str)."""
+    from dataclasses import replace as _dc_rep
+    keep = set(keep_ids) | {str(k) for k in keep_ids}
+
+    def _keep(n):
+        return n in keep or str(n) in keep
+
+    sub = graph.subgraph
+    nodes = frozenset(n for n in sub.nodes if _keep(n))
+    if not nodes:
+        return graph
+    edges = frozenset(e for e in sub.edges if _keep(e[0]) and _keep(e[1]))
+
+    def restrict(mapping, keys):
+        return {k: v for k, v in dict(mapping).items()
+                if k in keys or _keep(k)}
+
+    return _dc_rep(
+        graph,
+        subgraph=_dc_rep(sub, nodes=nodes, edges=edges,
+                         edge_params=restrict(sub.edge_params, edges),
+                         weights=restrict(sub.weights, edges),
+                         node_weights=restrict(sub.node_weights, nodes),
+                         anchor_of_node=restrict(sub.anchor_of_node, nodes),
+                         signature_overrides=restrict(
+                             sub.signature_overrides, nodes)),
+        sigs=restrict(graph.sigs, nodes),
+        node_anchor=restrict(graph.node_anchor, nodes),
+        node_positions=restrict(graph.node_positions, nodes))
+```
+
+### `p6ext/tracking_view.py:59-428` — def `tracked_view_input`
+
+```python
+def tracked_view_input(prev_graph: Any, image: np.ndarray,
+                       positions: Mapping[Any, Sequence[float]],
+                       keep_ids: Any = None,
+                       live_ids: Any = None,
+                       support_radius: Any = None,
+                       ego_sim: Any = None
+                       ) -> frontend.ViewInput:
+    """Zero-Gabor tracked snapshot: previous graph, moved anchors.
+
+    The dense field is EMPTY (no Gabor bank is built); readouts are
+    re-pooled from ``image`` at the moved anchor positions by
+    `build_place_map`.  ``positions`` maps graph node id -> (x, y) in
+    the new frame; nodes absent from the map keep their old anchor
+    (the caller controls the tracked population).
+
+    [Phase B/Addendum-1] position validity: measured updates
+    landing out of frame are NEVER clipped -- the node is marked
+    stale and removed.  Sidecar displacement borrowing is capped
+    at 1 support radius (enrollment geometry); farther points
+    take the ego similarity ``ego_sim`` ((s, R, t) from
+    ``fit_similarity_2d`` on background tracks) instead of a
+    dragged neighbour displacement, and are marked stale when
+    ego abstains (``ego_sim=None``) or the result leaves the
+    frame.  Untracked anchored nodes ego-transform when ego
+    measured (stale if that leaves the frame) and keep the F2
+    legacy position when ego abstains.
+    [Cleanup-3 transparency] this ego-abstain legacy-keep is a
+    deliberate compromise to preserve 3 older F2 pins: when ego_sim
+    abstains we cannot honestly transform untracked anchors, yet
+    staling them all broke the F2 population contracts.  The cost
+    is documented frozen positions on ego-abstain frames; revisit
+    only with those pins renegotiated, never silently.
+
+    [Phase B/Addendum-2] ``object`` is decoupled from ``what
+    moves``: the F2 anchored-dead prune no longer lets motion
+    membership veto a place.  Colour/surface continuity PROPOSES
+    still connected parts (patch-colour match within 1 support
+    radius of a LIVE anchor, capped at 20% of live count);
+    proposals are recorded in ``graph.b2_proposers``, excluded
+    from derive's frame computation, sig-demoted in selection,
+    and never feed back as motion evidence.  Ego abstain -> no
+    proposal (legacy prune).
+
+    ``keep_ids`` [Build S]: when given, non-kept nodes are PRUNED
+    from the copied graph (child re-slicing), so the built map
+    cannot carry parent/sibling Places.
+
+    [Build Z9.5 F2] scene-graph population is now LIVE-tracking
+    driven, decoupled from foreground identity: position entries
+    for nodes absent from the previous graph (replenished
+    ``nid < 0`` Shi-Tomasi tracks) are ADDED as live anchors at
+    their current coordinates instead of being silently dropped, and
+    when ``live_ids`` is given, previous-graph nodes explained by
+    NO live track are pruned as genuinely dead -- floored so the
+    remaining anchor count never drops below ``PLACE_MIN`` (an
+    fg-only `positions` dict must never starve the scene graph).
+    Callers that cannot enumerate every live track pass
+    ``live_ids=None`` (legacy: update-only, no prune)."""
+    graph = copy.deepcopy(prev_graph)
+    anchors = getattr(graph.subgraph, "anchor_of_node", None)
+    # [Build Z9.5 CP3 regression fix for CP1 F2] unseen ids are
+    # ADDED only on the live-tracking path (live_ids given, int
+    # track ids from step_frame).  The legacy path restores the
+    # Z9 update-only guard: _reslice_child passes str(nid) keys
+    # that must never be inserted alongside int node ids (mixed
+    # types crashed downstream sorting in build_place_map --
+    # test_build_s reslice regression).
+    _add_new = live_ids is not None
+
+    def _legacy_key(mapping, nid):
+        # [p6ext audit] legacy path (never _add_new): a str(nid)
+        # key from _reslice_child resolves to the live int node id
+        # when -- and only when -- that int key already exists in
+        # the mapping; unseen ids are never inserted (mixed
+        # str/int keys crashed downstream sorting).
+        if nid in mapping:
+            return nid
+        if isinstance(nid, str):
+            try:
+                _ik = int(nid)
+            except (TypeError, ValueError):
+                return None
+            if _ik in mapping:
+                return _ik
+        return None
+
+    _disp_old = dict(anchors) if anchors else {}
+    # [Phase B/Addendum-1] frame bounds + ego transform + stale set.
+    _img_arr = np.asarray(image)
+    _fh, _fw = _img_arr.shape[:2]
+    _cap = float(support_radius) if support_radius else max(
+        8.0, max(_fw, _fh) / 8.0)
+
+    def _in_frame(_x, _y):
+        return 0.0 <= float(_x) < _fw and 0.0 <= float(_y) < _fh
+
+    def _ego_xy(_x, _y):
+        if ego_sim is None:
+            return None
+        try:
+            _s, _Rm, _tv = ego_sim
+            _pv = _s * (_Rm @ np.array([float(_x), float(_y)])) + _tv
+            return float(_pv[0]), float(_pv[1])
+        except Exception:
+            return None
+
+    _stale = set()
+    _updated_keys = set()
+    if anchors is not None:
+        for nid, xy in positions.items():
+            _fx, _fy = float(xy[0]), float(xy[1])
+            _k = nid if _add_new else _legacy_key(anchors, nid)
+            if _k is None:
+                continue
+            if not _in_frame(_fx, _fy):
+                _stale.add(_k)
+                continue
+            anchors[_k] = (_fx, _fy)
+            _updated_keys.add(_k)
+    node_positions = getattr(graph, "node_positions", None)
+    if node_positions:
+        for nid, xy in positions.items():
+            _fx, _fy = float(xy[0]), float(xy[1])
+            _k = nid if _add_new else _legacy_key(node_positions, nid)
+            if _k is None:
+                continue
+            if not _in_frame(_fx, _fy):
+                _stale.add(_k)
+                continue
+            node_positions[_k] = (_fx, _fy)
+            _updated_keys.add(_k)
+    #: [S2.2-5] propagate tracked anchor motion to UNANCHORED
+    #: sidecar nodes (border-ownership / end-stopped / corner /
+    #: junction detections riding node_positions + the t/vertex
+    #: position lists; no anchor_of_node entry, hence no track):
+    #: they previously froze at enrollment coordinates while the
+    #: anchors (and the places sampling them) moved on, silently
+    #: zeroing BOUNDARY[24/26/28/30] in tracked maps (X-ray z4
+    #: dead slots).  Each sidecar point takes the displacement of
+    #: its nearest tracked anchor in enrollment geometry;
+    #: signatures stay stale by design (zero-Gabor refresh).
+    _disp_src = []
+    _disp_vec = []
+    for _nid, _xy in positions.items():
+        _k = _nid if _add_new else _legacy_key(_disp_old, _nid)
+        if _k is not None and _k in _disp_old and _k not in _stale:
+            _ox, _oy = _disp_old[_k]
+            _disp_src.append((float(_ox), float(_oy)))
+            _disp_vec.append((float(_xy[0]) - float(_ox),
+                              float(_xy[1]) - float(_oy)))
+    if _disp_src:
+        from scipy.spatial import cKDTree as _KDTree
+        _tree = _KDTree(np.asarray(_disp_src, dtype=np.float64))
+        _dvec = np.asarray(_disp_vec, dtype=np.float64)
+
+        def _shift(_xy):
+            # [Phase B/Addendum-1] borrow only within 1 support
+            # radius; beyond it follow ego only; None = stale.
+            _xyv = np.asarray(_xy, dtype=np.float64)
+            _d, _i = _tree.query(_xyv)
+            if float(_d) <= _cap:
+                _sx = float(_xyv[0] + _dvec[int(_i)][0])
+                _sy = float(_xyv[1] + _dvec[int(_i)][1])
+            else:
+                _e = _ego_xy(float(_xyv[0]), float(_xyv[1]))
+                if _e is None:
+                    return None
+                _sx, _sy = _e
+            if not _in_frame(_sx, _sy):
+                return None
+            return (_sx, _sy)
+
+        if node_positions:
+            for _nid in list(node_positions):
+                if anchors is not None:
+                    _nk = (_nid if _add_new
+                           else _legacy_key(anchors, _nid))
+                    if _nk is not None and _nk in anchors:
+                        continue  # anchored: moved (or consistently stale)
+                _sh = _shift(node_positions[_nid])
+                if _sh is None:
+                    _stale.add(_nid)
+                    continue
+                node_positions[_nid] = _sh
+        _tj = getattr(graph, "t_junction_positions", None)
+        if _tj:
+            _new_tj = []
+            for r in _tj:
+                if len(r) >= 2:
+                    _sh = _shift((float(r[0]), float(r[1])))
+                    if _sh is not None:
+                        _new_tj.append(_sh + tuple(r[2:]))
+                else:
+                    _new_tj.append(r)
+            graph.t_junction_positions = _new_tj
+        _vj = getattr(graph, "vertex_junction_positions", None)
+        if _vj:
+            _new_vj = []
+            for r in _vj:
+                if len(r) >= 3:
+                    _sh = _shift((float(r[1]), float(r[2])))
+                    if _sh is not None:
+                        _new_vj.append((r[0], _sh[0], _sh[1])
+                                       + tuple(r[3:]))
+                else:
+                    _new_vj.append(r)
+            graph.vertex_junction_positions = _new_vj
+    # [Phase B/Addendum-1] anchored nodes with no measured update
+    # this frame: follow ego when ego measured (never frozen at
+    # enrollment coords under a moving camera); an ego result
+    # out of frame is stale.  When ego abstains the F2 legacy
+    # contract stands (keep old anchor -- the caller controls
+    # the population via positions/live_ids); stale-on-abstain
+    # applies to the capped-borrowing sidecar population above.
+    if anchors is not None:
+        for _nid in list(anchors):
+            if _nid in _updated_keys or _nid in _stale:
+                continue
+            _ox, _oy = anchors[_nid]
+            _e = _ego_xy(float(_ox), float(_oy))
+            if _e is None:
+                continue
+            if not _in_frame(_e[0], _e[1]):
+                _stale.add(_nid)
+                continue
+            anchors[_nid] = _e
+            if node_positions is not None and _nid in node_positions:
+                node_positions[_nid] = _e
+    if live_ids is not None and anchors is not None:
+        _live = set(live_ids)
+        _n_keep = sum(1 for _n in anchors if _n in _live)
+        from matching.m70.placemap import PLACE_MIN as _PLACE_MIN
+        if _n_keep >= int(_PLACE_MIN):
+            _anchored = set(anchors)
+            _dead = [n for n in anchors if n not in _live]
+            # [Phase B/Addendum-2] motion no longer vetoes places:
+            # an anchored-but-idle node (its track read as
+            # background/still this frame) is KEPT when
+            # colour/surface continuity PROPOSES it -- its current
+            # patch colour matches (mean |dRGB| <= 20) a LIVE
+            # anchor within 1 support radius, proposals capped
+            # at 20% of the live count, best matches first
+            # (single step; chained variants flooded ~2000
+            # anchors/frame on cat1 and starved figure seeds --
+            # measured, see commit).  The proposal is
+            # recorded on the graph (b2_proposers); proposed
+            # places keep their ego/legacy position and never
+            # count back as motion evidence.  Ego abstain ->
+            # no proposal -> legacy prune (abstention, not yes).
+            _proposed = {}
+            if _dead and ego_sim is not None:
+                _img3 = _img_arr
+                if _img3.ndim == 3 and _img3.shape[2] >= 3:
+                    _img3 = _img3[:, :, :3]
+                def _patch_col(_xy):
+                    _cx = int(round(float(_xy[0])))
+                    _cy = int(round(float(_xy[1])))
+                    _x0 = max(0, _cx - 2); _x1 = min(_fw, _cx + 3)
+                    _y0 = max(0, _cy - 2); _y1 = min(_fh, _cy + 3)
+                    if _x1 <= _x0 or _y1 <= _y0:
+                        return None
+                    _pat = _img3[_y0:_y1, _x0:_x1]
+                    _org = _pat.reshape(-1, _pat.shape[-1]) \
+                        if _pat.ndim == 3 else _pat.reshape(-1, 1)
+                    return _org.astype(np.float64).mean(axis=0)
+                _src_ids = [n for n in anchors if n in _live]
+                _src_pos = {}
+                _src_col = {}
+                for _n in _src_ids:
+                    _c = _patch_col(anchors[_n])
+                    if _c is not None:
+                        _src_pos[_n] = (float(anchors[_n][0]),
+                                        float(anchors[_n][1]))
+                        _src_col[_n] = _c
+                _cand = {}
+                for _n in _dead:
+                    _c = _patch_col(anchors[_n])
+                    if _c is not None:
+                        _cand[_n] = (float(anchors[_n][0]),
+                                     float(anchors[_n][1]), _c)
+                from scipy.spatial import cKDTree as _KD2
+                # [Phase B/Addendum-2 fix] single-step proposals
+                # only (no chaining/snap search -- measured on
+                # cat1 those flooded ~2000 anchors/frame and
+                # starved figure seeds): a dead anchor proposes
+                # only if it sits within 1 support radius of a
+                # LIVE anchor with patch-colour diff <= 20, and
+                # total proposals are capped at 20% of the live
+                # count (best colour matches first).
+                if _src_pos:
+                    _sids = list(_src_pos)
+                    _tree2 = _KD2(np.array([_src_pos[n]
+                                            for n in _sids]))
+                    _cids = sorted(_cand)
+                    _dd, _ii = _tree2.query(
+                        np.array([_cand[n][:2] for n in _cids]))
+                    _scored = []
+                    for _k, _n in enumerate(_cids):
+                        if float(_dd[_k]) > _cap:
+                            continue
+                        _ref = _src_col[_sids[int(_ii[_k])]]
+                        _diff = float(np.abs(_cand[_n][2] - _ref)
+                                      .mean())
+                        if _diff <= 20.0:
+                            _scored.append((_diff, _n))
+                    _scored.sort()
+                    # [Cleanup-3] floor of 8 must never exceed the
+                    # live count itself (tiny-live frames: proposals
+                    # bounded by construction, not just by the 20%
+                    # rule at normal counts).
+                    _max_prop = min(len(_src_ids),
+                                    max(8, len(_src_ids) // 5))
+                    for _diff, _n in _scored[:_max_prop]:
+                        _proposed[_n] = "colour_surface"
+            _prune = [n for n in _dead if n not in _proposed]
+            for _nid in _prune:
+                del anchors[_nid]
+            if _proposed:
+                try:
+                    graph.b2_proposers = dict(_proposed)
+                except Exception:
+                    pass
+                # demote: drop stale sigs so derive_place_map ranks
+                # proposals at the lowest family priority ("sample")
+                # -- they fill unclaimed slots, never displacing a
+                # measured anchor at ego-approximate positions.
+                _sigs = getattr(graph, "sigs", None)
+                if isinstance(_sigs, dict):
+                    for _n in _proposed:
+                        _sigs.pop(_n, None)
+                        _sigs.pop(str(_n), None)
+            if node_positions:
+                #: [S2.2-5] unanchored sidecar detections (border
+                #: ownership / end-stopped / corner / junction:
+                #: node_positions without an anchor_of_node entry)
+                #: are not tracks and never appear in live_ids;
+                #: deleting their positions here zeroed
+                #: BOUNDARY[24/26/28/30] in every runner tracked map
+                #: (they ride the propagation above instead).
+                #: Anchored-but-dead nodes are still pruned.
+                for _nid in [n for n in node_positions
+                             if n not in _live and n in _anchored
+                             and n not in _proposed]:
+                    del node_positions[_nid]
+    if _stale:
+        if anchors is not None:
+            for _nid in _stale:
+                anchors.pop(_nid, None)
+        if node_positions:
+            for _nid in _stale:
+                node_positions.pop(_nid, None)
+    if keep_ids is not None or _stale:
+        _sub_nodes = getattr(graph.subgraph, "nodes", ()) or ()
+        _keep = set(keep_ids) if keep_ids is not None else set(_sub_nodes)
+        _stale_str = {str(_s) for _s in _stale}
+        _keep = {k for k in _keep
+                 if k not in _stale and str(k) not in _stale_str}
+        if _keep:
+            import dataclasses as _dc
+            if _dc.is_dataclass(graph):
+                graph = _restrict_graph_nodes(graph, _keep)
+            elif getattr(graph.subgraph, "nodes", None) is not None:
+                # plain-namespace graphs (unit-test fakes are not
+                # dataclasses): restrict the node set in place.
+                graph.subgraph.nodes = frozenset(
+                    n for n in graph.subgraph.nodes
+                    if n in _keep or str(n) in _keep)
+    empty_dense = DenseField(nodes=(), maps={}, stats={})
+    return frontend.ViewInput(
+        frontend.ViewFields(np.asarray(image), empty_dense), graph)
 ```
 
 ### `perception/local_difference.py:170-177` — class `DenseField`
@@ -1856,44 +2289,3 @@ def run_once(seq_dir,gt_dir,max_frames,stride,stage2,stage3,use_mask,tag):
             pos=pos_hist[t]; prev_pos=pos_hist[t-1]
             ids=[i for i in pos.keys() if i in prev_pos]
 ```
-
-## Pin tests (index only — bodies live in tests/)
-
-- `tests/dense_harness.py`: (helpers)
-- `tests/test_build_g_warp_orbit.py`: `test_binder_module_is_deleted_and_unimported`, `test_bounded_local_warp_deleted`, `test_build_graph_mints_without_binder_edges`, `test_folded_attribute_never_claims_a_position`, `test_match_pair_orbit_wiring_and_graceful_abstention`, `test_orbit_depth_abstains_on_degenerate_view_change`, `test_orbit_depth_abstains_on_rigidity_violation`, `test_orbit_depth_recovers_depth_on_v1`
-- `tests/test_build_q.py`: `test_deformgraph_all_edges_cut_and_add_after_tear`, `test_deformgraph_single_node_and_no_edges`, `test_eth80_sequential_residual_cached`, `test_fg_mask_kwarg_rejected`, `test_fit_pose_empty_input_safe`, `test_fit_pose_lam_clamp_terminates`, `test_fit_pose_rank_deficient_subset_safe`, `test_fit_pose_singular_whitener_safe`, `test_high_parallax_180_novel_bin_still_reaches_l5`, `test_ortho_from_pose_convention`, `test_partgraph_permutation_null_below_true`, `test_repeated_rejections_trigger_reinit_and_clear_evidence`, `test_require_frame_contract_direct`, `test_runner_depth_frame_mismatch_no_crash`, `test_runner_ego_unobservable_abstains`, `test_runner_reinit_archives_evidence_and_clears_tracks`, `test_runner_static_inplane_no_l5_spam`, `test_scorer_non_stacking`, `test_seam_test_rank_deficient_subsets_safe`, `test_synthetic_sequential_deform_residual`, `test_tracked_map_geom_reuse_guard`, `test_trackidmap_inherit_and_reset`, `test_verify_anchor_allow3d_enforced`, `test_viewbins_ref_dist_zero_is_not_missing`
-- `tests/test_build_r.py`: `test_abstention_observable_z_false`, `test_abstention_ortho_relief_exceeds_sigma`, `test_drop_part_observable_exactly_once`, `test_hinge_split_clean`, `test_part_hull_mask_lowers_structure_drift`, `test_residual_table_dense_vs_coarse`, `test_rigid_orbit_zero_false_splits`
-- `tests/test_build_s.py`: `test_affine_scale_none_tilted_plane`, `test_drift_uses_anchor_predicted_residuals`, `test_estimator_recovers_twin_depth_order`, `test_fuse_chained_points_drops_sentinel_and_validates`, `test_global_scale_regions_independent`, `test_keyframe_track_id_snapshot`, `test_partgraph_calibrate_permutation_null`, `test_partgraph_dustbin_4_vs_6`, `test_partgraph_legs_vs_spokes`, `test_partgraph_polarity_abstains_isotropic_top`, `test_planar_twin_proper_and_involution`, `test_ptp_per_axis_ortho_scale`, `test_reference_cov_frozen_baseline_and_z_guard`, `test_reinit_clears_all_stage2_state`, `test_require_frame_rejects_stale_despite_consistency`, `test_reslice_child_prunes_and_fallback`, `test_score_uses_child_place_map`, `test_seam_band_margin_classification`, `test_stage3_non_stacking_and_abstention`, `test_stage3_top_unambiguous_only`, `test_verify_staged_recovers_proper_pose`, `test_verify_staged_twin_branch_never_mirror`
-- `tests/test_build_t.py`: `test_lk_fb_filter_keeps_tracks_despite_patch_ssd`, `test_repeated_rejection_triggers_reinit`, `test_split_bg_moving_consensus_fallback`, `test_split_bg_static_consensus_preferred`, `test_stage3_scores_never_stack_into_evidence`, `test_track_gray_gain_invariance`, `test_verified_pose_det_positive`, `test_zero_crash_all_abstained_frames`
-- `tests/test_build_u.py`: `test_border_texture_metric_separates_gradient_from_noise`, `test_featureless_border_refuses_dominant_promotion`, `test_legacy_caller_keeps_static_consensus`, `test_phaseb_steps_receive_observations`, `test_ring_cameras_proper_and_chiral`, `test_rq_decomposition_proper_rotation`, `test_slow_rotator_excluded_from_strict_witnesses`, `test_static_turntable_parallax_from_caller_pose`, `test_textured_border_still_promotes_dominant`
-- `tests/test_build_v.py`: `test_articulated_hinge_stage3_end_to_end`, `test_causal_pair_selection`, `test_child_live_pose_and_per_part_parallax`, `test_deformgraph_metric_units_pairing`, `test_depth_order_dropped_past_80deg_nonplanar`, `test_enroll_stores_per_pin_covariance`, `test_epipolar_band_scale`, `test_grandchild_routing`, `test_meas_depth_uses_head_pid_vintage`, `test_mixed_baseline_pins_stay_rigid`, `test_perspective_relief_outlier_safe`, `test_phaseb_obs_lock_1to1`, `test_reslice_observable_places_nonempty`, `test_rotation_validation`, `test_score_never_stale_child_map`, `test_stage3_world_frame_unification`, `test_staged_accept_capped_with_outlier_pin`, `test_stale_map_guard_abstains`, `test_synth_map_b_centroid_unbiased`
-- `tests/test_build_w.py`: `test_evidence_survives_reinit_totals`, `test_no_double_count_recycled_part_id`, `test_reinit_zero_stale_geometry`, `test_split_keyframe_skip_and_masked_frame`, `test_verify_staged_gt80_finite_det_guards`
-- `tests/test_build_x.py`: `test_cov_ref_not_scaled_by_sigma`, `test_mask_place_map_helper_and_floor`, `test_phaseb_centered_depths_fall_back_to_ortho`, `test_refresh_2d_preserves_fg_mask_and_view_id`, `test_unobservable_hygiene_and_trust_bypass`
-- `tests/test_build_y.py`: `test_build_inputs_weak_perspective_feed`, `test_drift_abstention_honoured_in_assemble`
-- `tests/test_closed_loop_z3.py`: `test_ablate_top_down_ego_only`, `test_internal_video_depth_build`, `test_ref2d_grace_hysteresis`, `test_split_2d_registers_parts_and_stage3`, `test_top_down_decay_within_3_frames`, `test_top_down_suppression_restores_ego`
-- `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l13_amodal_metadata_only_and_gates`, `test_l13_flank_grade_dim0_is_luminance`, `test_l13_flank_tip_dim0_is_luminance_arithmetic_mean`, `test_l13_flank_tip_incoherent_values_do_not_abstain`, `test_l13_flank_tip_skipped_tip_member_keeps_all`, `test_l13_flank_tip_steps_back_one_member`, `test_l13_flat_flank_abstains_never_grade_one`, `test_l13_tangent_mismatch_rejects`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
-- `tests/test_l7_l8_l9_l15b_flags.py`: `test_all_new_flags_default_off`, `test_l15b_region_shape_shadow_attenuation`, `test_l15b_shadow_mean_accepts_array_points`, `test_l15b_surface_member_vertices_sampled`, `test_l15b_surface_shadow_attenuation`, `test_l7_age_once_per_call_and_permanence`, `test_l7_border_frac_veto_and_boundary`, `test_l7_enc_motion_or_rescue`, `test_l7_fg_motion_ego_compensation`, `test_l7_freeze_garbage_kwargs_never_raise`, `test_l7_frozen_guards_flagoff_freezes`, `test_l7_guard_parsers_reject_bool_and_inf`, `test_l7_hold_resets_veto_streak`, `test_l7_note_inert_when_flag_off`, `test_l7_periodic_reg_veto`, `test_l7_provisional_revocation_three_vetoes`, `test_l7_runner_freeze_helpers`, `test_l7_runner_tick_revokes_and_clears_z4_region`, `test_l7_static_tracks_do_not_rescue_low_enclosure`, `test_l7_step_frame_freeze_frame_not_aged`, `test_l8_build_place_map_descriptors_invariant`, `test_l8_interior_map_helper_contract`, `test_l8_nonfinite_interior_abstains`, `test_l8_place_figure_weight_cluttered`, `test_l8_reslice_child_passes_interior`, `test_l8_runner_info_floor`, `test_l8_step_frame_primary_build_passes_interior`, `test_l9_parts2d_live_resolution_in_motion_gate`, `test_l9_static_candidates_when_all_fg_lapsed`, `test_l9_static_readmit_blocked_unless_hold`, `test_l9_static_readmit_hold_admits_without_cold_effects`
-- `tests/test_new_cues.py`: `test_build_2d`, `test_common_fate_pause_holds`, `test_ego_gate_unblocks_parallax_map_build`, `test_ego_regimes`, `test_form_cues_segregated`, `test_fusion_conflict_and_ablation`, `test_looming`, `test_occlusion_and_accretion`, `test_ordinal_pairs_populated_and_ablated`, `test_parallax_order_and_yaw_ambiguity`, `test_ref2d_refresh_on_overlap_drop`, `test_rigidity_2d`, `test_track_mask_and_split`
-- `tests/test_p6ext_audit_fixes.py`: `test_belief_uses_live_evidence_only`, `test_enclosure_colour_fallback_is_2d`, `test_greedy_assignment_nan_row_cannot_steal_place`, `test_greyscale_store_prototype_is_Lstar`, `test_greyscale_texture_on_Lstar_scale`, `test_par_hard_stripping_all_seeds_abstains`, `test_ref2d_population_frame1_stamps`, `test_refresh_2d_inherits_ids_and_reuses_gate`, `test_refresh_2d_stub_maps_without_places`, `test_reinit_clears_positions_and_freeze_state`, `test_scale_helpers_dark_uint8_and_float01_agree`, `test_split_transfers_founded_and_canon_epoch`, `test_static_matched_entry_popped_on_early_return`, `test_step_frame_nan_bg_row`, `test_step_frame_nan_fg_row_alignment`, `test_tracked_view_input_legacy_str_keys`, `test_tracked_view_input_live_prune_keeps_sidecars`, `test_tracked_view_input_moves_unanchored_sidecars`, `test_verify_undercued_slot0_cannot_veto`
-- `tests/test_phaseB_figure.py`: `test_b3_fallback_excludes_neutral_abstain`, `test_disputed_head_admitted_by_enclosure_witness`, `test_disputed_witness_border_abstain_is_neutral`, `test_enclosure_abstains_at_frame_borders`, `test_fb_consistency_abstains_motion`, `test_motion_valid_mask_distinguishes_abstain`, `test_periodic_suppression_synthetic_and_default_off`, `test_phaseD_white_skip_and_stats_flush`, `test_phaseD_xray_harness_titles_axes_white`, `test_thin_ridge_assign_no_isotropic_widening`, `test_wall_blocks_disputed_head`, `test_xray_figure_panel_renders_runner_region`
-- `tests/test_phaseB_tracked_view.py`: `test_active_anchors_region_only_proposers_guarded`, `test_b2_proposal_cap_never_exceeds_live`, `test_distant_sidecar_follows_ego_not_neighbour_drag`, `test_distant_sidecar_stale_when_ego_abstains`, `test_freeze_enc_contrast_excludes_border_abstain`, `test_no_proposal_when_ego_abstains`, `test_out_of_frame_measured_anchor_dropped_not_clipped`, `test_provisional_motion_seeds_pre_bank`, `test_still_part_proposed_by_colour_continuity`
-- `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
-- `tests/test_z4_flags.py`: `test_cf_smoothing_pulls_isolated_mover`, `test_local_ordinal_locality_gate`, `test_motion_gate_off_is_legacy_passthrough`, `test_motion_gate_region_and_disjoint_rejection`, `test_ref2d_population_admits_new_tracks_without_refresh`, `test_ref2d_population_retires_stale_tracks`, `test_robust_fg_keep_dominant_cluster`, `test_robust_fg_keep_small_or_connected`, `test_z4_flags_default_off`, `test_z4_flags_opt_in`
-- `tests/test_z5_fixes.py`: `test_amodal_swallowed_legacy_fires_additive`, `test_bilateral_typed_suppresses_part_offset`, `test_colour_local_threshold_emits_steps`, `test_colour_local_threshold_uniform_view_stays_silent`, `test_colour_step_mode_validated`, `test_containment_typed_suppresses_part_offset`, `test_coverage_fill_reaches_low_texture_region`, `test_mem_coast_holds_when_memory_matches`, `test_mem_coast_relaxes_on_false_lock`, `test_mem_occlusion_relaxes_and_empty_abstains`, `test_mem_off_and_no_ref_abstain`, `test_mem_proposal_rejected_on_false_lock`, `test_mem_small_object_synthetic`, `test_structure_selection_reserves_typed_kinds`, `test_support_radius_pin_honored_and_validated`, `test_z5_flag_removed`
-- `tests/test_z6_attention.py`: `test_common_fate_border_outlier_cluster_split`, `test_config_carries_all_thresholds`, `test_false_lock_rejection_margin_and_antipoison`, `test_noncat_synthetic_object`, `test_occlusion_and_departure_honest`, `test_pause_hold_multicue_with_one_cue_abstention`, `test_pose_keyframe_admitted_then_holds`, `test_runner_memory_expansion_widens_seed_region`, `test_single_cue_corruption_cannot_flip_decision`
-- `tests/test_z7b_figure.py`: `test_abstain_band_borderline_and_default_off`, `test_activity_col_isoluminant_centreline`, `test_brown_on_blue_silhouette_typed_at_centreline`, `test_figure_unites_moving_head_still_torso`, `test_flat_empty_honest_abstention_and_typed_errors`, `test_flat_field_all_none_and_motion_abstains`, `test_greyscale_figure_seals_step`, `test_interior_stripe_filled_in_f_preserved_in_b`, `test_parallax_seals_and_abstains_honestly`, `test_place_capture_and_bbox`, `test_same_colour_different_texture_separates`, `test_shadow_centreline_is_luminance_only`
-- `tests/test_z7e_runner_persistence.py`: `test_cross_regime_verify_production_path`, `test_eval_figure_iou_exact`, `test_parallax_rasterizer_and_near_ne_figure`, `test_persistence_prototype_purity_from_seeds`, `test_runner_figure_gain_wiring`, `test_temporal_decay_and_prototype_freeze`, `test_temporal_persistence_recovers_still_frame`, `test_temporal_persistence_terminates_on_drift`
-- `tests/test_z7f_info_consistency.py`: `test_cold_pool_abstains_without_fg_identity`, `test_colour_v2_metadata_excluded_neutrals_abstain`, `test_default_cfg_bit_identical_and_near_not_figure`, `test_eval_harness_persistence_wiring`, `test_freeze_anchor_default_is_legacy`, `test_freeze_anchor_defers_low_info_then_freezes_structured`, `test_freeze_warmup_resets_on_lowinfo_and_proto_jump`, `test_fuse_gain_exterior_plateau_no_glow_interior_no_holes`, `test_grey_normalization_float_uint8_and_dark`, `test_interior_stripe_holefill_survives_in_F_typed_in_B`, `test_orientation_gate_seals_stripes_control_unites`, `test_origin_lut_cold_priority_and_ttl_reset`, `test_pooling_ridges_stay_distinct`, `test_recall_coverage_asymmetric_cross_regime`, `test_regressions_bundle_rasterize_fingerprint_persist`, `test_richness_archetype_ordering`, `test_sample_bilinear_outside_domain_zero`, `test_shading_step_unites_and_hue_step_seals`, `test_shading_trio_audit_criteria`, `test_shadow_achroma_zero_warm_coloured_high`, `test_single_ridge_enclosure_no_clip1_ring_contrast_kept`, `test_slot0_veto_never_emits_verified`, `test_z7e_ttl_decay_guard_untouched`
-- `tests/test_z7g_fixes.py`: `test_bilateral9_no_edge_hole_and_seam_recall`, `test_boundary_magnitude_weighted_richness`, `test_cold_reacquisition_filter`, `test_colour_pair_valid_outer_ring`, `test_colour_prototype_and_ungated_streak_reset`, `test_cumulative_chroma_bound_and_mean_neighbour`, `test_neutral_chroma_floor`, `test_runner_corroboration_trim_and_stale_clear`, `test_runner_ungated_frame_resets_freeze_streak`, `test_scale_normalised_probes_2x_and_thin_limb`, `test_screened_poisson_enclosure_no_midline_cliff`, `test_sideways_translation_parallax_observable`
-- `tests/test_z7h_fixes.py`: `test_build_figure_precomputed_enclosure_bit_parity`, `test_colour_prototype_requires_two_valid_rows`, `test_runner_enclosure_exactly_once`, `test_screened_poisson_probe_table`, `test_temporal_validation_empty_clears_prob_and_ownership`
-- `tests/test_z8a1_fixes.py`: `test_z8a1_1_gyro_witness_recovers_correct_edges`, `test_z8a1_1_parallel_flow_abstains_without_gyro_witness`, `test_z8a1_1_translate_plus_yaw_centred_near_never_inverts`, `test_z8a1_2_common_fate_not_gated_on_drift_valid`, `test_z8a1_3_place_matching_uses_cur_xy`, `test_z8a1_4_visibility_nan_clamps_zero_and_stays_finite`, `test_z8a1_4_visibility_never_reduces_positive_llr`, `test_z8a1_6_border_app_absent_without_modes`, `test_z8a1_6_border_app_abstains_subject_fills_frame`, `test_z8a1_6_border_app_applies_at_plurality_share`, `test_z8a1_6_border_app_fallback_keeps_all_matching_subject`, `test_z8a1_6_border_app_rejects_dominant_border_seeds`
-- `tests/test_z8a_phase1.py`: `test_diffuse_enclosure_bounds_empty_and_ringed`, `test_l12_reinit_clears_witnesses`, `test_l12_score_softens_only_verified_object`, `test_l12_verify_caches_visibility_witness_post_twin`, `test_l14_fg_only_looming_not_drowned_by_background`, `test_l14_gate_cap_reads_tminus1_looming`, `test_l14_looming_subtracts_ego_exactly_once`, `test_l1_pan_sweep_observable_rate`, `test_l1_pure_yaw_abstains`, `test_l1_runner_bg_tracks_feed_parallax_static_set_only`, `test_l1_tilted_plane_preserves_planar_fallback`, `test_l1_two_plane_pan_abstains_without_gyro_witness`, `test_l2a_fuse_gain_gate_and_figure_mask_identity`, `test_l2a_resolved_dag_rasterizes_without_parallax`, `test_l3_clipped_white_paw_keeps_luminance_channels`, `test_sp_assemble_dirichlet_single_count`
-- `tests/test_z8b_phase2a.py`: `test_l2b_moving_disk_sealed_same_appearance`, `test_l2b_moving_tail_same_fur_not_sliced`, `test_l4_cast_shadow_allowance_crosses_when_lstd_ablated`, `test_l4_neutral_and_material_steps_stay_sealed`, `test_l4_smooth_ramp_walks_with_widened_drift`, `test_l5a_ramp_and_step_own_side_not_vetoed`, `test_l6a_ridge_flag_augments_without_flooding`, `test_l8_stays_unwired_after_flood_measurement`, `test_raw_specialist_maps_unmodified_by_build_figure`
-- `tests/test_z8d_phase3.py`: `test_l10_abstains_when_witness_set_would_collapse`, `test_l10_excludes_persist_interior_from_ego_witnesses`, `test_l7_enc_deferral_resets_warmup_streak`, `test_l7_low_enc_contrast_defers_freeze`, `test_l7_runner_contrast_same_frame_and_cached`, `test_l7_unmeasured_or_disabled_never_defers`, `test_l9_static_matched_witness_never_resets_ttl`, `test_p1_border_modes_corners_counted_once`, `test_p1_corroboration_rejects_weak_cold_minority`, `test_p1_depth_order_never_alters_binary_mask`, `test_p1_guardrail_lines_untouched`, `test_p1_parallax_hard_025_seals_diagonal_boundary`, `test_p1_parallax_hard_025_seals_moving_disk`, `test_p1_raw_specialist_maps_never_mutated`, `test_p1_temporal_only_support_never_resets_ttl`, `test_p1_uncorroborated_drift_expires_at_ttl`, `test_p1_vis_zero_positive_llr_keeps_full_weight`
-- `tests/test_z95_checkpoint1.py`: `test_f11_abstained_colour_rows_do_not_inflate_richness`, `test_f11_all_abstained_colour_term_zero`, `test_f14_cf_weights_keyed_by_track_id_bounded`, `test_f1_collision_nearest_wins_loser_unassigned`, `test_f1_far_tracks_never_claim_cat_places`, `test_f2_no_live_ids_legacy_update_only`, `test_f2_prune_floored_at_place_min`, `test_f2_replenished_added_dead_pruned`, `test_f4_hold_still_expands`, `test_f4_veto_relax_abstain_never_expand`, `test_f7_2d_only_valid_map_is_liveness`, `test_f7_reinit_clears_session_state`
-- `tests/test_z95_checkpoint3.py`: `test_f16_link_radius_threaded_to_seed_filter`, `test_f16_synthetic_smoke_runs`, `test_f20_catchup_mint_when_texture_boundary_skipped`, `test_f21_nonplanar_inversion_not_twin_corrected`, `test_f21_planar_scene_still_verifies`, `test_f22_extra_dict_cache_bounded`, `test_f23_crop_translation_invariance`
-- `tests/test_z95_checkpoint4.py`: `test_f15_winsorize_bounds_gross_outliers`, `test_f15_winsorize_preserves_hinge_power`, `test_founding_cohort_restriction`, `test_stage2_enroll_records_epoch`, `test_stage2_test_part_uses_founding_cohort_and_sigma_floor`
-- `tests/test_z95_phaseA_cohort.py`: `test_founding_cohort_fold_cap`, `test_founding_cohort_numeric_epoch_order`, `test_full_coverage_cohort_not_extended`, `test_one_sided_founding_cohort_expands_for_coverage`
-- `tests/test_z95_phaseA_sigma.py`: `test_reference_cov_uses_frozen_floor_not_live_sigma`, `test_sigma_floor_constant_value`
-- `tests/test_z95_phaseA_widths.py`: `test_boundary17_legacy_weighting_unchanged`, `test_boundary58_flat_noise_jitter_suppressed`, `test_boundary58_structured_stays_rich`, `test_colour_pair_valid_v1_width_passes_all`, `test_colour_pair_valid_v2_stub_still_filters`, `test_colour_stripped_and_prototype_v1_identity`
-- `tests/test_z9_phase3.py`: `test_fg_mask_from_box_clips_and_half_open`, `test_gate_caller_mask_gates_and_arms_seed`, `test_gate_caller_mask_gates_even_without_motion_flag`, `test_gate_no_mask_flag_off_legacy`, `test_prompted_box_converts_at_enrollment`, `test_prompted_mask_gates_build_and_freezes_inside_mask`, `test_unprompted_freeze_waits_for_fg_witness`

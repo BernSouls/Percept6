@@ -887,12 +887,12 @@ from .rigidity import (Persist, reference_cov, rigidity_2d_test,
 from . import partgraph as _partgraph
 from .memory_attention import (AttentionConfig, AttentionVerdict,
                                MemoryAttention, try_snapshot)
-
-#: [Phase A3c] THE frozen sigma convention (px) shared by every
-#: enrollment/reference-uncertainty consumer: the scalar-baseline
+from .attention_cfg import get_attn
+from .ego_cohort import (_ego_similarity_2d, _epoch_order,  # noqa: F401
+                       _founding_cohort)  # noqa: F401
 ```
 
-### caller `p6ext/runner.py:76-104` (references `Place`)
+### caller `p6ext/runner.py:83-111` (references `Place`)
 
 ```python
             pairs = [(by[k], tuple(map(float, v)))

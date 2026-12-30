@@ -17,9 +17,9 @@
 | `p6ext/projectors.py` | 112 | `Pinhole` :6, `Ortho` :23, `fit_pose` :57 (x-ref from 10_geometry_3d) |
 | `p6ext/stage0b.py` | 54 | `two_predictions` :5, `projection_test` :15 |
 | `p6ext/views.py` | 107 | `ViewBins` :12, `PatchMap` :60, `NoveltyLedger` :82 |
-| runner slice `tracked_view_input` | runner.py:183-552 | B2 colour-continuity proposals + sidecar anchor propagation (:320-552) |
-| runner slice `_ego_similarity_2d` | runner.py:589-603 | ego similarity from bg tracks (needs ≥3 finite pairs else None) |
-| runner slice `_founding_cohort` | runner.py:848-890 | founding place cohort for rigidity reference |
+| `p6ext/tracking_view.py` (Step 2) | 428 | `tracked_view_input` :59-428 + `_restrict_graph_nodes` :21 — B1 capped borrowing/ego/stale-sidecar propagation, B2 colour-continuity proposals (`graph.b2_proposers`) |
+| `p6ext/ego_cohort.py` (Step 2) | 83 | `_ego_similarity_2d` :13-27 (≥3 finite pairs else None), `_epoch_order` :30, `_founding_cohort` :41-83 |
+| (runner re-exports `_ego_similarity_2d`/`_founding_cohort`/`tracked_view_input` — import paths unchanged) | | |
 
 ## Purpose & 3-State Semantics
 
@@ -31,7 +31,7 @@
   1. `fg_split.split_bg_fg` returns **EMPTY bg mask** + mode `abstain_ambiguous`/`abstain_unobservable` when neither hypothesis explains a majority (fg_split.py:100-183) — callers MUST set `fg=[]`, **never** `fg=~bg` on abstain.
   2. `ego.estimate_ego` returns `("unobservable", None)` when <12 witnesses / spread<4 cells / no RANSAC consensus (ego.py:11-46; docstring: "Never fits a transform to noise").
   3. `common_fate_fg_weights` abstains with reason `insufficient_tracked_places` (<4 tracked) / `static_object_hold` / `no_independent_motion` (dorsal.py:1333+), carrying held weights forward.
-- ⚠ **Abstain collapses**: `rigidity_2d_test` collapses "unknown" into `Rigidity2DResult(..., False, ...)` with reason (rigidity.py:248 `no()` helper) — `is_rigid=False` reads as *non-rigid* to a careless consumer. `CueResult` abstains carry confidence 0.0 — same shape as measured-zero confidence. `_ego_similarity_2d` returns None on ANY exception (runner:589) — a fit failure and "no ego" are indistinguishable.
+- ⚠ **Abstain collapses**: `rigidity_2d_test` collapses "unknown" into `Rigidity2DResult(..., False, ...)` with reason (rigidity.py:248 `no()` helper) — `is_rigid=False` reads as *non-rigid* to a careless consumer. `CueResult` abstains carry confidence 0.0 — same shape as measured-zero confidence. `_ego_similarity_2d` returns None on ANY exception (ego_cohort.py:13) — a fit failure and "no ego" are indistinguishable.
 
 ## Input Signals
 
@@ -40,7 +40,7 @@
 | tracked places + per-place flow samples | 07 placemap + tracks (runner) | `Flow` observable flag + (vx,vy) px/frame | image px; time in frames | `observable=False` / reason strings |
 | prev/cur track xy + ages | tracker (runner) | (N,2) floats + ages | image px | non-finite rows excluded |
 | bg mask / border_textured | `fg_split` itself / runner | bool (N,) | image px | empty mask = abstain (⚠) |
-| reference snapshot (xy_ref, epochs) | `_founding_cohort` (runner:848) | (N,2) + epoch labels | image px | other-epoch tracks excluded from fit AND labels |
+| reference snapshot (xy_ref, epochs) | `_founding_cohort` (ego_cohort.py:41) | (N,2) + epoch labels | image px | other-epoch tracks excluded from fit AND labels |
 
 ## Output Signals
 
@@ -68,7 +68,7 @@
 |---|---|---|---|---|---|---|
 | LATERAL (in) | 07 placemap | places/flows | READ-ONLY | place_id | n/a | none |
 | LATERAL (in) | 02 BOUNDARY geom | `boundary_geom.edges` (amodal_link, border_ownership flags) | READ-ONLY in `occlusion_order_cue` | edge kind | n/a | **see seam table below** |
-| TOP-DOWN | 02/07 (B2 proposals, runner:183-552) | colour-continuity proposals into tracked_view_input | PROPOSE | proposal origin | yes | bounded |
+| TOP-DOWN | 02/07 (B2 proposals, tracking_view.py:59-428) | colour-continuity proposals into tracked_view_input | PROPOSE | proposal origin | yes | bounded |
 | TOP-DOWN | 09 memory | `enable_top_down_feedback` grouping seeds → prev_fg_weights 0.9 (runner:2438-2452) | WRITE-BACK (into common-fate seed weights) | ablatable via `ablate_top_down` | yes (next frame) | **flagged: belief can seed the very weights that sustain it — gated by `enable_top_down_feedback` + ablation** |
 | BOTTOM-UP | 09/12 | believed fg tids → ego suppression (`suppress_from_ego`) | WRITE-BACK (excludes believed-fg from ego witnesses) | TopDownBelief tuple | yes | **flagged: self-confirming risk documented at runner:2046 "motion proposes, memory vetoes"** |
 | BOTTOM-UP | 12 | split verdicts | WRITE | Persist log | yes | confirmation-gated |
@@ -89,7 +89,7 @@
 |---|---|---|---|
 | BOUNDARY t_junction/termination flags (02/07) | `occlusion_order_cue` junction() max(t_junction, termination) ≥ `t_thresh=0.20` gating amodal_link edges (dorsal:1245) | places crossing a completed contour near a junction claim occluder side (u∈(0.15,0.85), off ≤0.2√L²) | PROPOSE (OrdinalEdge only) |
 | BOUNDARY border_ownership (02/07) | `occlusion_order_cue` border_ownership branch — **only if `bo_sign is not None`**; default None = ownership edges OFF (dorsal:1245+, reason `border_own_convention_unspecified`) | near/far from signed ownership ≥`bo_thresh=0.25` | OFF by default — **no live seam** unless caller sets sign convention |
-| COLOUR similarity (runner B2 slice) | `tracked_view_input` colour-continuity proposals (runner:183-552) | proposes tracked anchor updates for sidecar nodes lacking tracks | PROPOSE |
+| COLOUR similarity (runner B2 slice) | `tracked_view_input` colour-continuity proposals (tracking_view.py:59-428) | proposes tracked anchor updates for sidecar nodes lacking tracks | PROPOSE |
 | SURFACE/enclosure (04/05) | **NO seam into dorsal split/bridge logic.** Enclosure enters figure (05) and BOUNDARY[24-31] counts; it does not split or bridge motion components | — | **DON'T** |
 | Memory belief (09) | grouping seeds (0.9) into prev_fg_weights; veto of motion proposals at runner:2046 | seeds/sustains weights; vetoes egregious mismatches | WRITE-BACK / VETO (flagged rows above) |
 | Motion opposition + track age (06 internal) | accretion arm of `occlusion_order_cue`: young age≤2 (`young_age=2`) vs old across a motion-opposition edge → newly-revealed = far side | OrdinalEdge | PROPOSE |

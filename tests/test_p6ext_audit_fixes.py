@@ -75,7 +75,8 @@ def test_enclosure_colour_fallback_is_2d(monkeypatch):
     rgb[:, 10:] = 0.8
     layers = compute_boundary_layers(
         (rgb * 255).astype(np.uint8))
-    monkeypatch.setattr(F, "planes_from_rgb", lambda *a, **k: None)
+    import p6ext.enclosure as _enc_mod
+    monkeypatch.setattr(_enc_mod, "planes_from_rgb", lambda *a, **k: None)
     interior, signed = _enclosure_map(rgb, True, layers)
     assert interior.shape == (20, 20)
     assert np.isfinite(interior).all() and np.isfinite(signed).all()

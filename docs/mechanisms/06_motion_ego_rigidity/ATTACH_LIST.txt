@@ -4,15 +4,14 @@ matching/m70/dorsal.py
 p6ext/accumulate.py
 p6ext/deform.py
 p6ext/ego.py
+p6ext/ego_cohort.py
 p6ext/fg_split.py
 p6ext/keyframe.py
 p6ext/projectors.py
 p6ext/rigidity.py
 p6ext/stage0b.py
+p6ext/tracking_view.py
 p6ext/views.py
-p6ext/runner.py  # slice :183-552
-p6ext/runner.py  # slice :589-603
-p6ext/runner.py  # slice :848-890
 tests/dense_harness.py
 tests/test_atoms_part2.py
 tests/test_atoms_part2_5a.py

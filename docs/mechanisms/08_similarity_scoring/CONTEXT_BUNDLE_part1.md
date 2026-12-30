@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 08_similarity_scoring
 
-HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
+HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -54,8 +54,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 32: `ext:matching/m70/placemap.py:_in_region`
 - block 33: `ext:matching/m70/placemap.py:build_place_map`
 - block 34: `caller:p6ext/runner.py:14`
-- block 35: `caller:p6ext/runner.py:110`
-- block 36: `caller:p6ext/runner.py:545`
+- block 35: `caller:p6ext/runner.py:117`
+- block 36: `caller:p6ext/runner.py:417`
 - block 37: `caller:scripts/build_atoms_fit.py:43`
 - block 38: `caller:scripts/build_atoms_fit.py:480`
 - block 39: `caller:scripts/build_atoms_fit.py:551`

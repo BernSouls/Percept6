@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
+HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -61,7 +61,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 27: `ext:matching/m70/__init__.py:CHANNELS`
 - block 28: `caller:p6ext/runner.py:1`
 - block 29: `caller:p6ext/runner.py:21`
-- block 30: `caller:p6ext/runner.py:76`
+- block 30: `caller:p6ext/runner.py:83`
 - block 31: `caller:scripts/inspect_channels.py:32`
 - block 32: `caller:scripts/inspect_channels.py:147`
 - block 33: `caller:scripts/inspect_channels.py:704`

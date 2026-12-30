@@ -1,298 +1,3 @@
-### `p6ext/deform.py:108-397` — class `DeformGraph`
-
-```python
-class DeformGraph:
-    def __init__(self, projector, sigma_px=1.0, spacing_frac=0.4, k_skin=3, knn=4,
-                 sigma_edge=0.05, sigma_rot=0.1, sigma_move=0.2,
-                 cut=0.25, join=0.08, k_frames=5):
-        self.proj, self.sigma_px = projector, sigma_px
-        self.frac, self.k_skin, self.knn = spacing_frac, k_skin, knn
-        self.se, self.sr, self.sm = sigma_edge, sigma_rot, sigma_move
-        self.cut, self.join, self.k_frames = cut, join, k_frames
-        self.G = None
-
-    def build(self, points):
-        """Start an anchor epoch. Node layout and scales are frozen until the next build."""
-        ids = sorted(points, key=str)
-        X = np.array([points[i] for i in ids], float)
-        if len(X) < 2 or not np.isfinite(X).all():
-            raise ValueError("need >=2 points with real 3D positions")
-        r = np.linalg.norm(X - X.mean(0), axis=1)
-        self.spacing = self.frac * max(r.max(), 1e-9)
-        sel = [int(r.argmax())]
-        d = np.linalg.norm(X - X[sel[0]], axis=1)
-        while d.max() > self.spacing:                 # farthest point sampling
-            sel.append(int(d.argmax()))
-            d = np.minimum(d, np.linalg.norm(X - X[sel[-1]], axis=1))
-        self.G, self.Q = X[sel].copy(), X[sel].copy()
-        self.R = np.tile(np.eye(3), (len(sel), 1, 1))
-        self.rest = dict(zip(ids, X))
-        self.cut_set, self.count = set(), {}
-        self._reskin()
-
-    def add(self, pid, X_cam):
-        """Newborn attaches by CURRENT-frame (Q) distance -- see
-        [Build Q] note: nearest control node a = argmin ||Q - X_cam||
-        in the CURRENT deformed frame; rest position is
-        G[a] + R[a]^T (X - Q[a]).  A new control node is born only
-        if that rest position is > spacing from every existing
-        node.  After a hinge tear (cut_set), a newborn near the
-        tear therefore attaches to whichever side is currently
-        nearest in the camera frame, which need not be its
-        rest-space neighbour; add() before tearing (or accept the
-        camera-frame semantics).  Edge cases verified in
-        tests/test_build_q.py: M == 1 (single control node, no
-        edges) steps/predicts cleanly; len(E) == 0 (all edges cut)
-        degrades to prior-only motion for unsupported nodes.
-        """
-        X = np.asarray(X_cam, float)
-        if self.G is None or not np.isfinite(X).all():
-            raise ValueError("build first; newborns need a real 3D position")
-        a = int(np.linalg.norm(self.Q - X, axis=1).argmin())
-        rest = self.G[a] + self.R[a].T @ (X - self.Q[a])
-        self.rest[pid] = rest
-        if np.linalg.norm(self.G - rest, axis=1).min() > self.spacing:
-            self.G = np.vstack([self.G, rest])
-            self.Q = np.vstack([self.Q, X])
-            self.R = np.concatenate([self.R, self.R[a:a + 1]])
-        self._reskin()
-
-    def remove(self, ids):
-        for p in ids:
-            self.rest.pop(p, None)
-        self._reskin()
-
-    def predict(self, R, t):
-        self.Q = self.Q @ R.T + t
-        self.R = R @ self.R
-
-    def cut_by_labels(self, labels):
-        """[L15a] Instant, label-driven cuts.  ``labels`` maps track
-        id -> split label (e.g. 0/1 from a confirmed rigidity split).
-        Each labeled track votes for its primary control node
-        ``I[n, 0]`` (fallback: its highest-W skin entry when that
-        weight is zero).  [L15a audit fix] a node that received
-        ZERO primary votes additionally collects fallback votes
-        from labeled tracks whose skin weight ``W[n, k] > 0.1`` at
-        that node -- primary voters are never diluted.  A node's
-        label is the STRICT majority of its votes; a 50/50 node
-        (or a still-voteless node) abstains.
-        Every candidate edge whose endpoints carry differing strict
-        labels joins ``cut_set`` immediately (counters reset to 0)
-        and ``_reskin()`` runs once if anything was added.  The
-        strain-hysteresis join path in :meth:`step` is untouched:
-        a cut added here rejoins only through that same hysteresis.
-
-        Returns the number of edges NEWLY added to ``cut_set``
-        (0 when the graph is unbuilt/degenerate or labels empty).
-        """
-        if self.G is None or len(self.G) <= 1 or not labels:
-            return 0
-        ids = getattr(self, "ids", None)
-        if not ids:
-            return 0
-        votes = {}
-        for n, pid in enumerate(ids):
-            if pid not in labels:
-                continue
-            wrow = self.W[n]
-            if float(wrow[0]) > 0.0:
-                node = int(self.I[n, 0])
-            else:
-                # Highest-W fallback among this track's skin entries.
-                if not np.isfinite(wrow).any() or float(wrow.max()) <= 0.0:
-                    continue
-                node = int(self.I[n, int(np.argmax(wrow))])
-            if not (0 <= node < len(self.G)):
-                continue
-            votes.setdefault(node, {}).setdefault(
-                labels[pid], 0)
-            votes[node][labels[pid]] += 1
-        # [L15a audit fix] fallback votes for voteless nodes only:
-        # strong skin entries (W > 0.1) of labeled tracks whose
-        # primary node is elsewhere still evidence this node's
-        # allegiance, without diluting nodes that have primaries.
-        # (The primary-voted set is snapshotted first: fallback
-        # votes accumulate into `votes` itself.)
-        _primary_nodes = set(votes)
-        for n, pid in enumerate(ids):
-            if pid not in labels:
-                continue
-            wrow = self.W[n]
-            for k in range(wrow.shape[0]):
-                if float(wrow[k]) <= 0.1:
-                    continue
-                node = int(self.I[n, k])
-                if not (0 <= node < len(self.G)) \
-                        or node in _primary_nodes:
-                    continue
-                votes.setdefault(node, {}).setdefault(
-                    labels[pid], 0)
-                votes[node][labels[pid]] += 1
-        node_label = {}
-        for node, counts in votes.items():
-            total = sum(counts.values())
-            lab, cnt = max(counts.items(), key=lambda kv: kv[1])
-            if cnt * 2 > total:      # strict majority; 50/50 abstains
-                node_label[node] = lab
-        added = 0
-        for e in self._pairs():
-            i, j = e
-            if i not in node_label or j not in node_label:
-                continue
-            if node_label[i] == node_label[j]:
-                continue
-            self.count[e] = 0
-            if e not in self.cut_set:
-                self.cut_set.add(e)
-                added += 1
-        if added:
-            self._reskin()
-        return added
-
-    def _pairs(self):
-        """Candidate edges: kNN in REST space."""
-        M = len(self.G)
-        d = np.linalg.norm(self.G[:, None] - self.G[None], axis=2)
-        nb = np.argsort(d, axis=1)[:, 1:self.knn + 1]
-        return sorted({tuple(sorted((a, int(b)))) for a in range(M) for b in nb[a]})
-
-    def _edges(self):
-        return np.array([e for e in self._pairs() if e not in self.cut_set], int).reshape(-1, 2)
-
-    def _reskin(self):
-        M, E = len(self.G), self._edges()
-        A = coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(M, M))
-        label = connected_components(A, directed=False)[1]
-        self.ids = list(self.rest)
-        K = min(self.k_skin, M)
-        self.I = np.zeros((len(self.ids), K), int)
-        self.W = np.zeros((len(self.ids), K))
-        for n, pid in enumerate(self.ids):
-            d = np.linalg.norm(self.G - self.rest[pid], axis=1)
-            comp = np.flatnonzero(label == label[d.argmin()])
-            near = comp[np.argsort(d[comp])][:K]
-            w = np.exp(-(d[near] / self.spacing) ** 2) + 1e-12
-            self.I[n, :len(near)] = near
-            self.W[n, :len(near)] = w / w.sum()
-
-    def _points(self, R, Q, rows):
-        X = np.array([self.rest[self.ids[n]] for n in rows]).reshape(-1, 3)
-        I = self.I[rows]
-        Y = np.einsum("nkij,nkj->nki", R[I], X[:, None] - self.G[I]) + Q[I]
-        return (Y * self.W[rows][..., None]).sum(1)
-
-    def positions(self):
-        rows = np.arange(len(self.ids))
-        return dict(zip(self.ids, self._points(self.R, self.Q, rows)))
-
-    def step(self, obs, aniso_meta=None):
-        """obs: {id: (uv, weight)}. Returns (positions, info).
-
-        [L11; Part 4 sole path] ``aniso_meta`` maps track id ->
-        ``(theta, var_across, var_along, dim)`` (see
-        :func:`_aniso_params`).  When metadata is supplied the
-        per-observation data residual is projected onto the
-        keypoint's (normal, tangent) axes and scaled by
-        ``(sigma_n, sigma_t)`` -- still exactly 2 residual rows per
-        observation, so the sparsity pattern ``S`` below is unchanged.
-        Missing/invalid metadata falls back to the isotropic row for
-        that observation.  (The ``enable_anisotropic_kp`` flag is
-        deleted; meta presence is the switch.)"""
-        # [p6ext audit] the weight must be finite too: an inf/nan
-        # weight passed `> 0` and poisoned the sqrt-weighted solve.
-        o = np.array([n for n, p in enumerate(self.ids) if p in obs and obs[p][1] > 0
-                      and np.isfinite(obs[p][1])
-                      and np.isfinite(obs[p][0]).all()], int)
-        if len(o) == 0:
-            return self.positions(), dict(n_obs=0, prior_driven_frac=1.0)
-        uv = np.array([obs[self.ids[n]][0] for n in o], float)
-        sw = np.sqrt([obs[self.ids[n]][1] for n in o])[:, None]
-        M, G, Q0, R0 = len(self.G), self.G, self.Q.copy(), self.R.copy()
-        E = self._edges()
-        a, b = E[:, 0], E[:, 1]
-        length = np.maximum(np.linalg.norm(G[a] - G[b], axis=1), 1e-9)
-
-        def unpack(x):
-            x = x.reshape(M, 6)
-            return Rotation.from_rotvec(x[:, :3]).as_matrix() @ R0, Q0 + x[:, 3:], x
-
-        def arap(R, Q, i, j):
-            return np.einsum("eij,ej->ei", R[i], G[j] - G[i]) - (Q[j] - Q[i])
-
-        # [L11] per-observation anisotropy params (None = isotropic row).
-        _aniso = [None] * len(o)
-        if aniso_meta:  # [Part 4] meta presence is the switch
-            for r, n in enumerate(o):
-                _aniso[r] = _aniso_params(aniso_meta.get(self.ids[n]),
-                                          self.sigma_px)
-        _use_aniso = any(p is not None for p in _aniso)
-
-        def residual(x):
-            R, Q, d = unpack(x)
-            _res = self.proj.project(self._points(R, Q, o)) - uv
-            if _use_aniso:
-                _data = np.empty_like(_res)
-                for r, _p in enumerate(_aniso):
-                    _w = float(sw[r, 0])
-                    if _p is None:
-                        _data[r] = _res[r] * _w / self.sigma_px
-                    else:
-                        (_nx, _ny), (_tx, _ty), _sn, _st = _p
-                        _data[r, 0] = (_res[r, 0] * _nx
-                                       + _res[r, 1] * _ny) * _w / _sn
-                        _data[r, 1] = (_res[r, 0] * _tx
-                                       + _res[r, 1] * _ty) * _w / _st
-                out = [_data.ravel()]
-            else:
-                out = [(_res * sw / self.sigma_px).ravel()]
-            if len(E):
-                s = (self.se * length)[:, None]
-                rot = Rotation.from_matrix(R[a].transpose(0, 2, 1) @ R[b]).as_rotvec()
-                out.append(np.hstack([arap(R, Q, a, b) / s, arap(R, Q, b, a) / s,
-                                      rot / self.sr]).ravel())
-            out.append(np.hstack([d[:, :3] / self.sr, d[:, 3:] / (self.sm * self.spacing)]).ravel())
-            return np.concatenate(out)
-
-        S = lil_matrix((2 * len(o) + 9 * len(E) + 6 * M, 6 * M), dtype=int)
-        for r, n in enumerate(o):
-            for q in self.I[n][self.W[n] > 0]:
-                S[2 * r:2 * r + 2, 6 * q:6 * q + 6] = 1
-        base = 2 * len(o)
-        for r, e in enumerate(E):
-            for q in e:
-                S[base + 9 * r:base + 9 * r + 9, 6 * q:6 * q + 6] = 1
-        base += 9 * len(E)
-        for q in range(M):
-            S[base + 6 * q:base + 6 * q + 6, 6 * q:6 * q + 6] = 1
-
-        sol = least_squares(residual, np.zeros(6 * M), jac_sparsity=S, loss="huber",
-                            f_scale=1.5, max_nfev=25)
-        self.R, self.Q, _ = unpack(sol.x)
-
-        support = np.zeros(M, int)
-        for n in o:
-            support[self.I[n][self.W[n] > 0.1]] += 1
-        changed = False
-        for e in self._pairs():
-            i, j = e
-            if not (support[i] and support[j]):
-                continue                                  # unobserved: counter frozen
-            ln = max(np.linalg.norm(G[i] - G[j]), 1e-9)
-            strain = max(np.linalg.norm(arap(self.R, self.Q, [i], [j])),
-                         np.linalg.norm(arap(self.R, self.Q, [j], [i]))) / ln
-            flip = strain < self.join if e in self.cut_set else strain > self.cut
-            self.count[e] = self.count.get(e, 0) + 1 if flip else 0
-            if self.count[e] >= self.k_frames:
-                self.cut_set ^= {e}
-                self.count[e] = 0
-                changed = True
-        if changed:
-            self._reskin()
-        return self.positions(), dict(n_obs=len(o),
-                                      prior_driven_frac=float((support < 3).mean()))
-```
-
 ### `p6ext/deform.py:82-105` — def `fit_similarity_2d`
 
 ```python
@@ -457,7 +162,89 @@ def estimate_ego(prev, cur, background, image_wh, noise=0.35, min_n=12,
     return "moving", T
 ```
 
-### `p6ext/figure.py:124-229` — class `FigureConfig`
+### `p6ext/ego_cohort.py:13-27` — def `_ego_similarity_2d`
+
+```python
+def _ego_similarity_2d(prev_xy, cur_xy, bg_mask):
+    """[Phase B/Addendum-1] ego similarity from background tracks
+    (prev -> cur) for tracked_view_input's distant-point
+    transform.  Returns fit_similarity_2d's (s, R, t) or None
+    when ego abstains (<3 finite background pairs / degenerate)."""
+    try:
+        _p = np.asarray(prev_xy, float)
+        _c = np.asarray(cur_xy, float)
+        _m = np.asarray(bg_mask, bool) & np.isfinite(_p).all(1) \
+            & np.isfinite(_c).all(1)
+        if int(_m.sum()) < 3:
+            return None
+        return fit_similarity_2d(_p[_m], _c[_m])
+    except Exception:
+        return None
+```
+
+### `p6ext/ego_cohort.py:30-38` — def `_epoch_order`
+
+```python
+def _epoch_order(e):
+    """[Phase A3d] numeric-aware epoch ordering: numeric epochs
+    (and numeric strings) order by VALUE (2 < 10 -- the lexical
+    str() order sorts "10" < "2"); non-numeric labels sort
+    lexically after all numeric ones."""
+    try:
+        return (0, float(e), "")
+    except (TypeError, ValueError):
+        return (1, 0.0, str(e))
+```
+
+### `p6ext/ego_cohort.py:41-83` — def `_founding_cohort`
+
+```python
+def _founding_cohort(tids, epochs, founded_at, min_n=8):
+    """[Z9.5 CP4] Stage-2 test cohort: pins enrolled at the part's
+    founding frame, window expanded chronologically until the
+    cohort reaches ``min_n`` pins (or exhausts ``tids``).
+
+    Canon is frozen per pin at enrollment, mapped into the part
+    frame (defined at FIRST enrollment) by the RIGID camera pose
+    of that epoch.  Under articulation a pin enrolled late therefore
+    encodes the BENT configuration: mixing epochs in one rigidity
+    test lets the pose fit absorb the deformation (and inflates
+    dof), diluting the chi2 until a real hinge reads 'rigid'
+    forever (test_build_v articulated + test_build_r hinge
+    regressions, bisected to CP1's wider cand admission).  This is
+    the Stage-2 analogue of F15's common-epoch restriction in
+    ``rigidity_2d_test``: one test, one reference snapshot -- the
+    founding one.  Split children inherit same-epoch canon by
+    construction (Build S frame transform), so for them the
+    cohort is simply all pins.  Missing epoch info (hand-built
+    part dicts) falls back to the legacy all-pins cohort."""
+    tids = list(tids)
+    if not tids or not epochs:
+        return tids
+    ep = {t: epochs.get(t, founded_at) for t in tids}
+    if founded_at is None:
+        founded_at = min(ep.values(), key=_epoch_order)
+    groups = {}
+    for t in tids:
+        groups.setdefault(ep[t], []).append(t)
+    chosen = []
+    _epochs_used = 0
+    for e in sorted(groups, key=_epoch_order):
+        # [Phase A3d] fold cap: reaching min_n by folding MANY
+        # later epochs (long tracks whose founding pins died down
+        # to 1-2 survivors) silently re-mixes epochs -- the exact
+        # CP4 failure this helper exists to prevent.  Expansion
+        # is now bounded to the founding epoch + the NEXT one; a
+        # still-small cohort (< min_n, possibly < 4 -> caller
+        # abstains) is honest where a 5-epoch blend is not.
+        if chosen and (len(chosen) >= min_n or _epochs_used >= 2):
+            break
+        chosen.extend(groups[e])
+        _epochs_used += 1
+    return chosen or tids
+```
+
+### `p6ext/figure.py:125-230` — class `FigureConfig`
 
 ```python
 class FigureConfig:
@@ -568,7 +355,7 @@ class FigureConfig:
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 ```
 
-### `p6ext/figure.py:295-352` — class `SeedFilterConfig`
+### `p6ext/figure.py:296-353` — class `SeedFilterConfig`
 
 ```python
 class SeedFilterConfig:
@@ -631,7 +418,7 @@ class SeedFilterConfig:
     border_fill_share: float = 0.75
 ```
 
-### `p6ext/figure.py:1850-2006` — class `TemporalFigurePersistence`
+### `p6ext/figure.py:1851-2007` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:
@@ -793,7 +580,7 @@ class TemporalFigurePersistence:
         return True
 ```
 
-### `p6ext/figure.py:779-831` — def `_fuse_gain`
+### `p6ext/figure.py:780-832` — def `_fuse_gain`
 
 ```python
 def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
@@ -851,7 +638,7 @@ def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
     return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
 ```
 
-### `p6ext/figure.py:355-400` — def `border_appearance_modes`
+### `p6ext/figure.py:356-401` — def `border_appearance_modes`
 
 ```python
 def border_appearance_modes(lab_img, shape, cfg=None):
@@ -902,7 +689,7 @@ def border_appearance_modes(lab_img, shape, cfg=None):
     return modes or None
 ```
 
-### `p6ext/figure.py:871-1751` — def `build_figure`
+### `p6ext/figure.py:872-1752` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -1788,7 +1575,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `p6ext/figure.py:1808-1846` — def `corroboration_ok`
+### `p6ext/figure.py:1809-1847` — def `corroboration_ok`
 
 ```python
 def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
@@ -1832,7 +1619,7 @@ def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
     return True
 ```
 
-### `p6ext/figure.py:403-702` — def `filter_seed_points`
+### `p6ext/figure.py:404-703` — def `filter_seed_points`
 
 ```python
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
@@ -2137,7 +1924,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     return out.astype(np.float64), info
 ```
 
-### `p6ext/figure.py:2009-2087` — def `rasterize_depth_order`
+### `p6ext/figure.py:2010-2088` — def `rasterize_depth_order`
 
 ```python
 def rasterize_depth_order(cue, places, shape,
@@ -2221,7 +2008,7 @@ def rasterize_depth_order(cue, places, shape,
     return np.clip(out, -1.0, 1.0).astype(np.float32)
 ```
 
-### `p6ext/figure.py:279-291` — def `seeds_from_points`
+### `p6ext/figure.py:280-292` — def `seeds_from_points`
 
 ```python
 def seeds_from_points(points: Sequence[Tuple[float, float]],
@@ -2237,6 +2024,161 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
                 if (xx - xi) ** 2 + (yy - yi) ** 2 <= r * r:
                     mask[yy, xx] = True
     return mask
+```
+
+### `p6ext/freeze_witnesses.py:13-53` — def `freeze_enc_contrast`
+
+```python
+def freeze_enc_contrast(image, frame_enc_map, snap):
+    """[Build Z8d L7] same-frame pre-pop enclosure contrast
+    at candidate snapshot anchors: median enc_map at anchors
+    minus the 2px frame-border median.  None (witness absent,
+    never a deferral) when the current frame or anchors are
+    unavailable or anything raises."""
+    try:
+        _arr = image
+        if _arr is None or snap is None:
+            return None
+        _arr = np.asarray(_arr)
+        _pts = np.asarray(getattr(snap, "anchors", None), float)
+        if _pts.ndim != 2 or len(_pts) == 0:
+            return None
+        _enc = frame_enc_map(_arr)
+        _xi = np.clip(_pts[:, 0].round().astype(int),
+                      0, _enc.shape[1] - 1)
+        _yi = np.clip(_pts[:, 1].round().astype(int),
+                      0, _enc.shape[0] - 1)
+        _border = np.concatenate([
+            _enc[:2].ravel(), _enc[-2:].ravel(),
+            _enc[:, :2].ravel(), _enc[:, -2:].ravel()])
+        # [Cleanup-5] B5 border can't-tell is encoded as the
+        # neutral 0.5 (exact float).  Both medians here were
+        # abstain-dominated (border band is ALL abstain;
+        # anchors near the border abstain too), collapsing
+        # the contrast to exactly 0.0 and deferring slot-0
+        # freeze forever (measured pro cat1: contrast 0.093
+        # at t1 then 0.0 t3+; bank never formed vs baseline
+        # freeze t5).  Exclude abstains from BOTH medians --
+        # can't-tell is absent evidence, in EITHER term; a
+        # side with no measured pixels returns None (witness
+        # absent, never a deferral -- existing semantics).
+        _avals = _enc[_yi, _xi]
+        _avals = _avals[_avals != 0.5]
+        _bvals = _border[_border != 0.5]
+        if not len(_avals) or not len(_bvals):
+            return None
+        return float(np.median(_avals) - np.median(_bvals))
+    except Exception:
+        return None
+```
+
+### `p6ext/freeze_witnesses.py:56-159` — def `freeze_fg_motion_frac`
+
+```python
+def freeze_fg_motion_frac(snap, prev_pos=None, cur_pos=None,
+                          last_ego_T=None):
+    """[L7 audit] Fraction of snapshot anchors mapped to a
+    track that ACTUALLY MOVED this frame (>= 0.5 px).
+
+    Each anchor takes its nearest ``cur_pos`` track within
+    the snapshot support radius; the anchor counts only when
+    that track is present in BOTH ``prev_pos`` and
+    ``cur_pos`` with displacement >= 0.5 px -- ego-compensated
+    (``cur - (s*prev@R.T + t)``) when ``self._last_ego_T`` is
+    valid, raw otherwise.  ``_last_ego_T`` is cleared at
+    ``step_frame`` entry and stashed mid-frame, so a non-None
+    value seen here (inside ``_update_ordinal_cues``, later
+    the same frame) is this frame's transform -- never a
+    stale t-1 ego.  Proximity alone NEVER counts: static
+    tracks (0 px/frame) yield 0.0 and cannot rescue a low
+    enclosure contrast.  Returns None (never rescues on
+    unmeasured motion) when anchors are unavailable or
+    ``prev_pos``/``cur_pos`` is missing/empty."""
+    try:
+        if snap is None:
+            return None
+        _pts = np.asarray(getattr(snap, "anchors", None), float)
+        if _pts.ndim != 2 or len(_pts) == 0:
+            return None
+        if not prev_pos or not cur_pos:
+            return None
+        # Ego model (same parsing/validation as the L2b
+        # parallax consumer): array (3, 2) -> (s, R, t), else
+        # a (s, R, t) tuple.  Anything malformed/non-finite
+        # falls back to raw displacement.
+        _ego = None
+        _T = last_ego_T
+        if _T is not None:
+            try:
+                if isinstance(_T, np.ndarray) and _T.shape == (3, 2):
+                    _s_e = float(np.linalg.norm(_T[0]))
+                    _R_e = np.asarray(_T[:2], float) / max(_s_e, 1e-9)
+                    _t_e = np.asarray(_T[2], float).reshape(-1)
+                else:
+                    _s_e = float(_T[0])
+                    _R_e = np.asarray(_T[1], float)
+                    _t_e = np.asarray(_T[2], float).reshape(-1)
+                if (_s_e > 1e-6 and math.isfinite(_s_e)
+                        and _R_e.shape == (2, 2)
+                        and _t_e.shape == (2,)
+                        and np.isfinite(_R_e).all()
+                        and np.isfinite(_t_e).all()):
+                    _ego = (_s_e, _R_e, _t_e)
+            except (TypeError, ValueError, AttributeError,
+                    IndexError):
+                _ego = None
+        # Per-track motion residual for tracks in BOTH dicts.
+        _moving = {}
+        for _tid in cur_pos:
+            if _tid not in prev_pos:
+                continue
+            try:
+                _pv = np.asarray(prev_pos[_tid], float).reshape(-1)
+                _cv = np.asarray(cur_pos[_tid], float).reshape(-1)
+                if _pv.size < 2 or _cv.size < 2:
+                    continue
+                _pv, _cv = _pv[:2], _cv[:2]
+                if not (np.isfinite(_pv).all()
+                        and np.isfinite(_cv).all()):
+                    continue
+                if _ego is not None:
+                    _s_e, _R_e, _t_e = _ego
+                    _res = float(np.linalg.norm(
+                        _cv - (_s_e * (_pv @ _R_e.T) + _t_e)))
+                else:
+                    _res = float(np.linalg.norm(_cv - _pv))
+                _moving[_tid] = _res >= 0.5
+            except (TypeError, ValueError, AttributeError,
+                    IndexError):
+                continue
+        # Current-frame track positions for anchor matching.
+        _tids = []
+        _txy = []
+        for _tid, _xy in cur_pos.items():
+            try:
+                _v = np.asarray(_xy, float).reshape(-1)
+                if _v.size < 2 or not np.isfinite(_v[:2]).all():
+                    continue
+                _tids.append(_tid)
+                _txy.append(_v[:2])
+            except (TypeError, ValueError, AttributeError,
+                    IndexError):
+                continue
+        if not _tids:
+            return None
+        _txy = np.asarray(_txy, float)
+        _sr = float(getattr(snap, "support_radius", 0.0) or 0.0)
+        _tol = _sr if _sr > 0 else 28.0
+        _d = np.linalg.norm(_pts[:, None, :] - _txy[None, :, :],
+                            axis=2)
+        _near = _d.argmin(axis=1)
+        _hit = np.zeros(len(_pts), bool)
+        for _i in range(len(_pts)):
+            if float(_d[_i, _near[_i]]) <= _tol:
+                _hit[_i] = bool(_moving.get(_tids[_near[_i]], False))
+        return float(_hit.mean())
+    except (TypeError, ValueError, AttributeError, IndexError):
+        return None
 ```
 
 ### `p6ext/keyframe.py:140-142` — class `AnchorResult`
@@ -2345,4 +2287,68 @@ class KeyframeController:
             self.reset()
             self.ports.reinit(why)
         return why
+```
+
+### `p6ext/keyframe.py:122-136` — class `PartObs`
+
+```python
+class PartObs:
+    part_id: str
+    info: Dict[str, float]                  # persistent track id -> quality in [0,1]
+    residual_px: Dict[str, np.ndarray] = field(default_factory=dict)
+    R_cam_part: Optional[np.ndarray] = None
+    c_cam: Optional[np.ndarray] = None
+    canon: Dict[str, np.ndarray] = field(default_factory=dict)   # id -> part-frame xyz
+    parents: Dict[str, str] = field(default_factory=dict)        # newborn -> parent
+    J_new: Optional[np.ndarray] = None      # (2m,6)
+    parallax_rad: float = 0.0
+    ref_dist: Optional[float] = None
+    #: [Build S] anchor-predicted residuals for Drift (obs minus the
+    #: rigid prediction from anchor geometry -- see Drift).  None
+    #: falls back to residual_px (legacy callers/tests).
+    drift_residual_px: Optional[Dict[str, np.ndarray]] = None
+```
+
+### `p6ext/keyframe.py:166-172` — class `Ports`
+
+```python
+class Ports:
+    anchor: Callable        # (PartObs, reasons, allow_3d) -> AnchorResult
+    accumulate: Callable    # (part_id, bin_key, {track_id: quality})
+    reinit: Callable        # (reason); must also reset the L5 evidence
+    # [Build Z hook] opt-in SEPARATE 2D evidence sink (its own
+    # Evidence instance); never mixed into 3D ACCEPTED totals.
+    accumulate_2d: Optional[Callable] = None
+```
+
+### `p6ext/keyframe.py:15-19` — class `Status`
+
+```python
+class Status(Enum):
+    ACCEPTED = 1
+    REJECTED = 2
+    ABSTAINED = 3       # not enough to judge
+    REFRESHED_2D = 4    # 2D keyframe refresh; no L5
+```
+
+### `p6ext/keyframe.py:146-162` — class `TopDownBelief`
+
+```python
+class TopDownBelief:
+    """[Build Z3] gated top-down object belief (off by default).
+
+    ``active`` is strictly False unless confidence clears the
+    runner's threshold (>= 0.6) AND the belief was confirmed within
+    the last ``max_stale`` frames (runner decays confidence x0.7 per
+    unconfirmed frame).  When inactive, suppression/points/labels
+    are sanitized to empty by the runner -- no stale mask persists.
+    """
+    active: bool = False
+    source: str = "abstain"          # "3d_verified"|"2d_common_fate"|"abstain"
+    object_id: Optional[str] = None
+    confidence: float = 0.0          # [0, 1]
+    expected_fg_points: Tuple[Tuple[float, float], ...] = ()
+    expected_fg_bbox: Optional[Tuple[float, float, float, float]] = None
+    part_labels: Dict[Any, str] = field(default_factory=dict)   # tid -> part_id
+    suppress_from_ego: Tuple[Any, ...] = ()                     # object tids
 ```

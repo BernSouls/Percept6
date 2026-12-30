@@ -1,16 +1,16 @@
 # CONTEXT BUNDLE — 09_attention_memory
 
-HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
+HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
 - `matching/m70/attention_wiring.py` (229 lines)
 - `p6ext/adapters.py` (52 lines)
+- `p6ext/attention_cfg.py` (32 lines)
+- `p6ext/freeze_witnesses.py` (159 lines)
 - `p6ext/memory_attention.py` (1202 lines)
 - `p6ext/partgraph.py` (160 lines)
-- slice `p6ext/runner.py:3175-3319` — freeze witnesses (_freeze_enc_contrast, _freeze_fg_motion_frac)
-- slice `p6ext/runner.py:3639-3713` — provisional pre-bank seed proposals
-- slice `p6ext/runner.py:1716-1739` — _get_attn (attention config construction)
+- `p6ext/provisional_seeds.py` (86 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -20,18 +20,18 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 1: `__HEADER__`
 - block 2: `owned:matching/m70/attention_wiring.py`
 - block 3: `owned:p6ext/adapters.py`
-- block 4: `owned:p6ext/memory_attention.py`
-- block 5: `owned:p6ext/partgraph.py`
-- block 6: `slice:p6ext/runner.py:3175`
-- block 7: `slice:p6ext/runner.py:3639`
-- block 8: `slice:p6ext/runner.py:1716`
+- block 4: `owned:p6ext/attention_cfg.py`
+- block 5: `owned:p6ext/freeze_witnesses.py`
+- block 6: `owned:p6ext/memory_attention.py`
+- block 7: `owned:p6ext/partgraph.py`
+- block 8: `owned:p6ext/provisional_seeds.py`
 - block 9: `ext:matching/m70/__init__.py:CHANNELS`
 - block 10: `ext:p6ext/keyframe.py:AnchorResult`
 - block 11: `ext:p6ext/keyframe.py:Status`
 - block 12: `ext:p6ext/projectors.py:Ortho`
 - block 13: `caller:p6ext/runner.py:22`
-- block 14: `caller:p6ext/runner.py:888`
-- block 15: `caller:p6ext/runner.py:1528`
+- block 14: `caller:p6ext/runner.py:412`
+- block 15: `caller:p6ext/runner.py:1052`
 - block 16: `caller:scripts/eval_figure_iou.py:359`
 - block 17: `__PINS__`
 
@@ -325,6 +325,209 @@ def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
             return AnchorResult(Status.REJECTED)
         return AnchorResult(Status.ACCEPTED, tuple(inlier_ids(r)))
     return anchor
+```
+
+### `p6ext/attention_cfg.py:1-32`
+
+```python
+"""Runner attention-object construction (extracted from runner).
+
+Stage-2 Step 2: verbatim move of ``Stage1Runner._get_attn``;
+``runner._get_attn`` now delegates here.  Zero behaviour change.
+"""
+from .memory_attention import AttentionConfig, MemoryAttention
+
+
+def get_attn(runner):
+    #: [Build Z6] lazily-created MemoryAttention (keyframe bank
+    #: + multi-cue verdicts). [Part 4] Z5 bundle sole path: the
+    #: attention object always exists (the disabled-Z5 None
+    #: return and every ``enable_z5_fixes`` gate are deleted).
+    attn = getattr(runner, "_attn", None)
+    if attn is None:
+        # [Build Z7b] borderline abstain band 0.04 around
+        # tau_relax_median (library default stays 0.0 = disabled,
+        # preserving the Z6 unit-test contract; the live runner
+        # opts in).  Abstention never relaxes/vetoes on its own:
+        # absence of evidence keeps the legacy coast.
+        # [Build Z7f] freeze_min_info 1.8: the runner also opts
+        # in to the bottom-up information-content floor for
+        # slot-0 freezing (library default 0.0 = disabled),
+        # with the audit's 3-frame coherent-prototype warm-up
+        # (a single rich gated frame no longer freezes slot 0
+        # permanently).  Evidence + rationale in AttentionConfig.
+        attn = MemoryAttention(AttentionConfig(
+            abstain_band=0.04, freeze_min_info=1.8,
+            freeze_warmup_frames=3, freeze_proto_gate=15.0,
+            freeze_min_enc_contrast=0.05))
+        runner._attn = attn
+    return attn
+
+```
+
+### `p6ext/freeze_witnesses.py:1-159`
+
+```python
+"""Freeze witnesses for bank slot-0 (extracted from runner).
+
+Stage-2 Step 2: verbatim moves of ``Stage1Runner._freeze_enc_contrast``
+and ``._freeze_fg_motion_frac`` with the runner-state inputs made
+explicit (``image``/``frame_enc_map``/``last_ego_T``); the runner
+methods delegate.  Zero behaviour change.
+"""
+import math
+
+import numpy as np
+
+
+def freeze_enc_contrast(image, frame_enc_map, snap):
+    """[Build Z8d L7] same-frame pre-pop enclosure contrast
+    at candidate snapshot anchors: median enc_map at anchors
+    minus the 2px frame-border median.  None (witness absent,
+    never a deferral) when the current frame or anchors are
+    unavailable or anything raises."""
+    try:
+        _arr = image
+        if _arr is None or snap is None:
+            return None
+        _arr = np.asarray(_arr)
+        _pts = np.asarray(getattr(snap, "anchors", None), float)
+        if _pts.ndim != 2 or len(_pts) == 0:
+            return None
+        _enc = frame_enc_map(_arr)
+        _xi = np.clip(_pts[:, 0].round().astype(int),
+                      0, _enc.shape[1] - 1)
+        _yi = np.clip(_pts[:, 1].round().astype(int),
+                      0, _enc.shape[0] - 1)
+        _border = np.concatenate([
+            _enc[:2].ravel(), _enc[-2:].ravel(),
+            _enc[:, :2].ravel(), _enc[:, -2:].ravel()])
+        # [Cleanup-5] B5 border can't-tell is encoded as the
+        # neutral 0.5 (exact float).  Both medians here were
+        # abstain-dominated (border band is ALL abstain;
+        # anchors near the border abstain too), collapsing
+        # the contrast to exactly 0.0 and deferring slot-0
+        # freeze forever (measured pro cat1: contrast 0.093
+        # at t1 then 0.0 t3+; bank never formed vs baseline
+        # freeze t5).  Exclude abstains from BOTH medians --
+        # can't-tell is absent evidence, in EITHER term; a
+        # side with no measured pixels returns None (witness
+        # absent, never a deferral -- existing semantics).
+        _avals = _enc[_yi, _xi]
+        _avals = _avals[_avals != 0.5]
+        _bvals = _border[_border != 0.5]
+        if not len(_avals) or not len(_bvals):
+            return None
+        return float(np.median(_avals) - np.median(_bvals))
+    except Exception:
+        return None
+
+
+def freeze_fg_motion_frac(snap, prev_pos=None, cur_pos=None,
+                          last_ego_T=None):
+    """[L7 audit] Fraction of snapshot anchors mapped to a
+    track that ACTUALLY MOVED this frame (>= 0.5 px).
+
+    Each anchor takes its nearest ``cur_pos`` track within
+    the snapshot support radius; the anchor counts only when
+    that track is present in BOTH ``prev_pos`` and
+    ``cur_pos`` with displacement >= 0.5 px -- ego-compensated
+    (``cur - (s*prev@R.T + t)``) when ``self._last_ego_T`` is
+    valid, raw otherwise.  ``_last_ego_T`` is cleared at
+    ``step_frame`` entry and stashed mid-frame, so a non-None
+    value seen here (inside ``_update_ordinal_cues``, later
+    the same frame) is this frame's transform -- never a
+    stale t-1 ego.  Proximity alone NEVER counts: static
+    tracks (0 px/frame) yield 0.0 and cannot rescue a low
+    enclosure contrast.  Returns None (never rescues on
+    unmeasured motion) when anchors are unavailable or
+    ``prev_pos``/``cur_pos`` is missing/empty."""
+    try:
+        if snap is None:
+            return None
+        _pts = np.asarray(getattr(snap, "anchors", None), float)
+        if _pts.ndim != 2 or len(_pts) == 0:
+            return None
+        if not prev_pos or not cur_pos:
+            return None
+        # Ego model (same parsing/validation as the L2b
+        # parallax consumer): array (3, 2) -> (s, R, t), else
+        # a (s, R, t) tuple.  Anything malformed/non-finite
+        # falls back to raw displacement.
+        _ego = None
+        _T = last_ego_T
+        if _T is not None:
+            try:
+                if isinstance(_T, np.ndarray) and _T.shape == (3, 2):
+                    _s_e = float(np.linalg.norm(_T[0]))
+                    _R_e = np.asarray(_T[:2], float) / max(_s_e, 1e-9)
+                    _t_e = np.asarray(_T[2], float).reshape(-1)
+                else:
+                    _s_e = float(_T[0])
+                    _R_e = np.asarray(_T[1], float)
+                    _t_e = np.asarray(_T[2], float).reshape(-1)
+                if (_s_e > 1e-6 and math.isfinite(_s_e)
+                        and _R_e.shape == (2, 2)
+                        and _t_e.shape == (2,)
+                        and np.isfinite(_R_e).all()
+                        and np.isfinite(_t_e).all()):
+                    _ego = (_s_e, _R_e, _t_e)
+            except (TypeError, ValueError, AttributeError,
+                    IndexError):
+                _ego = None
+        # Per-track motion residual for tracks in BOTH dicts.
+        _moving = {}
+        for _tid in cur_pos:
+            if _tid not in prev_pos:
+                continue
+            try:
+                _pv = np.asarray(prev_pos[_tid], float).reshape(-1)
+                _cv = np.asarray(cur_pos[_tid], float).reshape(-1)
+                if _pv.size < 2 or _cv.size < 2:
+                    continue
+                _pv, _cv = _pv[:2], _cv[:2]
+                if not (np.isfinite(_pv).all()
+                        and np.isfinite(_cv).all()):
+                    continue
+                if _ego is not None:
+                    _s_e, _R_e, _t_e = _ego
+                    _res = float(np.linalg.norm(
+                        _cv - (_s_e * (_pv @ _R_e.T) + _t_e)))
+                else:
+                    _res = float(np.linalg.norm(_cv - _pv))
+                _moving[_tid] = _res >= 0.5
+            except (TypeError, ValueError, AttributeError,
+                    IndexError):
+                continue
+        # Current-frame track positions for anchor matching.
+        _tids = []
+        _txy = []
+        for _tid, _xy in cur_pos.items():
+            try:
+                _v = np.asarray(_xy, float).reshape(-1)
+                if _v.size < 2 or not np.isfinite(_v[:2]).all():
+                    continue
+                _tids.append(_tid)
+                _txy.append(_v[:2])
+            except (TypeError, ValueError, AttributeError,
+                    IndexError):
+                continue
+        if not _tids:
+            return None
+        _txy = np.asarray(_txy, float)
+        _sr = float(getattr(snap, "support_radius", 0.0) or 0.0)
+        _tol = _sr if _sr > 0 else 28.0
+        _d = np.linalg.norm(_pts[:, None, :] - _txy[None, :, :],
+                            axis=2)
+        _near = _d.argmin(axis=1)
+        _hit = np.zeros(len(_pts), bool)
+        for _i in range(len(_pts)):
+            if float(_d[_i, _near[_i]]) <= _tol:
+                _hit[_i] = bool(_moving.get(_tids[_near[_i]], False))
+        return float(_hit.mean())
+    except (TypeError, ValueError, AttributeError, IndexError):
+        return None
+
 ```
 
 ### `p6ext/memory_attention.py:1-1202`
@@ -1701,263 +1904,96 @@ def build_2d(clouds_2d, plane_ratio=0.2) -> Graph:
 
 ```
 
-### `p6ext/runner.py:3175-3319` — freeze witnesses (_freeze_enc_contrast, _freeze_fg_motion_frac)
+### `p6ext/provisional_seeds.py:1-86`
 
 ```python
-    def _freeze_enc_contrast(self, snap):
-        """[Build Z8d L7] same-frame pre-pop enclosure contrast
-        at candidate snapshot anchors: median enc_map at anchors
-        minus the 2px frame-border median.  None (witness absent,
-        never a deferral) when the current frame or anchors are
-        unavailable or anything raises."""
-        try:
-            _arr = getattr(self, "_image", None)
-            if _arr is None or snap is None:
-                return None
-            _arr = np.asarray(_arr)
-            _pts = np.asarray(getattr(snap, "anchors", None), float)
-            if _pts.ndim != 2 or len(_pts) == 0:
-                return None
-            _enc = self._frame_enc_map(_arr)
-            _xi = np.clip(_pts[:, 0].round().astype(int),
-                          0, _enc.shape[1] - 1)
-            _yi = np.clip(_pts[:, 1].round().astype(int),
-                          0, _enc.shape[0] - 1)
-            _border = np.concatenate([
-                _enc[:2].ravel(), _enc[-2:].ravel(),
-                _enc[:, :2].ravel(), _enc[:, -2:].ravel()])
-            # [Cleanup-5] B5 border can't-tell is encoded as the
-            # neutral 0.5 (exact float).  Both medians here were
-            # abstain-dominated (border band is ALL abstain;
-            # anchors near the border abstain too), collapsing
-            # the contrast to exactly 0.0 and deferring slot-0
-            # freeze forever (measured pro cat1: contrast 0.093
-            # at t1 then 0.0 t3+; bank never formed vs baseline
-            # freeze t5).  Exclude abstains from BOTH medians --
-            # can't-tell is absent evidence, in EITHER term; a
-            # side with no measured pixels returns None (witness
-            # absent, never a deferral -- existing semantics).
-            _avals = _enc[_yi, _xi]
-            _avals = _avals[_avals != 0.5]
-            _bvals = _border[_border != 0.5]
-            if not len(_avals) or not len(_bvals):
-                return None
-            return float(np.median(_avals) - np.median(_bvals))
-        except Exception:
-            return None
+"""Pre-bank provisional seed proposals (extracted from runner).
 
-    def _freeze_fg_motion_frac(self, snap, prev_pos=None, cur_pos=None):
-        """[L7 audit] Fraction of snapshot anchors mapped to a
-        track that ACTUALLY MOVED this frame (>= 0.5 px).
+Stage-2 Step 2: verbatim move of the [Phase B/Addendum-3]
+provisional-seed block out of ``Stage1Runner._update_figure_gain``.
+The caller keeps the ``provisional_no_store`` guard at the persist
+block in runner.py — visible, untouched.  Zero behaviour change.
+"""
+import numpy as np
 
-        Each anchor takes its nearest ``cur_pos`` track within
-        the snapshot support radius; the anchor counts only when
-        that track is present in BOTH ``prev_pos`` and
-        ``cur_pos`` with displacement >= 0.5 px -- ego-compensated
-        (``cur - (s*prev@R.T + t)``) when ``self._last_ego_T`` is
-        valid, raw otherwise.  ``_last_ego_T`` is cleared at
-        ``step_frame`` entry and stashed mid-frame, so a non-None
-        value seen here (inside ``_update_ordinal_cues``, later
-        the same frame) is this frame's transform -- never a
-        stale t-1 ego.  Proximity alone NEVER counts: static
-        tracks (0 px/frame) yield 0.0 and cannot rescue a low
-        enclosure contrast.  Returns None (never rescues on
-        unmeasured motion) when anchors are unavailable or
-        ``prev_pos``/``cur_pos`` is missing/empty."""
-        try:
-            if snap is None:
-                return None
-            _pts = np.asarray(getattr(snap, "anchors", None), float)
-            if _pts.ndim != 2 or len(_pts) == 0:
-                return None
-            if not prev_pos or not cur_pos:
-                return None
-            # Ego model (same parsing/validation as the L2b
-            # parallax consumer): array (3, 2) -> (s, R, t), else
-            # a (s, R, t) tuple.  Anything malformed/non-finite
-            # falls back to raw displacement.
-            _ego = None
-            _T = getattr(self, "_last_ego_T", None)
-            if _T is not None:
-                try:
-                    if isinstance(_T, np.ndarray) and _T.shape == (3, 2):
-                        _s_e = float(np.linalg.norm(_T[0]))
-                        _R_e = np.asarray(_T[:2], float) / max(_s_e, 1e-9)
-                        _t_e = np.asarray(_T[2], float).reshape(-1)
+
+def provisional_seed_points(bg_tracks, enc_map, w, h):
+    """Motion-proposed provisional seed points for cold start.
+
+    Verbatim logic: fg rows whose displacement residual vs the
+    frame median (ego proxy) is >= 1.5px (top-250); if fewer than
+    3, fall back to fg rows ranked by enclosure (top-150, enc > 0.5
+    STRICT — B5's neutral 0.5 abstain must not count as positive
+    enclosure evidence [Cleanup-1]).  Returns the (N, 2) point set
+    when >= 3 in-frame points survive, else None; any failure
+    returns None (never raises), matching the original inline
+    try/except-pass.
+    """
+    if bg_tracks is None:
+        return None
+    _lbt = bg_tracks
+    try:
+            _pv = np.asarray(_lbt[0], float)
+            _cv = np.asarray(_lbt[1], float)
+            _bgv = np.asarray(_lbt[2], bool)
+            _fin = (np.isfinite(_pv).all(1)
+                    & np.isfinite(_cv).all(1))
+            if _fin.any() and len(_pv) == len(_cv):
+                _disp = _cv - _pv
+                _med = np.median(_disp[_fin], axis=0)
+                _res = np.linalg.norm(_disp - _med, axis=1)
+                _sel = _fin & (~_bgv) & (_res >= 1.5)
+                _pts_p = _cv[_sel].copy()
+                _res_p = _res[_sel]
+                if len(_pts_p) > 250:
+                    _top = np.argsort(-_res_p)[:250]
+                    _pts_p = _pts_p[_top]
+                if len(_pts_p) < 3:
+                    # [Phase B/Addendum-3 fix] no
+                    # independent motion this frame (cat1
+                    # t15: residuals ~0.06px -- the split
+                    # abstained for the same reason).
+                    # Motion's honest output is can't-tell:
+                    # propose the fg rows by figure's OWN
+                    # enclosure measurement (top-150 with
+                    # enc > 0.5 STRICT; measured cat1 t15:
+                    # GT tracks 94% >= 0.5 vs background
+                    # 29%), still labelled provisional; the
+                    # seed filter re-checks enclosure/
+                    # border/Lab.  [Cleanup-1] STRICT >:
+                    # B5 encodes border can't-tell as the
+                    # neutral 0.5, which must NOT count as
+                    # positive enclosure evidence here.
+                    # (Proposing all rows flooded 79% of
+                    # the frame -- measured, rejected.)
+                    _rows = _cv[_fin & (~_bgv)]
+                    if len(_rows) and enc_map is not None:
+                        _rx = np.clip(np.round(
+                            _rows[:, 0]).astype(int), 0, w - 1)
+                        _ry = np.clip(np.round(
+                            _rows[:, 1]).astype(int), 0, h - 1)
+                        _ev = np.asarray(
+                            enc_map, float)[_ry, _rx]
+                        _keep_r = _ev > 0.5  # [Cleanup-1] excludes B5 0.5 abstain
+                        _rows = _rows[_keep_r]
+                        _ev = _ev[_keep_r]
+                        if len(_rows) > 150:
+                            _rows = _rows[
+                                np.argsort(-_ev)[:150]]
+                        _pts_p = _rows.copy()
                     else:
-                        _s_e = float(_T[0])
-                        _R_e = np.asarray(_T[1], float)
-                        _t_e = np.asarray(_T[2], float).reshape(-1)
-                    if (_s_e > 1e-6 and math.isfinite(_s_e)
-                            and _R_e.shape == (2, 2)
-                            and _t_e.shape == (2,)
-                            and np.isfinite(_R_e).all()
-                            and np.isfinite(_t_e).all()):
-                        _ego = (_s_e, _R_e, _t_e)
-                except (TypeError, ValueError, AttributeError,
-                        IndexError):
-                    _ego = None
-            # Per-track motion residual for tracks in BOTH dicts.
-            _moving = {}
-            for _tid in cur_pos:
-                if _tid not in prev_pos:
-                    continue
-                try:
-                    _pv = np.asarray(prev_pos[_tid], float).reshape(-1)
-                    _cv = np.asarray(cur_pos[_tid], float).reshape(-1)
-                    if _pv.size < 2 or _cv.size < 2:
-                        continue
-                    _pv, _cv = _pv[:2], _cv[:2]
-                    if not (np.isfinite(_pv).all()
-                            and np.isfinite(_cv).all()):
-                        continue
-                    if _ego is not None:
-                        _s_e, _R_e, _t_e = _ego
-                        _res = float(np.linalg.norm(
-                            _cv - (_s_e * (_pv @ _R_e.T) + _t_e)))
-                    else:
-                        _res = float(np.linalg.norm(_cv - _pv))
-                    _moving[_tid] = _res >= 0.5
-                except (TypeError, ValueError, AttributeError,
-                        IndexError):
-                    continue
-            # Current-frame track positions for anchor matching.
-            _tids = []
-            _txy = []
-            for _tid, _xy in cur_pos.items():
-                try:
-                    _v = np.asarray(_xy, float).reshape(-1)
-                    if _v.size < 2 or not np.isfinite(_v[:2]).all():
-                        continue
-                    _tids.append(_tid)
-                    _txy.append(_v[:2])
-                except (TypeError, ValueError, AttributeError,
-                        IndexError):
-                    continue
-            if not _tids:
-                return None
-            _txy = np.asarray(_txy, float)
-            _sr = float(getattr(snap, "support_radius", 0.0) or 0.0)
-            _tol = _sr if _sr > 0 else 28.0
-            _d = np.linalg.norm(_pts[:, None, :] - _txy[None, :, :],
-                                axis=2)
-            _near = _d.argmin(axis=1)
-            _hit = np.zeros(len(_pts), bool)
-            for _i in range(len(_pts)):
-                if float(_d[_i, _near[_i]]) <= _tol:
-                    _hit[_i] = bool(_moving.get(_tids[_near[_i]], False))
-            return float(_hit.mean())
-        except (TypeError, ValueError, AttributeError, IndexError):
-            return None
-```
+                        _pts_p = _rows.copy()
+                if len(_pts_p):
+                    _inb = ((_pts_p[:, 0] >= 0)
+                            & (_pts_p[:, 0] < w)
+                            & (_pts_p[:, 1] >= 0)
+                            & (_pts_p[:, 1] < h))
+                    _pts_p = _pts_p[_inb]
+                if len(_pts_p) >= 3:
+                    return _pts_p
+    except Exception:
+        return None
 
-### `p6ext/runner.py:3639-3713` — provisional pre-bank seed proposals
-
-```python
-        # [Phase B/Addendum-3] provisional motion seeds (pre-bank
-        # cold start): with no bank anchor every pool above is
-        # empty and the figure abstains until first freeze.  Motion
-        # instead PROPOSES independently-moving track positions
-        # (fg rows whose displacement residual vs the frame median
-        # -- the ego proxy -- is >= 1.5px; split-abstain frames
-        # transport an all-fg row set, so the residual, not the
-        # split, decides here).  The seed filter still checks
-        # enclosure/border/Lab; a provisional pop is labelled and
-        # NEVER writes persist memory or its colour prototype
-        # (guard at the persist block below).
-        _stage_provisional = 0
-        if not pools and (attn is None or not attn.has_anchor):
-            _lbt = getattr(self, "_last_bg_tracks", None)
-            if _lbt is not None:
-                try:
-                    _pv = np.asarray(_lbt[0], float)
-                    _cv = np.asarray(_lbt[1], float)
-                    _bgv = np.asarray(_lbt[2], bool)
-                    _fin = (np.isfinite(_pv).all(1)
-                            & np.isfinite(_cv).all(1))
-                    if _fin.any() and len(_pv) == len(_cv):
-                        _disp = _cv - _pv
-                        _med = np.median(_disp[_fin], axis=0)
-                        _res = np.linalg.norm(_disp - _med, axis=1)
-                        _sel = _fin & (~_bgv) & (_res >= 1.5)
-                        _pts_p = _cv[_sel].copy()
-                        _res_p = _res[_sel]
-                        if len(_pts_p) > 250:
-                            _top = np.argsort(-_res_p)[:250]
-                            _pts_p = _pts_p[_top]
-                        if len(_pts_p) < 3:
-                            # [Phase B/Addendum-3 fix] no
-                            # independent motion this frame (cat1
-                            # t15: residuals ~0.06px -- the split
-                            # abstained for the same reason).
-                            # Motion's honest output is can't-tell:
-                            # propose the fg rows by figure's OWN
-                            # enclosure measurement (top-150 with
-                            # enc > 0.5 STRICT; measured cat1 t15:
-                            # GT tracks 94% >= 0.5 vs background
-                            # 29%), still labelled provisional; the
-                            # seed filter re-checks enclosure/
-                            # border/Lab.  [Cleanup-1] STRICT >:
-                            # B5 encodes border can't-tell as the
-                            # neutral 0.5, which must NOT count as
-                            # positive enclosure evidence here.
-                            # (Proposing all rows flooded 79% of
-                            # the frame -- measured, rejected.)
-                            _rows = _cv[_fin & (~_bgv)]
-                            if len(_rows) and enc_map is not None:
-                                _rx = np.clip(np.round(
-                                    _rows[:, 0]).astype(int), 0, w - 1)
-                                _ry = np.clip(np.round(
-                                    _rows[:, 1]).astype(int), 0, h - 1)
-                                _ev = np.asarray(
-                                    enc_map, float)[_ry, _rx]
-                                _keep_r = _ev > 0.5  # [Cleanup-1] excludes B5 0.5 abstain
-                                _rows = _rows[_keep_r]
-                                _ev = _ev[_keep_r]
-                                if len(_rows) > 150:
-                                    _rows = _rows[
-                                        np.argsort(-_ev)[:150]]
-                                _pts_p = _rows.copy()
-                            else:
-                                _pts_p = _rows.copy()
-                        if len(_pts_p):
-                            _inb = ((_pts_p[:, 0] >= 0)
-                                    & (_pts_p[:, 0] < w)
-                                    & (_pts_p[:, 1] >= 0)
-                                    & (_pts_p[:, 1] < h))
-                            _pts_p = _pts_p[_inb]
-                        if len(_pts_p) >= 3:
-                            _stage_provisional = int(len(_pts_p))
-                            pools.append((_pts_p, None, "provisional"))
-```
-
-### `p6ext/runner.py:1716-1739` — _get_attn (attention config construction)
-
-```python
-    def _get_attn(self):
-        #: [Build Z6] lazily-created MemoryAttention (keyframe bank
-        #: + multi-cue verdicts). [Part 4] Z5 bundle sole path: the
-        #: attention object always exists (the disabled-Z5 None
-        #: return and every ``enable_z5_fixes`` gate are deleted).
-        attn = getattr(self, "_attn", None)
-        if attn is None:
-            # [Build Z7b] borderline abstain band 0.04 around
-            # tau_relax_median (library default stays 0.0 = disabled,
-            # preserving the Z6 unit-test contract; the live runner
-            # opts in).  Abstention never relaxes/vetoes on its own:
-            # absence of evidence keeps the legacy coast.
-            # [Build Z7f] freeze_min_info 1.8: the runner also opts
-            # in to the bottom-up information-content floor for
-            # slot-0 freezing (library default 0.0 = disabled),
-            # with the audit's 3-frame coherent-prototype warm-up
-            # (a single rich gated frame no longer freezes slot 0
-            # permanently).  Evidence + rationale in AttentionConfig.
-            attn = MemoryAttention(AttentionConfig(
-                abstain_band=0.04, freeze_min_info=1.8,
-                freeze_warmup_frames=3, freeze_proto_gate=15.0,
-                freeze_min_enc_contrast=0.05))
-            self._attn = attn
-        return attn
 ```
 
 ### `matching/m70/__init__.py:3-3` — const `CHANNELS`
@@ -2030,18 +2066,18 @@ from .rigidity import (Persist, reference_cov, rigidity_2d_test,
 from . import partgraph as _partgraph
 from .memory_attention import (AttentionConfig, AttentionVerdict,
                                MemoryAttention, try_snapshot)
-
-#: [Phase A3c] THE frozen sigma convention (px) shared by every
-#: enrollment/reference-uncertainty consumer: the scalar-baseline
-#: calibration in _stage2_enroll (_b), the cov_ref lateral term
+from .attention_cfg import get_attn
+from .ego_cohort import (_ego_similarity_2d, _epoch_order,  # noqa: F401
+                       _founding_cohort)  # noqa: F401
+from .freeze_witnesses import (freeze_enc_contrast,  # noqa: F401
 ```
 
-### caller `p6ext/runner.py:888-916` (references `require_frame`)
+### caller `p6ext/runner.py:412-440` (references `require_frame`)
 
 ```python
-        chosen.extend(groups[e])
-        _epochs_used += 1
-    return chosen or tids
+        used_k.add(k)
+        used_p.add(pi)
+    return out
 
 
 class Stage1Runner:
@@ -2070,7 +2106,7 @@ class Stage1Runner:
                  accept_median_px: float = 2.0,
 ```
 
-### caller `p6ext/runner.py:1528-1556` (references `verify_anchor`)
+### caller `p6ext/runner.py:1052-1080` (references `verify_anchor`)
 
 ```python
             return True
@@ -2152,6 +2188,7 @@ def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
 - `tests/test_new_cues.py`: `test_build_2d`, `test_common_fate_pause_holds`, `test_ego_gate_unblocks_parallax_map_build`, `test_ego_regimes`, `test_form_cues_segregated`, `test_fusion_conflict_and_ablation`, `test_looming`, `test_occlusion_and_accretion`, `test_ordinal_pairs_populated_and_ablated`, `test_parallax_order_and_yaw_ambiguity`, `test_ref2d_refresh_on_overlap_drop`, `test_rigidity_2d`, `test_track_mask_and_split`
 - `tests/test_p6ext.py`: `test_ego_static`, `test_lifecycle_and_liveness`, `test_polarity_separates_legs_from_spokes`, `test_pose_fit_recovers_rotation`, `test_rigid_vs_hinge`, `test_sparse_deformation_follows_translation`, `test_stage0b_recovers_known_slope`, `test_static_camera_moving_lid_reaches_l5`
 - `tests/test_p6ext_audit_fixes.py`: `test_belief_uses_live_evidence_only`, `test_enclosure_colour_fallback_is_2d`, `test_greedy_assignment_nan_row_cannot_steal_place`, `test_greyscale_store_prototype_is_Lstar`, `test_greyscale_texture_on_Lstar_scale`, `test_par_hard_stripping_all_seeds_abstains`, `test_ref2d_population_frame1_stamps`, `test_refresh_2d_inherits_ids_and_reuses_gate`, `test_refresh_2d_stub_maps_without_places`, `test_reinit_clears_positions_and_freeze_state`, `test_scale_helpers_dark_uint8_and_float01_agree`, `test_split_transfers_founded_and_canon_epoch`, `test_static_matched_entry_popped_on_early_return`, `test_step_frame_nan_bg_row`, `test_step_frame_nan_fg_row_alignment`, `test_tracked_view_input_legacy_str_keys`, `test_tracked_view_input_live_prune_keeps_sidecars`, `test_tracked_view_input_moves_unanchored_sidecars`, `test_verify_undercued_slot0_cannot_veto`
+- `tests/test_phaseB_figure.py`: `test_b3_fallback_excludes_neutral_abstain`, `test_disputed_head_admitted_by_enclosure_witness`, `test_disputed_witness_border_abstain_is_neutral`, `test_enclosure_abstains_at_frame_borders`, `test_fb_consistency_abstains_motion`, `test_motion_valid_mask_distinguishes_abstain`, `test_periodic_suppression_synthetic_and_default_off`, `test_phaseD_white_skip_and_stats_flush`, `test_phaseD_xray_harness_titles_axes_white`, `test_thin_ridge_assign_no_isotropic_widening`, `test_wall_blocks_disputed_head`, `test_xray_figure_panel_renders_runner_region`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z5_fixes.py`: `test_amodal_swallowed_legacy_fires_additive`, `test_bilateral_typed_suppresses_part_offset`, `test_colour_local_threshold_emits_steps`, `test_colour_local_threshold_uniform_view_stays_silent`, `test_colour_step_mode_validated`, `test_containment_typed_suppresses_part_offset`, `test_coverage_fill_reaches_low_texture_region`, `test_mem_coast_holds_when_memory_matches`, `test_mem_coast_relaxes_on_false_lock`, `test_mem_occlusion_relaxes_and_empty_abstains`, `test_mem_off_and_no_ref_abstain`, `test_mem_proposal_rejected_on_false_lock`, `test_mem_small_object_synthetic`, `test_structure_selection_reserves_typed_kinds`, `test_support_radius_pin_honored_and_validated`, `test_z5_flag_removed`
 - `tests/test_z6_attention.py`: `test_common_fate_border_outlier_cluster_split`, `test_config_carries_all_thresholds`, `test_false_lock_rejection_margin_and_antipoison`, `test_noncat_synthetic_object`, `test_occlusion_and_departure_honest`, `test_pause_hold_multicue_with_one_cue_abstention`, `test_pose_keyframe_admitted_then_holds`, `test_runner_memory_expansion_widens_seed_region`, `test_single_cue_corruption_cannot_flip_decision`

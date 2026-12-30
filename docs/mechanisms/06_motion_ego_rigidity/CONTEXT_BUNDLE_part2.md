@@ -1,3 +1,120 @@
+### `p6ext/projectors.py:1-112`
+
+```python
+"""Projectors and covariance-weighted pose fit. Points are camera frame, x right, y down, z forward."""
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+
+class Pinhole:
+    is_perspective = True
+
+    def __init__(self, f, cx=0.0, cy=0.0):
+        self.f, self.c = f, np.array([cx, cy], float)
+
+    def project(self, X):
+        return self.f * X[:, :2] / np.maximum(X[:, 2:], 1e-6) + self.c
+
+    def jacobian(self, X):
+        Z = np.maximum(X[:, 2], 1e-6)
+        J = np.zeros((len(X), 2, 3))
+        J[:, 0, 0] = J[:, 1, 1] = self.f / Z
+        J[:, :, 2] = -self.f * X[:, :2] / Z[:, None] ** 2
+        return J
+
+
+class Ortho:
+    is_perspective = False
+
+    def __init__(self, scale, cx=0.0, cy=0.0):
+        self.s, self.c = scale, np.array([cx, cy], float)
+
+    def project(self, X):
+        return self.s * X[:, :2] + self.c
+
+    def jacobian(self, X):
+        J = np.zeros((len(X), 2, 3))
+        J[:, 0, 0] = J[:, 1, 1] = self.s
+        return J
+
+
+def whitener(Xc, cov_cam, proj, sigma):
+    J = proj.jacobian(Xc)
+    S = sigma ** 2 * np.eye(2) + J @ cov_cam @ J.transpose(0, 2, 1)
+    #: [Build Q guard] jittered Cholesky retry: a singular S (sigma=0
+    #: with rank-deficient cov, e.g. seam_test n=4 subsets) must not
+    #: crash the fit -- escalate diagonal jitter, re-raise only if
+    #: every retry fails (fit_pose catches that).
+    jitter = 0.0
+    for _ in range(8):
+        try:
+            L = np.linalg.cholesky(S + jitter * np.eye(2))
+            break
+        except np.linalg.LinAlgError:
+            jitter = 1e-12 if jitter == 0.0 else jitter * 10.0
+    else:
+        raise np.linalg.LinAlgError("whitener: S not PD even with jitter")
+    return np.linalg.inv(L), J
+
+
+def fit_pose(X, cov, uv, proj, sigma, R, t, iters=50):
+    """Returns R, t, chi2, rank (number of observable pose DOF).
+
+    [Build Q guards] empty input returns (R0, t0, inf, 0); the LM
+    damping lam is clamped to [1e-12, 1e12] (previously unbounded
+    growth could overflow to inf/nan on divergent residuals); a
+    singular (H + lam*D) solve escalates lam instead of crashing,
+    and a linearise failure stops the loop keeping the current
+    estimate.  Rank-deficient subsets (n=4 seams) therefore return
+    cleanly.  Numerics on well-posed inputs are unchanged."""
+    X = np.asarray(X, float)
+    if len(X) == 0:
+        return np.array(R, float), np.array(t, float), float("inf"), 0
+    R, t, lam = np.array(R, float), np.array(t, float), 1e-3
+    I = np.tile(np.eye(3), (len(X), 1, 1))
+
+    def linearise(R, t):
+        Xr = X @ R.T
+        W, J = whitener(Xr + t, R @ cov @ R.T, proj, sigma)
+        r = np.einsum("nij,nj->ni", W, uv - proj.project(Xr + t)).ravel()
+        dw = -np.cross(np.eye(3)[None], Xr[:, None, :])     # d(exp(w)x)/dw = -[x]x
+        A = (W @ J @ np.concatenate([dw, I], 2)).reshape(-1, 6)
+        return W, r, A
+
+    r = A = None
+    for _ in range(iters):
+        try:
+            W, r, A = linearise(R, t)
+        except np.linalg.LinAlgError:
+            break
+        H = A.T @ A
+        D = np.diag(np.diag(H) + 1e-6)
+        try:
+            step = np.linalg.solve(H + lam * D, A.T @ r)
+        except np.linalg.LinAlgError:
+            if lam >= 1e12:
+                break
+            lam = min(lam * 10, 1e12)
+            continue
+        R1 = Rotation.from_rotvec(step[:3]).as_matrix() @ R
+        t1 = t + step[3:]
+        r1 = np.einsum("nij,nj->ni", W, uv - proj.project(X @ R1.T + t1)).ravel()
+        if r1 @ r1 < r @ r:
+            R, t, lam = R1, t1, max(lam / 3, 1e-12)
+            if np.linalg.norm(step) < 1e-9:
+                break
+        else:
+            lam = min(lam * 10, 1e12)
+    if A is None:
+        return R, t, float("inf"), 0
+    try:
+        _, r, A = linearise(R, t)
+    except np.linalg.LinAlgError:
+        return R, t, float(r @ r), 0
+    sv = np.linalg.svd(A, compute_uv=False)
+    return R, t, float(r @ r), int((sv > 1e-7 * sv[0]).sum())
+```
+
 ### `p6ext/rigidity.py:1-337`
 
 ```python
@@ -400,121 +517,67 @@ def projection_test(cluster, pair, center, obs, ortho, persp, x_sigma=None,
                 identifiable_fraction=sxx / raw, sse_change=T[:, 3].sum())
 ```
 
-### `p6ext/views.py:1-107`
+### `p6ext/tracking_view.py:1-428`
 
 ```python
+"""Tracked-view construction (extracted from runner).
+
+Stage-2 Step 2: verbatim move of ``_restrict_graph_nodes`` and
+``tracked_view_input`` (incl. B1 capped borrowing/ego/stale-sidecar
+propagation and B2 colour-continuity proposals via
+``graph.b2_proposers``) out of ``p6ext.runner``; runner re-exports
+both names so every import path stays stable.  Zero behaviour
+change.
+"""
+from __future__ import annotations
+
+import copy
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+
 import numpy as np
 
-
-def _sphere(n):
-    i = np.arange(n) + 0.5
-    z = 1 - 2 * i / n
-    phi = i * np.pi * (3 - 5 ** 0.5)
-    r = np.sqrt(1 - z * z)
-    return np.stack([r * np.cos(phi), r * np.sin(phi), z], 1)
+from perception.local_difference import DenseField
+from matching.m70 import frontend
 
 
-class ViewBins:
-    """Part-relative (direction, log distance) bins with margin and dwell."""
+def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
+    """Prune a (deep-copied) ImageGraph to ``keep_ids`` nodes.
 
-    def __init__(self, n_dirs=42, z_width=0.25, angle_margin=np.radians(6),
-                 z_margin=0.25, dwell=3):
-        self.dirs = _sphere(n_dirs)
-        self.z_width, self.angle_margin = z_width, angle_margin
-        self.z_margin, self.dwell = z_margin, dwell
-        self._s = {}
+    [Build S] mirrors ``graph.build.without_classes``: the node set,
+    edge set and every per-node/per-edge side dict are restricted
+    together so no dangling edge or signature reference survives.
+    Id matching is type-tolerant (graph node ids are ints; runner
+    position maps may key them as str)."""
+    from dataclasses import replace as _dc_rep
+    keep = set(keep_ids) | {str(k) for k in keep_ids}
 
-    def observe(self, part, R_cam_part, c_cam, ref_dist=None):
-        """Returns (key, settled). Pass the enrollment distance as ref_dist
-        if keys must be comparable across sequences."""
-        R, c = np.asarray(R_cam_part, float), np.asarray(c_cam, float)
-        dist = np.linalg.norm(c)
-        if not (np.isfinite(R).all() and np.isfinite(dist) and dist > 1e-9):
-            return None, False
-        s = self._s.get(part)
-        #: [Build Q guard] explicit-None test, not truthiness:
-        #: ref_dist=0.0 is a degenerate reference, not "missing".
-        z0 = s["z0"] if s else (ref_dist if ref_dist is not None else dist)
-        if not (np.isfinite(z0) and z0 > 0):
-            return None, False
-        ang = np.arccos(np.clip(self.dirs @ (-R.T @ c / dist), -1, 1))
-        d = int(np.argmin(ang))
-        u = np.log2(dist / z0) / self.z_width
-        z = int(np.floor(u + 0.5))
-        if s is None:
-            self._s[part] = dict(z0=z0, key=(d, z), n=0)
-            return (d, z), True
-        kd, kz = s["key"]
-        if ang[kd] - ang[d] <= self.angle_margin:
-            d = kd
-        if abs(u - kz) <= 0.5 + self.z_margin:
-            z = kz
-        if (d, z) == s["key"]:
-            s["n"] = 0
-            return s["key"], True
-        s["n"] += 1                  # frames outside the key, not frames in one new bin
-        if s["n"] >= self.dwell:
-            s["key"], s["n"] = (d, z), 0
-            return s["key"], True
-        return s["key"], False
+    def _keep(n):
+        return n in keep or str(n) in keep
 
-    def reset(self):
-        self._s.clear()
+    sub = graph.subgraph
+    nodes = frozenset(n for n in sub.nodes if _keep(n))
+    if not nodes:
+        return graph
+    edges = frozenset(e for e in sub.edges if _keep(e[0]) and _keep(e[1]))
+
+    def restrict(mapping, keys):
+        return {k: v for k, v in dict(mapping).items()
+                if k in keys or _keep(k)}
+
+    return _dc_rep(
+        graph,
+        subgraph=_dc_rep(sub, nodes=nodes, edges=edges,
+                         edge_params=restrict(sub.edge_params, edges),
+                         weights=restrict(sub.weights, edges),
+                         node_weights=restrict(sub.node_weights, nodes),
+                         anchor_of_node=restrict(sub.anchor_of_node, nodes),
+                         signature_overrides=restrict(
+                             sub.signature_overrides, nodes)),
+        sigs=restrict(graph.sigs, nodes),
+        node_anchor=restrict(graph.node_anchor, nodes),
+        node_positions=restrict(graph.node_positions, nodes))
 
 
-class PatchMap:
-    """Stable surface patches in the part frame; survives place-ID churn."""
-
-    def __init__(self, radius):
-        self.radius, self._c = radius, {}
-
-    def key(self, part, x):
-        x = np.asarray(x, float)
-        if not np.isfinite(x).all():
-            return None
-        centres = self._c.setdefault(part, [])
-        if centres:
-            d = np.linalg.norm(np.stack(centres) - x, axis=1)
-            if d.min() <= self.radius:
-                return int(d.argmin())
-        centres.append(x)
-        return len(centres) - 1
-
-    def reset(self):
-        self._c.clear()
-
-
-class NoveltyLedger:
-    """Per-(part, bin) patch information; top-k so large parts don't dilute."""
-
-    def __init__(self, tau=0.25, prior=1.0, top_k=4):
-        self.tau, self.prior, self.top_k, self._F = tau, prior, top_k, {}
-
-    def gains(self, part, key, info):
-        F = self._F.get((part, key), {})
-        return {p: 0.5 * np.log1p(v / (self.prior + F.get(p, 0.0)))
-                for p, v in info.items() if np.isfinite(v) and v > 0}
-
-    def novel(self, part, key, info):
-        """Patches to count now, or an empty set."""
-        g = self.gains(part, key, info)
-        top = sorted(g.values(), reverse=True)[:self.top_k]
-        if not top or np.mean(top) < self.tau:
-            return set()
-        return {p for p, v in g.items() if v >= self.tau}
-
-    def commit(self, part, key, info, patches):
-        F = self._F.setdefault((part, key), {})
-        for p in patches:
-            F[p] = F.get(p, 0.0) + info[p]
-
-    def reset(self):
-        self._F.clear()
-```
-
-### `p6ext/runner.py:183-552` — tracked_view_input incl. B2 colour-continuity proposals
-
-```python
 def tracked_view_input(prev_graph: Any, image: np.ndarray,
                        positions: Mapping[Any, Sequence[float]],
                        keep_ids: Any = None,
@@ -885,74 +948,119 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     empty_dense = DenseField(nodes=(), maps={}, stats={})
     return frontend.ViewInput(
         frontend.ViewFields(np.asarray(image), empty_dense), graph)
+
 ```
 
-### `p6ext/runner.py:589-603` — _ego_similarity_2d
+### `p6ext/views.py:1-107`
 
 ```python
-def _ego_similarity_2d(prev_xy, cur_xy, bg_mask):
-    """[Phase B/Addendum-1] ego similarity from background tracks
-    (prev -> cur) for tracked_view_input's distant-point
-    transform.  Returns fit_similarity_2d's (s, R, t) or None
-    when ego abstains (<3 finite background pairs / degenerate)."""
-    try:
-        _p = np.asarray(prev_xy, float)
-        _c = np.asarray(cur_xy, float)
-        _m = np.asarray(bg_mask, bool) & np.isfinite(_p).all(1) \
-            & np.isfinite(_c).all(1)
-        if int(_m.sum()) < 3:
+import numpy as np
+
+
+def _sphere(n):
+    i = np.arange(n) + 0.5
+    z = 1 - 2 * i / n
+    phi = i * np.pi * (3 - 5 ** 0.5)
+    r = np.sqrt(1 - z * z)
+    return np.stack([r * np.cos(phi), r * np.sin(phi), z], 1)
+
+
+class ViewBins:
+    """Part-relative (direction, log distance) bins with margin and dwell."""
+
+    def __init__(self, n_dirs=42, z_width=0.25, angle_margin=np.radians(6),
+                 z_margin=0.25, dwell=3):
+        self.dirs = _sphere(n_dirs)
+        self.z_width, self.angle_margin = z_width, angle_margin
+        self.z_margin, self.dwell = z_margin, dwell
+        self._s = {}
+
+    def observe(self, part, R_cam_part, c_cam, ref_dist=None):
+        """Returns (key, settled). Pass the enrollment distance as ref_dist
+        if keys must be comparable across sequences."""
+        R, c = np.asarray(R_cam_part, float), np.asarray(c_cam, float)
+        dist = np.linalg.norm(c)
+        if not (np.isfinite(R).all() and np.isfinite(dist) and dist > 1e-9):
+            return None, False
+        s = self._s.get(part)
+        #: [Build Q guard] explicit-None test, not truthiness:
+        #: ref_dist=0.0 is a degenerate reference, not "missing".
+        z0 = s["z0"] if s else (ref_dist if ref_dist is not None else dist)
+        if not (np.isfinite(z0) and z0 > 0):
+            return None, False
+        ang = np.arccos(np.clip(self.dirs @ (-R.T @ c / dist), -1, 1))
+        d = int(np.argmin(ang))
+        u = np.log2(dist / z0) / self.z_width
+        z = int(np.floor(u + 0.5))
+        if s is None:
+            self._s[part] = dict(z0=z0, key=(d, z), n=0)
+            return (d, z), True
+        kd, kz = s["key"]
+        if ang[kd] - ang[d] <= self.angle_margin:
+            d = kd
+        if abs(u - kz) <= 0.5 + self.z_margin:
+            z = kz
+        if (d, z) == s["key"]:
+            s["n"] = 0
+            return s["key"], True
+        s["n"] += 1                  # frames outside the key, not frames in one new bin
+        if s["n"] >= self.dwell:
+            s["key"], s["n"] = (d, z), 0
+            return s["key"], True
+        return s["key"], False
+
+    def reset(self):
+        self._s.clear()
+
+
+class PatchMap:
+    """Stable surface patches in the part frame; survives place-ID churn."""
+
+    def __init__(self, radius):
+        self.radius, self._c = radius, {}
+
+    def key(self, part, x):
+        x = np.asarray(x, float)
+        if not np.isfinite(x).all():
             return None
-        return fit_similarity_2d(_p[_m], _c[_m])
-    except Exception:
-        return None
-```
+        centres = self._c.setdefault(part, [])
+        if centres:
+            d = np.linalg.norm(np.stack(centres) - x, axis=1)
+            if d.min() <= self.radius:
+                return int(d.argmin())
+        centres.append(x)
+        return len(centres) - 1
 
-### `p6ext/runner.py:848-890` — _founding_cohort
+    def reset(self):
+        self._c.clear()
 
-```python
-def _founding_cohort(tids, epochs, founded_at, min_n=8):
-    """[Z9.5 CP4] Stage-2 test cohort: pins enrolled at the part's
-    founding frame, window expanded chronologically until the
-    cohort reaches ``min_n`` pins (or exhausts ``tids``).
 
-    Canon is frozen per pin at enrollment, mapped into the part
-    frame (defined at FIRST enrollment) by the RIGID camera pose
-    of that epoch.  Under articulation a pin enrolled late therefore
-    encodes the BENT configuration: mixing epochs in one rigidity
-    test lets the pose fit absorb the deformation (and inflates
-    dof), diluting the chi2 until a real hinge reads 'rigid'
-    forever (test_build_v articulated + test_build_r hinge
-    regressions, bisected to CP1's wider cand admission).  This is
-    the Stage-2 analogue of F15's common-epoch restriction in
-    ``rigidity_2d_test``: one test, one reference snapshot -- the
-    founding one.  Split children inherit same-epoch canon by
-    construction (Build S frame transform), so for them the
-    cohort is simply all pins.  Missing epoch info (hand-built
-    part dicts) falls back to the legacy all-pins cohort."""
-    tids = list(tids)
-    if not tids or not epochs:
-        return tids
-    ep = {t: epochs.get(t, founded_at) for t in tids}
-    if founded_at is None:
-        founded_at = min(ep.values(), key=_epoch_order)
-    groups = {}
-    for t in tids:
-        groups.setdefault(ep[t], []).append(t)
-    chosen = []
-    _epochs_used = 0
-    for e in sorted(groups, key=_epoch_order):
-        # [Phase A3d] fold cap: reaching min_n by folding MANY
-        # later epochs (long tracks whose founding pins died down
-        # to 1-2 survivors) silently re-mixes epochs -- the exact
-        # CP4 failure this helper exists to prevent.  Expansion
-        # is now bounded to the founding epoch + the NEXT one; a
-        # still-small cohort (< min_n, possibly < 4 -> caller
-        # abstains) is honest where a 5-epoch blend is not.
-        if chosen and (len(chosen) >= min_n or _epochs_used >= 2):
-            break
-        chosen.extend(groups[e])
-        _epochs_used += 1
-    return chosen or tids
+class NoveltyLedger:
+    """Per-(part, bin) patch information; top-k so large parts don't dilute."""
+
+    def __init__(self, tau=0.25, prior=1.0, top_k=4):
+        self.tau, self.prior, self.top_k, self._F = tau, prior, top_k, {}
+
+    def gains(self, part, key, info):
+        F = self._F.get((part, key), {})
+        return {p: 0.5 * np.log1p(v / (self.prior + F.get(p, 0.0)))
+                for p, v in info.items() if np.isfinite(v) and v > 0}
+
+    def novel(self, part, key, info):
+        """Patches to count now, or an empty set."""
+        g = self.gains(part, key, info)
+        top = sorted(g.values(), reverse=True)[:self.top_k]
+        if not top or np.mean(top) < self.tau:
+            return set()
+        return {p for p, v in g.items() if v >= self.tau}
+
+    def commit(self, part, key, info, patches):
+        F = self._F.setdefault((part, key), {})
+        for p in patches:
+            F[p] = F.get(p, 0.0) + info[p]
+
+    def reset(self):
+        self._F.clear()
 ```
 
 ### `matching/m70/camera_adapter.py:75-114` — class `CameraPose`
@@ -1468,6 +1576,12 @@ def size_ratio(parent_scale: float, child_scale: float,
     return None
 ```
 
+### `matching/m70/placemap.py:64-64` — const `PLACE_MIN`
+
+```python
+PLACE_MIN: int = 100
+```
+
 ### `matching/m70/salience.py:275-293` — class `CommonFateSocket`
 
 ```python
@@ -1490,6 +1604,19 @@ class CommonFateSocket:
                   and e.a in valid and e.b in valid for i in (e.a, e.b)}
         return cls(tuple(f.place_id for f in flows), bool(valid), MappingProxyType(valid),
                    tuple(sorted(hinges)), 'ok' if valid else 'unobservable_flow')
+```
+
+### `perception/local_difference.py:170-177` — class `DenseField`
+
+```python
+class DenseField:
+    """The field of one image: its nodes plus the maps they were read from."""
+
+    nodes: Tuple[DenseNode, ...]
+    #: per-scale (activity, energy, coherence) maps, for the measurements in
+    #: `coverage`/`stability` and for a test that wants to look at the field.
+    maps: Dict[str, Any] = field(default_factory=dict)
+    stats: Dict[str, Any] = field(default_factory=dict)
 ```
 
 ### caller `p6ext/runner.py:1-17` (references `Evidence`)
@@ -1543,12 +1670,12 @@ from .rigidity import (Persist, reference_cov, rigidity_2d_test,
 from . import partgraph as _partgraph
 from .memory_attention import (AttentionConfig, AttentionVerdict,
                                MemoryAttention, try_snapshot)
-
-#: [Phase A3c] THE frozen sigma convention (px) shared by every
-#: enrollment/reference-uncertainty consumer: the scalar-baseline
+from .attention_cfg import get_attn
+from .ego_cohort import (_ego_similarity_2d, _epoch_order,  # noqa: F401
+                       _founding_cohort)  # noqa: F401
 ```
 
-### caller `p6ext/runner.py:82-110` (references `Lifecycle`)
+### caller `p6ext/runner.py:89-117` (references `Lifecycle`)
 
 ```python
     except Exception:

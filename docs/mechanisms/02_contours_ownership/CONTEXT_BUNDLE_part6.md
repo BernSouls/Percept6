@@ -873,6 +873,40 @@ if TYPE_CHECKING:
         lum = np.asarray(lum, float)
 ```
 
+### caller `p6ext/figure.py:91-119` (references `planes_from_rgb`)
+
+```python
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, Optional, Sequence, Tuple
+import warnings
+
+import numpy as np
+from scipy.ndimage import (binary_closing, binary_dilation,
+                           binary_erosion, binary_fill_holes,
+                           distance_transform_edt, gaussian_filter, label,
+                           sobel, uniform_filter)
+
+from matching.m70.placemap import _rgb_to_lab
+from perception.chain_flanks import planes_from_rgb  # noqa: F401 (re-export; enclosure uses its own)
+from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
+                             CAUSE_MOTION_ONLY, CAUSE_MULTI,
+                             CAUSE_TEXTURE_ONLY, BoundaryLayers)
+from p6ext.enclosure import (_SP_FREE_CACHE, _SP_KAPPA, _SP_K_LAM,  # noqa: F401
+                           _SP_WORK, _diffuse_enclosure,  # noqa: F401
+                           _enclosure_map, _sp_assemble,  # noqa: F401
+                           _texture_ridge)  # noqa: F401  (re-exported; moved Step 1)
+
+# cause code -> reporting barrier weight multiplier (luminance down)
+_CAUSE_W = {
+    CAUSE_MULTI: 1.0,
+    CAUSE_COLOUR_ONLY: 0.85,
+    CAUSE_TEXTURE_ONLY: 0.85,
+    CAUSE_MOTION_ONLY: 0.85,
+```
+
 ### caller `perception/local_difference.py:169-197` (references `planes_from_rgb`)
 
 ```python

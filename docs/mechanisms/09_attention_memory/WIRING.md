@@ -10,9 +10,9 @@
 | `matching/m70/attention_wiring.py` | 229 | pure dry-run wiring helpers (read-only to repo) |
 | `p6ext/adapters.py` | 52 | injection glue (no repo imports) |
 | `p6ext/partgraph.py` | 160 | part-graph bookkeeping |
-| runner slice freeze witnesses | runner.py:3175-3319 | `_freeze_enc_contrast` :3175, `_freeze_fg_motion_frac` :3217 |
-| runner slice provisional seeds | runner.py:3639-3713 | pre-bank cold-start proposals (`_stage_provisional`) |
-| runner slice `_get_attn` | runner.py:1716-1739 | attention config construction (freeze guards :1735-1737) |
+| `p6ext/freeze_witnesses.py` (Step 2) | 159 | `freeze_enc_contrast` :13, `freeze_fg_motion_frac` :56 (runner methods delegate) |
+| `p6ext/provisional_seeds.py` (Step 2) | 86 | `provisional_seed_points` :11 — pre-bank cold-start proposals; `provisional_no_store` guard stays at runner persist block |
+| `p6ext/attention_cfg.py` (Step 2) | 32 | `get_attn` :9 — attention config construction (freeze guards); runner `_get_attn` delegates |
 
 ## Purpose & 3-State Semantics
 

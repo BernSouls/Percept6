@@ -1138,72 +1138,72 @@ from .keyframe import (AnchorResult, KeyframeController, PartObs, Ports,
                        Status, TopDownBelief)
 ```
 
-### caller `p6ext/runner.py:180-208` (references `build_place_map`)
+### caller `p6ext/runner.py:161-189` (references `PLACE_MIN`)
 
 ```python
-        node_positions=restrict(graph.node_positions, nodes))
+    for ch in CHANNELS:
+        g = prev_geoms.get(ch)
+        if g is None or g.view_id != pm.view_id:
+            return False
+        if tuple(g.place_ids) != tuple(pm.place_ids):
+            return False
+    return True
 
 
-def tracked_view_input(prev_graph: Any, image: np.ndarray,
-                       positions: Mapping[Any, Sequence[float]],
-                       keep_ids: Any = None,
-                       live_ids: Any = None,
-                       support_radius: Any = None,
-                       ego_sim: Any = None
-                       ) -> frontend.ViewInput:
-    """Zero-Gabor tracked snapshot: previous graph, moved anchors.
+def fg_mask_from_box(shape, box):
+    """[Build Z9 Part 3] bool fg mask from an (x0, y0, x1, y1) box
+    (half-open, clipped to the frame): the prompted-enrollment
+    box helper.  An empty/out-of-frame box yields an all-False
+    mask, which gated builds abstain on honestly (FgMaskAbstain
+    below PLACE_MIN) rather than cropping or upsampling."""
+    m = np.zeros(shape[:2], dtype=bool)
+    x0, y0, x1, y1 = (int(round(float(v))) for v in box)
+    h, w = m.shape
+    x0, x1 = max(0, min(w, x0)), max(0, min(w, x1))
+    y0, y1 = max(0, min(h, y0)), max(0, min(h, y1))
+    if x1 > x0 and y1 > y0:
+        m[y0:y1, x0:x1] = True
+    return m
 
-    The dense field is EMPTY (no Gabor bank is built); readouts are
-    re-pooled from ``image`` at the moved anchor positions by
-    `build_place_map`.  ``positions`` maps graph node id -> (x, y) in
-    the new frame; nodes absent from the map keep their old anchor
-    (the caller controls the tracked population).
 
-    [Phase B/Addendum-1] position validity: measured updates
-    landing out of frame are NEVER clipped -- the node is marked
-    stale and removed.  Sidecar displacement borrowing is capped
-    at 1 support radius (enrollment geometry); farther points
-    take the ego similarity ``ego_sim`` ((s, R, t) from
-    ``fit_similarity_2d`` on background tracks) instead of a
-    dragged neighbour displacement, and are marked stale when
-    ego abstains (``ego_sim=None``) or the result leaves the
-    frame.  Untracked anchored nodes ego-transform when ego
-    measured (stale if that leaves the frame) and keep the F2
-    legacy position when ego abstains.
+def build_tracked_map(prev_graph: Any, image: np.ndarray,
+                      positions: Mapping[Any, Sequence[float]], *,
+                      view_id: str, object_id: str,
+                      descriptor_version: str = "v1",  # [Part 3] was "v2"
 ```
 
-### caller `p6ext/runner.py:223-251` (references `PLACE_MIN`)
+### caller `p6ext/runner.py:200-228` (references `build_place_map`)
 
 ```python
-    and never feed back as motion evidence.  Ego abstain -> no
-    proposal (legacy prune).
-
-    ``keep_ids`` [Build S]: when given, non-kept nodes are PRUNED
-    from the copied graph (child re-slicing), so the built map
-    cannot carry parent/sibling Places.
-
-    [Build Z9.5 F2] scene-graph population is now LIVE-tracking
-    driven, decoupled from foreground identity: position entries
-    for nodes absent from the previous graph (replenished
-    ``nid < 0`` Shi-Tomasi tracks) are ADDED as live anchors at
-    their current coordinates instead of being silently dropped, and
-    when ``live_ids`` is given, previous-graph nodes explained by
-    NO live track are pruned as genuinely dead -- floored so the
-    remaining anchor count never drops below ``PLACE_MIN`` (an
-    fg-only `positions` dict must never starve the scene graph).
-    Callers that cannot enumerate every live track pass
-    ``live_ids=None`` (legacy: update-only, no prune)."""
-    graph = copy.deepcopy(prev_graph)
-    anchors = getattr(graph.subgraph, "anchor_of_node", None)
-    # [Build Z9.5 CP3 regression fix for CP1 F2] unseen ids are
-    # ADDED only on the live-tracking path (live_ids given, int
-    # track ids from step_frame).  The legacy path restores the
-    # Z9 update-only guard: _reslice_child passes str(nid) keys
-    # that must never be inserted alongside int node ids (mixed
-    # types crashed downstream sorting in build_place_map --
-    # test_build_s reslice regression).
-    _add_new = live_ids is not None
-
+    On the insufficient-candidates `ValueError` from
+    `build_place_map` (zero-Gabor population too small) returns
+    ``(None, prev_geoms, False)`` — an honest abstention the caller
+    must fall back from (e.g. a full `build_place_map`/`load_view`),
+    never a fabricated map.
+    """
+    view_input = tracked_view_input(prev_graph, image, positions,
+                                    live_ids=live_ids,
+                                    support_radius=support_radius,
+                                    ego_sim=ego_sim)
+    try:
+        #: [Part 3] fg_mask/gate_candidates_by_fg_mask were v2-only
+        #: placemap params, deleted with v2; candidate isolation is
+        #: now the tracked graph's job (tracked_view_input keep_ids).
+        pm = build_place_map(
+            "unused", view_id=view_id, object_id=object_id,
+            descriptor_version=descriptor_version,
+            view_input=view_input,
+            region=region, support_radius=support_radius,
+            coverage_fill=bool(coverage_fill),
+            interior_map=interior_map)
+    except ValueError:
+        return None, (dict(prev_geoms) if prev_geoms else None), False
+    if _geoms_reusable(prev_geoms, pm):
+        return pm, dict(prev_geoms), True
+    #: [Part 4] typed STRUCTURE / additive-first / local colour step
+    #: are the sole path in continuity (opt-in params deleted).
+    geoms = build_channel_geometries(pm, "unused",
+                                     view_fields=view_input.fields)
 ```
 
 ### caller `scripts/inspect_channels.py:1-22` (references `build_place_map`)
@@ -2364,7 +2364,7 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            sobel, uniform_filter)
 ```
 
-### caller `p6ext/figure.py:823-851` (references `_rgb_to_lab`)
+### caller `p6ext/figure.py:824-852` (references `_rgb_to_lab`)
 
 ```python
             0.0)
@@ -2398,7 +2398,7 @@ def _lab_of(image) -> Optional[np.ndarray]:
 def _norm01_lum(a) -> Optional[np.ndarray]:
 ```
 
-### caller `p6ext/figure.py:891-919` (references `_rgb_to_lab`)
+### caller `p6ext/figure.py:892-920` (references `_rgb_to_lab`)
 
 ```python
     ``enclosure``: optional precomputed [0,1] dense enclosure map
@@ -2430,4 +2430,106 @@ def _norm01_lum(a) -> Optional[np.ndarray]:
         # raw input (uint8 preserved where given): _rgb01 inside
         # _rgb_to_lab owns the single scale normalisation.
         lab_l, lab_a, lab_b = (np.asarray(c, float)
+```
+
+### caller `p6ext/tracking_view.py:56-84` (references `build_place_map`)
+
+```python
+        node_positions=restrict(graph.node_positions, nodes))
+
+
+def tracked_view_input(prev_graph: Any, image: np.ndarray,
+                       positions: Mapping[Any, Sequence[float]],
+                       keep_ids: Any = None,
+                       live_ids: Any = None,
+                       support_radius: Any = None,
+                       ego_sim: Any = None
+                       ) -> frontend.ViewInput:
+    """Zero-Gabor tracked snapshot: previous graph, moved anchors.
+
+    The dense field is EMPTY (no Gabor bank is built); readouts are
+    re-pooled from ``image`` at the moved anchor positions by
+    `build_place_map`.  ``positions`` maps graph node id -> (x, y) in
+    the new frame; nodes absent from the map keep their old anchor
+    (the caller controls the tracked population).
+
+    [Phase B/Addendum-1] position validity: measured updates
+    landing out of frame are NEVER clipped -- the node is marked
+    stale and removed.  Sidecar displacement borrowing is capped
+    at 1 support radius (enrollment geometry); farther points
+    take the ego similarity ``ego_sim`` ((s, R, t) from
+    ``fit_similarity_2d`` on background tracks) instead of a
+    dragged neighbour displacement, and are marked stale when
+    ego abstains (``ego_sim=None``) or the result leaves the
+    frame.  Untracked anchored nodes ego-transform when ego
+    measured (stale if that leaves the frame) and keep the F2
+    legacy position when ego abstains.
+```
+
+### caller `p6ext/tracking_view.py:99-127` (references `PLACE_MIN`)
+
+```python
+    and never feed back as motion evidence.  Ego abstain -> no
+    proposal (legacy prune).
+
+    ``keep_ids`` [Build S]: when given, non-kept nodes are PRUNED
+    from the copied graph (child re-slicing), so the built map
+    cannot carry parent/sibling Places.
+
+    [Build Z9.5 F2] scene-graph population is now LIVE-tracking
+    driven, decoupled from foreground identity: position entries
+    for nodes absent from the previous graph (replenished
+    ``nid < 0`` Shi-Tomasi tracks) are ADDED as live anchors at
+    their current coordinates instead of being silently dropped, and
+    when ``live_ids`` is given, previous-graph nodes explained by
+    NO live track are pruned as genuinely dead -- floored so the
+    remaining anchor count never drops below ``PLACE_MIN`` (an
+    fg-only `positions` dict must never starve the scene graph).
+    Callers that cannot enumerate every live track pass
+    ``live_ids=None`` (legacy: update-only, no prune)."""
+    graph = copy.deepcopy(prev_graph)
+    anchors = getattr(graph.subgraph, "anchor_of_node", None)
+    # [Build Z9.5 CP3 regression fix for CP1 F2] unseen ids are
+    # ADDED only on the live-tracking path (live_ids given, int
+    # track ids from step_frame).  The legacy path restores the
+    # Z9 update-only guard: _reslice_child passes str(nid) keys
+    # that must never be inserted alongside int node ids (mixed
+    # types crashed downstream sorting in build_place_map --
+    # test_build_s reslice regression).
+    _add_new = live_ids is not None
+
+```
+
+### caller `p6ext/tracking_view.py:276-304` (references `PLACE_MIN`)
+
+```python
+                continue
+            _ox, _oy = anchors[_nid]
+            _e = _ego_xy(float(_ox), float(_oy))
+            if _e is None:
+                continue
+            if not _in_frame(_e[0], _e[1]):
+                _stale.add(_nid)
+                continue
+            anchors[_nid] = _e
+            if node_positions is not None and _nid in node_positions:
+                node_positions[_nid] = _e
+    if live_ids is not None and anchors is not None:
+        _live = set(live_ids)
+        _n_keep = sum(1 for _n in anchors if _n in _live)
+        from matching.m70.placemap import PLACE_MIN as _PLACE_MIN
+        if _n_keep >= int(_PLACE_MIN):
+            _anchored = set(anchors)
+            _dead = [n for n in anchors if n not in _live]
+            # [Phase B/Addendum-2] motion no longer vetoes places:
+            # an anchored-but-idle node (its track read as
+            # background/still this frame) is KEPT when
+            # colour/surface continuity PROPOSES it -- its current
+            # patch colour matches (mean |dRGB| <= 20) a LIVE
+            # anchor within 1 support radius, proposals capped
+            # at 20% of the live count, best matches first
+            # (single step; chained variants flooded ~2000
+            # anchors/frame on cat1 and starved figure seeds --
+            # measured, see commit).  The proposal is
+            # recorded on the graph (b2_proposers); proposed
 ```

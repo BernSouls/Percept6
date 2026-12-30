@@ -176,8 +176,8 @@ def test_b3_fallback_excludes_neutral_abstain():
     enc > 0.5 so B5's neutral 0.5 border abstain is not accepted
     as positive enclosure evidence for provisional seeds."""
     import inspect as _insp
-    import p6ext.runner as _R
-    src = _insp.getsource(_R.Stage1Runner._update_figure_gain)
+    import p6ext.provisional_seeds as _PS  # [Stage 2 Step 2] moved from runner
+    src = _insp.getsource(_PS)
     assert "_ev > 0.5" in src
     assert "_ev >= 0.5" not in src
 

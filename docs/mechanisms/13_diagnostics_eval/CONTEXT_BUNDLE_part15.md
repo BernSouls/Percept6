@@ -1,4 +1,4 @@
-### `p6ext/runner.py:893-6082` — class `Stage1Runner`
+### `p6ext/runner.py:417-5385` — class `Stage1Runner`
 
 ```python
 class Stage1Runner:
@@ -825,29 +825,9 @@ class Stage1Runner:
         return cloud, corr, edges, inlier_ids
 
     def _get_attn(self):
-        #: [Build Z6] lazily-created MemoryAttention (keyframe bank
-        #: + multi-cue verdicts). [Part 4] Z5 bundle sole path: the
-        #: attention object always exists (the disabled-Z5 None
-        #: return and every ``enable_z5_fixes`` gate are deleted).
-        attn = getattr(self, "_attn", None)
-        if attn is None:
-            # [Build Z7b] borderline abstain band 0.04 around
-            # tau_relax_median (library default stays 0.0 = disabled,
-            # preserving the Z6 unit-test contract; the live runner
-            # opts in).  Abstention never relaxes/vetoes on its own:
-            # absence of evidence keeps the legacy coast.
-            # [Build Z7f] freeze_min_info 1.8: the runner also opts
-            # in to the bottom-up information-content floor for
-            # slot-0 freezing (library default 0.0 = disabled),
-            # with the audit's 3-frame coherent-prototype warm-up
-            # (a single rich gated frame no longer freezes slot 0
-            # permanently).  Evidence + rationale in AttentionConfig.
-            attn = MemoryAttention(AttentionConfig(
-                abstain_band=0.04, freeze_min_info=1.8,
-                freeze_warmup_frames=3, freeze_proto_gate=15.0,
-                freeze_min_enc_contrast=0.05))
-            self._attn = attn
-        return attn
+        """Delegate: see p6ext.attention_cfg.get_attn."""
+        return get_attn(self)
+
 
     def _attn_verify_pm(self, pm):
         #: [Build Z6 memory-verified attention] multi-cue verdict
@@ -2238,3 +2218,33 @@ class Stage1Runner:
         onto one surviving track; the pre-U single-nearest rule
         starved Phase B when the nearest node was a dead
         replenishment track.)  Returns {tid: (cur_xy_row, 1.0)}."""
+        obs_uv: Dict[str, Tuple[np.ndarray, float]] = {}
+        if not prev_by_node:
+            return obs_uv
+        _triples = []
+        for tid3 in rest:
+            _hp3 = getattr(self, "_head_place_by_tid", {}).get(tid3)
+            if _hp3 is None:
+                continue
+            _a3 = np.asarray(_hp3.anchor, float)
+            for _nid, _pxy in prev_by_node.items():
+                if _nid not in node_cur:
+                    continue
+                _bd = float(np.hypot(_pxy[0] - _a3[0], _pxy[1] - _a3[1]))
+                if sr > 0 and _bd >= sr:
+                    continue
+                _triples.append((_bd, tid3, _nid))
+        _triples.sort(key=lambda _x: _x[0])
+        _claimed_t: set = set()
+        _claimed_n: set = set()
+        for _bd, tid3, _bn in _triples:
+            if tid3 in _claimed_t or _bn in _claimed_n:
+                continue
+            obs_uv[tid3] = (node_cur[_bn], 1.0)
+            _claimed_t.add(tid3)
+            _claimed_n.add(_bn)
+        return obs_uv
+
+    # ------------------------------------------------------------- one frame
+    def _frame_enc_map(self, arr):
+        """[Build Z8d L7] this frame's enclosure map, computed

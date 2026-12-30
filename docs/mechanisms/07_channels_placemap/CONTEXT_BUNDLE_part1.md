@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
+HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -33,8 +33,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 19: `ext:perception/filters.py:linear_grey`
 - block 20: `ext:perception/filters.py:srgb_to_linear`
 - block 21: `caller:p6ext/runner.py:12`
-- block 22: `caller:p6ext/runner.py:180`
-- block 23: `caller:p6ext/runner.py:223`
+- block 22: `caller:p6ext/runner.py:161`
+- block 23: `caller:p6ext/runner.py:200`
 - block 24: `caller:scripts/inspect_channels.py:1`
 - block 25: `caller:scripts/inspect_channels.py:250`
 - block 26: `caller:scripts/inspect_channels.py:589`
@@ -70,9 +70,12 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 56: `caller:p6ext/consensus.py:68`
 - block 57: `caller:p6ext/consensus.py:547`
 - block 58: `caller:p6ext/figure.py:74`
-- block 59: `caller:p6ext/figure.py:823`
-- block 60: `caller:p6ext/figure.py:891`
-- block 61: `__PINS__`
+- block 59: `caller:p6ext/figure.py:824`
+- block 60: `caller:p6ext/figure.py:892`
+- block 61: `caller:p6ext/tracking_view.py:56`
+- block 62: `caller:p6ext/tracking_view.py:99`
+- block 63: `caller:p6ext/tracking_view.py:276`
+- block 64: `__PINS__`
 
 ### `matching/m70/continuity.py:1-1653`
 

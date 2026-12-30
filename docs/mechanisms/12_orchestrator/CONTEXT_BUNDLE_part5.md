@@ -1,266 +1,3 @@
-### `matching/m70/continuity.py:1552-1653` — def `extract_form_cues`
-
-```python
-def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.15,
-                      surface_convention=None):
-    """surface_convention = (fine_band_idx, coarse_band_idx, phi_is_tilt_axis).
-    In-repo verified bands: fine=0, coarse=2 (placemap surface_maps)."""
-    if not isinstance(geoms, dict):
-        geoms = {g.channel: g for g in geoms}
-    places = {p.place_id: p for p in pm.places}
-    readouts = {r.place_id: r for r in pm.readouts}
-
-    def edges_of(ch):
-        g = geoms.get(ch)
-        return [e for e in g.edges if e.a in places and e.b in places
-                and e.kind in KINDS_BY_CHANNEL[ch]] if g else []
-
-    def coverage(edges):
-        return len({i for e in edges for i in (e.a, e.b)}) / max(len(places), 1)
-
-    B, C, S, T = (edges_of(c) for c in ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE"))
-    out = {}
-
-    junctions = (sum(dict(p.edge_flags).get("vertex_junction", 0) > 0 for p in places.values())
-                 / len(places)) if places else None
-    out["BOUNDARY"] = _form_channel(
-        dict(contour_coherence=_kind_frac(B, "contour_collinear", "contour_cocircular"),
-             vertex_junction_density=junctions), coverage(B))
-
-    #: [Part 3] v1 has no COLOUR abstention flag: every Place in the
-    #: map is measured, so the valid fraction is 1.0 by construction
-    #: (was: v2 width-8 rows gated on colour[7] <= 0.5).
-    valid = set(readouts)
-    CV = [e for e in C if e.a in valid and e.b in valid
-          and e.kind in ("colour_smooth", "contrast_step")]
-    out["COLOUR"] = _form_channel(
-        dict(colour_valid_frac=1.0 if readouts else None,
-             colour_smooth_ratio=_kind_frac(CV, "colour_smooth")),
-        coverage(CV))
-
-    tex, reason = [], "ok"
-    if surface_convention is None:
-        reason = "surface_convention_unspecified"
-    else:
-        fine, coarse, tilt_axis = surface_convention
-        blocked = {i for e in S if e.kind == "texture_boundary" for i in (e.a, e.b)}
-
-        def stats(i):
-            v = readouts[i].surface if i in readouts else ()
-            #: [Part 3] v1-native port (was the v2 width-10 layout:
-            #: band energies [0]/[2], tilt [4:6], coherence [6]).
-            #: v1 SURFACE slots: [24] roughness = std/mean of sector
-            #: activities, [27] coherence, [28:30] canonical tilt
-            #: double-angle.  Fineness := 1/(1+roughness): fine
-            #: texture pools to near-uniform sector activity at
-            #: support scale (roughness -> 0, fineness -> 1); coarse
-            #: blotchy texture concentrates in some sectors
-            #: (roughness large, fineness -> 0).  The convention band
-            #: indices (fine/coarse) are therefore vestigial on v1;
-            #: tilt_axis still selects the axis convention.
-            if len(v) != 33 or i in blocked or v[27] < slant_min_coh:
-                return None
-            c2, s2 = float(v[28]), float(v[29])
-            if math.hypot(c2, s2) < 1e-6:
-                return None
-            fineness = 1.0 / (1.0 + max(float(v[24]), 0.0))
-            # [Build Z fix] tilt double-angle stored rotated into the
-            # place-local frame (placemap: by 2*frame_angle); add
-            # frame_angle back for the image-frame tilt axis.
-            phi = (0.5 * np.arctan2(s2, c2) + float(places[i].frame_angle)
-                   + (0.0 if tilt_axis else np.pi / 2))
-            return fineness, float(v[27]), np.array([np.cos(phi), np.sin(phi)])
-
-        done = set()
-        for e in S:
-            key = frozenset((e.a, e.b))
-            if e.kind not in ("texture_consistent", "shading_continuity") or key in done:
-                continue
-            done.add(key)
-            a, b = stats(e.a), stats(e.b)
-            if a is None or b is None or abs(a[2] @ b[2]) < np.cos(np.radians(30)):
-                continue
-            step = np.subtract(places[e.b].anchor, places[e.a].anchor)
-            norm = np.linalg.norm(step)
-            diff = a[0] - b[0]
-            if (norm == 0 or abs(step @ a[2]) / norm < np.cos(np.radians(45))
-                    or abs(diff) < slant_min_ratio_diff):
-                continue
-            near, far = (e.b, e.a) if diff > 0 else (e.a, e.b)     # finer texture is farther
-            conf = min(a[1], b[1]) * min(1.0, abs(diff) / (2 * slant_min_ratio_diff))
-            tex.append((near, far, float(conf), float(abs(diff))))
-        if not tex:
-            reason = "no_texture_gradient"
-    out["SURFACE"] = _form_channel(
-        dict(surface_fold_frac=_kind_frac(S, "surface_fold")), coverage(S))
-    out["SURFACE"]["texture_order_reason"] = reason
-
-    out["STRUCTURE"] = _form_channel(
-        dict(bilateral_symmetry_frac=_kind_frac(T, "bilateral_symmetry"),
-             containment_frac=_kind_frac(T, "containment"),
-             part_offset_frac=_kind_frac(T, "part_offset")), coverage(T))
-
-    fields = FormCueSummary.__dataclass_fields__
-    flat = {k: v for d in out.values() for k, v in d.items() if k in fields}
-    return out, FormCueSummary(**flat, n_texture_order_edges=len(tex)), tuple(tex)
-```
-
-### `matching/m70/contracts.py:770-856` — class `PlaceMap`
-
-```python
-class PlaceMap:
-    """One view's shared Place map: Places + their four-slot readouts.
-
-    ``centroid``/``extent`` are the perception-derived object frame the
-    scale-normalized storage is measured against; ``support_radius`` is the
-    patch disk (10-15% of the active object extent) every readout was pooled
-    in.  ``places`` and ``readouts`` are parallel, canonical (sorted by
-    place_id), and length-matched -- the shared identity Item 3's four
-    geometries are keyed by.
-    """
-    view_id: str
-    object_id: str
-    centroid: Tuple[float, float]
-    extent: float
-    support_radius: float
-    places: Tuple[Place, ...]
-    readouts: Tuple[PlaceReadouts, ...]
-    colour_constancy: str = "none"
-
-    def __post_init__(self) -> None:
-        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
-            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
-        for name in ("view_id", "object_id"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
-        ext = _finite(self.extent, "extent")
-        if ext <= 0.0:
-            raise ValueError("extent must be > 0, got %r" % (ext,))
-        object.__setattr__(self, "extent", ext)
-        sr = _finite(self.support_radius, "support_radius")
-        if sr <= 0.0:
-            raise ValueError("support_radius must be > 0, got %r" % (sr,))
-        object.__setattr__(self, "support_radius", sr)
-        places = tuple(self.places)
-        reads = tuple(self.readouts)
-        if not places:
-            raise ValueError("places must be non-empty")
-        if len(places) != len(reads):
-            raise ValueError("places/readouts length mismatch: %d vs %d"
-                             % (len(places), len(reads)))
-        order = sorted(range(len(places)), key=lambda i: places[i].place_id)
-        p2 = tuple(places[i] for i in order)
-        r2 = tuple(reads[i] for i in order)
-        seen = set()
-        for p, r in zip(p2, r2):
-            if p.place_id in seen:
-                raise ValueError("duplicate place_id %r" % (p.place_id,))
-            seen.add(p.place_id)
-            if r.place_id != p.place_id:
-                raise ValueError("readouts %r misaligned with place %r"
-                                 % (r.place_id, p.place_id))
-            if p.view_id != self.view_id:
-                raise ValueError("place %r belongs to %r, not this map's %r"
-                                 % (p.place_id, p.view_id, self.view_id))
-        object.__setattr__(self, "places", p2)
-        object.__setattr__(self, "readouts", r2)
-
-    @property
-    def place_ids(self) -> Tuple[str, ...]:
-        return tuple(p.place_id for p in self.places)
-
-    @property
-    def by_id(self) -> Dict[str, Place]:
-        return {p.place_id: p for p in self.places}
-
-    def readout_by_id(self) -> Dict[str, PlaceReadouts]:
-        return {r.place_id: r for r in self.readouts}
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_PLACEMAP, "view_id": self.view_id,
-                "object_id": self.object_id, "centroid": list(self.centroid),
-                "extent": self.extent, "support_radius": self.support_radius,
-                "places": [p.to_dict() for p in self.places],
-                "readouts": [r.to_dict() for r in self.readouts],
-                "colour_constancy": self.colour_constancy}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
-        _schema(d, SCHEMA_PLACEMAP)
-        return cls(view_id=d["view_id"], object_id=d["object_id"],
-                   centroid=tuple(d["centroid"]), extent=d["extent"],
-                   support_radius=d["support_radius"],
-                   places=tuple(Place.from_dict(p) for p in d["places"]),
-                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
-                   colour_constancy=d.get("colour_constancy", "none"))
-```
-
-### `matching/m70/correspondence.py:175-176` — class `NoCorrespondence`
-
-```python
-class NoCorrespondence(ValueError):
-    """No supported shared pose/assignment; no score is available."""
-```
-
-### `matching/m70/correspondence.py:2092-2143` — def `_unified_channel_sum`
-
-```python
-def _unified_channel_sum(by_channel, fuse_channels, channel_curves,
-                         combo_weights, model_prior,
-                         condition_confidence) -> float:
-    """[Build J / L4] Single-multiplication unified channel evidence:
-
-        S = sum_ch model_prior[ch] * condition_confidence[ch]
-                 * combo_weight[ch] * LLR_ch(by_channel[ch])
-
-    over ``fuse_channels`` only (abstained channels contribute nothing --
-    never a fabricated 0.0 agreement penalized by its curve).  Missing
-    prior/confidence/combo entries default to 1.0; a channel without a
-    curve contributes 0.  This is the ONLY weighting in unified mode:
-    vsim channel weights / query-self channel weights / knob scales are
-    NOT multiplied on top (non-stacking contract, unit-tested).
-    """
-    total = 0.0
-    prior_d = model_prior or {}
-    conf_d = condition_confidence or {}
-    combo_d = combo_weights or {}
-    # [Build Z8a.1 #4] sign-split visibility: when the runner
-    # supplies a geometric visibility fraction (condition_confidence
-    # "_visibility" key, STRUCTURE conf already scaled by it), the
-    # STRUCTURE term's negative part is attenuated by vis while its
-    # positive part is restored to the unscaled (vis==1) weight.
-    # Visibility therefore NEVER reduces a positive LLR and only
-    # softens negatives; impostors (no "_visibility" key) are
-    # untouched bit-identically.
-    # [Build Z8d Part 1 #1] the restore now reads the carried
-    # "_visibility_unscaled" sentinel directly (no division), so a
-    # positive STRUCTURE LLR keeps its full vis==1 weight at EVERY
-    # vis in [0, 1] including 0.0; legacy confs without the sentinel
-    # fall back to the guarded w/vis restore.
-    _vis = conf_d.get("_visibility")
-    _vis_unscaled = conf_d.get("_visibility_unscaled")
-    for ch in fuse_channels:
-        curve = channel_curves.get(ch) if channel_curves else None
-        if curve is None:
-            continue
-        llr = float(curve.score(float(by_channel[ch])))
-        w = (float(prior_d.get(ch, 1.0)) * float(conf_d.get(ch, 1.0))
-             * float(combo_d.get(ch, 1.0)))
-        if ch == "STRUCTURE" and _vis is not None and llr > 0.0:
-            if _vis_unscaled is not None:
-                w = (float(prior_d.get(ch, 1.0))
-                     * float(_vis_unscaled)
-                     * float(combo_d.get(ch, 1.0)))
-            else:
-                _v = float(_vis)
-                if 0.0 < _v < 1.0 and float(conf_d.get(ch, 1.0)) > 0.0:
-                    w = w / _v      # restore unscaled positive weight
-        total += w * llr
-    return float(total)
-```
-
 ### `matching/m70/correspondence.py:293-1063` — def `match_pair`
 
 ```python
@@ -1035,12 +772,6 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         "pair_qualities": list(best_diag.get("pair_qualities", ())),
         "candidate_qualities": list(best_diag.get("candidate_qualities", ())),
     }
-```
-
-### `matching/m70/placemap.py:64-64` — const `PLACE_MIN`
-
-```python
-PLACE_MIN: int = 100
 ```
 
 ### `matching/m70/placemap.py:768-812` — def `_rgb_to_lab`
@@ -2009,6 +1740,35 @@ def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
     return anchor
 ```
 
+### `p6ext/attention_cfg.py:9-32` — def `get_attn`
+
+```python
+def get_attn(runner):
+    #: [Build Z6] lazily-created MemoryAttention (keyframe bank
+    #: + multi-cue verdicts). [Part 4] Z5 bundle sole path: the
+    #: attention object always exists (the disabled-Z5 None
+    #: return and every ``enable_z5_fixes`` gate are deleted).
+    attn = getattr(runner, "_attn", None)
+    if attn is None:
+        # [Build Z7b] borderline abstain band 0.04 around
+        # tau_relax_median (library default stays 0.0 = disabled,
+        # preserving the Z6 unit-test contract; the live runner
+        # opts in).  Abstention never relaxes/vetoes on its own:
+        # absence of evidence keeps the legacy coast.
+        # [Build Z7f] freeze_min_info 1.8: the runner also opts
+        # in to the bottom-up information-content floor for
+        # slot-0 freezing (library default 0.0 = disabled),
+        # with the audit's 3-frame coherent-prototype warm-up
+        # (a single rich gated frame no longer freezes slot 0
+        # permanently).  Evidence + rationale in AttentionConfig.
+        attn = MemoryAttention(AttentionConfig(
+            abstain_band=0.04, freeze_min_info=1.8,
+            freeze_warmup_frames=3, freeze_proto_gate=15.0,
+            freeze_min_enc_contrast=0.05))
+        runner._attn = attn
+    return attn
+```
+
 ### `p6ext/consensus.py:91-91` — const `CAUSE_COLOUR_ONLY`
 
 ```python
@@ -2182,4 +1942,299 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         else g_col_pre.astype(np.float32),
         motion_valid=_motion_valid,
     )
+```
+
+### `p6ext/deform.py:108-397` — class `DeformGraph`
+
+```python
+class DeformGraph:
+    def __init__(self, projector, sigma_px=1.0, spacing_frac=0.4, k_skin=3, knn=4,
+                 sigma_edge=0.05, sigma_rot=0.1, sigma_move=0.2,
+                 cut=0.25, join=0.08, k_frames=5):
+        self.proj, self.sigma_px = projector, sigma_px
+        self.frac, self.k_skin, self.knn = spacing_frac, k_skin, knn
+        self.se, self.sr, self.sm = sigma_edge, sigma_rot, sigma_move
+        self.cut, self.join, self.k_frames = cut, join, k_frames
+        self.G = None
+
+    def build(self, points):
+        """Start an anchor epoch. Node layout and scales are frozen until the next build."""
+        ids = sorted(points, key=str)
+        X = np.array([points[i] for i in ids], float)
+        if len(X) < 2 or not np.isfinite(X).all():
+            raise ValueError("need >=2 points with real 3D positions")
+        r = np.linalg.norm(X - X.mean(0), axis=1)
+        self.spacing = self.frac * max(r.max(), 1e-9)
+        sel = [int(r.argmax())]
+        d = np.linalg.norm(X - X[sel[0]], axis=1)
+        while d.max() > self.spacing:                 # farthest point sampling
+            sel.append(int(d.argmax()))
+            d = np.minimum(d, np.linalg.norm(X - X[sel[-1]], axis=1))
+        self.G, self.Q = X[sel].copy(), X[sel].copy()
+        self.R = np.tile(np.eye(3), (len(sel), 1, 1))
+        self.rest = dict(zip(ids, X))
+        self.cut_set, self.count = set(), {}
+        self._reskin()
+
+    def add(self, pid, X_cam):
+        """Newborn attaches by CURRENT-frame (Q) distance -- see
+        [Build Q] note: nearest control node a = argmin ||Q - X_cam||
+        in the CURRENT deformed frame; rest position is
+        G[a] + R[a]^T (X - Q[a]).  A new control node is born only
+        if that rest position is > spacing from every existing
+        node.  After a hinge tear (cut_set), a newborn near the
+        tear therefore attaches to whichever side is currently
+        nearest in the camera frame, which need not be its
+        rest-space neighbour; add() before tearing (or accept the
+        camera-frame semantics).  Edge cases verified in
+        tests/test_build_q.py: M == 1 (single control node, no
+        edges) steps/predicts cleanly; len(E) == 0 (all edges cut)
+        degrades to prior-only motion for unsupported nodes.
+        """
+        X = np.asarray(X_cam, float)
+        if self.G is None or not np.isfinite(X).all():
+            raise ValueError("build first; newborns need a real 3D position")
+        a = int(np.linalg.norm(self.Q - X, axis=1).argmin())
+        rest = self.G[a] + self.R[a].T @ (X - self.Q[a])
+        self.rest[pid] = rest
+        if np.linalg.norm(self.G - rest, axis=1).min() > self.spacing:
+            self.G = np.vstack([self.G, rest])
+            self.Q = np.vstack([self.Q, X])
+            self.R = np.concatenate([self.R, self.R[a:a + 1]])
+        self._reskin()
+
+    def remove(self, ids):
+        for p in ids:
+            self.rest.pop(p, None)
+        self._reskin()
+
+    def predict(self, R, t):
+        self.Q = self.Q @ R.T + t
+        self.R = R @ self.R
+
+    def cut_by_labels(self, labels):
+        """[L15a] Instant, label-driven cuts.  ``labels`` maps track
+        id -> split label (e.g. 0/1 from a confirmed rigidity split).
+        Each labeled track votes for its primary control node
+        ``I[n, 0]`` (fallback: its highest-W skin entry when that
+        weight is zero).  [L15a audit fix] a node that received
+        ZERO primary votes additionally collects fallback votes
+        from labeled tracks whose skin weight ``W[n, k] > 0.1`` at
+        that node -- primary voters are never diluted.  A node's
+        label is the STRICT majority of its votes; a 50/50 node
+        (or a still-voteless node) abstains.
+        Every candidate edge whose endpoints carry differing strict
+        labels joins ``cut_set`` immediately (counters reset to 0)
+        and ``_reskin()`` runs once if anything was added.  The
+        strain-hysteresis join path in :meth:`step` is untouched:
+        a cut added here rejoins only through that same hysteresis.
+
+        Returns the number of edges NEWLY added to ``cut_set``
+        (0 when the graph is unbuilt/degenerate or labels empty).
+        """
+        if self.G is None or len(self.G) <= 1 or not labels:
+            return 0
+        ids = getattr(self, "ids", None)
+        if not ids:
+            return 0
+        votes = {}
+        for n, pid in enumerate(ids):
+            if pid not in labels:
+                continue
+            wrow = self.W[n]
+            if float(wrow[0]) > 0.0:
+                node = int(self.I[n, 0])
+            else:
+                # Highest-W fallback among this track's skin entries.
+                if not np.isfinite(wrow).any() or float(wrow.max()) <= 0.0:
+                    continue
+                node = int(self.I[n, int(np.argmax(wrow))])
+            if not (0 <= node < len(self.G)):
+                continue
+            votes.setdefault(node, {}).setdefault(
+                labels[pid], 0)
+            votes[node][labels[pid]] += 1
+        # [L15a audit fix] fallback votes for voteless nodes only:
+        # strong skin entries (W > 0.1) of labeled tracks whose
+        # primary node is elsewhere still evidence this node's
+        # allegiance, without diluting nodes that have primaries.
+        # (The primary-voted set is snapshotted first: fallback
+        # votes accumulate into `votes` itself.)
+        _primary_nodes = set(votes)
+        for n, pid in enumerate(ids):
+            if pid not in labels:
+                continue
+            wrow = self.W[n]
+            for k in range(wrow.shape[0]):
+                if float(wrow[k]) <= 0.1:
+                    continue
+                node = int(self.I[n, k])
+                if not (0 <= node < len(self.G)) \
+                        or node in _primary_nodes:
+                    continue
+                votes.setdefault(node, {}).setdefault(
+                    labels[pid], 0)
+                votes[node][labels[pid]] += 1
+        node_label = {}
+        for node, counts in votes.items():
+            total = sum(counts.values())
+            lab, cnt = max(counts.items(), key=lambda kv: kv[1])
+            if cnt * 2 > total:      # strict majority; 50/50 abstains
+                node_label[node] = lab
+        added = 0
+        for e in self._pairs():
+            i, j = e
+            if i not in node_label or j not in node_label:
+                continue
+            if node_label[i] == node_label[j]:
+                continue
+            self.count[e] = 0
+            if e not in self.cut_set:
+                self.cut_set.add(e)
+                added += 1
+        if added:
+            self._reskin()
+        return added
+
+    def _pairs(self):
+        """Candidate edges: kNN in REST space."""
+        M = len(self.G)
+        d = np.linalg.norm(self.G[:, None] - self.G[None], axis=2)
+        nb = np.argsort(d, axis=1)[:, 1:self.knn + 1]
+        return sorted({tuple(sorted((a, int(b)))) for a in range(M) for b in nb[a]})
+
+    def _edges(self):
+        return np.array([e for e in self._pairs() if e not in self.cut_set], int).reshape(-1, 2)
+
+    def _reskin(self):
+        M, E = len(self.G), self._edges()
+        A = coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(M, M))
+        label = connected_components(A, directed=False)[1]
+        self.ids = list(self.rest)
+        K = min(self.k_skin, M)
+        self.I = np.zeros((len(self.ids), K), int)
+        self.W = np.zeros((len(self.ids), K))
+        for n, pid in enumerate(self.ids):
+            d = np.linalg.norm(self.G - self.rest[pid], axis=1)
+            comp = np.flatnonzero(label == label[d.argmin()])
+            near = comp[np.argsort(d[comp])][:K]
+            w = np.exp(-(d[near] / self.spacing) ** 2) + 1e-12
+            self.I[n, :len(near)] = near
+            self.W[n, :len(near)] = w / w.sum()
+
+    def _points(self, R, Q, rows):
+        X = np.array([self.rest[self.ids[n]] for n in rows]).reshape(-1, 3)
+        I = self.I[rows]
+        Y = np.einsum("nkij,nkj->nki", R[I], X[:, None] - self.G[I]) + Q[I]
+        return (Y * self.W[rows][..., None]).sum(1)
+
+    def positions(self):
+        rows = np.arange(len(self.ids))
+        return dict(zip(self.ids, self._points(self.R, self.Q, rows)))
+
+    def step(self, obs, aniso_meta=None):
+        """obs: {id: (uv, weight)}. Returns (positions, info).
+
+        [L11; Part 4 sole path] ``aniso_meta`` maps track id ->
+        ``(theta, var_across, var_along, dim)`` (see
+        :func:`_aniso_params`).  When metadata is supplied the
+        per-observation data residual is projected onto the
+        keypoint's (normal, tangent) axes and scaled by
+        ``(sigma_n, sigma_t)`` -- still exactly 2 residual rows per
+        observation, so the sparsity pattern ``S`` below is unchanged.
+        Missing/invalid metadata falls back to the isotropic row for
+        that observation.  (The ``enable_anisotropic_kp`` flag is
+        deleted; meta presence is the switch.)"""
+        # [p6ext audit] the weight must be finite too: an inf/nan
+        # weight passed `> 0` and poisoned the sqrt-weighted solve.
+        o = np.array([n for n, p in enumerate(self.ids) if p in obs and obs[p][1] > 0
+                      and np.isfinite(obs[p][1])
+                      and np.isfinite(obs[p][0]).all()], int)
+        if len(o) == 0:
+            return self.positions(), dict(n_obs=0, prior_driven_frac=1.0)
+        uv = np.array([obs[self.ids[n]][0] for n in o], float)
+        sw = np.sqrt([obs[self.ids[n]][1] for n in o])[:, None]
+        M, G, Q0, R0 = len(self.G), self.G, self.Q.copy(), self.R.copy()
+        E = self._edges()
+        a, b = E[:, 0], E[:, 1]
+        length = np.maximum(np.linalg.norm(G[a] - G[b], axis=1), 1e-9)
+
+        def unpack(x):
+            x = x.reshape(M, 6)
+            return Rotation.from_rotvec(x[:, :3]).as_matrix() @ R0, Q0 + x[:, 3:], x
+
+        def arap(R, Q, i, j):
+            return np.einsum("eij,ej->ei", R[i], G[j] - G[i]) - (Q[j] - Q[i])
+
+        # [L11] per-observation anisotropy params (None = isotropic row).
+        _aniso = [None] * len(o)
+        if aniso_meta:  # [Part 4] meta presence is the switch
+            for r, n in enumerate(o):
+                _aniso[r] = _aniso_params(aniso_meta.get(self.ids[n]),
+                                          self.sigma_px)
+        _use_aniso = any(p is not None for p in _aniso)
+
+        def residual(x):
+            R, Q, d = unpack(x)
+            _res = self.proj.project(self._points(R, Q, o)) - uv
+            if _use_aniso:
+                _data = np.empty_like(_res)
+                for r, _p in enumerate(_aniso):
+                    _w = float(sw[r, 0])
+                    if _p is None:
+                        _data[r] = _res[r] * _w / self.sigma_px
+                    else:
+                        (_nx, _ny), (_tx, _ty), _sn, _st = _p
+                        _data[r, 0] = (_res[r, 0] * _nx
+                                       + _res[r, 1] * _ny) * _w / _sn
+                        _data[r, 1] = (_res[r, 0] * _tx
+                                       + _res[r, 1] * _ty) * _w / _st
+                out = [_data.ravel()]
+            else:
+                out = [(_res * sw / self.sigma_px).ravel()]
+            if len(E):
+                s = (self.se * length)[:, None]
+                rot = Rotation.from_matrix(R[a].transpose(0, 2, 1) @ R[b]).as_rotvec()
+                out.append(np.hstack([arap(R, Q, a, b) / s, arap(R, Q, b, a) / s,
+                                      rot / self.sr]).ravel())
+            out.append(np.hstack([d[:, :3] / self.sr, d[:, 3:] / (self.sm * self.spacing)]).ravel())
+            return np.concatenate(out)
+
+        S = lil_matrix((2 * len(o) + 9 * len(E) + 6 * M, 6 * M), dtype=int)
+        for r, n in enumerate(o):
+            for q in self.I[n][self.W[n] > 0]:
+                S[2 * r:2 * r + 2, 6 * q:6 * q + 6] = 1
+        base = 2 * len(o)
+        for r, e in enumerate(E):
+            for q in e:
+                S[base + 9 * r:base + 9 * r + 9, 6 * q:6 * q + 6] = 1
+        base += 9 * len(E)
+        for q in range(M):
+            S[base + 6 * q:base + 6 * q + 6, 6 * q:6 * q + 6] = 1
+
+        sol = least_squares(residual, np.zeros(6 * M), jac_sparsity=S, loss="huber",
+                            f_scale=1.5, max_nfev=25)
+        self.R, self.Q, _ = unpack(sol.x)
+
+        support = np.zeros(M, int)
+        for n in o:
+            support[self.I[n][self.W[n] > 0.1]] += 1
+        changed = False
+        for e in self._pairs():
+            i, j = e
+            if not (support[i] and support[j]):
+                continue                                  # unobserved: counter frozen
+            ln = max(np.linalg.norm(G[i] - G[j]), 1e-9)
+            strain = max(np.linalg.norm(arap(self.R, self.Q, [i], [j])),
+                         np.linalg.norm(arap(self.R, self.Q, [j], [i]))) / ln
+            flip = strain < self.join if e in self.cut_set else strain > self.cut
+            self.count[e] = self.count.get(e, 0) + 1 if flip else 0
+            if self.count[e] >= self.k_frames:
+                self.cut_set ^= {e}
+                self.count[e] = 0
+                changed = True
+        if changed:
+            self._reskin()
+        return self.positions(), dict(n_obs=len(o),
+                                      prior_driven_frac=float((support < 3).mean()))
 ```

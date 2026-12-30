@@ -2,11 +2,11 @@
 # (owned files + pin tests)
 matching/m70/attention_wiring.py
 p6ext/adapters.py
+p6ext/attention_cfg.py
+p6ext/freeze_witnesses.py
 p6ext/memory_attention.py
 p6ext/partgraph.py
-p6ext/runner.py  # slice :3175-3319
-p6ext/runner.py  # slice :3639-3713
-p6ext/runner.py  # slice :1716-1739
+p6ext/provisional_seeds.py
 tests/test_build_j.py
 tests/test_build_l.py
 tests/test_build_q.py
@@ -19,6 +19,7 @@ tests/test_m70_wiring_smoke.py
 tests/test_new_cues.py
 tests/test_p6ext.py
 tests/test_p6ext_audit_fixes.py
+tests/test_phaseB_figure.py
 tests/test_wiring_contracts.py
 tests/test_z5_fixes.py
 tests/test_z6_attention.py

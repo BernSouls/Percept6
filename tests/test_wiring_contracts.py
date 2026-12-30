@@ -57,6 +57,8 @@ ALLOWED_LAYER_EDGES = {
     ("05_figure", "04_enclosure"),
     ("05_figure", "07_channels_placemap"),
     ("06_motion_ego_rigidity", "00_contracts"),
+    ("06_motion_ego_rigidity", "01_fixed_features"),  # tracking_view DenseField/frontend
+    ("06_motion_ego_rigidity", "07_channels_placemap"),  # tracking_view PLACE_MIN
     ("06_motion_ego_rigidity", "08_similarity_scoring"),  # dorsal:1339 salience socket
     ("06_motion_ego_rigidity", "10_geometry_3d"),
     ("07_channels_placemap", "00_contracts"),

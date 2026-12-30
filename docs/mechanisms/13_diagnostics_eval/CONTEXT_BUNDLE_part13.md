@@ -508,7 +508,7 @@ def split_bg_fg(prev_xy, cur_xy, ages, wh, bg_disp_px=1.0, seed=0,
     return _ret(empty, "abstain_unobservable")
 ```
 
-### `p6ext/figure.py:124-229` — class `FigureConfig`
+### `p6ext/figure.py:125-230` — class `FigureConfig`
 
 ```python
 class FigureConfig:
@@ -619,7 +619,7 @@ class FigureConfig:
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 ```
 
-### `p6ext/figure.py:295-352` — class `SeedFilterConfig`
+### `p6ext/figure.py:296-353` — class `SeedFilterConfig`
 
 ```python
 class SeedFilterConfig:
@@ -682,7 +682,7 @@ class SeedFilterConfig:
     border_fill_share: float = 0.75
 ```
 
-### `p6ext/figure.py:1850-2006` — class `TemporalFigurePersistence`
+### `p6ext/figure.py:1851-2007` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:
@@ -844,7 +844,7 @@ class TemporalFigurePersistence:
         return True
 ```
 
-### `p6ext/figure.py:355-400` — def `border_appearance_modes`
+### `p6ext/figure.py:356-401` — def `border_appearance_modes`
 
 ```python
 def border_appearance_modes(lab_img, shape, cfg=None):
@@ -895,7 +895,7 @@ def border_appearance_modes(lab_img, shape, cfg=None):
     return modes or None
 ```
 
-### `p6ext/figure.py:871-1751` — def `build_figure`
+### `p6ext/figure.py:872-1752` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -1781,7 +1781,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `p6ext/figure.py:403-702` — def `filter_seed_points`
+### `p6ext/figure.py:404-703` — def `filter_seed_points`
 
 ```python
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
@@ -2086,7 +2086,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     return out.astype(np.float64), info
 ```
 
-### `p6ext/figure.py:1768-1774` — def `mask_bbox`
+### `p6ext/figure.py:1769-1775` — def `mask_bbox`
 
 ```python
 def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
@@ -2098,7 +2098,7 @@ def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
     return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
 ```
 
-### `p6ext/figure.py:1754-1765` — def `place_capture_rate`
+### `p6ext/figure.py:1755-1766` — def `place_capture_rate`
 
 ```python
 def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
@@ -2115,7 +2115,7 @@ def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
     return float(np.mean(m[ys, xs]))
 ```
 
-### `p6ext/figure.py:2009-2087` — def `rasterize_depth_order`
+### `p6ext/figure.py:2010-2088` — def `rasterize_depth_order`
 
 ```python
 def rasterize_depth_order(cue, places, shape,
@@ -2199,7 +2199,7 @@ def rasterize_depth_order(cue, places, shape,
     return np.clip(out, -1.0, 1.0).astype(np.float32)
 ```
 
-### `p6ext/figure.py:279-291` — def `seeds_from_points`
+### `p6ext/figure.py:280-292` — def `seeds_from_points`
 
 ```python
 def seeds_from_points(points: Sequence[Tuple[float, float]],

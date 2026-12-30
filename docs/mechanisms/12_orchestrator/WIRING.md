@@ -6,9 +6,9 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `p6ext/runner.py` (minus slices → 06/09) | 6083 total | `Stage1Runner` :893, `step_frame` :4063, `ObjectModel2D` :688, `TrackIDMap` :87 |
+| `p6ext/runner.py` (Step 2: slices extracted to p6ext/tracking_view.py, ego_cohort.py, freeze_witnesses.py, provisional_seeds.py, attention_cfg.py; all re-exported) | 5386 | `Stage1Runner` :417, `TrackIDMap` :87 (method lines shifted after extraction — see bundle) |
 
-Slices owned elsewhere: `tracked_view_input` :183-552 + `_ego_similarity_2d` :589-603 + `_founding_cohort` :848-890 → 06; freeze witnesses :3175-3319 + provisional seeds :3639-3713 + `_get_attn` :1716-1739 → 09. Remainder is this folder.
+Extracted modules (Step 2, re-exported from runner.py): tracking_view/ego_cohort → 06; freeze_witnesses/provisional_seeds/attention_cfg → 09. Stage1Runner/step_frame/ObjectModel2D remainder is this folder.
 
 ## Purpose & 3-State Semantics
 

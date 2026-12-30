@@ -262,7 +262,52 @@ def _texture_ridge(arr: np.ndarray,
     return np.where(nms, ridge, 0.0)
 ```
 
-### caller `p6ext/runner.py:1016-1044` (references `filter_seed_points`)
+### `perception/chain_flanks.py:107-146` — def `planes_from_rgb`
+
+```python
+def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[str, Any]]:
+    #: [Build L / #13 audit] the ``linear_chroma=False`` default is
+    #: DELIBERATE: the lens consumers (lenses/v2.py, lenses/v4.py) and
+    #: tests/test_m57_surface_hue.py call this with the default and
+    #: were built on gamma-coded opponent channels, while
+    #: local_difference._planes passes ``linear_chroma=True``
+    #: explicitly.  Flipping the default here would silently change
+    #: every lens flank plane; consumers that want linear chroma must
+    #: say so (as local_difference does).
+    """The front-end planes, from ONE luminance path, for every flank consumer.
+
+    Before this existed, chain geometry came from
+    `luminance_adapt(opponent_channels(rgb)[..., 0])` while the flank
+    samplers read `compute_opponent_retinex(rgb)['lum_comp']`. Measured
+    directly, those two planes differ by up to 0.95 in absolute value
+    (retinex mean -0.06 / min -0.53 / max 0.87; adapted mean 0.48 / range
+    0.40-0.60). A flank therefore had its contrast measured on a plane the
+    chain it belongs to was never derived from.
+
+    Both now use the SAME adapted luminance, so a flank's two samples and
+    the contour linking them live on one plane. The opponent channels stay
+    raw and signed: `luminance_adapt` is a Weber-regime divisive transform
+    defined for luminance, and applying it to a signed red-green axis would
+    map it into [0,1) and destroy the sign that ownership is computed from.
+    """
+    if rgb is None:
+        return None
+    a = np.asarray(rgb)
+    if a.ndim != 3 or a.shape[-1] < 3:
+        return None
+    if a.dtype == np.uint8:
+        a = a.astype(np.float32) / 255.0
+    from perception.filters import luminance_adapt, opponent_channels
+    opp = opponent_channels(a.astype(np.float32), linear_chroma=linear_chroma)
+    lum = luminance_adapt(opp[..., 0])
+    if np.asarray(lum).ndim != 2 or np.asarray(lum).size == 0:
+        return None
+    return {"lum": np.asarray(lum, dtype=np.float64),
+            "rg": np.asarray(opp[..., 1], dtype=np.float64),
+            "by": np.asarray(opp[..., 2], dtype=np.float64)}
+```
+
+### caller `p6ext/runner.py:540-568` (references `filter_seed_points`)
 
 ```python
         self._pred2d: Dict[Any, Tuple[float, float]] = {}
@@ -296,7 +341,7 @@ def _texture_ridge(arr: np.ndarray,
         #:    are never mutated).  The correspondence/memory APIs
 ```
 
-### caller `p6ext/runner.py:3337-3365` (references `filter_seed_points`)
+### caller `p6ext/runner.py:2705-2733` (references `filter_seed_points`)
 
 ```python
         if _attn is None:
@@ -330,7 +375,7 @@ def _texture_ridge(arr: np.ndarray,
         # front (before every early return): it is re-added below
 ```
 
-### caller `p6ext/runner.py:3366-3394` (references `seeds_from_points`)
+### caller `p6ext/runner.py:2734-2762` (references `seeds_from_points`)
 
 ```python
         # only when this frame's witnessed points are non-empty --

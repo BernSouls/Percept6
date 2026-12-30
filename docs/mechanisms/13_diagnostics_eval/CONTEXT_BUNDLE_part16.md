@@ -1,33 +1,3 @@
-        obs_uv: Dict[str, Tuple[np.ndarray, float]] = {}
-        if not prev_by_node:
-            return obs_uv
-        _triples = []
-        for tid3 in rest:
-            _hp3 = getattr(self, "_head_place_by_tid", {}).get(tid3)
-            if _hp3 is None:
-                continue
-            _a3 = np.asarray(_hp3.anchor, float)
-            for _nid, _pxy in prev_by_node.items():
-                if _nid not in node_cur:
-                    continue
-                _bd = float(np.hypot(_pxy[0] - _a3[0], _pxy[1] - _a3[1]))
-                if sr > 0 and _bd >= sr:
-                    continue
-                _triples.append((_bd, tid3, _nid))
-        _triples.sort(key=lambda _x: _x[0])
-        _claimed_t: set = set()
-        _claimed_n: set = set()
-        for _bd, tid3, _bn in _triples:
-            if tid3 in _claimed_t or _bn in _claimed_n:
-                continue
-            obs_uv[tid3] = (node_cur[_bn], 1.0)
-            _claimed_t.add(tid3)
-            _claimed_n.add(_bn)
-        return obs_uv
-
-    # ------------------------------------------------------------- one frame
-    def _frame_enc_map(self, arr):
-        """[Build Z8d L7] this frame's enclosure map, computed
         once and cached identity-keyed on the frame array (the
         freeze witness and _update_figure_gain share it within
         the frame; a new frame array always misses).  Raw layers
@@ -44,150 +14,14 @@
         return _enc
 
     def _freeze_enc_contrast(self, snap):
-        """[Build Z8d L7] same-frame pre-pop enclosure contrast
-        at candidate snapshot anchors: median enc_map at anchors
-        minus the 2px frame-border median.  None (witness absent,
-        never a deferral) when the current frame or anchors are
-        unavailable or anything raises."""
-        try:
-            _arr = getattr(self, "_image", None)
-            if _arr is None or snap is None:
-                return None
-            _arr = np.asarray(_arr)
-            _pts = np.asarray(getattr(snap, "anchors", None), float)
-            if _pts.ndim != 2 or len(_pts) == 0:
-                return None
-            _enc = self._frame_enc_map(_arr)
-            _xi = np.clip(_pts[:, 0].round().astype(int),
-                          0, _enc.shape[1] - 1)
-            _yi = np.clip(_pts[:, 1].round().astype(int),
-                          0, _enc.shape[0] - 1)
-            _border = np.concatenate([
-                _enc[:2].ravel(), _enc[-2:].ravel(),
-                _enc[:, :2].ravel(), _enc[:, -2:].ravel()])
-            # [Cleanup-5] B5 border can't-tell is encoded as the
-            # neutral 0.5 (exact float).  Both medians here were
-            # abstain-dominated (border band is ALL abstain;
-            # anchors near the border abstain too), collapsing
-            # the contrast to exactly 0.0 and deferring slot-0
-            # freeze forever (measured pro cat1: contrast 0.093
-            # at t1 then 0.0 t3+; bank never formed vs baseline
-            # freeze t5).  Exclude abstains from BOTH medians --
-            # can't-tell is absent evidence, in EITHER term; a
-            # side with no measured pixels returns None (witness
-            # absent, never a deferral -- existing semantics).
-            _avals = _enc[_yi, _xi]
-            _avals = _avals[_avals != 0.5]
-            _bvals = _border[_border != 0.5]
-            if not len(_avals) or not len(_bvals):
-                return None
-            return float(np.median(_avals) - np.median(_bvals))
-        except Exception:
-            return None
+        """Delegate: see p6ext.freeze_witnesses.freeze_enc_contrast."""
+        return freeze_enc_contrast(self._image, self._frame_enc_map, snap)
 
     def _freeze_fg_motion_frac(self, snap, prev_pos=None, cur_pos=None):
-        """[L7 audit] Fraction of snapshot anchors mapped to a
-        track that ACTUALLY MOVED this frame (>= 0.5 px).
+        """Delegate: see p6ext.freeze_witnesses.freeze_fg_motion_frac."""
+        return freeze_fg_motion_frac(
+            snap, prev_pos, cur_pos, getattr(self, "_last_ego_T", None))
 
-        Each anchor takes its nearest ``cur_pos`` track within
-        the snapshot support radius; the anchor counts only when
-        that track is present in BOTH ``prev_pos`` and
-        ``cur_pos`` with displacement >= 0.5 px -- ego-compensated
-        (``cur - (s*prev@R.T + t)``) when ``self._last_ego_T`` is
-        valid, raw otherwise.  ``_last_ego_T`` is cleared at
-        ``step_frame`` entry and stashed mid-frame, so a non-None
-        value seen here (inside ``_update_ordinal_cues``, later
-        the same frame) is this frame's transform -- never a
-        stale t-1 ego.  Proximity alone NEVER counts: static
-        tracks (0 px/frame) yield 0.0 and cannot rescue a low
-        enclosure contrast.  Returns None (never rescues on
-        unmeasured motion) when anchors are unavailable or
-        ``prev_pos``/``cur_pos`` is missing/empty."""
-        try:
-            if snap is None:
-                return None
-            _pts = np.asarray(getattr(snap, "anchors", None), float)
-            if _pts.ndim != 2 or len(_pts) == 0:
-                return None
-            if not prev_pos or not cur_pos:
-                return None
-            # Ego model (same parsing/validation as the L2b
-            # parallax consumer): array (3, 2) -> (s, R, t), else
-            # a (s, R, t) tuple.  Anything malformed/non-finite
-            # falls back to raw displacement.
-            _ego = None
-            _T = getattr(self, "_last_ego_T", None)
-            if _T is not None:
-                try:
-                    if isinstance(_T, np.ndarray) and _T.shape == (3, 2):
-                        _s_e = float(np.linalg.norm(_T[0]))
-                        _R_e = np.asarray(_T[:2], float) / max(_s_e, 1e-9)
-                        _t_e = np.asarray(_T[2], float).reshape(-1)
-                    else:
-                        _s_e = float(_T[0])
-                        _R_e = np.asarray(_T[1], float)
-                        _t_e = np.asarray(_T[2], float).reshape(-1)
-                    if (_s_e > 1e-6 and math.isfinite(_s_e)
-                            and _R_e.shape == (2, 2)
-                            and _t_e.shape == (2,)
-                            and np.isfinite(_R_e).all()
-                            and np.isfinite(_t_e).all()):
-                        _ego = (_s_e, _R_e, _t_e)
-                except (TypeError, ValueError, AttributeError,
-                        IndexError):
-                    _ego = None
-            # Per-track motion residual for tracks in BOTH dicts.
-            _moving = {}
-            for _tid in cur_pos:
-                if _tid not in prev_pos:
-                    continue
-                try:
-                    _pv = np.asarray(prev_pos[_tid], float).reshape(-1)
-                    _cv = np.asarray(cur_pos[_tid], float).reshape(-1)
-                    if _pv.size < 2 or _cv.size < 2:
-                        continue
-                    _pv, _cv = _pv[:2], _cv[:2]
-                    if not (np.isfinite(_pv).all()
-                            and np.isfinite(_cv).all()):
-                        continue
-                    if _ego is not None:
-                        _s_e, _R_e, _t_e = _ego
-                        _res = float(np.linalg.norm(
-                            _cv - (_s_e * (_pv @ _R_e.T) + _t_e)))
-                    else:
-                        _res = float(np.linalg.norm(_cv - _pv))
-                    _moving[_tid] = _res >= 0.5
-                except (TypeError, ValueError, AttributeError,
-                        IndexError):
-                    continue
-            # Current-frame track positions for anchor matching.
-            _tids = []
-            _txy = []
-            for _tid, _xy in cur_pos.items():
-                try:
-                    _v = np.asarray(_xy, float).reshape(-1)
-                    if _v.size < 2 or not np.isfinite(_v[:2]).all():
-                        continue
-                    _tids.append(_tid)
-                    _txy.append(_v[:2])
-                except (TypeError, ValueError, AttributeError,
-                        IndexError):
-                    continue
-            if not _tids:
-                return None
-            _txy = np.asarray(_txy, float)
-            _sr = float(getattr(snap, "support_radius", 0.0) or 0.0)
-            _tol = _sr if _sr > 0 else 28.0
-            _d = np.linalg.norm(_pts[:, None, :] - _txy[None, :, :],
-                                axis=2)
-            _near = _d.argmin(axis=1)
-            _hit = np.zeros(len(_pts), bool)
-            for _i in range(len(_pts)):
-                if float(_d[_i, _near[_i]]) <= _tol:
-                    _hit[_i] = bool(_moving.get(_tids[_near[_i]], False))
-            return float(_hit.mean())
-        except (TypeError, ValueError, AttributeError, IndexError):
-            return None
 
     def _l7_slot0_tick(self):
         """[L7 completion] once-per-frame provisional slot-0
@@ -508,82 +342,17 @@
             except Exception:
                 self._static_matched_pts = np.zeros((0, 2))
         # [Phase B/Addendum-3] provisional motion seeds (pre-bank
-        # cold start): with no bank anchor every pool above is
-        # empty and the figure abstains until first freeze.  Motion
-        # instead PROPOSES independently-moving track positions
-        # (fg rows whose displacement residual vs the frame median
-        # -- the ego proxy -- is >= 1.5px; split-abstain frames
-        # transport an all-fg row set, so the residual, not the
-        # split, decides here).  The seed filter still checks
-        # enclosure/border/Lab; a provisional pop is labelled and
-        # NEVER writes persist memory or its colour prototype
-        # (guard at the persist block below).
+        # cold start) — extracted verbatim logic lives in
+        # p6ext.provisional_seeds.provisional_seed_points; the
+        # provisional_no_store guard at the persist block below
+        # stays in this method, visible at the call site's flow.
         _stage_provisional = 0
         if not pools and (attn is None or not attn.has_anchor):
-            _lbt = getattr(self, "_last_bg_tracks", None)
-            if _lbt is not None:
-                try:
-                    _pv = np.asarray(_lbt[0], float)
-                    _cv = np.asarray(_lbt[1], float)
-                    _bgv = np.asarray(_lbt[2], bool)
-                    _fin = (np.isfinite(_pv).all(1)
-                            & np.isfinite(_cv).all(1))
-                    if _fin.any() and len(_pv) == len(_cv):
-                        _disp = _cv - _pv
-                        _med = np.median(_disp[_fin], axis=0)
-                        _res = np.linalg.norm(_disp - _med, axis=1)
-                        _sel = _fin & (~_bgv) & (_res >= 1.5)
-                        _pts_p = _cv[_sel].copy()
-                        _res_p = _res[_sel]
-                        if len(_pts_p) > 250:
-                            _top = np.argsort(-_res_p)[:250]
-                            _pts_p = _pts_p[_top]
-                        if len(_pts_p) < 3:
-                            # [Phase B/Addendum-3 fix] no
-                            # independent motion this frame (cat1
-                            # t15: residuals ~0.06px -- the split
-                            # abstained for the same reason).
-                            # Motion's honest output is can't-tell:
-                            # propose the fg rows by figure's OWN
-                            # enclosure measurement (top-150 with
-                            # enc > 0.5 STRICT; measured cat1 t15:
-                            # GT tracks 94% >= 0.5 vs background
-                            # 29%), still labelled provisional; the
-                            # seed filter re-checks enclosure/
-                            # border/Lab.  [Cleanup-1] STRICT >:
-                            # B5 encodes border can't-tell as the
-                            # neutral 0.5, which must NOT count as
-                            # positive enclosure evidence here.
-                            # (Proposing all rows flooded 79% of
-                            # the frame -- measured, rejected.)
-                            _rows = _cv[_fin & (~_bgv)]
-                            if len(_rows) and enc_map is not None:
-                                _rx = np.clip(np.round(
-                                    _rows[:, 0]).astype(int), 0, w - 1)
-                                _ry = np.clip(np.round(
-                                    _rows[:, 1]).astype(int), 0, h - 1)
-                                _ev = np.asarray(
-                                    enc_map, float)[_ry, _rx]
-                                _keep_r = _ev > 0.5  # [Cleanup-1] excludes B5 0.5 abstain
-                                _rows = _rows[_keep_r]
-                                _ev = _ev[_keep_r]
-                                if len(_rows) > 150:
-                                    _rows = _rows[
-                                        np.argsort(-_ev)[:150]]
-                                _pts_p = _rows.copy()
-                            else:
-                                _pts_p = _rows.copy()
-                        if len(_pts_p):
-                            _inb = ((_pts_p[:, 0] >= 0)
-                                    & (_pts_p[:, 0] < w)
-                                    & (_pts_p[:, 1] >= 0)
-                                    & (_pts_p[:, 1] < h))
-                            _pts_p = _pts_p[_inb]
-                        if len(_pts_p) >= 3:
-                            _stage_provisional = int(len(_pts_p))
-                            pools.append((_pts_p, None, "provisional"))
-                except Exception:
-                    pass
+            _pts_p = provisional_seed_points(
+                getattr(self, "_last_bg_tracks", None), enc_map, w, h)
+            if _pts_p is not None:
+                _stage_provisional = int(len(_pts_p))
+                pools.append((_pts_p, None, "provisional"))
         kept = np.zeros((0, 2), float)
         finfo: Dict[str, object] = {"reason": "empty_candidates"}
         origins_kept = set()
@@ -2108,3 +1877,228 @@
             try:
                 _sz = float(sigma_z)
                 if (_sz > 0 and np.isfinite(_sz)
+                        and _P_cam[2] > 1e-9 and np.isfinite(_P_cam).all()):
+                    _f_used = (float(self.focal_px) if self.focal_px
+                               else (max(float(self._pm.extent), 1.0)
+                                     if self._pm is not None else 0.0))
+                    if _f_used > 0:
+                        _ray = _P_cam / _P_cam[2]
+                        _lat = (_P_cam[2] * SIGMA_FLOOR_PX / _f_used) ** 2
+                        _C_cam = (_sz ** 2) * np.outer(_ray, _ray)
+                        _C_cam[0, 0] += _lat
+                        _C_cam[1, 1] += _lat
+                        _R_ep = getattr(self, "_prev_R", None)
+                        if isinstance(_R_ep, str):
+                            _R_ep = getattr(self, "_cur_R", None)
+                        _M = (np.array(part["R_ref"], float)
+                              @ (np.eye(3) if _R_ep is None
+                                 else np.array(_R_ep, float).T))
+                        part.setdefault("cov_ref", {})[tid] = \
+                            _M @ _C_cam @ _M.T
+            except Exception:
+                pass
+        self._track_part[tid] = pid
+
+    def _backproject(self, place: Any, z: float) -> np.ndarray:
+        """Pixel anchor + depth -> camera-frame 3D point."""
+        h, w = self._image.shape[:2]
+        cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
+        f = self.focal_px if self.focal_px else max(float(self._pm.extent), 1.0)
+        return np.array([(place.anchor[0] - cx) * z / f,
+                         (place.anchor[1] - cy) * z / f, float(z)], float)
+
+    def _to_part_frame(self, P: np.ndarray, part: Dict[str, Any],
+                       R: Any = "cur", t: Any = "cur") -> np.ndarray:
+        """Camera point taken at some epoch -> part (reference) frame.
+        R/t default to the current step's extrinsic; pass the previous
+        step's (_prev_R/_prev_t) for previous-epoch measurements."""
+        if isinstance(R, str):
+            R = getattr(self, "_cur_R", None)
+        if isinstance(t, str):
+            t = getattr(self, "_cur_t", None)
+        Pw = P if R is None else np.array(R, float).T @ (P - np.array(t, float))
+        Rr = part.get("R_ref")
+        if Rr is None:
+            return Pw
+        Rr = np.array(Rr, float)
+        C_ref = -Rr.T @ np.array(part.get("t_ref", np.zeros(3)), float)
+        return Rr @ (Pw - C_ref)
+
+    @staticmethod
+    def _frame_to_world(X: np.ndarray, part: Dict[str, Any]) -> np.ndarray:
+        Rr = np.array(part.get("R_ref", np.eye(3)), float)
+        tr = np.array(part.get("t_ref", np.zeros(3)), float)
+        return Rr.T @ np.asarray(X, float) + (-Rr.T @ tr)
+
+    @staticmethod
+    def _world_to_frame(Pw: np.ndarray, part: Dict[str, Any]) -> np.ndarray:
+        Rr = np.array(part.get("R_ref", np.eye(3)), float)
+        tr = np.array(part.get("t_ref", np.zeros(3)), float)
+        return Rr @ (np.asarray(Pw, float) - (-Rr.T @ tr))
+
+    def _assemble_part_obs(self, records, part_id, R_cam_part, c_cam,
+                           parallax, ref_dist):
+        """Group step records by current part. Unpartitioned records go
+        to the primary part ('root'); children keep their pose inputs
+        verbatim so Phase A/B selection is unchanged.
+
+        [Build S] split children carry their OWN pinned
+        (R_cam_part, c_cam) = (R_ref, t_ref) into ViewBins -- the
+        frame-level extrinsic describes the root part, and feeding
+        it to children made their bins track the root's viewpoint.
+        Anchor-predicted Drift residuals ride along per track."""
+        groups: Dict[str, List] = {}
+        for rec in records:
+            groups.setdefault(self._track_part.get(rec[0], part_id), []).append(rec)
+        out = []
+        for pid, recs in groups.items():
+            info = {tid: w for tid, w, _r, _c in recs}
+            residual = {tid: r for tid, _w, r, _c in recs}
+            canon = {tid: c for tid, _w, _r, c in recs if c is not None}
+            _dbt = getattr(self, "_drift_by_tid", {}) or {}
+            # [Build Y] honour the Build X abstention: tids absent
+            # from _drift_by_tid (ego unobservable / no head place)
+            # stay ABSENT here.  The previous `else r` fallback
+            # silently reintroduced the post-L2 residual (already
+            # deform-absorbed), negating the abstention and
+            # understating drift on unobservable streaks.
+            # Drift.update iterates dict items, so absence ==
+            # abstention (keyframe.Drift contract).
+            drift = {tid: _dbt[tid] for tid, _w, _r, _c in recs
+                     if tid in _dbt}
+            R_use, c_use, rd_use = R_cam_part, c_cam, ref_dist
+            centry = self._parts.get(pid)
+            if pid != part_id and centry is not None \
+                    and centry.get("R_ref") is not None:
+                # [Build V] LIVE camera-to-child extrinsic (mirrors
+                # _stage2_test_part's R0/t0), so ViewBins bins the
+                # child's viewpoint as the camera orbits.  Was the
+                # constant split-epoch (R_ref, t_ref): one frozen
+                # bin forever.  Pinned pair only as no-extrinsic
+                # fallback.
+                _Rcur = getattr(self, "_cur_R", None)
+                _tcur = getattr(self, "_cur_t", None)
+                _Rr = np.array(centry["R_ref"], float)
+                _tr = np.array(centry.get("t_ref", np.zeros(3)), float)
+                if _Rcur is not None:
+                    _R0 = np.array(_Rcur, float) @ _Rr.T
+                    _t0 = (np.zeros(3) if _tcur is None
+                           else np.array(_tcur, float) - _R0 @ _tr)
+                    R_use, c_use = _R0, _t0
+                    _cn = float(np.linalg.norm(_t0))
+                    rd_use = _cn if _cn > 1e-9 else ref_dist
+                else:
+                    R_use = _Rr
+                    c_use = _tr
+                    _cn = float(np.linalg.norm(c_use))
+                    rd_use = _cn if _cn > 1e-9 else None
+            # [Build V] per-part caller-pose parallax: a split
+            # child's anchor origin is its own (reset on ITS
+            # acceptance), not the root frame's.
+            par_use = parallax
+            if pid != part_id:
+                _ad = getattr(self, "_par_R_anchor", None)
+                _anch_c = _ad.get(pid) if isinstance(_ad, dict) else None
+                _Rc2 = getattr(self, "_cur_R", None)
+                if _anch_c is not None and _Rc2 is not None \
+                        and self._valid_rotation(_Rc2):
+                    par_use = self._rot_angle(_Rc2, _anch_c)
+            out.append(PartObs(part_id=pid, info=info, residual_px=residual,
+                               R_cam_part=R_use, c_cam=c_use,
+                               canon=canon, parents={}, J_new=None,
+                               parallax_rad=par_use, ref_dist=rd_use,
+                               drift_residual_px=drift))
+        return out
+
+    # ================= [Build S Stage 3] =================
+    # Part-relational graph matching over CONFIRMED Stage-2 parts'
+    # frozen canonical 3D clouds.  Geometry only -- no appearance,
+    # no L5 stacking: scores land in stage3_scores/stage3_log and
+    # Evidence.totals() is untouched.  Functional/affordance (L6c)
+    # is abstained (logged as None), never fabricated.
+    @staticmethod
+    def _stage3_top(clouds: List[np.ndarray]) -> Optional[int]:
+        """Index of the unambiguous anisotropic (flat) part, else None.
+
+        Mirrors partgraph.build's polarity gate (ev[2]/ev[1] <
+        plane_ratio): with zero or several candidates the top is
+        ambiguous and polarity abstains (top=None)."""
+        cands = []
+        for i, X in enumerate(clouds):
+            if len(X) < 2:
+                continue
+            ev = np.maximum(np.linalg.eigvalsh(
+                np.cov((X - X.mean(0)).T))[::-1], 1e-12)
+            if len(ev) >= 3 and ev[1] > 0 and ev[2] / ev[1] < 0.2:
+                cands.append(i)
+        return cands[0] if len(cands) == 1 else None
+
+    def _stage3_update(self, view_id: str) -> None:
+        """Rebuild the part graph when the confirmed part set changes
+        and match it against the previous graph (dustbin z).
+
+        Abstentions are logged, never forced: <2 usable parts (each
+        >=2 finite canon points, so np.cov is never NaN from a
+        singleton) -> no graph; first graph -> no match yet."""
+        sig = tuple(sorted((pid, len(part.get("canon", {}) or {}))
+                           for pid, part in self._parts.items()))
+        if sig == self._stage3_sig:
+            return
+        self._stage3_sig = sig
+        clouds, pids = [], []
+        for pid in sorted(self._parts):
+            pts = self._parts[pid].get("canon") or {}
+            if len(pts) < 2:
+                continue
+            X = np.array(list(pts.values()), float)
+            if X.ndim == 2 and X.shape[1] == 3 and np.isfinite(X).all():
+                # [Build V] canon clouds live in SPLIT-EPOCH part
+                # frames (part:a pinned at t_split_1, part:b:a at
+                # t_split_2) -- feeding them raw collapsed centroid
+                # separations and compared rotated axes across
+                # camera epochs.  Express every cloud in the common
+                # root/world frame first.
+                X = np.array([self._frame_to_world(x, self._parts[pid])
+                              for x in X], float)
+                clouds.append(X)
+                pids.append(pid)
+        if len(clouds) < 2:
+            if not self._stage3_abstained:
+                self.stage3_log.append({"kind": "partgraph_abstain",
+                                        "why": "fewer_than_2_parts",
+                                        "view_id": view_id,
+                                        "functional": None})
+                self._stage3_abstained = True
+            self._stage3_prev_graph = None
+            self._stage3_prev_pids = None
+            return
+        self._stage3_abstained = False
+        top = self._stage3_top(clouds)
+        graph = _partgraph.build(clouds, top=top)
+        entry: Dict[str, Any] = {"kind": "partgraph", "view_id": view_id,
+                                 "parts": list(pids), "top": top,
+                                 "score": None, "pairs": None,
+                                 "functional": None}
+        if self._stage3_prev_graph is not None:
+            try:
+                score, pairs = _partgraph.match(
+                    self._stage3_prev_graph, graph, self.stage3_z,
+                    gamma=self.stage3_gamma)
+                entry["score"] = float(score)
+                entry["pairs"] = [list(map(int, pr)) for pr in pairs]
+                entry["prev_parts"] = list(self._stage3_prev_pids or [])
+                self.stage3_scores[view_id] = float(score)
+            except Exception as exc:  # graph abstention, never crash
+                entry["error"] = repr(exc)
+        self.stage3_log.append(entry)
+        self._stage3_prev_graph = graph
+        self._stage3_prev_pids = list(pids)
+
+    def _stage2_check(self, view_id: str, z_by_place: Dict[str, float],
+                      records) -> None:
+        """Run the rigidity + seam + Persist machinery for step_frame.
+
+        Abstention discipline (never force a split): unknown
+        observable_z, n<4, degenerate scatter, or orthographic with
+        relief_px None or exceeding sigma -> 'unknown'. A split only
+        fires once Persist(n=3) confirms 'non_rigid' AND seam_test

@@ -102,28 +102,11 @@
     "p6ext/projectors.py",
     "p6ext/rigidity.py",
     "p6ext/stage0b.py",
-    "p6ext/views.py"
+    "p6ext/views.py",
+    "p6ext/tracking_view.py",
+    "p6ext/ego_cohort.py"
    ],
-   "slices": [
-    {
-     "path": "p6ext/runner.py",
-     "start": 183,
-     "end": 552,
-     "label": "tracked_view_input incl. B2 colour-continuity proposals"
-    },
-    {
-     "path": "p6ext/runner.py",
-     "start": 589,
-     "end": 603,
-     "label": "_ego_similarity_2d"
-    },
-    {
-     "path": "p6ext/runner.py",
-     "start": 848,
-     "end": 890,
-     "label": "_founding_cohort"
-    }
-   ]
+   "slices": []
   },
   "07_channels_placemap": {
    "files": [
@@ -152,28 +135,12 @@
     "matching/m70/attention_wiring.py",
     "p6ext/adapters.py",
     "p6ext/memory_attention.py",
-    "p6ext/partgraph.py"
+    "p6ext/partgraph.py",
+    "p6ext/freeze_witnesses.py",
+    "p6ext/provisional_seeds.py",
+    "p6ext/attention_cfg.py"
    ],
-   "slices": [
-    {
-     "path": "p6ext/runner.py",
-     "start": 3175,
-     "end": 3319,
-     "label": "freeze witnesses (_freeze_enc_contrast, _freeze_fg_motion_frac)"
-    },
-    {
-     "path": "p6ext/runner.py",
-     "start": 3639,
-     "end": 3713,
-     "label": "provisional pre-bank seed proposals"
-    },
-    {
-     "path": "p6ext/runner.py",
-     "start": 1716,
-     "end": 1739,
-     "label": "_get_attn (attention config construction)"
-    }
-   ]
+   "slices": []
   },
   "10_geometry_3d": {
    "files": [

@@ -1,4 +1,4 @@
-### `p6ext/runner.py:1-6083`
+### `p6ext/runner.py:1-5386`
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live
@@ -47,6 +47,13 @@ from .rigidity import (Persist, reference_cov, rigidity_2d_test,
 from . import partgraph as _partgraph
 from .memory_attention import (AttentionConfig, AttentionVerdict,
                                MemoryAttention, try_snapshot)
+from .attention_cfg import get_attn
+from .ego_cohort import (_ego_similarity_2d, _epoch_order,  # noqa: F401
+                       _founding_cohort)  # noqa: F401
+from .freeze_witnesses import (freeze_enc_contrast,  # noqa: F401
+                               freeze_fg_motion_frac)  # noqa: F401
+from .provisional_seeds import provisional_seed_points
+from .tracking_view import _restrict_graph_nodes, tracked_view_input  # noqa: F401
 
 #: [Phase A3c] THE frozen sigma convention (px) shared by every
 #: enrollment/reference-uncertainty consumer: the scalar-baseline
@@ -145,416 +152,6 @@ class TrackIDMap:
 
 
 # ------------------------------------------- tracked-frame placemap (L1)
-def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
-    """Prune a (deep-copied) ImageGraph to ``keep_ids`` nodes.
-
-    [Build S] mirrors ``graph.build.without_classes``: the node set,
-    edge set and every per-node/per-edge side dict are restricted
-    together so no dangling edge or signature reference survives.
-    Id matching is type-tolerant (graph node ids are ints; runner
-    position maps may key them as str)."""
-    from dataclasses import replace as _dc_rep
-    keep = set(keep_ids) | {str(k) for k in keep_ids}
-
-    def _keep(n):
-        return n in keep or str(n) in keep
-
-    sub = graph.subgraph
-    nodes = frozenset(n for n in sub.nodes if _keep(n))
-    if not nodes:
-        return graph
-    edges = frozenset(e for e in sub.edges if _keep(e[0]) and _keep(e[1]))
-
-    def restrict(mapping, keys):
-        return {k: v for k, v in dict(mapping).items()
-                if k in keys or _keep(k)}
-
-    return _dc_rep(
-        graph,
-        subgraph=_dc_rep(sub, nodes=nodes, edges=edges,
-                         edge_params=restrict(sub.edge_params, edges),
-                         weights=restrict(sub.weights, edges),
-                         node_weights=restrict(sub.node_weights, nodes),
-                         anchor_of_node=restrict(sub.anchor_of_node, nodes),
-                         signature_overrides=restrict(
-                             sub.signature_overrides, nodes)),
-        sigs=restrict(graph.sigs, nodes),
-        node_anchor=restrict(graph.node_anchor, nodes),
-        node_positions=restrict(graph.node_positions, nodes))
-
-
-def tracked_view_input(prev_graph: Any, image: np.ndarray,
-                       positions: Mapping[Any, Sequence[float]],
-                       keep_ids: Any = None,
-                       live_ids: Any = None,
-                       support_radius: Any = None,
-                       ego_sim: Any = None
-                       ) -> frontend.ViewInput:
-    """Zero-Gabor tracked snapshot: previous graph, moved anchors.
-
-    The dense field is EMPTY (no Gabor bank is built); readouts are
-    re-pooled from ``image`` at the moved anchor positions by
-    `build_place_map`.  ``positions`` maps graph node id -> (x, y) in
-    the new frame; nodes absent from the map keep their old anchor
-    (the caller controls the tracked population).
-
-    [Phase B/Addendum-1] position validity: measured updates
-    landing out of frame are NEVER clipped -- the node is marked
-    stale and removed.  Sidecar displacement borrowing is capped
-    at 1 support radius (enrollment geometry); farther points
-    take the ego similarity ``ego_sim`` ((s, R, t) from
-    ``fit_similarity_2d`` on background tracks) instead of a
-    dragged neighbour displacement, and are marked stale when
-    ego abstains (``ego_sim=None``) or the result leaves the
-    frame.  Untracked anchored nodes ego-transform when ego
-    measured (stale if that leaves the frame) and keep the F2
-    legacy position when ego abstains.
-    [Cleanup-3 transparency] this ego-abstain legacy-keep is a
-    deliberate compromise to preserve 3 older F2 pins: when ego_sim
-    abstains we cannot honestly transform untracked anchors, yet
-    staling them all broke the F2 population contracts.  The cost
-    is documented frozen positions on ego-abstain frames; revisit
-    only with those pins renegotiated, never silently.
-
-    [Phase B/Addendum-2] ``object`` is decoupled from ``what
-    moves``: the F2 anchored-dead prune no longer lets motion
-    membership veto a place.  Colour/surface continuity PROPOSES
-    still connected parts (patch-colour match within 1 support
-    radius of a LIVE anchor, capped at 20% of live count);
-    proposals are recorded in ``graph.b2_proposers``, excluded
-    from derive's frame computation, sig-demoted in selection,
-    and never feed back as motion evidence.  Ego abstain -> no
-    proposal (legacy prune).
-
-    ``keep_ids`` [Build S]: when given, non-kept nodes are PRUNED
-    from the copied graph (child re-slicing), so the built map
-    cannot carry parent/sibling Places.
-
-    [Build Z9.5 F2] scene-graph population is now LIVE-tracking
-    driven, decoupled from foreground identity: position entries
-    for nodes absent from the previous graph (replenished
-    ``nid < 0`` Shi-Tomasi tracks) are ADDED as live anchors at
-    their current coordinates instead of being silently dropped, and
-    when ``live_ids`` is given, previous-graph nodes explained by
-    NO live track are pruned as genuinely dead -- floored so the
-    remaining anchor count never drops below ``PLACE_MIN`` (an
-    fg-only `positions` dict must never starve the scene graph).
-    Callers that cannot enumerate every live track pass
-    ``live_ids=None`` (legacy: update-only, no prune)."""
-    graph = copy.deepcopy(prev_graph)
-    anchors = getattr(graph.subgraph, "anchor_of_node", None)
-    # [Build Z9.5 CP3 regression fix for CP1 F2] unseen ids are
-    # ADDED only on the live-tracking path (live_ids given, int
-    # track ids from step_frame).  The legacy path restores the
-    # Z9 update-only guard: _reslice_child passes str(nid) keys
-    # that must never be inserted alongside int node ids (mixed
-    # types crashed downstream sorting in build_place_map --
-    # test_build_s reslice regression).
-    _add_new = live_ids is not None
-
-    def _legacy_key(mapping, nid):
-        # [p6ext audit] legacy path (never _add_new): a str(nid)
-        # key from _reslice_child resolves to the live int node id
-        # when -- and only when -- that int key already exists in
-        # the mapping; unseen ids are never inserted (mixed
-        # str/int keys crashed downstream sorting).
-        if nid in mapping:
-            return nid
-        if isinstance(nid, str):
-            try:
-                _ik = int(nid)
-            except (TypeError, ValueError):
-                return None
-            if _ik in mapping:
-                return _ik
-        return None
-
-    _disp_old = dict(anchors) if anchors else {}
-    # [Phase B/Addendum-1] frame bounds + ego transform + stale set.
-    _img_arr = np.asarray(image)
-    _fh, _fw = _img_arr.shape[:2]
-    _cap = float(support_radius) if support_radius else max(
-        8.0, max(_fw, _fh) / 8.0)
-
-    def _in_frame(_x, _y):
-        return 0.0 <= float(_x) < _fw and 0.0 <= float(_y) < _fh
-
-    def _ego_xy(_x, _y):
-        if ego_sim is None:
-            return None
-        try:
-            _s, _Rm, _tv = ego_sim
-            _pv = _s * (_Rm @ np.array([float(_x), float(_y)])) + _tv
-            return float(_pv[0]), float(_pv[1])
-        except Exception:
-            return None
-
-    _stale = set()
-    _updated_keys = set()
-    if anchors is not None:
-        for nid, xy in positions.items():
-            _fx, _fy = float(xy[0]), float(xy[1])
-            _k = nid if _add_new else _legacy_key(anchors, nid)
-            if _k is None:
-                continue
-            if not _in_frame(_fx, _fy):
-                _stale.add(_k)
-                continue
-            anchors[_k] = (_fx, _fy)
-            _updated_keys.add(_k)
-    node_positions = getattr(graph, "node_positions", None)
-    if node_positions:
-        for nid, xy in positions.items():
-            _fx, _fy = float(xy[0]), float(xy[1])
-            _k = nid if _add_new else _legacy_key(node_positions, nid)
-            if _k is None:
-                continue
-            if not _in_frame(_fx, _fy):
-                _stale.add(_k)
-                continue
-            node_positions[_k] = (_fx, _fy)
-            _updated_keys.add(_k)
-    #: [S2.2-5] propagate tracked anchor motion to UNANCHORED
-    #: sidecar nodes (border-ownership / end-stopped / corner /
-    #: junction detections riding node_positions + the t/vertex
-    #: position lists; no anchor_of_node entry, hence no track):
-    #: they previously froze at enrollment coordinates while the
-    #: anchors (and the places sampling them) moved on, silently
-    #: zeroing BOUNDARY[24/26/28/30] in tracked maps (X-ray z4
-    #: dead slots).  Each sidecar point takes the displacement of
-    #: its nearest tracked anchor in enrollment geometry;
-    #: signatures stay stale by design (zero-Gabor refresh).
-    _disp_src = []
-    _disp_vec = []
-    for _nid, _xy in positions.items():
-        _k = _nid if _add_new else _legacy_key(_disp_old, _nid)
-        if _k is not None and _k in _disp_old and _k not in _stale:
-            _ox, _oy = _disp_old[_k]
-            _disp_src.append((float(_ox), float(_oy)))
-            _disp_vec.append((float(_xy[0]) - float(_ox),
-                              float(_xy[1]) - float(_oy)))
-    if _disp_src:
-        from scipy.spatial import cKDTree as _KDTree
-        _tree = _KDTree(np.asarray(_disp_src, dtype=np.float64))
-        _dvec = np.asarray(_disp_vec, dtype=np.float64)
-
-        def _shift(_xy):
-            # [Phase B/Addendum-1] borrow only within 1 support
-            # radius; beyond it follow ego only; None = stale.
-            _xyv = np.asarray(_xy, dtype=np.float64)
-            _d, _i = _tree.query(_xyv)
-            if float(_d) <= _cap:
-                _sx = float(_xyv[0] + _dvec[int(_i)][0])
-                _sy = float(_xyv[1] + _dvec[int(_i)][1])
-            else:
-                _e = _ego_xy(float(_xyv[0]), float(_xyv[1]))
-                if _e is None:
-                    return None
-                _sx, _sy = _e
-            if not _in_frame(_sx, _sy):
-                return None
-            return (_sx, _sy)
-
-        if node_positions:
-            for _nid in list(node_positions):
-                if anchors is not None:
-                    _nk = (_nid if _add_new
-                           else _legacy_key(anchors, _nid))
-                    if _nk is not None and _nk in anchors:
-                        continue  # anchored: moved (or consistently stale)
-                _sh = _shift(node_positions[_nid])
-                if _sh is None:
-                    _stale.add(_nid)
-                    continue
-                node_positions[_nid] = _sh
-        _tj = getattr(graph, "t_junction_positions", None)
-        if _tj:
-            _new_tj = []
-            for r in _tj:
-                if len(r) >= 2:
-                    _sh = _shift((float(r[0]), float(r[1])))
-                    if _sh is not None:
-                        _new_tj.append(_sh + tuple(r[2:]))
-                else:
-                    _new_tj.append(r)
-            graph.t_junction_positions = _new_tj
-        _vj = getattr(graph, "vertex_junction_positions", None)
-        if _vj:
-            _new_vj = []
-            for r in _vj:
-                if len(r) >= 3:
-                    _sh = _shift((float(r[1]), float(r[2])))
-                    if _sh is not None:
-                        _new_vj.append((r[0], _sh[0], _sh[1])
-                                       + tuple(r[3:]))
-                else:
-                    _new_vj.append(r)
-            graph.vertex_junction_positions = _new_vj
-    # [Phase B/Addendum-1] anchored nodes with no measured update
-    # this frame: follow ego when ego measured (never frozen at
-    # enrollment coords under a moving camera); an ego result
-    # out of frame is stale.  When ego abstains the F2 legacy
-    # contract stands (keep old anchor -- the caller controls
-    # the population via positions/live_ids); stale-on-abstain
-    # applies to the capped-borrowing sidecar population above.
-    if anchors is not None:
-        for _nid in list(anchors):
-            if _nid in _updated_keys or _nid in _stale:
-                continue
-            _ox, _oy = anchors[_nid]
-            _e = _ego_xy(float(_ox), float(_oy))
-            if _e is None:
-                continue
-            if not _in_frame(_e[0], _e[1]):
-                _stale.add(_nid)
-                continue
-            anchors[_nid] = _e
-            if node_positions is not None and _nid in node_positions:
-                node_positions[_nid] = _e
-    if live_ids is not None and anchors is not None:
-        _live = set(live_ids)
-        _n_keep = sum(1 for _n in anchors if _n in _live)
-        from matching.m70.placemap import PLACE_MIN as _PLACE_MIN
-        if _n_keep >= int(_PLACE_MIN):
-            _anchored = set(anchors)
-            _dead = [n for n in anchors if n not in _live]
-            # [Phase B/Addendum-2] motion no longer vetoes places:
-            # an anchored-but-idle node (its track read as
-            # background/still this frame) is KEPT when
-            # colour/surface continuity PROPOSES it -- its current
-            # patch colour matches (mean |dRGB| <= 20) a LIVE
-            # anchor within 1 support radius, proposals capped
-            # at 20% of the live count, best matches first
-            # (single step; chained variants flooded ~2000
-            # anchors/frame on cat1 and starved figure seeds --
-            # measured, see commit).  The proposal is
-            # recorded on the graph (b2_proposers); proposed
-            # places keep their ego/legacy position and never
-            # count back as motion evidence.  Ego abstain ->
-            # no proposal -> legacy prune (abstention, not yes).
-            _proposed = {}
-            if _dead and ego_sim is not None:
-                _img3 = _img_arr
-                if _img3.ndim == 3 and _img3.shape[2] >= 3:
-                    _img3 = _img3[:, :, :3]
-                def _patch_col(_xy):
-                    _cx = int(round(float(_xy[0])))
-                    _cy = int(round(float(_xy[1])))
-                    _x0 = max(0, _cx - 2); _x1 = min(_fw, _cx + 3)
-                    _y0 = max(0, _cy - 2); _y1 = min(_fh, _cy + 3)
-                    if _x1 <= _x0 or _y1 <= _y0:
-                        return None
-                    _pat = _img3[_y0:_y1, _x0:_x1]
-                    _org = _pat.reshape(-1, _pat.shape[-1]) \
-                        if _pat.ndim == 3 else _pat.reshape(-1, 1)
-                    return _org.astype(np.float64).mean(axis=0)
-                _src_ids = [n for n in anchors if n in _live]
-                _src_pos = {}
-                _src_col = {}
-                for _n in _src_ids:
-                    _c = _patch_col(anchors[_n])
-                    if _c is not None:
-                        _src_pos[_n] = (float(anchors[_n][0]),
-                                        float(anchors[_n][1]))
-                        _src_col[_n] = _c
-                _cand = {}
-                for _n in _dead:
-                    _c = _patch_col(anchors[_n])
-                    if _c is not None:
-                        _cand[_n] = (float(anchors[_n][0]),
-                                     float(anchors[_n][1]), _c)
-                from scipy.spatial import cKDTree as _KD2
-                # [Phase B/Addendum-2 fix] single-step proposals
-                # only (no chaining/snap search -- measured on
-                # cat1 those flooded ~2000 anchors/frame and
-                # starved figure seeds): a dead anchor proposes
-                # only if it sits within 1 support radius of a
-                # LIVE anchor with patch-colour diff <= 20, and
-                # total proposals are capped at 20% of the live
-                # count (best colour matches first).
-                if _src_pos:
-                    _sids = list(_src_pos)
-                    _tree2 = _KD2(np.array([_src_pos[n]
-                                            for n in _sids]))
-                    _cids = sorted(_cand)
-                    _dd, _ii = _tree2.query(
-                        np.array([_cand[n][:2] for n in _cids]))
-                    _scored = []
-                    for _k, _n in enumerate(_cids):
-                        if float(_dd[_k]) > _cap:
-                            continue
-                        _ref = _src_col[_sids[int(_ii[_k])]]
-                        _diff = float(np.abs(_cand[_n][2] - _ref)
-                                      .mean())
-                        if _diff <= 20.0:
-                            _scored.append((_diff, _n))
-                    _scored.sort()
-                    # [Cleanup-3] floor of 8 must never exceed the
-                    # live count itself (tiny-live frames: proposals
-                    # bounded by construction, not just by the 20%
-                    # rule at normal counts).
-                    _max_prop = min(len(_src_ids),
-                                    max(8, len(_src_ids) // 5))
-                    for _diff, _n in _scored[:_max_prop]:
-                        _proposed[_n] = "colour_surface"
-            _prune = [n for n in _dead if n not in _proposed]
-            for _nid in _prune:
-                del anchors[_nid]
-            if _proposed:
-                try:
-                    graph.b2_proposers = dict(_proposed)
-                except Exception:
-                    pass
-                # demote: drop stale sigs so derive_place_map ranks
-                # proposals at the lowest family priority ("sample")
-                # -- they fill unclaimed slots, never displacing a
-                # measured anchor at ego-approximate positions.
-                _sigs = getattr(graph, "sigs", None)
-                if isinstance(_sigs, dict):
-                    for _n in _proposed:
-                        _sigs.pop(_n, None)
-                        _sigs.pop(str(_n), None)
-            if node_positions:
-                #: [S2.2-5] unanchored sidecar detections (border
-                #: ownership / end-stopped / corner / junction:
-                #: node_positions without an anchor_of_node entry)
-                #: are not tracks and never appear in live_ids;
-                #: deleting their positions here zeroed
-                #: BOUNDARY[24/26/28/30] in every runner tracked map
-                #: (they ride the propagation above instead).
-                #: Anchored-but-dead nodes are still pruned.
-                for _nid in [n for n in node_positions
-                             if n not in _live and n in _anchored
-                             and n not in _proposed]:
-                    del node_positions[_nid]
-    if _stale:
-        if anchors is not None:
-            for _nid in _stale:
-                anchors.pop(_nid, None)
-        if node_positions:
-            for _nid in _stale:
-                node_positions.pop(_nid, None)
-    if keep_ids is not None or _stale:
-        _sub_nodes = getattr(graph.subgraph, "nodes", ()) or ()
-        _keep = set(keep_ids) if keep_ids is not None else set(_sub_nodes)
-        _stale_str = {str(_s) for _s in _stale}
-        _keep = {k for k in _keep
-                 if k not in _stale and str(k) not in _stale_str}
-        if _keep:
-            import dataclasses as _dc
-            if _dc.is_dataclass(graph):
-                graph = _restrict_graph_nodes(graph, _keep)
-            elif getattr(graph.subgraph, "nodes", None) is not None:
-                # plain-namespace graphs (unit-test fakes are not
-                # dataclasses): restrict the node set in place.
-                graph.subgraph.nodes = frozenset(
-                    n for n in graph.subgraph.nodes
-                    if n in _keep or str(n) in _keep)
-    empty_dense = DenseField(nodes=(), maps={}, stats={})
-    return frontend.ViewInput(
-        frontend.ViewFields(np.asarray(image), empty_dense), graph)
-
-
 def _geoms_reusable(prev_geoms: Optional[Mapping[str, Any]],
                     pm: PlaceMap) -> bool:
     """Reuse iff every channel exists, view matches, IDs identical.
@@ -587,23 +184,6 @@ def fg_mask_from_box(shape, box):
     if x1 > x0 and y1 > y0:
         m[y0:y1, x0:x1] = True
     return m
-
-
-def _ego_similarity_2d(prev_xy, cur_xy, bg_mask):
-    """[Phase B/Addendum-1] ego similarity from background tracks
-    (prev -> cur) for tracked_view_input's distant-point
-    transform.  Returns fit_similarity_2d's (s, R, t) or None
-    when ego abstains (<3 finite background pairs / degenerate)."""
-    try:
-        _p = np.asarray(prev_xy, float)
-        _c = np.asarray(cur_xy, float)
-        _m = np.asarray(bg_mask, bool) & np.isfinite(_p).all(1) \
-            & np.isfinite(_c).all(1)
-        if int(_m.sum()) < 3:
-            return None
-        return fit_similarity_2d(_p[_m], _c[_m])
-    except Exception:
-        return None
 
 
 def build_tracked_map(prev_graph: Any, image: np.ndarray,
@@ -835,62 +415,6 @@ def greedy_place_assignment(pred_pts, anchors, radius):
         used_k.add(k)
         used_p.add(pi)
     return out
-
-
-def _epoch_order(e):
-    """[Phase A3d] numeric-aware epoch ordering: numeric epochs
-    (and numeric strings) order by VALUE (2 < 10 -- the lexical
-    str() order sorts "10" < "2"); non-numeric labels sort
-    lexically after all numeric ones."""
-    try:
-        return (0, float(e), "")
-    except (TypeError, ValueError):
-        return (1, 0.0, str(e))
-
-
-def _founding_cohort(tids, epochs, founded_at, min_n=8):
-    """[Z9.5 CP4] Stage-2 test cohort: pins enrolled at the part's
-    founding frame, window expanded chronologically until the
-    cohort reaches ``min_n`` pins (or exhausts ``tids``).
-
-    Canon is frozen per pin at enrollment, mapped into the part
-    frame (defined at FIRST enrollment) by the RIGID camera pose
-    of that epoch.  Under articulation a pin enrolled late therefore
-    encodes the BENT configuration: mixing epochs in one rigidity
-    test lets the pose fit absorb the deformation (and inflates
-    dof), diluting the chi2 until a real hinge reads 'rigid'
-    forever (test_build_v articulated + test_build_r hinge
-    regressions, bisected to CP1's wider cand admission).  This is
-    the Stage-2 analogue of F15's common-epoch restriction in
-    ``rigidity_2d_test``: one test, one reference snapshot -- the
-    founding one.  Split children inherit same-epoch canon by
-    construction (Build S frame transform), so for them the
-    cohort is simply all pins.  Missing epoch info (hand-built
-    part dicts) falls back to the legacy all-pins cohort."""
-    tids = list(tids)
-    if not tids or not epochs:
-        return tids
-    ep = {t: epochs.get(t, founded_at) for t in tids}
-    if founded_at is None:
-        founded_at = min(ep.values(), key=_epoch_order)
-    groups = {}
-    for t in tids:
-        groups.setdefault(ep[t], []).append(t)
-    chosen = []
-    _epochs_used = 0
-    for e in sorted(groups, key=_epoch_order):
-        # [Phase A3d] fold cap: reaching min_n by folding MANY
-        # later epochs (long tracks whose founding pins died down
-        # to 1-2 survivors) silently re-mixes epochs -- the exact
-        # CP4 failure this helper exists to prevent.  Expansion
-        # is now bounded to the founding epoch + the NEXT one; a
-        # still-small cohort (< min_n, possibly < 4 -> caller
-        # abstains) is honest where a 5-epoch blend is not.
-        if chosen and (len(chosen) >= min_n or _epochs_used >= 2):
-            break
-        chosen.extend(groups[e])
-        _epochs_used += 1
-    return chosen or tids
 
 
 class Stage1Runner:
@@ -1717,29 +1241,9 @@ class Stage1Runner:
         return cloud, corr, edges, inlier_ids
 
     def _get_attn(self):
-        #: [Build Z6] lazily-created MemoryAttention (keyframe bank
-        #: + multi-cue verdicts). [Part 4] Z5 bundle sole path: the
-        #: attention object always exists (the disabled-Z5 None
-        #: return and every ``enable_z5_fixes`` gate are deleted).
-        attn = getattr(self, "_attn", None)
-        if attn is None:
-            # [Build Z7b] borderline abstain band 0.04 around
-            # tau_relax_median (library default stays 0.0 = disabled,
-            # preserving the Z6 unit-test contract; the live runner
-            # opts in).  Abstention never relaxes/vetoes on its own:
-            # absence of evidence keeps the legacy coast.
-            # [Build Z7f] freeze_min_info 1.8: the runner also opts
-            # in to the bottom-up information-content floor for
-            # slot-0 freezing (library default 0.0 = disabled),
-            # with the audit's 3-frame coherent-prototype warm-up
-            # (a single rich gated frame no longer freezes slot 0
-            # permanently).  Evidence + rationale in AttentionConfig.
-            attn = MemoryAttention(AttentionConfig(
-                abstain_band=0.04, freeze_min_info=1.8,
-                freeze_warmup_frames=3, freeze_proto_gate=15.0,
-                freeze_min_enc_contrast=0.05))
-            self._attn = attn
-        return attn
+        """Delegate: see p6ext.attention_cfg.get_attn."""
+        return get_attn(self)
+
 
     def _attn_verify_pm(self, pm):
         #: [Build Z6 memory-verified attention] multi-cue verdict
@@ -2320,3 +1824,455 @@ class Stage1Runner:
                                 and _belw is not None \
                                 and not getattr(_belw, "active", False):
                             _attn.note_ungated_frame()
+                            self._freeze_deferred_no_witness = int(
+                                getattr(self,
+                                        "_freeze_deferred_no_witness",
+                                        0) or 0) + 1
+                        elif getattr(self, "_z5_seed_pending", False):
+                            # [Build Z8d L7] pre-pop enclosure
+                            # witness on THIS frame's enc_map
+                            # (computed once per frame, cached for
+                            # _update_figure_gain; never stale t-1,
+                            # never F-mask enc-delta -- no figure
+                            # mask exists yet at first freeze).
+                            # [L7 audit fix 3] capture the freeze:
+                            # the end-of-frame tick must not age
+                            # slot 0 on the frame it froze.
+                            # [Part 4] fg-motion rescue unconditional;
+                            # border_frac + median_reg (L5c) guards DELETED.
+                            if _attn.freeze_anchor(
+                                    _snap,
+                                    enc_contrast=self._freeze_enc_contrast(
+                                        _snap),
+                                    fg_motion_frac=self._freeze_fg_motion_frac(
+                                        _snap, prev_pos=prev_pos,
+                                        cur_pos=cur_pos)):
+                                self._l7_slot0_frozen_now = True
+                    else:
+                        _attn.consider_admission(_snap)
+                    # [Build Z7f] expose freeze-guard observability
+                    # (last candidate richness + deferral count) on
+                    # the runner for stats/sheets; purely read-only.
+                    self._freeze_info = getattr(
+                        _attn, "last_freeze_info", None)
+                    self._freeze_deferred = int(
+                        getattr(_attn, "deferred_low_info", 0) or 0)
+                    self._freeze_enc = getattr(
+                        _attn, "last_freeze_enc", None)
+                    self._freeze_enc_deferred = int(
+                        getattr(_attn, "deferred_low_enc", 0) or 0)
+            if getattr(self, "_z5_seed_pending", False):
+                self._z5_seed_pending = False
+        # raw per-place displacements by persistent track id
+        disp = {}
+        for _pid, _tid in place_to_tid.items():
+            if _tid in prev_pos and _tid in cur_pos:
+                disp[_pid] = (float(cur_pos[_tid][0] - prev_pos[_tid][0]),
+                              float(cur_pos[_tid][1] - prev_pos[_tid][1]))
+        # [Build Z8a L1] static background tracks join the raw
+        # dispatch as labelled-background witnesses ONLY.  Bg rows
+        # carry no tracked_ids (API contract), so each is mapped to
+        # the nearest UNCLAIMED place at its previous position
+        # (within _max_px; places already claimed by fg tracks are
+        # excluded, one place per bg row).  They feed the parallax
+        # static set with fg_weight exactly 0.0 below -- and NEVER
+        # enter _positions2d, Tracks, rigidity_2d_test or fg seeds:
+        # the ego witness stays independent of the tracked set.
+        _bg_pids = set()
+        _bg_tracks = bg_tracks if bg_tracks is not None else getattr(
+            self, "_last_bg_tracks", None)
+        if _bg_tracks:
+            try:
+                _bp = np.asarray(_bg_tracks[0], float)
+                _bc = np.asarray(_bg_tracks[1], float)
+                _bm = np.asarray(_bg_tracks[2], bool)
+                _claimed = set(place_to_tid)
+                _anchors = [(p.place_id, np.asarray(p.anchor, float))
+                            for p in pm.places
+                            if p.place_id not in _claimed]
+                for _bi in np.flatnonzero(_bm):
+                    if _bi >= len(_bp) or _bi >= len(_bc):
+                        continue
+                    _pv, _cv = _bp[_bi], _bc[_bi]
+                    if not (np.isfinite(_pv).all()
+                            and np.isfinite(_cv).all()):
+                        continue
+                    # [Build Z8a.1 #3] PlaceMap anchors are
+                    # CURRENT-frame positions: match on _cv
+                    # (cur_xy), not _pv (prev_xy).  An 8px pan made
+                    # every true background place sit 8px from its
+                    # t-1 anchor, so prev-matching fired with an
+                    # interlopers' displacement (measured in the
+                    # Z8a.1 unit test).
+                    _best, _bd = None, None
+                    for _pid2, _anc in _anchors:
+                        if _pid2 in _bg_pids:
+                            continue
+                        _d2 = float(np.linalg.norm(_anc - _cv))
+                        if _bd is None or _d2 < _bd:
+                            _best, _bd = _pid2, _d2
+                    if _best is not None and _bd <= _max_px:
+                        disp[_best] = (float(_cv[0] - _pv[0]),
+                                       float(_cv[1] - _pv[1]))
+                        _bg_pids.add(_best)
+            except Exception:
+                pass
+        field = _dorsal.tracked(pm, disp)
+        ego_obs = getattr(self, "last_ego_obs", None)
+        scene = None
+        fg_weights = None
+        results = []
+        # [Build Z8a.1 #2] common_fate DECOUPLED from drift_valid:
+        # drift_valid stays False under TRANSLATION_PARALLAX (the
+        # drift residual remains abstained), but common_fate runs
+        # on the planar/2D fallback transform (ego_transform=None
+        # -> identity inside common_fate_fg_weights).  Under
+        # TRANSLATION_PARALLAX the caller passes the real
+        # transform_2d when present -- the parallax it cannot
+        # model reads as residual motion, which is exactly the
+        # foreground signal.  Zero frames lose common_fate vs Z7h.
+        _cf_ok = ego_obs is not None
+        if _cf_ok:
+            # [Build Z3 grouping channel] an active belief seeds
+            # prev_fg_weights for its labelled tids (object survives
+            # brief pauses/occlusions); ablatable via "grouping".
+            # [Build Z9.5 F14] _cf_weights is keyed by PERSISTENT
+            # track id (place_ids churn every rebuild); convert to
+            # this frame's place_ids for the dorsal consumer.
+            _seed_w = {}
+            _cf_stored = getattr(self, "_cf_weights", {}) or {}
+            for _pid2, _tid2 in place_to_tid.items():
+                if _tid2 in _cf_stored:
+                    _seed_w[_pid2] = float(_cf_stored[_tid2])
+            _td2 = getattr(self, "last_top_down_belief", None)
+            if (getattr(self, "enable_top_down_feedback", False)
+                    and _td2 is not None and _td2.active
+                    and "grouping" not in getattr(
+                        self, "ablate_top_down", frozenset())):
+                _labs = getattr(_td2, "part_labels", {}) or {}
+                for _pid2, _tid2 in place_to_tid.items():
+                    if _tid2 in _labs:
+                        _seed_w[_pid2] = max(float(_seed_w.get(_pid2, 0.0)),
+                                             0.9)
+            _cf_tf = None
+            if getattr(ego_obs, "drift_valid", False):
+                _cf_tf = getattr(ego_obs, "transform_2d", None)
+            elif getattr(ego_obs, "regime", None) is EgoRegime.TRANSLATION_PARALLAX:
+                _cf_tf = getattr(ego_obs, "transform_2d", None)
+            cf, cf_scene, _sock = _dorsal.common_fate_fg_weights(
+                pm, prev_pos, cur_pos, place_to_tid,
+                ego_transform=_cf_tf,
+                prev_fg_weights=_seed_w,
+                )  # [Part 4] cf smoothing sole path
+            self.last_common_fate = cf
+            # [Build Z9.5 F14] persist by track_id via place_to_tid;
+            # tids absent this frame are pruned (not carried).
+            self._cf_weights = {
+                place_to_tid[_pid]: float(_w)
+                for _pid, _w in (cf.place_weights or {}).items()
+                if _pid in place_to_tid}
+            results.append(cf)
+            if cf.observable:
+                fg_weights = cf.place_weights
+                scene = cf_scene
+        # motion parallax on RAW flow (TRANSLATION_PARALLAX only;
+        # UNOBSERVABLE when the ego gate is off)
+        if self.enable_ego_gate and ego_obs is not None:
+            regime = ego_obs
+        else:
+            regime = EgoRegime.UNOBSERVABLE
+        if getattr(regime, "regime", regime) is EgoRegime.TRANSLATION_PARALLAX:
+            gm = _dorsal.dominant(pm, field)
+        else:
+            gm = _dorsal.GlobalMotion(pm.centroid)
+        # [Build Z8a L1] parallax static-set weights, explicit:
+        # foreground places take their common-fate weight (else
+        # 1.0 -- moving until proven still); mapped background
+        # places are exactly 0.0.  motion_parallax_order keeps
+        # only samples with weight <= 0.5, i.e. the static set is
+        # now the labelled background, not "everything unweighted".
+        _par_w = {}
+        for _pid in disp:
+            if _pid in _bg_pids:
+                _par_w[_pid] = 0.0
+            elif fg_weights and _pid in fg_weights:
+                _par_w[_pid] = float(fg_weights[_pid])
+            else:
+                _par_w[_pid] = 1.0
+        results.append(_dorsal.motion_parallax_order(
+            pm, field, gm, regime, fg_weights=_par_w))
+        # a dorsal scene feeds occlusion accretion when the
+        # common-fate path did not already produce one
+        if scene is None and \
+                sum(1 for s_ in field.samples if s_.observable) >= 6:
+            try:
+                scene = _dorsal.analyze(
+                    pm, field,
+                    )  # [Part 4] dorsal smoothing sole path
+            except Exception:
+                scene = None
+        self.last_dorsal_scene = scene
+        # [Build Z8a L14] looming witness over FOREGROUND places
+        # only -- background flow must never drown the foreground
+        # approach signal, and ego is subtracted exactly once:
+        # cf_scene residuals already had s*R@prev+t removed inside
+        # common_fate_fg_weights, so ego_regime=None there; the raw
+        # fg-only field instead gets ego_obs (its PLANAR_2D scale
+        # is subtracted inside looming_scale_cue).  pm.extent is
+        # the extent definition on BOTH frames (prev stored below).
+        # The witness only caps the NEXT frame's gate aperture --
+        # it is never written into _staged_scale or tracks.
+        # [Part 4] looming witness unconditional (motion-gated places sole path).
+        try:
+            if scene is not None and fg_weights is not None \
+                    and float(getattr(getattr(scene, "global_motion", None),
+                                      "confidence", 0.0) or 0.0) > 0:
+                # [Part 4] cf smoothing can leave cf_scene without
+                # observable global motion; then fall through to the
+                # fg-only raw field below instead of abstaining.
+                _loom = _dorsal.looming_scale_cue(
+                    pm, scene,
+                    prev_extent=getattr(
+                        self, "_prev_looming_extent", None),
+                    ego_regime=None)
+            else:
+                _fg_field = _dorsal.tracked(
+                    pm, {k: v for k, v in disp.items()
+                         if k not in _bg_pids})
+                _loom_scene = None
+                if sum(1 for s_ in _fg_field.samples
+                       if s_.observable) >= 6:
+                    _loom_scene = _dorsal.analyze(
+                        pm, _fg_field,
+                        )  # [Part 4] dorsal smoothing sole path
+                _loom = _dorsal.looming_scale_cue(
+                    pm, _loom_scene,
+                    prev_extent=getattr(
+                        self, "_prev_looming_extent", None),
+                    ego_regime=ego_obs)
+            self._last_looming = _loom
+        except Exception:
+            self._last_looming = None
+        self._prev_looming_extent = float(
+            getattr(pm, "extent", 0.0) or 0.0)
+        geoms = self._geoms if isinstance(self._geoms, dict) else {}
+        boundary = geoms.get("BOUNDARY")
+        # verified in-repo border_own sign: positive = owner/figure
+        results.append(_dorsal.occlusion_order_cue(
+            pm, boundary, scene=scene, track_ages=dict(self._track_age),
+            place_to_track=place_to_tid, bo_sign=+1,
+            max_edge_px=(2.0 * float(getattr(pm, "support_radius", 0.0)
+                                     or 0.0)
+                         if float(getattr(pm, "support_radius", 0.0)
+                                  or 0.0) > 0 else None)))  # [Part 4] local ordinal unconditional
+        # verified in-repo surface bands: 0=finest, 2=coarsest
+        _ch, _summ, _tex = extract_form_cues(
+            pm, geoms, surface_convention=(0, 2, True))
+        self.last_form_summary = _summ
+        if _tex:
+            # cue confidence = SURFACE channel coverage confidence
+            # (extract_form_cues' designed confidence); per-edge
+            # confidences already carry edge strength, so a mean-edge
+            # cue confidence would double-shrink them in fusion.
+            _tex_conf = 0.0
+            if isinstance(_ch, dict):
+                _tex_conf = float(_ch.get("SURFACE", {}).get(
+                    "confidence", 0.0) or 0.0)
+            results.append(_dorsal.CueResult(
+                "texture_gradient", True, _tex_conf, "ok",
+                ordinal_edges=tuple(_dorsal.OrdinalEdge(
+                    n_, f_, "texture_gradient", float(c_), float(m_))
+                    for n_, f_, c_, m_ in _tex)))
+        else:
+            _why = ""
+            if isinstance(_ch, dict):
+                _why = str(_ch.get("SURFACE", {}).get(
+                    "texture_order_reason", "") or "")
+            results.append(_dorsal.CueResult(
+                "texture_gradient", False, 0.0,
+                _why if _why not in ("", "ok") else "no_texture_gradient"))
+        self.last_cue_results = tuple(results)
+        # [Build Z8a L2a] per-cue provenance: ordinal edge count
+        # per source cue (0 when that cue abstains this frame);
+        # surfaced in frame_log/stats so a resolved DAG edge can
+        # always be traced to its originating specialist.
+        self.last_cue_edge_counts = {
+            str(getattr(r, "source_cue", "?")): int(len(
+                getattr(r, "ordinal_edges", ()) or ()))
+            for r in results}
+        pairs, conf = _dorsal.resolve_depth_order_edges(
+            results,
+            ablate_cues=frozenset(getattr(self, "ablate_cues", frozenset())))
+        self._ordinal_pairs = tuple(pairs)
+        self.last_ordinal_conf = dict(conf)
+        # [Build Z3] diagnostic: do depth-anchored correspondences
+        # respect the fused ordinal pairs?  (never gates anything)
+        _hz = getattr(self, "_head_z_by_tid", {}) or {}
+        _hp = getattr(self, "_head_pid_by_tid", {}) or {}
+        _z_by_place = {_hp[_t]: _hz[_t] for _t in _hp if _t in _hz}
+        self.last_ordinal_consistency = ordinal_depth_agreement(
+            self._ordinal_pairs, _z_by_place)
+
+    # ---------------------------------------------- [Build Z3] 2D splits
+    def _register_split_2d(self, part_id, labels, ids, now):
+        """Register 2 pose-less child parts mirroring _stage2_split's
+        naming ("<part>:a"/"<part>:b") without requiring observable_z."""
+        children = []
+        for k, suffix in ((0, "a"), (1, "b")):
+            ctids = [t for t in ids if labels.get(t) == k]
+            if len(ctids) < 3:
+                continue
+            cid = "%s:%s" % (part_id, suffix)
+            self._parts2d[cid] = {
+                "parent": part_id, "tids": list(ctids),
+                "positions": {t: tuple(map(float, now[t]))
+                              for t in ctids if t in now},
+                "frame": getattr(self, "_cur_view_id", None)}
+            children.append(cid)
+        if len(children) == 2:
+            self._split_children2d[part_id] = children
+            self.stage2_log.append(
+                {"kind": "split_2d", "part": part_id,
+                 "children": list(children),
+                 "view": getattr(self, "_cur_view_id", None)})
+        return children
+
+    def _part_label_for_tid(self, tid):
+        for cid, ent in (getattr(self, "_parts2d", {}) or {}).items():
+            if tid in (ent.get("tids", ()) or ()):
+                return cid
+        # [Build Z8d L9] a track sitting on a bank-matched static
+        # place inside F keeps the part association through a
+        # brief fg lapse (label only; no TTL effect).
+        _pos_sm = (getattr(self, "_positions2d", {}) or {}).get(tid)
+        if _pos_sm is not None:
+            for _ent in (getattr(self, "_parts2d", {}) or {}).values():
+                if _ent.get("kind") != "static_matched":
+                    continue
+                _pts_sm = _ent.get("points") or ()
+                if not len(_pts_sm):
+                    continue
+                try:
+                    if float(np.min(np.linalg.norm(
+                            np.asarray(_pts_sm, float)
+                            - np.asarray(_pos_sm, float), axis=1))) <= 4.0:
+                        return str(_ent.get("parent")
+                                   or getattr(self, "_cur_part_id",
+                                              "part"))
+                except Exception:
+                    continue
+        return str(getattr(self, "_cur_part_id", "part"))
+
+    # ------------------------------------------- [Build Z3] top-down belief
+    def _decay_top_down(self):
+        """Decay the stored belief at frame start (flag-gated): x0.7
+        per unconfirmed frame, forced inactive at confidence < 0.6 or
+        after 3 consecutive unconfirmed frames (sanitized: no stale
+        suppression/points/labels persist while inactive)."""
+        if not getattr(self, "enable_top_down_feedback", False):
+            return
+        b = getattr(self, "last_top_down_belief", None)
+        if b is None:
+            self.last_top_down_belief = TopDownBelief()
+            return
+        if getattr(self, "_td_confirmed", False):
+            return
+        if not (b.confidence > 0 or b.active):
+            return
+        conf = float(b.confidence) * 0.7
+        self._td_stale = int(getattr(self, "_td_stale", 0)) + 1
+        active = bool(conf >= 0.6 and self._td_stale < 3)
+        if b.active and not active:
+            self.top_down_decay_events += 1
+        self.last_top_down_belief = TopDownBelief(
+            active=active, source=b.source, object_id=b.object_id,
+            confidence=float(np.clip(conf, 0.0, 1.0)),
+            expected_fg_points=b.expected_fg_points if active else (),
+            expected_fg_bbox=b.expected_fg_bbox if active else None,
+            part_labels=dict(b.part_labels or {}) if active else {},
+            suppress_from_ego=tuple(b.suppress_from_ego or ()) if active
+            else ())
+
+    def _update_top_down_belief(self):
+        """Rebuild the belief at frame end from CONFIRMED evidence
+        only (common-fate observable, or rigidity2d observable, or
+        verified 3D evidence).  Unconfirmed frames keep the decayed
+        belief (decayed at the next frame's start)."""
+        if not getattr(self, "enable_top_down_feedback", False):
+            return
+        cf = getattr(self, "last_common_fate", None)
+        rig = getattr(self, "last_rigidity_2d", None)
+        cf_ok = bool(cf is not None and cf.observable)
+        rig_ok = bool(rig is not None and rig.observable)
+        confirmed = cf_ok or rig_ok
+        self._td_confirmed = bool(confirmed)
+        if not confirmed:
+            return
+        weights_tid = {}
+        if cf_ok:
+            p2t = getattr(self, "_last_place_to_tid", {}) or {}
+            for pid, w in (cf.place_weights or {}).items():
+                t = p2t.get(pid)
+                if t is not None:
+                    weights_tid[t] = float(w)
+        fg_tids = sorted([t for t, w in weights_tid.items() if w >= 0.5],
+                         key=str)
+        if not fg_tids:
+            fg_tids = list(getattr(self, "_positions2d", {}) or {})
+        pts = tuple(tuple(map(float, self._positions2d[t]))
+                    for t in fg_tids if t in self._positions2d)
+        if pts:  # [Part 4] robust belief bbox unconditional
+            # [Build Z4 opt-in] keep only the dominant connected
+            # foreground cluster (stray high-weight background
+            # tracks drop out) and trim the bbox robustly.
+            _live = [t for t in fg_tids if t in self._positions2d]
+            _keep = _robust_fg_keep(
+                pts, float(getattr(self._pm, "support_radius", 0.0)
+                           or 0.0) if self._pm is not None else 0.0)
+            if _keep:
+                fg_tids = [_live[i] for i in _keep]
+                pts = tuple(pts[i] for i in _keep)
+        bbox = None
+        if pts:
+            arr = np.array(pts, float)
+            if len(arr) >= 20:  # [Part 4] percentile trim unconditional
+                _lo = np.percentile(arr, 5, axis=0)
+                _hi = np.percentile(arr, 95, axis=0)
+                bbox = (float(_lo[0]), float(_lo[1]),
+                        float(_hi[0]), float(_hi[1]))
+            else:
+                bbox = (float(arr[:, 0].min()), float(arr[:, 1].min()),
+                        float(arr[:, 0].max()), float(arr[:, 1].max()))
+        conf = 0.0
+        if cf_ok:
+            fg_frac = (sum(1 for w in weights_tid.values() if w >= 0.5)
+                       / max(len(weights_tid), 1))
+            conf = max(float(cf.confidence), float(fg_frac))
+        # [p6ext audit] LIVE evidence only: n_total counts archived
+        # segments too, so an emptied live log still claimed
+        # 3d_verified on stale history.
+        if getattr(self, "evidence", None) is not None \
+                and len(getattr(self.evidence, "log", ()) or ()) > 0:
+            source = "3d_verified"
+            conf = max(conf, 0.85)
+        elif cf_ok:
+            source = "2d_common_fate"
+        else:
+            source = "abstain"
+            conf = 0.0
+        active = bool(conf >= 0.6 and pts)
+        labels = ({t: self._part_label_for_tid(t) for t in fg_tids}
+                  if active else {})
+        self.last_top_down_belief = TopDownBelief(
+            active=active, source=source,
+            object_id=(self._pm.object_id if self._pm is not None
+                       else str(getattr(self, "_cur_part_id", "part"))),
+            confidence=float(np.clip(conf, 0.0, 1.0)),
+            expected_fg_points=pts if active else (),
+            expected_fg_bbox=bbox if active else None,
+            part_labels=labels,
+            suppress_from_ego=tuple(fg_tids) if active else ())
+        self._td_stale = 0
+
+    # --------------------------------------- [Build Z3] internal video depth
+    def _video_depth_build(self):

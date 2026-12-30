@@ -1655,44 +1655,10 @@ from .rigidity import (Persist, reference_cov, rigidity_2d_test,
 from . import partgraph as _partgraph
 from .memory_attention import (AttentionConfig, AttentionVerdict,
                                MemoryAttention, try_snapshot)
-
+from .attention_cfg import get_attn
 ```
 
-### caller `p6ext/runner.py:536-564` (references `DenseField`)
-
-```python
-        _keep = set(keep_ids) if keep_ids is not None else set(_sub_nodes)
-        _stale_str = {str(_s) for _s in _stale}
-        _keep = {k for k in _keep
-                 if k not in _stale and str(k) not in _stale_str}
-        if _keep:
-            import dataclasses as _dc
-            if _dc.is_dataclass(graph):
-                graph = _restrict_graph_nodes(graph, _keep)
-            elif getattr(graph.subgraph, "nodes", None) is not None:
-                # plain-namespace graphs (unit-test fakes are not
-                # dataclasses): restrict the node set in place.
-                graph.subgraph.nodes = frozenset(
-                    n for n in graph.subgraph.nodes
-                    if n in _keep or str(n) in _keep)
-    empty_dense = DenseField(nodes=(), maps={}, stats={})
-    return frontend.ViewInput(
-        frontend.ViewFields(np.asarray(image), empty_dense), graph)
-
-
-def _geoms_reusable(prev_geoms: Optional[Mapping[str, Any]],
-                    pm: PlaceMap) -> bool:
-    """Reuse iff every channel exists, view matches, IDs identical.
-
-    `match_pair` looks geom edges up by place_id string, so mismatched
-    IDs would silently assert nothing — the guard must be exact.
-    """
-    if not prev_geoms:
-        return False
-    for ch in CHANNELS:
-```
-
-### caller `p6ext/runner.py:1010-1038` (references `coverage`)
+### caller `p6ext/runner.py:534-562` (references `coverage`)
 
 ```python
         self.last_dorsal_scene = None
@@ -1724,6 +1690,40 @@ def _geoms_reusable(prev_geoms: Optional[Mapping[str, Any]],
         # [Build Z8d L10] cold-corroborated F_{t-1} exclusion from
         # the ego background witness set (opt-in; default off =
         # legacy bg_eff bit-for-bit).
+```
+
+### caller `p6ext/runner.py:2056-2084` (references `coverage`)
+
+```python
+        boundary = geoms.get("BOUNDARY")
+        # verified in-repo border_own sign: positive = owner/figure
+        results.append(_dorsal.occlusion_order_cue(
+            pm, boundary, scene=scene, track_ages=dict(self._track_age),
+            place_to_track=place_to_tid, bo_sign=+1,
+            max_edge_px=(2.0 * float(getattr(pm, "support_radius", 0.0)
+                                     or 0.0)
+                         if float(getattr(pm, "support_radius", 0.0)
+                                  or 0.0) > 0 else None)))  # [Part 4] local ordinal unconditional
+        # verified in-repo surface bands: 0=finest, 2=coarsest
+        _ch, _summ, _tex = extract_form_cues(
+            pm, geoms, surface_convention=(0, 2, True))
+        self.last_form_summary = _summ
+        if _tex:
+            # cue confidence = SURFACE channel coverage confidence
+            # (extract_form_cues' designed confidence); per-edge
+            # confidences already carry edge strength, so a mean-edge
+            # cue confidence would double-shrink them in fusion.
+            _tex_conf = 0.0
+            if isinstance(_ch, dict):
+                _tex_conf = float(_ch.get("SURFACE", {}).get(
+                    "confidence", 0.0) or 0.0)
+            results.append(_dorsal.CueResult(
+                "texture_gradient", True, _tex_conf, "ok",
+                ordinal_edges=tuple(_dorsal.OrdinalEdge(
+                    n_, f_, "texture_gradient", float(c_), float(m_))
+                    for n_, f_, c_, m_ in _tex)))
+        else:
+            _why = ""
 ```
 
 ### caller `scripts/make_xray_z8b.py:382-410` (references `linear_grey`)
@@ -2004,6 +2004,62 @@ class ConsensusConfig:
     texture_offset: int = 4       # two-sided sampling offset (px)
     motion_sigma: float = 1.0     # flow smoothing before gradient (px)
     lum_thr: float = 0.25         # activity_lum ratio (== DENSE_TAU)
+```
+
+### caller `p6ext/tracking_view.py:3-31` (references `DenseField`)
+
+```python
+Stage-2 Step 2: verbatim move of ``_restrict_graph_nodes`` and
+``tracked_view_input`` (incl. B1 capped borrowing/ego/stale-sidecar
+propagation and B2 colour-continuity proposals via
+``graph.b2_proposers``) out of ``p6ext.runner``; runner re-exports
+both names so every import path stays stable.  Zero behaviour
+change.
+"""
+from __future__ import annotations
+
+import copy
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from perception.local_difference import DenseField
+from matching.m70 import frontend
+
+
+def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
+    """Prune a (deep-copied) ImageGraph to ``keep_ids`` nodes.
+
+    [Build S] mirrors ``graph.build.without_classes``: the node set,
+    edge set and every per-node/per-edge side dict are restricted
+    together so no dangling edge or signature reference survives.
+    Id matching is type-tolerant (graph node ids are ints; runner
+    position maps may key them as str)."""
+    from dataclasses import replace as _dc_rep
+    keep = set(keep_ids) | {str(k) for k in keep_ids}
+
+```
+
+### caller `p6ext/tracking_view.py:412-428` (references `DenseField`)
+
+```python
+        _keep = set(keep_ids) if keep_ids is not None else set(_sub_nodes)
+        _stale_str = {str(_s) for _s in _stale}
+        _keep = {k for k in _keep
+                 if k not in _stale and str(k) not in _stale_str}
+        if _keep:
+            import dataclasses as _dc
+            if _dc.is_dataclass(graph):
+                graph = _restrict_graph_nodes(graph, _keep)
+            elif getattr(graph.subgraph, "nodes", None) is not None:
+                # plain-namespace graphs (unit-test fakes are not
+                # dataclasses): restrict the node set in place.
+                graph.subgraph.nodes = frozenset(
+                    n for n in graph.subgraph.nodes
+                    if n in _keep or str(n) in _keep)
+    empty_dense = DenseField(nodes=(), maps={}, stats={})
+    return frontend.ViewInput(
+        frontend.ViewFields(np.asarray(image), empty_dense), graph)
 ```
 
 ### caller `perception/chain_flanks.py:105-133` (references `luminance_adapt`)

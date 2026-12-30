@@ -199,8 +199,8 @@ def test_b2_proposal_cap_never_exceeds_live():
     """[Cleanup-3] max(8, live//5) floored proposal cap is bounded
     by the live count (tiny-live frames cannot propose >100%)."""
     import inspect
-    import p6ext.runner as R
-    src = inspect.getsource(R)
+    import p6ext.tracking_view as _TV  # [Stage 2 Step 2] moved from runner
+    src = inspect.getsource(_TV)
     assert "min(len(_src_ids)" in src
 
 

@@ -1,10 +1,10 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
+HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
-- `p6ext/figure.py` (2087 lines)
+- `p6ext/figure.py` (2088 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -28,25 +28,26 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 15: `ext:p6ext/enclosure.py:_enclosure_map`
 - block 16: `ext:p6ext/enclosure.py:_sp_assemble`
 - block 17: `ext:p6ext/enclosure.py:_texture_ridge`
-- block 18: `caller:p6ext/runner.py:1016`
-- block 19: `caller:p6ext/runner.py:3337`
-- block 20: `caller:p6ext/runner.py:3366`
-- block 21: `caller:scripts/inspect_channels.py:1087`
-- block 22: `caller:scripts/inspect_channels.py:1126`
-- block 23: `caller:scripts/inspect_channels.py:1174`
-- block 24: `caller:scripts/eval_figure_iou.py:15`
-- block 25: `caller:scripts/eval_figure_iou.py:53`
-- block 26: `caller:scripts/eval_figure_iou.py:109`
-- block 27: `caller:scripts/make_traces_z95.py:28`
-- block 28: `caller:scripts/make_traces_z95.py:213`
-- block 29: `caller:scripts/make_xray_z8b.py:295`
-- block 30: `caller:scripts/make_xray_z8b.py:329`
-- block 31: `caller:scripts/z9_grower_ablation.py:1`
-- block 32: `caller:scripts/z9_grower_ablation.py:57`
-- block 33: `caller:scripts/z9_grower_ablation.py:150`
-- block 34: `__PINS__`
+- block 18: `ext:perception/chain_flanks.py:planes_from_rgb`
+- block 19: `caller:p6ext/runner.py:540`
+- block 20: `caller:p6ext/runner.py:2705`
+- block 21: `caller:p6ext/runner.py:2734`
+- block 22: `caller:scripts/inspect_channels.py:1087`
+- block 23: `caller:scripts/inspect_channels.py:1126`
+- block 24: `caller:scripts/inspect_channels.py:1174`
+- block 25: `caller:scripts/eval_figure_iou.py:15`
+- block 26: `caller:scripts/eval_figure_iou.py:53`
+- block 27: `caller:scripts/eval_figure_iou.py:109`
+- block 28: `caller:scripts/make_traces_z95.py:28`
+- block 29: `caller:scripts/make_traces_z95.py:213`
+- block 30: `caller:scripts/make_xray_z8b.py:295`
+- block 31: `caller:scripts/make_xray_z8b.py:329`
+- block 32: `caller:scripts/z9_grower_ablation.py:1`
+- block 33: `caller:scripts/z9_grower_ablation.py:57`
+- block 34: `caller:scripts/z9_grower_ablation.py:150`
+- block 35: `__PINS__`
 
-### `p6ext/figure.py:1-2087`
+### `p6ext/figure.py:1-2088`
 
 ```python
 """[Build Z7b] Object-level figure region ``F(x,y)``.
@@ -153,6 +154,7 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            sobel, uniform_filter)
 
 from matching.m70.placemap import _rgb_to_lab
+from perception.chain_flanks import planes_from_rgb  # noqa: F401 (re-export; enclosure uses its own)
 from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
                              CAUSE_MOTION_ONLY, CAUSE_MULTI,
                              CAUSE_TEXTURE_ONLY, BoundaryLayers)

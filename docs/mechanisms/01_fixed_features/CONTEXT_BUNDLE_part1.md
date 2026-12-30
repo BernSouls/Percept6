@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: 8f47f7275c9d4bd1e922be62e53669c063e5f207  (commit date 2026-12-30)
+HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -344,8 +344,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 307: `ext:perception/interior_field.py:interior_weighted_sample`
 - block 308: `ext:perception/ownership.py:ownership_signed`
 - block 309: `caller:p6ext/runner.py:19`
-- block 310: `caller:p6ext/runner.py:536`
-- block 311: `caller:p6ext/runner.py:1010`
+- block 310: `caller:p6ext/runner.py:534`
+- block 311: `caller:p6ext/runner.py:2056`
 - block 312: `caller:scripts/make_xray_z8b.py:382`
 - block 313: `caller:matching/m70/digests.py:1`
 - block 314: `caller:matching/m70/digests.py:23`
@@ -355,18 +355,20 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 318: `caller:p6ext/consensus.py:1`
 - block 319: `caller:p6ext/consensus.py:70`
 - block 320: `caller:p6ext/consensus.py:108`
-- block 321: `caller:perception/chain_flanks.py:105`
-- block 322: `caller:perception/chain_flanks.py:138`
-- block 323: `caller:perception/chain_flanks.py:230`
-- block 324: `caller:perception/contour_field.py:57`
-- block 325: `caller:perception/contour_field.py:270`
-- block 326: `caller:perception/contour_field.py:406`
-- block 327: `caller:perception/contour_structure.py:7`
-- block 328: `caller:perception/contour_structure.py:196`
-- block 329: `caller:perception/contour_structure.py:544`
-- block 330: `caller:perception/interior_field.py:443`
-- block 331: `caller:perception/interior_field.py:484`
-- block 332: `__PINS__`
+- block 321: `caller:p6ext/tracking_view.py:3`
+- block 322: `caller:p6ext/tracking_view.py:412`
+- block 323: `caller:perception/chain_flanks.py:105`
+- block 324: `caller:perception/chain_flanks.py:138`
+- block 325: `caller:perception/chain_flanks.py:230`
+- block 326: `caller:perception/contour_field.py:57`
+- block 327: `caller:perception/contour_field.py:270`
+- block 328: `caller:perception/contour_field.py:406`
+- block 329: `caller:perception/contour_structure.py:7`
+- block 330: `caller:perception/contour_structure.py:196`
+- block 331: `caller:perception/contour_structure.py:544`
+- block 332: `caller:perception/interior_field.py:443`
+- block 333: `caller:perception/interior_field.py:484`
+- block 334: `__PINS__`
 
 ### `dynamics/settle.py:1-50`
 
