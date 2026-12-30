@@ -206,6 +206,12 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     frame.  Untracked anchored nodes ego-transform when ego
     measured (stale if that leaves the frame) and keep the F2
     legacy position when ego abstains.
+    [Cleanup-3 transparency] this ego-abstain legacy-keep is a
+    deliberate compromise to preserve 3 older F2 pins: when ego_sim
+    abstains we cannot honestly transform untracked anchors, yet
+    staling them all broke the F2 population contracts.  The cost
+    is documented frozen positions on ego-abstain frames; revisit
+    only with those pins renegotiated, never silently.
 
     [Phase B/Addendum-2] ``object`` is decoupled from ``what
     moves``: the F2 anchored-dead prune no longer lets motion
@@ -480,7 +486,12 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
                         if _diff <= 20.0:
                             _scored.append((_diff, _n))
                     _scored.sort()
-                    _max_prop = max(8, len(_src_ids) // 5)
+                    # [Cleanup-3] floor of 8 must never exceed the
+                    # live count itself (tiny-live frames: proposals
+                    # bounded by construction, not just by the 20%
+                    # rule at normal counts).
+                    _max_prop = min(len(_src_ids),
+                                    max(8, len(_src_ids) // 5))
                     for _diff, _n in _scored[:_max_prop]:
                         _proposed[_n] = "colour_surface"
             _prune = [n for n in _dead if n not in _proposed]

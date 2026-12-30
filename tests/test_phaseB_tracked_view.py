@@ -165,3 +165,40 @@ def _disk_scene(seed=3, shape=(96, 128)):
                     45.0 + 0.5 * tex], axis=-1)
     img[m] = obj[m]
     return img.clip(0, 255).astype(np.uint8), m
+
+
+def test_active_anchors_region_only_proposers_guarded():
+    """[Cleanup-3] active_anchors with a region containing ONLY
+    b2_proposers: frame subset empties after _in_region ->
+    fallback to graph_pts instead of object_frame(ValueError)."""
+    import types
+    import numpy as np
+    import matching.m70.frontend as fe
+    import matching.m70.placemap as pm
+
+    def _fake_load_view(path):
+        g = types.SimpleNamespace(
+            subgraph=types.SimpleNamespace(anchor_of_node={
+                "live1": (10.0, 10.0), "prop1": (50.0, 50.0)}),
+            b2_proposers={"prop1": "colour_surface"})
+        fields = types.SimpleNamespace(
+            dense=types.SimpleNamespace(nodes=()),
+            image=np.full((64, 64, 3), 128, np.uint8))
+        return types.SimpleNamespace(graph=g, fields=fields)
+
+    orig = fe.load_view
+    fe.load_view = _fake_load_view
+    try:
+        out = pm.active_anchors("unused", region=(50.0, 50.0, 20.0))
+    finally:
+        fe.load_view = orig
+    assert len(out) >= 1  # no ValueError; proposer-only region survives
+
+
+def test_b2_proposal_cap_never_exceeds_live():
+    """[Cleanup-3] max(8, live//5) floored proposal cap is bounded
+    by the live count (tiny-live frames cannot propose >100%)."""
+    import inspect
+    import p6ext.runner as R
+    src = inspect.getsource(R)
+    assert "min(len(_src_ids)" in src

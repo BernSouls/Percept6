@@ -2729,6 +2729,13 @@ def active_anchors(path: str,
             _inreg = _in_region(graph_pts, region)
             graph_pts = graph_pts[_inreg]
             frame_pts2 = frame_pts2[_in_region(frame_pts2, region)]
+            # [Cleanup-3] region may hold ONLY b2_proposers: the
+            # frame subset empties while graph_pts survives ->
+            # fall back to graph_pts (mirrors the _fm2.any()
+            # fallback above and build_place_map), never feed an
+            # empty cloud to object_frame (ValueError).
+            if not len(frame_pts2):
+                frame_pts2 = graph_pts
     #: [Build C1] mirror build_place_map's pixel-level figure frame whenever
     #: the view supplies one, so gate coverage is measured against the same
     #: active core the builder used.
