@@ -379,7 +379,7 @@ def _periodic_suppress(out: np.ndarray, sig: np.ndarray,
 
 def _activity_lum_both(lum01: np.ndarray,
                        scales: Tuple[int, ...],
-                       periodic_strength: float = 0.85,
+                       periodic_strength: float = 0.0,
                        periodic_min_groups: int = 4
                        ) -> Tuple[np.ndarray, np.ndarray]:
     """(pooled, pre-pool) activity_lum maps.  The pooled map applies

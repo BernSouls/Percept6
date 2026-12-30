@@ -230,6 +230,10 @@ def test_periodic_suppression_synthetic_and_default_off():
         return _np.repeat(im[:, :, None], 3, axis=2).astype(_np.uint8)
 
     assert _CC().periodic_strength == 0.0     # shipped disabled
+    import inspect as _insp2
+    import p6ext.consensus as _C
+    _sig = _insp2.signature(_C._activity_lum_both)
+    assert _sig.parameters['periodic_strength'].default == 0.0
     on = _CC(periodic_strength=0.85)
     off = _CC(periodic_strength=0.0)
     f_off = float((_cbl(_stripes(12), cfg=off).luminance >= 0.25).mean())
