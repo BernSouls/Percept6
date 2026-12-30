@@ -1,1276 +1,3 @@
-### `matching/m70/query_weighting.py:1-707`
-
-```python
-"""Ranking only, after independent calibrated channel LLRs are available."""
-import math
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from types import MappingProxyType
-import numpy as np
-
-try:
-    from matching.m70.contracts import CHANNELS
-except ModuleNotFoundError as exc:
-    if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
-        raise
-    CHANNELS = ('BOUNDARY', 'COLOUR', 'SURFACE', 'STRUCTURE')
-
-
-@dataclass(frozen=True)
-class QueryWeights:
-    weights: Mapping
-    n_objects: int
-    spread: Mapping
-    reason: str
-    abstained: bool
-    schema = 'm70-query-weights-v1'
-
-    def __post_init__(self):
-        if set(self.weights) != set(CHANNELS) or (self.spread and set(self.spread) != set(CHANNELS)):
-            raise ValueError('invalid channels')
-        for key in ('weights', 'spread'):
-            object.__setattr__(self, key, MappingProxyType(dict(getattr(self, key))))
-
-    def to_dict(self):
-        return dict(vars(self), weights=dict(self.weights), spread=dict(self.spread), schema=self.schema)
-
-    @classmethod
-    def from_dict(cls, data):
-        d = dict(data)
-        if d.pop('schema') != cls.schema:
-            raise ValueError('wrong schema')
-        return cls(**d)
-
-
-#: [Pack 1] selectable reliability handling:
-#:   "standard"          -- trust the supplied reliabilities as given
-#:                          (shipped behaviour).
-#:   "uniform"           -- force 1.0 for all four channels (same isolation
-#:                          as reliabilities="uniform").
-#:   "veto_below_chance" -- EXPERIMENTAL ONLY (never default): a channel
-#:                          whose supplied reliability is at/below chance
-#:                          (<= 0.5) is vetoed down to the weight floor
-#:                          w_min.  Reliabilities are only used up to their
-#:                          relative scale (common factors cancel), so for
-#:                          the literal "OOF AUC at/below 0.5" semantic
-#:                          pass the same-scheme 2-fold OOF AUCs THEMSELVES
-#:                          as reliabilities.  Not the default because
-#:                          STRUCTURE rescued the cow/4 & horse/9 hard
-#:                          quadrupeds on fit32, so a global below-chance
-#:                          veto can break real cases.
-#:   "agreement_scaled" -- [Build I] corruption-aware (EXPERIMENTAL, never
-#:                          default): after rel*spread, scale each channel
-#:                          by its relative top-candidate LLR (max positive
-#:                          cohort LLR, normalized to the best channel).  A
-#:                          high-spread channel that never agrees with any
-#:                          candidate (warm COLOUR under corruption) is
-#:                          dispersion without signal and must not be
-#:                          upweighted by spread alone.  If every channel
-#:                          collapses (max LLR <= 0 cohort-wide) the result
-#:                          is a clean abstention.
-RELIABILITY_MODES = ('standard', 'uniform', 'veto_below_chance',
-                     'agreement_scaled')
-
-
-def _cap(x, lo, hi, target_sum=None):
-    # Freeze only the side whose violations cannot be resolved by rescaling.
-    target_sum = float(len(x) if target_sum is None else target_sum)
-    out = np.full_like(x, target_sum / max(len(x), 1))
-    free = np.ones(len(x), bool)
-    while free.any():
-        budget = target_sum - out[~free].sum()
-        v = x[free]
-        z = v / v.sum() * budget if v.sum() else np.full_like(v, budget/len(v))
-        clipped = np.clip(z, lo, hi)
-        out[free] = clipped
-        diff = clipped.sum() - budget
-        if abs(diff) < 1e-13:
-            break
-        lock = z < lo if diff > 0 else z > hi
-        free[np.flatnonzero(free)[lock]] = False
-    return out
-
-
-def query_weights(candidates, reliabilities, *, N_min=10, alpha=.5,
-                  w_min=.25, w_max=2.5, eps=1e-12, alpha_mode='fixed',
-                  shrink_k=10.0, reliability_mode='standard'):
-    """Input {object_id or (object_id, view_id): {channel: log_lr}},
-    or rows with object_id, optional view_id and llrs. Repeated rows for
-    one view are averaged before taking one mean per distinct object.
-
-    ``alpha_mode='cohort_scaled'`` shrinks alpha_eff =
-    alpha * (n - N_min) / (n - N_min + shrink_k), so small cohorts shrink
-    harder than large ones.  At exact ``n == N_min`` this yields
-    ``alpha_eff = 0.0`` (zero lean right at the floor).  Mixing named view
-    IDs with view_id=None for one object is refused as ``invalid_cohort``.
-
-    [Pack 1] reliability modes (see RELIABILITY_MODES):
-      * ``reliabilities="uniform"`` -- the shorthand for (a): 1.0 for all
-        four channels, isolating the pure per-query spread term.
-      * ``reliabilities`` should come from SAME-SCHEME 2-fold OOF AUCs
-        (``variable_similarity.reliability_from_auc`` fed with the fusion
-        folds' OOF AUCs) -- NEVER stale LOO-21 AUCs (option b).
-      * ``reliability_mode='veto_below_chance'`` -- option (c),
-        experimental only: channels with reliability <= 0.5 are clamped to
-        the weight floor ``w_min`` after weighting.  Not the default:
-        STRUCTURE rescued cow/4 & horse/9 on hard fit32 quadrupeds.
-    """
-    if not (N_min >= 1 and 0 <= alpha <= 1 and 0 <= w_min <= 1 <= w_max
-            and eps >= 0 and np.isfinite([eps, w_max]).all()
-            and alpha_mode in ('fixed', 'cohort_scaled')
-            and np.isfinite(shrink_k) and shrink_k >= 0
-            and reliability_mode in RELIABILITY_MODES):
-        raise ValueError('invalid controls')
-    groups = {}
-    rows = candidates.items() if isinstance(candidates, Mapping) else (
-        ((r['object_id'], r.get('view_id')), r.get('llrs', r)) for r in candidates)
-    for key, row in rows:
-        obj, view = key if isinstance(key, tuple) else (key, None)
-        groups.setdefault(obj, {}).setdefault(view, []).append(row)
-    n = len(groups)
-    spread = {}
-    def abstain(reason):
-        return QueryWeights(dict.fromkeys(CHANNELS, 1.), n, spread, reason, True)
-    if n < N_min:
-        return abstain('insufficient_cohort')
-    if any(None in views and any(v is not None for v in views)
-           for views in groups.values()):
-        return abstain('invalid_cohort')
-    def vector(row):
-        return [float(row[ch]) for ch in CHANNELS]
-    try:
-        cohort = np.array([np.mean([np.mean([vector(row) for row in rows], axis=0)
-                                    for rows in views.values()], axis=0)
-                           for views in groups.values()])
-    except (KeyError, TypeError, ValueError):
-        return abstain('invalid_llr')
-    if not np.isfinite(cohort).all():
-        return abstain('invalid_llr')
-    scale = np.max(np.abs(cohort), axis=0)
-    sd = np.std(cohort/np.where(scale > 0, scale, 1.), axis=0)*scale
-    spread = dict(zip(CHANNELS, map(float, sd)))
-    if sd.max() <= eps:
-        return abstain('zero_spread')
-    if isinstance(reliabilities, str):
-        # [Pack 1 option a] "uniform" shorthand: 1.0 for all four channels,
-        # isolating the pure per-query spread term.
-        if reliabilities != 'uniform':
-            raise ValueError('unknown reliabilities shorthand %r'
-                             % (reliabilities,))
-        rel = np.ones(len(CHANNELS))
-    elif reliability_mode == 'uniform':
-        # Same isolation, selectable via the mode instead of the shorthand.
-        rel = np.ones(len(CHANNELS))
-    else:
-        try:
-            rel = np.maximum(0., vector(reliabilities))
-        except (KeyError, TypeError, ValueError):
-            return abstain('invalid_reliability')
-    if not np.isfinite(rel).all() or not rel.max():
-        return abstain('invalid_reliability')
-    # Common factors cancel in mean normalization; avoid overflow.
-    raw = (rel/rel.max()) * (sd/sd.max())
-    if not raw.max():
-        return abstain('no_reliable_spread')
-    if reliability_mode == 'agreement_scaled':
-        #: [Build I] scale rel*spread by relative top-candidate agreement
-        #: (max positive LLR over the cohort rows).  Clean abstention when
-        #: every channel has collapsed to non-positive LLRs.
-        try:
-            _all = np.array([vector(r) for _views in groups.values()
-                             for _rows in _views.values() for r in _rows])
-        except (KeyError, TypeError, ValueError):
-            return abstain('invalid_llr')
-        _pos = np.clip(_all.max(axis=0), 0.0, None)
-        if not _pos.max():
-            return abstain('all_channels_collapsed')
-        raw = raw * (_pos/_pos.max())
-        if not raw.max():
-            return abstain('no_reliable_spread')
-    normed = raw/raw.mean()
-    alpha_eff = alpha
-    if alpha_mode == 'cohort_scaled':
-        excess = max(0, n - N_min)
-        alpha_eff = alpha * excess / (excess + shrink_k) if excess + shrink_k > 0 else 0.0
-    w = _cap((1-alpha_eff) + alpha_eff*normed, w_min, w_max)
-    if reliability_mode == 'veto_below_chance':
-        # [Pack 1 option c -- EXPERIMENTAL, never default] a channel at or
-        # below chance is vetoed down to the weight floor after weighting.
-        below = rel <= 0.5
-        if bool(below.all()):
-            return abstain('all_channels_below_chance')
-        floor = min(float(w_min), float(w_max))
-        active = ~below
-        w[below] = floor
-        # Preserve the mean-one contract while vetoed channels stay pinned
-        # to the floor. Project active weights onto the remaining sum budget.
-        budget = len(w) - float(w[below].sum())
-        if budget < int(active.sum()) * float(w_min) - 1e-12 or \
-                budget > int(active.sum()) * float(w_max) + 1e-12:
-            return abstain('veto_budget_infeasible')
-        if active.any():
-            w[active] = _cap(w[active], float(w_min), float(w_max),
-                             target_sum=budget)
-        if abs(float(w.mean()) - 1.0) > 1e-9:
-            return abstain('veto_budget_infeasible')
-    return QueryWeights(dict(zip(CHANNELS, map(float, w))), n, spread, 'ok', False)
-
-
-# ---------------------------------------------------------------------------
-# Build B2: within-view repetition sharing and query-only weighting.
-# ---------------------------------------------------------------------------
-@dataclass(frozen=True)
-class QuerySelfWeights:
-    """Per-query weights computed ONLY from the query view's own evidence.
-
-    No target/gallery view, feature, or label is read by
-    :func:`query_self_weights`.  Weights cover features (per-dimension),
-    nodes (Place repetition), edges (per-channel query edge support) and
-    placement (query figure-weight reliability).
-    """
-    channel_weights: Mapping
-    feature_weights: Mapping
-    node_weights: Mapping
-    edge_weights: Mapping
-    placement_weights: Mapping
-    reliability: Mapping
-    reason: str = "ok"
-    abstained: bool = False
-    #: [Build F] per-channel node repetition weights: a readout change in
-    #: one channel can only move that channel's node weights, never another.
-    node_weights_by_channel: Mapping = field(default_factory=dict)
-    schema = "m70-query-self-v1"
-
-    def __post_init__(self):
-        if set(self.channel_weights) != set(CHANNELS) or set(self.edge_weights) != set(CHANNELS) or set(self.reliability) != set(CHANNELS):
-            raise ValueError("invalid query self-weight channels")
-        if set(self.feature_weights) != set(CHANNELS):
-            raise ValueError("invalid feature_weights channels")
-        if not self.node_weights_by_channel:
-            object.__setattr__(self, "node_weights_by_channel",
-                               {ch: dict(self.node_weights) for ch in CHANNELS})
-        elif set(self.node_weights_by_channel) != set(CHANNELS):
-            raise ValueError("invalid node_weights_by_channel channels")
-        for key in ("channel_weights", "feature_weights", "node_weights",
-                    "edge_weights", "placement_weights", "reliability"):
-            object.__setattr__(self, key, MappingProxyType(dict(getattr(self, key))))
-        object.__setattr__(
-            self, "node_weights_by_channel",
-            MappingProxyType({ch: MappingProxyType(dict(row))
-                              for ch, row in self.node_weights_by_channel.items()}))
-
-    def to_dict(self):
-        return {
-            "schema": self.schema,
-            "channel_weights": dict(self.channel_weights),
-            "feature_weights": {k: list(v) for k, v in self.feature_weights.items()},
-            "node_weights": dict(self.node_weights),
-            "edge_weights": dict(self.edge_weights),
-            "placement_weights": dict(self.placement_weights),
-            "reliability": dict(self.reliability),
-            "node_weights_by_channel": {
-                k: dict(v) for k, v in self.node_weights_by_channel.items()},
-            "reason": self.reason,
-            "abstained": bool(self.abstained),
-        }
-
-
-def _neutral_self_weights(pm, reason):
-    ch = dict.fromkeys(CHANNELS, 1.0)
-    return QuerySelfWeights(
-        channel_weights=ch,
-        feature_weights={c: tuple(1.0 for _ in range(len(getattr(pm.readouts[0], c.lower())))) for c in CHANNELS},
-        node_weights={p.place_id: 1.0 for p in pm.places},
-        edge_weights=dict(ch), placement_weights={p.place_id: 1.0 for p in pm.places},
-        reliability=dict(ch), reason=reason, abstained=True,
-        node_weights_by_channel={c: {p.place_id: 1.0 for p in pm.places}
-                                 for c in CHANNELS})
-
-
-def _bounded_mean_one(raw, lo, hi):
-    a = np.asarray(raw, dtype=float)
-    if not np.isfinite(a).all() or a.size == 0 or float(np.sum(np.abs(a))) <= 1e-12:
-        return np.ones_like(a)
-    a = np.clip(a, lo, hi)
-    m = float(a.mean())
-    if m <= 1e-12:
-        return np.ones_like(a)
-    a = a / m
-    return np.clip(a, lo, hi)
-
-
-def _repetition_channel(pm, channel, threshold, feature_scale=True):
-    """Inverse near-identical density from ONE channel's own readouts only."""
-    n = len(pm.places)
-    if n <= 1:
-        return {p.place_id: 1.0 for p in pm.places}
-    if not (0.0 <= float(threshold) <= 1.0):
-        raise ValueError("threshold must be in [0, 1]")
-    mat = np.asarray([getattr(r, channel.lower()) for r in pm.readouts],
-                     dtype=float)
-    from matching.m70 import contracts as CT
-    if feature_scale:
-        version = CT.descriptor_version_of_readouts(pm.readouts)
-        mat = mat / np.asarray(CT.readout_scales_for(version)[channel],
-                               dtype=float)
-    #: [1B.1] repetition distances run over FEATURE dims only:
-    #: metadata slots (strength gates, anchor Lab, coarse
-    #: duplicates) never enter the density sim.
-    if mat.ndim == 2 and mat.shape[1] == int(CT.READOUT_DIMS_V1[channel]):
-        mat = mat[:, list(CT.feature_dims(channel))]
-    #: [Part 3] v1-only: COLOUR never abstains (the v2 abstained-row
-    #: exclusion died with v2), so `abst` is identically all-False and
-    #: local_density sees every row.
-    abst = np.zeros(n, dtype=bool)
-    mat_ok = mat[~abst] if abst.any() else mat
-    #: [Part 3] the v2 COLOUR feature_dim_slice (0..5) repetition
-    #: path died with v2; v1 repetition distances always used the
-    #: full schema width here.
-    sq = np.sum(mat_ok * mat_ok, axis=1)
-    d2 = sq[:, None] + sq[None, :] - 2.0 * (mat_ok @ mat_ok.T)
-    d2 = np.maximum(d2, 0.0) / max(mat_ok.shape[1], 1)
-    sim = np.exp(-d2)
-    close = sim >= float(threshold)
-    np.fill_diagonal(close, False)
-    density_ok = 1.0 + close.sum(axis=1).astype(float)
-    raw_ok = 1.0 / density_ok
-    mean = float(raw_ok.mean()) if raw_ok.size else 1.0
-    w_ok = raw_ok / mean if mean > 1e-12 else np.ones_like(raw_ok)
-    w = np.ones(n)
-    w[~abst] = w_ok
-    return {p.place_id: float(v) for p, v in zip(pm.places, w)}
-
-
-def repetition_weights_by_channel(pm, *, threshold=0.90, feature_scale=True):
-    """Per-channel repetition weights (strict channel independence).
-
-    [Build F] Each channel's inverse-density weights come ONLY from that
-    channel's normalized readouts.  Changing or shuffling COLOUR readouts
-    therefore cannot reweight nodes in BOUNDARY / SURFACE / STRUCTURE.
-    """
-    return {ch: _repetition_channel(pm, ch, threshold, feature_scale)
-            for ch in CHANNELS}
-
-
-def repetition_weights(pm, *, threshold=0.90, feature_scale=True,
-                       channel=None):
-    """Within-view inverse near-identical-density weights (deterministic).
-
-    With ``channel`` supplied, returns that channel's isolated weights.
-    Without it, returns a legacy scalar summary = mean of the four isolated
-    per-channel weight vectors (kept so old callers still get one dict;
-    downstream scoring uses :func:`repetition_weights_by_channel`).
-    All-unique or all-identical views return uniform 1.0 weights.
-    """
-    if channel is not None:
-        if channel not in CHANNELS:
-            raise ValueError("unknown channel %r" % (channel,))
-        return _repetition_channel(pm, channel, threshold, feature_scale)
-    by_ch = repetition_weights_by_channel(pm, threshold=threshold,
-                                          feature_scale=feature_scale)
-    ids = [p.place_id for p in pm.places]
-    if not ids:
-        return {}
-    w = np.mean([np.asarray([by_ch[ch][pid] for pid in ids], dtype=float)
-                 for ch in CHANNELS], axis=0)
-    return {pid: float(v) for pid, v in zip(ids, w)}
-
-
-def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
-    """Compute per-query weights using ONLY the query view's own evidence.
-
-    - features: per-dimension query dispersion reliability (constant dim -> 1)
-    - nodes: query repeated-Place sharing (inverse density)
-    - edges: per-channel query typed-edge support (more own edges -> more say)
-    - placement: query figure_weight reliability
-    - channels: combined query readout dispersion reliability
-
-    Target maps/features/labels are never arguments, so target changes cannot
-    move these weights.  Small/empty queries abstain to neutral all-ones.
-    """
-    if not (0 <= w_min <= 1 <= w_max and eps >= 0):
-        raise ValueError("invalid query weight bounds")
-    n = len(pm.places)
-    if n < 4:
-        return _neutral_self_weights(pm, "insufficient_query")
-    mats = {}
-    stds = {}
-    for ch in CHANNELS:
-        mat = np.asarray([getattr(r, ch.lower()) for r in pm.readouts], dtype=float)
-        if not np.isfinite(mat).all():
-            return _neutral_self_weights(pm, "invalid_query")
-        from matching.m70 import contracts as CT
-        version = CT.descriptor_version_of_readouts(pm.readouts)
-        scaled = mat / np.asarray(CT.readout_scales_for(version)[ch],
-                                  dtype=float)
-        #: [1B.1] dispersion/reliability/feats over FEATURE dims
-        #: only (feature_weights are feature-width tuples now;
-        #: correspondence consumption already slices/accepts both).
-        if scaled.ndim == 2 and scaled.shape[1] == int(
-                CT.READOUT_DIMS_V1[ch]):
-            scaled = scaled[:, list(CT.feature_dims(ch))]
-        mats[ch] = scaled
-        #: [Part 3] the v2-only measured-Places/chromatic-slots
-        #: dispersion branch died with v2; v1 dispersion is the plain
-        #: per-dim std over all Places (as historically).
-        stds[ch] = np.std(scaled, axis=0)
-    #: [Part 2C-SNR] SNR/coherence reliability, NOT raw variance:
-    #: a channel whose dims vary hugely because of NOISE (blur, JPEG,
-    #: flat-region jitter in the normalised space) currently earns
-    #: the HIGHEST weight -- variance-as-reliability rewards noise.
-    #: The query-only evidence available here: per-dim dispersion
-    #: sd, mean |value| (signal level), and the dispersion of the
-    #: PER-PLACE sum vector (coherence proxy: correlated dims move
-    #: together).  rel = base * (0.5 + 0.5 * coherence_gate) where
-    #: base is the old s/(s+1) dispersion term and the gate rescales
-    #: std(sum_d v_d) / sum_d sd_d -- dims moving coherently (real
-    #: texture/colour structure) give ~1, independent jitter across
-    #: D dims gives ~1/sqrt(D).  Rel stays in [0,1], 0 exactly for a
-    #: constant channel, and the gate is a floor of 0.5x so uniform
-    #: behaviour is preserved.
-    rel = {}
-    for ch in CHANNELS:
-        #: [Part 3] the v2 COLOUR chromatic-slots reliability branch
-        #: died with v2 (never taken for v1).
-        _cols = list(range(int(stds[ch].size)))
-        s = float(np.mean(stds[ch]))
-        _sub = mats[ch]
-        if s <= float(eps):
-            #: [Part 2C-SNR] exact zero for constant channels: float
-            #: dust (~1e-17 from std of identical rows) must not
-            #: masquerade as dispersion -- the documented contract
-            #: is "zero stds -> rel exactly 0.0".
-            rel[ch] = 0.0
-            continue
-        _base = float(np.clip(s / (s + 1.0), 0.0, 1.0))
-        _den = float(np.sum(stds[ch][_cols])) if len(_cols) else 0.0
-        if _den > 0.0 and _sub.shape[0] >= 2:
-            _coh = float(np.std(np.sum(_sub, axis=1)) / _den)
-        else:
-            _coh = 1.0
-        _coh = float(np.clip(_coh, 0.0, 1.0))
-        _d = max(1, len(_cols))
-        _gate = float(np.clip((_coh - 1.0 / math.sqrt(_d))
-                              / max(1e-12, 1.0 - 1.0 / math.sqrt(_d)),
-                              0.0, 1.0)) if _d > 1 else 1.0
-        rel[ch] = float(np.clip(_base * (0.5 + 0.5 * _gate), 0.0, 1.0))
-    rvals = np.asarray([rel[ch] for ch in CHANNELS])
-    if float(rvals.max()) <= eps:
-        ch_w = dict.fromkeys(CHANNELS, 1.0)
-    else:
-        ch_w_arr = _bounded_mean_one(0.5 + rvals, w_min, w_max)
-        ch_w = {ch: float(v) for ch, v in zip(CHANNELS, ch_w_arr)}
-    feat = {}
-    for ch in CHANNELS:
-        sd = stds[ch]
-        if float(np.max(sd)) <= eps:
-            feat[ch] = tuple(1.0 for _ in range(sd.size))
-        else:
-            #: [1C.3] coherence-gated per-dim dispersion.  The raw
-            #: sd/(sd+1) bonus rewarded pure-jitter dims: independent
-            #: noise has full marginal sd but only ~1/sqrt(D)
-            #: correlation with the per-place dim sum (by
-            #: construction).  Gate mirrors the channel-level
-            #: Part 2C-SNR reliability: 0 at/below the independent
-            #: baseline, 1 at |corr| = 1 -- incoherent dims earn no
-            #: bonus (neutral 1.0 pre-normalization) instead of the
-            #: highest weight.  Constant sum (anticorrelated real
-            #: structure) falls back to dispersion-only.
-            _sub = mats[ch]
-            _d = int(sd.size)
-            if _d > 1 and _sub.shape[0] >= 2:
-                _s = np.sum(_sub, axis=1)
-                _sd_s = float(np.std(_s))
-                if _sd_s > float(eps):
-                    _cen = _sub - np.mean(_sub, axis=0)
-                    _cov = np.mean(_cen * (_s - float(np.mean(_s))
-                                           )[:, None], axis=0)
-                    _corr = np.abs(_cov) / np.maximum(sd * _sd_s, 1e-12)
-                    _base_c = 1.0 / math.sqrt(_d)
-                    gate = np.clip(
-                        (_corr - _base_c) / max(1e-12, 1.0 - _base_c),
-                        0.0, 1.0)
-                    gate = np.where(sd > float(eps), gate, 0.0)
-                else:
-                    gate = np.ones(_d)
-            else:
-                gate = np.ones(_d)
-            # normalize to mean 1 inside this feature group, bounded
-            fw = _bounded_mean_one(
-                1.0 + 0.5 * (sd / (sd + 1.0)) * gate, 0.5, 1.5)
-            feat[ch] = tuple(float(v) for v in fw)
-    node_by_ch = repetition_weights_by_channel(pm)
-    node_w = repetition_weights(pm)
-    fw_place = np.asarray([float(getattr(p, "figure_weight", 1.0))
-                           for p in pm.places], dtype=float)
-    if float(np.max(fw_place) - np.min(fw_place)) <= eps:
-        place_arr = np.ones(n)
-    else:
-        place_arr = _bounded_mean_one(np.clip(fw_place, 0.05, 1.0), w_min, w_max)
-    placement = {p.place_id: float(v) for p, v in zip(pm.places, place_arr)}
-    edge_raw = {}
-    if geoms is not None:
-        for ch in CHANNELS:
-            g = geoms.get(ch)
-            edges = getattr(g, "edges", ()) if g is not None else ()
-            #: [1C.3] breadth, not raw count.  ne/n saturates at 1.0
-            #: once ne >= n, so hundreds of edges concentrated on
-            #: two places tied with edges binding every place.
-            #: Coverage = distinct incident places / n in [0, 1]
-            #: measures how much of the query the channel asserts.
-            ends = set()
-            for _e in edges or ():
-                _ea = getattr(_e, "a", None)
-                _eb = getattr(_e, "b", None)
-                if _ea is not None:
-                    ends.add(_ea)
-                if _eb is not None:
-                    ends.add(_eb)
-            if ends:
-                edge_raw[ch] = float(min(1.0, len(ends) / max(n, 1)))
-            elif edges:
-                #: endpoint-less edge stubs: legacy count form
-                edge_raw[ch] = float(min(1.0, len(edges) / max(n, 1)))
-            else:
-                edge_raw[ch] = 0.0
-    else:
-        for ch in CHANNELS:
-            edge_raw[ch] = 0.0
-    evals = np.asarray([0.25 + edge_raw[ch] for ch in CHANNELS])
-    if float(evals.max() - evals.min()) <= eps:
-        edge_w = dict.fromkeys(CHANNELS, 1.0)
-    else:
-        edge_w_arr = _bounded_mean_one(evals, w_min, w_max)
-        edge_w = {ch: float(v) for ch, v in zip(CHANNELS, edge_w_arr)}
-    return QuerySelfWeights(
-        channel_weights=ch_w, feature_weights=feat, node_weights=node_w,
-        edge_weights=edge_w, placement_weights=placement, reliability=rel,
-        reason="ok", abstained=False, node_weights_by_channel=node_by_ch)
-
-
-def _cohort_colmax(arr, *, fill: float = 0.0):
-    """Per-channel cohort maximum ignoring absent (NaN) entries.
-
-    [Build O] an all-NaN channel yields `fill` (0.0 in cohort mode --
-    the channel was never evidenced; -inf in smoothed mode, which
-    maps to the agreement floor).  Rows are NOT dropped for partial
-    absence: evidence is masked per channel, per candidate.
-    """
-    out = np.full(arr.shape[1], float(fill), dtype=float)
-    for j in range(arr.shape[1]):
-        col = arr[:, j]
-        fin = col[np.isfinite(col)]
-        if fin.size:
-            out[j] = float(fin.max())
-    return out
-
-
-def _cohort_matrix(cohort_llrs):
-    rows = []
-    #: [Audit] Mapping (not dict) so MappingProxyType / custom Mapping
-    #: cohorts take the .values() path instead of iterating keys.
-    items = cohort_llrs.values() if isinstance(cohort_llrs, Mapping) \
-        else cohort_llrs
-    for r in items:
-        if not isinstance(r, Mapping):
-            continue
-        row = []
-        for ch in CHANNELS:
-            #: [Build O] missing/abstained channels are ABSENT evidence
-            #: (NaN), never a fabricated 0.0 LLR (the old float(None)
-            #: raised TypeError and the finite-row filter then dropped
-            #: the ENTIRE candidate row for one abstained channel).
-            v = r.get(ch, None)
-            try:
-                fv = float(v) if v is not None else math.nan
-            except (TypeError, ValueError):
-                fv = math.nan
-            row.append(fv if math.isfinite(fv) else math.nan)
-        rows.append(row)
-    if not rows:
-        return None
-    arr = np.asarray(rows, dtype=float)
-    return arr if arr.size else None
-
-
-def condition_confidence(reliabilities, *, cohort_llrs=None,
-                         visibility_fraction=None, knob_scales=None,
-                         mode: str = "cohort",
-                         agreement_floor: float = 0.15,
-                         agreement_temp: float = 0.5):
-    """[Build J / L4] Per-channel condition confidence in [0, 1] for the
-    unified fusion (``model_prior * condition_confidence * combo * LLR``).
-
-    Composition (in order):
-    * SNR/abstention base: ``clip(reliability_ch, 0, 1)`` -- the
-      dispersion reliability from :func:`query_self_weights` (a fully
-      abstained v2 COLOUR reads ~0 dispersion on measured Places).
-    * signed-LLR agreement: when ``cohort_llrs`` (per-candidate
-      {channel: signed LLR} rows) is supplied, each channel is scaled by
-      its best cohort LLR relative to the best channel -- the
-      agreement_scaled mechanism on REAL LLRs instead of raw
-      agreements.  A channel whose LLR never goes positive cohort-wide
-      (warm COLOUR under corruption) is suppressed to 0; if EVERY
-      channel collapses, all confidences are 0 (clean abstention).
-    * bounded knob scales (``bounded_knobs.decide_channel_scales``),
-      applied then re-clipped to [0, 1].
-    * visibility: when ``visibility_fraction`` (fraction of candidate
-      pins predicted visible, e.g. from 3D verification) is supplied,
-      STRUCTURE confidence is scaled by it -- occlusion breaks
-      geometric correspondence; the visible subset's appearance
-      channels remain valid as measured.
-
-    Returns a plain {channel: float} dict; channels missing from
-    ``reliabilities`` default to 1.0 (no evidence either way).
-
-    [Build K / L4-fix] ``mode`` selects the agreement composition
-    (default "cohort" = the exact Build J behaviour above):
-    * "reliability_only" (K3a): NO cohort agreement and NO knob
-      scales -- confidence is the clipped reliability alone (the
-      config that scored best on warm in Build J's ablation).
-    * "smoothed_agreement" (K3b): soft sigmoid-mapped agreement,
-      ``factor_ch = floor + (1-floor)*sigmoid(maxLLR_ch/temp)`` with
-      ``floor=agreement_floor`` (default 0.15) and ``temp=0.5`` logit.
-      A channel whose cohort max straddles zero is downweighted
-      toward the floor but NEVER hard-zeroed by one boundary
-      straddler; uniformly weak-but-separating channels (Build J's
-      warm STRUCTURE case, max LLR -0.19) keep ~half weight instead
-      of 0.003.  Knob scales still apply afterwards, as in "cohort".
-    Visibility scaling applies in every mode.
-    """
-    if mode not in ("cohort", "reliability_only", "smoothed_agreement"):
-        raise ValueError("unknown condition_confidence mode %r" % (mode,))
-    if not (math.isfinite(float(agreement_floor))
-            and 0.0 <= float(agreement_floor) <= 1.0):
-        raise ValueError("agreement_floor must be in [0, 1], got %r"
-                         % (agreement_floor,))
-    if not (math.isfinite(float(agreement_temp))
-            and float(agreement_temp) > 0.0):
-        raise ValueError("agreement_temp must be finite > 0, got %r"
-                         % (agreement_temp,))
-    conf = {}
-    for ch in CHANNELS:
-        try:
-            v = float(dict(reliabilities).get(ch, 1.0))
-        except (TypeError, ValueError):
-            v = 1.0
-        conf[ch] = float(np.clip(v if math.isfinite(v) else 0.0, 0.0, 1.0))
-    if mode != "reliability_only" and cohort_llrs is not None:
-        arr = _cohort_matrix(cohort_llrs)
-        if arr is not None and arr.size:
-            if mode == "cohort":
-                pos = np.clip(_cohort_colmax(arr, fill=0.0), 0.0, None)
-                if not pos.max():
-                    return {ch: 0.0 for ch in CHANNELS}
-                fac = pos / pos.max()
-                for j, ch in enumerate(CHANNELS):
-                    conf[ch] *= float(fac[j])
-            else:  # smoothed_agreement
-                m = _cohort_colmax(arr, fill=-np.inf)
-                z = np.clip(m / float(agreement_temp), -60.0, 60.0)
-                sig = 1.0 / (1.0 + np.exp(-z))
-                fl = float(agreement_floor)
-                fac = fl + (1.0 - fl) * sig
-                for j, ch in enumerate(CHANNELS):
-                    conf[ch] *= float(fac[j])
-    if knob_scales and mode != "reliability_only":
-        for ch in CHANNELS:
-            s = knob_scales.get(ch)
-            #: [Build L / #10] a non-finite knob scale is IGNORED
-            #: (treated as absent), never propagated into conf.
-            if s is not None and math.isfinite(float(s)):
-                conf[ch] = float(np.clip(conf[ch] * float(s), 0.0, 1.0))
-    if visibility_fraction is not None:
-        #: [Build Z8a.1 #4] SIGN-SPLIT visibility: the fraction is
-        #: the GEOMETRIC visibility (predicted-visible pins /
-        #: total cloud pins), NOT a match rate.  Asymmetric
-        #: mu-scaling by visibility: the weight multiplies
-        #: NEGATIVE structure LLRs only (missing pins under
-        #: occlusion must soften the penalty), while POSITIVE LLRs
-        #: keep the unscaled confidence (occlusion can never
-        #: reduce positive evidence for the verified object).
-        #: Implemented as the returned conf scaled by vis plus a
-        #: floor sentinel: _unified_channel_sum reads the
-        #: confidence; the positive protection lives there via
-        #: the "_visibility" key below (consumed by the runner's
-        #: score path, never fused as a channel).  Non-finite
-        #: visibility clamps to 0.0 instead of NaN-poisoning.
-        _vis_raw = float(visibility_fraction)
-        vis = float(np.clip(_vis_raw, 0.0, 1.0)) \
-            if math.isfinite(_vis_raw) else 0.0
-        # [Build Z8d Part 1 #1] carry the UNSCALED STRUCTURE
-        # confidence as a sibling sentinel so the positive-LLR
-        # protection in _unified_channel_sum works at vis == 0.0
-        # too (the old w/vis restore needed 0 < vis < 1 and left
-        # vis == 0 positives scaled to zero).  Never fused as a
-        # channel (sentinel key, like "_visibility").
-        conf["_visibility_unscaled"] = float(conf["STRUCTURE"])
-        conf["STRUCTURE"] *= vis
-        conf["_visibility"] = vis
-    return conf
-
-```
-
-### `matching/m70/recognition.py:1-83`
-
-```python
-"""Public single-view path into the graded structural matcher."""
-from __future__ import annotations
-
-from dataclasses import dataclass
-from typing import Literal
-
-from matching.m70 import contracts as CT
-from matching.m70 import frontend
-from matching.m70.continuity import build_channel_geometries
-from matching.m70.contracts import COLOUR_CONSTANCY_MODES, ChannelGeometry, PlaceMap
-from matching.m70.correspondence import match_pair
-from matching.m70.placemap import build_place_map
-
-
-@dataclass(frozen=True)
-class ViewConfig:
-    """Settings for a view representation, not score or benchmark switches."""
-
-    #: [Build F2] None resolves per descriptor version: v1 -> "none",
-    #: v2 -> clutter-gated "border_illuminant".
-    colour_constancy: Literal["none", "grey_world", "retinex",
-                              "border_illuminant"] | None = None
-    #: [Build B3] M70 active graph is hybrid local + sparse typed long-range.
-    edge_graph_mode: Literal["all_pairs", "knn", "hybrid"] = "hybrid"
-    #: [Build F] SURFACE luminance-only default; v2 descriptor opt-in.
-    surface_lum_only: bool = True
-    descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION
-
-    def __post_init__(self) -> None:
-        if self.descriptor_version not in CT.DESCRIPTOR_VERSIONS:
-            raise ValueError(f"unknown descriptor_version {self.descriptor_version!r}")
-        cc = self.colour_constancy
-        if cc is None:
-            #: [Part 3] v1-only: the v2 border_illuminant default died
-            #: with the v2 descriptor (version validation above already
-            #: restricts to "v1").
-            cc = "none"
-            object.__setattr__(self, "colour_constancy", cc)
-        if cc not in COLOUR_CONSTANCY_MODES:
-            raise ValueError(f"unknown colour_constancy {cc!r}")
-        if self.edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
-            raise ValueError(f"unknown edge_graph_mode {self.edge_graph_mode!r}")
-
-
-@dataclass(frozen=True)
-class ViewGraph:
-    places: PlaceMap
-    channels: dict[str, ChannelGeometry]
-
-
-def build_view(path: str, *, view_id: str, object_id: str,
-               config: ViewConfig = ViewConfig()) -> ViewGraph:
-    """Build shared Places and their four separate channel geometries."""
-    view = frontend.load_view(path)
-    places = build_place_map(path, view_id=view_id, object_id=object_id,
-                             colour_constancy=config.colour_constancy,
-                             surface_lum_only=config.surface_lum_only,
-                             descriptor_version=config.descriptor_version,
-                             view_input=view)
-    channels = build_channel_geometries(places, path,
-                                        edge_graph_mode=config.edge_graph_mode,
-                                        view_fields=view.fields)
-    return ViewGraph(places, channels)
-
-
-def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
-                motif_model=None, motif_weight: float = 0.25,
-                query_weighting: bool = False,
-                query_self=None,
-                repetition_weighting: bool = True, region=None,
-                proposal_pool: str = "trimmed",
-                coverage_mode: str = "multiply",
-                vote_mode: str = "per_channel",
-                c_out=None, llr_profile=None) -> dict:
-    """Score ONE shared correspondence with optional fitted M70 modules."""
-    return match_pair(
-        query.places, candidate.places,
-        geoms_a=query.channels, geoms_b=candidate.channels,
-        vsim=vsim, motif_model=motif_model, motif_weight=motif_weight,
-        query_weighting=query_weighting, query_self=query_self,
-        repetition_weighting=repetition_weighting, region=region,
-        proposal_pool=proposal_pool, coverage_mode=coverage_mode,
-        vote_mode=vote_mode, c_out=c_out, llr_profile=llr_profile)
-
-```
-
-### `matching/m70/retrieval.py:1-465`
-
-```python
-"""[M70 / Item 5] coarse pre-gate + soft multi-view evidence pooling.
-
-The pre-gate ranks stored candidates by a CHEAP global view descriptor
-(per-channel mean readouts + landmark-family histogram + polar occupancy)
-so the expensive shared correspondence runs only on the top-M survivors.
-Gated-out candidates rank below every survivor (standard top-M retrieval),
-which keeps AUC honest: if the gate ever drops the truth, the metrics feel
-it.
-
-Soft pooling combines per-view evidence across a candidate's stored views
-with log-sum-exp (temperature-scaled) -- a smooth max that never linearly
-averages raw 3D coordinate graphs.  Divisive normalization makes every
-score relative to its cohort context (raw / cohort-mean), so evidence from
-different cohorts is comparable.
-"""
-from __future__ import annotations
-
-import math
-from typing import Dict, List, Optional, Sequence, Tuple
-
-import numpy as np
-
-from matching.m70 import contracts as CT
-from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
-                                    READOUT_DIMS, READOUT_SCALES,
-                                    READOUT_TEMPERATURE, PlaceMap)
-
-def _version_from_width(width: int) -> str:
-    """Recover descriptor version from the concatenated feature width."""
-    for ver in CT.DESCRIPTOR_VERSIONS:
-        dims = CT.readout_dims_for(ver)
-        if sum(dims[ch] for ch in FEATURE_CHANNELS) == int(width):
-            return ver
-    raise ValueError("unknown feature width %r" % (width,))
-from matching.m70.placemap import _in_region
-
-__all__ = ["global_summary", "divisive_normalize", "pre_gate", "soft_pool",
-           "place_features", "chamfer_distance", "coarse_gate",
-           "PRE_GATE_TOP_M", "POOL_TAU", "PRE_GATE_KQ",
-           "STAGE1_CUTOFF", "STAGE1_KEEP"]
-
-#: [Item 5 gate] top-M survivors of the coarse pre-gate (plan: top-3 on
-#: 100% of FIT cohorts).
-PRE_GATE_TOP_M: int = 3
-#: [audit 2C / Finding T, RESOLVED on fit32 2026-12-18] the chamfer stage
-#: scores ALL FOUR channels (V1: BOUNDARY + COLOUR + SURFACE + STRUCTURE,
-#: each temp/dim balanced in :func:`place_features`).  Finding T said
-#: STRUCTURE (r_norm, theta -- object-centered layout) cannot live in a
-#: channel set that CLAIMS layout independence; the honest resolution is to
-#: drop the claim, not the channel: stage-2 is a bag-of-places distance
-#: over local readouts (no global layout is compared), and including
-#: STRUCTURE makes top-3 fit32 recall kq-INVARIANT -- a constant 31/32 at
-#: every subset size in {32, 45, 64, None}, versus a brittle 29..32 spread
-#: without it (measured; tests/test_m70_retrieval.py pins the ladder).
-#: The correspondence still scores all four channels at the shared pair.
-FEATURE_CHANNELS: Tuple[str, ...] = CHANNELS
-#: log-sum-exp temperature for soft view pooling (evidence units); tau -> 0
-#: is max-pooling, tau -> inf is the plain mean of EVIDENCE (never of raw
-#: coordinate graphs).
-POOL_TAU: float = 0.25
-#: [audit 2C] chamfer query subsample: None = ALL query Places.  The
-#: old integer kq=45 overfit one fit32 view pair (kq40 -> 31/32, kq44/45
-#: -> 32/32, kq50 -> 31/32) AND sliced salience order.  Using every Place
-#: is order-independent; tests/test_m70_retrieval.py asserts recall is
-#: stable across subset sizes {32, 45, 64, None} instead of trusting one
-#: brittle integer.
-PRE_GATE_KQ: Optional[int] = None
-#: stage-1 (global summary) engages only above this many candidates; at or
-#: below it the chamfer runs on everything (it costs milliseconds).
-STAGE1_CUTOFF: int = 64
-#: how many candidates the summary stage forwards to the chamfer stage.
-STAGE1_KEEP: int = 32
-
-
-
-def global_summary(pm: PlaceMap,
-                   region: Optional[Sequence[float]] = None) -> np.ndarray:
-    """Cheap per-view descriptor, L2-normalized, block-balanced.
-
-    STAGE-1 ONLY: this runs above ``STAGE1_CUTOFF`` candidates (the fit32 /
-    dev16 gates at <= 64 stored views bypass it, so their 32/32 + 16/16
-    results are stage-2 chamfer results; stage-1 recall itself is pinned by
-    the forced-cutoff test in tests/test_m70_retrieval.py).
-
-    Six blocks (audit 2D reconciliation -- chroma-edge orientation/texture
-    were reported dropped in the Item-5 milestone but were never removed
-    here; they stay as COARSE prefilter features, disqualified by the fusion
-    ladder only for fine ranking where their same-object cosines go negative):
-
-    1. pooled sector-colour a*b histogram (10x10) over ALL 24 sector pairs
-       of every Place (3600 samples -- the object's colour distribution, not
-       its anchor layout);
-    2. anchor-Lab a*b histogram (8x8, fixed [-60, 80] range);
-    3. dense-chroma-edge AXIAL orientation histogram (8 bins over [0, pi),
-       coherence-weighted) + mean coherence -- note the column is the
-       double-angle local chroma EDGE orientation (not a hue angle), already
-       canonical-frame relative; mask-free (Finding G);
-    4. per-channel MEAN readouts / frozen fit32 scales (absolute identity);
-    5. per-channel STD readouts / scales (texture/colour spread -- separates
-       uniform tomato from mottled apple at equal mean colour);
-    6. texture hists: roughness (6 bins over [0, 50] -- the clip range of
-       the std/mean activity ratio, audit 2D: the old (0, 3) range stuffed
-       every value >= 3 into one bin) + activity (6 bins over [0, 3]).
-
-    fam+shape blocks measurably hurt in the v2 ladder (13/32) and are gone.
-    Each block is L2-normalized before concatenation so the readout
-    blocks cannot drown the histograms; ranking then uses per-dim cohort
-    z-scored cosine (pre_gate), which validated well above raw cosine.
-    """
-    places, readouts = list(pm.places), list(pm.readouts)
-    version = CT.descriptor_version_of_readouts(readouts)
-    if region is not None:
-        #: [v2 / section 7 fovea] the descriptor reads ONLY Places inside
-        #: the ROI; out-of-region anchors cannot shift the summary.
-        keep = _in_region(np.asarray([p.anchor for p in places],
-                                     dtype=np.float64), region)
-        if not keep.any():
-            raise ValueError("region contains no Places for %r"
-                             % (pm.view_id,))
-        places = [p for p, k in zip(places, keep) if k]
-        readouts = [r for r, k in zip(readouts, keep) if k]
-    mats = {ch: np.asarray([getattr(r, ch.lower()) for r in readouts],
-                           dtype=np.float64) for ch in CHANNELS}
-    #: [Build A2] soft figure_weight enters downstream scoring: Places that
-    #: are mostly backdrop contribute less to the coarse descriptor; default
-    #: 1.0 (uniform masks / cluttered-border abstention) leaves it unchanged.
-    w_fig = np.asarray([float(getattr(p, "figure_weight", 1.0))
-                        for p in places], dtype=np.float64)
-    w_fig = np.clip(w_fig, 0.0, 1.0)
-    w_tot = float(w_fig.sum())
-    blocks: List[np.ndarray] = []
-    col = mats["COLOUR"]
-    srf = mats["SURFACE"]
-    #: 1. pooled sector a*b (v1 colour layout: interleaved [0:48])
-    sa = col[:, 0:48:2].ravel()
-    sb = col[:, 1:48:2].ravel()
-    h1, _, _ = np.histogram2d(sa, sb, bins=10,
-                              range=[(-60.0, 80.0), (-60.0, 80.0)],
-                              weights=np.repeat(w_fig, 24))
-    blocks.append(h1.ravel())
-    #: 2. anchor a*b (v1 [51:54] = anchor L, a, b -> a*,b* = [52:54])
-    ab = col[:, 52:54]
-    h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
-                              range=[(-60.0, 80.0), (-60.0, 80.0)],
-                              weights=w_fig)
-    blocks.append(h2.ravel())
-    #: 3. chroma-edge orientation (AXIAL double-angle [48:51])
-    cos_t = col[:, 48]
-    sin_t = col[:, 49]
-    coh_c = np.clip(col[:, 50], 0.0, None)
-    chroma_theta = np.mod(0.5 * np.arctan2(sin_t, cos_t), math.pi)
-    hh, _ = np.histogram(chroma_theta, bins=8, range=(0.0, math.pi),
-                         weights=coh_c * w_fig)
-    mean_coh = (float(np.sum(coh_c * w_fig) / w_tot) if w_tot > 1e-12
-                else float(coh_c.mean()))
-    blocks.append(np.concatenate([hh, [mean_coh]]))
-    #: 4/5. per-channel means and stds / version-specific scales
-    #: [Part 3] v1-only: COLOUR pooling uses figure_weight alone (the
-    #: v2 confidence/abstention pooling died with v2).
-    _w_col_pool = w_fig
-    scales = CT.readout_scales_for(version)
-    #: [Build F] figure_weight is border/colour-derived: only COLOUR pooling
-    #: uses it.  BOUNDARY / SURFACE / STRUCTURE statistics stay unweighted
-    #: so colour cannot leak into non-colour retrieval blocks.
-    w_ones = np.ones_like(w_fig)
-    w_tot_ones = float(w_ones.sum())
-    means, stds = [], []
-    for ch in CHANNELS:
-        sd = np.asarray(scales[ch])
-        w_ch = _w_col_pool if ch == "COLOUR" else w_ones
-        tot_ch = float(_w_col_pool.sum()) if ch == "COLOUR" else w_tot_ones
-        if tot_ch > 1e-12:
-            mu = np.sum(mats[ch] * w_ch[:, None], axis=0) / tot_ch
-            var = np.sum(((mats[ch] - mu[None, :]) ** 2)
-                         * w_ch[:, None], axis=0) / tot_ch
-            sdev = np.sqrt(np.maximum(var, 0.0))
-        else:
-            mu = mats[ch].mean(axis=0)
-            sdev = mats[ch].std(axis=0)
-        means.append(mu / sd)
-        stds.append(sdev / sd)
-    blocks.append(np.concatenate(means))
-    blocks.append(np.concatenate(stds))
-    #: [Part 3] v1 SURFACE slots: 24 = roughness, 26 = mean activity.
-    #: (The v2 log-DoG band histograms died with v2.)
-    rh, _ = np.histogram(srf[:, 24], bins=6, range=(0.0, 50.0))
-    ah, _ = np.histogram(srf[:, 26], bins=6, range=(0.0, 3.0))
-    blocks.append(np.concatenate([rh.astype(np.float64),
-                                  ah.astype(np.float64)]))
-    normed = []
-    for b in blocks:
-        b = np.asarray(b, dtype=np.float64)
-        nb = float(np.linalg.norm(b))
-        normed.append(b / nb if nb > 1e-12 else b)
-    vec = np.concatenate(normed)
-    norm = float(np.linalg.norm(vec))
-    return vec / norm if norm > 1e-12 else vec
-
-
-def divisive_normalize(scores: np.ndarray) -> np.ndarray:
-    """[Item 5] raw / (cohort mean |score| + eps): every score becomes
-    relative to its cohort context.  The divisor is always POSITIVE, so
-    ordering is untouched even when similarities straddle zero (z-cosines
-    can), and mean(|normalized|) is exactly 1 up to eps.
-
-    [Finding V] RANKING ONLY.  These cohort-relative numbers must NEVER be
-    fed raw into the fixed ``chance == 0.0`` LLR calibration (Evidence):
-    their scale depends on the candidate cohort, while the zero-signal LLR
-    contract requires an absolute, cohort-independent evidence scale."""
-    s = np.asarray(scores, dtype=np.float64)
-    if not s.size:
-        return s
-    scale = float(np.mean(np.abs(s)))
-    return s / (scale if scale > 1e-12 else 1.0)
-
-
-def pre_gate(query_summary: np.ndarray, cand_summaries: np.ndarray,
-             top_m: int = PRE_GATE_TOP_M) -> Tuple[np.ndarray, np.ndarray]:
-    """Rank stored candidates for a query; return (top indices, cohort-
-    normalized scores for ALL candidates).
-
-    Similarity is a COHORT z-scored cosine: per-dim mean/std over the
-    candidate set (the query transforms with the same stats -- no per-view
-    centering of readouts, this is only the retrieval ranking space), then
-    divisively normalized across the cohort.  The z-scoring validated at
-    20+/32 top-3 vs 13/32 raw cosine by suppressing cohort "hubs" (objects
-    whose summaries sit near the global centre).  `top indices` are the
-    survivors (best first, <= top_m); callers must rank gated-out
-    candidates below every survivor.
-    """
-    q = np.asarray(query_summary, dtype=np.float64)
-    C = np.atleast_2d(np.asarray(cand_summaries, dtype=np.float64))
-    if not len(C):
-        return np.zeros(0, dtype=int), np.zeros(0, dtype=np.float64)
-    mu = C.mean(axis=0)
-    sd = C.std(axis=0) + 1e-9
-    #: clip the robust z so near-constant dims (sd ~ 0 across the cohort)
-    #: cannot blow a hairline query deviation into a dominant term
-    Cz = np.clip((C - mu) / sd, -4.0, 4.0)
-    qz = np.clip((q - mu) / sd, -4.0, 4.0)
-    cn = np.linalg.norm(Cz, axis=1) + 1e-12
-    qn = float(np.linalg.norm(qz)) + 1e-12
-    sims = (Cz @ qz) / (cn * qn)
-    normed = divisive_normalize(sims)
-    #: [v2 determinism] quantize the ULP-noise scale and use the candidate
-    #: index as explicit tie-break: identical content gives identical order.
-    order = np.lexsort((np.arange(sims.size), -np.round(sims, 12)))
-    top = np.asarray(order[:max(int(top_m), 0)], dtype=int)
-    return top, normed
-
-
-def soft_pool(values: Sequence[float], tau: float = POOL_TAU,
-              mode: str = "soft_pool") -> float:
-    """[Item 5] pooling of per-view evidence across stored gallery views.
-
-    Modes:
-    * ``"soft_pool"`` (default): tau-scaled log(mean(exp(v/tau))): smooth,
-      bounded by max + O(tau), reduces to the plain mean as tau grows.
-    * ``"max"``: hard max across views.
-    * ``"sum_llr"``: unnormalised sum over stored views. NOTE: ``sum_llr``
-      assumes conditional independence across views -- experimental ablation only!
-    * ``"lse_tau"``: log-sum-exp tau-scaled without mean normalisation.
-
-    [M12 relabel] ``soft_pool`` is a SOFT-MAX log-sum-exp pooling of per-view
-    evidence -- NOT a statistical sum of independent log-likelihoods.
-    """
-    if mode not in ("soft_pool", "max", "sum_llr", "lse_tau"):
-        raise ValueError("unknown view_pool_mode %r" % (mode,))
-    v = np.asarray(list(values), dtype=np.float64)
-    if not v.size:
-        return 0.0
-    if not np.isfinite(v).all():                     # pragma: no cover
-        v = v[np.isfinite(v)]
-        if not v.size:
-            return 0.0
-    if mode == "max":
-        return float(np.max(v))
-    if mode == "sum_llr":
-        return float(np.sum(v))
-    t = max(float(tau), 1e-9)
-    m = float(v.max())
-    if mode == "lse_tau":
-        return float(m + t * math.log(float(np.sum(np.exp((v - m) / t)))))
-    return float(m + t * math.log(float(np.mean(np.exp((v - m) / t)))))
-
-
-def place_features(pm: PlaceMap,
-                   region: Optional[Sequence[float]] = None,
-                   kernel_mode: str = KERNEL_MODE,
-                   bag_channel_weights: Optional[Mapping[str, float]] = None
-                   ) -> np.ndarray:
-    """(n_places, D) per-Place readout features for the chamfer stage.
-
-    [audit 2C] each channel block is divided by the frozen fit32 scales
-    AND by ``sqrt(dim_ch * READOUT_TEMPERATURE[ch])``, so a channel's
-    mean squared contribution equals ``mean(z^2) / T_ch``.  Without it
-    COLOUR (61 dims) drowned STRUCTURE (29 dims) and the high-dim blocks
-    dominated the distance.
-
-    [v2.1 kernel consistency] ``kernel_mode`` matches the correspondence
-    kernel: the stored vector is always the divided scale vector; for
-    ``per_dim`` chamfer_distance converts a squared component back to
-    ``dz_d^2 / T_ch = dim_ch * dv_d^2`` and uses the bounded
-    ``mean_d exp(-dz_d^2 / T_ch)`` per channel (so one outlier dim cannot
-    dominate the distance either); ``legacy`` keeps the L2 chamfer.
-
-    [Finding T / V1] ``FEATURE_CHANNELS`` = all four channels (see the
-    constant's ledger): STRUCTURE's object-centered polar descriptors are
-    included, so this vector is NOT claimed to be layout-independent --
-    the honest claim is narrower (bag of local readout vectors).
-    """
-    if kernel_mode not in KERNEL_MODES:
-        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
-    readouts = list(pm.readouts)
-    version = CT.descriptor_version_of_readouts(readouts)
-    if region is not None:
-        #: [v2 fovea] restrict the query Places to the ROI.
-        keep = _in_region(np.asarray([p.anchor for p in pm.places],
-                                     dtype=np.float64), region)
-        if not keep.any():
-            raise ValueError("region contains no Places for %r"
-                             % (pm.view_id,))
-        readouts = [r for r, k in zip(readouts, keep) if k]
-    scales = CT.readout_scales_for(version)
-    temps = CT.readout_temperature_for(version)
-    blocks = []
-    for ch in FEATURE_CHANNELS:
-        w_ch = 1.0
-        if bag_channel_weights is not None:
-            w_ch = float(bag_channel_weights.get(ch, 1.0))
-            if w_ch <= 0.0:
-                continue
-        z = (np.asarray([getattr(r, ch.lower()) for r in readouts],
-                        dtype=np.float64)
-             / np.asarray(scales[ch]))
-        block = z / math.sqrt(z.shape[1] * temps[ch])
-        #: [Part 3] the v2 abstained-row NaN block died with v2
-        #: (v1 COLOUR always measured).
-        if w_ch != 1.0:
-            block = block * math.sqrt(w_ch)
-        blocks.append(block)
-    return np.concatenate(blocks, axis=1) if blocks else np.zeros((len(readouts), 0))
-
-
-def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
-                     kq: Optional[int] = PRE_GATE_KQ,
-                     kernel_mode: str = KERNEL_MODE) -> float:
-    """Mean over the query Places of the nearest candidate-Place feature
-    distance (one-sided query->candidate).  O(kq * n_c * D) per pair --
-    milliseconds.
-
-    [v2.1] ``per_dim`` (default): distance = 1 - mean_ch mean_d
-    exp(-dz_d^2 / T_ch), consistent with ``_score`` / ``_agr``;
-    ``legacy``: the old sqrt-L2 chamfer.
-
-    NOT layout-independent by claim: the feature vector is the four-channel
-    balanced readout (see :data:`FEATURE_CHANNELS`), so this is a bag-of-
-    local-readouts distance.  It survives view-dependent anchor layout
-    because local readouts match wherever they landed (global means scored
-    only 11-23/32 on fit32).
-
-    [Finding V ledger] the SYMMETRIC variant (mean of both directions) was
-    measured on fit32 and REJECTED: candidate->query adds a layout-coverage
-    term that is noise across viewpoint changes (recall 32 -> 23 with the
-    3-channel features), so the cheap mutual form stays out.
-    """
-    q = np.asarray(q_feats, dtype=np.float64)
-    c = np.asarray(c_feats, dtype=np.float64)
-    if not len(q) or not len(c):
-        return float("inf")
-    if kernel_mode not in KERNEL_MODES:
-        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
-    if kq is not None and len(q) > int(kq):
-        q = q[np.linspace(0, len(q) - 1, int(kq)).astype(int)]
-    if kernel_mode == "legacy":
-        _diff = q[:, None, :] - c[None, :, :]
-        #: [Build F3 / #2] NaN (abstained COLOUR) dims are maximally far
-        #: in the ablation kernel rather than poisoning the sum.
-        _diff = np.where(np.isfinite(_diff), _diff, 1e6)
-        #: [Part 3] the v2 COLOUR metadata-column zeroing died with
-        #: v2 (v1 legacy distances always used the full width).
-        d2 = (_diff ** 2).sum(-1)
-        return float(np.sqrt(d2.min(axis=1)).mean())
-    diff2 = (q[:, None, :] - c[None, :, :]) ** 2
-    version = _version_from_width(int(q.shape[1]))
-    if int(c.shape[1]) != int(q.shape[1]):
-        raise ValueError("query/candidate descriptor version mismatch")
-    dims = CT.readout_dims_for(version)
-    slices: List[Tuple[int, int, int]] = []
-    off = 0
-    for ch in FEATURE_CHANNELS:
-        dim = dims[ch]
-        slices.append((off, off + dim, dim))
-        off += dim
-    sim = np.zeros(diff2.shape[:2], dtype=np.float64)
-    chan_ok = np.zeros(diff2.shape[:2], dtype=np.float64)
-    for (s, e, dim), ch in zip(slices, FEATURE_CHANNELS):
-        #: stored v_d = z_d / sqrt(dim * T_ch) -> dz_d^2 / T_ch = dim * dv_d^2
-        blk = np.exp(-diff2[:, :, s:e] * float(dim))
-        #: [Part 3] the v2 COLOUR abstention-excluded channel mean
-        #: died with v2; every channel contributes its plain mean
-        #: (v1 semantics, as historically).
-        sim += blk.mean(axis=2)
-        chan_ok += 1.0
-    sim = np.where(chan_ok > 0, sim / np.maximum(chan_ok, 1e-12), 0.0)
-    return float((1.0 - sim.max(axis=1)).mean())
-
-
-def coarse_gate(query_pm: PlaceMap, cand_pms: Sequence[PlaceMap],
-                top_m: int = PRE_GATE_TOP_M,
-                kq: Optional[int] = PRE_GATE_KQ,
-                cand_summaries: Optional[np.ndarray] = None,
-                region: Optional[Sequence[float]] = None,
-                kernel_mode: str = KERNEL_MODE
-                ) -> Tuple[np.ndarray, np.ndarray]:
-    """The Item-5 coarse pre-gate: rank stored candidates WITHOUT running
-    the shared correspondence, return ``(top indices best-first, scores
-    aligned to cand_pms)``.
-
-    [audit 2B] scores ALWAYS have length ``len(cand_pms)``: stage-1
-    gated-out entries are set cleanly below every survivor (``min -
-    1``), so callers can align scores back to candidate IDs without an
-    index shuffle.  ``cand_summaries`` accepts precomputed
-    :func:`global_summary` rows so a multi-query sweep is not
-    O(Q * C * summary).
-
-    Stage 1 (only above STAGE1_CUTOFF candidates): global-summary ranking
-    forwards the best STAGE1_KEEP to stage 2.  Stage 2: chamfer distance
-    on place features (all query Places by default), divisively
-    normalized (1/(1+d) / cohort mean) so scores are cohort-relative.
-    """
-    n_cand = len(cand_pms)
-    if not n_cand:
-        return np.zeros(0, dtype=int), np.zeros(0, dtype=np.float64)
-    keep = np.arange(n_cand)
-    if n_cand > int(STAGE1_CUTOFF):
-        q_sum = global_summary(query_pm, region=region)
-        if cand_summaries is None:
-            c_sum = np.vstack([global_summary(p) for p in cand_pms])
-        else:
-            c_sum = np.atleast_2d(np.asarray(cand_summaries,
-                                             dtype=np.float64))
-            if c_sum.shape[0] != n_cand:
-                raise ValueError("cand_summaries rows %d != candidates %d"
-                                 % (c_sum.shape[0], n_cand))
-        stage1, _ = pre_gate(q_sum, c_sum, top_m=max(int(STAGE1_KEEP), 1))
-        keep = np.sort(np.asarray(stage1, dtype=int))
-    #: [v2 fovea] region restricts only the query Places (candidates are
-    #: expected to be built with the same ROI when foveated).
-    qf = place_features(query_pm, region=region, kernel_mode=kernel_mode)
-    dists = np.array([chamfer_distance(
-        qf, place_features(cand_pms[j], kernel_mode=kernel_mode), kq,
-        kernel_mode=kernel_mode) for j in keep])
-    #: [v2 determinism] explicit stable tie-break keyed on candidate index
-    #: (after 1e-12 quantization of the distance) -- kills run-to-run tie
-    #: flips from last-ULP summation differences on identical content.
-    order = np.lexsort((keep, np.round(dists, 12)))
-    top = keep[order[:max(int(top_m), 0)]]
-    sims = 1.0 / (1.0 + dists)
-    normed = divisive_normalize(sims)
-    #: [audit 2B] align to ALL candidates; gated-out strictly below every
-    #: survivor (finite sentinel, AUC-honest: dropped truths stay visible).
-    scores = np.full(n_cand, float(np.min(normed) - 1.0))
-    scores[keep] = normed
-    return np.asarray(top, dtype=int), scores
-
-```
-
 ### `matching/m70/salience.py:1-293`
 
 ```python
@@ -2495,4 +1222,934 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str,
 ```python
 def _wrap(a: float) -> float:
     return a % TWO_PI
+```
+
+### `matching/m70/continuity.py:163-165` — def `_wrap_signed_pi`
+
+```python
+def _wrap_signed_pi(a: float, b: float) -> float:
+    """Signed (b - a) folded to (-pi, pi]."""
+    return (b - a + math.pi) % TWO_PI - math.pi
+```
+
+### `matching/m70/continuity.py:302-783` — def `build_channel_geometries`
+
+```python
+def build_channel_geometries(pm: PlaceMap, path: str, *,
+                             top_k: int = TOP_K,
+                             kernel_mode: str = KERNEL_MODE,
+                             edge_graph_mode: str = "hybrid",
+                             view_fields: Optional[frontend.ViewFields] = None
+                             ) -> Dict[str, ChannelGeometry]:
+    """The four typed continuity graphs for one view.
+
+    [Part 4] ``emit_mode="top2"`` DELETED: each source Place keeps its
+    ``top_k`` strongest edges (``"hard"`` sole path; the top-2-per-kind
+    variant was never passed by the runner and only densified graphs).
+    ``kernel_mode`` (default ``per_dim``) selects the agreement kernel.
+    ``edge_graph_mode`` (default ``"hybrid"``): dense local spatial
+    neighbours (LOCAL_K) plus sparse typed long-range links to feature-similar
+    Places (LONG_RANGE_K); ``"all_pairs"`` scans every pair O(n^2) and
+    ``"knn"`` restricts candidates to k=8 nearest spatial neighbors.
+    [Part 4] STRUCTURE typing, additive-first BOUNDARY cue order and
+    the local colour-step threshold are the SOLE path (the opt-in
+    params and legacy fallbacks were deleted): typed STRUCTURE
+    candidate enumeration + per-kind reserves, border_ownership /
+    amodal_link evaluated before the collinear/parallel/cocircular
+    early returns, contrast_step threshold capped at
+    ``max(5.0, 3 * local-neighbour median dE)``.
+    """
+    if kernel_mode not in KERNEL_MODES:
+        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
+    if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
+        raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
+    from matching.m70.placemap import (_polarity_and_coherence, _view_precompute,
+                                       colour_fields, smoothed_grey_grad)
+
+    fields = frontend.load_fields(path) if view_fields is None else view_fields
+    img, field = fields.image, fields.dense
+    #: [1A.2] DenseNode positions/theta no longer feed near_th/near_coh
+    #: (chromatic-contaminated); the log-lum pair below replaces them.
+
+    #: [AUDIT 3] tangents read the SAME scale-proportional smoothed grey the
+    #: map builder's gradients/Hessians use (no 1-px noise).
+    grey, _sm, gx, gy, _mag = smoothed_grey_grad(img, pm.support_radius)
+    L_map, A_map, B_map = colour_fields(img, pm.colour_constancy)
+
+    n = len(pm.places)
+    ids = pm.place_ids
+    anchors = np.asarray([p.anchor for p in pm.places], dtype=np.float64)
+    extents = pm.extent
+    supports = pm.support_radius
+    frames = np.asarray([p.frame_angle for p in pm.places])
+    rs = np.asarray([p.r_norm for p in pm.places])
+    thetas = np.asarray([p.theta for p in pm.places])
+    fams = [p.landmark for p in pm.places]
+
+    #: per-place axial TANGENT: the image gradient at the anchor is the edge
+    #: normal; its perpendicular is the tangent (axial [0, pi)).
+    tang = np.zeros(n)
+    gh, gw = grey.shape
+    for i, (x, y) in enumerate(anchors):
+        ix = int(round(np.clip(x, 0, gw - 1)))
+        iy = int(round(np.clip(y, 0, gh - 1)))
+        normal_ax = math.atan2(float(gy[iy, ix]), float(gx[iy, ix])) % math.pi
+        tang[i] = (normal_ax + math.pi / 2.0) % math.pi
+
+    #: [v2.1] per-Place gradient coherence + signed isophote curvature
+    #: (from the Place contract) gate flat-patch tangents and tell a
+    #: C-curve (same curvature sign) from an S-curve (opposite sign).
+    coh_place = np.zeros(n)
+    for i, (x, y) in enumerate(anchors):
+        _pol, _coh = _polarity_and_coherence(gx, gy, float(x), float(y),
+                                             supports)
+        coh_place[i] = float(_coh)
+    curv = np.asarray([float(p.curvature_norm) for p in pm.places],
+                      dtype=np.float64)
+
+    #: [1A.2 restore of 3290bcd's Part 2C-GEO] orientation sources are
+    #: the per-view precompute fields: BOUNDARY tangents/coherence
+    #: derive from the pooled support-disk Di Zenzo tensor over the
+    #: log-luminance + log-opponent gradients (multi-channel
+    #: outer-product sums), and near_th/near_coh are a matched
+    #: LUMINANCE pair (direction from the log-lum gradient at the
+    #: anchor, coherence windowed over the Place support).
+    #: DenseNode theta/coh are NOT used: node theta still carries the
+    #: chromatic bank contribution and is not luminance shading
+    #: evidence (the old chromatic fallback is deleted).  The
+    #: single-pixel grey values above remain only as the zero-signal
+    #: fallback when the pooled gate finds no energy.
+    near_th = np.zeros(n)
+    near_coh = np.zeros(n)
+    _pc = _view_precompute(grey, img, supports)
+    _gx_lg, _gy_lg = _pc["gx_lg"], _pc["gy_lg"]
+    for i, (x, y) in enumerate(anchors):
+        ix = int(round(np.clip(x, 0, gw - 1)))
+        iy = int(round(np.clip(y, 0, gh - 1)))
+        gxv, gyv = float(_gx_lg[iy, ix]), float(_gy_lg[iy, ix])
+        mag2_lum = gxv * gxv + gyv * gyv
+        #: [Part 2C-GEO] pooled support-disk Di Zenzo tensor --
+        #: replaces the single-pixel rank-1 tensor whose
+        #: coherence was identically ~1 and whose tangent
+        #: followed whichever channel dominated the anchor
+        #: pixel.
+        #: [S2.2-9] pooling is UNCONDITIONAL: the former
+        #: single-pixel any-channel energy gate skipped pooling
+        #: whenever the anchor pixel alone was flat, discarding
+        #: valid disk structure (an edge beside the anchor).  The
+        #: helper's own pooled-energy floor abstains instead.
+        _pt, _pc_oh, _pe = _pooled_tensor_coherence(
+            _gx_lg, _gy_lg, _pc["gx_o1"], _pc["gy_o1"],
+            _pc["gx_o2"], _pc["gy_o2"], float(x), float(y),
+            supports)
+        if _pe > 1e-12:
+            tang[i] = _pt
+            coh_place[i] = _pc_oh
+        #: [Build O] near_th/near_coh are a matched LUMINANCE pair:
+        #: direction from the log-lum gradient, coherence windowed
+        #: over the Place support.  The single-pixel Di Zenzo
+        #: coherence is rank-1-degenerate for one gradient (== 1
+        #: identically) and must not feed near_coh; the
+        #: multi-channel coherence stays in coh_place (BOUNDARY).
+        #: [S2.2-9] on a flat anchor pixel the direction falls back
+        #: to the pooled window polarity (axial) instead of the
+        #: fabricated 0.0 default, so a coherent window beside a
+        #: flat anchor still carries its true normal.
+        _pol_i, _coh_i = _polarity_and_coherence(
+            _gx_lg, _gy_lg, float(x), float(y), supports)
+        if mag2_lum > 1e-12:
+            near_th[i] = math.atan2(gyv, gxv) % math.pi
+        elif _pol_i is not None:
+            near_th[i] = float(_pol_i) % math.pi
+        near_coh[i] = float(_coh_i)
+
+    from matching.m70 import contracts as CT
+    descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
+    #: [Part 3] v1-only: descriptor_version is validated by
+    #: descriptor_version_of_readouts (v2 readouts now raise there).
+    z_bnd = _normed(pm.readouts, "BOUNDARY", descriptor_version)
+    z_col = _normed(pm.readouts, "COLOUR", descriptor_version)
+    z_srf = _normed(pm.readouts, "SURFACE", descriptor_version)
+    z_str = _normed(pm.readouts, "STRUCTURE", descriptor_version)
+    #: [Part 3] v1-only: there is no COLOUR abstention (that was a v2
+    #: mechanism); every Place carries colour.  `abst` stays as the
+    #: all-False guard downstream consumers already accept.
+    abst = np.zeros(n, dtype=bool)
+    #: anchor Lab is [n48+3 : n48+6] = [51:54]; see _COLOUR_ANCHOR.
+    labs = np.asarray([r.colour[_COLOUR_ANCHOR] for r in pm.readouts],
+                      dtype=np.float64)
+    #: [Part 2C-SRF] v1 SURFACE layout (contracts): 24 sector
+    #: cells, then 24=roughness, 25=isotropy, 26=mean activity.
+    rough = np.asarray([r.surface[24] for r in pm.readouts])
+    act = np.asarray([r.surface[26] for r in pm.readouts])
+    corner = np.asarray([r.boundary[24] for r in pm.readouts])
+    junc = np.asarray([r.boundary[25] for r in pm.readouts])
+    border_own = np.asarray([r.boundary[26] for r in pm.readouts],
+                            dtype=np.float64)
+    t_junc = np.asarray([r.boundary[28] if len(r.boundary) > 28 else 0.0
+                         for r in pm.readouts], dtype=np.float64)
+    vertex_junc = np.asarray([r.boundary[29] if len(r.boundary) > 29 else 0.0
+                              for r in pm.readouts], dtype=np.float64)
+    term = np.asarray([r.boundary[30] if len(r.boundary) > 30 else 0.0
+                       for r in pm.readouts], dtype=np.float64)
+    z_by_ch = {"BOUNDARY": z_bnd, "COLOUR": z_col,
+                "SURFACE": z_srf, "STRUCTURE": z_str}
+    #: [v2.2] true bilateral mirror axis of the view (principal axis of the
+    #: object-centered Place cloud); used by STRUCTURE bilateral_symmetry.
+    mirror_alpha = _estimate_mirror_axis(anchors, pm.centroid)
+
+    #: [v2.1] step-branch thresholds: ABSOLUTE physical/noise-floor minimums
+    #: (the view-internal 75th percentile is only an adaptive upper part).
+    #: A uniform image therefore emits ZERO contrast_step / texture_boundary
+    #: / fold_step edges instead of turning noise into ~25% of all pairs.
+    pair_i, pair_j = np.triu_indices(n, k=1)
+    if len(pair_i):
+        #: [Part 3] v1 has no COLOUR abstention: every pair enters the
+        #: percentile denominator (the v2 NaN-lab exclusion died with v2).
+        dE = np.linalg.norm(labs[pair_i] - labs[pair_j], axis=1)
+        med_dE = max(COLOUR_STEP_MIN_LAB,
+                     float(np.percentile(dE, STEP_PERCENTILE))
+                     if dE.size else COLOUR_STEP_MIN_LAB)
+        rgh = np.abs(rough[pair_i] - rough[pair_j])
+        acd = np.abs(act[pair_i] - act[pair_j])
+        med_rgh = max(SURFACE_ROUGH_STEP_MIN,
+                      float(np.percentile(rgh, STEP_PERCENTILE)))
+        med_acd = max(SURFACE_ACT_STEP_MIN,
+                      float(np.percentile(acd, STEP_PERCENTILE)))
+    else:                                                     # pragma: no cover
+        med_dE, med_rgh, med_acd = (COLOUR_STEP_MIN_LAB,
+                                    SURFACE_ROUGH_STEP_MIN,
+                                    SURFACE_ACT_STEP_MIN)
+    if n > 1 and len(labs) == n:  # [Part 4] local threshold sole path
+        #: [Build Z5] the legacy threshold is the view-global p75 of ALL
+        #: pairwise chroma distances, but candidate pairs are local /
+        #: feature-similar by construction, so genuine material steps
+        #: (local dE ~5) sit far below it.  Cap the threshold at a
+        #: LOCAL scale: 3x the median dE of spatial-neighbour pairs,
+        #: floored at 5.0 (a clearly visible chroma shift; uniform
+        #: views have local medians ~0 and still emit zero steps).
+        _loc_d = []
+        for _i in range(n):
+            if len(abst) == n and bool(abst[_i]):
+                continue
+            _d = np.hypot(anchors[:, 0] - anchors[_i, 0],
+                          anchors[:, 1] - anchors[_i, 1])
+            for _j in np.argsort(_d, kind="stable")[1:1 + LOCAL_K]:
+                _j = int(_j)
+                if len(abst) == n and bool(abst[_j]):
+                    continue
+                _loc_d.append(float(np.linalg.norm(labs[_i] - labs[_j])))
+        if _loc_d:
+            med_dE = float(min(med_dE, max(5.0,
+                                           3.0 * float(np.median(_loc_d)))))
+
+    #: [Build A3 / Build F] sparse long-range feature-similar neighbours,
+    #: computed INDEPENDENTLY PER CHANNEL from only that channel's normalized
+    #: readouts (plus the shared spatial distance).  Concatenating all four
+    #: channels here made shuffling COLOUR change STRUCTURE/SURFACE/BOUNDARY
+    #: edges.  Each channel now has its own neighbour lists and its own
+    #: long_range markers.
+    feat_long: Dict[str, List[List[int]]] = {
+        ch: [[] for _ in range(n)] for ch in CHANNELS}
+    long_pairs_by_ch: Dict[str, set] = {ch: set() for ch in CHANNELS}
+    if edge_graph_mode == "hybrid" and n > 1:
+        d_xy = np.hypot(anchors[:, None, 0] - anchors[None, :, 0],
+                        anchors[:, None, 1] - anchors[None, :, 1])
+        for ch in CHANNELS:
+            #: [1B.1] feature-dim slicing: metadata slots (BOUNDARY
+            #: strength gate, COLOUR anchor/coarse) never enter the
+            #: long-range feature distances.
+            fv = _slice_feature_rows(
+                np.asarray(z_by_ch[ch], dtype=np.float64))
+            d_feat = np.sqrt(np.maximum(
+                ((fv[:, None, :] - fv[None, :, :]) ** 2).sum(axis=2), 0.0))
+            #: [Part 2C-IND] abstained COLOUR rows carry NO colour
+            #: measurement: they must not enter the COLOUR long-range
+            #: pool at all (neither as sources nor as neighbours --
+            #: their zero rows would look like the perfect match).
+            _ch_abst = abst if ch == "COLOUR" else None
+            for ii in range(n):
+                if _ch_abst is not None and len(_ch_abst) > ii \
+                        and bool(_ch_abst[ii]):
+                    feat_long[ch][ii] = []
+                    continue
+                order = np.argsort(d_feat[ii], kind="stable")
+                picked: List[int] = []
+                def _ok(j):
+                    return _ch_abst is None or len(_ch_abst) <= j \
+                        or not bool(_ch_abst[j])
+                for jj in order:
+                    j = int(jj)
+                    if j == ii or not _ok(j):
+                        continue
+                    if d_xy[ii, j] >= supports:
+                        picked.append(j)
+                        if len(picked) >= LONG_RANGE_K:
+                            break
+                if len(picked) < LONG_RANGE_K:
+                    for jj in order:
+                        j = int(jj)
+                        if j != ii and j not in picked and _ok(j):
+                            picked.append(j)
+                            if len(picked) >= LONG_RANGE_K:
+                                break
+                feat_long[ch][ii] = picked
+                for j in picked:
+                    long_pairs_by_ch[ch].add((ii, j))
+
+    #: [Build Z5] typed STRUCTURE candidates (opt-in): containment pairs
+    #: (centre place -> same-ray outer place) and bilateral mirror
+    #: partners are far apart and feature-DISSIMILAR, so neither the
+    #: local-KNN nor the feature-similar long-range lists ever contain
+    #: them (measured 0/144 and 0/76 qualifying directed pairs in
+    #: hybrid candidates).  Add bounded same-ray outward + mirror
+    #: candidates per source for the STRUCTURE channel only.
+    ray_cands: Optional[List[List[int]]] = None
+    mirror_cands: Optional[List[List[int]]] = None
+    if edge_graph_mode == "hybrid" and n > 1:  # [Part 4] typed sole path
+        ray_cands = [[] for _ in range(n)]
+        mirror_cands = [[] for _ in range(n)]
+        for _i in range(n):
+            _ray_far = []
+            _ray_near = []
+            _mir = []
+            for _j in range(n):
+                if _j == _i:
+                    continue
+                _dth = abs(_wrap_signed_pi(float(thetas[_i]),
+                                           float(thetas[_j])))
+                if _dth <= math.pi / 3.0 \
+                        and float(rs[_j]) >= float(rs[_i]) + 0.25:
+                    _ray_near.append((float(rs[_j]) - float(rs[_i]), _j))
+                    if float(rs[_j]) >= 0.45:
+                        #: far-outward same-ray: containment needs the
+                        #: OUTER place at r >= 0.45, so nearest-outward
+                        #: alone (r ~ 0.36) never qualifies.
+                        _ray_far.append((_dth, float(rs[_j]) - float(rs[_i]),
+                                         _j))
+                _me = abs((float(thetas[_i]) + float(thetas[_j])
+                           - 2.0 * float(mirror_alpha) + math.pi)
+                          % TWO_PI - math.pi)
+                if _me <= math.pi / 6.0:
+                    _mir.append((_me, _j))
+            _ray_far.sort()
+            _ray_near.sort()
+            _mir.sort()
+            _picks = [j for _t, _d, j in _ray_far[:3]]
+            for _d, j in _ray_near[:1]:
+                if j not in _picks:
+                    _picks.append(j)
+            ray_cands[_i] = _picks
+            mirror_cands[_i] = [j for _d, j in _mir[:3]]
+
+    #: raw directed tuples per channel: (w, i, j, kind, bearing, dist, extra)
+    out: Dict[str, List[Tuple[float, int, int, str, float, float,
+                              Tuple[Tuple[str, float], ...]]]] = {
+        ch: [] for ch in CHANNELS}
+    for i in range(n):
+        xi, yi = anchors[i]
+        if edge_graph_mode == "knn":
+            dists_i = np.hypot(anchors[:, 0] - xi, anchors[:, 1] - yi)
+            base_cands = [int(j) for j in np.argsort(dists_i, kind="stable")
+                          if int(j) != i][:8]
+            hybrid_local = None
+        elif edge_graph_mode == "hybrid":
+            dists_i = np.hypot(anchors[:, 0] - xi, anchors[:, 1] - yi)
+            hybrid_local = [int(j) for j in np.argsort(dists_i, kind="stable")
+                            if int(j) != i][:LOCAL_K]
+            base_cands = None
+        else:
+            base_cands = [j for j in range(n) if i != j]
+            hybrid_local = None
+        for ch in CHANNELS:
+            if hybrid_local is not None:
+                cands_j = sorted(set(hybrid_local) | set(feat_long[ch][i]))
+                if ch == "STRUCTURE" and ray_cands is not None:
+                    cands_j = sorted(set(cands_j) | set(ray_cands[i])
+                                     | set(mirror_cands[i]))
+            else:
+                cands_j = base_cands
+            for j in cands_j:
+                xj, yj = anchors[j]
+                dx, dy = xj - xi, yj - yi
+                gap_px = math.hypot(dx, dy)
+                if gap_px <= 0.0:                           # pragma: no cover
+                    continue
+                bearing = _wrap(math.atan2(dy, dx) - frames[i])
+                dist = gap_px / extents
+                gap_n = gap_px / supports
+                chord = math.atan2(dy, dx)
+                if ch == "BOUNDARY":
+                    _emit_boundary(out[ch], i, j, gap_n, bearing, dist,
+                                   chord, tang, coh_place, corner, junc, curv,
+                                   z_bnd, kernel_mode, term=term, t_junc=t_junc,
+                                   vertex_junc=vertex_junc,
+                                   border_own=border_own)
+                elif ch == "COLOUR":
+                    _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
+                                 labs, L_map, A_map, B_map, z_col, med_dE,
+                                 kernel_mode, abstain=abst)
+                elif ch == "SURFACE":
+                    #: [Build O] NO abstain= here: `abst` is COLOUR's
+                    #: mask (COLOUR slot 7) and must never suppress
+                    #: SURFACE edges when RGB clips.  SURFACE abstains
+                    #: only on its own non-finite readout data (_agr).
+                    _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
+                                  rough, act, near_th, near_coh, med_rgh,
+                                  med_acd, kernel_mode)
+                else:
+                    _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
+                                    thetas, z_str, kernel_mode,
+                                    mirror_alpha=mirror_alpha,
+                                    typed=True)
+
+    #: [Build A3] store geometric continuity and photometric continuity
+    #: SEPARATELY on every edge (extra fields), never only as one coupled
+    #: weight.  The legacy ``weight`` remains for backward compatibility.
+    for ch in CHANNELS:
+        rows2 = []
+        for w, i, j, kind, bearing, dist, extra in out[ch]:
+            tmp_edge = GeometryEdge(a=ids[i], b=ids[j], kind=kind, weight=w,
+                                    bearing=bearing, distance=dist, extra=extra)
+            geom_c = geometry_only_weight(tmp_edge)
+            photo_c = _agr(z_by_ch[ch], i, j,
+                           READOUT_TEMPERATURE[ch], kernel_mode,
+                           abstain=abst if ch == "COLOUR" else None)
+            ex = tuple((k, v) for k, v in extra
+                       if k not in ("geom_continuity", "photo_continuity",
+                                    "long_range", "figure_weight"))
+            #: [Build A3-patch] soft figure weight is stored separately as
+            #: edge metadata.  [Build F] It NEVER overwrites the raw
+            #: structural/geometric edge weight: colour-derived figure
+            #: weighting is applied explicitly only by the pooling/scoring
+            #: stages that opt in.
+            fw_i = float(getattr(pm.places[i], "figure_weight", 1.0))
+            fw_j = float(getattr(pm.places[j], "figure_weight", 1.0))
+            fw_pair = min(max(fw_i, 0.0), max(fw_j, 0.0))
+            ex = ex + (("figure_weight", fw_pair),)
+            if (i, j) in long_pairs_by_ch[ch]:
+                ex = ex + (("long_range", 1.0),)
+            #: [Part 3] the v2-only BOUNDARY flag side-car extras died
+            #: with the v2 descriptor (v1 flags live in the readouts).
+            rows2.append((float(w), i, j, kind, bearing, dist,
+                          ex + (("geom_continuity", float(geom_c)),
+                                ("photo_continuity", float(photo_c)))))
+        out[ch] = rows2
+
+    geoms: Dict[str, ChannelGeometry] = {}
+    for ch in CHANNELS:
+        by_src: Dict[int, List[Tuple[float, int, int, str, float, float,
+                                     Tuple[Tuple[str, float], ...]]]] = {}
+        for row in out[ch]:
+            if row[0] >= W_MIN:
+                by_src.setdefault(row[1], []).append(row)
+        kept: List[GeometryEdge] = []
+        for a in sorted(by_src):
+            #: [v2.2] channel-distinct neighbour priority: BOUNDARY prefers
+            #: low-turn contour chains, COLOUR low-dE region links plus strong
+            #: steps, SURFACE normal-consistent shading plus texture steps.
+            rows = sorted(by_src[a],
+                          key=lambda t: (-_row_priority(ch, t), -t[0],
+                                         t[2], t[3]))
+            if ch == "BOUNDARY":
+                #: [Build A3] termination is a node property first: at most
+                #: one termination edge per source, never a 45-78% swamp.
+                term_seen = 0
+                filtered = []
+                for t in rows:
+                    if t[3] == "termination":
+                        if term_seen >= 1:
+                            continue
+                        term_seen += 1
+                    filtered.append(t)
+                rows = filtered
+            cap = max(int(top_k), 1)
+            #: [Build A3] reserve at most ONE sparse typed long-range link
+            #: per source so feature-similar distant Places are not starved
+            #: by dense local adjacency rows.
+            long_rows = [r for r in rows
+                         if dict(r[6]).get("long_range", 0.0) > 0.5]
+            if long_rows:
+                first_long = long_rows[0]
+                rest = [r for r in rows if r is not first_long]
+                if ch == "STRUCTURE":
+                    rows = [first_long] + _select_structure_rows(
+                        rest, cap - 1, typed=True)
+                else:
+                    rows = ([first_long] + rest[:max(cap - 1, 0)])
+            elif ch == "STRUCTURE":
+                rows = _select_structure_rows(rows, cap,
+                                              typed=True)
+            else:
+                rows = rows[:cap]
+            for w, ia, ib, kind, bearing, dist, extra in rows:
+                kept.append(GeometryEdge(
+                    a=ids[ia], b=ids[ib], kind=kind, weight=w, bearing=bearing,
+                    distance=dist, extra=extra))
+        if ch == "BOUNDARY" and kept:
+            #: global cap: termination <= 15% of BOUNDARY edges (min 1).
+            term_edges = [e for e in kept if e.kind == "termination"]
+            max_term = max(1, int(0.15 * len(kept)))
+            if len(term_edges) > max_term:
+                term_edges.sort(key=lambda e: (-e.weight, e.a, e.b))
+                drop = {id(e) for e in term_edges[max_term:]}
+                kept = [e for e in kept if id(e) not in drop]
+        kept.sort(key=lambda e: (e.a, e.b, e.kind))
+        geoms[ch] = ChannelGeometry(channel=ch, view_id=pm.view_id,
+                                    place_ids=ids, edges=tuple(kept))
+    #: [v2.1] edge reciprocity flag: extra["reciprocal"] = 1.0 when the
+    #: reverse edge b -> a (SAME channel and SAME kind) also survives, else
+    #: 0.0.  Edges stay directed (frame-relative bearings); correspondence
+    #: gets a clean reciprocity cue from the stored extra.
+    for ch in CHANNELS:
+        g = geoms[ch]
+        present = {(e.b, e.a, e.kind) for e in g.edges}
+        new_edges = []
+        for e in g.edges:
+            if any(k == "reciprocal" for k, _v in e.extra):
+                new_edges.append(e)
+                continue
+            recip = 1.0 if (e.a, e.b, e.kind) in present else 0.0
+            new_edges.append(GeometryEdge(
+                a=e.a, b=e.b, kind=e.kind, weight=e.weight,
+                bearing=e.bearing, distance=e.distance,
+                extra=tuple(e.extra) + (("reciprocal", recip),)))
+        geoms[ch] = ChannelGeometry(channel=ch, view_id=pm.view_id,
+                                    place_ids=ids, edges=tuple(new_edges))
+    return geoms
+```
+
+### `matching/m70/continuity.py:285-299` — def `dim_agreement`
+
+```python
+def dim_agreement(a, b, temp: float = 1.0,
+                  kernel_mode: str = KERNEL_MODE) -> float:
+    """[v2.1] ONE agreement kernel for vectors ``a``, ``b`` (already
+    scale-normalized).  ``per_dim``: bounded mean of per-dimension
+    Gaussians ``mean_d exp(-dz_d^2 / T)``.  ``legacy``: the old
+    ``exp(-mean_d dz_d^2 / T)``."""
+    if kernel_mode not in KERNEL_MODES:
+        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
+    aa = np.asarray(a, dtype=np.float64)
+    bb = np.asarray(b, dtype=np.float64)
+    d2 = (aa - bb) ** 2
+    t = float(temp)
+    if kernel_mode == "legacy":
+        return float(math.exp(-float(np.mean(d2)) / t))
+    return float(np.mean(np.exp(-d2 / t)))
+```
+
+### `matching/m70/continuity.py:888-933` — def `geometry_only_weight`
+
+```python
+def geometry_only_weight(edge: GeometryEdge) -> float:
+    """[v2 Batch3 / v2.1] Edge weight from GEOMETRY ONLY (zero readout
+    affinity).  Uses only GeometryEdge geometry/extra fields -- never
+    ``edge.weight``.
+
+    Kind-specific geometry (matches the emitter):
+      * contour_collinear / contour_cocircular -> exp(-gap_n) * cos(turn)^2
+      * corner_turn  -> exp(-gap_n) * (1 - 0.5 * min(turn, pi/2)/(pi/2))
+                      (a 90-degree corner keeps weight ~0.5, never 0)
+      * parallel_edge -> exp(-gap_n) * sin_chord^2  (sin_chord in extra)
+      * junction_link -> exp(-gap_n) * 0.7
+      * other kinds  -> exp(-gap_n) * normal_agree factor when present.
+    Bounded in [0, 1].
+    """
+    extra = dict(edge.extra)
+    gap = float(extra.get("gap_n", edge.distance))
+    decay = math.exp(-max(gap, 0.0))
+    kind = edge.kind
+    out = 1.0
+    if kind in ("contour_collinear", "contour_cocircular"):
+        if "turn_rad" in extra:
+            out *= max(0.0, math.cos(abs(float(extra["turn_rad"])))) ** 2
+    elif kind == "corner_turn":
+        turn = abs(float(extra.get("turn_rad", 0.0)))
+        turn = min(turn, math.pi / 2.0)
+        out *= 1.0 - 0.5 * turn / (math.pi / 2.0)
+    elif kind == "parallel_edge":
+        sc = min(1.0, max(0.0, float(extra.get("sin_chord", 1.0))))
+        out *= sc * sc
+    elif kind == "junction_link":
+        out *= 0.7
+    elif kind == "termination":
+        out *= 0.7
+    elif kind == "amodal_link":
+        own = abs(float(extra.get("border_own_mean", 1.0)))
+        out *= 0.6 + 0.4 * min(1.0, own)
+    elif kind == "border_ownership":
+        own = min(1.0, abs(float(extra.get("border_own_mean", 1.0))))
+        out *= 0.6 + 0.4 * own
+    elif kind in ("surface_fold", "texture_boundary", "fold_step"):
+        ss = min(1.0, max(0.0, float(extra.get("step_strength", 1.0))))
+        out *= 0.5 + 0.5 * ss
+    elif "normal_agree" in extra:
+        na = min(1.0, max(0.0, float(extra["normal_agree"])))
+        out *= 0.5 + 0.5 * na
+    return float(max(0.0, min(1.0, decay * out)))
+```
+
+### `matching/m70/continuity.py:124-134` — def `kind_affinity`
+
+```python
+def kind_affinity(kind_a: str, kind_b: str) -> float:
+    """Graded physical compatibility of two typed edge kinds, [0, 1]."""
+    if kind_a == kind_b:
+        return 1.0
+    fa, fb = KIND_FAMILY.get(kind_a), KIND_FAMILY.get(kind_b)
+    if fa is None or fb is None:
+        return 0.0
+    if fa == fb:
+        return KIND_SOFT_SAME_FAMILY
+    return float(_FAMILY_AFFINITY.get((fa, fb),
+                                      _FAMILY_AFFINITY.get((fb, fa), 0.0)))
+```
+
+### `matching/m70/contracts.py:38-38` — const `COLOUR_CONSTANCY_MODES`
+
+```python
+COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
+```
+
+### `matching/m70/contracts.py:556-602` — class `ChannelGeometry`
+
+```python
+class ChannelGeometry:
+    """One channel's continuity graph over a view's shared Place IDs.
+
+    The four graphs built for a view MUST carry byte-identical ``place_ids``
+    sets (the Item-3 gate -- see :func:`assert_shared_place_ids`) while keeping
+    distinct typed edges.
+    """
+    channel: str
+    view_id: str
+    place_ids: Tuple[str, ...]      # canonical: sorted, unique
+    edges: Tuple[GeometryEdge, ...]
+
+    def __post_init__(self) -> None:
+        if self.channel not in CHANNELS:
+            raise ValueError("channel %r not in %r" % (self.channel, CHANNELS))
+        if not isinstance(self.view_id, str) or not self.view_id:
+            raise ValueError("view_id must be a non-empty string")
+        ids = tuple(sorted(set(self.place_ids)))
+        if not ids:
+            raise ValueError("place_ids must be non-empty")
+        object.__setattr__(self, "place_ids", ids)
+        edges = tuple(self.edges)
+        known = set(ids)
+        for e in edges:
+            if not isinstance(e, GeometryEdge):
+                raise ValueError("edges must be GeometryEdge instances: %r" % (e,))
+            if e.a not in known or e.b not in known:
+                raise ValueError(
+                    "edge %s->%s references a Place outside place_ids (%s)"
+                    % (e.a, e.b, self.channel))
+        object.__setattr__(self, "edges", edges)
+
+    @property
+    def edge_types(self) -> Tuple[str, ...]:
+        return tuple(sorted({e.kind for e in self.edges}))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_GEOMETRY, "channel": self.channel,
+                "view_id": self.view_id, "place_ids": list(self.place_ids),
+                "edges": [e.to_dict() for e in self.edges]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "ChannelGeometry":
+        _schema(d, SCHEMA_GEOMETRY)
+        return cls(channel=d["channel"], view_id=d["view_id"],
+                   place_ids=tuple(d["place_ids"]),
+                   edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
+```
+
+### `matching/m70/contracts.py:502-552` — class `GeometryEdge`
+
+```python
+class GeometryEdge:
+    """One typed continuity relation between two Places of the SAME view.
+
+    All frame-to-frame quantities obey the Directed Frame Rule: ``bearing`` is
+    the signed mod-2pi bearing of ``b`` measured in ``a``'s directed frame
+    (canonical [0, 2*pi)), ``distance`` is a continuous normalized length
+    (r/extent, never floored).  [M3] ``scale_ratio`` was removed (schema v2):
+    within a single view's map it could only ever be the dead constant 0.0.
+    """
+    a: str
+    b: str
+    kind: str                      # channel-specific typed relation (see ChannelGeometry)
+    weight: float                  # graded, continuous in [0, 1]
+    bearing: float                 # signed mod-2pi bearing of b in a's frame
+    distance: float                # continuous normalized distance, >= 0
+    extra: Tuple[Tuple[str, float], ...] = ()   # kind-specific scalars
+
+    def __post_init__(self) -> None:
+        for name in ("a", "b", "kind"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        w = _finite(self.weight, "weight")
+        if not (0.0 <= w <= 1.0):
+            raise ValueError("weight must be in [0, 1], got %r" % (w,))
+        object.__setattr__(self, "weight", w)
+        object.__setattr__(self, "bearing", _mod2pi(self.bearing, "bearing"))
+        d = _finite(self.distance, "distance")
+        if d < 0.0:
+            raise ValueError("distance must be >= 0, got %r" % (d,))
+        object.__setattr__(self, "distance", d)
+        extra = tuple(self.extra or ())
+        for pair in extra:
+            if len(pair) != 2 or not isinstance(pair[0], str) or not pair[0]:
+                raise ValueError("extra entries must be (name, float): %r" % (pair,))
+        object.__setattr__(self, "extra",
+                           tuple((str(k), _finite(v, "extra.%s" % k))
+                                 for k, v in extra))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_EDGE, "a": self.a, "b": self.b, "kind": self.kind,
+                "weight": self.weight, "bearing": self.bearing,
+                "distance": self.distance,
+                "extra": [list(p) for p in self.extra]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "GeometryEdge":
+        _schema(d, SCHEMA_EDGE)
+        return cls(a=d["a"], b=d["b"], kind=d["kind"], weight=d["weight"],
+                   bearing=d["bearing"], distance=d["distance"],
+                   extra=tuple(tuple(p) for p in d.get("extra", ())))
+```
+
+### `matching/m70/contracts.py:46-46` — const `KERNEL_MODE`
+
+```python
+KERNEL_MODE: str = "per_dim"
+```
+
+### `matching/m70/contracts.py:45-45` — const `KERNEL_MODES`
+
+```python
+KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
+```
+
+### `matching/m70/contracts.py:770-856` — class `PlaceMap`
+
+```python
+class PlaceMap:
+    """One view's shared Place map: Places + their four-slot readouts.
+
+    ``centroid``/``extent`` are the perception-derived object frame the
+    scale-normalized storage is measured against; ``support_radius`` is the
+    patch disk (10-15% of the active object extent) every readout was pooled
+    in.  ``places`` and ``readouts`` are parallel, canonical (sorted by
+    place_id), and length-matched -- the shared identity Item 3's four
+    geometries are keyed by.
+    """
+    view_id: str
+    object_id: str
+    centroid: Tuple[float, float]
+    extent: float
+    support_radius: float
+    places: Tuple[Place, ...]
+    readouts: Tuple[PlaceReadouts, ...]
+    colour_constancy: str = "none"
+
+    def __post_init__(self) -> None:
+        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
+            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
+        for name in ("view_id", "object_id"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
+        ext = _finite(self.extent, "extent")
+        if ext <= 0.0:
+            raise ValueError("extent must be > 0, got %r" % (ext,))
+        object.__setattr__(self, "extent", ext)
+        sr = _finite(self.support_radius, "support_radius")
+        if sr <= 0.0:
+            raise ValueError("support_radius must be > 0, got %r" % (sr,))
+        object.__setattr__(self, "support_radius", sr)
+        places = tuple(self.places)
+        reads = tuple(self.readouts)
+        if not places:
+            raise ValueError("places must be non-empty")
+        if len(places) != len(reads):
+            raise ValueError("places/readouts length mismatch: %d vs %d"
+                             % (len(places), len(reads)))
+        order = sorted(range(len(places)), key=lambda i: places[i].place_id)
+        p2 = tuple(places[i] for i in order)
+        r2 = tuple(reads[i] for i in order)
+        seen = set()
+        for p, r in zip(p2, r2):
+            if p.place_id in seen:
+                raise ValueError("duplicate place_id %r" % (p.place_id,))
+            seen.add(p.place_id)
+            if r.place_id != p.place_id:
+                raise ValueError("readouts %r misaligned with place %r"
+                                 % (r.place_id, p.place_id))
+            if p.view_id != self.view_id:
+                raise ValueError("place %r belongs to %r, not this map's %r"
+                                 % (p.place_id, p.view_id, self.view_id))
+        object.__setattr__(self, "places", p2)
+        object.__setattr__(self, "readouts", r2)
+
+    @property
+    def place_ids(self) -> Tuple[str, ...]:
+        return tuple(p.place_id for p in self.places)
+
+    @property
+    def by_id(self) -> Dict[str, Place]:
+        return {p.place_id: p for p in self.places}
+
+    def readout_by_id(self) -> Dict[str, PlaceReadouts]:
+        return {r.place_id: r for r in self.readouts}
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_PLACEMAP, "view_id": self.view_id,
+                "object_id": self.object_id, "centroid": list(self.centroid),
+                "extent": self.extent, "support_radius": self.support_radius,
+                "places": [p.to_dict() for p in self.places],
+                "readouts": [r.to_dict() for r in self.readouts],
+                "colour_constancy": self.colour_constancy}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
+        _schema(d, SCHEMA_PLACEMAP)
+        return cls(view_id=d["view_id"], object_id=d["object_id"],
+                   centroid=tuple(d["centroid"]), extent=d["extent"],
+                   support_radius=d["support_radius"],
+                   places=tuple(Place.from_dict(p) for p in d["places"]),
+                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
+                   colour_constancy=d.get("colour_constancy", "none"))
+```
+
+### `matching/m70/contracts.py:86-86` — const `READOUT_DIMS`
+
+```python
+READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
+```
+
+### `matching/m70/contracts.py:138-158` — const `READOUT_SCALES`
+
+```python
+READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
+    "BOUNDARY": (3.0225, 3.1227, 3.2103, 3.1160, 3.1035, 3.2569, 3.1990, 3.0398, 2.6903, 2.8058, 3.1060, 3.1409, 3.1485, 2.9468, 2.8301, 2.6746, 2.4508, 2.7018, 3.0929, 3.0245, 3.0318, 2.9292, 2.6527, 2.4884, 0.4236, 0.2500, 0.5000, 3.2047, 0.2500, 0.2500, 0.3850, 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
+                 # [Part 4 extended] chroma hist8 (mirror lum scales) +
+                 # logratio + curv moments + entropy/harmonic/polarity/phase
+                 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
+                 1.5000, 1.0000, 1.0000, 0.3000, 0.5000, 0.3000, 0.3000, 0.5000,
+                 0.5000, 0.3000, 0.3000),
+    "COLOUR": (10.5757, 31.4048, 10.8016, 31.7852, 11.0854, 32.0053, 11.3244, 32.2710, 11.3134, 32.2936, 11.0832, 32.1008, 10.7801, 31.7388, 10.5747, 31.4446, 9.9114, 29.8215, 10.4476, 31.1431, 11.2544, 32.3077, 11.7540, 32.5747, 11.7584, 32.4949, 11.2555, 32.3811, 10.4891, 31.2150, 9.9223, 29.8360, 9.1524, 27.8330, 10.0004, 30.1981, 11.3341, 32.4618, 11.9238, 32.3677, 11.9847, 32.4305, 11.3668, 32.6364, 10.0201, 30.1758, 9.1770, 27.8555, 0.7597, 0.6429, 0.1875, 19.8634, 10.6459, 31.2522, 13.6293, 3.5860, 10.5508,
+                 # [Part 4 extended + 1D.5a] ΔL/100, Δchroma/100,
+                 # chroma_share, edge-sided dAB/100 (placeholder)
+                 0.0800, 0.0500, 0.2500, 0.0500),
+    "SURFACE": (0.1594, 0.1616, 0.1662, 0.1674, 0.1675, 0.1659, 0.1628, 0.1585, 0.1554, 0.1591, 0.1635, 0.1586, 0.1612, 0.1618, 0.1582, 0.1551, 0.1492, 0.1573, 0.1639, 0.1628, 0.1619, 0.1623, 0.1568, 0.1480, 0.1529, 0.2191, 0.2500, 0.0973, 0.4754, 0.3674, 69.7800, 0.7782, 0.5497),
+    # C4 ETH-80 FIT-only calibration; see docs/wiring.md.
+    "STRUCTURE": (0.13844090283475205, 0.6984584516640034, 0.7086894911514621,
+                  0.25, 0.2960763470099562, 0.2574040960566302, 0.23846152741417245,
+                  # [Part 4 extended] tangent hist 3x4 + chroma contour 4+4
+                  # + annulus valid frac + annulus energy
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 3.0000),
+}
+```
+
+### `matching/m70/contracts.py:232-234` — const `READOUT_TEMPERATURE`
+
+```python
+READOUT_TEMPERATURE: Dict[str, float] = {
+    "BOUNDARY": 0.0771, "COLOUR": 0.1695, "SURFACE": 0.4415, "STRUCTURE": 0.3593578805181601,
+}
+```
+
+### `matching/m70/contracts.py:627-711` — class `SharedAlignment`
+
+```python
+class SharedAlignment:
+    """THE one shared Place A -> Place B correspondence for a view pair.
+
+    Pose carries anisotropic x/y scale and bounded tilt so 45-90 degree
+    out-of-plane ETH-80 views are representable without a rigid-2D rejection.
+    ``channel_scores`` are evaluated at THIS SAME pair (per channel, no
+    per-channel re-alignment).
+    """
+    query_view: str
+    stored_view: str
+    pairs: Tuple[Tuple[str, str], ...]      # (place_a, place_b), sorted by a, one-to-one
+    rotation: float                         # canonical [0, 2*pi)
+    scale_x: float                          # > 0
+    scale_y: float                          # > 0
+    translation: Tuple[float, float]
+    tilt_deg: float                         # out-of-plane tilt, [-90, 90]
+    combined_score: float                   # shared-reference score, finite
+    channel_scores: Tuple[Tuple[str, float], ...]   # sorted by channel, finite
+
+    def __post_init__(self) -> None:
+        for name in ("query_view", "stored_view"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        pairs = tuple(tuple(p) for p in self.pairs)
+        seen = set()
+        seen_b = set()
+        last = None
+        for p in pairs:
+            if len(p) != 2 or not all(isinstance(s, str) and s for s in p):
+                raise ValueError("pairs entries must be (place_id, place_id): %r" % (p,))
+            if p[0] in seen:
+                raise ValueError("duplicate query place in shared pairs: %r" % (p[0],))
+            #: [Finding A] one-to-one means BOTH sides: a duplicate stored
+            #: place would silently alias two query Places onto one target.
+            if p[1] in seen_b:
+                raise ValueError("duplicate stored place in shared pairs: %r" % (p[1],))
+            seen.add(p[0])
+            seen_b.add(p[1])
+            if last is not None and p[0] < last:
+                raise ValueError("pairs must be sorted by query place")
+            last = p[0]
+        object.__setattr__(self, "pairs", pairs)
+        object.__setattr__(self, "rotation", _mod2pi(self.rotation, "rotation"))
+        for name in ("scale_x", "scale_y"):
+            s = _finite(getattr(self, name), name)
+            if s <= 0.0:
+                raise ValueError("%s must be > 0, got %r" % (name, getattr(self, name)))
+            object.__setattr__(self, name, s)
+        object.__setattr__(self, "translation", _f2(self.translation, "translation"))
+        tilt = _finite(self.tilt_deg, "tilt_deg")
+        if not (-90.0 <= tilt <= 90.0):
+            raise ValueError("tilt_deg must be in [-90, 90], got %r" % (tilt,))
+        object.__setattr__(self, "tilt_deg", tilt)
+        object.__setattr__(self, "combined_score", _finite(self.combined_score,
+                                                           "combined_score"))
+        scores = tuple((str(c), _finite(s, "channel_score")) for c, s in
+                       tuple(self.channel_scores or ()))
+        got = [c for c, _ in scores]
+        if len(set(got)) != len(got) or any(c not in CHANNELS for c in got):
+            raise ValueError("channel_scores must be unique M70 channels: %r" % (got,))
+        object.__setattr__(self, "channel_scores", tuple(sorted(scores)))
+
+    @property
+    def place_pairs(self) -> Tuple[Tuple[str, str], ...]:
+        return self.pairs
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_ALIGNMENT, "query_view": self.query_view,
+                "stored_view": self.stored_view,
+                "pairs": [list(p) for p in self.pairs],
+                "rotation": self.rotation, "scale_x": self.scale_x,
+                "scale_y": self.scale_y, "translation": list(self.translation),
+                "tilt_deg": self.tilt_deg, "combined_score": self.combined_score,
+                "channel_scores": [list(s) for s in self.channel_scores]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "SharedAlignment":
+        _schema(d, SCHEMA_ALIGNMENT)
+        return cls(query_view=d["query_view"], stored_view=d["stored_view"],
+                   pairs=tuple(tuple(p) for p in d["pairs"]),
+                   rotation=d["rotation"], scale_x=d["scale_x"], scale_y=d["scale_y"],
+                   translation=tuple(d["translation"]), tilt_deg=d["tilt_deg"],
+                   combined_score=d["combined_score"],
+                   channel_scores=tuple(tuple(s) for s in d.get("channel_scores", ())))
 ```

@@ -13,7 +13,11 @@
 | `matching/m70/motifs.py` | 356 | 3-place motifs + recurrence weights |
 | `matching/m70/retrieval.py` | 465 | cheap pre-gate + soft multi-view pooling |
 | `matching/m70/recognition.py` | 83 | single-view public path |
-| `matching/m70/correspondence.py` | 3149 | `match_pair` :293 — THE shared A→B correspondence (god-file) |
+| `matching/m70/correspondence.py` (facade, Step 4) | 867 | `match_pair` — THE shared A→B correspondence; re-exports all pass helpers |
+| `matching/m70/correspondence_proposals.py` (Step 4) | 276 | `_warp`, pose-Hough voting, `_proposal_matrix`; hosts constants |
+| `matching/m70/correspondence_assign.py` (Step 4) | 88 | typed candidate indexes, `_decompose`/`_pose_ratio` |
+| `matching/m70/correspondence_score.py` (Step 4) | 1233 | `_score` + edge-agreement primitives, `_unified_channel_sum` |
+| `matching/m70/correspondence_refine.py` (Step 4) | 832 | `_refine` (final stage = Hungarian dustbin assignment) + affine machinery |
 | `matching/m70/salience.py` | 293 | `build_salience_map` :46, `propose_circles` :138, `CommonFateSocket` :275 |
 | `matching/m70/pipeline.py` | 574 | ordered wiring: retrieval → query_weighting/knobs → bundle3d → matcher |
 
@@ -68,7 +72,7 @@ No veto/write-back: this folder *scores*; acceptance decisions live in 09/12.
 
 - **`joint` proposal pool kept only for A/B** (geometric mean) — legacy; `trimmed` is the build-F default. The joint pool lets one collapsed channel veto all proposals.
 - **Floor bug history** (calibration.py:178): a hard `support < MIN_SUPPORT → 0` once zeroed 54% of knots; replaced by curve-level zero-signal guard + PAVA. Old artifacts may carry zeroed curves.
-- **God-file**: `correspondence.py` 3149L holds proposal voting, refinement, assignment, fusion modes (many flags: `unified_fusion`, `use_struct_floor`, `rel_holdout`, ...). Most flags are A/B legacies — `match_pair` signature is the audit surface.
+- **Former god-file** (Step 4): `correspondence.py` 3149L decomposed by pass behind the facade; `match_pair` signature (many A/B flags: `unified_fusion`, `use_struct_floor`, `rel_holdout`, ...) remains the audit surface.
 - `retrieval` honesty contract: gated-out candidates rank below every survivor (top-M) so AUC stays honest (retrieval.py docstring) — do not "fix" by dropping them.
 - `_infer_version_from_width` (variable_similarity.py:311): width-inferred descriptor versions are legacy tolerance; v1 widths are pinned by `feature_layout_for`.
 

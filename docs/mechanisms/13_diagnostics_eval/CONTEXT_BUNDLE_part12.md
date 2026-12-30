@@ -1,4 +1,4 @@
-### `matching/m70/correspondence.py:293-1063` — def `match_pair`
+### `matching/m70/correspondence.py:95-865` — def `match_pair`
 
 ```python
 def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,

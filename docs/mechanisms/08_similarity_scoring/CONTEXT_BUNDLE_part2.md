@@ -1,20 +1,11 @@
-### `matching/m70/correspondence.py:1-3149`
+### `matching/m70/correspondence_refine.py:1-832`
 
 ```python
-"""[M70 / Item 4] ONE shared Place A -> Place B correspondence for a view pair.
+"""Alignment refinement incl. assignment stage (extracted Step 4).
 
-Sparse proposals vote pose families; the top families are refined into a
-single shared alignment scored by combined separable Place similarity PLUS the
-four typed continuity geometries; every channel is then scored at THAT SAME
-shared pair set -- binding comes free, with no CrossChannelBridge and no
-per-channel re-alignment.
-
-Pose tolerance (the ETH-80 45-90 degree rule): the warp is a 6-parameter
-affine (rotation + ANISOTROPIC x/y scale + bounded shear/translation), so
-out-of-plane views compress one axis without being rejected by a rigid-2D
-model.  ``SharedAlignment`` stores the decomposed rotation, sx/sy, translation
-and a tilt estimate ``arccos(min/max scale)`` in degrees.
-"""
+Verbatim move: anisotropic params, robust affine fits, feature/
+agreement matrices, pair topology and _refine (whose final stage
+is the Hungarian dustbin assignment). Zero behaviour change."""
 from __future__ import annotations
 
 import math
@@ -37,174 +28,11 @@ from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
                                     READOUT_TEMPERATURE,
                                     ChannelGeometry, GeometryEdge, PlaceMap,
                                     SharedAlignment)
-
-TWO_PI = 2.0 * math.pi
-
-#: pose-family voting.
-ROT_BIN: float = TWO_PI / 24.0                 # 15 degrees
-TRANS_BIN_FRAC: float = 0.5                    # of the map's support radius
-#: [root-cause fix] more families evaluated + an always-included upright
-#: seed so a split/low-vote rot=0 peak can never be dropped while a noise
-#: cell (or an antipodal cell that concentrates on generic channels) wins
-#: the raw Hough sum.
-TOP_FAMILIES: int = 5
-STRUCT_FLOOR: float = 0.5                      # _score pose-collapse penalty
-#: [M70 Pack 1] ``_relational_term`` pooling modes.  ``REL_TRIM_FRAC`` is
-#: the per-tail cut of the "trimmed" pool (10% each tail = 20% total, the
-#: top of the 10-20% band that suppresses the O(m^2) outlier blow-up).
-REL_POOLS: Tuple[str, ...] = ("mean", "trimmed", "median")
-REL_TRIM_FRAC: float = 0.10
-#: refinement.
-GATE_FRAC: float = 1.5                         # x support radius (axis-scaled)
-REFINE_ROUNDS: int = 2
-TOPO_LAMBDA: float = 0.35                      # continuity weight in rescoring
-#: [audit 1A] smooth missing-endpoint handling: a channel's effective
-#: topology weight grows with its number of COMPARABLE typed edges
-#: (edges whose target endpoint is matched), so a channel with no usable
-#: edge evidence falls back to the node readout instead of being dragged
-#: to zero by unmatched endpoints.
-EDGE_SMOOTH: float = 10.0
-COARSE_KEEP: int = 600
-#: cross-family bridge proposals per place (sparse, but not landmark-locked).
-BRIDGE_SAMPLE: int = 50
-#: [AUDIT 4] typed-geometry comparison + coverage + refine costs.
-BEARING_TOL: float = math.radians(25.0)        # [Part 2C-GEO] angular slack (Gaussian sigma): was pi/3 (60deg) -- an aligned bearing could still score ~1 and an off-by-45deg bearing ~0.57, far too weak to veto wrong assignments.  25deg keeps aligned bearings ~1 while 45deg off scores ~0.04.
-RATIO_TOL: float = math.log(1.5)               # multiplicative ratio slack
-FEAT_LAMBDA: float = 0.5                       # place-feature credit in refine
-TOPO_COST_LAMBDA: float = 0.3                  # typed-topology credit in refine
-#: [Build F3 / #6] ALLOWLIST for `_extra_agreement`: only typed,
-#: comparable EDGE-STRUCTURE cues.  Derived/accidental extras are NEVER
-#: compared: `figure_weight` (view-level weighting, not edge geometry),
-#: `photo_continuity` / `geom_continuity` (already the compared signals
-#: themselves -- comparing them again double-counts), `long_range`
-#: (graph-construction provenance), and the zeroed v2 BOUNDARY flags
-#: (`t_junction` / `vertex_junction` / `termination` / `border_own` when
-#: both sides are 0 -- absence of a junction is not agreement evidence).
-EXTRA_AGREEMENT_KEYS = frozenset({
-    "turn_rad", "gap_n", "chord_align", "curv_agree", "bend_sign",
-    "sin_chord", "delta_e", "d_l", "d_chroma", "chroma_share",
-    "step_strength", "d_opponent_a", "d_opponent_b", "continue_dir",
-    "chroma_only", "step", "normal_agree", "d_r", "d_theta",
-    "relative_angle", "distance_ratio", "adjacency", "containment",
-    "mirror_err", "reciprocal", "border_own_i", "border_own_j",
-    "border_own_mean",
-})
-#: v2 BOUNDARY flag keys compared ONLY when at least one side is non-zero.
-_EXTRA_FLAG_KEYS = frozenset({
-    "t_junction", "vertex_junction", "termination", "border_own"})
-#: edge-extra keys whose SIGN must agree between corresponding edges.
-#: [v2 / section 4.6] affine refinement guards: an anisotropic pose may
-#: shear/foreshorten, but not without bound.  cond(A) = smax / smin must stay
-#: <= MAX_AFFINE_COND and the implied shear angle <= MAX_SHEAR_DEG; steps
-#: outside are rejected like mirror/degenerate fits.
-MAX_AFFINE_COND: float = 4.0
-MAX_SHEAR_DEG: float = 60.0
-#: Huber IRLS parameters (robust refinement downweights outlier pairs).
-IRLS_ITERS: int = 3
-IRLS_DELTA: float = 1.345
-SIGNED_EDGE_KEYS = frozenset({"d_opponent_a", "d_opponent_b",
-                              "continue_dir", "bend_sign",
-                              #: [Audit] border-ownership sides are SIGNED
-                              #: ownership (figure side = sign), emitted by
-                              #: continuity as border_own_i/j; they previously
-                              #: fell into the magnitude branch (tol 1.0).
-                              "border_own_i", "border_own_j"})
-#: exact-value cache for immutable GeometryEdge.extra tuples -> dict view.
-_EXTRA_DICT_CACHE: Dict[Any, Dict[str, float]] = {}
-#: edge-extra magnitude tolerances (units of each key).
-EDGE_MAGNITUDE_TOLS: Dict[str, float] = {
-    "turn_rad": math.pi / 4.0, "normal_agree": 0.25, "gap_n": 1.0,
-    "delta_e": 30.0, "d_l": 30.0, "d_chroma": 30.0, "step": 1.0,
-    "chroma_share": 0.5, "curv_agree": 1.0, "sin_chord": 1.0,
-    "reciprocal": 1.0, "d_r": 0.10, "d_theta": math.pi / 4.0,
-    "mirror_err": math.pi / 6.0,
-}
-#: [v2.1] d_opponent_a/b neutral deadband: a near-achromatic jump (|v| < 1.0
-#: Lab unit or |w| < 1.0) scores 0.5 instead of flipping sign to a hard 0.0
-#: that would destroy the whole edge product.
-OPPONENT_DEADBAND: float = 1.0
-
-
-def _geometric_mean(values) -> float:
-    """Soft-min pooling with a 1e-6 floor (never log(0))."""
-    vals = list(values)
-    if not vals:
-        return 0.0
-    return float(math.exp(float(np.mean(
-        [math.log(max(float(s), 1e-6)) for s in vals]))))
-
-
-def _global_scale(pm_a: PlaceMap, pm_b: PlaceMap,
-                  region_a: Optional[Sequence[float]] = None,
-                  region_b: Optional[Sequence[float]] = None,
-                  region: Optional[Sequence[float]] = None
-                  ) -> Tuple[float, float]:
-    """(sx, sy): robust bbox extent ratios of the two maps' Place anchors.
-
-    Anisotropic on purpose -- vertical foreshortening (45-90 degree ETH-80
-    views) shows up as sx != sy instead of failing a rigid scale test.
-    ``region_a``/``region_b`` (fovea disks) restrict EACH side's anchors
-    to its own ROI before the percentiles so out-of-region distractors
-    cannot move the global scale [Build S: per-side regions -- map A's
-    ROI must never scope map B].  Legacy ``region`` applies to both
-    sides when a per-side region is not given.
-    """
-    if region_a is None:
-        region_a = region
-    if region_b is None:
-        region_b = region
-
-    def wh(pm: PlaceMap, reg: Optional[Sequence[float]]) -> Tuple[float, float]:
-        xy = np.asarray([p.anchor for p in pm.places], dtype=np.float64)
-        if reg is not None:
-            keep = _in_region(xy, reg)
-            if keep.any():
-                xy = xy[keep]
-        lo = np.percentile(xy, 5, axis=0)
-        hi = np.percentile(xy, 95, axis=0)
-        d = np.maximum(hi - lo, 1.0)
-        return float(d[0]), float(d[1])
-    wa, ha = wh(pm_a, region_a)
-    wb, hb = wh(pm_b, region_b)
-    return max(wb / wa, 1e-3), max(hb / ha, 1e-3)
-
-
-def _warp(pts: np.ndarray, A: np.ndarray, t: np.ndarray,
-          ca: np.ndarray) -> np.ndarray:
-    """x_b ~= A (x_a - ca) + t   (A: 2x2 affine, ca: A's centroid)."""
-    return (pts - ca) @ A.T + t
-
-
-class NoCorrespondence(ValueError):
-    """No supported shared pose/assignment; no score is available."""
-
-
-def _resolve_llr_profile(profile):
-    """[Build F2] Accept CalibratedLLRProfile / dict / curve pair."""
-    if profile is None:
-        return None, None
-    if isinstance(profile, CAL.CalibratedLLRProfile):
-        return profile.coverage, profile.dustbin
-    if isinstance(profile, Mapping):
-        cov = profile.get("coverage", profile.get("coverage_llr"))
-        dust = profile.get("dustbin", profile.get("dustbin_llr"))
-    else:
-        cov = getattr(profile, "coverage", None)
-        dust = getattr(profile, "dustbin", None)
-    def _coerce(obj, ch, rel):
-        if obj is None:
-            return None
-        if isinstance(obj, CAL.LLRCurve):
-            return obj
-        if isinstance(obj, Mapping):
-            return CAL.LLRCurve.from_dict(obj)
-        if hasattr(obj, "score"):
-            return obj
-        raise ValueError("invalid LLR profile curve for %s" % ch)
-    return (_coerce(cov, CAL.COVERAGE_CHANNEL, CAL.COVERAGE_RELATION),
-            _coerce(dust, CAL.DUSTBIN_CHANNEL, CAL.DUSTBIN_RELATION))
-
-
+from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
+from .correspondence_proposals import _warp
+from .correspondence_assign import (_pose_ratio, _typed_indexes,
+                                    _typed_target_indexes)
+from .correspondence_score import _edge_agreement
 def _aniso_params(meta):
     """[L11] Validate one anisotropy side-car tuple
     ``(theta, var_across, var_along, dim)`` (``theta`` = NORMAL
@@ -293,885 +121,55 @@ def _aligned_kp_meta(kp_meta_a, ids_a):
     return (seq + [None] * n)[:n]
 
 
-def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
-               geoms_a: Optional[Dict[str, ChannelGeometry]] = None,
-               geoms_b: Optional[Dict[str, ChannelGeometry]] = None,
-               selection: str = "blended",
-               coverage_mode: str = "multiply",
-               vote_mode: str = "per_channel",
-               edge_weight_mode: str = "coupled",
-               refine_mode: str = "robust",
-               kind_mode: str = "strict",
-               assign_mode: str = "hungarian",
-               c_out: Optional[float] = 0.5,
-               llr_profile=None,
-               vsim: Optional[VS.VariableSimilarity] = None,
-               vsim_mode: Optional[str] = None,
-               diagnostics: bool = False,
-               region: Optional[Sequence[float]] = None,
-               region_a: Optional[Sequence[float]] = None,
-               region_b: Optional[Sequence[float]] = None,
-               kernel_mode: str = KERNEL_MODE,
-               temperature_override: Optional[Dict[str, float]] = None,
-               sharpening: float = 1.0,
-               gate_frac: Optional[float] = None,
-               use_struct_floor: bool = False,
-               rel_pool: str = "mean",
-               rel_use_warp: bool = True,
-               rel_max_pairs: Optional[int] = None,
-               count_missing_edges: bool = False,
-               rel_holdout: bool = False,
-               channel_fuse_mode: str = "linear",
-               local_consistency: bool = True,
-               repetition_weighting: bool = True,
-               query_weighting: bool = False,
-               query_self: Optional[QW.QuerySelfWeights] = None,
-               motif_model: Optional[Any] = None,
-               motif_weight: float = 0.25,
-               motif_max_edges: int = 8,
-               active_channels: Optional[Sequence[str]] = None,
-               proposal_pool: str = "trimmed",
-               orbit_views: Optional[Sequence[Any]] = None,
-               pose_known_views: Optional[Sequence[Any]] = None,
-               pose_band_width_extent_frac: float = 0.05,
-               unified_fusion: bool = False,
-               unified_coverage: bool = False,
-               model_channel_weights=None,
-               condition_confidence=None,
-               coverage_llr_weight: float = 1.0,
-               kp_meta_a=None
-               ) -> Dict[str, Any]:
-    """The one shared correspondence for (pm_a -> pm_b).
+def _affine_within_bounds(A: np.ndarray) -> bool:
+    """[v2 / section 4.6] reject degenerate/skewed affine steps.
 
-    [Build A3] default assignment is one-to-one Hungarian with dustbin
-    ``c_out=0.5`` (abstains on occluded/infeasible Places).  ``selection":
-    * ``selection="blended"`` -- non-negative cost = distance +
-      FEAT_LAMBDA * (1 - readout feature) + topology mismatch; ``"geom_first"``
-      -- geometry+typed edges decide the pair, readout is a tiny tie-break.
-    ``active_channels`` limits score fusion AND proposal generation:
-    pose-Hough votes and the refinement feature matrix are computed
-    over the included channels only [1C.2]. Proper subsets disable
-    cross-channel motif scoring.
-    ``proposal_pool`` selects the proposal-vote matrix: ``"trimmed"``
-    (build-F default; drops the single weakest channel per pair so one
-    collapsed channel cannot veto proposals), ``"linear"`` (plain channel
-    mean), or ``"joint"`` (legacy geometric mean, kept only for A/B).
-    ``region=(cx, cy, extent)`` (fovea disk) restricts matching itself
-    to in-region Places on both sides [Build O] (index masks into
-    _refine; places/geoms are never sliced so ids stay aligned);
-    ``region=None`` (default) keeps every Place a candidate.
-    [Build P] ``region_a`` / ``region_b`` override the legacy
-    both-sides ``region`` per side (a side's effective region is its
-    ``region_*`` if given, else ``region``); pass ``region_a=region,
-    region_b=None`` semantics via ``region=None, region_a=region``
-    when the region lives in map A's frame only (pipeline).
-
-    [Build H] ``pose_known_views=(view_a, view_b)`` (elev-azim specs) is an
-    explicit ORACLE upper-bound diagnostic: candidate pairs are restricted
-    upstream via ``bundle3d.filter_candidates`` (epipolar bands) before
-    proposals/pose/assignment.  It is never part of the camera-free
-    headline metric; invalid angles raise ``ValueError``.
-    [Build M] each entry may instead be a ``camera_adapter.CameraPose``
-    or raw 3x3 SO(3) matrix (arbitrary calibrated cameras, opaque
-    string view IDs); the ``pairs ⊆ allowed`` hard gate is identical.
-
-    [Build F] ``channel_fuse_mode="linear"`` and ``use_struct_floor=False"
-    are the defaults: no Tukey outlier discard and no STRUCTURE hard veto.
-
-    [P0-6] ablation knobs:
-    * ``assign_mode`` may be set to ``"union_best"`` or ``"local"``.
-    * ``coverage_mode="multiply"`` -- coverage multiplies every channel
-      score (shipped).  ``"separate"`` -- coverage is reported only, never
-      multiplied into the similarity.
-
-    [M70 Pack 1] additive knobs (defaults preserve baseline):
-    * ``use_struct_floor`` -- the STRUCT_FLOOR pose-collapse damp (default
-      False; True opts back into the old hard veto ablation).
-    * ``rel_pool`` -- pooling of ``_relational_term`` over pair-of-pairs:
-      "mean" (shipped) | "trimmed" (10% each tail) | "median".
-    * ``rel_use_warp`` -- True warps the A inter-place vector by the fitted
-      rotation R (shipped); False compares in the identity frame.
-    * ``rel_max_pairs`` -- None (shipped default) uses the FULL pair set;
-      an int opts back into the explicit linspace cap.
-
-    ``scores["conf"]`` is geometry-only **conditional on the correspondence
-    selected by this match**: its metrics/weights do not use readout values,
-    but changing readouts may change the selected pairs and hence the
-    conditional statistic. It is not a marginal geometry-only re-match.
+    cond(A) = smax/smin <= MAX_AFFINE_COND and the symmetric-stretch shear
+    angle atan(|P01| / sqrt(P00 P11)) <= MAX_SHEAR_DEG (P = sqrt(A^T A)).
     """
-    if selection not in ("blended", "geom_first"):
-        raise ValueError("unknown selection %r" % (selection,))
-    if coverage_mode not in ("multiply", "separate"):
-        raise ValueError("unknown coverage_mode %r" % (coverage_mode,))
-    if vote_mode not in ("joint", "per_channel"):
-        raise ValueError("unknown vote_mode %r" % (vote_mode,))
-    if edge_weight_mode not in ("coupled", "geometry_only"):
-        raise ValueError("unknown edge_weight_mode %r" % (edge_weight_mode,))
-    if refine_mode not in ("robust", "ls"):
-        raise ValueError("unknown refine_mode %r" % (refine_mode,))
-    if kind_mode not in ("strict", "soft"):
-        raise ValueError("unknown kind_mode %r" % (kind_mode,))
-    if assign_mode not in ("union_best", "local", "hungarian"):
-        raise ValueError("unknown assign_mode %r" % (assign_mode,))
-    #: [Build F2] calibrated PAVA hooks: a supplied dustbin LLR curve
-    #: replaces the uncalibrated 0.5/0.25/0.25 cost against c_out=0.
-    coverage_llr, dustbin_llr = _resolve_llr_profile(llr_profile)
-    #: [Build J / L4] unified fusion consumes the profile's per-channel
-    #: curves + combo weights; fail loud without them (no silent legacy
-    #: fallback that would mask a misconfigured caller).
-    _ch_curves, _combo_w = None, None
-    if unified_fusion:
-        _prof = llr_profile
-        if isinstance(_prof, CAL.CalibratedLLRProfile):
-            _ch_curves, _combo_w = _prof.channels, _prof.combo_weights
-        elif isinstance(_prof, Mapping):
-            _ch_curves = _prof.get("channels")
-            _combo_w = _prof.get("combo_weights")
-        elif _prof is not None:
-            _ch_curves = getattr(_prof, "channels", None)
-            _combo_w = getattr(_prof, "combo_weights", None)
-        if not _ch_curves:
-            raise ValueError(
-                "unified_fusion requires an LLR profile with per-channel "
-                "curves")
-    if c_out is None:
-        c_out = 0.5
-    c_out = float(c_out)
-    if not math.isfinite(c_out):
-        raise ValueError("c_out must be finite")
-    #: [Build F2] calibrated dustbin profile ALWAYS uses c_out = 0 (the
-    #: LLR zero-crossing); a caller cannot silently keep the uncalibrated
-    #: 0.5 threshold or another value.
-    if dustbin_llr is not None:
-        c_out = 0.0
-    elif c_out <= 0.0:
-        raise ValueError("c_out must be finite and > 0")
-    if channel_fuse_mode not in ("tukey", "linear"):
-        raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
-    if not (math.isfinite(float(coverage_llr_weight))
-            and float(coverage_llr_weight) >= 0.0):
-        raise ValueError("coverage_llr_weight must be finite and >= 0")
-    if proposal_pool not in ("joint", "trimmed", "linear"):
-        raise ValueError("unknown proposal_pool %r" % (proposal_pool,))
-    # [Part 4] Build-G bounded local_warp DELETED (unused by the
-    # runner; the legacy local_consistency residual field in _refine
-    # -- sigma=2R, elementwise clip -- is the sole local warp).
-    if orbit_views is not None and len(tuple(orbit_views)) != 2:
-        raise ValueError("orbit_views must be a (view_a, view_b) pair")
-    #: [Build H] pose-known candidate restriction (ORACLE diagnostic only,
-    #: default OFF): known camera angles (elev-azim view specs) restrict
-    #: the correspondence candidate set via bundle3d.filter_candidates
-    #: BEFORE any proposal/pose step.  Invalid angles fail loudly here --
-    #: an explicit opt-in must never silently degrade to unfiltered.
-    _pose_known_diag: Optional[Dict[str, Any]] = None
-    if pose_known_views is not None:
-        _pk = tuple(pose_known_views)
-        if len(_pk) != 2:
-            raise ValueError("pose_known_views must be a (view_a, view_b) pair")
-        _pw = float(pose_band_width_extent_frac)
-        if not (math.isfinite(_pw) and _pw >= 0.0):
-            raise ValueError("pose_band_width_extent_frac must be finite >= 0")
-        from matching.m70 import bundle3d as _B3D
-        #: [Build M] validate via the resolver: elev-azim tags take the
-        #: verbatim legacy path; CameraPose / raw SO(3) matrices are
-        #: accepted directly (opaque IDs only via CameraPose).
-        _B3D._resolve_camera(_pk[0]); _B3D._resolve_camera(_pk[1])
-    #: [Build B1] vsim=None stays backward-compatible (fixed kernel); a
-    #: supplied fitted profile uses its own active mode unless the caller
-    #: explicitly overrides vsim_mode.
-    if vsim_mode is None:
-        vsim_mode = vsim.mode if vsim is not None else "fixed"
-    if vsim_mode not in VS.VSIM_MODES:
-        raise ValueError("unknown vsim_mode %r" % (vsim_mode,))
-    if kernel_mode not in KERNEL_MODES:
-        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
-    if not (math.isfinite(float(sharpening)) and float(sharpening) > 0.0):
-        raise ValueError("sharpening must be finite and > 0")
-    if gate_frac is not None and not (math.isfinite(float(gate_frac))
-                                      and float(gate_frac) > 0.0):
-        raise ValueError("gate_frac must be finite and > 0")
-    if rel_pool not in REL_POOLS:
-        raise ValueError("unknown rel_pool %r" % (rel_pool,))
-    if rel_max_pairs is not None and int(rel_max_pairs) < 2:
-        raise ValueError("rel_max_pairs must be >= 2 or None, got %r"
-                         % (rel_max_pairs,))
-    if temperature_override is not None:
-        bad = [ch for ch, t in temperature_override.items()
-               if ch not in CHANNELS or not (math.isfinite(float(t)) and float(t) > 0.0)]
-        if bad:
-            raise ValueError("invalid temperature override: %r" % (bad,))
-    descriptor_version = CT.descriptor_version_of_readouts(pm_a.readouts)
-    if CT.descriptor_version_of_readouts(pm_b.readouts) != descriptor_version:
-        raise ValueError("descriptor version mismatch between views")
-    version_temps = CT.readout_temperature_for(descriptor_version)
-    temps = {ch: float((temperature_override or {}).get(
-        ch, version_temps[ch])) for ch in CHANNELS}
-    t0 = time.perf_counter()
-    za = {ch: _normed(pm_a.readouts, ch, descriptor_version)
-          for ch in CHANNELS}
-    zb = {ch: _normed(pm_b.readouts, ch, descriptor_version)
-          for ch in CHANNELS}
-    pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
-    pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
-    #: [Build O] `region` (fovea disk) restricts MATCHING to in-region
-    #: places on both sides via index masks threaded into _refine
-    #: (pm places/geoms are never sliced, so place_ids and geoms keys
-    #: stay aligned with the full anchor arrays).  It previously only
-    #: moved _global_scale's percentiles.
-    #: [Build P] per-side region resolution (see docstring).
-    _reg_a = region_a if region_a is not None else region
-    _reg_b = region_b if region_b is not None else region
-    keep_a = _in_region(pa_xy, _reg_a) if _reg_a is not None else None
-    keep_b = _in_region(pb_xy, _reg_b) if _reg_b is not None else None
-    #: [Build O, clarified Build P] degenerate-region fallback: a
-    #: side keeping fewer than 4 places cannot determine any
-    #: correspondence family (4 is the codebase's pose/
-    #: correspondence floor), so that side is non-restrictive
-    #: instead of collapsing matching to NoCorrespondence.  Still
-    #: triggers on the B3 fixture (2/6 kept: its 32x32 salience
-    #: image is scale-mismatched to the synthetic placemap); after
-    #: Build P's per-side scoping it no longer triggers on the
-    #: wiring-smoke fixture (candidate side unrestricted).
-    if keep_a is not None and int(keep_a.sum()) < 4:
-        keep_a = np.ones(len(pa_xy), dtype=bool)
-    if keep_b is not None and int(keep_b.sum()) < 4:
-        keep_b = np.ones(len(pb_xy), dtype=bool)
-    ca = (np.median(pa_xy[keep_a], axis=0) if (keep_a is not None
-          and keep_a.any()) else np.median(pa_xy, axis=0))
-    cb = (np.median(pb_xy[keep_b], axis=0) if (keep_b is not None
-          and keep_b.any()) else np.median(pb_xy, axis=0))
-    rs_a = np.asarray([p.r_norm for p in pm_a.places])
-    rs_b = np.asarray([p.r_norm for p in pm_b.places])
-    fam_a = [p.landmark for p in pm_a.places]
-    fam_b = [p.landmark for p in pm_b.places]
-    n_a, n_b = len(pm_a.places), len(pm_b.places)
-    sx, sy = _global_scale(pm_a, pm_b, region_a=_reg_a, region_b=_reg_b)
-    if vsim is not None and vsim_mode != "fixed" and vsim.mode != vsim_mode:
-        #: [P0 fix] the EXPLICIT vsim_mode wins over the mode stored in the
-        #: profile.  Without this, a learned_static profile passed with
-        #: vsim_mode="structure_modulated" left params.mode="learned_static",
-        #: so _dim_scale / modulation_scale silently returned 1.0 while
-        #: scores reported modulated=True (silent no-op).
-        from dataclasses import replace as _dc_replace
-        vsim = _dc_replace(vsim, mode=vsim_mode)
-    #: [Build O] the vsim=None default takes the INPUTS' descriptor
-    #: version -- v1-dim params on v2 readouts silently mis-scored.
-    P0 = VS.default_params(descriptor_version) \
-        if vsim_mode == "fixed" else (
-            vsim if vsim is not None
-            else VS.default_params(descriptor_version))
-    #: [Build B2] within-view repetition weights (fit-free, query/own view
-    #: only), optional query-only weights, and optional fitted motif model.
-    rep_a = (QW.repetition_weights_by_channel(pm_a)
-             if repetition_weighting else None)
-    rep_b = (QW.repetition_weights_by_channel(pm_b)
-             if repetition_weighting else None)
-    qw_self = (query_self if query_self is not None else
-               QW.query_self_weights(pm_a, geoms_a)) if (query_weighting or query_self is not None) else None
-    query_motifs, cand_motifs = (), ()
-    # [1C.2] This is a scoring ablation: score fusion AND proposal
-    # generation (pose-Hough votes + refinement feature matrix) are
-    # restricted to `included`; the shared correspondence machinery
-    # (families, refinement, assignment) is reused, not duplicated.
-    included = tuple(CHANNELS if active_channels is None else active_channels)
-    if not included or len(set(included)) != len(included) or set(included) - set(CHANNELS):
-        raise ValueError("active_channels must be a nonempty subset of CHANNELS")
-    if set(included) != set(CHANNELS):
-        motif_model = None
-    if motif_model is not None and geoms_a is not None and geoms_b is not None:
-        from matching.m70 import motifs as MOT
-        query_motifs = MOT.extract_motifs(pm_a, geoms_a,
-                                          max_edges_per_center=motif_max_edges)
-        cand_motifs = MOT.extract_motifs(pm_b, geoms_b,
-                                         max_edges_per_center=motif_max_edges)
+    sv = np.linalg.svd(A, compute_uv=False)
+    smin, smax = float(sv.min()), float(sv.max())
+    if not math.isfinite(smax) or smin <= 1e-9 or smax / smin > MAX_AFFINE_COND:
+        return False
+    U, S, Vt = np.linalg.svd(A)
+    P = Vt.T @ (S[:, None] * Vt)
+    denom = math.sqrt(max(float(P[0, 0]) * float(P[1, 1]), 1e-18))
+    shear = math.degrees(math.atan(abs(float(P[0, 1])) / denom))
+    return shear <= MAX_SHEAR_DEG
 
-    # --- combined separable similarity (cached pairwise) --------------------
-    def comb(i: int, j: int) -> float:
-        """GEOMETRIC mean of temperature-scaled channel agreements.
 
-        [root-cause fix] The arithmetic mean let three saturated generic
-        channels (BOUNDARY/COLOUR on smooth green objects) drown a STRUCTURE
-        collapse, flattening the proposal weights so the pose Hough had no
-        signal and a noise/antipodal cell won.  exp(-mean_c(d_c / T_c))
-        penalises any-channel disagreement, restoring true-pair dominance in
-        the vote.
+def _robust_affine(X: np.ndarray, Y: np.ndarray
+                   ) -> Tuple[np.ndarray, np.ndarray]:
+    """Row-wise Huber IRLS affine fit: [x, y, 1] -> [x', y'].
 
-        [M13] WHY GEOMETRIC HERE BUT ARITHMETIC ELSEWHERE -- the means are
-        not mixed casually, they serve different roles:
-        * ``comb`` weights a PROPOSAL in a Hough vote: one collapsed
-          channel must veto the cell, i.e. a soft-min (geometric mean of
-          exp(-d) == exp(-mean d)); averaging would let three saturated
-          channels outvote the collapse (the root-cause fix above).
-        * ``_score``'s node blend and ``by_channel`` REPORT a match
-          quality: channels are complementary evidence there, so the
-          unbiased arithmetic mean of per-channel agreements is the
-          honest average (coverage/typed terms then modulate it).
-        * ``view_evidence`` averages per-channel CALIBRATED LLRs: under the
-          working independence approximation, mean of log-likelihood
-          ratios == sum/k, i.e. arithmetic in log space is the product of
-          likelihood ratios with a k-scaled exponent -- the standard,
-          transparent pooling of evidence.
-        * ``_place_feature`` averages per-dim z-differences: a plain
-          feature mean, no probabilistic claim.
-        No other averaging rule is introduced anywhere in Phase A."""
-        return float(prop_mat[int(i), int(j)])
-
-    #: [v2.3 Block D / v2.3.1] full vectorized A x B channel-agreement
-    #: matrices, feature matrix and proposal-vote matrix, computed once per
-    #: pair and shared by every pose-family assignment refinement.
-    #: [Part 3] v2 COLOUR abstention masks deleted with v2: v1 has no
-    #: abstention flag, so _agreement_matrices always sees None
-    #: (all-False semantics) for the only remaining descriptor version.
-    col_abst_a = col_abst_b = None
-    _allowed = None  #: [Build I] hard gate handed to _refine (pose-known)
-    channel_mats, feat_mat, comb_mat = _agreement_matrices(
-        za, zb, kernel_mode, temperatures=temps,
-        col_abst_a=col_abst_a, col_abst_b=col_abst_b)
-    if pose_known_views is not None:
-        #: [Build H] restrict candidates UPSTREAM: every agreement matrix
-        #: (per-channel, combined, feature) is zeroed outside the epipolar
-        #: bands, so proposals, Hough votes, pose fits and assignment costs
-        #: all see only pose-feasible pairs.  NaN abstention semantics
-        #: INSIDE the bands are preserved (np.where keeps them).
-        _allowed_map = _B3D.filter_candidates(
-            pm_a, pm_b, _pk[0], _pk[1],
-            width_extent_frac=_pw) if _pw > 0 else _B3D.filter_candidates(
-            pm_a, pm_b, _pk[0], _pk[1])
-        _idx_b = {p.place_id: j for j, p in enumerate(pm_b.places)}
-        _allowed = np.zeros((len(pm_a.places), len(pm_b.places)), dtype=bool)
-        for _i, _p in enumerate(pm_a.places):
-            for _qid in _allowed_map.get(_p.place_id, ()):
-                _j = _idx_b.get(_qid)
-                if _j is not None:
-                    _allowed[_i, _j] = True
-        channel_mats = np.where(_allowed[None, :, :], channel_mats, 0.0)
-        comb_mat = np.where(_allowed, comb_mat, 0.0)
-        #: [Build I] NaN (not 0.0) outside the bands: _refine treats only
-        #: non-finite feat as abstention; a finite 0.0 scored
-        #: pair_q = 0.5*(1-dj) and could beat the dustbin (Step 0 leak).
-        feat_mat = np.where(_allowed, feat_mat, np.nan)
-        _n_tot = int(_allowed.size)
-        _n_all = int(_allowed.sum())
-        #: [Build M] JSON-safe view labels: opaque view_id strings for
-        #: CameraPose inputs (never a dataclass repr), str() for tags.
-        _pose_known_diag = dict(
-            view_a=_B3D._view_label(_pk[0]), view_b=_B3D._view_label(_pk[1]),
-            width_extent_frac=float(_pw),
-            n_allowed_pairs=_n_all, n_total_pairs=_n_tot,
-            allowed_frac=(float(_n_all / _n_tot) if _n_tot else 0.0),
-            mean_candidates_per_query=(
-                float(_n_all / len(pm_a.places)) if len(pm_a.places) else 0.0))
-    if set(included) != set(CHANNELS):
-        #: [1C.2 ablation honesty] a strict ``active_channels`` subset
-        #: gates PROPOSAL generation too, not only final score fusion:
-        #: inactive channels may not vote in the pose Hough
-        #: (prop_mat) nor steer refinement through the feature matrix
-        #: (feat_mat).  The full-channel default path below is
-        #: untouched (bit-identical).
-        _idx = [CHANNELS.index(c) for c in included]
-        _sub = channel_mats[_idx]
-        _fin = np.isfinite(_sub)
-        _cnt = _fin.sum(axis=0)
-        _sub_comb = np.where(
-            _cnt > 0,
-            np.exp(np.where(_fin, np.log(np.maximum(_sub, 1e-6)), 0.0
-                            ).sum(axis=0) / np.maximum(_cnt, 1)),
-            0.0)
-        if _allowed is not None:
-            _sub_comb = np.where(_allowed, _sub_comb, 0.0)
-        if len(_idx) == 1:
-            #: "trimmed" would drop the only channel and zero every
-            #: proposal; a single included channel votes as itself.
-            prop_mat = np.where(_fin[0], _sub[0], 0.0)
-        else:
-            prop_mat = _proposal_matrix(_sub, _sub_comb, proposal_pool)
-        _sub_feat = np.where(
-            _cnt > 0,
-            np.where(_fin, _sub, 0.0).sum(axis=0) / np.maximum(_cnt, 1),
-            0.0)
-        #: preserve NaN abstention semantics of the original feat_mat
-        #: (pose-band exterior stays NaN, never a finite 0.0 that
-        #: could beat the dustbin inside _refine).
-        feat_mat = np.where(np.isfinite(feat_mat), _sub_feat, feat_mat)
-    else:
-        prop_mat = _proposal_matrix(channel_mats, comb_mat, proposal_pool)
-
-    # --- sparse proposals ---------------------------------------------------
-    fam_b_idx: Dict[str, List[int]] = {}
-    for j, f in enumerate(fam_b):
-        fam_b_idx.setdefault(f, []).append(j)
-
-    def _stratified(ids: List[int], k: int) -> List[int]:
-        """[root-cause fix] round-robin over a 4x4 grid of B's anchor bbox --
-        the old `[:BRIDGE_SAMPLE]` took the first k in salience order, which
-        clustered in one map region and starved proposals elsewhere."""
-        if len(ids) <= k:
-            return list(ids)
-        xy = pb_xy[np.asarray(ids, dtype=int)]
-        lo = pb_xy.min(axis=0)
-        span = np.maximum(pb_xy.max(axis=0) - lo, 1e-6)
-        g = np.clip(((xy - lo) / span * 4.0).astype(int), 0, 3)
-        buckets: Dict[Tuple[int, int], List[int]] = {}
-        for slot, j in enumerate(ids):
-            buckets.setdefault((int(g[slot, 0]), int(g[slot, 1])),
-                               []).append(int(j))
-        out: List[int] = []
-        while len(out) < k:
-            grew = False
-            for key in sorted(buckets):
-                if buckets[key]:
-                    out.append(buckets[key].pop(0))
-                    grew = True
-                    if len(out) >= k:
-                        break
-            if not grew:
-                break
-        return out
-
-    #: [Build L / audit #17-note] "sample" bridges only TOP-UP small
-    #: families: when a family already has >= BRIDGE_SAMPLE (=50)
-    #: candidates the bridge sample is skipped for that row — bridges
-    #: exist to give sparse families cross-family proposals, not to
-    #: dilute well-populated ones.  (Verified: this guard is the
-    #: existing `len(cands) < BRIDGE_SAMPLE` condition; unchanged.)
-    bridges = _stratified(fam_b_idx.get("sample", []), BRIDGE_SAMPLE)
-    prop: List[Tuple[float, int, int]] = []        # coarse, i, j
-    for i in range(n_a):
-        cands = list(fam_b_idx.get(fam_a[i], ()))
-        if len(cands) < BRIDGE_SAMPLE:
-            cands = cands + [j for j in bridges if j not in set(cands)]
-        for j in cands:
-            dr = abs(float(rs_a[i] - rs_b[j]))
-            fam_bonus = 1.0 if fam_a[i] == fam_b[j] else 0.7
-            coarse = fam_bonus * math.exp(-(dr / 0.25) ** 2) * comb(i, j)
-            prop.append((coarse, i, j))
-    prop.sort(key=lambda t: (-t[0], t[1], t[2]))
-    #: [v2.3 Block F] keep the FULL proposal list for the per-channel vote
-    #: diagnostic; the joint Hough vote still uses only the top COARSE_KEEP.
-    all_prop = list(prop)
-    prop = prop[:COARSE_KEEP]
-    if not prop:                                                     # pragma: no cover
-        raise NoCorrespondence("no proposals for %r -> %r" % (pm_a.view_id, pm_b.view_id))
-
-    # --- vote pose families (rotation x translation, global aniso scale) ----
-    #: [Audit] translation votes live in MAP-B coordinates (tx, ty are
-    #: differences of B-frame positions), so the bin width uses map B's
-    #: support radius (falling back to A's only when B's is degenerate),
-    #: not A's -- with very different map scales the old A-scale bin
-    #: smeared/shrank the B-frame translation vote.
-    sr_b = (pm_b.support_radius if float(pm_b.support_radius) > 0.0
-            else pm_a.support_radius)
-    bin_t = max(TRANS_BIN_FRAC * sr_b, 1e-6)
-    #: [root-cause fix] vote rotation from ANGLE-SIDE positions warped by the
-    #: same model the affine uses (A_mat = R @ diag(sx, sy)): the old frame-
-    #: angle difference th_b - th_a ignored the anisotropic scale, so true
-    #: upright pairs spread across quadrants and smeared the 0-degree Hough
-    #: peak below the noise floor.  Near-centroid levers (unstable angles)
-    #: are skipped, mirroring the placemap r_norm guard.
-    #: [Build A3] the old code overwrote the median ``cb`` with a mean at
-    #: line ~348, mixing a median ca with a mean cb.  Use the median centre
-    #: consistently for pose voting and the upright seed (robust to
-    #: occluded/outlier Places); ``cb`` is never overwritten.
-    va_s = (pa_xy - ca) * np.array([sx, sy])       # A offsets -> B aspect
-    vb_o = pb_xy - cb
-    ang_a = np.arctan2(va_s[:, 1], va_s[:, 0])
-    ang_b = np.arctan2(vb_o[:, 1], vb_o[:, 0])
-    #: [Audit] levers gate B-frame offsets by B's scale (vb_o), A-frame
-    #: offsets by A's scale (va_s): a single A-scale lever wrongly
-    #: rejected near-centroid B partners on a much larger B map.
-    lever_min_a = 0.15 * pm_a.support_radius
-    lever_min_b = 0.15 * sr_b
-    #: [v2 / section 4.2] JOINT vote (shipped) or PER-CHANNEL vote:
-    #: each typed channel casts its own Hough votes over its own readout
-    #: agreement, and the per-channel vote maps both seed candidate pose
-    #: families AND measure cross-channel vote agreement/conflict.  Every
-    #: surviving family is still refined into ONE SharedAlignment.
-    def _cell_of(i: int, j: int) -> Optional[Tuple[int, int, int]]:
-        if (float(np.hypot(va_s[i, 0], va_s[i, 1])) < lever_min_a
-                or float(np.hypot(vb_o[j, 0], vb_o[j, 1])) < lever_min_b):
-            return None
-        rot = _wrap(float(ang_b[j] - ang_a[i]))
-        r_bin = int(rot / ROT_BIN) % 24
-        A0 = _rot_scale(float(rot), sx, sy)
-        pred = _warp(pa_xy[i:i + 1], A0, np.zeros(2), ca)[0]
-        tx, ty = pb_xy[j] - pred
-        tb = (int(math.floor(tx / bin_t)), int(math.floor(ty / bin_t)))
-        return (r_bin, tb[0], tb[1])
-
-    cells: Dict[Tuple[int, int, int], float] = {}
-    cells_ch: Dict[str, Dict[Tuple[int, int, int], float]] = {
-        ch: {} for ch in CHANNELS}
-    cells_all_ch: Dict[str, Dict[Tuple[int, int, int], float]] = {
-        ch: {} for ch in CHANNELS}
-    for coarse, i, j in prop:
-        key = _cell_of(i, j)
-        if key is None:
-            continue
-        cells[key] = cells.get(key, 0.0) + coarse
-        if vote_mode == "per_channel":
-            #: [v2 fix] INDEPENDENT channel votes: weight by this channel's
-            #: own fam/dr/agreement term ONLY -- never by the joint all-channel
-            #: ``coarse``/``comb``, which pre-suppressed a channel that
-            #: disagreed with the others before voting.
-            base = ((1.0 if fam_a[i] == fam_b[j] else 0.7)
-                    * math.exp(-(abs(float(rs_a[i] - rs_b[j])) / 0.25) ** 2))
-            for ci, ch in enumerate(CHANNELS):
-                ch_comb = float(channel_mats[ci, i, j])
-                if not math.isfinite(ch_comb):
-                    #: [Build F3b] abstained COLOUR pair: no COLOUR vote
-                    continue
-                cells_ch[ch][key] = (cells_ch[ch].get(key, 0.0)
-                                     + base * ch_comb)
-    if vote_mode == "per_channel":
-        #: [v2.3 Block F] per-channel vote DIAGNOSTIC sees ALL proposals, not
-        #: just the joint-filtered top COARSE_KEEP.
-        for coarse, i, j in all_prop:
-            key = _cell_of(i, j)
-            if key is None:
-                continue
-            base = ((1.0 if fam_a[i] == fam_b[j] else 0.7)
-                    * math.exp(-(abs(float(rs_a[i] - rs_b[j])) / 0.25) ** 2))
-            for ci, ch in enumerate(CHANNELS):
-                ch_comb = float(channel_mats[ci, i, j])
-                if not math.isfinite(ch_comb):
-                    #: [Build F3b] abstained COLOUR pair: no COLOUR vote
-                    continue
-                cells_all_ch[ch][key] = (cells_all_ch[ch].get(key, 0.0)
-                                         + base * ch_comb)
-    top_cells = sorted(cells.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_FAMILIES]
-    #: [root-cause fix] ALWAYS evaluate an upright (rot ~ 0) hypothesis
-    #: centred on the two centroids, so a split/low-vote 0-degree peak is
-    #: never dropped in favour of an antipodal or noise cell.
-    seed_key = (0, int(math.floor(cb[0] / bin_t)),
-                int(math.floor(cb[1] / bin_t)))
-    cand_cells = list(top_cells)
-    if seed_key not in [key for key, _v in cand_cells]:
-        cand_cells.append((seed_key, cells.get(seed_key, 0.0)))
-    channel_top: Dict[str, Optional[Tuple[int, int, int]]] = {}
-    if vote_mode == "per_channel":
-        seen_keys = {k for k, _v in cand_cells}
-        for ch in CHANNELS:
-            ranked = sorted(cells_ch[ch].items(),
-                            key=lambda kv: (-kv[1], kv[0]))[:2]
-            #: diagnostic top comes from ALL proposals; family seeding still
-            #: uses the joint-filtered cells_ch for backward behavior.
-            ranked_all = sorted(cells_all_ch[ch].items(),
-                                key=lambda kv: (-kv[1], kv[0]))
-            channel_top[ch] = ranked_all[0][0] if ranked_all else None
-            for key, val in ranked:
-                if key not in seen_keys:
-                    cand_cells.append((key, float(cells.get(key, val))))
-                    seen_keys.add(key)
-
-    #: [Part 3] the v2 all-abstained-COLOUR vote removal died with
-    #: v2 (v1 COLOUR always votes).
-    idx_a = _typed_indexes(geoms_a)
-    idx_b = _typed_indexes(geoms_b)
-    target_b = _typed_target_indexes(geoms_b)
-    edge_cache: Dict[Any, float] = {}
-    best: Dict[str, Any] = None
-    families: List[Dict[str, Any]] = []
-    best_key = None
-    best_diag: Dict[str, float] = {}
-    for (r_bin, bx, by), votes in cand_cells:
-        rot = (r_bin + 0.5) * ROT_BIN
-        A = _rot_scale(rot, sx, sy)
-        t0v = np.array([(bx + 0.5) * bin_t, (by + 0.5) * bin_t])
-        fam_diag: Dict[str, float] = {}
-        pairs, A, t = _refine(pm_a, pm_b, A, t0v, ca, pb_xy,
-                              geoms_a=geoms_a, geoms_b=geoms_b,
-                              selection=selection, refine_mode=refine_mode,
-                              kind_mode=kind_mode, kernel_mode=kernel_mode,
-                              assign_mode=assign_mode, c_out=c_out,
-                              dustbin_llr=dustbin_llr,
-                              feature_mat=feat_mat,
-                              allowed=_allowed,
-                              keep_a=keep_a, keep_b=keep_b,
-                              local_consistency=local_consistency,
-                              idx_a=idx_a, idx_b=idx_b, target_b=target_b,
-                              edge_cache=edge_cache, gate_frac=gate_frac,
-                              diag_out=fam_diag,
-                              kp_meta_a=kp_meta_a)
-        if len(pairs) < 3:                                          # pragma: no cover
-            families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
-                             "n": len(pairs), "combined": 0.0})
-            continue
-        if float(np.linalg.det(A)) <= 0.0:
-            families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
-                             "n": len(pairs), "combined": 0.0})
-            continue                        #: [audit 1C] mirror flip
-        _pa = pa_xy[np.asarray([p[0] for p in pairs], dtype=int)]
-        _pb = pb_xy[np.asarray([p[1] for p in pairs], dtype=int)]
-        _res = np.linalg.norm(_warp(_pa, A, t, ca) - _pb, axis=1)
-        _med_res = float(np.median(_res)) if len(_res) else float("inf")
-        fam_r_geom = float(np.exp(-_med_res / max(float(pm_a.support_radius), 1e-9)))
-        #: [Build D3] score motifs AFTER pairs form and require matched
-        #: motif centers to agree with the shared correspondence.
-        if motif_model is not None and query_motifs and cand_motifs:
-            fam_pair_map = {pm_a.place_ids[i]: pm_b.place_ids[j]
-                            for i, j in pairs}
-            fam_motif_score = float(motif_model.match_score(
-                query_motifs, cand_motifs, vsim=P0, pair_map=fam_pair_map))
-        else:
-            fam_motif_score = 0.0
-        score = _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, A,
-                       coverage_mode=coverage_mode, r_geom=fam_r_geom,
-                       edge_weight_mode=edge_weight_mode, kind_mode=kind_mode,
-                       vsim=P0, vsim_mode=vsim_mode, diagnostics=diagnostics,
-                       kernel_mode=kernel_mode, temperatures=temps,
-                       sharpening=float(sharpening),
-                       use_struct_floor=bool(use_struct_floor),
-                       rel_pool=rel_pool,
-                       rel_use_warp=bool(rel_use_warp),
-                       rel_max_pairs=rel_max_pairs,
-                       count_missing_edges=count_missing_edges,
-                       rel_holdout=rel_holdout,
-                       channel_fuse_mode=channel_fuse_mode,
-                       idx_a=idx_a, idx_b=idx_b, target_b=target_b,
-                       repetition_a=rep_a, repetition_b=rep_b,
-                       repetition_weighting=bool(repetition_weighting),
-                       query_self=qw_self, motif_score=fam_motif_score,
-                       motif_weight=float(motif_weight), active_channels=included,
-                       coverage_llr=coverage_llr,
-                       unified_fusion=bool(unified_fusion),
-                       unified_coverage=bool(unified_coverage),
-                       channel_curves=_ch_curves, combo_weights=_combo_w,
-                       model_prior=model_channel_weights,
-                       condition_confidence=condition_confidence,
-                       coverage_llr_weight=float(coverage_llr_weight))
-        families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
-                         "n": len(pairs),
-                         "combined": float(score["combined"])})
-        if best is None or score["combined"] > best["score"]:
-            best = {"pairs": pairs, "A": A, "t": t, "score": score["combined"],
-                    "scores": score, "votes": float(votes), "rot": rot,
-                    #: [Audit] report the r_geom _score ACTUALLY used for
-                    #: topology modulation (the independent geometry-only
-                    #: reliability when that pass ran; fam_r_geom only as
-                    #: the no-geometry fallback it was passed in as), so
-                    #: the exposed value is not a second, readout-coupled
-                    #: number under the same name.  Pinned behaviour
-                    #: (test_build_b1) is on _score's own r_geom.
-                    "r_geom": float(score.get("r_geom", fam_r_geom)),
-                    "family_key": (r_bin, bx, by)}
-            best_key = (r_bin, bx, by)
-            best_diag = dict(fam_diag)
-    if best is None:                                                # pragma: no cover
-        raise NoCorrespondence("no correspondence family survived for %r -> %r"
-                         % (pm_a.view_id, pm_b.view_id))
-
-    pairs = tuple(sorted((pm_a.place_ids[i], pm_b.place_ids[j])
-                         for i, j in best["pairs"]))
-    rot_final, sx_f, sy_f = _decompose(best["A"])
-    tilt = math.degrees(math.acos(min(max(min(sx_f, sy_f) / max(sx_f, sy_f),
-                                          0.0), 1.0)))
-    if sy_f < sx_f:
-        tilt = -tilt
-    ts = best["t"]
-    alignment = SharedAlignment(
-        query_view=pm_a.view_id, stored_view=pm_b.view_id, pairs=pairs,
-        rotation=rot_final % TWO_PI, scale_x=max(sx_f, 1e-3),
-        scale_y=max(sy_f, 1e-3), translation=(float(ts[0]), float(ts[1])),
-        tilt_deg=float(tilt), combined_score=float(best["score"]),
-        channel_scores=tuple((ch, float(best["scores"]["by_channel"][ch]))
-                             for ch in CHANNELS))
-    #: [Build G] bounded-warp diagnostics + optional orbit depth.  Both
-    #: are opt-in: legacy calls (no flags) see neither key.
-    _extra_result: Dict[str, Any] = {}
-    if _pose_known_diag is not None:
-        #: [Build H] oracle-diagnostic provenance (pose-known arm only).
-        _extra_result["pose_known"] = dict(_pose_known_diag)
-    if orbit_views is not None:
+    Starts from the plain least-squares fit, then downweights outlier pairs
+    (Huber psi with MAD scale) for IRLS_ITERS iterations.  Deterministic;
+    falls back to the plain LS fit when weights collapse or non-finite.
+    """
+    sol, *_ = np.linalg.lstsq(X, Y, rcond=None)
+    A = sol[:2, :].T
+    t = sol[2, :]
+    n = len(X)
+    if n <= 3:
+        return A, t
+    for _ in range(max(int(IRLS_ITERS), 0)):
+        pred = X @ sol
+        res = np.linalg.norm(pred - Y, axis=1)
+        med = float(np.median(res))
+        scale = max(1.4826 * med, 1e-9)
+        u = res / scale
+        w = np.where(u <= IRLS_DELTA, 1.0, IRLS_DELTA / np.maximum(u, 1e-12))
+        sw = np.sqrt(w)[:, None]
         try:
-            from matching.m70 import dorsal as _dorsal
-            _lifted, _depths, _meta = _dorsal.orbit_depth(
-                pm_a, pm_b, alignment, orbit_views[0], orbit_views[1])
-            _obs = [bool(d.observable) for d in _depths]
-            _extra_result["orbit_depth"] = {
-                "observable_frac": (float(np.mean(_obs)) if _obs else 0.0),
-                "n_observable": int(sum(_obs)),
-                "n_places": int(len(_obs)),
-                "depths": [d.to_dict() for d in _depths],
-                "meta": {k: (list(v) if isinstance(v, tuple) else v)
-                         for k, v in _meta.items()},
-            }
-        except (ValueError, TypeError, KeyError, IndexError,
-                AttributeError) as exc:  # graceful abstention, never fabricated z
-            _extra_result["orbit_depth"] = {
-                "observable_frac": 0.0, "n_observable": 0,
-                "n_places": int(len(pm_a.places)),
-                "depths": [], "reason": "abstain: %s" % (exc,),
-            }
-    return {
-        **_extra_result,
-        "alignment": alignment,
-        "seconds": float(time.perf_counter() - t0),
-        "n_matched": len(pairs),
-        "assign_mode": assign_mode,
-        "c_out": float(c_out),
-        "local_consistency": bool(local_consistency),
-        "assignment_efficiency": float(best_diag.get(
-            "assignment_efficiency", 0.0)),
-        "in_gate_frac": float(best_diag.get("in_gate_frac", 1.0)),
-        #: [M70 Pack 1] raw affine exports of the winning family: the exact
-        #: matrices ``_warp`` refined (``x_b = A (x_a - a_center) + t``),
-        #: with ``a_center`` = median of map A's anchors -- no polar
-        #: decomposition, so shear survives for post_affine_residual_report
-        #: / ARAP decisions.  Additive: every pre-Pack-1 key is preserved.
-        "a_matrix": np.asarray(best["A"], dtype=np.float64),
-        "translation": (float(ts[0]), float(ts[1])),
-        "a_center": (float(ca[0]), float(ca[1])),
-        #: [M70 Pack 1] uniqueness margin of the winning assignment:
-        #: per matched A place, best feature minus the second-best feature
-        #: in the SAME A row (local vs union_best analysis).
-        "uniqueness_margin_mean": float(best_diag.get(
-            "uniqueness_margin_mean", 0.0)),
-        "uniqueness_margin_min": float(best_diag.get(
-            "uniqueness_margin_min", 0.0)),
-        #: [Item 6] pre-warp global extent ratios: the aspect-mismatch
-        #: feature for the GEOM LLR curve (sx != sy = foreshortening).
-        "global_scale": (float(sx), float(sy)),
-        #: [Build A3] explicit geometry reliability from alignment residual.
-        "r_geom": float(best.get("r_geom", 0.0)),
-        "family_votes": best["votes"],
-        "topology": {ch: float(best["scores"]["topology"][ch])
-                     for ch in CHANNELS},
-        #: [audit 1A] node + typed summaries exposed for Item-6 LLR
-        #: calibration (blend weights both; never max()).
-        "scores": best["scores"],
-        #: [Build B2] query-only weights and motif evidence (auditable).
-        "query_weights": (qw_self.to_dict() if qw_self is not None else None),
-        "repetition_weighting": bool(repetition_weighting),
-        "motif_score": float(best["scores"].get("motif_score", 0.0)),
-        "motif_weight": float(motif_weight),
-        #: every evaluated pose family (diagnostics / Item-6 analysis).
-        "families": families,
-        #: [v2] selectable knobs reported for auditability
-        "vote_mode": vote_mode, "proposal_pool": proposal_pool,
-        "edge_weight_mode": edge_weight_mode,
-        "refine_mode": refine_mode, "kind_mode": kind_mode,
-        "vsim_mode": vsim_mode, "kernel_mode": kernel_mode,
-        #: [v2 / section 4.2] per-channel voting verdict
-        "channel_votes": {ch: (list(channel_top.get(ch))
-                               if channel_top.get(ch) is not None else None)
-                          for ch in CHANNELS} if vote_mode == "per_channel"
-        else {},
-        "vote_conflict": _vote_conflict(channel_top, best_key)
-        if vote_mode == "per_channel" else None,
-        "llr_profile": bool(llr_profile is not None),
-        "coverage_llr": bool(coverage_llr is not None),
-        "dustbin_llr": bool(dustbin_llr is not None),
-        "pair_qualities": list(best_diag.get("pair_qualities", ())),
-        "candidate_qualities": list(best_diag.get("candidate_qualities", ())),
-    }
-
-
-def _pose_bins_agree(a: Tuple[int, int, int], b: Tuple[int, int, int],
-                     bin_tol: int = 1) -> bool:
-    """[v2.3 Block F] pose-bin agreement within +-bin_tol bins on the
-    circular rotation axis and both translation axes."""
-    dra = abs(int(a[0]) - int(b[0])) % 24
-    dr = min(dra, 24 - dra)
-    return (dr <= int(bin_tol)
-            and abs(int(a[1]) - int(b[1])) <= int(bin_tol)
-            and abs(int(a[2]) - int(b[2])) <= int(bin_tol))
-
-
-def _vote_conflict(channel_top: Dict[str, Optional[Tuple[int, int, int]]],
-                   best_key: Optional[Tuple[int, int, int]],
-                   bin_tol: int = 1) -> float:
-    """[v2.3 Block F] Fraction of typed channels whose own top pose family
-    disagrees with the fused winner beyond +-bin_tol (default +-1 bin).
-    0.0 = full cross-channel agreement, 1.0 = every channel disagrees.
-
-    [Build F3b] The denominator is the channels PRESENT in
-    ``channel_top``: a channel the caller removed entirely (COLOUR with
-    no valid -- non-abstained -- pairs, hence no vote) is excluded from
-    the denominator rather than counted as a disagreeing channel.  A
-    channel present with value ``None`` still counts as missing
-    (differing), preserving the pre-F3b semantics for present channels.
-    """
-    present = [ch for ch in CHANNELS if ch in channel_top]
-    tops = [channel_top[ch] for ch in present
-            if channel_top[ch] is not None]
-    if not tops or best_key is None:
-        return 0.0
-    missing = len(present) - len(tops)
-    differ = sum(1 for k in tops
-                 if not _pose_bins_agree(k, best_key, bin_tol)) + missing
-    return float(differ) / float(len(present))
-
-
-def _rot_scale(rot: float, sx: float, sy: float) -> np.ndarray:
-    c, s = math.cos(rot), math.sin(rot)
-    return np.array([[c * sx, -s * sy], [s * sx, c * sy]])
-
-
-def _place_feature(i: int, j: int, za, zb,
-                   kernel_mode: str = KERNEL_MODE) -> float:
-    """[0, 1] temperature-scaled readout agreement between places i and j --
-    the Place-feature term of the refinement cost (not bare proximity)."""
-    try:
-        version = CT.descriptor_version_for_dims(
-            {ch: int(za[ch].shape[1]) for ch in CHANNELS})
-        temps = CT.readout_temperature_for(version)
-    except (ValueError, KeyError):
-        temps = READOUT_TEMPERATURE
-    #: [1B.1] feature-dim slicing: metadata slots never enter the
-    #: refinement-cost distance (full-width rows sliced here;
-    #: unknown widths pass through).
-    _vals = []
-    for ch in CHANNELS:
-        _a = za[ch][int(i)]
-        _b = zb[ch][int(j)]
-        if _a.shape[0] == int(CT.READOUT_DIMS_V1[ch]):
-            _fd = list(CT.feature_dims(ch))
-            _a = _a[_fd]
-            _b = _b[_fd]
-        _vals.append(dim_agreement(_a, _b, temps[ch], kernel_mode))
-    return float(np.mean(_vals))
-
-
-def _proposal_matrix(channel_mats, comb_mat, proposal_pool):
-    """Proposal-vote matrix; never mutates agreement matrices.
-
-    [Build F] ``joint`` (legacy geometric mean) is opt-in only.  The default
-    ``trimmed`` drops the single weakest channel per candidate pair, so one
-    collapsed channel cannot poison proposals.  ``linear`` is the plain
-    channel arithmetic mean.
-
-    [Build F3b] NaN channel entries (abstained v2 COLOUR pairs, see
-    :func:`_agreement_matrices`) are IGNORED per pair: ``linear`` averages
-    the finite channels, ``trimmed`` drops the lowest FINITE channel and
-    geometric-means the remaining finite ones, ``joint`` recomputes the
-    masked geometric mean (only when NaNs are present; the finite path
-    returns ``comb_mat`` itself, preserving the identity contract).  An
-    abstained COLOUR cell therefore never votes as 0.0 or 1.0.  A pair
-    with no finite channel at all scores 0.0.
-    """
-    arr = np.asarray(channel_mats, dtype=np.float64)
-    finite = np.isfinite(arr)
-    if proposal_pool == "joint":
-        if finite.all():
-            return comb_mat
-        cnt = finite.sum(axis=0)
-        logs = np.where(finite, np.log(np.maximum(arr, 1e-6)), 0.0)
-        return np.where(cnt > 0,
-                        np.exp(logs.sum(axis=0) / np.maximum(cnt, 1)), 0.0)
-    if proposal_pool == "linear":
-        cnt = finite.sum(axis=0)
-        return np.where(cnt > 0,
-                        np.where(finite, arr, 0.0).sum(axis=0)
-                        / np.maximum(cnt, 1), 0.0)
-    # Drop the single lowest FINITE agreement independently for each
-    # candidate pair; NaNs sort last (+inf) and are never included.
-    sorted_vals = np.sort(np.where(finite, arr, np.inf), axis=0)
-    rest = sorted_vals[1:]                      # lowest finite dropped
-    rest_finite = np.isfinite(rest)
-    cnt = rest_finite.sum(axis=0)
-    logs = np.where(rest_finite, np.log(np.maximum(rest, 1e-6)), 0.0)
-    return np.where(cnt > 0,
-                    np.exp(logs.sum(axis=0) / np.maximum(cnt, 1)), 0.0)
+            sol2, *_ = np.linalg.lstsq(X * sw, Y * sw, rcond=None)
+        except np.linalg.LinAlgError:                  # pragma: no cover
+            break
+        if not np.isfinite(sol2).all():
+            break
+        sol = sol2
+        A = sol[:2, :].T
+        t = sol[2, :]
+    return A, t
 
 
 def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
@@ -1361,57 +359,6 @@ def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
     if _ch_means:
         return float(sum(_ch_means) / len(_ch_means))
     return tot / max(n, 1)
-
-
-def _affine_within_bounds(A: np.ndarray) -> bool:
-    """[v2 / section 4.6] reject degenerate/skewed affine steps.
-
-    cond(A) = smax/smin <= MAX_AFFINE_COND and the symmetric-stretch shear
-    angle atan(|P01| / sqrt(P00 P11)) <= MAX_SHEAR_DEG (P = sqrt(A^T A)).
-    """
-    sv = np.linalg.svd(A, compute_uv=False)
-    smin, smax = float(sv.min()), float(sv.max())
-    if not math.isfinite(smax) or smin <= 1e-9 or smax / smin > MAX_AFFINE_COND:
-        return False
-    U, S, Vt = np.linalg.svd(A)
-    P = Vt.T @ (S[:, None] * Vt)
-    denom = math.sqrt(max(float(P[0, 0]) * float(P[1, 1]), 1e-18))
-    shear = math.degrees(math.atan(abs(float(P[0, 1])) / denom))
-    return shear <= MAX_SHEAR_DEG
-
-
-def _robust_affine(X: np.ndarray, Y: np.ndarray
-                   ) -> Tuple[np.ndarray, np.ndarray]:
-    """Row-wise Huber IRLS affine fit: [x, y, 1] -> [x', y'].
-
-    Starts from the plain least-squares fit, then downweights outlier pairs
-    (Huber psi with MAD scale) for IRLS_ITERS iterations.  Deterministic;
-    falls back to the plain LS fit when weights collapse or non-finite.
-    """
-    sol, *_ = np.linalg.lstsq(X, Y, rcond=None)
-    A = sol[:2, :].T
-    t = sol[2, :]
-    n = len(X)
-    if n <= 3:
-        return A, t
-    for _ in range(max(int(IRLS_ITERS), 0)):
-        pred = X @ sol
-        res = np.linalg.norm(pred - Y, axis=1)
-        med = float(np.median(res))
-        scale = max(1.4826 * med, 1e-9)
-        u = res / scale
-        w = np.where(u <= IRLS_DELTA, 1.0, IRLS_DELTA / np.maximum(u, 1e-12))
-        sw = np.sqrt(w)[:, None]
-        try:
-            sol2, *_ = np.linalg.lstsq(X * sw, Y * sw, rcond=None)
-        except np.linalg.LinAlgError:                  # pragma: no cover
-            break
-        if not np.isfinite(sol2).all():
-            break
-        sol = sol2
-        A = sol[:2, :].T
-        t = sol[2, :]
-    return A, t
 
 
 def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
@@ -1886,32 +833,310 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
     return pairs, A, t
 
 
-def _alignment_reliability(pairs, pm_a, pm_b, A, t, ca) -> float:
-    """[Build A3] Geometry reliability from the alignment residual itself.
 
-    ``r_geom = exp(-median residual / support_radius)`` in [0, 1]: 1 when the
-    fitted warp reproduces the matched anchors, dropping as residual grows.
-    Replaces edge-count reliability (EDGE_SMOOTH = 10.0) in the topology
-    blend and is reported explicitly on the result.
+```
+
+### `matching/m70/correspondence_score.py:1-1233`
+
+```python
+"""Channel scoring at the shared alignment (extracted Step 4).
+
+Verbatim move: _score plus typed edge-agreement primitives,
+relational term, unified channel sum and geometry-only confidence.
+Zero behaviour change."""
+from __future__ import annotations
+
+import math
+import time
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import contracts as CT
+from matching.m70 import calibration as CAL
+from matching.m70 import variable_similarity as VS
+from matching.m70 import query_weighting as QW
+from matching.m70.placemap import _in_region
+from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
+                                     _wrap_signed_pi, W_MIN,
+                                     dim_agreement, geometry_only_weight,
+                                     kind_affinity)
+from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
+                                    READOUT_TEMPERATURE,
+                                    ChannelGeometry, GeometryEdge, PlaceMap,
+                                    SharedAlignment)
+from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
+from .correspondence_proposals import _warp
+from .correspondence_assign import (_decompose, _pose_ratio, _typed_indexes,
+                                    _typed_target_indexes)
+def _kinds_compatible(kind_a: str, kind_b: str) -> bool:
+    if kind_a == kind_b:
+        return True
+    fa = KIND_FAMILY.get(kind_a)
+    return fa is not None and fa == KIND_FAMILY.get(kind_b)
+
+
+def _bearing_agreement(bearing_a: float, bearing_b: float) -> float:
+    """Wrapped angular agreement of frame-relative bearings.
+
+    [audit 1A] Place-frame bearings are already rotation-invariant (the
+    frame rotates with the place under a global rotation), so only the
+    direct wrapped difference is compared.  The old ``min(d1, d2)`` with a
+    ``bearing_a + rot`` shift was a loophole: a wrong bearing could pass by
+    matching under the shifted convention.  [M2] the vestigial ``rot``
+    parameter (explicitly unused since that fix) is removed.
     """
-    if A is None or not pairs:
+    d = abs(_wrap_signed_pi(bearing_a, bearing_b))
+    return float(math.exp(-((d / BEARING_TOL) ** 2)))
+
+
+def _ratio_agreement(dist_a: float, dist_b: float, ratio: float) -> float:
+    """Continuous distance-ratio agreement: under the anisotropic pose a
+    corresponding edge's normalized length scales by `ratio`
+    (= g * extent_a / extent_b)."""
+    if dist_a <= 0.0 or ratio <= 0.0:
+        return 1.0
+    r = float(dist_b) / (float(dist_a) * float(ratio))
+    if r <= 0.0:
         return 0.0
-    pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
-    pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
-    ii = np.asarray([p[0] for p in pairs], dtype=int)
-    jj = np.asarray([p[1] for p in pairs], dtype=int)
-    try:
-        res = np.linalg.norm(_warp(pa_xy[ii], np.asarray(A, dtype=np.float64),
-                                   np.asarray(t, dtype=np.float64),
-                                   np.asarray(ca, dtype=np.float64)) - pb_xy[jj],
-                             axis=1)
-    except (ValueError, TypeError, IndexError, np.linalg.LinAlgError):
+    return float(math.exp(-((math.log(r) / RATIO_TOL) ** 2)))
+
+
+def _extra_agreement(extra_a, extra_b) -> float:
+    """Sign agreement on signed keys, tolerance-scaled closeness on magnitude
+    keys; keys present on one side only are skipped.
+
+    Accepts either mappings (tests / callers) or GeometryEdge.extra tuples
+    without copying both sides into dicts.
+
+    [Finding Q] zero shared keys never AWARDS a free 1.0:
+    * both sides keyless -> 1.0 (genuinely nothing to compare: neutral skip);
+    * evidence asserted on at least one side but nothing comparable on the
+      other -> 0.0 (the extra structure cannot be confirmed)."""
+    if not extra_a and not extra_b:
+        return 1.0
+    if not extra_a or not extra_b:
         return 0.0
-    med = float(np.median(res)) if len(res) else float("inf")
-    if not math.isfinite(med):
+    items_a = extra_a.items() if hasattr(extra_a, "items") else extra_a
+    if hasattr(extra_b, "get"):
+        get_b = extra_b.get
+    else:
+        db = _EXTRA_DICT_CACHE.get(extra_b)
+        if db is None:
+            # [Build Z9.5 F22] bounded cache (4096): evict the
+            # oldest quarter instead of clearing everything
+            # (pure memo -- results bit-identical either way).
+            if len(_EXTRA_DICT_CACHE) >= 4096:
+                for _old in list(_EXTRA_DICT_CACHE)[:1024]:
+                    _EXTRA_DICT_CACHE.pop(_old, None)
+            db = dict(extra_b)
+            _EXTRA_DICT_CACHE[extra_b] = db
+        get_b = db.get
+    vals: List[float] = []
+    for k, v in items_a:
+        if k not in EXTRA_AGREEMENT_KEYS and k not in _EXTRA_FLAG_KEYS:
+            continue  #: [Build F3 / #6] derived extras never compared
+        w = get_b(k)
+        if w is None:
+            continue
+        if k in _EXTRA_FLAG_KEYS and float(v) == 0.0 and float(w) == 0.0:
+            continue  #: both-absent flag is not agreement evidence
+        vf, wf = float(v), float(w)
+        if k in ("d_opponent_a", "d_opponent_b"):
+            if abs(vf) < OPPONENT_DEADBAND or abs(wf) < OPPONENT_DEADBAND:
+                vals.append(0.5)
+            else:
+                vals.append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
+        elif k in SIGNED_EDGE_KEYS:
+            #: [Audit] a zero on either side is UNINFORMATIVE for the
+            #: signed keys with a neutral value (bend_sign, and the
+            #: border_own_i/j ownership sides just added above): 0.5
+            #: instead of a hard sign verdict.
+            if k in ("bend_sign", "border_own_i", "border_own_j") \
+                    and (vf == 0.0 or wf == 0.0):
+                vals.append(0.5)
+            else:
+                vals.append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
+        else:
+            tol = EDGE_MAGNITUDE_TOLS.get(k, 1.0)
+            dv = vf - wf
+            if k == "d_theta":
+                #: [Audit] d_theta is an ANGLE (tol pi/4): wrap the
+                #: difference circularly first, so -pi+eps vs pi-eps
+                #: agree instead of reading as maximally different.
+                dv = (dv + math.pi) % TWO_PI - math.pi
+            vals.append(math.exp(-((dv / tol) ** 2)))
+    if vals:
+        return float(sum(vals) / len(vals))
+    return 0.0
+
+
+def _edge_affinity(kind_a: str, kind_b: str, kind_mode: str) -> float:
+    if kind_mode == "soft":
+        return float(kind_affinity(kind_a, kind_b))
+    return 1.0 if _kinds_compatible(kind_a, kind_b) else 0.0
+
+
+def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *,
+                    ratio: float, kind_mode: str = "strict") -> float:
+    """[0, 1] agreement of two typed continuity edges: compatible kind,
+    bearing consistency mod 2pi, continuous distance-ratio agreement, and
+    the extra-structure terms.
+
+    [P0-4] the ``min(w_a, w_b)`` salience product was REMOVED from here:
+    the caller tracks it once per A-edge (``w_comp = max_eb min(w_a, w_b)``)
+    and multiplies it into the realised sum, so a light B edge can no
+    longer silently cap every candidate comparison before the best one is
+    chosen."""
+    aff = _edge_affinity(ea.kind, eb.kind, kind_mode)
+    if aff <= 0.0:
         return 0.0
-    sr = max(float(getattr(pm_a, "support_radius", 1.0)), 1e-9)
-    return float(np.clip(math.exp(-med / sr), 0.0, 1.0))
+    return float(aff * _bearing_agreement(ea.bearing, eb.bearing)
+                 * _ratio_agreement(ea.distance, eb.distance, ratio)
+                 * _extra_agreement(ea.extra, eb.extra))
+
+
+def _edge_parts(ea: GeometryEdge, eb: GeometryEdge, *,
+                ratio: float, kind_mode: str = "strict") -> Dict[str, float]:
+    """Component agreements of two typed edges: affinity, bearing,
+    distance_ratio, extra, and their product ``agreement`` in [0, 1].
+
+    [v2] separating the components lets ``_score`` expose the REAL per-term
+    signals (bearing / distance_ratio / extra) for VS.edge_similarity instead
+    of mislabeling the composite typed agreement as "extra".
+    """
+    aff = _edge_affinity(ea.kind, eb.kind, kind_mode)
+    bearing = _bearing_agreement(ea.bearing, eb.bearing)
+    dist = _ratio_agreement(ea.distance, eb.distance, ratio)
+    extra = _extra_agreement(ea.extra, eb.extra)
+    agreement = aff * bearing * dist * extra if aff > 0.0 else 0.0
+    return {"affinity": float(aff), "bearing": float(bearing),
+            "distance_ratio": float(dist), "extra": float(extra),
+            "agreement": float(agreement)}
+
+
+def _relational_term(pairs, pa_xy: np.ndarray, pb_xy: np.ndarray,
+                     a_matrix: np.ndarray,
+                     max_pairs: Optional[int] = None,
+                     pool: str = "mean",
+                     use_warp: bool = True) -> float:
+    """[v2.3 Block E / v2.3.1 / M70 Pack 1] Direct pairwise relational
+    agreement of matched Place pairs ``(i, j) <-> (i', j')``: the warped A
+    inter-Place vector must agree with the B inter-Place vector in bearing
+    and distance ratio.  Uses only the matched correspondences themselves,
+    never a surviving B typed edge, and never ``sim(u) * sim(v)`` (no
+    double-dip on node readouts).  Vectorized over ALL pair-of-pairs.
+
+    [Pack 1] knobs (defaults preserve the shipped semantics except the cap):
+    * ``max_pairs=None`` (default) -- the FULL pair set.  The old default
+      of 64 subsampled the distance-sorted list with ``np.linspace``,
+      violating the shared-pair invariant (pair-of-pairs were dropped
+      asymmetrically).  An explicit int opts back into that cap.
+    * ``pool`` -- "mean" (shipped), "trimmed" (drop REL_TRIM_FRAC from each
+      tail before the mean; suppresses O(m^2) outlier blow-up), or
+      "median".
+    * ``use_warp=True`` -- rotate A's inter-place vector by the fitted
+      linear part R; False compares in the identity frame (clean A/B).
+    """
+    if pool not in REL_POOLS:
+        raise ValueError("unknown pool %r (expected one of %r)"
+                         % (pool, REL_POOLS))
+    if max_pairs is not None and int(max_pairs) < 2:
+        raise ValueError("max_pairs must be >= 2 or None, got %r"
+                         % (max_pairs,))
+    m = len(pairs)
+    if m < 2:
+        return 0.0
+    if max_pairs is not None and m > int(max_pairs):
+        idx = np.linspace(0, m - 1, int(max_pairs)).astype(int)
+        pairs = [pairs[int(k)] for k in idx]
+        m = len(pairs)
+    R = np.asarray(a_matrix, dtype=np.float64)[:2, :2]
+    if not use_warp:
+        R = np.eye(2, dtype=np.float64)
+    arr = np.asarray(pairs, dtype=int)
+    u, v = np.triu_indices(m, 1)
+    pa2 = pa_xy[arr[:, 0]]
+    pb2 = pb_xy[arr[:, 1]]
+    va = (pa2[v] - pa2[u]) @ R.T
+    vb = pb2[v] - pb2[u]
+    na = np.hypot(va[:, 0], va[:, 1])
+    nb = np.hypot(vb[:, 0], vb[:, 1])
+    ok = (na > 1e-9) & (nb > 1e-9)
+    if not np.any(ok):
+        return 0.0
+    va, vb = va[ok], vb[ok]
+    na, nb = na[ok], nb[ok]
+    ba = np.arctan2(va[:, 1], va[:, 0])
+    bb = np.arctan2(vb[:, 1], vb[:, 0])
+    d = np.abs((bb - ba + math.pi) % TWO_PI - math.pi)
+    bear = np.exp(-((d / BEARING_TOL) ** 2))
+    ratio = np.exp(-((np.log(nb / na) / RATIO_TOL) ** 2))
+    vals = bear * ratio
+    if pool == "median":
+        return float(np.median(vals))
+    if pool == "trimmed":
+        k = int(math.floor(REL_TRIM_FRAC * vals.size))
+        if k <= 0:
+            return float(np.mean(vals))
+        sv = np.sort(vals)
+        return float(np.mean(sv[k:sv.size - k]))
+    return float(np.mean(vals))
+
+
+def _unified_channel_sum(by_channel, fuse_channels, channel_curves,
+                         combo_weights, model_prior,
+                         condition_confidence) -> float:
+    """[Build J / L4] Single-multiplication unified channel evidence:
+
+        S = sum_ch model_prior[ch] * condition_confidence[ch]
+                 * combo_weight[ch] * LLR_ch(by_channel[ch])
+
+    over ``fuse_channels`` only (abstained channels contribute nothing --
+    never a fabricated 0.0 agreement penalized by its curve).  Missing
+    prior/confidence/combo entries default to 1.0; a channel without a
+    curve contributes 0.  This is the ONLY weighting in unified mode:
+    vsim channel weights / query-self channel weights / knob scales are
+    NOT multiplied on top (non-stacking contract, unit-tested).
+    """
+    total = 0.0
+    prior_d = model_prior or {}
+    conf_d = condition_confidence or {}
+    combo_d = combo_weights or {}
+    # [Build Z8a.1 #4] sign-split visibility: when the runner
+    # supplies a geometric visibility fraction (condition_confidence
+    # "_visibility" key, STRUCTURE conf already scaled by it), the
+    # STRUCTURE term's negative part is attenuated by vis while its
+    # positive part is restored to the unscaled (vis==1) weight.
+    # Visibility therefore NEVER reduces a positive LLR and only
+    # softens negatives; impostors (no "_visibility" key) are
+    # untouched bit-identically.
+    # [Build Z8d Part 1 #1] the restore now reads the carried
+    # "_visibility_unscaled" sentinel directly (no division), so a
+    # positive STRUCTURE LLR keeps its full vis==1 weight at EVERY
+    # vis in [0, 1] including 0.0; legacy confs without the sentinel
+    # fall back to the guarded w/vis restore.
+    _vis = conf_d.get("_visibility")
+    _vis_unscaled = conf_d.get("_visibility_unscaled")
+    for ch in fuse_channels:
+        curve = channel_curves.get(ch) if channel_curves else None
+        if curve is None:
+            continue
+        llr = float(curve.score(float(by_channel[ch])))
+        w = (float(prior_d.get(ch, 1.0)) * float(conf_d.get(ch, 1.0))
+             * float(combo_d.get(ch, 1.0)))
+        if ch == "STRUCTURE" and _vis is not None and llr > 0.0:
+            if _vis_unscaled is not None:
+                w = (float(prior_d.get(ch, 1.0))
+                     * float(_vis_unscaled)
+                     * float(combo_d.get(ch, 1.0)))
+            else:
+                _v = float(_vis)
+                if 0.0 < _v < 1.0 and float(conf_d.get(ch, 1.0)) > 0.0:
+                    w = w / _v      # restore unscaled positive weight
+        total += w * llr
+    return float(total)
 
 
 def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
@@ -2092,58 +1317,32 @@ def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
     return _pack(conf_val, r_geom_geo, rot, len(gpairs))
 
 
-def _unified_channel_sum(by_channel, fuse_channels, channel_curves,
-                         combo_weights, model_prior,
-                         condition_confidence) -> float:
-    """[Build J / L4] Single-multiplication unified channel evidence:
+def _alignment_reliability(pairs, pm_a, pm_b, A, t, ca) -> float:
+    """[Build A3] Geometry reliability from the alignment residual itself.
 
-        S = sum_ch model_prior[ch] * condition_confidence[ch]
-                 * combo_weight[ch] * LLR_ch(by_channel[ch])
-
-    over ``fuse_channels`` only (abstained channels contribute nothing --
-    never a fabricated 0.0 agreement penalized by its curve).  Missing
-    prior/confidence/combo entries default to 1.0; a channel without a
-    curve contributes 0.  This is the ONLY weighting in unified mode:
-    vsim channel weights / query-self channel weights / knob scales are
-    NOT multiplied on top (non-stacking contract, unit-tested).
+    ``r_geom = exp(-median residual / support_radius)`` in [0, 1]: 1 when the
+    fitted warp reproduces the matched anchors, dropping as residual grows.
+    Replaces edge-count reliability (EDGE_SMOOTH = 10.0) in the topology
+    blend and is reported explicitly on the result.
     """
-    total = 0.0
-    prior_d = model_prior or {}
-    conf_d = condition_confidence or {}
-    combo_d = combo_weights or {}
-    # [Build Z8a.1 #4] sign-split visibility: when the runner
-    # supplies a geometric visibility fraction (condition_confidence
-    # "_visibility" key, STRUCTURE conf already scaled by it), the
-    # STRUCTURE term's negative part is attenuated by vis while its
-    # positive part is restored to the unscaled (vis==1) weight.
-    # Visibility therefore NEVER reduces a positive LLR and only
-    # softens negatives; impostors (no "_visibility" key) are
-    # untouched bit-identically.
-    # [Build Z8d Part 1 #1] the restore now reads the carried
-    # "_visibility_unscaled" sentinel directly (no division), so a
-    # positive STRUCTURE LLR keeps its full vis==1 weight at EVERY
-    # vis in [0, 1] including 0.0; legacy confs without the sentinel
-    # fall back to the guarded w/vis restore.
-    _vis = conf_d.get("_visibility")
-    _vis_unscaled = conf_d.get("_visibility_unscaled")
-    for ch in fuse_channels:
-        curve = channel_curves.get(ch) if channel_curves else None
-        if curve is None:
-            continue
-        llr = float(curve.score(float(by_channel[ch])))
-        w = (float(prior_d.get(ch, 1.0)) * float(conf_d.get(ch, 1.0))
-             * float(combo_d.get(ch, 1.0)))
-        if ch == "STRUCTURE" and _vis is not None and llr > 0.0:
-            if _vis_unscaled is not None:
-                w = (float(prior_d.get(ch, 1.0))
-                     * float(_vis_unscaled)
-                     * float(combo_d.get(ch, 1.0)))
-            else:
-                _v = float(_vis)
-                if 0.0 < _v < 1.0 and float(conf_d.get(ch, 1.0)) > 0.0:
-                    w = w / _v      # restore unscaled positive weight
-        total += w * llr
-    return float(total)
+    if A is None or not pairs:
+        return 0.0
+    pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
+    pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
+    ii = np.asarray([p[0] for p in pairs], dtype=int)
+    jj = np.asarray([p[1] for p in pairs], dtype=int)
+    try:
+        res = np.linalg.norm(_warp(pa_xy[ii], np.asarray(A, dtype=np.float64),
+                                   np.asarray(t, dtype=np.float64),
+                                   np.asarray(ca, dtype=np.float64)) - pb_xy[jj],
+                             axis=1)
+    except (ValueError, TypeError, IndexError, np.linalg.LinAlgError):
+        return 0.0
+    med = float(np.median(res)) if len(res) else float("inf")
+    if not math.isfinite(med):
+        return 0.0
+    sr = max(float(getattr(pm_a, "support_radius", 1.0)), 1e-9)
+    return float(np.clip(math.exp(-med / sr), 0.0, 1.0))
 
 
 def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
@@ -2253,3 +1452,625 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
         return {ch: np.asarray(
             [float(by.get(ch, {}).get(p.place_id, 1.0))
              if isinstance(by.get(ch), Mapping) else 1.0
+             for p in pm.places], dtype=np.float64) for ch in CHANNELS}
+
+    _rep_by_a = _rep_vectors(repetition_a, pm_a, n_a)
+    _rep_by_b = _rep_vectors(repetition_b, pm_b, n_b)
+    _q_place = np.ones(n_a, dtype=np.float64)
+    _q_node_by_ch = {ch: np.ones(n_a, dtype=np.float64) for ch in CHANNELS}
+    if query_self is not None:
+        _q_place = np.asarray([float(query_self.placement_weights.get(p.place_id, 1.0))
+                               for p in pm_a.places], dtype=np.float64)
+        _q_by = getattr(query_self, "node_weights_by_channel", None) or {}
+        for ch in CHANNELS:
+            src = _q_by.get(ch, query_self.node_weights)
+            if not isinstance(src, Mapping):
+                src = query_self.node_weights
+            _q_node_by_ch[ch] = np.asarray(
+                [float(src.get(p.place_id, 1.0)) for p in pm_a.places],
+                dtype=np.float64)
+    #: [Build F] figure_weight is derived from border/colour contrast.  It
+    #: may weight COLOUR/foreground pooling only; non-colour channels use raw
+    #: repetition/query weights so colour cannot leak into them.
+    pair_fw = {}
+    for ch in CHANNELS:
+        if ch == "COLOUR":
+            pair_fw[ch] = np.asarray([
+                min(max(_fw_a[int(i)], 0.0) * _rep_by_a[ch][int(i)],
+                    max(_fw_b[int(j)], 0.0) * _rep_by_b[ch][int(j)])
+                * max(_q_node_by_ch[ch][int(i)], 0.0)
+                * max(_q_place[int(i)], 0.0)
+                for i, j in pairs], dtype=np.float64) if pairs else np.zeros(0)
+        else:
+            pair_fw[ch] = np.asarray([
+                min(max(_rep_by_a[ch][int(i)], 0.0),
+                    max(_rep_by_b[ch][int(j)], 0.0))
+                * max(_q_node_by_ch[ch][int(i)], 0.0)
+                for i, j in pairs], dtype=np.float64) if pairs else np.zeros(0)
+
+    #: [Part 3] v1-only: COLOUR never abstains (the v2 colour[7]
+    #: abstention mask and its mean-exclusion died with v2).
+    _col_abst_a = np.zeros(n_a, dtype=bool)
+    _col_abst_b = np.zeros(n_b, dtype=bool)
+    _is_v2 = False
+    _pair_col_ok = np.array(
+        [not (_col_abst_a[int(i)] or _col_abst_b[int(j)])
+         for i, j in pairs], dtype=bool) if pairs else np.zeros(0, bool)
+    colour_abstained_frac = (float(1.0 - _pair_col_ok.mean())
+                             if _pair_col_ok.size else 0.0)
+    colour_pairs_n = int(_pair_col_ok.sum()) if _pair_col_ok.size else 0
+
+    def _pair_mean(vals, ch=None) -> float:
+        arr = np.asarray(vals, dtype=np.float64)
+        if not arr.size:
+            return 0.0
+        w = pair_fw.get(ch) if ch is not None else None
+        if w is None:
+            w = np.mean([pair_fw[c] for c in CHANNELS], axis=0)
+        if ch == "COLOUR" and _is_v2 and _pair_col_ok.size == arr.size:
+            #: [Build F3 / #2] denominator excludes abstained pairs
+            w = np.asarray(w, dtype=np.float64) * _pair_col_ok.astype(float)
+            arr = arr * _pair_col_ok.astype(float)
+            wsum = float(w.sum()) if w.size == arr.size else 0.0
+            if wsum > 1e-12:
+                return float(np.sum(arr * w) / wsum)
+            return 0.0
+        wsum = float(w.sum()) if w.size == arr.size else 0.0
+        if wsum > 1e-12:
+            return float(np.sum(arr * w) / wsum)
+        return float(np.mean(arr))
+
+    cov_a = len(match_ab) / n_a
+    cov_b = len(set(match_ab.values())) / n_b
+    coverage = math.sqrt(cov_a * cov_b)
+    if temperatures is None:
+        try:
+            _ver = CT.descriptor_version_for_dims(
+                {ch: int(np.asarray(za[ch]).shape[1]) for ch in CHANNELS})
+            temps = CT.readout_temperature_for(_ver)
+        except (ValueError, KeyError):
+            temps = READOUT_TEMPERATURE
+    else:
+        temps = temperatures
+    sharp = float(sharpening)
+
+    means: Dict[str, float] = {}
+    vnode: Dict[str, float] = {}
+    vsim_active = vsim is not None and vsim_mode != "fixed"
+    for ch in CHANNELS:
+        if not pairs:
+            means[ch] = 0.0
+            if vsim_active:
+                vnode[ch] = 0.0
+            continue
+        #: [v2 fix] raw ``node`` stays the UNTOUCHED shipped kernel value in
+        #: every mode; vsim node similarity is exposed separately below.
+        #: [Build B2] query-only feature weights apply per dimension using
+        #: only the query view's own reliability (target only supplies values).
+        #: [Part 2C-IND / Part 3] agreement over feature dims only:
+        #: metadata slots (v1 BOUNDARY strength, v1 COLOUR anchor LAB
+        #: + coarse chroma) never enter the distance.  A full-width
+        #: qfw is sliced to the same feature dims so its per-dimension
+        #: query weights survive instead of silently falling back to
+        # the unweighted dim_agreement.
+        _fd = CT.feature_dims(ch)
+        if za[ch].ndim == 2 and za[ch].shape[1] == int(CT.READOUT_DIMS_V1[ch]):
+            _za_ch = za[ch][:, list(_fd)]
+            _zb_ch = zb[ch][:, list(_fd)]
+        else:
+            _za_ch = za[ch]
+            _zb_ch = zb[ch]
+            _fd = None
+        if query_self is not None:
+            qfw = np.asarray(query_self.feature_weights.get(ch, ()),
+                             dtype=np.float64)
+            if _fd is not None and qfw.size == za[ch].shape[1]:
+                qfw = qfw[list(_fd)]
+            sw = float(qfw.sum()) if qfw.size else 0.0
+            qvals = []
+            for i, j in pairs:
+                a = np.asarray(_za_ch[i], dtype=np.float64)
+                b = np.asarray(_zb_ch[j], dtype=np.float64)
+                d2 = (a - b) ** 2
+                if qfw.size == d2.size and sw > 1e-12:
+                    if kernel_mode == "legacy":
+                        qv = math.exp(-float(np.dot(qfw, d2)) /
+                                      (sw * float(temps[ch])))
+                    else:
+                        qv = float(np.dot(qfw, np.exp(-d2 / float(temps[ch]))) /
+                                   sw)
+                else:
+                    qv = dim_agreement(a, b, temps[ch], kernel_mode)
+                qvals.append(float(qv))
+            mval = _pair_mean(qvals, ch)
+        else:
+            mval = _pair_mean([
+                dim_agreement(_za_ch[i], _zb_ch[j], temps[ch], kernel_mode)
+                for i, j in pairs], ch)
+        if sharp != 1.0:
+            mval = float(max(0.0, min(1.0, mval)) ** sharp)
+        means[ch] = mval
+        if vsim_active:
+            #: [v2 / Req 5+6] per-dimension weighted, tolerance-scaled
+            #: UNMODULATED vsim node agreement (vsim_node).
+            #: [1B.1] feature-sliced rows (VS also slices internally
+            #: as the choke point; this keeps the vnode path explicit).
+            vnode[ch] = _pair_mean([
+                VS.channel_similarity(_za_ch[i], _zb_ch[j], vsim, ch)
+                for i, j in pairs], ch)
+
+    typed = {ch: 0.0 for ch in CHANNELS}
+    edge_n = {ch: 0 for ch in CHANNELS}
+    edge_asserted = {ch: 0 for ch in CHANNELS}  # endpoint-matched assertions
+    edge_asserted_total = {ch: 0 for ch in CHANNELS}
+    edge_evaluated = {ch: 0 for ch in CHANNELS}  # best_parts updates
+    #: [v2] per-channel mean geometry terms of the matched edges (the REAL
+    #: bearing / distance_ratio / extra / co_present_frac signals fed to
+    #: VS.edge_similarity; ``typed`` is the composite agreement, not "extra").
+    edge_acc = {ch: {"bearing": 0.0, "distance_ratio": 0.0, "extra": 0.0}
+                for ch in CHANNELS}
+    #: [M70 Pack 1 / A5] PURE-GEOMETRY confidence accumulators, computed
+    #: REGARDLESS of edge_weight_mode: edge weighting AND co-presence gating
+    #: both use ``geometry_only_weight`` (never the readout-coupled
+    #: ``min(ea.weight, eb.weight)``), and the agreement is
+    #: ``bearing * distance_ratio`` ONLY -- zero node-readout weights, zero
+    #: ``_extra_agreement`` readout keys (d_opponent_a/b, delta_e, ...).
+    #: ``conf`` is therefore bit-identical when node readouts change and the
+    #: coupled edge weights are recomputed on the same geometry.
+    geom_tot = {ch: 0.0 for ch in CHANNELS}
+    geom_ceil = {ch: 0.0 for ch in CHANNELS}
+    geom_n = {ch: 0 for ch in CHANNELS}
+    kind_acc = {ch: {} for ch in CHANNELS}
+    if idx_a is None:
+        idx_a = _typed_indexes(geoms_a)
+    if idx_b is None:
+        idx_b = _typed_indexes(geoms_b)
+    if target_b is None and geoms_b is not None:
+        target_b = _typed_target_indexes(geoms_b)
+    if idx_a is not None and idx_b is not None and pairs:
+        _, ratio = (_pose_ratio(a_matrix, pm_a, pm_b) if a_matrix is not None
+                    else (0.0, 1.0))
+        for ch in CHANNELS:
+            a_out, b_out = idx_a[ch], idx_b[ch]
+            tot = 0.0
+            ceil = 0.0
+            n_edges = 0
+            n_asserted = 0
+            n_asserted_all = 0
+            n_evaluated = 0
+            for pid, pjd in pair_pids:
+                for ea in a_out.get(pid, ()):
+                    n_asserted_all += 1
+                    x = match_ids.get(ea.b)
+                    if x is None:
+                        #: [audit 1A] unmatched target endpoint: no
+                        #: corresponding B edge can exist -- no signal,
+                        #: so it is SKIPPED instead of counting 0.
+                        continue
+                    best = 0.0
+                    best_parts = None
+                    w_comp = 0.0
+                    #: [M70 Pack 1 / A5] geometry-only gate + best pure-
+                    #: geometric agreement, tracked INDEPENDENTLY of the
+                    #: coupled w_comp above.
+                    w_geom = 0.0
+                    best_geom = 0.0
+                    #: corresponding B edge leaves the matched partner j
+                    #: toward the matched target x (typed, not ID-set)
+                    if target_b is not None:
+                        cands = target_b[ch].get((pjd, x), ())
+                    else:
+                        cands = (eb for eb in b_out.get(pjd, ())
+                                 if eb.b == x)
+                    saw_cand = False
+                    for eb in cands:
+                        saw_cand = True
+                        parts = _edge_parts(ea, eb, ratio=ratio,
+                                            kind_mode=kind_mode)
+                        ag = parts["agreement"]
+                        if ag > best:
+                            best = ag
+                            best_parts = parts
+                        #: [M70 Pack 1 / A5] pure geometry: bearing and
+                        #: distance_ratio only -- never the extra terms
+                        #: (d_opponent_a/b, delta_e, ... are readout-
+                        #: derived) and never any node agreement.
+                        ag_geom = parts["bearing"] * parts["distance_ratio"]
+                        if ag_geom > best_geom:
+                            best_geom = ag_geom
+                        wg = min(geometry_only_weight(ea),
+                                 geometry_only_weight(eb))
+                        if wg > w_geom:
+                            w_geom = wg
+                        #: [P0-4] salience pairing is tracked HERE, once
+                        #: per A-edge: the strongest min(w_a, w_b) across
+                        #: candidate B edges (a light B edge no longer
+                        #: caps every comparison inside _edge_agreement).
+                        #: [v2 / section 4.3] geometry_only drops the salience
+                        #: weight entirely (weights embed node readout agr), so
+                        #: edge geometry can be ablated without that coupling.
+                        #: [v2 Batch3] geometry_only uses REAL geometry-only
+                        #: weights (distance decay + geometric alignment,
+                        #: zero readout affinity); coupled is unchanged.
+                        w_b = (wg
+                               if edge_weight_mode == "geometry_only"
+                               else min(float(ea.weight), float(eb.weight)))
+                        w_comp = max(w_comp, w_b)
+                    #: matched target with no B edge stays 0 -- a genuine
+                    #: typed mismatch (A asserts continuity, B has none);
+                    #: an edge with no salience (w_comp <= 0) carries no
+                    #: signal at all and is skipped entirely.
+                    #: [honesty note] the skip means the realised typed
+                    #: score measures agreement GIVEN CO-PRESENCE of a
+                    #: salient B edge -- absent/zero-salience edges are
+                    #: NOT counted as disagreements.  co_present_frac =
+                    #: n_edges / n_asserted records how much was skipped.
+                    n_asserted += 1
+                    #: [M70 Pack 1 / A5] the PURE-GEOMETRY conf pass is
+                    #: gated on geometry-only co-presence (w_geom > 0) and
+                    #: runs BEFORE the coupled w_comp skip, so it never
+                    #: inherits the readout-coupled gate.
+                    if w_geom > 0.0:
+                        geom_tot[ch] += w_geom * best_geom
+                        geom_ceil[ch] += w_geom
+                        geom_n[ch] += 1
+                    if w_comp <= 0.0:
+                        #: [v2 fix] a matched target with NO B edge is a
+                        #: genuine missing-edge event, never scored into
+                        #: ``typed``: co_present_frac is the single
+                        #: missing-edge signal in EVERY edge_weight_mode.
+                        if count_missing_edges:
+                            w_miss = float(ea.weight) if edge_weight_mode != "geometry_only" else geometry_only_weight(ea)
+                            if w_miss > 0.0:
+                                ceil += w_miss
+                                n_edges += 1
+                        continue
+                    tot += w_comp * best
+                    ceil += w_comp
+                    n_edges += 1
+                    kind_acc[ch][ea.kind] = (kind_acc[ch].get(ea.kind, 0.0)
+                                             + w_comp)
+                    if best_parts is not None:
+                        n_evaluated += 1
+                        edge_acc[ch]["bearing"] += best_parts["bearing"]
+                        edge_acc[ch]["distance_ratio"] += best_parts["distance_ratio"]
+                        edge_acc[ch]["extra"] += best_parts["extra"]
+                    elif saw_cand:
+                        #: [Audit] candidate B edges existed (w_comp > 0
+                        #: above) but EVERY agreement was 0.0, so
+                        #: best_parts stayed None and the edge silently
+                        #: vanished from the edge_acc means.  Count it as
+                        #: evaluated with literal 0.0 terms -- do NOT
+                        #: populate edge_acc from an (incompatible-kind)
+                        #: candidate's parts.
+                        n_evaluated += 1
+                        edge_acc[ch]["bearing"] += 0.0
+                        edge_acc[ch]["distance_ratio"] += 0.0
+                        edge_acc[ch]["extra"] += 0.0
+            typed[ch] = tot / max(ceil, 1e-9)
+            edge_n[ch] = n_edges
+            edge_asserted[ch] = n_asserted
+            edge_asserted_total[ch] = n_asserted_all
+            edge_evaluated[ch] = n_evaluated
+            if n_evaluated:
+                for k in edge_acc[ch]:
+                    edge_acc[ch][k] /= float(n_evaluated)
+
+    #: [audit 1A] node readout similarity and typed edge agreement are
+    #: COMBINED (never max()): max() discarded the typed term whenever it
+    #: fell below the node term -- which was nearly always, since
+    #: unmatched endpoints used to be counted as 0.  The blend weight is
+    #: TOPO_LAMBDA scaled smoothly by comparable-edge support, so a
+    #: channel with no usable edges scores on its node readout alone.
+    #: [M13] arithmetic mean of complementary channel evidence (see
+    #: ``comb`` for why this differs from the proposal-vote geometric).
+    co_present = {ch: (edge_n[ch] / edge_asserted[ch]
+                       if edge_asserted[ch] else 0.0)
+                  for ch in CHANNELS}
+    edge_terms = {ch: {"bearing": edge_acc[ch]["bearing"],
+                       "distance_ratio": edge_acc[ch]["distance_ratio"],
+                       "extra": edge_acc[ch]["extra"],
+                       "co_present_frac": co_present[ch]}
+                  for ch in CHANNELS}
+    #: B1 per-edge-kind parameters use the dominant evaluated kind per
+    #: channel (ties broken deterministically by kind name).
+    kind_choice = {
+        ch: (max(kind_acc[ch].items(), key=lambda kv: (kv[1], kv[0]))[0]
+             if kind_acc[ch] else None)
+        for ch in CHANNELS}
+    #: [M70 Pack 1 / A5] PURE-GEOMETRY structure confidence (exposed as
+    #: ``conf``): 0.5 * (mean geometry-only co-presence + mean geometry-only
+    #: typed agreement), where both sides are accumulated with
+    #: ``geometry_only_weight`` gating/weighting and ``bearing *
+    #: distance_ratio`` agreement only.  ZERO node-readout influence, ZERO
+    #: ``_extra_agreement`` readout keys, independent of edge_weight_mode.
+    #: 0.5 (neutral) when no typed edges exist at all.
+    #: [Build A3] conf is computed by an INDEPENDENT geometry-only matching
+    #: pass -- never from the readout-driven correspondence below.
+    _geo_stats = (_geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
+                                      kind_mode=kind_mode, return_stats=True)
+                  if geoms_a is not None and geoms_b is not None else None)
+    conf = (_geo_stats["conf"] if _geo_stats is not None else 0.5)
+    #: [Build B1] leakage invariant: r_geom used for scoring/modulation
+    #: comes from the independent geometry-only pass when typed edges are
+    #: present, so scrambling node readouts cannot change it.  Fall back to
+    #: the caller's alignment residual only when no geometry-only match
+    #: exists (e.g. edge-free unit tests).
+    if _geo_stats is not None and _geo_stats.get("n_pairs", 0) > 0:
+        r_geom = float(_geo_stats["r_geom"])
+    #: [v2 design fix / B1] structure modulation uses INDEPENDENT relational
+    #: evidence (pure-geometry ``conf`` above -- never the node readouts it
+    #: would modulate, and never readout-coupled edges).  Tolerance changes
+    #: are shared per feature-group channel and shrink smoothly toward 1.0
+    #: when matched support is low.  Raw ``node``/``topology`` stay intact.
+    if vsim_active and vsim_mode == "structure_modulated":
+        mod_support = float(len(pairs))
+        mod_means = {ch: _pair_mean([
+            VS.channel_similarity(za[ch][i], zb[ch][j], vsim, ch,
+                                  confidence=conf, support=mod_support)
+            for i, j in pairs], ch) for ch in CHANNELS}
+    elif vsim_active:
+        mod_means = dict(vnode)
+    else:
+        mod_means = means
+    by_channel: Dict[str, float] = {}
+    blended: Dict[str, float] = {}
+    es_ch: Dict[str, float] = {}
+    #: [Build A3] topology blend scaled by explicit residual reliability
+    #: r_geom (not the old EDGE_SMOOTH = 10.0 edge-count proxy).
+    for ch in CHANNELS:
+        lam = (TOPO_LAMBDA * r_geom * edge_n[ch] / (edge_n[ch] + 1.0)
+               if idx_a is not None and idx_b is not None else 0.0)
+        if query_self is not None:
+            w = query_self.edge_weights.get(ch, 1.0)
+            lam = w * lam / (1.0 - lam + w * lam)
+        if vsim_active:
+            #: [v2 fix] ALL FOUR real geometry terms (bearing, distance_ratio,
+            #: extra, co_present_frac) enter edge_similarity cleanly.  The
+            #: composite ``typed`` agreement is NOT mislabeled as "extra".
+            es = VS.edge_similarity(edge_terms[ch], vsim,
+                                    kind=kind_choice[ch])
+            es_ch[ch] = es
+            blended[ch] = (1.0 - lam) * mod_means[ch] + lam * es
+        else:
+            es_ch[ch] = typed[ch]
+            blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
+        if coverage_llr is not None or unified_fusion:
+            #: [Build F2] calibrated coverage enters additively in logit
+            #: space after fusion (no multiplicative veto / hard floor).
+            #: [Build L / #9] unified fusion likewise NEVER multiplies
+            #: by coverage (even with no coverage curve supplied):
+            #: coverage would double-count pair survival against the
+            #: per-channel LLRs.
+            by_channel[ch] = blended[ch]
+        elif coverage_mode == "multiply":
+            by_channel[ch] = blended[ch] * coverage
+        else:
+            #: [P0-6c] coverage is a SEPARATE reported term -- never
+            #: multiplied into the similarity (still in the result dict)
+            by_channel[ch] = blended[ch]
+    weights = {ch: (vsim.channel_weights.get(ch, 1.0) if vsim_active else 1.0)
+               * (query_self.channel_weights.get(ch, 1.0) if query_self else 1.0)
+               for ch in CHANNELS}
+    #: [Build F3b] a fully-abstained v2 COLOUR (``colour_pairs_n == 0``
+    #: over non-empty pairs) carries NO evidence: exclude it from fusion
+    #: entirely instead of dragging ``final`` down with a fabricated 0.0.
+    #: ``by_channel["COLOUR"]`` / ``node["COLOUR"]`` stay 0.0 diagnostics;
+    #: ``abstained_channels`` records the exclusion.  If every active
+    #: channel abstains, ``final`` is 0.0 (never a divide by zero).
+    abstained_channels: List[str] = []
+    fuse_channels = list(active_channels)
+    if (_is_v2 and pairs and colour_pairs_n == 0
+            and "COLOUR" in fuse_channels):
+        fuse_channels.remove("COLOUR")
+        abstained_channels.append("COLOUR")
+    unified_sum = None
+    if not pairs or not fuse_channels:
+        final = 0.0
+    elif unified_fusion:
+        #: [Build J / L4] unified single-multiplication fusion.  The
+        #: legacy ``weights`` dict (vsim x query-self) and
+        #: robust_fuse_channels are deliberately NOT consulted here:
+        #: stacking them on top of model_prior*conf*combo would
+        #: double-count the same channel evidence (non-stacking).
+        if not channel_curves:
+            raise ValueError(
+                "unified_fusion requires per-channel LLR curves")
+        unified_sum = _unified_channel_sum(
+            by_channel, fuse_channels, channel_curves, combo_weights,
+            model_prior, condition_confidence)
+        final = float(1.0 / (1.0 + math.exp(
+            -max(min(unified_sum, 60.0), -60.0))))
+    elif vsim_active or query_self is not None:
+        final = VS.robust_fuse_channels(
+            {ch: by_channel[ch] for ch in fuse_channels}, weights, channel_fuse_mode=(channel_fuse_mode if vsim_active
+                                                   else "linear"))
+    else:
+        final = float(np.mean([by_channel[ch] for ch in fuse_channels]))
+    coverage_base = float(final)
+    if unified_fusion:
+        if unified_coverage and coverage_llr is not None \
+                and unified_sum is not None:
+            #: ablation only: coverage LLR as one additive term inside
+            #: the unified sum (off = Part 1A-affected path bypassed).
+            _logit = max(min(unified_sum, 60.0), -60.0) \
+                + float(coverage_llr_weight) \
+                * float(coverage_llr.score(coverage))
+            final = float(1.0 / (1.0 + math.exp(
+                -max(min(_logit, 60.0), -60.0))))
+    elif coverage_llr is not None:
+        #: additive calibrated coverage LLR in log domain; chance at 0
+        #: [Build J / Part 1A] ``coverage_llr_weight`` temperature-scales
+        #: the term (default 1.0 = legacy bit-identical).  The warm-gap
+        #: trace showed the unweighted term flips 7/24 warm queries:
+        #: warm positives lose surviving pairs to the dustbin while a
+        #: dense false candidate crosses the fitted curve's high-
+        #: coverage cliff (+1.06 logit at coverage >= ~0.86) -- an
+        #: intended penalty miscalibrated under corruption, ablated
+        #: here (weight 0) and bypassed by unified fusion.
+        p_cov = min(max(float(final), 1e-6), 1.0 - 1e-6)
+        logit = math.log(p_cov / (1.0 - p_cov)) \
+            + float(coverage_llr_weight) * float(coverage_llr.score(coverage))
+        final = float(1.0 / (1.0 + math.exp(-max(min(logit, 60.0), -60.0))))
+    #: [root-cause fix] a severe STRUCTURE collapse (an upside-down /
+    #: antipodal pose) must not be averaged away by three saturated generic
+    #: channels: below STRUCT_FLOOR the combined score damps toward 0.4x
+    #: (at struct = 0), so an inverted match cannot outscore an upright one
+    #: on uniform smooth objects.
+    #: [Finding P] the floor tests the PRE-coverage blend: coverage already
+    #: lives in by_channel, so a pose-valid match at 50% coverage used to
+    #: be damped as if its STRUCTURE had collapsed.
+    #: [M70 Pack 1] ``use_struct_floor=False`` ablates the damp entirely
+    #: (default True keeps the audited baseline byte-for-byte).
+    struct = blended["STRUCTURE"]
+    #: [Build L / #9] post-sigmoid modifiers (struct floor, motif boost)
+    #: are BYPASSED under unified fusion — the unified sum is the final
+    #: score by definition; re-modifying it would stack a second
+    #: weighting on top of prior*conf*combo*LLR.
+    if use_struct_floor and not unified_fusion \
+            and "STRUCTURE" in active_channels and struct < STRUCT_FLOOR:
+        #: [Build F] Legacy opt-in ONLY; default False so STRUCTURE cannot
+        #: veto the other three channels down to 0.4x.
+        final *= (0.4 + 0.6 * struct / STRUCT_FLOOR)
+    #: [Build B2] optional fitted 3-Place motif evidence blended into the
+    #: final score only (never overwrites raw node/topology evidence).
+    _motif_s = float(np.clip(float(motif_score), 0.0, 1.0))
+    _motif_w = float(np.clip(float(motif_weight), 0.0, 1.0))
+    if _motif_s > 0.0 and _motif_w > 0.0 and not unified_fusion:
+        #: bounded additive boost: a high motif score helps weak/ambiguous
+        #: matches without lowering an already-perfect match.
+        final = final + _motif_w * _motif_s * (1.0 - final)
+    #: [M3] co_present_frac = positive-weight evaluated edges / endpoint-
+    #: matched asserted A-edges. Assertions whose target endpoint is not
+    #: matched are reported separately as edge_asserted_total minus
+    #: edge_endpoint_matched. `edge_evaluated` exactly counts best_parts
+    #: updates, the denominator of the diagnostic edge-geometry means.
+    #: [v2.3 Block E] direct pairwise relational term between matched Place
+    #: pairs: bearing consistency + distance ratio, WITHOUT needing any
+    #: surviving typed B edge.
+    rel = 0.0
+    if a_matrix is not None and len(pairs) >= 2:
+        pa_xy_r = np.asarray([p.anchor for p in pm_a.places],
+                             dtype=np.float64)
+        pb_xy_r = np.asarray([p.anchor for p in pm_b.places],
+                             dtype=np.float64)
+        if rel_holdout:
+            if len(pairs) >= 6:
+                fit_p = pairs[::2]
+                eval_p = pairs[1::2]
+                ii = np.asarray([p[0] for p in fit_p])
+                jj = np.asarray([p[1] for p in fit_p])
+                ca_h = np.median(pa_xy_r[ii], axis=0)
+                X = np.hstack([pa_xy_r[ii] - ca_h, np.ones((len(ii), 1))])
+                if np.linalg.matrix_rank(X) >= 3:
+                    sol, *_ = np.linalg.lstsq(X, pb_xy_r[jj], rcond=None)
+                    A_half = sol[:2, :].T
+                    if np.isfinite(A_half).all() and float(np.linalg.det(A_half)) > 0.0:
+                        rel = _relational_term(eval_p, pa_xy_r, pb_xy_r, A_half,
+                                               max_pairs=rel_max_pairs, pool=rel_pool,
+                                               use_warp=rel_use_warp)
+                    else:
+                        rel = 0.0
+                else:
+                    rel = 0.0
+            else:
+                rel = 0.0
+        else:
+            rel = _relational_term(pairs, pa_xy_r, pb_xy_r, a_matrix,
+                                   max_pairs=rel_max_pairs, pool=rel_pool,
+                                   use_warp=rel_use_warp)
+    #: [v2.3 Block E] coverage-aware node/edge stats for calibration/evidence
+    #: (raw node/topology stay untouched for backward diagnostics).
+    node_cov = {ch: float(means[ch] * coverage) for ch in CHANNELS}
+    topology_cov = {ch: float(typed[ch] * coverage) for ch in CHANNELS}
+    out = {"by_channel": by_channel, "node": dict(means),
+           "topology": typed, "edge_n": dict(edge_n),
+           "edge_asserted": dict(edge_asserted),
+           "edge_asserted_total": dict(edge_asserted_total),
+           "edge_endpoint_matched": dict(edge_asserted),
+           "edge_evaluated": dict(edge_evaluated),
+           "co_present_frac": co_present,
+           #: [Build A3] independent geometry-only confidence + explicit
+           #: alignment-residual reliability (not edge-count EDGE_SMOOTH).
+           "conf": float(conf),
+           "r_geom": float(r_geom),
+           "node_cov": node_cov, "topology_cov": topology_cov,
+           "matched_pair_count": int(len(pairs)),
+           "relational": float(rel),
+           "coverage": coverage,            "combined": final,
+           #: [Build F3 / #2] abstention diagnostics (v2 COLOUR)
+           "colour_abstained_frac": colour_abstained_frac,
+           "colour_pairs_n": colour_pairs_n,
+           #: [Build F3b] channels excluded from fusion (fully abstained)
+           "abstained_channels": list(abstained_channels),
+           "fuse_channels": list(fuse_channels),
+           "coverage_base": coverage_base,
+           "coverage_llr_applied": bool(coverage_llr is not None),
+           "coverage_mode": ("llr" if coverage_llr is not None else coverage_mode),
+           "edge_weight_mode": edge_weight_mode,
+           "kind_mode": kind_mode, "vsim_mode": vsim_mode,
+           "kernel_mode": kernel_mode,
+           "edge_terms": edge_terms,
+           "repetition_weighting": bool(repetition_weighting),
+           "query_weighting": bool(query_self is not None),
+           "motif_score": _motif_s,
+           "motif_weight": _motif_w,
+           "modulated": bool(vsim_active
+                            and vsim_mode == "structure_modulated"),
+           #: [Build J / L4] unified-fusion audit fields (additive only)
+           "unified_fusion": bool(unified_fusion),
+           "unified_coverage": bool(unified_fusion and unified_coverage),
+           "unified_sum": (None if unified_sum is None
+                           else float(unified_sum)),
+           "coverage_llr_weight": float(coverage_llr_weight)}
+    if vsim_active:
+        #: [v2] explicit vsim outputs (raw ``node``/``topology`` stay untouched
+        #: for LLR calibration): unmodulated vsim node, tolerance-modulated
+        #: vsim node (== unmodulated when mode is learned_static), and the
+        #: edge-similarity scalar per channel.
+        out["vsim_node"] = dict(vnode)
+        out["vsim_node_mod"] = dict(mod_means)
+        out["vsim_edge"] = dict(es_ch)
+    if diagnostics:
+        #: [v2] per-dimension READOUT mean squared z-difference on matched
+        #: pairs -- the feature matrix the variable-similarity fitter needs
+        #: for per-feature tolerances/weights.  Same pair set as ``node``.
+        #: [v2.3 Block B] also exposes every MATCHED PLACE pair's per-dim
+        #: dz^2 so the fitter/tuner can score mean_place mean_d exp(-dz^2/T),
+        #: exactly matching runtime instead of exp(-mean(dz^2)/T).
+        mse = {}
+        pair_dz: Dict[str, List[List[float]]] = {}
+        for ch in CHANNELS:
+            if not pairs:
+                mse[ch] = [0.0] * za[ch].shape[1]
+                pair_dz[ch] = []
+                continue
+            #: [Build L / #3a] abstained-COLOUR pairs (~_pair_col_ok,
+            #: v2 colour[7] > 0.5 on either side) carry saturated
+            #: placeholder features ((1/0.05)^2 = 400 spikes, fake 0.0
+            #: matches): exclude them from COLOUR feature_mse entirely
+            #: so they cannot pollute the vsim_v2 fit.  Other channels
+            #: keep every pair (abstention is COLOUR-only by design).
+            _keep = list(range(len(pairs)))
+            if ch == "COLOUR" and _is_v2 and _pair_col_ok.size == len(pairs):
+                _keep = [k for k in range(len(pairs)) if _pair_col_ok[k]]
+                if not _keep:
+                    mse[ch] = [0.0] * za[ch].shape[1]
+                    pair_dz[ch] = []
+                    continue
+            acc = np.zeros(za[ch].shape[1], dtype=np.float64)
+            rows_ch: List[List[float]] = []
+            for k in _keep:
+                i, j = pairs[k]
+                d = (za[ch][i] - zb[ch][j]) ** 2
+                acc += d
+                rows_ch.append([float(v) for v in d])
+            mse[ch] = [float(v) for v in (acc / len(_keep))]
+            pair_dz[ch] = rows_ch
+        out["feature_mse"] = mse
+        out["feature_mse_pairs"] = pair_dz
+    return out
+
+
+
+```

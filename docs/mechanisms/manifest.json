@@ -129,7 +129,11 @@
     "matching/m70/recognition.py",
     "matching/m70/retrieval.py",
     "matching/m70/salience.py",
-    "matching/m70/variable_similarity.py"
+    "matching/m70/variable_similarity.py",
+    "matching/m70/correspondence_proposals.py",
+    "matching/m70/correspondence_assign.py",
+    "matching/m70/correspondence_score.py",
+    "matching/m70/correspondence_refine.py"
    ],
    "slices": []
   },

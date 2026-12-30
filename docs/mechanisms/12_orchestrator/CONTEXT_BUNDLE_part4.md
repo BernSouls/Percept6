@@ -1709,66 +1709,9 @@ class PlaceMap:
                    colour_constancy=d.get("colour_constancy", "none"))
 ```
 
-### `matching/m70/correspondence.py:175-176` — class `NoCorrespondence`
+### `matching/m70/correspondence.py:65-66` — class `NoCorrespondence`
 
 ```python
 class NoCorrespondence(ValueError):
     """No supported shared pose/assignment; no score is available."""
-```
-
-### `matching/m70/correspondence.py:2092-2143` — def `_unified_channel_sum`
-
-```python
-def _unified_channel_sum(by_channel, fuse_channels, channel_curves,
-                         combo_weights, model_prior,
-                         condition_confidence) -> float:
-    """[Build J / L4] Single-multiplication unified channel evidence:
-
-        S = sum_ch model_prior[ch] * condition_confidence[ch]
-                 * combo_weight[ch] * LLR_ch(by_channel[ch])
-
-    over ``fuse_channels`` only (abstained channels contribute nothing --
-    never a fabricated 0.0 agreement penalized by its curve).  Missing
-    prior/confidence/combo entries default to 1.0; a channel without a
-    curve contributes 0.  This is the ONLY weighting in unified mode:
-    vsim channel weights / query-self channel weights / knob scales are
-    NOT multiplied on top (non-stacking contract, unit-tested).
-    """
-    total = 0.0
-    prior_d = model_prior or {}
-    conf_d = condition_confidence or {}
-    combo_d = combo_weights or {}
-    # [Build Z8a.1 #4] sign-split visibility: when the runner
-    # supplies a geometric visibility fraction (condition_confidence
-    # "_visibility" key, STRUCTURE conf already scaled by it), the
-    # STRUCTURE term's negative part is attenuated by vis while its
-    # positive part is restored to the unscaled (vis==1) weight.
-    # Visibility therefore NEVER reduces a positive LLR and only
-    # softens negatives; impostors (no "_visibility" key) are
-    # untouched bit-identically.
-    # [Build Z8d Part 1 #1] the restore now reads the carried
-    # "_visibility_unscaled" sentinel directly (no division), so a
-    # positive STRUCTURE LLR keeps its full vis==1 weight at EVERY
-    # vis in [0, 1] including 0.0; legacy confs without the sentinel
-    # fall back to the guarded w/vis restore.
-    _vis = conf_d.get("_visibility")
-    _vis_unscaled = conf_d.get("_visibility_unscaled")
-    for ch in fuse_channels:
-        curve = channel_curves.get(ch) if channel_curves else None
-        if curve is None:
-            continue
-        llr = float(curve.score(float(by_channel[ch])))
-        w = (float(prior_d.get(ch, 1.0)) * float(conf_d.get(ch, 1.0))
-             * float(combo_d.get(ch, 1.0)))
-        if ch == "STRUCTURE" and _vis is not None and llr > 0.0:
-            if _vis_unscaled is not None:
-                w = (float(prior_d.get(ch, 1.0))
-                     * float(_vis_unscaled)
-                     * float(combo_d.get(ch, 1.0)))
-            else:
-                _v = float(_vis)
-                if 0.0 < _v < 1.0 and float(conf_d.get(ch, 1.0)) > 0.0:
-                    w = w / _v      # restore unscaled positive weight
-        total += w * llr
-    return float(total)
 ```

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: ff444c3c6bceacf3475201118b9a468a97563655  (commit date 2026-12-30)
+HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -109,26 +109,26 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 75: `caller:matching/m70/continuity.py:140`
 - block 76: `caller:matching/m70/correspondence.py:1`
 - block 77: `caller:matching/m70/correspondence.py:19`
-- block 78: `caller:matching/m70/correspondence.py:95`
-- block 79: `caller:matching/m70/dorsal.py:9`
-- block 80: `caller:matching/m70/dorsal.py:41`
-- block 81: `caller:matching/m70/dorsal.py:81`
-- block 82: `caller:matching/m70/placemap.py:1`
-- block 83: `caller:matching/m70/placemap.py:16`
-- block 84: `caller:matching/m70/placemap.py:52`
-- block 85: `caller:matching/m70/placemap_frame.py:3`
-- block 86: `caller:matching/m70/placemap_frame.py:132`
-- block 87: `caller:matching/m70/placemap_frame.py:321`
-- block 88: `caller:matching/m70/placemap_readouts.py:2`
-- block 89: `caller:matching/m70/placemap_readouts.py:111`
-- block 90: `caller:matching/m70/placemap_readouts.py:141`
-- block 91: `caller:matching/m70/placemap_v2_precompute.py:3`
-- block 92: `caller:matching/m70/placemap_v2_precompute.py:32`
-- block 93: `caller:matching/m70/placemap_v2_precompute.py:68`
-- block 94: `caller:matching/m70/query_weighting.py:211`
-- block 95: `caller:matching/m70/query_weighting.py:296`
-- block 96: `caller:matching/m70/query_weighting.py:366`
-- block 97: `caller:matching/m70/recognition.py:1`
+- block 78: `caller:matching/m70/correspondence.py:81`
+- block 79: `caller:matching/m70/correspondence_assign.py:11`
+- block 80: `caller:matching/m70/correspondence_assign.py:47`
+- block 81: `caller:matching/m70/correspondence_proposals.py:11`
+- block 82: `caller:matching/m70/correspondence_proposals.py:87`
+- block 83: `caller:matching/m70/correspondence_proposals.py:120`
+- block 84: `caller:matching/m70/correspondence_refine.py:10`
+- block 85: `caller:matching/m70/correspondence_refine.py:158`
+- block 86: `caller:matching/m70/correspondence_refine.py:191`
+- block 87: `caller:matching/m70/correspondence_score.py:10`
+- block 88: `caller:matching/m70/correspondence_score.py:55`
+- block 89: `caller:matching/m70/correspondence_score.py:113`
+- block 90: `caller:matching/m70/dorsal.py:9`
+- block 91: `caller:matching/m70/dorsal.py:41`
+- block 92: `caller:matching/m70/dorsal.py:81`
+- block 93: `caller:matching/m70/placemap.py:1`
+- block 94: `caller:matching/m70/placemap.py:16`
+- block 95: `caller:matching/m70/placemap.py:52`
+- block 96: `caller:matching/m70/placemap_frame.py:3`
+- block 97: `caller:matching/m70/placemap_frame.py:132`
 - block 98: `__PINS__`
 
 ### `concept_graph.py:1-269`

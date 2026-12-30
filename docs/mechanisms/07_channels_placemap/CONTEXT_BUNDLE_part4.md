@@ -731,15 +731,15 @@ from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
                                     ChannelGeometry, GeometryEdge, PlaceMap,
                                     SharedAlignment)
 
-TWO_PI = 2.0 * math.pi
-
-#: pose-family voting.
-ROT_BIN: float = TWO_PI / 24.0                 # 15 degrees
-TRANS_BIN_FRAC: float = 0.5                    # of the map's support radius
-#: [root-cause fix] more families evaluated + an always-included upright
+# --- Stage 2 Step 4: pass decomposition behind this facade. ---
+# proposals/assign/score/refine live in correspondence_*.py;
+# match_pair + NoCorrespondence stay here.  All pipeline names
+# re-exported so `matching.m70.correspondence.<name>` is stable.
+from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
+from .correspondence_proposals import (
 ```
 
-### caller `matching/m70/correspondence.py:493-521` (references `_normed`)
+### caller `matching/m70/correspondence.py:295-323` (references `_normed`)
 
 ```python
         raise ValueError("rel_max_pairs must be >= 2 or None, got %r"
@@ -773,7 +773,7 @@ TRANS_BIN_FRAC: float = 0.5                    # of the map's support radius
     keep_a = _in_region(pa_xy, _reg_a) if _reg_a is not None else None
 ```
 
-### caller `matching/m70/correspondence.py:776-804` (references `_wrap`)
+### caller `matching/m70/correspondence.py:578-606` (references `_wrap`)
 
 ```python
     #: [Audit] levers gate B-frame offsets by B's scale (vb_o), A-frame
@@ -805,6 +805,278 @@ TRANS_BIN_FRAC: float = 0.5                    # of the map's support radius
         ch: {} for ch in CHANNELS}
     for coarse, i, j in prop:
         key = _cell_of(i, j)
+```
+
+### caller `matching/m70/correspondence_assign.py:7-35` (references `KIND_FAMILY`)
+
+```python
+from __future__ import annotations
+
+import math
+import time
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import contracts as CT
+from matching.m70 import calibration as CAL
+from matching.m70 import variable_similarity as VS
+from matching.m70 import query_weighting as QW
+from matching.m70.placemap import _in_region
+from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
+                                     _wrap_signed_pi, W_MIN,
+                                     dim_agreement, geometry_only_weight,
+                                     kind_affinity)
+from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
+                                    READOUT_TEMPERATURE,
+                                    ChannelGeometry, GeometryEdge, PlaceMap,
+                                    SharedAlignment)
+from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
+def _decompose(A: np.ndarray) -> Tuple[float, float, float]:
+    """(rotation, sx, sy) from a 2x2 affine via the polar decomposition.
+
+    [audit 1C] the axis scales come from ``sqrt(A^T A)`` (the symmetric
+    polar factor), whose diagonal is the scale along A's OWN x/y axes --
+    no SVD-descending-order swap and NO 90-degree rotation jump when the
+```
+
+### caller `matching/m70/correspondence_proposals.py:7-35` (references `KIND_FAMILY`)
+
+```python
+from __future__ import annotations
+
+import math
+import time
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import contracts as CT
+from matching.m70 import calibration as CAL
+from matching.m70 import variable_similarity as VS
+from matching.m70 import query_weighting as QW
+from matching.m70.placemap import _in_region
+from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
+                                     _wrap_signed_pi, W_MIN,
+                                     dim_agreement, geometry_only_weight,
+                                     kind_affinity)
+from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
+                                    READOUT_TEMPERATURE,
+                                    ChannelGeometry, GeometryEdge, PlaceMap,
+                                    SharedAlignment)
+
+TWO_PI = 2.0 * math.pi
+
+#: pose-family voting.
+ROT_BIN: float = TWO_PI / 24.0                 # 15 degrees
+TRANS_BIN_FRAC: float = 0.5                    # of the map's support radius
+#: [root-cause fix] more families evaluated + an always-included upright
+```
+
+### caller `matching/m70/correspondence_proposals.py:217-245` (references `dim_agreement`)
+
+```python
+        temps = CT.readout_temperature_for(version)
+    except (ValueError, KeyError):
+        temps = READOUT_TEMPERATURE
+    #: [1B.1] feature-dim slicing: metadata slots never enter the
+    #: refinement-cost distance (full-width rows sliced here;
+    #: unknown widths pass through).
+    _vals = []
+    for ch in CHANNELS:
+        _a = za[ch][int(i)]
+        _b = zb[ch][int(j)]
+        if _a.shape[0] == int(CT.READOUT_DIMS_V1[ch]):
+            _fd = list(CT.feature_dims(ch))
+            _a = _a[_fd]
+            _b = _b[_fd]
+        _vals.append(dim_agreement(_a, _b, temps[ch], kernel_mode))
+    return float(np.mean(_vals))
+
+
+def _proposal_matrix(channel_mats, comb_mat, proposal_pool):
+    """Proposal-vote matrix; never mutates agreement matrices.
+
+    [Build F] ``joint`` (legacy geometric mean) is opt-in only.  The default
+    ``trimmed`` drops the single weakest channel per candidate pair, so one
+    collapsed channel cannot poison proposals.  ``linear`` is the plain
+    channel arithmetic mean.
+
+    [Build F3b] NaN channel entries (abstained v2 COLOUR pairs, see
+    :func:`_agreement_matrices`) are IGNORED per pair: ``linear`` averages
+    the finite channels, ``trimmed`` drops the lowest FINITE channel and
+```
+
+### caller `matching/m70/correspondence_refine.py:6-34` (references `KIND_FAMILY`)
+
+```python
+from __future__ import annotations
+
+import math
+import time
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import contracts as CT
+from matching.m70 import calibration as CAL
+from matching.m70 import variable_similarity as VS
+from matching.m70 import query_weighting as QW
+from matching.m70.placemap import _in_region
+from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
+                                     _wrap_signed_pi, W_MIN,
+                                     dim_agreement, geometry_only_weight,
+                                     kind_affinity)
+from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
+                                    READOUT_TEMPERATURE,
+                                    ChannelGeometry, GeometryEdge, PlaceMap,
+                                    SharedAlignment)
+from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
+from .correspondence_proposals import _warp
+from .correspondence_assign import (_pose_ratio, _typed_indexes,
+                                    _typed_target_indexes)
+from .correspondence_score import _edge_agreement
+def _aniso_params(meta):
+    """[L11] Validate one anisotropy side-car tuple
+```
+
+### caller `matching/m70/correspondence_refine.py:375-403` (references `_normed`)
+
+```python
+            kp_meta_a=None
+            ) -> Tuple[List[Tuple[int, int]], np.ndarray, np.ndarray]:
+    """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times.
+
+    [v2.3 Block D] ``assign_mode="union_best"`` (default) adds each A
+    Place's mutual best-by-feature partner to the candidate set even when
+    it lies outside the geometric gate, so a feature-matched counterpart
+    displaced by out-of-plane rotation is not silently dropped.
+    ``assign_mode="local"`` preserves the old gate-only behavior.
+    """
+    if dustbin_llr is not None:
+        #: calibrated dustbin LLR is always evaluated at its zero-crossing
+        c_out = 0.0
+    pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
+    za = {ch: _normed(pm_a.readouts, ch) for ch in CHANNELS}
+    zb = {ch: _normed(pm_b.readouts, ch) for ch in CHANNELS}
+    if feature_mat is None:
+        feature_mat = _feature_matrix(za, zb, kernel_mode)
+    feat_mat = np.asarray(feature_mat, dtype=np.float64)
+    if allowed is not None:
+        #: [Build I] hard pose-known gate: out-of-band pairs are NaN here
+        #: and explicitly skipped below (mutual-best, row candidates,
+        #: local consistency, assignment) -- never finite-zero scored
+        #: against the dustbin.
+        allowed = np.asarray(allowed, dtype=bool)
+        feat_mat = np.where(allowed, feat_mat, np.nan)
+    if keep_a is not None and keep_b is not None:
+        #: [Build O] region restriction composed with the pose gate:
+        #: out-of-region pairs become NaN + allowed=False here, so
+```
+
+### caller `matching/m70/correspondence_score.py:6-34` (references `KIND_FAMILY`)
+
+```python
+from __future__ import annotations
+
+import math
+import time
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import contracts as CT
+from matching.m70 import calibration as CAL
+from matching.m70 import variable_similarity as VS
+from matching.m70 import query_weighting as QW
+from matching.m70.placemap import _in_region
+from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
+                                     _wrap_signed_pi, W_MIN,
+                                     dim_agreement, geometry_only_weight,
+                                     kind_affinity)
+from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
+                                    READOUT_TEMPERATURE,
+                                    ChannelGeometry, GeometryEdge, PlaceMap,
+                                    SharedAlignment)
+from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
+from .correspondence_proposals import _warp
+from .correspondence_assign import (_decompose, _pose_ratio, _typed_indexes,
+                                    _typed_target_indexes)
+def _kinds_compatible(kind_a: str, kind_b: str) -> bool:
+    if kind_a == kind_b:
+        return True
+```
+
+### caller `matching/m70/correspondence_score.py:35-63` (references `_wrap_signed_pi`)
+
+```python
+    fa = KIND_FAMILY.get(kind_a)
+    return fa is not None and fa == KIND_FAMILY.get(kind_b)
+
+
+def _bearing_agreement(bearing_a: float, bearing_b: float) -> float:
+    """Wrapped angular agreement of frame-relative bearings.
+
+    [audit 1A] Place-frame bearings are already rotation-invariant (the
+    frame rotates with the place under a global rotation), so only the
+    direct wrapped difference is compared.  The old ``min(d1, d2)`` with a
+    ``bearing_a + rot`` shift was a loophole: a wrong bearing could pass by
+    matching under the shifted convention.  [M2] the vestigial ``rot``
+    parameter (explicitly unused since that fix) is removed.
+    """
+    d = abs(_wrap_signed_pi(bearing_a, bearing_b))
+    return float(math.exp(-((d / BEARING_TOL) ** 2)))
+
+
+def _ratio_agreement(dist_a: float, dist_b: float, ratio: float) -> float:
+    """Continuous distance-ratio agreement: under the anisotropic pose a
+    corresponding edge's normalized length scales by `ratio`
+    (= g * extent_a / extent_b)."""
+    if dist_a <= 0.0 or ratio <= 0.0:
+        return 1.0
+    r = float(dist_b) / (float(dist_a) * float(ratio))
+    if r <= 0.0:
+        return 0.0
+    return float(math.exp(-((math.log(r) / RATIO_TOL) ** 2)))
+
+```
+
+### caller `matching/m70/correspondence_score.py:113-141` (references `TWO_PI`)
+
+```python
+            #: border_own_i/j ownership sides just added above): 0.5
+            #: instead of a hard sign verdict.
+            if k in ("bend_sign", "border_own_i", "border_own_j") \
+                    and (vf == 0.0 or wf == 0.0):
+                vals.append(0.5)
+            else:
+                vals.append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
+        else:
+            tol = EDGE_MAGNITUDE_TOLS.get(k, 1.0)
+            dv = vf - wf
+            if k == "d_theta":
+                #: [Audit] d_theta is an ANGLE (tol pi/4): wrap the
+                #: difference circularly first, so -pi+eps vs pi-eps
+                #: agree instead of reading as maximally different.
+                dv = (dv + math.pi) % TWO_PI - math.pi
+            vals.append(math.exp(-((dv / tol) ** 2)))
+    if vals:
+        return float(sum(vals) / len(vals))
+    return 0.0
+
+
+def _edge_affinity(kind_a: str, kind_b: str, kind_mode: str) -> float:
+    if kind_mode == "soft":
+        return float(kind_affinity(kind_a, kind_b))
+    return 1.0 if _kinds_compatible(kind_a, kind_b) else 0.0
+
+
+def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *,
+                    ratio: float, kind_mode: str = "strict") -> float:
 ```
 
 ### caller `matching/m70/recognition.py:1-23` (references `build_channel_geometries`)

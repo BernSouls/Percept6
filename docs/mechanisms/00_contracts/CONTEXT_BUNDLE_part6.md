@@ -1,3 +1,37 @@
+### caller `matching/m70/placemap_frame.py:132-160` (references `Place`)
+
+```python
+    c = np.sum(pts * wts[:, None], axis=0) / tot
+    r = np.linalg.norm(pts - c, axis=1)
+    order = np.argsort(r, kind="mergesort")
+    cum = np.cumsum(wts[order]) / tot
+    p90_i = int(np.searchsorted(cum, 0.90))
+    p90 = float(r[order[min(p90_i, len(order) - 1)]])
+    extent = max(2.0 * p90, 8.0)
+    return c, extent, p90 * OBJECT_CORE_FRAC
+
+
+def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
+                         x: float, y: float, support_r: float,
+                         border_own: float = 0.0,
+                         interior_map: Optional[np.ndarray] = None) -> float:
+    """Soft mean figure map in the Place support disk.
+
+    When the frame backdrop is uniform, the map's disk mean is combined with
+    signed border ownership (when a nearby BORDER_OWNERSHIP measurement
+    exists) as an interior cue.  A non-uniform border previously abstained
+    -> 1.0; [Part 4] the enclosure interior field now unconditionally
+    replaces that abstention (verified non-saturating; see
+    runner._l8_interior_map): ``enc_disk`` is the interior-map disk mean; a
+    strong border-ownership signal (|own| > 0.125) blends it
+    70/30 with the ownership term.  Missing/mismatched interior
+    maps abstain to 1.0 exactly like legacy.  This touches ONLY
+    the returned figure_weight -- never BOUNDARY/SURFACE/STRUCTURE
+    descriptors or edge weights.
+    """
+    if not uniform_border:
+```
+
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/conftest.py`: (helpers)

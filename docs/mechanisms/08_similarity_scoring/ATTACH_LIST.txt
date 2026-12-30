@@ -3,6 +3,10 @@
 matching/m70/bounded_knobs.py
 matching/m70/calibration.py
 matching/m70/correspondence.py
+matching/m70/correspondence_assign.py
+matching/m70/correspondence_proposals.py
+matching/m70/correspondence_refine.py
+matching/m70/correspondence_score.py
 matching/m70/motifs.py
 matching/m70/pipeline.py
 matching/m70/query_weighting.py

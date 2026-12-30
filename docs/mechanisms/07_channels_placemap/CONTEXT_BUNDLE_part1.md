@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: ff444c3c6bceacf3475201118b9a468a97563655  (commit date 2026-12-30)
+HEAD: d9e6cd51479a80d8e3ed15aebf1965c133cd6e6b  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -60,13 +60,21 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 43: `caller:scripts/trackb_unmasked.py:8`
 - block 44: `caller:scripts/trackb_unmasked.py:37`
 - block 45: `caller:matching/m70/correspondence.py:15`
-- block 46: `caller:matching/m70/correspondence.py:493`
-- block 47: `caller:matching/m70/correspondence.py:776`
-- block 48: `caller:matching/m70/recognition.py:1`
-- block 49: `caller:matching/m70/recognition.py:41`
-- block 50: `caller:p6ext/tracking_view.py:56`
-- block 51: `caller:p6ext/tracking_view.py:110`
-- block 52: `__PINS__`
+- block 46: `caller:matching/m70/correspondence.py:295`
+- block 47: `caller:matching/m70/correspondence.py:578`
+- block 48: `caller:matching/m70/correspondence_assign.py:7`
+- block 49: `caller:matching/m70/correspondence_proposals.py:7`
+- block 50: `caller:matching/m70/correspondence_proposals.py:217`
+- block 51: `caller:matching/m70/correspondence_refine.py:6`
+- block 52: `caller:matching/m70/correspondence_refine.py:375`
+- block 53: `caller:matching/m70/correspondence_score.py:6`
+- block 54: `caller:matching/m70/correspondence_score.py:35`
+- block 55: `caller:matching/m70/correspondence_score.py:113`
+- block 56: `caller:matching/m70/recognition.py:1`
+- block 57: `caller:matching/m70/recognition.py:41`
+- block 58: `caller:p6ext/tracking_view.py:56`
+- block 59: `caller:p6ext/tracking_view.py:110`
+- block 60: `__PINS__`
 
 ### `matching/m70/continuity.py:1-1653`
 

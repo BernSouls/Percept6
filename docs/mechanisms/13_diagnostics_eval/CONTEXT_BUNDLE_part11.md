@@ -1797,7 +1797,7 @@ READOUT_DIMS_V1: Dict[str, int] = {
 }
 ```
 
-### `matching/m70/correspondence.py:175-176` — class `NoCorrespondence`
+### `matching/m70/correspondence.py:65-66` — class `NoCorrespondence`
 
 ```python
 class NoCorrespondence(ValueError):

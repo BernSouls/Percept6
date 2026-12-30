@@ -2456,6 +2456,142 @@ from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
                                     ChannelGeometry, GeometryEdge, PlaceMap,
                                     SharedAlignment)
 
+# --- Stage 2 Step 4: pass decomposition behind this facade. ---
+# proposals/assign/score/refine live in correspondence_*.py;
+# match_pair + NoCorrespondence stay here.  All pipeline names
+# re-exported so `matching.m70.correspondence.<name>` is stable.
+from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
+from .correspondence_proposals import (
+    _warp, _geometric_mean, _global_scale,
+    _pose_bins_agree, _vote_conflict, _rot_scale,
+    _place_feature, _proposal_matrix,
+)
+```
+
+### caller `matching/m70/correspondence.py:81-109` (references `PlaceMap`)
+
+```python
+    def _coerce(obj, ch, rel):
+        if obj is None:
+            return None
+        if isinstance(obj, CAL.LLRCurve):
+            return obj
+        if isinstance(obj, Mapping):
+            return CAL.LLRCurve.from_dict(obj)
+        if hasattr(obj, "score"):
+            return obj
+        raise ValueError("invalid LLR profile curve for %s" % ch)
+    return (_coerce(cov, CAL.COVERAGE_CHANNEL, CAL.COVERAGE_RELATION),
+            _coerce(dust, CAL.DUSTBIN_CHANNEL, CAL.DUSTBIN_RELATION))
+
+
+def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
+               geoms_a: Optional[Dict[str, ChannelGeometry]] = None,
+               geoms_b: Optional[Dict[str, ChannelGeometry]] = None,
+               selection: str = "blended",
+               coverage_mode: str = "multiply",
+               vote_mode: str = "per_channel",
+               edge_weight_mode: str = "coupled",
+               refine_mode: str = "robust",
+               kind_mode: str = "strict",
+               assign_mode: str = "hungarian",
+               c_out: Optional[float] = 0.5,
+               llr_profile=None,
+               vsim: Optional[VS.VariableSimilarity] = None,
+               vsim_mode: Optional[str] = None,
+               diagnostics: bool = False,
+```
+
+### caller `matching/m70/correspondence_assign.py:11-39` (references `KERNEL_MODE`)
+
+```python
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import contracts as CT
+from matching.m70 import calibration as CAL
+from matching.m70 import variable_similarity as VS
+from matching.m70 import query_weighting as QW
+from matching.m70.placemap import _in_region
+from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
+                                     _wrap_signed_pi, W_MIN,
+                                     dim_agreement, geometry_only_weight,
+                                     kind_affinity)
+from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
+                                    READOUT_TEMPERATURE,
+                                    ChannelGeometry, GeometryEdge, PlaceMap,
+                                    SharedAlignment)
+from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
+def _decompose(A: np.ndarray) -> Tuple[float, float, float]:
+    """(rotation, sx, sy) from a 2x2 affine via the polar decomposition.
+
+    [audit 1C] the axis scales come from ``sqrt(A^T A)`` (the symmetric
+    polar factor), whose diagonal is the scale along A's OWN x/y axes --
+    no SVD-descending-order swap and NO 90-degree rotation jump when the
+    y-scale exceeds the x-scale (the old swap block misreported upright
+    tall objects as ``rot = 90 degrees``).
+    """
+    U, S, Vt = np.linalg.svd(A)
+```
+
+### caller `matching/m70/correspondence_assign.py:47-75` (references `ChannelGeometry`)
+
+```python
+    return rot, max(sx, 1e-3), max(sy, 1e-3)
+
+
+def _pose_ratio(a_matrix: np.ndarray, pm_a: PlaceMap,
+                pm_b: PlaceMap) -> Tuple[float, float]:
+    """(rot, ratio): global rotation + expected normalized distance ratio
+    dist_b/dist_a under the anisotropic pose (g * extent_a / extent_b)."""
+    rot = _decompose(a_matrix)[0]
+    sv = np.linalg.svd(a_matrix, compute_uv=False)
+    g = float(0.5 * (sv[0] + sv[1]))
+    ratio = max(g * pm_a.extent, 1e-9) / max(pm_b.extent, 1e-9)
+    return rot, ratio
+
+
+def _typed_indexes(geoms: Optional[Dict[str, ChannelGeometry]]):
+    """channel -> (source place-id -> out-edges); endpoints are the string
+    place IDs the contract pins (None-safe)."""
+    if geoms is None:
+        return None
+    out: Dict[str, Dict[str, List[GeometryEdge]]] = {}
+    for ch in CHANNELS:
+        m: Dict[str, List[GeometryEdge]] = defaultdict(list)
+        for e in geoms[ch].edges:
+            m[e.a].append(e)
+        out[ch] = m
+    return out
+
+
+def _typed_target_indexes(geoms: Optional[Dict[str, ChannelGeometry]]):
+```
+
+### caller `matching/m70/correspondence_proposals.py:11-39` (references `KERNEL_MODE`)
+
+```python
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import contracts as CT
+from matching.m70 import calibration as CAL
+from matching.m70 import variable_similarity as VS
+from matching.m70 import query_weighting as QW
+from matching.m70.placemap import _in_region
+from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
+                                     _wrap_signed_pi, W_MIN,
+                                     dim_agreement, geometry_only_weight,
+                                     kind_affinity)
+from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
+                                    READOUT_TEMPERATURE,
+                                    ChannelGeometry, GeometryEdge, PlaceMap,
+                                    SharedAlignment)
+
 TWO_PI = 2.0 * math.pi
 
 #: pose-family voting.
@@ -2468,7 +2604,7 @@ TRANS_BIN_FRAC: float = 0.5                    # of the map's support radius
 TOP_FAMILIES: int = 5
 ```
 
-### caller `matching/m70/correspondence.py:95-123` (references `GeometryEdge`)
+### caller `matching/m70/correspondence_proposals.py:87-115` (references `GeometryEdge`)
 
 ```python
 #: <= MAX_AFFINE_COND and the implied shear angle <= MAX_SHEAR_DEG; steps
@@ -2500,6 +2636,244 @@ EDGE_MAGNITUDE_TOLS: Dict[str, float] = {
 #: that would destroy the whole edge product.
 OPPONENT_DEADBAND: float = 1.0
 
+```
+
+### caller `matching/m70/correspondence_proposals.py:120-148` (references `PlaceMap`)
+
+```python
+          ca: np.ndarray) -> np.ndarray:
+    """x_b ~= A (x_a - ca) + t   (A: 2x2 affine, ca: A's centroid)."""
+    return (pts - ca) @ A.T + t
+
+
+def _geometric_mean(values) -> float:
+    """Soft-min pooling with a 1e-6 floor (never log(0))."""
+    vals = list(values)
+    if not vals:
+        return 0.0
+    return float(math.exp(float(np.mean(
+        [math.log(max(float(s), 1e-6)) for s in vals]))))
+
+
+def _global_scale(pm_a: PlaceMap, pm_b: PlaceMap,
+                  region_a: Optional[Sequence[float]] = None,
+                  region_b: Optional[Sequence[float]] = None,
+                  region: Optional[Sequence[float]] = None
+                  ) -> Tuple[float, float]:
+    """(sx, sy): robust bbox extent ratios of the two maps' Place anchors.
+
+    Anisotropic on purpose -- vertical foreshortening (45-90 degree ETH-80
+    views) shows up as sx != sy instead of failing a rigid scale test.
+    ``region_a``/``region_b`` (fovea disks) restrict EACH side's anchors
+    to its own ROI before the percentiles so out-of-region distractors
+    cannot move the global scale [Build S: per-side regions -- map A's
+    ROI must never scope map B].  Legacy ``region`` applies to both
+    sides when a per-side region is not given.
+    """
+```
+
+### caller `matching/m70/correspondence_refine.py:10-38` (references `KERNEL_MODE`)
+
+```python
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import contracts as CT
+from matching.m70 import calibration as CAL
+from matching.m70 import variable_similarity as VS
+from matching.m70 import query_weighting as QW
+from matching.m70.placemap import _in_region
+from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
+                                     _wrap_signed_pi, W_MIN,
+                                     dim_agreement, geometry_only_weight,
+                                     kind_affinity)
+from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
+                                    READOUT_TEMPERATURE,
+                                    ChannelGeometry, GeometryEdge, PlaceMap,
+                                    SharedAlignment)
+from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
+from .correspondence_proposals import _warp
+from .correspondence_assign import (_pose_ratio, _typed_indexes,
+                                    _typed_target_indexes)
+from .correspondence_score import _edge_agreement
+def _aniso_params(meta):
+    """[L11] Validate one anisotropy side-car tuple
+    ``(theta, var_across, var_along, dim)`` (``theta`` = NORMAL
+    angle; ``n = (cos, sin)``, ``t = (-sin, cos)``).  Returns
+    ``((nx, ny), (tx, ty), ratio)`` or None (isotropic fallback:
+    missing/malformed, non-finite or negative variance, ``dim``
+```
+
+### caller `matching/m70/correspondence_refine.py:158-186` (references `KERNEL_MODE`)
+
+```python
+        w = np.where(u <= IRLS_DELTA, 1.0, IRLS_DELTA / np.maximum(u, 1e-12))
+        sw = np.sqrt(w)[:, None]
+        try:
+            sol2, *_ = np.linalg.lstsq(X * sw, Y * sw, rcond=None)
+        except np.linalg.LinAlgError:                  # pragma: no cover
+            break
+        if not np.isfinite(sol2).all():
+            break
+        sol = sol2
+        A = sol[:2, :].T
+        t = sol[2, :]
+    return A, t
+
+
+def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
+                        temperatures: Optional[Mapping[str, float]] = None,
+                        col_abst_a: Optional[np.ndarray] = None,
+                        col_abst_b: Optional[np.ndarray] = None):
+    """Vectorized channel matrices, feature matrix and vote matrix.
+
+    Uses NumPy broadcasting over the feature dimension (no per-dimension
+    Python loop) and preserves both kernel semantics exactly:
+      * per_dim: channel = mean_d exp(-dz^2 / T); feature = mean_ch channel;
+        vote = geometric mean of the four channel agreements (1e-6 floor).
+      * legacy: channel = exp(-mean_d dz^2 / T); feature = mean_ch channel;
+        vote = exp(-mean_ch mean_d dz^2 / T).
+
+    [Build F3b] ``col_abst_a`` / ``col_abst_b`` are OPTIONAL RAW v2 COLOUR
+    abstention masks (``colour[7] > 0.5`` on the un-normalized readouts --
+```
+
+### caller `matching/m70/correspondence_refine.py:191-219` (references `descriptor_version_for_dims`)
+
+```python
+    matrices are bit-identical to the pre-F3b computation.
+    """
+    chans = tuple(CHANNELS)
+    first = chans[0]
+    n_a = int(za[first].shape[0])
+    n_b = int(zb[first].shape[0])
+    ch_mats = np.zeros((len(chans), n_a, n_b), dtype=np.float64)
+    if n_a == 0 or n_b == 0:
+        z = np.zeros((n_a, n_b), dtype=np.float64)
+        return ch_mats, z, z.copy()
+    # [Audit] version is resolved unconditionally: the COLOUR v2
+    # metadata dims [6, 7] (conf/abstain) are excluded from the
+    # agreement math below even when temperatures are passed in.
+    try:
+        _ver = CT.descriptor_version_for_dims(
+            {ch: int(np.asarray(za[ch]).shape[1]) for ch in chans})
+    except (ValueError, KeyError):
+        _ver = "v1"
+    if temperatures is None:
+        try:
+            temps = CT.readout_temperature_for(_ver)
+        except (ValueError, KeyError):
+            temps = READOUT_TEMPERATURE
+    else:
+        temps = temperatures
+    _has_mask = (col_abst_a is not None or col_abst_b is not None)
+    _col_ci = chans.index("COLOUR") if "COLOUR" in chans else -1
+    _pair_abst = None
+    if _has_mask and _col_ci >= 0:
+```
+
+### caller `matching/m70/correspondence_score.py:10-38` (references `KERNEL_MODE`)
+
+```python
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import contracts as CT
+from matching.m70 import calibration as CAL
+from matching.m70 import variable_similarity as VS
+from matching.m70 import query_weighting as QW
+from matching.m70.placemap import _in_region
+from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
+                                     _wrap_signed_pi, W_MIN,
+                                     dim_agreement, geometry_only_weight,
+                                     kind_affinity)
+from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
+                                    READOUT_TEMPERATURE,
+                                    ChannelGeometry, GeometryEdge, PlaceMap,
+                                    SharedAlignment)
+from .correspondence_proposals import (TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND)
+from .correspondence_proposals import _warp
+from .correspondence_assign import (_decompose, _pose_ratio, _typed_indexes,
+                                    _typed_target_indexes)
+def _kinds_compatible(kind_a: str, kind_b: str) -> bool:
+    if kind_a == kind_b:
+        return True
+    fa = KIND_FAMILY.get(kind_a)
+    return fa is not None and fa == KIND_FAMILY.get(kind_b)
+
+
+```
+
+### caller `matching/m70/correspondence_score.py:55-83` (references `GeometryEdge`)
+
+```python
+    corresponding edge's normalized length scales by `ratio`
+    (= g * extent_a / extent_b)."""
+    if dist_a <= 0.0 or ratio <= 0.0:
+        return 1.0
+    r = float(dist_b) / (float(dist_a) * float(ratio))
+    if r <= 0.0:
+        return 0.0
+    return float(math.exp(-((math.log(r) / RATIO_TOL) ** 2)))
+
+
+def _extra_agreement(extra_a, extra_b) -> float:
+    """Sign agreement on signed keys, tolerance-scaled closeness on magnitude
+    keys; keys present on one side only are skipped.
+
+    Accepts either mappings (tests / callers) or GeometryEdge.extra tuples
+    without copying both sides into dicts.
+
+    [Finding Q] zero shared keys never AWARDS a free 1.0:
+    * both sides keyless -> 1.0 (genuinely nothing to compare: neutral skip);
+    * evidence asserted on at least one side but nothing comparable on the
+      other -> 0.0 (the extra structure cannot be confirmed)."""
+    if not extra_a and not extra_b:
+        return 1.0
+    if not extra_a or not extra_b:
+        return 0.0
+    items_a = extra_a.items() if hasattr(extra_a, "items") else extra_a
+    if hasattr(extra_b, "get"):
+        get_b = extra_b.get
+    else:
+```
+
+### caller `matching/m70/correspondence_score.py:113-141` (references `TWO_PI`)
+
+```python
+            #: border_own_i/j ownership sides just added above): 0.5
+            #: instead of a hard sign verdict.
+            if k in ("bend_sign", "border_own_i", "border_own_j") \
+                    and (vf == 0.0 or wf == 0.0):
+                vals.append(0.5)
+            else:
+                vals.append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
+        else:
+            tol = EDGE_MAGNITUDE_TOLS.get(k, 1.0)
+            dv = vf - wf
+            if k == "d_theta":
+                #: [Audit] d_theta is an ANGLE (tol pi/4): wrap the
+                #: difference circularly first, so -pi+eps vs pi-eps
+                #: agree instead of reading as maximally different.
+                dv = (dv + math.pi) % TWO_PI - math.pi
+            vals.append(math.exp(-((dv / tol) ** 2)))
+    if vals:
+        return float(sum(vals) / len(vals))
+    return 0.0
+
+
+def _edge_affinity(kind_a: str, kind_b: str, kind_mode: str) -> float:
+    if kind_mode == "soft":
+        return float(kind_affinity(kind_a, kind_b))
+    return 1.0 if _kinds_compatible(kind_a, kind_b) else 0.0
+
+
+def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *,
+                    ratio: float, kind_mode: str = "strict") -> float:
 ```
 
 ### caller `matching/m70/dorsal.py:9-37` (references `GeometryEdge`)
@@ -2724,407 +3098,4 @@ from .placemap_readouts import _sample
 def figure_weight_map(img: np.ndarray
                       ) -> Tuple[np.ndarray, bool]:
     """Return ``(weight_map, uniform_border)`` for one RGB view.
-```
-
-### caller `matching/m70/placemap_frame.py:132-160` (references `Place`)
-
-```python
-    c = np.sum(pts * wts[:, None], axis=0) / tot
-    r = np.linalg.norm(pts - c, axis=1)
-    order = np.argsort(r, kind="mergesort")
-    cum = np.cumsum(wts[order]) / tot
-    p90_i = int(np.searchsorted(cum, 0.90))
-    p90 = float(r[order[min(p90_i, len(order) - 1)]])
-    extent = max(2.0 * p90, 8.0)
-    return c, extent, p90 * OBJECT_CORE_FRAC
-
-
-def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
-                         x: float, y: float, support_r: float,
-                         border_own: float = 0.0,
-                         interior_map: Optional[np.ndarray] = None) -> float:
-    """Soft mean figure map in the Place support disk.
-
-    When the frame backdrop is uniform, the map's disk mean is combined with
-    signed border ownership (when a nearby BORDER_OWNERSHIP measurement
-    exists) as an interior cue.  A non-uniform border previously abstained
-    -> 1.0; [Part 4] the enclosure interior field now unconditionally
-    replaces that abstention (verified non-saturating; see
-    runner._l8_interior_map): ``enc_disk`` is the interior-map disk mean; a
-    strong border-ownership signal (|own| > 0.125) blends it
-    70/30 with the ownership term.  Missing/mismatched interior
-    maps abstain to 1.0 exactly like legacy.  This touches ONLY
-    the returned figure_weight -- never BOUNDARY/SURFACE/STRUCTURE
-    descriptors or edge weights.
-    """
-    if not uniform_border:
-```
-
-### caller `matching/m70/placemap_frame.py:321-349` (references `PlaceMap`)
-
-```python
-        centroid, _extent, core_r = object_frame(frame_pts2)
-    graph_pts = graph_pts[np.linalg.norm(graph_pts - centroid, axis=1)
-                          <= core_r]
-    dense_pts = np.asarray([(float(n.x), float(n.y))
-                            for n in getattr(field, "nodes", ())],
-                           dtype=np.float64).reshape(-1, 2)
-    if len(dense_pts):
-        if region is not None:
-            dense_pts = dense_pts[_in_region(dense_pts, region)]
-        dense_pts = dense_pts[np.linalg.norm(dense_pts - centroid, axis=1)
-                              <= core_r]
-    return (np.vstack([graph_pts, dense_pts]) if len(dense_pts) else graph_pts)
-
-
-def coverage(pm: PlaceMap, anchors: np.ndarray) -> float:
-    """Fraction of active anchors within a Place's support disk."""
-    if not len(anchors):
-        return 1.0
-    covered = _covered_mask([(float(p.anchor[0]), float(p.anchor[1]))
-                             for p in pm.places], anchors, pm.support_radius)
-    return float(covered.mean())
-
-
-def count_variation(counts: Sequence[int]) -> float:
-    """Max deviation from the mean Place count, as a fraction (gate <= 0.20)."""
-    if not len(counts):
-        raise ValueError("no view counts")
-    arr = np.asarray(counts, dtype=np.float64)
-    mean = float(arr.mean())
-```
-
-### caller `matching/m70/placemap_readouts.py:2-30` (references `COLOUR_CONSTANCY_MODES`)
-
-```python
-
-Verbatim move from matching/m70/placemap.py: ``_readouts_for``,
-``_boundary_extended``, ``_structure_extended`` and the
-colour/surface readout helpers.
-"""
-from __future__ import annotations
-
-import math
-from typing import Any, Dict, List, Optional, Sequence, Tuple
-
-import numpy as np
-
-from matching.m70 import frontend
-from matching.m70 import contracts as CT
-from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS,
-                                    READOUT_SCALES, Place, PlaceMap,
-                                    PlaceReadouts)
-from .placemap_v2_precompute import (TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY)
-from .placemap_v2_precompute import V2_LOG_EPS, _snr_valid_mask
-
-def _family(class_name: str) -> str:
-    return _FAMILY_BY_CLASS.get(str(class_name).upper(), "sample")
-
-
-_JUNCTION_RAW = frozenset({"T", "TJUNCTION", "T-JUNCTION", "Y", "L",
-                           "ARROW", "YJUNCTION", "LJUNCTION"})
-
-def _sig_family(sig) -> str:
-    """Family from a graph signature ``(Detection.k, TypedSignature)``.
-```
-
-### caller `matching/m70/placemap_readouts.py:111-139` (references `TWO_PI`)
-
-```python
-    if not len(wx):
-        return None, 0.0
-    mx = float(wx.mean())
-    my = float(wy.mean())
-    l11 = float((wx * wx).mean())
-    l22 = float((wy * wy).mean())
-    l12 = float((wx * wy).mean())
-    tr = l11 + l22
-    if tr <= 1e-12:
-        return None, 0.0
-    disc = math.sqrt(max((l11 - l22) ** 2 + 4.0 * l12 * l12, 0.0))
-    coherence = float(min(max(disc / tr, 0.0), 1.0))
-    if mx == 0.0 and my == 0.0:
-        return None, coherence
-    return math.atan2(my, mx) % TWO_PI, coherence
-
-
-def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
-                    r_norm: float = 1.0, polarity: Any = None,
-                    coherence: Any = None) -> float:
-    """The Place's DIRECTED frame axis, canonical [0, 2*pi).
-
-    [AUDIT 3] Near the object centroid (r_norm < RADIAL_R_NORM_MAX) the
-    outward radial is a short lever -- atan2(dy, dx) flips under sub-support
-    translation.  There gradient POLARITY wins when the local structure
-    coherence clears POLARITY_COHERENCE_MIN; low coherence falls back to the
-    radial axis; a degenerate radial falls back to polarity, else 0.  Any
-    replacement must still return a directed [0, 2*pi) angle -- never mod pi.
-    """
-```
-
-### caller `matching/m70/placemap_readouts.py:141-169` (references `TWO_PI`)
-
-```python
-    if dx == 0.0 and dy == 0.0:
-        return (float(polarity) % TWO_PI) if polarity is not None else 0.0
-    radial = math.atan2(dy, dx) % TWO_PI
-    if (polarity is not None and coherence is not None
-            and coherence >= POLARITY_COHERENCE_MIN):
-        r = float(r_norm)
-        if r <= RADIAL_BLEND_LO:
-            return float(polarity) % TWO_PI
-        if r < RADIAL_BLEND_HI:
-            #: [v2.1] smooth circular blend (atan2 of weighted cos/sin):
-            #: weight_polarity goes 1 -> 0 across [0.06, 0.24].
-            u = (r - RADIAL_BLEND_LO) / (RADIAL_BLEND_HI - RADIAL_BLEND_LO)
-            u = u * u * (3.0 - 2.0 * u)             # smoothstep
-            w = 1.0 - u
-            pol = float(polarity) % TWO_PI
-            vx = w * math.cos(pol) + (1.0 - w) * math.cos(radial)
-            vy = w * math.sin(pol) + (1.0 - w) * math.sin(radial)
-            if math.hypot(vx, vy) > 1e-12:
-                return math.atan2(vy, vx) % TWO_PI
-    return radial
-
-
-def _box_mean(arr: np.ndarray, ix: int, iy: int) -> float:
-    """Mean of the 3x3 box centred on (ix, iy), edge-clamped -- the light
-    local smoothing [audit 1D] for anchor-point Lab reads."""
-    h, w = arr.shape[:2]
-    x0, x1 = max(int(ix) - 1, 0), min(int(ix) + 2, w)
-    y0, y1 = max(int(iy) - 1, 0), min(int(iy) + 2, h)
-    return float(arr[y0:y1, x0:x1].mean())
-```
-
-### caller `matching/m70/placemap_v2_precompute.py:3-31` (references `COLOUR_CONSTANCY_MODES`)
-
-```python
-Verbatim move from matching/m70/placemap.py.  Hosts the module
-constants block (lowest sibling in the dependency order) and the
-colour/precompute stack feeding placemap_frame/placemap_readouts.
-``_view_precompute`` here is the golden-v2 bit-identity surface.
-"""
-from __future__ import annotations
-
-import math
-from typing import Any, Dict, List, Optional, Sequence, Tuple
-
-import numpy as np
-
-from matching.m70 import frontend
-from matching.m70 import contracts as CT
-from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS,
-                                    READOUT_SCALES, Place, PlaceMap,
-                                    PlaceReadouts)
-
-TWO_PI = 2.0 * math.pi
-
-#: map-size contract (~100-200 Places per view; greedy fills to the target).
-PLACE_TARGET: int = 150
-PLACE_MIN: int = 100
-PLACE_MAX: int = 200
-#: patch disk as a fraction of the active object extent (spec: 10-15%).
-SUPPORT_FRAC: float = 0.125
-N_RINGS: int = 3
-N_SECTORS: int = 8
-#: Item-2 gates.
-```
-
-### caller `matching/m70/placemap_v2_precompute.py:32-60` (references `TWO_PI`)
-
-```python
-COVERAGE_GATE: float = 0.90
-COUNT_VARIATION_MAX: float = 0.20
-#: candidates stay inside the perception-derived core (p90 radius x this).
-OBJECT_CORE_FRAC: float = 1.15
-#: non-redundant sampling: minimum separation between Place anchors, as a
-#: fraction of the patch radius.  DETERMINISTIC relaxation ladder: a full pass
-#: at the current level that cannot reach the target drops to the next level and
-#: re-scans (accepted Places are never evicted), so a packed object still fills
-#: the ~100-200 contract without ever merging duplicates at one level.
-MIN_SEP_LADDER: Tuple[float, ...] = (0.75, 0.55, 0.40, 0.30)
-#: coverage repair uses the ladder's last level.
-MIN_SEP_RELAXED_FRAC: float = MIN_SEP_LADDER[-1]
-
-SECTOR_CENTERS: Tuple[float, ...] = tuple(
-    (j + 0.5) * TWO_PI / N_SECTORS for j in range(N_SECTORS))       # (j+0.5)*45deg
-RING_RADII: Tuple[float, ...] = tuple(
-    (i + 0.5) / N_RINGS for i in range(N_RINGS))                    # ring centers, /R
-
-#: aliases of the contract layout -- contracts.READOUT_DIMS is the source of
-#: truth (COLOUR includes the circular chroma triplet; SURFACE the two
-#: circular fold slots).
-BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 58
-COLOUR_DIM: int = READOUT_DIMS["COLOUR"]                              # 61
-SURFACE_DIM: int = READOUT_DIMS["SURFACE"]                            # 33
-STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 29
-
-#: [AUDIT 3] scale-proportional smoothing + polarity framing.
-#: gaussian sigma for the grey used by gradients/Hessians, as a fraction of
-#: the patch support (1/8 -> true contour curvature, not 1-px noise).
-```
-
-### caller `matching/m70/placemap_v2_precompute.py:68-96` (references `Place`)
-
-```python
-#: r_norm band, so moving a Place across 0.12 never flips its patch 180 deg.
-RADIAL_BLEND_LO: float = 0.06
-RADIAL_BLEND_HI: float = 0.24
-#: [v2.1] signed isophote curvature floor: below this structure-tensor
-#: coherence (or with a zero gradient) the curvature is 0.0 (no claim).
-CURVATURE_COHERENCE_MIN: float = 0.15
-#: [v2.2] gradient-magnitude floor (grey units / px on the smoothed grey):
-#: a weak gradient cannot support a reliable curvature claim either.
-#: [Build F2] `smoothed_grey_grad` now returns log(linear_grey + eps)
-#: gradients (exposure invariant); gradients are d/dpx of log luminance.
-#: [v2.2 BUG FIX] historical linear-light grey gradient units were in [0, 1]
-#: (gradients 1e-4 .. 1e-1 per px), NOT
-#: on a 0..255 scale -- the 0.5 floor was above the whole distribution
-#: (max ~0.10), so `isophote_curvature` returned 0.0 at EVERY real anchor
-#: and BOUNDARY[27] / Place.curvature_norm were identically zero.  0.5 on a
-#: 0..255 grey is 0.5/255 = 0.00196 in these units.
-CURVATURE_GRAD_MIN: float = 0.5 / 255.0
-#: [v2.1] roughness denominator floor: flat zero-activity patches report
-#: ~0, never 50.0 from dividing by 1e-6.
-RGH_FLOOR: float = 0.05
-#: [v2.1] axial-vector shrinkage pseudo-count: a single noisy dense node
-#: cannot force isotropy to 0.0.
-ISOTROPY_SHRINK: float = 3.0
-#: [v2.2] BOUNDARY oriented-energy histogram: 8 axial (mod pi) bins over
-#: the Place support, weighted by gradient magnitude.
-ORIENT_BINS: int = 8
-
-#: sig class -> landmark family (uppercased).  Everything else samples.
-#: [AUDIT 3] T/Y/L/Arrow/RegionShape are junction/region structure, not
-```
-
-### caller `matching/m70/query_weighting.py:211-239` (references `Place`)
-
-```python
-        if abs(float(w.mean()) - 1.0) > 1e-9:
-            return abstain('veto_budget_infeasible')
-    return QueryWeights(dict(zip(CHANNELS, map(float, w))), n, spread, 'ok', False)
-
-
-# ---------------------------------------------------------------------------
-# Build B2: within-view repetition sharing and query-only weighting.
-# ---------------------------------------------------------------------------
-@dataclass(frozen=True)
-class QuerySelfWeights:
-    """Per-query weights computed ONLY from the query view's own evidence.
-
-    No target/gallery view, feature, or label is read by
-    :func:`query_self_weights`.  Weights cover features (per-dimension),
-    nodes (Place repetition), edges (per-channel query edge support) and
-    placement (query figure-weight reliability).
-    """
-    channel_weights: Mapping
-    feature_weights: Mapping
-    node_weights: Mapping
-    edge_weights: Mapping
-    placement_weights: Mapping
-    reliability: Mapping
-    reason: str = "ok"
-    abstained: bool = False
-    #: [Build F] per-channel node repetition weights: a readout change in
-    #: one channel can only move that channel's node weights, never another.
-    node_weights_by_channel: Mapping = field(default_factory=dict)
-    schema = "m70-query-self-v1"
-```
-
-### caller `matching/m70/query_weighting.py:296-324` (references `descriptor_version_of_readouts`)
-
-```python
-    return np.clip(a, lo, hi)
-
-
-def _repetition_channel(pm, channel, threshold, feature_scale=True):
-    """Inverse near-identical density from ONE channel's own readouts only."""
-    n = len(pm.places)
-    if n <= 1:
-        return {p.place_id: 1.0 for p in pm.places}
-    if not (0.0 <= float(threshold) <= 1.0):
-        raise ValueError("threshold must be in [0, 1]")
-    mat = np.asarray([getattr(r, channel.lower()) for r in pm.readouts],
-                     dtype=float)
-    from matching.m70 import contracts as CT
-    if feature_scale:
-        version = CT.descriptor_version_of_readouts(pm.readouts)
-        mat = mat / np.asarray(CT.readout_scales_for(version)[channel],
-                               dtype=float)
-    #: [1B.1] repetition distances run over FEATURE dims only:
-    #: metadata slots (strength gates, anchor Lab, coarse
-    #: duplicates) never enter the density sim.
-    if mat.ndim == 2 and mat.shape[1] == int(CT.READOUT_DIMS_V1[channel]):
-        mat = mat[:, list(CT.feature_dims(channel))]
-    #: [Part 3] v1-only: COLOUR never abstains (the v2 abstained-row
-    #: exclusion died with v2), so `abst` is identically all-False and
-    #: local_density sees every row.
-    abst = np.zeros(n, dtype=bool)
-    mat_ok = mat[~abst] if abst.any() else mat
-    #: [Part 3] the v2 COLOUR feature_dim_slice (0..5) repetition
-    #: path died with v2; v1 repetition distances always used the
-```
-
-### caller `matching/m70/query_weighting.py:366-394` (references `Place`)
-
-```python
-    by_ch = repetition_weights_by_channel(pm, threshold=threshold,
-                                          feature_scale=feature_scale)
-    ids = [p.place_id for p in pm.places]
-    if not ids:
-        return {}
-    w = np.mean([np.asarray([by_ch[ch][pid] for pid in ids], dtype=float)
-                 for ch in CHANNELS], axis=0)
-    return {pid: float(v) for pid, v in zip(ids, w)}
-
-
-def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
-    """Compute per-query weights using ONLY the query view's own evidence.
-
-    - features: per-dimension query dispersion reliability (constant dim -> 1)
-    - nodes: query repeated-Place sharing (inverse density)
-    - edges: per-channel query typed-edge support (more own edges -> more say)
-    - placement: query figure_weight reliability
-    - channels: combined query readout dispersion reliability
-
-    Target maps/features/labels are never arguments, so target changes cannot
-    move these weights.  Small/empty queries abstain to neutral all-ones.
-    """
-    if not (0 <= w_min <= 1 <= w_max and eps >= 0):
-        raise ValueError("invalid query weight bounds")
-    n = len(pm.places)
-    if n < 4:
-        return _neutral_self_weights(pm, "insufficient_query")
-    mats = {}
-    stds = {}
-```
-
-### caller `matching/m70/recognition.py:1-24` (references `COLOUR_CONSTANCY_MODES`)
-
-```python
-"""Public single-view path into the graded structural matcher."""
-from __future__ import annotations
-
-from dataclasses import dataclass
-from typing import Literal
-
-from matching.m70 import contracts as CT
-from matching.m70 import frontend
-from matching.m70.continuity import build_channel_geometries
-from matching.m70.contracts import COLOUR_CONSTANCY_MODES, ChannelGeometry, PlaceMap
-from matching.m70.correspondence import match_pair
-from matching.m70.placemap import build_place_map
-
-
-@dataclass(frozen=True)
-class ViewConfig:
-    """Settings for a view representation, not score or benchmark switches."""
-
-    #: [Build F2] None resolves per descriptor version: v1 -> "none",
-    #: v2 -> clutter-gated "border_illuminant".
-    colour_constancy: Literal["none", "grey_world", "retinex",
-                              "border_illuminant"] | None = None
-    #: [Build B3] M70 active graph is hybrid local + sparse typed long-range.
-    edge_graph_mode: Literal["all_pairs", "knn", "hybrid"] = "hybrid"
 ```
