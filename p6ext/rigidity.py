@@ -185,9 +185,10 @@ class Rigidity2DResult:
     labels: dict = _field(default_factory=dict)     # track_id -> 0/1
 
 
-def _affine_cost(ref, cur, sigma, iters=10, cap2=25.0):
-    """Huber IRLS fit; returns (chi-square, n) with each squared
-    standardized residual WINSORIZED at ``cap2`` (5 sigma).
+def _affine_cost(ref, cur, sigma, iters=10, cap2=25.0,
+                 max_out_frac=0.1):
+    """Huber IRLS fit; returns (chi-square, n_keep) with each
+    squared standardized residual WINSORIZED at ``cap2`` (5 sigma).
 
     [Build Z] the old cost was the UNWEIGHTED sum, so a single
     gross outlier track dominated it and flipped the verdict --
@@ -205,16 +206,43 @@ def _affine_cost(ref, cur, sigma, iters=10, cap2=25.0):
     exactly the trimmed tail.  Winsorizing at
     5 sigma touches nothing under H0 (P(r^2 > 25) ~ 4e-6) and
     leaves genuine misfit (r^2 <~ 20) untouched, while a gross
-    outlier (r^2 ~ 10^2-10^3) is capped to a bounded share."""
+    outlier (r^2 ~ 10^2-10^3) is capped to a bounded share.
+    [Phase A3] winsorizing alone still fails at CALIBRATED noise:
+    with n=30 (dof 54, alpha=0.01 crit ~81.1) the clean cost sits
+    at ~50-56, so TWO capped outliers (+2*cap2 = +50) flip a
+    rigid part to non_rigid.  Points with r^2 > cap2 (5 sigma;
+    P ~ 4e-6/pt under H0) are now EXCLUDED -- up to
+    ``max_out_frac`` of them -- the fit is redone without them,
+    and the returned count shrinks so call-site dof 2*n_keep-6
+    stays calibrated (exclusion essentially never fires under
+    H0, unlike CP2's always-on trim).  Genuine hinge misfit
+    (r^2 <~ 20) is never excluded, and if MORE than
+    ``max_out_frac`` points exceed cap2 nothing is excluded:
+    the winsorized cost stands and a strongly articulated part
+    still flips -- the CP4 hinge contract is preserved."""
     A = np.c_[ref - ref.mean(0), np.ones(len(ref))]
-    w = np.ones(len(ref))
-    for _ in range(iters):
-        sw = np.sqrt(w)[:, None]
-        M = np.linalg.lstsq(A * sw, cur * sw, rcond=None)[0]
-        r = np.linalg.norm(cur - A @ M, axis=1) / sigma
-        w = np.minimum(1.0, 1.345 / np.maximum(r, 1e-9))
-    r2 = (r ** 2).ravel()
-    return float(np.minimum(r2, float(cap2)).sum()), len(r2)
+
+    def _fit_r2(idx):
+        Ai, ci = A[idx], cur[idx]
+        w = np.ones(len(idx))
+        r = np.zeros(len(idx))
+        for _ in range(iters):
+            sw = np.sqrt(w)[:, None]
+            M = np.linalg.lstsq(Ai * sw, ci * sw, rcond=None)[0]
+            r = np.linalg.norm(ci - Ai @ M, axis=1) / sigma
+            w = np.minimum(1.0, 1.345 / np.maximum(r, 1e-9))
+        return (r ** 2).ravel()
+
+    n = len(ref)
+    r2 = _fit_r2(np.arange(n))
+    out = np.flatnonzero(r2 > float(cap2))
+    max_out = int(max_out_frac * n)
+    if 0 < len(out) <= max_out and n - len(out) >= 6:
+        keep = np.ones(n, bool)
+        keep[out] = False
+        r2k = _fit_r2(np.flatnonzero(keep))
+        return float(np.minimum(r2k, float(cap2)).sum()), int(keep.sum())
+    return float(np.minimum(r2, float(cap2)).sum()), n
 
 
 def rigidity_2d_test(part_id, xy_ref, xy_cur, track_ids, persist, *, sigma_px=2.0,
