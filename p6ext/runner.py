@@ -602,6 +602,17 @@ def greedy_place_assignment(pred_pts, anchors, radius):
     return out
 
 
+def _epoch_order(e):
+    """[Phase A3d] numeric-aware epoch ordering: numeric epochs
+    (and numeric strings) order by VALUE (2 < 10 -- the lexical
+    str() order sorts "10" < "2"); non-numeric labels sort
+    lexically after all numeric ones."""
+    try:
+        return (0, float(e), "")
+    except (TypeError, ValueError):
+        return (1, 0.0, str(e))
+
+
 def _founding_cohort(tids, epochs, founded_at, min_n=8):
     """[Z9.5 CP4] Stage-2 test cohort: pins enrolled at the part's
     founding frame, window expanded chronologically until the
@@ -626,15 +637,24 @@ def _founding_cohort(tids, epochs, founded_at, min_n=8):
         return tids
     ep = {t: epochs.get(t, founded_at) for t in tids}
     if founded_at is None:
-        founded_at = min(ep.values())
+        founded_at = min(ep.values(), key=_epoch_order)
     groups = {}
     for t in tids:
         groups.setdefault(ep[t], []).append(t)
     chosen = []
-    for e in sorted(groups):
-        if chosen and len(chosen) >= min_n:
+    _epochs_used = 0
+    for e in sorted(groups, key=_epoch_order):
+        # [Phase A3d] fold cap: reaching min_n by folding MANY
+        # later epochs (long tracks whose founding pins died down
+        # to 1-2 survivors) silently re-mixes epochs -- the exact
+        # CP4 failure this helper exists to prevent.  Expansion
+        # is now bounded to the founding epoch + the NEXT one; a
+        # still-small cohort (< min_n, possibly < 4 -> caller
+        # abstains) is honest where a 5-epoch blend is not.
+        if chosen and (len(chosen) >= min_n or _epochs_used >= 2):
             break
         chosen.extend(groups[e])
+        _epochs_used += 1
     return chosen or tids
 
 
@@ -5191,8 +5211,56 @@ class Stage1Runner:
         # late-enrolled pins carry bent-epoch canon that dilutes the
         # rigidity chi2.  Split assignment is unaffected -- _stage2_split
         # re-derives children from the FULL parent canon.
+        _all_tids = list(tids)
         tids = _founding_cohort(tids, part.get("canon_epoch") or {},
                                 part.get("_founded_at"), min_n=8)
+        # [Phase A3d] hinge-coverage guard: a founding cohort that
+        # covers only ONE SIDE of the part (the far side was
+        # occluded at founding, so its pins enrolled later) can
+        # never see articulation across the hinge -- it reads
+        # rigid forever.  If the cohort's canon extent along the
+        # part's principal axis covers < 50% of the full part
+        # extent, extend chronologically (bounded, logged) until
+        # coverage is reached or the part's pins exhaust.  The
+        # epoch-mixing cost is accepted only against blindness.
+        try:
+            _canon = part.get("canon") or {}
+            _full_X = np.array([_canon[t] for t in _all_tids
+                                if t in _canon], float)
+            _coh_X = np.array([_canon[t] for t in tids
+                               if t in _canon], float)
+            if len(_full_X) >= 4 and len(_coh_X) >= 1:
+                _cen = _full_X - _full_X.mean(0)
+                _, _, _Vt = np.linalg.svd(_cen, full_matrices=False)
+                _ax = _Vt[0]
+                _span_full = float(np.ptp(_full_X @ _ax))
+                _span_coh = float(np.ptp(_coh_X @ _ax)) \
+                    if len(_coh_X) > 1 else 0.0
+                if _span_full > 1e-12 and _span_coh < 0.5 * _span_full:
+                    _ep_map = part.get("canon_epoch") or {}
+                    _fa = part.get("_founded_at")
+                    _in = set(tids)
+                    _later = sorted(
+                        {_ep_map.get(t, _fa) for t in _all_tids
+                         if t not in _in and t in _canon},
+                        key=_epoch_order)
+                    for _e in _later:
+                        tids = tids + [t for t in _all_tids
+                                       if t not in _in and t in _canon
+                                       and _ep_map.get(t, _fa) == _e]
+                        _in = set(tids)
+                        _span_coh = float(np.ptp(
+                            np.array([_canon[t] for t in tids]) @ _ax))
+                        if _span_coh >= 0.5 * _span_full:
+                            break
+                    self.stage2_log.append({
+                        "kind": "rigidity", "part": pid,
+                        "why": "cohort_coverage_expand",
+                        "n": len(tids),
+                        "coverage": (_span_coh / _span_full
+                                     if _span_full > 0 else None)})
+        except Exception:
+            pass
         n = len(tids)
         if n < 4:
             part["persist"].update("unknown")

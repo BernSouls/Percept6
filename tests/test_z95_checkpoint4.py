@@ -86,7 +86,9 @@ def test_founding_cohort_restriction():
     ep2 = {"a": 1, "b": 1, "c": 2, "d": 2, "e": 2,
            "f": 3, "g": 3, "h": 3, "i": 3, "j": 3, "k": 3, "l": 3}
     c2 = _founding_cohort(list(ep2), ep2, 1, min_n=8)
-    assert set(c2) == set(ep2)           # 2 + 3 < 8 -> whole t=3 group in
+    # [Phase A3d] fold cap: founding + next epoch ONLY (2 + 3);
+    # reaching min_n across 3 epochs silently re-mixed epochs.
+    assert set(c2) == {"a", "b", "c", "d", "e"}
     ep3 = {"a": 1, "b": 1, "c": 2, "d": 2, "e": 2, "f": 2, "g": 2,
            "h": 2, "i": 9}
     c3 = _founding_cohort(list(ep3), ep3, 1, min_n=8)
@@ -133,7 +135,13 @@ def test_stage2_test_part_uses_founding_cohort_and_sigma_floor():
     assert rig
     last = rig[-1]
     assert last["n_all"] == 20
-    assert last["n"] == 10                 # founding cohort only (>=8)
+    # [Phase A3d] the fake founding cohort is a single bottom row
+    # (y-span 0 of 1.2): the hinge-coverage guard extends it to
+    # the full part (logged) instead of testing one-sided blind.
+    # Cohort purity itself is pinned directly on _founding_cohort
+    # in test_founding_cohort_restriction above.
+    assert any(e.get("why") == "cohort_coverage_expand" for e in rig)
+    assert last["n"] == 20
     assert last["sigma"] == 1.0            # recalibrated floor
 
 
