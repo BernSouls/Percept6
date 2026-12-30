@@ -139,3 +139,44 @@ def test_xray_figure_panel_renders_runner_region():
     src2 = _insp.getsource(IC.run_capture)
     assert "last_figure_region" in src2
     assert "figure_region" in src2
+
+
+def test_disputed_witness_border_abstain_is_neutral():
+    """[Cleanup-1] B5 border can't-tell (enclosure exactly 0.5)
+    must not silently veto disputed growth as 'no wall' -- the
+    witness waives the level there (depth cap still governs).
+    Deterministic via build_figure's explicit enclosure param:
+    enc==0.5 (abstain) behaves like enc>=0.65 (witness pass),
+    unlike a measured enc=0.49 (witness fail)."""
+    import numpy as _np
+    from p6ext.consensus import compute_boundary_layers as _cbl
+    from p6ext.figure import (build_figure as _bf,
+                              seeds_from_points as _sfp)
+    img = _np.full((96, 96, 3), 200, _np.uint8)
+    img[20:76, 10:86] = (70, 60, 50)
+    stripes = (((_np.arange(38) // 2) % 2) * 90)[None, :]
+    tex = img[20:76, 48:86, 0].astype(int) + stripes
+    img[20:76, 48:86] = _np.repeat(
+        _np.clip(tex, 0, 255)[:, :, None].astype(_np.uint8), 3, axis=2)
+    layers = _cbl(img, flow=None)
+    seeds = _sfp([(24, 48)], img.shape[:2], radius=3)
+
+    def _disp(ev):
+        F = _bf(img, layers, seeds,
+                enclosure=_np.full(img.shape[:2], ev, _np.float32))
+        return int(F.seed_info.get("dispute_admitted_px", 0))
+
+    assert _disp(0.5) > 0        # abstain: witness waived
+    assert _disp(0.49) == 0      # measured low: witness fails
+    assert _disp(0.5) == _disp(0.7)
+
+
+def test_b3_fallback_excludes_neutral_abstain():
+    """[Cleanup-1] runner B3 still-frame fallback uses STRICT
+    enc > 0.5 so B5's neutral 0.5 border abstain is not accepted
+    as positive enclosure evidence for provisional seeds."""
+    import inspect as _insp
+    import p6ext.runner as _R
+    src = _insp.getsource(_R.Stage1Runner._update_figure_gain)
+    assert "_ev > 0.5" in src
+    assert "_ev >= 0.5" not in src

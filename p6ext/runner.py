@@ -3649,10 +3649,14 @@ class Stage1Runner:
                             # Motion's honest output is can't-tell:
                             # propose the fg rows by figure's OWN
                             # enclosure measurement (top-150 with
-                            # enc >= 0.5; measured cat1 t15: GT
-                            # tracks 94% >= 0.5 vs background 29%),
-                            # still labelled provisional; the seed
-                            # filter re-checks enclosure/border/Lab.
+                            # enc > 0.5 STRICT; measured cat1 t15:
+                            # GT tracks 94% >= 0.5 vs background
+                            # 29%), still labelled provisional; the
+                            # seed filter re-checks enclosure/
+                            # border/Lab.  [Cleanup-1] STRICT >:
+                            # B5 encodes border can't-tell as the
+                            # neutral 0.5, which must NOT count as
+                            # positive enclosure evidence here.
                             # (Proposing all rows flooded 79% of
                             # the frame -- measured, rejected.)
                             _rows = _cv[_fin & (~_bgv)]
@@ -3663,7 +3667,7 @@ class Stage1Runner:
                                     _rows[:, 1]).astype(int), 0, h - 1)
                                 _ev = np.asarray(
                                     enc_map, float)[_ry, _rx]
-                                _keep_r = _ev >= 0.5
+                                _keep_r = _ev > 0.5  # [Cleanup-1] excludes B5 0.5 abstain
                                 _rows = _rows[_keep_r]
                                 _ev = _ev[_keep_r]
                                 if len(_rows) > 150:

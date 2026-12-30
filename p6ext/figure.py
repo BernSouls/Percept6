@@ -1713,8 +1713,17 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                     np.minimum(_nb_depth,
                                _disp_depth[_qy, _qx].astype(np.int64)),
                     _nb_depth)
-        _third_witness = (enclosure[ys, xs]
-                          >= float(cfg.dispute_enc_min)) \
+        # [Cleanup-1] B5 border can't-tell is encoded as the
+        # neutral enclosure 0.5 (exact float; only the encoder
+        # writes it).  Silent treatment as < dispute_enc_min made
+        # can't-tell act as a NO vote.  Now: abstain waives the
+        # enclosure-LEVEL requirement (the depth cap below still
+        # governs) -- the pixel is neither walled-off nor walled-in
+        # by the border band; chain depth from both-pass remains
+        # the binding constraint.
+        _enc_vals = enclosure[ys, xs]
+        _third_witness = ((_enc_vals >= float(cfg.dispute_enc_min))
+                          | (_enc_vals == 0.5)) \
             & ((_nb_depth + 1) <= int(cfg.dispute_max_depth))
         ok = (_colour_claim & _texture_claim) \
             | (_disputed & _third_witness)
