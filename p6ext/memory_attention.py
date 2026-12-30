@@ -610,6 +610,15 @@ def snapshot_richness(snap: PlaceSnapshot) -> float:
     stay high.  Archetype re-measurement (uniform / textured /
     structured synthetics) and cat1/cat5 gated builds only --
     cat3/white never tuned on.
+    [Phase A] the 58-dim v1 layout has NO strength slot (slot 16
+    is sector cell 16 of the 24 pooled gradient densities, which
+    are already magnitude-scaled), but its axial histograms ARE
+    unit-sum normalized (slots 31:39 lum, 39:47 chroma), so the
+    same flat-noise jitter pathology is live there.  For
+    exactly-58-dim mats those histogram slots are weighted by
+    the mean sector density (slots 0:24) -- the v1 magnitude
+    proxy, on the same scale family as the sector cells
+    themselves.  The 17-dim legacy branch is unchanged.
 
     STRUCTURE is excluded as before (object-frame geometry, not
     photometric information).  Pure function of the snapshot's
@@ -648,6 +657,25 @@ def snapshot_richness(snap: PlaceSnapshot) -> float:
             # not read as information.
             _mw = m.copy()
             _mw[:, :16] = m[:, :16] * m[:, 16:17]
+            m = _mw
+        elif m.shape[1] == 58:
+            # [Phase A] v1 restoration of Z7g: slots 31:39 (lum
+            # axial hist8) and 39:47 (chroma axial hist8) are
+            # unit-sum normalized, so flat-noise orientation
+            # jitter reads as information exactly as in the v2
+            # 17-dim pathology.  v1 has no strength slot (slot 16
+            # is a sector cell); the magnitude proxy is the mean
+            # sector density over slots 0:24 (pooled gradient
+            # magnitudes -- measured 0.054 on flat sigma=1 noise
+            # vs ~34 on strong stripes), which suppresses the
+            # jitter on flat blankets and is ~neutral on
+            # structured boundaries (sector cells already carry
+            # that scale).  Presence/curvature slots 24:31 and
+            # the extended slots 47:58 are not histograms and
+            # are left untouched.
+            _mw = m.copy()
+            _mw[:, 31:47] = m[:, 31:47] * m[:, :24].mean(
+                axis=1, keepdims=True)
             m = _mw
         anchors = snap.anchors
         if (cKDTree is not None and anchors is not None
