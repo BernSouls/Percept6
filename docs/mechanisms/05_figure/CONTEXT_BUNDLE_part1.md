@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 4aa0033896452e0720f45a47e645ea8fc9f2d096  (commit date 2026-12-30)
+HEAD: c149511c8863c607efe988f14752681112862099  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 

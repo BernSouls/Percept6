@@ -210,3 +210,15 @@ All imports rewritten AST-wide (234 files; incl. `import parameters`
 `mechanisms/learned_atoms/` + all former-matching mechanism packages.
 `mechanisms/__init__.py` and each package `__init__.py` added
 (folder-owned except the root marker, allowlisted).
+
+Phase 3 addendum (25c189c, 6c60774, 4aa0033, c149511; no deletions):
+dorsal propose-only seam cuts/hinge links/fragment preservation
+(`mechanisms/motion_ego_rigidity/dorsal.py`); consensus/figure
+periodic-suppression wall-evidence separation (`cause_raw`/
+`strength_raw`/`periodic_mask` exports; figure wall cap + runner
+parallax corroboration read raw typing); cold-start flood gate +
+provisional starve rescue (`mechanisms/attention_memory/
+provisional_seeds.py`, runner gate before persist); Phase-E real
+clustered bootstrap (Option B headline, Option A legacy, exact
+FP-budget diagnostic) in `scripts/analyze_2_5b_phaseE.py`.
+Full record: `docs/verification/cleanup-final-report.md`.
