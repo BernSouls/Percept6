@@ -3194,8 +3194,23 @@ class Stage1Runner:
             _border = np.concatenate([
                 _enc[:2].ravel(), _enc[-2:].ravel(),
                 _enc[:, :2].ravel(), _enc[:, -2:].ravel()])
-            return float(np.median(_enc[_yi, _xi])
-                         - np.median(_border))
+            # [Cleanup-5] B5 border can't-tell is encoded as the
+            # neutral 0.5 (exact float).  Both medians here were
+            # abstain-dominated (border band is ALL abstain;
+            # anchors near the border abstain too), collapsing
+            # the contrast to exactly 0.0 and deferring slot-0
+            # freeze forever (measured pro cat1: contrast 0.093
+            # at t1 then 0.0 t3+; bank never formed vs baseline
+            # freeze t5).  Exclude abstains from BOTH medians --
+            # can't-tell is absent evidence, in EITHER term; a
+            # side with no measured pixels returns None (witness
+            # absent, never a deferral -- existing semantics).
+            _avals = _enc[_yi, _xi]
+            _avals = _avals[_avals != 0.5]
+            _bvals = _border[_border != 0.5]
+            if not len(_avals) or not len(_bvals):
+                return None
+            return float(np.median(_avals) - np.median(_bvals))
         except Exception:
             return None
 

@@ -202,3 +202,32 @@ def test_b2_proposal_cap_never_exceeds_live():
     import p6ext.runner as R
     src = inspect.getsource(R)
     assert "min(len(_src_ids)" in src
+
+
+def test_freeze_enc_contrast_excludes_border_abstain():
+    """[Cleanup-5] _freeze_enc_contrast excludes B5 exact-0.5
+    abstains from both medians.  Border sample (2px frame edge)
+    abstain-dominated -> measured-only contrast; all-abstain
+    border -> None (witness absent, never defer)."""
+    import types
+    import numpy as np
+    import p6ext.runner as R
+    r = R.Stage1Runner.__new__(R.Stage1Runner)
+    r._image = np.zeros((40, 40, 3), np.uint8)
+    snap = types.SimpleNamespace(anchors=np.array([[20.0, 20.0],
+                                                    [10.0, 30.0]]))
+    # interior 0.9; 2px border 75% abstain 0.5 / 25% measured 0.1
+    enc = np.full((40, 40), 0.9, np.float32)
+    bmask = np.zeros((40, 40), bool)
+    bmask[:2] = bmask[-2:] = True
+    bmask[:, :2] = bmask[:, -2:] = True
+    enc[bmask] = 0.5
+    idx = np.argwhere(bmask)
+    enc[tuple(idx[::4].T)] = 0.1          # 25% measured-open border
+    r._frame_enc_map = lambda arr: enc
+    c = r._freeze_enc_contrast(snap)
+    assert c is not None and abs(c - 0.8) < 1e-6   # 0.9 - 0.1
+    # all-abstain border -> witness absent (pre-fix returned 0.0,
+    # which deferred the freeze forever: pro cat1 bank never formed)
+    r._frame_enc_map = lambda arr: np.full((40, 40), 0.5, np.float32)
+    assert r._freeze_enc_contrast(snap) is None
