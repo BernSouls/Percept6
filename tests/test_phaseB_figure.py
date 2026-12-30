@@ -101,3 +101,21 @@ def test_fb_consistency_abstains_motion():
     legacy = _cbl(img, flow=fwd)                          # no bwd supplied
     assert legacy.available.get("motion_fb") is False
     assert float(legacy.motion[:, 40].mean()) > 0.05
+
+
+# ----------------------------------------------------------- Addendum-6b
+
+def test_thin_ridge_assign_no_isotropic_widening():
+    """[Phase B/Addendum-6b] _thin_ridge_assign samples only
+    along the response-gradient direction: an isolated peak
+    spreads horizontally (gradient direction) but NOT to
+    diagonal neighbours (the retired 21-tap disk pool filled
+    the whole radius-sqrt(5) disk)."""
+    from p6ext.consensus import _thin_ridge_assign
+    out = np.zeros((21, 21)); out[10, 10] = 1.0
+    gx = np.ones((21, 21)); gy = np.zeros((21, 21))   # dir = +x
+    a = _thin_ridge_assign(out, gx, gy)
+    assert a[10, 10] == 1.0
+    assert a[10, 13] == 1.0 and a[10, 7] == 1.0      # along gradient
+    assert a[12, 12] == 0.0 and a[8, 8] == 0.0       # no diagonal bleed
+    assert a[13, 10] == 0.0                          # no cross-gradient bleed

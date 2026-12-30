@@ -268,6 +268,41 @@ def _bank(h: int, w: int) -> GaborBank:
     return bank
 
 
+def _thin_ridge_assign(out: np.ndarray, gx: np.ndarray,
+                       gy: np.ndarray) -> np.ndarray:
+    """[Phase B/Addendum-6b] thin ridge assignment replacing the
+    isotropic 21-tap _RIDGE_POOL disk broadcast.  Bandpass flank
+    peaks sit +-2-3 px from the ridge centreline (which nulls);
+    the old disk max-pool broadcast those peaks to EVERY pixel
+    within radius sqrt(5), merging distinct ridges along
+    diagonals.  Here each pixel samples `out` only along the
+    smoothed-response gradient direction (+-1..3 steps,
+    8-sector quantised; uphill points at the flank peaks
+    through the centreline dip): a centreline pixel still
+    inherits its flank peaks, but assignment no longer widens
+    isotropically or bridges diagonal neighbours off-axis.
+    (An NMS variant was measured and rejected: it broke the
+    centreline-continuity contracts -- z7a/z7b 9 failures.)"""
+    _dirs = ((1, 0), (1, 1), (0, 1), (-1, 1),
+             (-1, 0), (-1, -1), (0, -1), (1, -1))
+    _ang = np.arctan2(gy, gx)
+    _sector = np.mod(np.round(_ang / (np.pi / 4.0)).astype(int), 8)
+    _pad = np.pad(out, 3, mode="edge")
+    _h, _w = out.shape
+    _best = out.copy()
+    for _si, (_dx, _dy) in enumerate(_dirs):
+        _m = _sector == _si
+        if not _m.any():
+            continue
+        for _k in (1, 2, 3):
+            for _sgn in (1, -1):
+                _sx = 3 + _sgn * _k * _dx
+                _sy = 3 + _sgn * _k * _dy
+                _samp = _pad[_sy:_sy + _h, _sx:_sx + _w]
+                _best = np.where(_m & (_samp > _best), _samp, _best)
+    return _best
+
+
 def _activity_lum_both(lum01: np.ndarray,
                        scales: Tuple[int, ...]) -> Tuple[np.ndarray, np.ndarray]:
     """(pooled, pre-pool) activity_lum maps.  The pooled map applies
@@ -308,8 +343,12 @@ def _activity_lum_both(lum01: np.ndarray,
     # +-2-3 px from the ridge, outside radius 1).  The sqrt(5) disk
     # (21 taps vs the square's 25) keeps the axial bridge the
     # centreline needs while shedding the square's far corners.
-    return maximum_filter(out, footprint=_RIDGE_POOL,
-                          mode="reflect"), out
+    # [Phase B/Addendum-6b] replaced by thin directional assignment
+    # along the smoothed response gradient (see
+    # _thin_ridge_assign): uphill points at the flank peaks.
+    _gs = gaussian_filter(out, 2.0, mode="nearest")
+    _gy, _gx = np.gradient(_gs)
+    return _thin_ridge_assign(out, _gx, _gy), out
 
 
 _RIDGE_POOL = (np.mgrid[-2:3, -2:3][0] ** 2
@@ -318,7 +357,10 @@ _RIDGE_POOL = (np.mgrid[-2:3, -2:3][0] ** 2
 (21 taps -- the 5x5 square minus its four (+-2, +-2) corners, the
 longest diagonal merges).  A 3x3 square measured as breaking
 centreline typing (flank peaks at +-2-3 px); this keeps the bridge
-with a smaller support than the audited 5x5 square."""
+with a smaller support than the audited 5x5 square.
+[Phase B/Addendum-6b] RETIRED as the assignment mechanism
+(replaced by _thin_ridge_assign directional sampling); kept only
+as the historical footprint record."""
 
 
 def _activity_col_both(opp: np.ndarray,
@@ -354,9 +396,12 @@ def _activity_col_both(opp: np.ndarray,
                               float(_COL_DENOM_FLOOR))
             act = np.maximum(act, np.abs(centre_s - surround_s) / _den)
         out = np.maximum(out, act)
-    # Same ridge assignment as _activity_lum (bandpass null at centre).
-    return maximum_filter(out, footprint=_RIDGE_POOL,
-                          mode="reflect"), out
+    # Same thin ridge assignment as _activity_lum (bandpass null
+    # at centre) [Phase B/Addendum-6b]; direction from the
+    # smoothed response gradient.
+    _gs = gaussian_filter(out, 2.0, mode="nearest")
+    _gy, _gx = np.gradient(_gs)
+    return _thin_ridge_assign(out, _gx, _gy), out
 
 
 def _lum01(arr: np.ndarray, is_colour: bool) -> np.ndarray:
