@@ -146,6 +146,18 @@ class ConsensusConfig:
     # MOTION_ONLY pixels at 3.7x interior density).
     motion_fb_tol: float = 1.0
     motion_fb_margin: int = 5
+    # [Cleanup-4] periodic-field suppression strength: fraction of
+    # the luminance response removed where the along-gradient
+    # profile contains >= periodic_min_groups distinct ridge groups
+    # (see _periodic_suppress).  DEFAULT 0 (disabled): enabling at
+    # 0.85 measured cat1-unp mean figure IoU 0.542 -> 0.340 -- the
+    # suppressed fur responses are load-bearing WALL pixels for
+    # figure's exterior wall cap (cause MULTI/COLOUR_ONLY &
+    # strength), so typing-level suppression floods growth.  The
+    # lever is kept (pinned on synthetics) for a future wall-aware
+    # redesign; do not enable without re-measuring traces.
+    periodic_strength: float = 0.0
+    periodic_min_groups: int = 4
     ratio_cap: float = 2.0        # per-cue strength-ratio cap
     # [Build Z7c] two-part physical shadow test (see
     # _shadow_likelihood): side-sampling offset along the edge normal,
@@ -311,8 +323,65 @@ def _thin_ridge_assign(out: np.ndarray, gx: np.ndarray,
     return _best
 
 
+def _periodic_suppress(out: np.ndarray, sig: np.ndarray,
+                       strength: float,
+                       min_groups: int) -> np.ndarray:
+    """[Cleanup-4] suppress PERODIC interior firing at response
+    level (separate from ridge assignment).  Dense periodic fields
+    (stripes/fur) make the centre-surround response fire on every
+    period -- measured pre-6b: 52-67% of square-stripe fields above
+    threshold before any pooling.  Discriminator: sample the
+    response along the SIGNAL gradient direction (across the
+    stripes) +-26 px; count distinct ridge groups via anchored
+    greedy NMS (a kept peak suppresses the next 7 samples, so a
+    step's flank pair counts once).  Isolated steps yield 1 group
+    (untouched -- centreline contracts preserved); periodic fields
+    yield >=min_groups and are scaled by (1-strength).  Measured
+    synthetic (min_groups=4): sq-stripe pooled luminance firing
+    p12 0.99->0.27, p16 0.92->0.22, p24 0.91->0.25; isolated step
+    unchanged.  (min_groups=3 suppressed stripes further but broke
+    the z7a texture-seam contract, fam_frac 0.583 < 0.6.)"""
+    if strength <= 0:
+        return out
+    _gs = gaussian_filter(sig, 1.0, mode="nearest")
+    _gy, _gx = np.gradient(_gs)
+    _dirs = ((1, 0), (1, 1), (0, 1), (-1, 1),
+             (-1, 0), (-1, -1), (0, -1), (1, -1))
+    _ang = np.arctan2(_gy, _gx)
+    _sector = np.mod(np.round(_ang / (np.pi / 4.0)).astype(int), 8)
+    _h, _w = out.shape
+    _PAD = 26
+    _pad = np.pad(out, _PAD, mode="edge")
+    _stack = np.empty((2 * _PAD + 1, _h, _w), np.float32)
+    for _si, (_dx, _dy) in enumerate(_dirs):
+        _m = _sector == _si
+        if not _m.any():
+            continue
+        for _j, _k in enumerate(range(-_PAD, _PAD + 1)):
+            _sx = _PAD + _k * _dx
+            _sy = _PAD + _k * _dy
+            _stack[_j] = np.where(
+                _m, _pad[_sy:_sy + _h, _sx:_sx + _w], _stack[_j])
+    _pmax = _stack.max(axis=0)
+    _core = _stack[1:-1]
+    _pk = np.zeros_like(_stack, bool)
+    _pk[1:-1] = ((_core > _stack[:-2]) & (_core >= _stack[2:])
+                 & (_core > 0.6 * _pmax[None]))
+    _grp = np.zeros((_h, _w), int)
+    _blocked = np.zeros((_h, _w), int)
+    for _j in range(2 * _PAD + 1):
+        _take = _pk[_j] & (_blocked == 0)
+        _grp += _take.astype(int)
+        _blocked = np.where(_take, 7, np.maximum(_blocked - 1, 0))
+    return out * np.where(_grp >= int(min_groups),
+                          1.0 - float(strength), 1.0)
+
+
 def _activity_lum_both(lum01: np.ndarray,
-                       scales: Tuple[int, ...]) -> Tuple[np.ndarray, np.ndarray]:
+                       scales: Tuple[int, ...],
+                       periodic_strength: float = 0.85,
+                       periodic_min_groups: int = 4
+                       ) -> Tuple[np.ndarray, np.ndarray]:
     """(pooled, pre-pool) activity_lum maps.  The pooled map applies
     the 5x5 ridge assignment (see _activity_lum); the pre-pool map is
     the raw centre-surround ratio with flank peaks nulling on the
@@ -354,9 +423,17 @@ def _activity_lum_both(lum01: np.ndarray,
     # [Phase B/Addendum-6b] replaced by thin directional assignment
     # along the smoothed response gradient (see
     # _thin_ridge_assign): uphill points at the flank peaks.
-    _gs = gaussian_filter(out, 2.0, mode="nearest")
+    # [Cleanup-4] periodic-field response suppression applies to
+    # the POOLED typing map only; the returned `pre` map always
+    # stays the RAW centre-surround response.  NOTE (measured):
+    # even pooled-only suppression at strength 0.85 flooded figure
+    # growth (cat1 mean IoU 0.542 -> 0.340) by demoting fur
+    # MULTI-walls in the exterior wall cap -- hence cfg default 0.
+    _sup = _periodic_suppress(out, lum01, periodic_strength,
+                              periodic_min_groups)
+    _gs = gaussian_filter(_sup, 2.0, mode="nearest")
     _gy, _gx = np.gradient(_gs)
-    return _thin_ridge_assign(out, _gx, _gy), out
+    return _thin_ridge_assign(_sup, _gx, _gy), out
 
 
 _RIDGE_POOL = (np.mgrid[-2:3, -2:3][0] ** 2
@@ -562,7 +639,9 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     h, w = arr.shape[:2]
     scales = tuple(int(s) for s in cfg.activity_scales)
     lum01 = _lum01(arr, is_colour)
-    g_lum, g_lum_pre = _activity_lum_both(lum01, scales)
+    g_lum, g_lum_pre = _activity_lum_both(
+        lum01, scales, periodic_strength=float(cfg.periodic_strength),
+        periodic_min_groups=int(cfg.periodic_min_groups))
     opp = None
     g_col_pre = None
     if is_colour:

@@ -206,3 +206,35 @@ def test_motion_valid_mask_distinguishes_abstain():
     # flow without bwd -> valid everywhere (legacy, no FB check)
     Lf = _cbl(img, flow=fwd)
     assert bool(Lf.motion_valid.all())
+
+
+def test_periodic_suppression_synthetic_and_default_off():
+    """[Cleanup-4] periodic suppression lever: on synthetic square
+    stripes it cuts pooled luminance firing ~4x while an isolated
+    step is untouched; production default is DISABLED (measured
+    figure flood via wall-cap demotion, cat1 IoU 0.542->0.340)."""
+    import numpy as _np
+    from p6ext.consensus import (ConsensusConfig as _CC,
+                                 compute_boundary_layers as _cbl)
+
+    def _stripes(p):
+        x = _np.arange(128)
+        col = ((x // p) % 2) * 180 + 30
+        return _np.repeat(
+            _np.repeat(col[None, :], 128, axis=0)[:, :, None], 3,
+            axis=2).astype(_np.uint8)
+
+    def _step():
+        im = _np.full((128, 128), 60.0)
+        im[:, 64:] = 210.0
+        return _np.repeat(im[:, :, None], 3, axis=2).astype(_np.uint8)
+
+    assert _CC().periodic_strength == 0.0     # shipped disabled
+    on = _CC(periodic_strength=0.85)
+    off = _CC(periodic_strength=0.0)
+    f_off = float((_cbl(_stripes(12), cfg=off).luminance >= 0.25).mean())
+    f_on = float((_cbl(_stripes(12), cfg=on).luminance >= 0.25).mean())
+    assert f_on < 0.4 * f_off                 # stripes suppressed
+    s_off = float((_cbl(_step(), cfg=off).luminance >= 0.25).mean())
+    s_on = float((_cbl(_step(), cfg=on).luminance >= 0.25).mean())
+    assert abs(s_on - s_off) < 1e-9           # isolated step untouched
