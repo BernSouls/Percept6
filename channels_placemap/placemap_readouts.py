@@ -1306,6 +1306,12 @@ def _sidecar_positions(g) -> Tuple[List[int], np.ndarray]:
     return ids, arr
 
 
+#: [D3a] soft-mode presence rate for _graph_flags (see the calibration
+#: note there): one count reads 0.139, two counts 0.259, against the
+#: downstream 0.2 flag threshold.
+_PRES_SOFT_RATE: float = 0.15
+
+
 def _presence(count: int) -> float:
     """[v2.2] Bounded saturated presence in [0, 1): 1 - exp(-count).
 
@@ -1477,7 +1483,14 @@ def _graph_flags(g, near_ids: Sequence[int], *,
     bw = counts["bo_w"]
     def _pres(cnt: int) -> float:
         if flag_mode == "soft":
-            return float(1.0 - math.exp(-0.25 * max(int(cnt), 0)))
+            # [D3a] calibrated soft rate: the BOUNDARY flag slots are
+            # read against a 0.2 presence threshold downstream, so a
+            # SINGLE nearby node must not cross it (the old 0.25 rate
+            # gave 1-exp(-0.25)=0.221 for cnt=1 -- every place with one
+            # corner/junction in support flagged present).  At 0.15:
+            # cnt=1 -> 0.139 (< 0.2), cnt=2 -> 0.259 (> 0.2): the flag
+            # now requires corroboration by at least two nodes.
+            return float(1.0 - math.exp(-_PRES_SOFT_RATE * max(int(cnt), 0)))
         return _presence(cnt)
     # [Part 4] separate_border_own encoding DELETED (legacy v2-era
     # shift to [0.33, 1.0]); signed [-1, +1] ownership is the sole form.
