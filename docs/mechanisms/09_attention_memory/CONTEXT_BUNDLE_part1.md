@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 09_attention_memory
 
-HEAD: b350997225380e219ad3c13c2fa30b5bfe3f5b40  (commit date 2026-12-31)
+HEAD: d05e4b536356604fa32eae2fb13b3e043a8907f1  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 

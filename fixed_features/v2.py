@@ -272,17 +272,27 @@ class BorderOwnershipLens(HigherLens):
         for r in records:
             # [A4#14] a NaN arc/signed/curvature/strength reached the
             # quantisers and the population through the single reader.
-            vals = (r["arc"], r["signed"], r["curvature"], r["strength"])
+            _nrm = r.get("normal") or (0.0, 0.0)
+            vals = (r["arc"], r["signed"], r["curvature"], r["strength"],
+                    _nrm[0], _nrm[1])
             if not all(math.isfinite(float(v)) for v in vals):
                 self._skipped_nonfinite += 1
                 continue
             signed = float(r["signed"])
+            #: [Commit E/F21] owner-direction unit vector =
+            #: sign(signed) * left-normal (points INTO the figure);
+            #: appended as quantized slots [4]/[5] (8-bin signed,
+            #: decode (q+0.5)/8*2-1).  Legacy 4-slot signatures read
+            #: as vec-absent downstream.
+            _sgn = 1.0 if signed >= 0 else -1.0
             slots = (
                 float(_q_unsigned(float(r["arc"]), 1.0 / 8.0, max_bins=7)),
                 float(_q_signed(signed, max_bins=8)),
                 float(_q_signed(float(r["curvature"]), max_bins=8)),
                 float(_q_unsigned(float(r["strength"]), 1.0 / 8.0,
                                   max_bins=7)),
+                float(_q_signed(_sgn * float(_nrm[0]), max_bins=8)),
+                float(_q_signed(_sgn * float(_nrm[1]), max_bins=8)),
             )
             # [GRADED POPULATION] The CONTINUOUS ownership measurements: the
             # arc position, the SIGNED ownership direction, the signed

@@ -1,14 +1,14 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: b350997225380e219ad3c13c2fa30b5bfe3f5b40  (commit date 2026-12-31)
+HEAD: d05e4b536356604fa32eae2fb13b3e043a8907f1  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `channels_placemap/__init__.py` (0 lines)
-- `channels_placemap/continuity.py` (1736 lines)
-- `channels_placemap/placemap.py` (808 lines)
-- `channels_placemap/placemap_frame.py` (390 lines)
-- `channels_placemap/placemap_readouts.py` (1321 lines)
+- `channels_placemap/continuity.py` (1786 lines)
+- `channels_placemap/placemap.py` (814 lines)
+- `channels_placemap/placemap_frame.py` (426 lines)
+- `channels_placemap/placemap_readouts.py` (1333 lines)
 - `channels_placemap/placemap_v2_precompute.py` (583 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
@@ -101,7 +101,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `channels_placemap/continuity.py:1-1736`
+### `channels_placemap/continuity.py:1-1786`
 
 ```python
 """[M70 / Item 3] Four channel continuity graphs over identical Place IDs.
@@ -168,6 +168,13 @@ COLLINEAR_TURN_MAX: float = math.radians(35.0)
 #: [Build A3] bounded flag trigger for the graded-presence encoding.
 #: Lowered from 0.30 to 0.20 so a single soft detection (1 - exp(-0.25) =
 #: 0.221) is never silently dropped while still rejecting zero.
+#: [Commit E/F21] chord-geometry border-ownership test (see
+#: _emit_boundary).  Measured on synthetic border geometry (crossing
+#: pairs pass, along-border pairs reject; tests/test_commitE_*):
+#: ENABLED with per-pair scalar fallback for vector-less places.
+#: Set False to restore the legacy scalar-sign test everywhere.
+BORDER_OWN_CHORD_TEST: bool = True
+
 FLAG_PRESENT_MIN: float = 0.20
 #: [Build A3] hybrid edge graph: dense local spatial neighbours plus sparse
 #: typed long-range links to feature-similar Places (not O(n^2) all-pairs).
@@ -572,6 +579,12 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     junc = np.asarray([r.boundary[25] for r in pm.readouts])
     border_own = np.asarray([r.boundary[26] for r in pm.readouts],
                             dtype=np.float64)
+    #: [Commit E/F21] per-place owner-direction vectors (Place field;
+    #: (0,0) absent sentinel on legacy maps).
+    own_vec = np.asarray([getattr(p, "border_own_vec", (0.0, 0.0))
+                          for p in pm.places], dtype=np.float64)
+    if own_vec.ndim != 2 or own_vec.shape[1] < 2:
+        own_vec = np.zeros((n, 2), dtype=np.float64)
     t_junc = np.asarray([r.boundary[28] if len(r.boundary) > 28 else 0.0
                          for r in pm.readouts], dtype=np.float64)
     vertex_junc = np.asarray([r.boundary[29] if len(r.boundary) > 29 else 0.0
@@ -776,7 +789,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                    chord, tang, coh_place, corner, junc, curv,
                                    z_bnd, kernel_mode, term=term, t_junc=t_junc,
                                    vertex_junc=vertex_junc,
-                                   border_own=border_own)
+                                   border_own=border_own,
+                                   border_vec=own_vec)
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
@@ -1075,7 +1089,7 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
 def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                    junc, curv, z_bnd, kernel_mode: str = KERNEL_MODE,
                    term=None, t_junc=None, border_own=None, vertex_junc=None,
-                   temp: Optional[float] = None) -> None:
+                   temp: Optional[float] = None, border_vec=None) -> None:
     """BOUNDARY typed edge (v2.1).
 
     Order: true pairwise continuity geometry FIRST (collinear / cocircular /
@@ -1119,9 +1133,38 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
             # (bo_sign=+1: oa >= thresh, ob <= -thresh) already
             # assumes.  Same-sign emission here starved that
             # consumer of every edge it could fire on.
-            if (abs(bo_i) >= 0.15 and abs(bo_j) >= 0.15 and bo_i * bo_j < 0.0
-                    and gap_n <= 2.0):
-                own_mean = 0.5 * (abs(bo_i) + abs(bo_j))
+            #
+            # [Commit E/F21] CHORD-GEOMETRY test (when both places
+            # carry an owner-direction vector): the chord must cross
+            # the border -- projections p1 = v_i.chord_hat (figure
+            # side of j w.r.t. i's tangent line, sign-flipped) and
+            # p2 = -v_j.chord_hat must DISAGREE about which endpoint
+            # is on the figure side.  Along-border pairs (chord
+            # parallel to the border, both projections ~0) reject --
+            # the scalar test cannot distinguish them (its sign is
+            # travel-relative).  Per-pair fallback to the scalar test
+            # when either vector is absent/weak (|v| < 0.15).
+            _bo_pass = False
+            _own_mean_v = 0.5 * (abs(bo_i) + abs(bo_j))
+            if BORDER_OWN_CHORD_TEST and border_vec is not None:
+                _vi = np.asarray(border_vec[i], dtype=np.float64)
+                _vj = np.asarray(border_vec[j], dtype=np.float64)
+                _ni = float(np.hypot(_vi[0], _vi[1])) if _vi.size >= 2 else 0.0
+                _nj = float(np.hypot(_vj[0], _vj[1])) if _vj.size >= 2 else 0.0
+                if _ni >= 0.15 and _nj >= 0.15:
+                    _chx, _chy = math.cos(chord), math.sin(chord)
+                    _p1 = float(_vi[0] * _chx + _vi[1] * _chy)
+                    _p2 = float(-(_vj[0] * _chx + _vj[1] * _chy))
+                    _bo_pass = ((_p1 > 0.15) != (_p2 > 0.15))
+                    _own_mean_v = 0.5 * (_ni + _nj)
+                else:
+                    _bo_pass = (abs(bo_i) >= 0.15 and abs(bo_j) >= 0.15
+                                and bo_i * bo_j < 0.0)
+            else:
+                _bo_pass = (abs(bo_i) >= 0.15 and abs(bo_j) >= 0.15
+                            and bo_i * bo_j < 0.0)
+            if _bo_pass and gap_n <= 2.0:
+                own_mean = _own_mean_v
                 _push(out, agr_b * decay * (0.5 + 0.5 * own_mean), i, j,
                       "border_ownership", bearing, dist,
                       extra=((("border_own_i", bo_i), ("border_own_j", bo_j),
@@ -1133,7 +1176,14 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
         if t_junc is not None:
             tj = max(float(t_junc[i]), float(t_junc[j]))
             bo_abs = 0.0
-            if border_own is not None:
+            if border_vec is not None:
+                #: [Commit E/F21] vector magnitudes replace scalar abs
+                _vi2 = np.asarray(border_vec[i], dtype=np.float64)
+                _vj2 = np.asarray(border_vec[j], dtype=np.float64)
+                if _vi2.size >= 2 and _vj2.size >= 2:
+                    bo_abs = max(float(np.hypot(_vi2[0], _vi2[1])),
+                                 float(np.hypot(_vj2[0], _vj2[1])))
+            if bo_abs == 0.0 and border_own is not None:
                 bo_abs = max(abs(float(border_own[i])),
                              abs(float(border_own[j])))
             #: [Commit B/F22] occluder-gap + BOTH-endpoint

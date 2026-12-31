@@ -1,13 +1,13 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: b350997225380e219ad3c13c2fa30b5bfe3f5b40  (commit date 2026-12-31)
+HEAD: d05e4b536356604fa32eae2fb13b3e043a8907f1  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `contracts/__init__.py` (0 lines)
 - `contracts/_text.py` (800 lines)
 - `contracts/concept_graph.py` (269 lines)
-- `contracts/contracts.py` (877 lines)
+- `contracts/contracts.py` (888 lines)
 - `contracts/digests.py` (27 lines)
 - `contracts/geometry_ops.py` (44 lines)
 - `contracts/graded_features.py` (90 lines)
@@ -77,13 +77,13 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 43: `caller:attention_memory/attention_wiring.py:98`
 - block 44: `caller:channels_placemap/continuity.py:1`
 - block 45: `caller:channels_placemap/continuity.py:20`
-- block 46: `caller:channels_placemap/continuity.py:137`
+- block 46: `caller:channels_placemap/continuity.py:144`
 - block 47: `caller:channels_placemap/placemap.py:1`
 - block 48: `caller:channels_placemap/placemap.py:16`
 - block 49: `caller:channels_placemap/placemap.py:51`
 - block 50: `caller:channels_placemap/placemap_frame.py:3`
-- block 51: `caller:channels_placemap/placemap_frame.py:142`
-- block 52: `caller:channels_placemap/placemap_frame.py:334`
+- block 51: `caller:channels_placemap/placemap_frame.py:143`
+- block 52: `caller:channels_placemap/placemap_frame.py:370`
 - block 53: `caller:channels_placemap/placemap_readouts.py:2`
 - block 54: `caller:channels_placemap/placemap_readouts.py:143`
 - block 55: `caller:channels_placemap/placemap_readouts.py:172`
@@ -1217,7 +1217,7 @@ class ConceptGraph:
 
 ```
 
-### `contracts/contracts.py:1-877`
+### `contracts/contracts.py:1-888`
 
 ```python
 """[M70] Typed immutable contracts: Place, PlaceReadouts, GeometryEdge,
@@ -1592,6 +1592,12 @@ class Place:
     #: (corner/junction/border_own/t_junction/vertex_junction/termination).
     #: Empty for v1 so the v1 serialized schema is byte-identical.
     edge_flags: Tuple[Tuple[str, float], ...] = ()
+    #: [Commit E/F21] mean border-ownership OWNER-DIRECTION vector
+    #: (unit-ish; magnitude = strength-weighted coherence, (0,0) =
+    #: absent).  The scalar BOUNDARY[26] keeps its legacy slot; this
+    #: vector is the geometric quantity the chord tests consume.
+    #: Serialized with a (0,0) fallback for older artifacts.
+    border_own_vec: Tuple[float, float] = (0.0, 0.0)
 
     def __post_init__(self) -> None:
         for name in ("place_id", "view_id", "object_id"):
@@ -1602,6 +1608,8 @@ class Place:
             raise ValueError("landmark %r not in %r" % (self.landmark, LANDMARK_FAMILIES))
         object.__setattr__(self, "anchor", _f2(self.anchor, "anchor"))
         object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
+        object.__setattr__(self, "border_own_vec",
+                           _f2(self.border_own_vec, "border_own_vec"))
         ext = _finite(self.extent, "extent")
         if ext <= 0.0:
             raise ValueError("extent must be > 0, got %r" % (ext,))
@@ -1650,6 +1658,7 @@ class Place:
             "z": self.z, "sigma_z": self.sigma_z,
             "observable_z": self.observable_z,
             "figure_weight": self.figure_weight,
+            "border_own_vec": list(self.border_own_vec),
         }
         #: v1 keeps the exact old serialization; v2 side-car flags are added
         #: only when present (atomic v2 metadata, no v1 schema break).
@@ -1674,7 +1683,9 @@ class Place:
                                      "observable_z must be a JSON boolean"))),
                    figure_weight=float(d.get("figure_weight", 1.0)),
                    edge_flags=tuple((str(k), float(v)) for k, v in
-                                    (d.get("edge_flags") or ())))
+                                    (d.get("edge_flags") or ())),
+                   border_own_vec=tuple(d.get("border_own_vec")
+                                        or (0.0, 0.0)))
 
 
 @dataclass(frozen=True)

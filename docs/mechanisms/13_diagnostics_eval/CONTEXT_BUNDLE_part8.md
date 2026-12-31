@@ -1600,7 +1600,7 @@ class MemoryAttention:
         return cand.anchors[ps.cand_idx[sel]], pair_cos[sel]
 ```
 
-### `channels_placemap/continuity.py:299-807` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:306-821` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1773,6 +1773,12 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     junc = np.asarray([r.boundary[25] for r in pm.readouts])
     border_own = np.asarray([r.boundary[26] for r in pm.readouts],
                             dtype=np.float64)
+    #: [Commit E/F21] per-place owner-direction vectors (Place field;
+    #: (0,0) absent sentinel on legacy maps).
+    own_vec = np.asarray([getattr(p, "border_own_vec", (0.0, 0.0))
+                          for p in pm.places], dtype=np.float64)
+    if own_vec.ndim != 2 or own_vec.shape[1] < 2:
+        own_vec = np.zeros((n, 2), dtype=np.float64)
     t_junc = np.asarray([r.boundary[28] if len(r.boundary) > 28 else 0.0
                          for r in pm.readouts], dtype=np.float64)
     vertex_junc = np.asarray([r.boundary[29] if len(r.boundary) > 29 else 0.0
@@ -1977,7 +1983,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                    chord, tang, coh_place, corner, junc, curv,
                                    z_bnd, kernel_mode, term=term, t_junc=t_junc,
                                    vertex_junc=vertex_junc,
-                                   border_own=border_own)
+                                   border_own=border_own,
+                                   border_vec=own_vec)
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,

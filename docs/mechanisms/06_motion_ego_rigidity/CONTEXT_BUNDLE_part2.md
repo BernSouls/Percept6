@@ -1384,7 +1384,7 @@ PLACE_MIN: int = 100
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:510-560` — class `GeometryEdge`
+### `contracts/contracts.py:521-571` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -1440,7 +1440,7 @@ class GeometryEdge:
                    extra=tuple(tuple(p) for p in d.get("extra", ())))
 ```
 
-### `contracts/contracts.py:336-455` — class `Place`
+### `contracts/contracts.py:336-466` — class `Place`
 
 ```python
 class Place:
@@ -1480,6 +1480,12 @@ class Place:
     #: (corner/junction/border_own/t_junction/vertex_junction/termination).
     #: Empty for v1 so the v1 serialized schema is byte-identical.
     edge_flags: Tuple[Tuple[str, float], ...] = ()
+    #: [Commit E/F21] mean border-ownership OWNER-DIRECTION vector
+    #: (unit-ish; magnitude = strength-weighted coherence, (0,0) =
+    #: absent).  The scalar BOUNDARY[26] keeps its legacy slot; this
+    #: vector is the geometric quantity the chord tests consume.
+    #: Serialized with a (0,0) fallback for older artifacts.
+    border_own_vec: Tuple[float, float] = (0.0, 0.0)
 
     def __post_init__(self) -> None:
         for name in ("place_id", "view_id", "object_id"):
@@ -1490,6 +1496,8 @@ class Place:
             raise ValueError("landmark %r not in %r" % (self.landmark, LANDMARK_FAMILIES))
         object.__setattr__(self, "anchor", _f2(self.anchor, "anchor"))
         object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
+        object.__setattr__(self, "border_own_vec",
+                           _f2(self.border_own_vec, "border_own_vec"))
         ext = _finite(self.extent, "extent")
         if ext <= 0.0:
             raise ValueError("extent must be > 0, got %r" % (ext,))
@@ -1538,6 +1546,7 @@ class Place:
             "z": self.z, "sigma_z": self.sigma_z,
             "observable_z": self.observable_z,
             "figure_weight": self.figure_weight,
+            "border_own_vec": list(self.border_own_vec),
         }
         #: v1 keeps the exact old serialization; v2 side-car flags are added
         #: only when present (atomic v2 metadata, no v1 schema break).
@@ -1562,10 +1571,12 @@ class Place:
                                      "observable_z must be a JSON boolean"))),
                    figure_weight=float(d.get("figure_weight", 1.0)),
                    edge_flags=tuple((str(k), float(v)) for k, v in
-                                    (d.get("edge_flags") or ())))
+                                    (d.get("edge_flags") or ())),
+                   border_own_vec=tuple(d.get("border_own_vec")
+                                        or (0.0, 0.0)))
 ```
 
-### `contracts/contracts.py:778-877` — class `PlaceMap`
+### `contracts/contracts.py:789-888` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1670,7 +1681,7 @@ class PlaceMap:
                    colour_constancy=d.get("colour_constancy", "none"))
 ```
 
-### `contracts/contracts.py:459-506` — class `PlaceReadouts`
+### `contracts/contracts.py:470-517` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -1723,7 +1734,7 @@ class PlaceReadouts:
         return out
 ```
 
-### `contracts/contracts.py:635-719` — class `SharedAlignment`
+### `contracts/contracts.py:646-730` — class `SharedAlignment`
 
 ```python
 class SharedAlignment:
@@ -2626,38 +2637,4 @@ from similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 
 def harness_profile():
     """Same construction as tests/dense_harness.profile() (the shared
-```
-
-### caller `scripts/pc_eval_video.py:253-281` (references `orbit_depth`)
-
-```python
-    h, w = gray.shape[:2]
-    b = max(1, min(band, h // 4, w // 4))
-    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
-    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
-    mag = np.hypot(gx, gy)
-    m = np.zeros((h, w), bool)
-    m[:b] = m[-b:] = True
-    m[:, :b] = m[:, -b:] = True
-    frac = float((mag[m] > grad_thresh).mean())
-    return frac >= min_frac, frac
-
-
-# ---------------------------------------------------------- [Build U]
-# Real triangulated geometry modes.  Depths fed to the runner come
-# ONLY from dorsal.orbit_depth triangulations of real correspondences
-# (match_pair at enrollment; LK two-step tracks per step) under
-# explicitly-labelled camera models:
-#   mode "herz": real calibrated EPFL poses (.png.P), loaded through
-#                camera_adapter.CameraTable.from_colmap_txt.
-#   mode "ring": COIL-20 turntable ring assumption (5deg steps,
-#                stated radius/focal; sign probed, see t-results).
-# orbit_depth returns ORTHOGRAPHIC signed depths (px rel. centroid);
-# conversion to the runner's metric camera depth uses a scale/shift
-# fit: Herz via DLT triangulation under the real P matrices on the
-# enrollment pairs; ring via the stated model (a=D, b=+-D/f).
-
-
-def _rq_from_P(P):
-    """P (3x4) -> (K, R_wc, C) with K upper-triangular, det(R)=+1."""
 ```

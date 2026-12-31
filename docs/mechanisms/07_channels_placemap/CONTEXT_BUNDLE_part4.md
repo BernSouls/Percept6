@@ -1,3 +1,9 @@
+### `contracts/contracts.py:86-86` — const `READOUT_DIMS`
+
+```python
+READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
+```
+
 ### `contracts/contracts.py:138-158` — const `READOUT_SCALES`
 
 ```python

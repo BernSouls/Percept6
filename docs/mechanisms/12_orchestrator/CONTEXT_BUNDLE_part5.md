@@ -1,4 +1,4 @@
-### `channels_placemap/continuity.py:299-807` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:306-821` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -171,6 +171,12 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     junc = np.asarray([r.boundary[25] for r in pm.readouts])
     border_own = np.asarray([r.boundary[26] for r in pm.readouts],
                             dtype=np.float64)
+    #: [Commit E/F21] per-place owner-direction vectors (Place field;
+    #: (0,0) absent sentinel on legacy maps).
+    own_vec = np.asarray([getattr(p, "border_own_vec", (0.0, 0.0))
+                          for p in pm.places], dtype=np.float64)
+    if own_vec.ndim != 2 or own_vec.shape[1] < 2:
+        own_vec = np.zeros((n, 2), dtype=np.float64)
     t_junc = np.asarray([r.boundary[28] if len(r.boundary) > 28 else 0.0
                          for r in pm.readouts], dtype=np.float64)
     vertex_junc = np.asarray([r.boundary[29] if len(r.boundary) > 29 else 0.0
@@ -375,7 +381,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                    chord, tang, coh_place, corner, junc, curv,
                                    z_bnd, kernel_mode, term=term, t_junc=t_junc,
                                    vertex_junc=vertex_junc,
-                                   border_own=border_own)
+                                   border_own=border_own,
+                                   border_vec=own_vec)
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
@@ -512,7 +519,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `channels_placemap/continuity.py:1606-1736` — def `extract_form_cues`
+### `channels_placemap/continuity.py:1656-1786` — def `extract_form_cues`
 
 ```python
 def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.15,
@@ -648,7 +655,7 @@ def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.1
     return out, FormCueSummary(**flat, n_texture_order_edges=len(tex)), tuple(tex)
 ```
 
-### `channels_placemap/placemap.py:73-770` — def `build_place_map`
+### `channels_placemap/placemap.py:73-776` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -1294,7 +1301,11 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                               support_r=support_r)
         fw = _place_figure_weight(fig_map, uniform_border, x, y,
                                    support_r, _flags["border_own"],
-                                   interior_map=interior_map)
+                                   interior_map=interior_map,
+                                   border_own_vec=_flags.get(
+                                       "border_own_vec", (0.0, 0.0)),
+                                   centroid=(float(centroid[0]),
+                                             float(centroid[1])))
         #: [audit 1B] theta is the OBJECT-CENTERED angle everywhere; only
         #: frame_angle may fall back to gradient polarity near the centroid.
         #: Overwriting theta with phi there corrupted STRUCTURE's
@@ -1314,7 +1325,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                       extent=extent, frame_angle=phi, r_norm=r_norm,
                       theta=theta, curvature_norm=curv_norm,
                       n_rings=N_RINGS, n_sectors=N_SECTORS,
-                      figure_weight=fw, edge_flags=edge_flags)
+                      figure_weight=fw, edge_flags=edge_flags,
+                      border_own_vec=tuple(_flags.get(
+                          "border_own_vec", (0.0, 0.0))))
         reads.append(_readouts_for(
             place=place, grey=grey, grad_mag=grad_mag,
             L=L_map, A=A_map, B=B_map, act_map=act_map,
@@ -1602,7 +1615,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:778-877` — class `PlaceMap`
+### `contracts/contracts.py:789-888` — class `PlaceMap`
 
 ```python
 class PlaceMap:

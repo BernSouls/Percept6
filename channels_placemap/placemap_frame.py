@@ -152,7 +152,8 @@ def _weighted_object_frame(points: np.ndarray, weights: np.ndarray
 def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
                          x: float, y: float, support_r: float,
                          border_own: float = 0.0,
-                         interior_map: Optional[np.ndarray] = None) -> float:
+                         interior_map: Optional[np.ndarray] = None,
+                         border_own_vec=None, centroid=None) -> float:
     """Soft mean figure map in the Place support disk.
 
     When the frame backdrop is uniform, the map's disk mean is combined with
@@ -203,6 +204,27 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
             own = 0.0
         if not math.isfinite(own):
             own = 0.0
+        #: [Commit E/F21] chord-geometry ownership: when the owner-
+        #: direction VECTOR is available, the scalar (travel-relative
+        #: sign, geometrically mushy across fragments) is replaced by
+        #: its projection onto the place->centroid direction: owner
+        #: pointing centroid-ward = figure side.  Falls back to the
+        #: scalar test when no vector/centroid is supplied.
+        if border_own_vec is not None and centroid is not None:
+            try:
+                _vx, _vy = float(border_own_vec[0]), float(border_own_vec[1])
+                _dx = float(centroid[0]) - float(x)
+                _dy = float(centroid[1]) - float(y)
+                _dn = math.hypot(_dx, _dy)
+                if _dn > 1e-9 and math.isfinite(_vx) and math.isfinite(_vy):
+                    _proj = (_vx * _dx + _vy * _dy) / _dn
+                    if abs(_proj) > 0.125:
+                        return float(np.clip(
+                            0.7 * enc_disk + 0.3 * (0.5 + 0.5 * _proj),
+                            0.0, 1.0))
+                    return float(np.clip(enc_disk, 0.0, 1.0))
+            except (TypeError, ValueError, IndexError):
+                pass
         if abs(own) > 0.125:
             return float(np.clip(
                 0.7 * enc_disk + 0.3 * (0.5 + 0.5 * own), 0.0, 1.0))
@@ -221,6 +243,20 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
         vals = fig_map[y0:y1, x0:x1][disk]
         base = float(vals.mean()) if vals.size else 1.0
     own = float(np.clip(border_own, -1.0, 1.0))
+    #: [Commit E/F21] uniform branch: same vector projection
+    #: replacing the travel-relative scalar when available.
+    if border_own_vec is not None and centroid is not None:
+        try:
+            _vx, _vy = float(border_own_vec[0]), float(border_own_vec[1])
+            _dx = float(centroid[0]) - float(x)
+            _dy = float(centroid[1]) - float(y)
+            _dn = math.hypot(_dx, _dy)
+            if _dn > 1e-9 and math.isfinite(_vx) and math.isfinite(_vy):
+                own = (_vx * _dx + _vy * _dy) / _dn
+                if not math.isfinite(own):
+                    own = float(np.clip(border_own, -1.0, 1.0))
+        except (TypeError, ValueError, IndexError):
+            pass
     if abs(own) > 1e-9:
         own_w = 0.5 + 0.5 * own
         base = 0.75 * base + 0.25 * own_w

@@ -1,4 +1,4 @@
-### `channels_placemap/placemap.py:73-770` — def `build_place_map`
+### `channels_placemap/placemap.py:73-776` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -644,7 +644,11 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                               support_r=support_r)
         fw = _place_figure_weight(fig_map, uniform_border, x, y,
                                    support_r, _flags["border_own"],
-                                   interior_map=interior_map)
+                                   interior_map=interior_map,
+                                   border_own_vec=_flags.get(
+                                       "border_own_vec", (0.0, 0.0)),
+                                   centroid=(float(centroid[0]),
+                                             float(centroid[1])))
         #: [audit 1B] theta is the OBJECT-CENTERED angle everywhere; only
         #: frame_angle may fall back to gradient polarity near the centroid.
         #: Overwriting theta with phi there corrupted STRUCTURE's
@@ -664,7 +668,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                       extent=extent, frame_angle=phi, r_norm=r_norm,
                       theta=theta, curvature_norm=curv_norm,
                       n_rings=N_RINGS, n_sectors=N_SECTORS,
-                      figure_weight=fw, edge_flags=edge_flags)
+                      figure_weight=fw, edge_flags=edge_flags,
+                      border_own_vec=tuple(_flags.get(
+                          "border_own_vec", (0.0, 0.0))))
         reads.append(_readouts_for(
             place=place, grey=grey, grad_mag=grad_mag,
             L=L_map, A=A_map, B=B_map, act_map=act_map,
@@ -701,7 +707,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     border_uniform=bool(uniform_border))
 ```
 
-### `channels_placemap/placemap_frame.py:230-247` — def `_in_region`
+### `channels_placemap/placemap_frame.py:266-283` — def `_in_region`
 
 ```python
 def _in_region(pts: np.ndarray, region: Optional[Sequence[float]]) -> np.ndarray:
@@ -736,7 +742,7 @@ CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__
 COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
 ```
 
-### `contracts/contracts.py:564-610` — class `ChannelGeometry`
+### `contracts/contracts.py:575-621` — class `ChannelGeometry`
 
 ```python
 class ChannelGeometry:
@@ -788,7 +794,7 @@ class ChannelGeometry:
                    edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
 ```
 
-### `contracts/contracts.py:510-560` — class `GeometryEdge`
+### `contracts/contracts.py:521-571` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -856,7 +862,7 @@ KERNEL_MODE: str = "per_dim"
 KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
 ```
 
-### `contracts/contracts.py:778-877` — class `PlaceMap`
+### `contracts/contracts.py:789-888` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1001,7 +1007,7 @@ READOUT_TEMPERATURE: Dict[str, float] = {
 }
 ```
 
-### `contracts/contracts.py:635-719` — class `SharedAlignment`
+### `contracts/contracts.py:646-730` — class `SharedAlignment`
 
 ```python
 class SharedAlignment:

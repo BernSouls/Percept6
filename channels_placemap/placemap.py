@@ -713,7 +713,11 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                               support_r=support_r)
         fw = _place_figure_weight(fig_map, uniform_border, x, y,
                                    support_r, _flags["border_own"],
-                                   interior_map=interior_map)
+                                   interior_map=interior_map,
+                                   border_own_vec=_flags.get(
+                                       "border_own_vec", (0.0, 0.0)),
+                                   centroid=(float(centroid[0]),
+                                             float(centroid[1])))
         #: [audit 1B] theta is the OBJECT-CENTERED angle everywhere; only
         #: frame_angle may fall back to gradient polarity near the centroid.
         #: Overwriting theta with phi there corrupted STRUCTURE's
@@ -733,7 +737,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                       extent=extent, frame_angle=phi, r_norm=r_norm,
                       theta=theta, curvature_norm=curv_norm,
                       n_rings=N_RINGS, n_sectors=N_SECTORS,
-                      figure_weight=fw, edge_flags=edge_flags)
+                      figure_weight=fw, edge_flags=edge_flags,
+                      border_own_vec=tuple(_flags.get(
+                          "border_own_vec", (0.0, 0.0))))
         reads.append(_readouts_for(
             place=place, grey=grey, grad_mag=grad_mag,
             L=L_map, A=A_map, B=B_map, act_map=act_map,

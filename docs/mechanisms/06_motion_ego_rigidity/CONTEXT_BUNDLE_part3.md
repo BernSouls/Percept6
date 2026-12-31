@@ -1,3 +1,37 @@
+### caller `scripts/pc_eval_video.py:253-281` (references `orbit_depth`)
+
+```python
+    h, w = gray.shape[:2]
+    b = max(1, min(band, h // 4, w // 4))
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    mag = np.hypot(gx, gy)
+    m = np.zeros((h, w), bool)
+    m[:b] = m[-b:] = True
+    m[:, :b] = m[:, -b:] = True
+    frac = float((mag[m] > grad_thresh).mean())
+    return frac >= min_frac, frac
+
+
+# ---------------------------------------------------------- [Build U]
+# Real triangulated geometry modes.  Depths fed to the runner come
+# ONLY from dorsal.orbit_depth triangulations of real correspondences
+# (match_pair at enrollment; LK two-step tracks per step) under
+# explicitly-labelled camera models:
+#   mode "herz": real calibrated EPFL poses (.png.P), loaded through
+#                camera_adapter.CameraTable.from_colmap_txt.
+#   mode "ring": COIL-20 turntable ring assumption (5deg steps,
+#                stated radius/focal; sign probed, see t-results).
+# orbit_depth returns ORTHOGRAPHIC signed depths (px rel. centroid);
+# conversion to the runner's metric camera depth uses a scale/shift
+# fit: Herz via DLT triangulation under the real P matrices on the
+# enrollment pairs; ring via the stated model (a=D, b=+-D/f).
+
+
+def _rq_from_P(P):
+    """P (3x4) -> (K, R_wc, C) with K upper-triangular, det(R)=+1."""
+```
+
 ### caller `attention_memory/adapters.py:1-17` (references `AnchorResult`)
 
 ```python

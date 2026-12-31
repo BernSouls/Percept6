@@ -2029,7 +2029,7 @@ SURFACE_ACT_STEP_MIN: float = 0.05
 #: ETH-80 v2 maps: |dRough| med 0.052 / p75 0.099 (the shared 0.10 sits
 ```
 
-### caller `channels_placemap/continuity.py:137-165` (references `TWO_PI`)
+### caller `channels_placemap/continuity.py:144-172` (references `TWO_PI`)
 
 ```python
 #: designation + sampling for the cross-view discrimination gate.
@@ -2185,10 +2185,9 @@ def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
     backdrop itself, 1 = clearly different (figure/interior).  On a cluttered
 ```
 
-### caller `channels_placemap/placemap_frame.py:142-170` (references `Place`)
+### caller `channels_placemap/placemap_frame.py:143-171` (references `Place`)
 
 ```python
-    c = np.sum(pts * wts[:, None], axis=0) / tot
     r = np.linalg.norm(pts - c, axis=1)
     order = np.argsort(r, kind="mergesort")
     cum = np.cumsum(wts[order]) / tot
@@ -2201,7 +2200,8 @@ def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
 def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
                          x: float, y: float, support_r: float,
                          border_own: float = 0.0,
-                         interior_map: Optional[np.ndarray] = None) -> float:
+                         interior_map: Optional[np.ndarray] = None,
+                         border_own_vec=None, centroid=None) -> float:
     """Soft mean figure map in the Place support disk.
 
     When the frame backdrop is uniform, the map's disk mean is combined with
@@ -2219,7 +2219,7 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
     descriptors or edge weights.
 ```
 
-### caller `channels_placemap/placemap_frame.py:334-362` (references `PlaceMap`)
+### caller `channels_placemap/placemap_frame.py:370-398` (references `PlaceMap`)
 
 ```python
         centroid, _extent, core_r = object_frame(frame_pts2)

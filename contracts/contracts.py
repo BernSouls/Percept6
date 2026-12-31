@@ -370,6 +370,12 @@ class Place:
     #: (corner/junction/border_own/t_junction/vertex_junction/termination).
     #: Empty for v1 so the v1 serialized schema is byte-identical.
     edge_flags: Tuple[Tuple[str, float], ...] = ()
+    #: [Commit E/F21] mean border-ownership OWNER-DIRECTION vector
+    #: (unit-ish; magnitude = strength-weighted coherence, (0,0) =
+    #: absent).  The scalar BOUNDARY[26] keeps its legacy slot; this
+    #: vector is the geometric quantity the chord tests consume.
+    #: Serialized with a (0,0) fallback for older artifacts.
+    border_own_vec: Tuple[float, float] = (0.0, 0.0)
 
     def __post_init__(self) -> None:
         for name in ("place_id", "view_id", "object_id"):
@@ -380,6 +386,8 @@ class Place:
             raise ValueError("landmark %r not in %r" % (self.landmark, LANDMARK_FAMILIES))
         object.__setattr__(self, "anchor", _f2(self.anchor, "anchor"))
         object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
+        object.__setattr__(self, "border_own_vec",
+                           _f2(self.border_own_vec, "border_own_vec"))
         ext = _finite(self.extent, "extent")
         if ext <= 0.0:
             raise ValueError("extent must be > 0, got %r" % (ext,))
@@ -428,6 +436,7 @@ class Place:
             "z": self.z, "sigma_z": self.sigma_z,
             "observable_z": self.observable_z,
             "figure_weight": self.figure_weight,
+            "border_own_vec": list(self.border_own_vec),
         }
         #: v1 keeps the exact old serialization; v2 side-car flags are added
         #: only when present (atomic v2 metadata, no v1 schema break).
@@ -452,7 +461,9 @@ class Place:
                                      "observable_z must be a JSON boolean"))),
                    figure_weight=float(d.get("figure_weight", 1.0)),
                    edge_flags=tuple((str(k), float(v)) for k, v in
-                                    (d.get("edge_flags") or ())))
+                                    (d.get("edge_flags") or ())),
+                   border_own_vec=tuple(d.get("border_own_vec")
+                                        or (0.0, 0.0)))
 
 
 @dataclass(frozen=True)

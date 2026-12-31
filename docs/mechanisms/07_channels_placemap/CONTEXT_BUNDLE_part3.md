@@ -1,4 +1,4 @@
-### `channels_placemap/placemap_readouts.py:1-1321`
+### `channels_placemap/placemap_readouts.py:1-1333`
 
 ```python
 """Per-place channel readouts for the place map (extracted Step 3).
@@ -1136,7 +1136,7 @@ def _graph_flags(g, near_ids: Sequence[int], *,
     ``s[1].class_`` is only a fallback for generic/synthetic signatures.
     """
     counts = {"corner": 0, "junction": 0, "border_own": 0, "n": 0,
-              "bo_w": 0.0, "bo_sum": 0.0,
+              "bo_w": 0.0, "bo_sum": 0.0, "bo_vx": 0.0, "bo_vy": 0.0,
               "t_junction": 0, "vertex_junction": 0, "termination": 0}
     for u in near_ids:
         s = g.sigs.get(int(u))
@@ -1178,6 +1178,14 @@ def _graph_flags(g, near_ids: Sequence[int], *,
                             if len(q) >= 4 else 1.0)
                 counts["bo_sum"] += signed * strength
                 counts["bo_w"] += strength
+                #: [Commit E/F21] owner-direction vector (quantized
+                #: slots [4]/[5], 8-bin signed; absent on legacy
+                #: 4-slot signatures -> contributes nothing).
+                if len(q) >= 6:
+                    counts["bo_vx"] += (((float(q[4]) + 0.5) / 8.0
+                                         * 2.0 - 1.0) * strength)
+                    counts["bo_vy"] += (((float(q[5]) + 0.5) / 8.0
+                                         * 2.0 - 1.0) * strength)
     #: [Build C1] observation-owned junction geometry side-cars.  The graph
     #: minted T-junction contact points and Y/L/ARROW vertex junctions are
     #: read-only positions (not anchor_of_node entries); count the ones whose
@@ -1221,7 +1229,11 @@ def _graph_flags(g, near_ids: Sequence[int], *,
             "t_junction": _pres(counts["t_junction"]),
             "vertex_junction": _pres(counts["vertex_junction"]),
             "termination": _pres(counts["termination"]),
-            "border_own": bo_val}
+            "border_own": bo_val,
+            #: [Commit E/F21] mean owner-direction vector (unit-ish;
+            #: magnitude <= 1; (0,0) when no vector slots present).
+            "border_own_vec": ((counts["bo_vx"] / bw, counts["bo_vy"] / bw)
+                               if bw > 1e-12 else (0.0, 0.0))}
 
 
 def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
@@ -1926,7 +1938,7 @@ CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__
 COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
 ```
 
-### `contracts/contracts.py:564-610` — class `ChannelGeometry`
+### `contracts/contracts.py:575-621` — class `ChannelGeometry`
 
 ```python
 class ChannelGeometry:
@@ -1978,7 +1990,7 @@ class ChannelGeometry:
                    edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
 ```
 
-### `contracts/contracts.py:510-560` — class `GeometryEdge`
+### `contracts/contracts.py:521-571` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -2046,7 +2058,7 @@ KERNEL_MODE: str = "per_dim"
 KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
 ```
 
-### `contracts/contracts.py:336-455` — class `Place`
+### `contracts/contracts.py:336-466` — class `Place`
 
 ```python
 class Place:
@@ -2086,6 +2098,12 @@ class Place:
     #: (corner/junction/border_own/t_junction/vertex_junction/termination).
     #: Empty for v1 so the v1 serialized schema is byte-identical.
     edge_flags: Tuple[Tuple[str, float], ...] = ()
+    #: [Commit E/F21] mean border-ownership OWNER-DIRECTION vector
+    #: (unit-ish; magnitude = strength-weighted coherence, (0,0) =
+    #: absent).  The scalar BOUNDARY[26] keeps its legacy slot; this
+    #: vector is the geometric quantity the chord tests consume.
+    #: Serialized with a (0,0) fallback for older artifacts.
+    border_own_vec: Tuple[float, float] = (0.0, 0.0)
 
     def __post_init__(self) -> None:
         for name in ("place_id", "view_id", "object_id"):
@@ -2096,6 +2114,8 @@ class Place:
             raise ValueError("landmark %r not in %r" % (self.landmark, LANDMARK_FAMILIES))
         object.__setattr__(self, "anchor", _f2(self.anchor, "anchor"))
         object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
+        object.__setattr__(self, "border_own_vec",
+                           _f2(self.border_own_vec, "border_own_vec"))
         ext = _finite(self.extent, "extent")
         if ext <= 0.0:
             raise ValueError("extent must be > 0, got %r" % (ext,))
@@ -2144,6 +2164,7 @@ class Place:
             "z": self.z, "sigma_z": self.sigma_z,
             "observable_z": self.observable_z,
             "figure_weight": self.figure_weight,
+            "border_own_vec": list(self.border_own_vec),
         }
         #: v1 keeps the exact old serialization; v2 side-car flags are added
         #: only when present (atomic v2 metadata, no v1 schema break).
@@ -2168,10 +2189,12 @@ class Place:
                                      "observable_z must be a JSON boolean"))),
                    figure_weight=float(d.get("figure_weight", 1.0)),
                    edge_flags=tuple((str(k), float(v)) for k, v in
-                                    (d.get("edge_flags") or ())))
+                                    (d.get("edge_flags") or ())),
+                   border_own_vec=tuple(d.get("border_own_vec")
+                                        or (0.0, 0.0)))
 ```
 
-### `contracts/contracts.py:778-877` — class `PlaceMap`
+### `contracts/contracts.py:789-888` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -2276,7 +2299,7 @@ class PlaceMap:
                    colour_constancy=d.get("colour_constancy", "none"))
 ```
 
-### `contracts/contracts.py:459-506` — class `PlaceReadouts`
+### `contracts/contracts.py:470-517` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -2327,10 +2350,4 @@ class PlaceReadouts:
             raise ValueError("PlaceReadouts dims violate v1/v2 contracts: %r "
                              "(v1 expected %r)" % (bad, READOUT_DIMS))
         return out
-```
-
-### `contracts/contracts.py:86-86` — const `READOUT_DIMS`
-
-```python
-READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
 ```

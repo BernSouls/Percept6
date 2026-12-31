@@ -2038,7 +2038,7 @@ def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
     diag = {"verify": [], "channels": [], "deform": []}
 ```
 
-### caller `channels_placemap/continuity.py:289-317` (references `ViewFields`)
+### caller `channels_placemap/continuity.py:296-324` (references `ViewFields`)
 
 ```python
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
@@ -2164,7 +2164,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _sc_ids, _sc_pts = _sidecar_positions(g)
 ```
 
-### caller `channels_placemap/placemap_frame.py:276-304` (references `load_view`)
+### caller `channels_placemap/placemap_frame.py:312-340` (references `load_view`)
 
 ```python
     ax = np.asarray([a[0] for a in acc_xy])
