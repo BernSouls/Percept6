@@ -1054,9 +1054,18 @@ class Observation2D:
             _image_u8 = np.clip(_a8, 0, 255).astype(np.uint8)
         else:
             _f8 = _a8.astype(np.float64)
-            if _f8.size and float(np.max(_f8)) > 1.5:
+            #: [R1] finite-safe scale decision: np.max propagates NaN
+            #: (NaN > 1.5 is False), which silently skipped the /255
+            #: scaling and then warned on the cast -- the exact bug
+            #: A7 removed elsewhere.  Judge scale from finite values
+            #: only; scrub non-finite before clip/cast.
+            _fin8 = _f8[np.isfinite(_f8)]
+            if _fin8.size and float(np.max(_fin8)) > 1.5:
                 _f8 = _f8 / 255.0
-            _image_u8 = np.clip(np.rint(_f8 * 255.0), 0, 255).astype(np.uint8)
+            _image_u8 = np.clip(
+                np.rint(np.nan_to_num(_f8, nan=0.0, posinf=255.0,
+                                      neginf=0.0) * 255.0),
+                0, 255).astype(np.uint8)
         # [U30 D5a] The contract, in its exact form: INTEGER/8-integer
         # input images are normalised to float32 in [0, 1] exactly the way
         # opponent_channels and illuminant_estimate do it (/255). Float
