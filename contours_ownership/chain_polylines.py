@@ -41,8 +41,10 @@ import contracts._text as P
 # 3 is the minimum for a non-degenerate turn angle at the middle vertex.
 CHAIN_MIN_POLYLINE = int(P.CHAIN_MIN_POLYLINE)
 
-# curvature of a 3-point arc is 2*sin(turn/2)/|chord|; a straight run has
-# turn == 0. Bins span [0, CURV_CLIP] as a graded, unsigned quantity.
+# curvature of a 3-point arc is the Menger curvature 2*sin(turn)/|chord|
+# (turn = exterior angle at the middle vertex; equals 1/R on a circle);
+# a straight run has turn == 0. Bins span [0, CURV_CLIP] as a graded,
+# unsigned quantity.
 CURV_CLIP = 0.35
 N_CURV_BINS = 8
 
@@ -92,43 +94,75 @@ def close_polyline(pts: List[Tuple[float, float]],
     return list(pts) + [first]
 
 
-def turn_angles(pts: List[Tuple[float, float]]) -> List[float]:
-    """Signed turn angle at every interior vertex, in (-pi, pi].
+def _vertex_triples(pts: List[Tuple[float, float]],
+                    closed: bool = False
+                    ) -> List[Tuple[Tuple[float, float], Tuple[float, float],
+                                     Tuple[float, float]]]:
+    """(prev, vertex, next) triples the turn/curvature sequences measure.
+
+    [B6a] a CLOSED ring is a cycle: every vertex has neighbours on both
+    sides (the seam vertex wraps to the last), so the triples are cyclic
+    and one per vertex -- member/vertex correspondence is preserved.
+    An open polyline measures interior vertices only.
+    """
+    n = len(pts)
+    if closed and n >= 3:
+        return [(pts[(i - 1) % n], pts[i], pts[(i + 1) % n])
+                for i in range(n)]
+    return [(pts[i - 1], pts[i], pts[i + 1]) for i in range(1, n - 1)]
+
+
+def turn_angles(pts: List[Tuple[float, float]],
+                closed: bool = False) -> List[float]:
+    """Signed turn angle at every measured vertex, in (-pi, pi].
 
     The turn at vertex i is the angle between the incoming and outgoing
     segments, signed by the 2-D cross product so left and right turns are
     distinguishable. This is the standard discrete curvature of a polyline
     and is what a curvature-tuned cortical unit responds to.
+
+    [B6a] with `closed=True` the ring is treated cyclically: one turn per
+    vertex, aligned with `pts` (the seam vertex included), instead of the
+    interior-only sequence of an open chain.
     """
     out: List[float] = []
-    for i in range(1, len(pts) - 1):
-        ax, ay = pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]
-        bx, by = pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]
+    for p_prev, p, p_next in _vertex_triples(pts, closed):
+        ax, ay = p[0] - p_prev[0], p[1] - p_prev[1]
+        bx, by = p_next[0] - p[0], p_next[1] - p[1]
         cross = ax * by - ay * bx
         dot = ax * bx + ay * by
         out.append(math.atan2(cross, dot))
     return out
 
 
-def signed_curvature_sequence(pts: List[Tuple[float, float]]) -> List[float]:
-    """Per-vertex curvature 2*sin(turn/2)/|chord|, signed.
+def signed_curvature_sequence(pts: List[Tuple[float, float]],
+                              closed: bool = False) -> List[float]:
+    """Per-vertex Menger curvature 2*sin(turn)/|chord|, signed.
 
     Normalising the raw turn angle by the local chord length keeps the
     measure comparable across chain lengths, so a 3-peak tight corner and
     a 9-peak tight corner land in the same bin.
+
+    [B6a] with `closed=True` the sequence is CYCLIC: one curvature per
+    vertex, aligned with `pts` including the seam (a degenerate chord
+    contributes 0.0 rather than dropping the vertex and shifting every
+    later correspondence).  Open chains keep the interior-only sequence.
     """
+    cyclic = bool(closed) and len(pts) >= 3
     out: List[float] = []
-    for i in range(1, len(pts) - 1):
-        ax = pts[i][0] - pts[i - 1][0]
-        ay = pts[i][1] - pts[i - 1][1]
-        bx = pts[i + 1][0] - pts[i][0]
-        by = pts[i + 1][1] - pts[i][1]
+    for p_prev, p, p_next in _vertex_triples(pts, closed):
+        ax = p[0] - p_prev[0]
+        ay = p[1] - p_prev[1]
+        bx = p_next[0] - p[0]
+        by = p_next[1] - p[1]
         chord = math.hypot(ax + bx, ay + by)
         if chord <= 1e-9:
+            if cyclic:
+                out.append(0.0)
             continue
         turn = math.atan2(ax * by - ay * bx, ax * bx + ay * by)
         # Menger curvature of the three consecutive points: for a circle arc
-        # of radius R this equals 1/R (the old sin(turn/2) numerator was half).
+        # of radius R this equals 1/R (2*sin(turn)/|chord|, turn exterior).
         out.append(2.0 * math.sin(turn) / chord)
     return out
 
@@ -539,7 +573,10 @@ def chain_polyline_for_detection(
         if order is not None:
             pts = [pts[i] for i in order]
     walk = close_polyline(pts, closed)
-    curv = signed_curvature_sequence(walk)
+    # [B6a] turns/curvatures are measured CYCLICALLY on the ring's own
+    # vertices (not on the duplicated-seam walk), so a closed chain's
+    # sequences align 1:1 with `points` -- seam vertex included.
+    curv = signed_curvature_sequence(pts, closed)
     cx, cy, area = centroid_and_area(walk, closed)
     length = sum(math.hypot(walk[i + 1][0] - walk[i][0],
                             walk[i + 1][1] - walk[i][1])
@@ -548,7 +585,7 @@ def chain_polyline_for_detection(
         points=pts, closed=closed, walk=walk,
         curvatures=curv,
         curvature_hist=curvature_histogram(curv),
-        turns=turn_angles(walk),
+        turns=turn_angles(pts, closed),
         area=area, centroid=(cx, cy), length=length,
     )
 

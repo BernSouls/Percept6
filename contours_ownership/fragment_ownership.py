@@ -704,6 +704,29 @@ def fragment_ownership_records(
                               junction_radius)
         cal = _calibration()
         chain_key = serialize_value(det.alpha)
+        # [B6a] the arc position is ARC-LENGTH normalised (cumulative
+        # chord length from the chain start to this vertex, over the
+        # chain's total length; a closed ring includes the wrap segment),
+        # not the member index fraction -- unevenly spaced peaks of one
+        # contour must sit at their geometric positions along it.  Falls
+        # back to the index fraction when the chain has no measurable
+        # length.
+        _segs = [math.hypot(float(positions[k + 1][0]) - float(positions[k][0]),
+                            float(positions[k + 1][1]) - float(positions[k][1]))
+                 for k in range(n - 1)]
+        if closed and n >= 3:
+            _segs.append(math.hypot(float(positions[0][0]) - float(positions[-1][0]),
+                                    float(positions[0][1]) - float(positions[-1][1])))
+        _arc_total = sum(_segs)
+        if _arc_total > 0.0 and math.isfinite(_arc_total):
+            arc_fracs: List[float] = []
+            _cum = 0.0
+            for _ai in range(n):
+                arc_fracs.append(_cum / _arc_total)
+                if _ai < len(_segs):
+                    _cum += _segs[_ai]
+        else:
+            arc_fracs = [(_ai + 0.5) / n for _ai in range(n)]
         for i in range(n):
             fr = frames[i]
             if fr is None:
@@ -730,6 +753,7 @@ def fragment_ownership_records(
                 n_chain=n,
                 closed=closed,
                 offset=offset,
+                arc=float(arc_fracs[i]),
             ))
 
     _pair_edges(fragments)
@@ -746,7 +770,7 @@ def fragment_ownership_records(
             neighbor=f["neighbor"],
             signed=signed,
             curvature=_clamp_signed(f["curv"]),
-            arc=(f["index"] + 0.5) / n,
+            arc=float(f.get("arc", (f["index"] + 0.5) / n)),
             strength=abs(signed),
             vertex=int(f["index"]),
             pos=(float(f["pos"][0]), float(f["pos"][1])),
