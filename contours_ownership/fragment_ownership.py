@@ -764,18 +764,37 @@ def fragment_ownership_records(
         # [A2] non-finite record values abstain to the neutral 0.0
         # instead of clamping to +1.0 (a fabricated strong vote).
         signed = _clamp_signed(f["signed"])
+        # [B6b] HONEST turn_angle: `curv` is the normalised TURN ANGLE
+        # from _frame (turn / (pi/2) into [-1, 1]), not a Menger
+        # curvature, and the record now names it so.  `turn` remains as
+        # its legacy alias key; `curvature` -- the key the BORDER_
+        # OWNERSHIP slot reads -- carries the OWNER-RELATIVE bend
+        # turn * sign(signed), so the slot's sign is measured from the
+        # owner's side.  A chain where NO vertex measured a turn (a
+        # 2-member OPEN chain: no vertex has two neighbours) ABSTAINS
+        # with None rather than a fabricated 0.0 -- and CHAIN_MIN_
+        # POLYLINE is not raised to hide the case.
+        _turn_angle = _clamp_signed(f["curv"])
+        if not f["closed"] and int(f["n_chain"]) < 3:
+            _turn_angle = None
+            _curvature = None
+        else:
+            _sgn = (0.0 if signed == 0.0
+                    else (1.0 if signed > 0.0 else -1.0))
+            _curvature = _clamp_signed(_turn_angle * _sgn)
         records.append(dict(
             alpha=f["alpha"],
             partner=f["partner"],
             neighbor=f["neighbor"],
             signed=signed,
-            curvature=_clamp_signed(f["curv"]),
+            curvature=_curvature,
             arc=float(f.get("arc", (f["index"] + 0.5) / n)),
             strength=abs(signed),
             vertex=int(f["index"]),
             pos=(float(f["pos"][0]), float(f["pos"][1])),
             normal=(float(f["normal"][0]), float(f["normal"][1])),
-            turn=_clamp_signed(f["curv"]),
+            turn=_turn_angle,
+            turn_angle=_turn_angle,
             chain=f["chain"],
             n_chain=n,
             closed=bool(f["closed"]),

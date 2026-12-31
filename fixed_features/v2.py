@@ -283,8 +283,14 @@ class BorderOwnershipLens(HigherLens):
         for r in records:
             # [A4#14] a NaN arc/signed/curvature/strength reached the
             # quantisers and the population through the single reader.
+            # [B6b] curvature may be None (the producer abstains when no
+            # turn was measurable): that abstains the curvature AXIS --
+            # ABSENT bin, flat population -- it does not kill the record
+            # and must never reach float() (TypeError).
+            _curv = r.get("curvature")
             _nrm = r.get("normal") or (0.0, 0.0)
-            vals = (r["arc"], r["signed"], r["curvature"], r["strength"],
+            vals = (r["arc"], r["signed"],
+                    _curv if _curv is not None else 0.0, r["strength"],
                     _nrm[0], _nrm[1])
             if not all(math.isfinite(float(v)) for v in vals):
                 self._skipped_nonfinite += 1
@@ -315,8 +321,10 @@ class BorderOwnershipLens(HigherLens):
             slots = (
                 float(quantise(_bo_spec["arc"], float(r["arc"]))),
                 float(quantise(_bo_spec["signed_dir"], signed)),
-                float(quantise(_bo_spec["curvature"],
-                               float(r["curvature"]))),
+                # [B6b] an abstained curvature carries ABSENT, never a
+                # fabricated centre bin and never a float(None) crash.
+                float(ABSENT) if _curv is None else float(
+                    quantise(_bo_spec["curvature"], float(_curv))),
                 float(quantise(_bo_spec["strength"],
                                float(r["strength"]))),
                 float(quantise(_bo_spec["owner_nx"], _owner[0])),
@@ -324,7 +332,7 @@ class BorderOwnershipLens(HigherLens):
             )
             _bo_pop = population_from_values(
                 "BORDER_OWNERSHIP",
-                (float(r["arc"]), signed, float(r["curvature"]),
+                (float(r["arc"]), signed, _curv,
                  float(r["strength"]), _owner[0], _owner[1]))
             # [B5] z is the CALIBRATED confidence: owner_prob (fitted on
             # |enclosure|) when the enclosure cue actually measured
