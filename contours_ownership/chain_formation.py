@@ -1994,6 +1994,15 @@ def _split_branches(g: Dict):
     made. That is the same cycle check the bridge step needs, applied here so
     junction separation is ring-safe by construction.
 
+    [D2] Two further termination gates, both scale-aware: the branch must
+    meet the junction near-ORTHOGONALLY to the through chord (within
+    cos35deg of perpendicular -- a shallow fork is a Y, not a T, and stays
+    attached), and its first vertex must lie within one median wavelength
+    of the junction (a farther branch is a separate contour whose tree
+    link merely passes this vertex). The bridge search radius in
+    `_find_bridges` is likewise per-pair scale-aware (reach extends to
+    the chord midpoint plus a wavelength for wide gaps).
+
     [U4.3 measured, refuted] An end-to-end-fold pass (turn > 2*pi/3 gated on
     a transversal bar, then additionally on candidate degree, then with an
     orientation-chosen cut side) was built and measured: E3 stayed 0/8 in all
@@ -2052,8 +2061,42 @@ def _split_branches(g: Dict):
             if best is None:
                 continue
             keep = {best[1], best[2]}
+            # [D2] orthogonal branch termination: a branch is only a
+            # TERMINATION (a stem ending on the through-contour) when it
+            # meets the junction near-orthogonally to the THROUGH CHORD.
+            # The chord direction is the difference of the two through
+            # edges' unit vectors (their bisector is degenerate exactly
+            # when the through-pair is straight -- the common T case);
+            # a branch within ~35 deg of that chord line is a shallow
+            # fork (a Y), not a T, and stays attached.  Scale-aware via
+            # the graph's median wavelength: the branch must also REACH
+            # the junction within one wavelength to count as terminating
+            # there (a branch whose first vertex sits farther than wl
+            # from v is a separate contour whose tree link passes near v).
+            _wl = float(g.get("median_wavelength", 0.0) or 0.0)
+            _ta = (xl[best[1]] - xl[v], yl[best[1]] - yl[v])
+            _tb = (xl[best[2]] - xl[v], yl[best[2]] - yl[v])
+            _na = math.hypot(*_ta); _nb = math.hypot(*_tb)
+            _chord = None
+            if _na > 1e-9 and _nb > 1e-9:
+                _dx = _ta[0] / _na - _tb[0] / _nb
+                _dy = _ta[1] / _na - _tb[1] / _nb
+                _dn = math.hypot(_dx, _dy)
+                if _dn > 1e-9:
+                    _chord = (_dx / _dn, _dy / _dn)
             for u in nbrs:
                 if u in keep:
+                    continue
+                # [D2] termination gates (see above): near-orthogonal to
+                # the through chord AND within one wavelength of the
+                # junction.  Either failing leaves the branch attached.
+                _vu = (xl[u] - xl[v], yl[u] - yl[v])
+                _nu = math.hypot(*_vu)
+                if _chord is not None and _nu > 1e-9:
+                    _cos_b = abs((_vu[0] * _chord[0] + _vu[1] * _chord[1]) / _nu)
+                    if _cos_b > 0.8192:      # cos(35 deg): shallow fork
+                        continue
+                if _wl > 0.0 and _nu > _wl:
                     continue
                 # The release must genuinely separate the branch from the
                 # junction; otherwise this vertex closes a cycle.
@@ -2426,23 +2469,39 @@ def _find_bridges(
             if d < wl or d > band:
                 continue
             rel = _relatability((xl[ea], yl[ea]), th[ea], (xl[eb], yl[eb]), th[eb])
+            # [D2] the transversal-bar search radius is now SCALE-AWARE
+            # per end pair.  The occluder must pass between the two
+            # ends, so the reach must extend at least to the chord
+            # midpoint (d/2) plus a wavelength of margin -- for a wide
+            # gap (the corpus's true hidden gaps are 8-12 wavelengths)
+            # the fixed nominal reach (t_cross_wl * wl = 2 wl) could
+            # never find the bar at all:
+            #   radius_pair = max( radius, 0.5*d + wl )
+            # Tight pairs (d <= 3 wl) keep the nominal reach unchanged.
+            # The grade falloffs below use radius_pair, so a bar's
+            # credit is relative to the reach it was actually found
+            # within.  (Module note above: with tangent contamination
+            # at occluder boundaries, 0 accepted bridges remains the
+            # expected, non-fabricating outcome -- this widens the
+            # SEARCH, not the acceptance.)
+            radius_pair = max(radius, 0.5 * d + wl)
             ta = _nearest_transversal(
-                g, tree, piece_of, ea, pa_id, th[ea], radius, tj_min_angle
+                g, tree, piece_of, ea, pa_id, th[ea], radius_pair, tj_min_angle
             )
             tb = _nearest_transversal(
-                g, tree, piece_of, eb, pb_id, th[eb], radius, tj_min_angle
+                g, tree, piece_of, eb, pb_id, th[eb], radius_pair, tj_min_angle
             )
             same_bar = bool(ta is not None and tb is not None and ta[3] == tb[3])
             ca = (
                 0.0
                 if ta is None
-                else max(0.0, 1.0 - ta[0] / radius)
+                else max(0.0, 1.0 - ta[0] / radius_pair)
                 * ((-ta[1] - tj_min_angle) / (math.pi / 2.0 - tj_min_angle))
             )
             cb = (
                 0.0
                 if tb is None
-                else max(0.0, 1.0 - tb[0] / radius)
+                else max(0.0, 1.0 - tb[0] / radius_pair)
                 * ((-tb[1] - tj_min_angle) / (math.pi / 2.0 - tj_min_angle))
             )
             ca = min(1.0, max(0.0, ca))

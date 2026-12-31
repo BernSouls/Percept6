@@ -1255,7 +1255,13 @@ def _arm_bearing_clusters(pairs: Any, tol: float) -> List[Any]:
     ordered = sorted(pairs, key=lambda p: p[0])
     clusters: List[List[Any]] = []
     for p in ordered:
-        if clusters and (p[0] - clusters[-1][-1][0]) <= tol:
+        # [D2] seed-anchored, NOT single-linkage chaining: membership is
+        # measured from the cluster's FIRST bearing, so a cluster's
+        # width is bounded by tol.  The old last-member comparison
+        # chained (0deg, 4deg, 8deg at tol=5deg -> one arm), letting a
+        # drift of near-duplicate bearings collapse a genuine 3-arm T
+        # into a 2-arm corner.
+        if clusters and (p[0] - clusters[-1][0][0]) <= tol:
             clusters[-1].append(p)
         else:
             clusters.append([p])
