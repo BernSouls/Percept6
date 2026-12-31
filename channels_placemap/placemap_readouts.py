@@ -763,7 +763,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   support_r: float, pool_mode: str = "area",
                   coarse_L=None, coarse_chroma=None,
                   side_ids=None, side_pts=None,
-                  gx=None, gy=None, shade_grad=None,
+                  gx=None, gy=None, shade_grad=None, shade_floor=None,
                   chroma_grad=None, hess=None, raw_lab=None,
                   valid=None, valid_col=None, logopp_grad=None,
                   boundary_orient_mode: str = "hist8_soft",
@@ -1108,6 +1108,15 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     # SURFACE [v2.2]: smooth-shading gradient magnitude + direction in the
     # Place's directed frame (slots 30..32), from the coarse L* gradient.
     _shade_q = 0.0
+    #: [D3c] effective shade floor: the absolute F9 floor, raised by the
+    #: frame's measured floor (med + 1.25*MAD of the pooled shade-gradient
+    #: field, computed in placemap.py) when supplied.  Applied
+    #: BEFORE _pm_scale amplification -- studio-backdrop micro-shading
+    #: at/below the frame floor now reads slot 30 = 0 (abstained below)
+    # instead of an amplified noise claim on every background place.
+    _shade_floor_eff = F9_SHADE_Q_MIN
+    if shade_floor is not None and math.isfinite(float(shade_floor)):
+        _shade_floor_eff = max(_shade_floor_eff, float(shade_floor))
     if shade_grad is not None:
         sgx, sgy = shade_grad
         mx = float(np.mean(_pool(np.asarray(sgx, dtype=np.float64))))
@@ -1117,11 +1126,12 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         ly = -mx * sf + my * cf
         q = math.hypot(lx, ly)
         _shade_q = q
-        surface[n24 + 6] = q * _pm_scale  # [Commit B/F14] per-place scale, not view extent
+        surface[n24 + 6] = (max(0.0, q - _shade_floor_eff) * _pm_scale
+                            if q > _shade_floor_eff else 0.0)
         #: [Commit F/F9] absolute shade-magnitude floor for the
         #: direction slots (was q > 1e-12: pure noise got a
         #: full-length direction on every place).
-        if q >= F9_SHADE_Q_MIN:
+        if q >= _shade_floor_eff:
             surface[n24 + 7] = lx / q
             surface[n24 + 8] = ly / q
 
@@ -1249,7 +1259,11 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         #: [Remediation R4] slot 30 is a shade reading: abstain
         #: whenever no shade field was supplied at all.
         _svalid[n24 + 6] = False
-    if shade_grad is None or _shade_q < F9_SHADE_Q_MIN:
+    elif _shade_q < _shade_floor_eff:
+        #: [D3c] below the calibrated/measured floor the magnitude is
+        #: backdrop noise, not shading: slot 30 abstains with it.
+        _svalid[n24 + 6] = False
+    if shade_grad is None or _shade_q < _shade_floor_eff:
         _svalid[n24 + 7:n24 + 9] = False
 
     _tvalid = np.ones(STRUCTURE_DIM, dtype=bool)

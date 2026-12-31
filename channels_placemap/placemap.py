@@ -394,6 +394,20 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: manufactures shading direction along every mask border.
     _shade_gx = np.where(_valid_h_er, _shade_gx, 0.0)
     _shade_gy = np.where(_valid_h_er, _shade_gy, 0.0)
+    #: [D3c] frame measured shade floor over the POOLED gradient
+    #: field (box-pooled at support scale, hypot -- the same signed-
+    #: mean statistic a place's q is drawn from; a pixel-magnitude
+    #: floor at k=3 sits above every pooled q on textured frames and
+    #: would zero real object shading too).  Studio-backdrop shading
+    #: sits at this level and was amplified by _pm_scale into slot-30
+    #: claims on every background place; _readouts_for gates q
+    #: against it BEFORE amplification.
+    from fixed_features.noise_floor import measured_floor as _mfloor
+    from scipy.ndimage import uniform_filter as _ufilter
+    _psz = max(1, int(round(float(support_r))))
+    _pgx = _ufilter(_shade_gx, size=_psz, mode="nearest")
+    _pgy = _ufilter(_shade_gy, size=_psz, mode="nearest")
+    _shade_floor = float(_mfloor(np.hypot(_pgx, _pgy), 1.25)[2])
     #: [Part 4 extended + 1D.1] Lab opponent gradient fields
     #: (o1 = A, o2 = B) for the chromatic BOUNDARY/STRUCTURE contour
     #: modules: RAW (never constancy-corrected -- illuminant
@@ -773,7 +787,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             coarse_L=coarse_L, coarse_chroma=coarse_chroma,
             side_ids=side_ids, side_pts=side_pts,
             gx=gx, gy=gy,
-            shade_grad=(_shade_gx, _shade_gy),
+            shade_grad=(_shade_gx, _shade_gy), shade_floor=_shade_floor,
             #: [Part 4 extended] Lab-opponent gradients (o1=A, o2=B)
             #: + smoothed-grey Hessian fields for the BOUNDARY/
             #: STRUCTURE modules (computed once per view).
