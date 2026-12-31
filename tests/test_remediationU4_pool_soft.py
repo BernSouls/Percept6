@@ -49,7 +49,10 @@ def test_soft_binning_wraps_at_seam():
     hard = _oriented_energy_hist(gx, gy, 15.0, 15.0, 8.0, mode="hist8")
     _, ok = _oriented_energy_hist(gx, gy, 15.0, 15.0, 8.0,
                                   mode="hist8_soft", want_valid=True)
-    assert ok and soft[0] > 0.9 and soft[7] < 0.1
+    #: [Remediation R4] centres aligned with hard bins: pi-0.01 sits
+    #: 0.4745 of the way from bin7's centre to bin0's, so the wrap
+    #: still splits across the seam (both bins substantial).
+    assert ok and soft[7] > 0.45 and soft[0] > 0.4
     assert hard[0] == 0.0 and hard[7] == pytest.approx(1.0)
     assert soft.sum() == pytest.approx(1.0)
 

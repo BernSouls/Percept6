@@ -146,6 +146,7 @@ tests/test_remediationF9_validity.py
 tests/test_remediationR1_readouts.py
 tests/test_remediationR2_f21_serial.py
 tests/test_remediationR3_validity_flags.py
+tests/test_remediationR4_polish.py
 tests/test_rw_fb_logratio_flags.py
 tests/test_tracking_identity_commit2.py
 tests/test_tracking_view_stale_wipe.py

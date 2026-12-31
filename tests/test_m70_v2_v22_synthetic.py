@@ -318,7 +318,10 @@ def test_oriented_energy_histogram_bins_and_slots():
         dense_pts=np.zeros((0, 2)), support_r=5.0, gx=gx, gy=gy)
     assert len(r.boundary) == 58  # [Part 4 extended]
     assert sum(r.boundary[31:39]) == pytest.approx(1.0, abs=1e-6)
-    assert r.boundary[31] > 0.9
+    #: [Remediation R4] aligned soft centres: axial angle 0 is
+    #: equidistant from bin0 and bin7 centres -> 50/50 split (was
+    #: >0.9 in bin0 under the half-bin-shifted soft centres).
+    assert r.boundary[31] > 0.4 and r.boundary[38] > 0.4
     #: the histogram is in the Place's DIRECTED frame: a pi/2 frame rotation
     #: moves the same image gradient into bin 4 (angular slot 35).
     h_rot = _oriented_energy_hist(gx, gy, 10.0, 10.0, 5.0,
@@ -337,7 +340,9 @@ def test_oriented_energy_histogram_bins_and_slots():
         g=SimpleNamespace(sigs={}), gids=[], nodes=[],
         graph_pts=np.zeros((0, 2)), dense_pts=np.zeros((0, 2)),
         support_r=5.0, gx=gx, gy=gy)
-    assert r_rot.boundary[35] > 0.9
+    #: [Remediation R4] frame-rotated angle pi/2 is likewise
+    #: equidistant from bin3/bin4 centres under aligned soft bins.
+    assert r_rot.boundary[35] > 0.4 and r_rot.boundary[34] > 0.4
 
 
 def test_curvature_is_gated_by_gradient_magnitude_floor():

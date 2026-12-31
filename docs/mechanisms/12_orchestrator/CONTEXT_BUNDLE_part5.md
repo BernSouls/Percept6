@@ -553,7 +553,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `channels_placemap/continuity.py:1742-1872` — def `extract_form_cues`
+### `channels_placemap/continuity.py:1753-1883` — def `extract_form_cues`
 
 ```python
 def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.15,
@@ -1676,7 +1676,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:833-943` — class `PlaceMap`
+### `contracts/contracts.py:838-948` — class `PlaceMap`
 
 ```python
 class PlaceMap:

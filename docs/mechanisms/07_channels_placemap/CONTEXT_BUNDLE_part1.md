@@ -1,14 +1,14 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: a596f7ceca9536ef22b7a9b5c2da9327d73ce8d3  (commit date 2026-12-31)
+HEAD: b00e793b4497e03d35917ff599377c2724739035  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `channels_placemap/__init__.py` (0 lines)
-- `channels_placemap/continuity.py` (1872 lines)
+- `channels_placemap/continuity.py` (1883 lines)
 - `channels_placemap/placemap.py` (841 lines)
 - `channels_placemap/placemap_frame.py` (440 lines)
-- `channels_placemap/placemap_readouts.py` (1591 lines)
+- `channels_placemap/placemap_readouts.py` (1624 lines)
 - `channels_placemap/placemap_v2_precompute.py` (598 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
@@ -101,7 +101,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `channels_placemap/continuity.py:1-1872`
+### `channels_placemap/continuity.py:1-1883`
 
 ```python
 """[M70 / Item 3] Four channel continuity graphs over identical Place IDs.
@@ -1634,12 +1634,23 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
     #: extended tangent/chroma histograms mirror-reverse under
     #: reflection rather than staying slotwise invariant, so they
     #: abstain from the symmetry gate (they still enter _agr).
+    _sym_va = _sym_vb = None
     if z_str.shape[1] in (7, 29):
         a3 = z_str[i][[0, 3, 4]]
         b3 = z_str[j][[0, 3, 4]]
+        if valid_rows is not None:
+            #: [Remediation R4] the reflection-invariant slots must
+            #: be JOINTLY VALID: a <3-landmark place abstains on
+            #: elongation (slot 4), and identical sentinel zeros
+            #: must not score sym=1.0 (bilateral gate) on it.
+            _vr = np.asarray(valid_rows, dtype=bool)
+            if _vr.ndim == 2 and _vr.shape[1] > 4:
+                _sym_va = _vr[i][[0, 3, 4]]
+                _sym_vb = _vr[j][[0, 3, 4]]
     else:
         a3, b3 = z_str[i], z_str[j]
-    sym = dim_agreement(a3, b3, _t, kernel_mode)
+    sym = dim_agreement(a3, b3, _t, kernel_mode,
+                        valid_a=_sym_va, valid_b=_sym_vb)
     #: [Build F3 / #7] STRUCTURE v2 (24-dim canonical layout histograms):
     #: reflection across `mirror_alpha` sends the canonical frame angle of
     #: the mirrored partner to the CONTINUOUS mirror-reverse of the

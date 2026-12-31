@@ -1528,12 +1528,23 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
     #: extended tangent/chroma histograms mirror-reverse under
     #: reflection rather than staying slotwise invariant, so they
     #: abstain from the symmetry gate (they still enter _agr).
+    _sym_va = _sym_vb = None
     if z_str.shape[1] in (7, 29):
         a3 = z_str[i][[0, 3, 4]]
         b3 = z_str[j][[0, 3, 4]]
+        if valid_rows is not None:
+            #: [Remediation R4] the reflection-invariant slots must
+            #: be JOINTLY VALID: a <3-landmark place abstains on
+            #: elongation (slot 4), and identical sentinel zeros
+            #: must not score sym=1.0 (bilateral gate) on it.
+            _vr = np.asarray(valid_rows, dtype=bool)
+            if _vr.ndim == 2 and _vr.shape[1] > 4:
+                _sym_va = _vr[i][[0, 3, 4]]
+                _sym_vb = _vr[j][[0, 3, 4]]
     else:
         a3, b3 = z_str[i], z_str[j]
-    sym = dim_agreement(a3, b3, _t, kernel_mode)
+    sym = dim_agreement(a3, b3, _t, kernel_mode,
+                        valid_a=_sym_va, valid_b=_sym_vb)
     #: [Build F3 / #7] STRUCTURE v2 (24-dim canonical layout histograms):
     #: reflection across `mirror_alpha` sends the canonical frame angle of
     #: the mirrored partner to the CONTINUOUS mirror-reverse of the

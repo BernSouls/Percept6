@@ -546,6 +546,11 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
                 out[11] = float(np.sum(wk[np.abs(kk) > 2.0]) / sw)
                 out[12] = float(mean / meanabs) if meanabs > 1e-12 else 0.0
                 _valid19[9:13] = True
+                #: [Remediation R4] slot 12 (signed imbalance) is a
+                #: 0.0 sentinel when meanabs ~ 0 -- do not claim it
+                #: measured (slots 9-11 are defined there).
+                if meanabs <= 1e-12:
+                    _valid19[12] = False
     #: [Commit F/F9] absolute mean-magnitude floor over the lum
     #: population (was 1e-12 on the sum): entropy/harmonic/polarity
     #: below this are noise statistics dressed as measurements.
@@ -1040,6 +1045,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     near_d = _near_mask(dense_pts, x0, y0, support_r)
     thetas = [float(n.theta) for n, nd in zip(nodes, near_d) if nd]
     cohs = [float(n.coh) for n, nd in zip(nodes, near_d) if nd]
+    _surf_tr = 0.0
     if surface_lum_only and gx is not None and gy is not None:
         h_g, w_g = grey.shape
         ix = int(round(np.clip(x0, 0, w_g - 1)))
@@ -1051,6 +1057,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         jyy = float(np.mean(gy[y_min:y_max, x_min:x_max] ** 2))
         jxy = float(np.mean(gx[y_min:y_max, x_min:x_max] * gy[y_min:y_max, x_min:x_max]))
         tr = jxx + jyy
+        _surf_tr = tr
         #: [Commit C/F11] SURFACE[26] is the TRUE mean activity (mean
         #: of the 24 pooled act_map sector values -- the same quantity
         #: the non-lum path writes from node activities) on BOTH
@@ -1185,6 +1192,16 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                       * max(1.0, (32.0 / max(float(support_r), 1e-6)) ** 2))
         if math.hypot(_amx, _amy) < _gmin27:
             _bvalid[n24 + 3] = False
+        else:
+            #: [Remediation R4] mirror isophote_curvature's second
+            #: gate: curv_norm is 0.0 (no claim) when the placemap
+            #: coherence (same _polarity_and_coherence call,
+            #: half_win=support_r) is below CURVATURE_COHERENCE_MIN.
+            _, _coh27 = _polarity_and_coherence(
+                np.asarray(gx, dtype=np.float64),
+                np.asarray(gy, dtype=np.float64), x0, y0, support_r)
+            if _coh27 < CURVATURE_COHERENCE_MIN:
+                _bvalid[n24 + 3] = False
     else:
         _bvalid[n24 + 3] = False
     _bvalid[n24 + 7:n24 + 7 + ORIENT_BINS] = bool(_orient_ok)
@@ -1217,6 +1234,16 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     _svalid[:n24] = _site_lum_ok
     if float(np.mean(_site_lum_ok)) < 0.5:
         _svalid[n24:n24 + 6] = False
+    #: [Remediation R4] on the lum-only path the [24:30] block reads
+    #: the gx/gy structure tensor: no tensor (gx/gy absent) or a
+    #: zero trace leaves the sentinel values, not measurements.
+    if surface_lum_only and (gx is None or gy is None
+                             or _surf_tr <= 1e-12):
+        _svalid[n24:n24 + 6] = False
+    if shade_grad is None:
+        #: [Remediation R4] slot 30 is a shade reading: abstain
+        #: whenever no shade field was supplied at all.
+        _svalid[n24 + 6] = False
     if shade_grad is None or _shade_q < F9_SHADE_Q_MIN:
         _svalid[n24 + 7:n24 + 9] = False
 
@@ -1518,10 +1545,16 @@ def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
         #: a hard bin edge -- a +-10deg perturbation then moves mass
         #: smoothly instead of flipping whole counts across edges.
         ang = (np.arctan2(gym, gxm) - float(phi)) % math.pi
-        u = ang / math.pi * int(n_bins)
+        #: [Remediation R4] the -0.5 shift puts soft bin CENTRES on
+        #: the hard bins' centres ((k+0.5)*pi/n): an angle exactly at
+        #: a hard-bin centre lands wholly in that bin here too, so
+        #: BOUNDARY[31:39] (soft lum) and [39:47] (hard chroma) read
+        #: the same orientation in the same bin.  Unshifted, soft
+        #: centres sat half a bin off the hard ones.
+        u = ang / math.pi * int(n_bins) - 0.5
         i0 = np.floor(u).astype(np.int64)
         frac = u - i0
-        hist = np.bincount(np.clip(i0, 0, int(n_bins) - 1) % int(n_bins),
+        hist = np.bincount(i0 % int(n_bins),
                            weights=mag * (1.0 - frac),
                            minlength=int(n_bins)).astype(float)
         hist += np.bincount((i0 + 1) % int(n_bins),

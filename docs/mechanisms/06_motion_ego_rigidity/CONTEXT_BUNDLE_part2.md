@@ -1384,7 +1384,7 @@ PLACE_MIN: int = 100
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:565-615` — class `GeometryEdge`
+### `contracts/contracts.py:570-620` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -1440,7 +1440,7 @@ class GeometryEdge:
                    extra=tuple(tuple(p) for p in d.get("extra", ())))
 ```
 
-### `contracts/contracts.py:341-471` — class `Place`
+### `contracts/contracts.py:346-476` — class `Place`
 
 ```python
 class Place:
@@ -1576,7 +1576,7 @@ class Place:
                                         or (0.0, 0.0)))
 ```
 
-### `contracts/contracts.py:833-943` — class `PlaceMap`
+### `contracts/contracts.py:838-948` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1692,7 +1692,7 @@ class PlaceMap:
                    border_uniform=bool(d.get("border_uniform", False)))
 ```
 
-### `contracts/contracts.py:475-561` — class `PlaceReadouts`
+### `contracts/contracts.py:480-566` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -1784,7 +1784,7 @@ class PlaceReadouts:
         return out
 ```
 
-### `contracts/contracts.py:690-774` — class `SharedAlignment`
+### `contracts/contracts.py:695-779` — class `SharedAlignment`
 
 ```python
 class SharedAlignment:

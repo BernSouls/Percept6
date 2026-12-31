@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 10_geometry_3d
 
-HEAD: a596f7ceca9536ef22b7a9b5c2da9327d73ce8d3  (commit date 2026-12-31)
+HEAD: b00e793b4497e03d35917ff599377c2724739035  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -2023,7 +2023,7 @@ def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:475-561` — class `PlaceReadouts`
+### `contracts/contracts.py:480-566` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:

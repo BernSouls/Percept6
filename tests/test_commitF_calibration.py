@@ -47,7 +47,7 @@ def test_F_scales_refit_values():
 
 def test_F_temperatures_refit_values():
     assert C.READOUT_TEMPERATURE["BOUNDARY"] == \
-        pytest.approx(0.17901050267362606, rel=1e-9)
+        pytest.approx(0.17905144484792646, rel=1e-9)  # [R4 refit]
     assert C.READOUT_TEMPERATURE["COLOUR"] == \
         pytest.approx(0.1546289687832384, rel=1e-9)
     assert C.READOUT_TEMPERATURE["SURFACE"] == \
