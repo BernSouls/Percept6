@@ -1311,6 +1311,15 @@ def _sidecar_positions(g) -> Tuple[List[int], np.ndarray]:
 #: downstream 0.2 flag threshold.
 _PRES_SOFT_RATE: float = 0.15
 
+#: [FIX-7] per-kind soft rates.  D3a's global 0.15 correctly de-saturated
+#: the dense kinds (corner/junction/termination/vertex_junction: one
+#: nearby node no longer flags a place), but it also buried the RARE
+#: cue: a single true T-junction in a support disk read 0.139 < 0.2 and
+#: vanished, though one T-contact is strong occlusion evidence, not
+#: noise.  t_junction keeps the sensitive 0.25 rate (cnt=1 -> 0.221 >
+#: 0.2); the dense kinds stay at the calibrated 0.15.
+_PRES_SOFT_RATES: Dict[str, float] = {"t_junction": 0.25}
+
 
 def _presence(count: int) -> float:
     """[v2.2] Bounded saturated presence in [0, 1): 1 - exp(-count).
@@ -1481,7 +1490,7 @@ def _graph_flags(g, near_ids: Sequence[int], *,
                     counts["vertex_junction"] += 1
                     counts["junction"] += 1
     bw = counts["bo_w"]
-    def _pres(cnt: int) -> float:
+    def _pres(cnt: int, kind: str = "") -> float:
         if flag_mode == "soft":
             # [D3a] calibrated soft rate: the BOUNDARY flag slots are
             # read against a 0.2 presence threshold downstream, so a
@@ -1490,16 +1499,20 @@ def _graph_flags(g, near_ids: Sequence[int], *,
             # corner/junction in support flagged present).  At 0.15:
             # cnt=1 -> 0.139 (< 0.2), cnt=2 -> 0.259 (> 0.2): the flag
             # now requires corroboration by at least two nodes.
-            return float(1.0 - math.exp(-_PRES_SOFT_RATE * max(int(cnt), 0)))
+            # [FIX-7] per-kind override: t_junction keeps the sensitive
+            # 0.25 rate (see _PRES_SOFT_RATES) so one true T-contact in
+            # a disk still flags; dense kinds stay calibrated.
+            _rate = _PRES_SOFT_RATES.get(kind, _PRES_SOFT_RATE)
+            return float(1.0 - math.exp(-_rate * max(int(cnt), 0)))
         return _presence(cnt)
     # [Part 4] separate_border_own encoding DELETED (legacy v2-era
     # shift to [0.33, 1.0]); signed [-1, +1] ownership is the sole form.
     bo_val = (counts["bo_sum"] / bw) if bw > 1e-12 else 0.0
-    return {"corner": _pres(counts["corner"]),
-            "junction": _pres(counts["junction"]),
-            "t_junction": _pres(counts["t_junction"]),
-            "vertex_junction": _pres(counts["vertex_junction"]),
-            "termination": _pres(counts["termination"]),
+    return {"corner": _pres(counts["corner"], "corner"),
+            "junction": _pres(counts["junction"], "junction"),
+            "t_junction": _pres(counts["t_junction"], "t_junction"),
+            "vertex_junction": _pres(counts["vertex_junction"], "vertex_junction"),
+            "termination": _pres(counts["termination"], "termination"),
             "border_own": bo_val,
             #: [Commit E/F21] mean owner-direction vector (unit-ish;
             #: magnitude <= 1; (0,0) when no vector slots present).
