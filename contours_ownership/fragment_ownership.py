@@ -60,6 +60,7 @@ detection-sort order and every tie-break is explicit.
 from __future__ import annotations
 
 import math
+import warnings
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -277,6 +278,31 @@ def _median_wavelength(observation: Any) -> Optional[float]:
     return wl
 
 
+#: [A3] enclosure-field availability, recorded once: the producer used
+#: to swallow a failed `interior_field_for` import silently (interior =
+#: None looked identical to a genuinely flat field).  We now warn once
+#: and carry the outcome so callers/tests can tell "no enclosure
+#: evidence available" from "enclosure evidence says flat".
+_ENCLOSURE_AVAILABLE: Optional[bool] = None
+_ENCLOSURE_WARNED = False
+
+
+def enclosure_available() -> Optional[bool]:
+    """True/False once the interior field import was attempted; None before."""
+    return _ENCLOSURE_AVAILABLE
+
+
+def _note_enclosure_import(ok: bool) -> None:
+    global _ENCLOSURE_AVAILABLE, _ENCLOSURE_WARNED
+    _ENCLOSURE_AVAILABLE = bool(ok)
+    if not ok and not _ENCLOSURE_WARNED:
+        _ENCLOSURE_WARNED = True
+        warnings.warn(
+            "enclosure.interior_field import failed; ownership "
+            "enclosure cues will abstain (interior=None)",
+            RuntimeWarning, stacklevel=3)
+
+
 def _clamp_signed(v: Any) -> float:
     """Clamp to [-1, 1]; non-finite input abstains to neutral 0.0 [A2]."""
     fv = float(v)
@@ -354,12 +380,18 @@ def _t_junctions(observation: Any,
         return pts
     g = getattr(observation, "get_t_junctions", None)
     if callable(g):
+        # [A3] per-record isolation (mirrors the explicit path above):
+        # one malformed record must not discard every valid contact.
         try:
-            for rec in g():
-                cp = rec[2]
-                pts.append((float(cp[0]), float(cp[1])))
+            recs = list(g())
         except Exception:
             return []
+        for rec in recs:
+            try:
+                cp = rec[2]
+                pts.append((float(cp[0]), float(cp[1])))
+            except (TypeError, IndexError, ValueError):
+                continue
     return pts
 
 
@@ -621,7 +653,10 @@ def fragment_ownership_records(
     try:
         from enclosure.interior_field import interior_field_for
         interior = interior_field_for(observation, luminance=lum)
+        _note_enclosure_import(True)
     except Exception:
+        # [A3] warn-once + recorded flag instead of silent swallow.
+        _note_enclosure_import(False)
         interior = None
     median_wl = _median_wavelength(observation)
     if median_wl is None or median_wl <= 0.0:

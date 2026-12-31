@@ -336,6 +336,7 @@ def peaks_to_position_detections(
     peaks: List[Dict],
     anchor_allocator: Callable[[int, int], Any],
     anchor_positions: Dict,
+    t: int = 0,
 ) -> List[Detection]:
     """One POSITION detection per peak, sharing the peak's anchor.
 
@@ -366,7 +367,10 @@ def peaks_to_position_detections(
     for pk in ordered:
         y = float(pk.get("y", 0))
         x = float(pk.get("x", 0))
-        anchor = anchor_allocator(int(round(y)), int(round(x)))
+        # [A3] share the live writer's int() site conversion (was
+        # round()): round() allocated a NEIGHBOURING anchor for the
+        # same peak, splitting one peak across two anchor identities.
+        anchor = anchor_allocator(int(y), int(x))
         if anchor is None:
             continue
         # [P1-9] ONE ANCHOR COORDINATE ORDER: (x, y).
@@ -380,7 +384,11 @@ def peaks_to_position_detections(
         # anchor disagreed on the order: a reader that trusted the map
         # would place the detection on the transposed pixel. The live
         # order wins; this one is corrected to match.
-        anchor_positions[anchor] = (x, y)
+        # [A3] never clobber an existing entry: the CONTOUR_PEAK writer
+        # may already have recorded the sub-pixel position for this
+        # anchor (x_sub/y_sub), which is strictly more precise than
+        # this writer's raw (x, y).
+        anchor_positions.setdefault(anchor, (x, y))
 
         # _q_signed(v, 16): (clamp(v,-1,1) + 1) / 2 * 16, capped at 15.
         def _qs(v):
@@ -403,7 +411,7 @@ def peaks_to_position_detections(
             sigma=sigma,
             alpha=anchor,
             z=1.0,
-            t=0,
+            t=int(t),  # [A3] threaded frame index (was hardcoded 0)
             rho=(("entity", anchor, 0, "+"),),
         ))
     return out
