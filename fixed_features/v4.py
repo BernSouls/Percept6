@@ -208,7 +208,12 @@ def _surface_population(
         # [U23 Lead 6] COLOR lum is -1..1; patch lum is 0..1. Apply the
         # affine re-base instead of copying the vector verbatim (debt row 4).
         color_lum_vec = population_slot_vector(c_vecs, "COLOR", "lum") or None
-        if color_lum_vec:
+        # [B7/FF-16] a FLAT (uniform) colour lum axis is an ABSTENTION,
+        # not a measurement: re-basing its centre fabricated a peaked
+        # mid-grey lum from no evidence.  Flat keeps _c_lum None, so
+        # the axis falls through to flank/abstain like an unmeasured one.
+        if color_lum_vec and (max(color_lum_vec)
+                              - min(color_lum_vec) > 1e-9):
             from contracts.population import population_centre_bins
             _color_axis = population_axis("COLOR", "lum")
             if _color_axis is not None:
@@ -220,12 +225,17 @@ def _surface_population(
                 _c_lum = color_lum_vec
         _c_sat = population_slot_vector(c_vecs, "COLOR", "sat") or None
         _c_hue = population_slot_vector(c_vecs, "COLOR", "hue") or None
+    # [B7/FF-16] SEPARATE FLANK SAT: the flank fields carry a saturation
+    # CONTRAST (mean_sat_contrast = mean |left-right| opponent-magnitude
+    # difference), which is not a saturation LEVEL.  Slotting the
+    # contrast as the surface sat level asserted the material IS that
+    # saturated.  The flank therefore fills lum (mean_lum_left, a level)
+    # and hue (mean_hue, a level) but NEVER sat: sat abstains unless
+    # pooled/colour measured a level.
     _f_lum: Optional[Tuple[float, ...]] = None
-    _f_sat: Optional[Tuple[float, ...]] = None
     _f_hue: Optional[Tuple[float, ...]] = None
     if flank is not None:
         _f_lum = _vec("lum", float(flank.get("mean_lum_left", 0.0)))
-        _f_sat = _vec("sat", float(flank.get("mean_sat_contrast", 0.0)))
         # [M57 / 3.8] THE HUE SLOT CARRIES THE HUE (the flank's circular
         # mean opponent angle, `mean_hue`); a None mean_hue is the
         # unmeasured hue and ABSTAINS, exactly as the bins path now
@@ -257,10 +267,15 @@ def _surface_population(
                    else (_c_lum or _f_lum or _absent_vec("lum")))
         sat_vec = ((_vec("sat", float(pooled["sat"])))
                    if pooled.get("sat") is not None
-                   else (_c_sat or _f_sat or _absent_vec("sat")))
+                   else (_c_sat or _absent_vec("sat")))
+        # [B7/FF-16] NO NEIGHBOR-HUE FALLBACK: pooled material governs
+        # [M54]; a None pooled hue means the enclosed material measured
+        # no hue (achromatic floor) -- substituting the neighbouring
+        # colour detection's hue (or the boundary-straddling flank hue)
+        # fabricates hue for a surface the enclosure found achromatic.
         hue_vec = ((_vec("hue", float(pooled["hue"])))
                    if pooled.get("hue") is not None
-                   else (_c_hue or _f_hue or _absent_vec("hue")))
+                   else _absent_vec("hue"))
     elif has_color:
         if not c_vecs:
             # the colour detection carries no graded vector: its continuous
@@ -269,7 +284,9 @@ def _surface_population(
             return ()
         lum_vec, sat_vec, hue_vec = _c_lum, _c_sat, _c_hue
     elif flank is not None:
-        lum_vec, sat_vec, hue_vec = _f_lum, _f_sat, _f_hue
+        # [B7/FF-16] sat abstains here too (no level source; see the
+        # _f_sat separation above).
+        lum_vec, sat_vec, hue_vec = _f_lum, _absent_vec("sat"), _f_hue
     else:
         # [M53 / D3] No measurement at all: ABSTAIN (flat vector), never bin 0 (RED).
         lum_vec = _absent_vec("lum")
@@ -689,7 +706,17 @@ class SurfaceLens(HigherLens):
                 if (_lum_p.ndim == 2 and _rg_p.shape == _lum_p.shape
                         and _by_p.shape == _lum_p.shape):
                     from scipy.ndimage import gaussian_filter as _gf
-                    _loc = _gf(_lum_p, sigma=2.0, mode="nearest")
+                    from contours_ownership.contour_field import \
+                        front_end_scale as _fes
+                    # [B7/FF-16] the texture-deviation sigma scales with
+                    # the front end (2.0px at the 256 reference): a fixed
+                    # 2.0 measured a different physical texture scale at
+                    # every frame size (the same class of bug as the
+                    # keypoint ladder).
+                    _loc = _gf(_lum_p,
+                               sigma=2.0 * float(_fes(int(_lum_p.shape[0]),
+                                                      int(_lum_p.shape[1]))),
+                               mode="nearest")
                     _dev = np.abs(_lum_p - _loc)
                     _scale = float(np.percentile(_dev, 95.0)) if _dev.size else 0.0
                     if not np.isfinite(_scale) or _scale <= 1e-12:
@@ -901,8 +928,9 @@ class SurfaceLens(HigherLens):
                 # population name the SAME measurement.
                 lum = (float(flank.get("mean_lum_left", 0.0))
                        * float(_SURFACE_SPEC["lum"].n_bins))
-                sat = (float(flank.get("mean_sat_contrast", 0.0))
-                       * float(_SURFACE_SPEC["sat"].n_bins))
+                # [B7/FF-16] flank sat contrast is NOT a sat level (see
+                # _surface_population): sat stays ABSENT here unless a
+                # colour/pooled level source measured it.
                 # [Audit-2] a None mean_hue is the UNMEASURED hue: it
                 # must not raise in float(None), and it must not
                 # fabricate RED (the 0.0 level).  It stays ABSENT --
@@ -931,6 +959,10 @@ class SurfaceLens(HigherLens):
                        * float(_SURFACE_SPEC["sat"].n_bins))
             if _pooled.get("hue") is not None:
                 hue = (float(_pooled["hue"]) / (2.0 * math.pi) * 16.0)
+            elif _pooled.get("hue") is None:
+                # [B7/FF-16] pooled governs: enclosed material measured
+                # no hue -> ABSENT, never the neighbour colour det's hue.
+                hue = ABSENT
 
         best = max(
             bo_field,
