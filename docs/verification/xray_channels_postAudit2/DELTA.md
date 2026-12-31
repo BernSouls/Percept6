@@ -659,3 +659,73 @@ is upstream of this fix and uninvestigated here.
 
 Cache: YES (seed_info counts in persisted capture records shift
 to unique counts; all masks bit-identical).  Schema: NO.
+
+## I5 -- CO carryovers verified live (report-only; no refactor)
+
+Each item re-read at HEAD abf2556.  Locations are exact; statuses
+are live observations, not backlog text.  Nothing below was
+refactored: every candidate change touches LLR/scale contracts.
+
+CO-6 |tanh| compression -- DOCUMENTED, retained by design.
+ownership.py:92/:114-115 docstrings state tanh is kept for the
+legacy graded value and is NOT a confidence (Session F: p10 0.20,
+p50 0.214, max 0.347 over 552 detections); combine squashes at
+ownership.py:177 `max(-1, min(1, tanh(total)))`.  fragment_
+ownership.py:775 carries the RAW log-odds alongside `signed`
+(same _consensus smoothing, lo_final) and the calibrated
+probability is fitted on the raw sum.  Residual risk is only for
+legacy `signed` readers; changing the squash is LLR-breaking.
+
+CO-7 sf_idx scale choice -- RESOLVED in production path.
+Source fixed by [D2/CO-R3]: contour_field.py:1472-1484 chooses
+scale by normalised-energy argmax (sf_idx stored :1569), not raw
+integration (was coarsest-everywhere, 95/95 measured).  The
+orientation read in chain_formation.py:1122-1140 uses the field's
+median-wavelength channel when `sfs` is passed; the sole
+production caller (fixed_features/chain_lens.py:263-266) passes
+sfs.  Residual: legacy own-sf_idx fallback when sfs omitted --
+no production caller omits it.
+
+CO-13 angular-ring ordering -- IMPLEMENTED + GUARDED.
+chain_polylines.py:489 _angular_ring_order orders star-shaped
+rings by centroid angle, accepted only under distinct-points /
+simple-polygon / positive-area / total-turning +-2pi checks
+(no distance threshold introduced); wired as the fallback at
+chain_polylines.py:428, :440, :445.  Recorded closed.
+
+CO-14 polar host frame -- OPEN, deferred by design.
+polar.py:100-104 [R5/CO-14] records the gate decision landed
+and the remaining item -- the GLOBAL (cx, cy, R) polar host
+frame (centroid + R90 at polar.py:106-108), where a distant
+object shifts host polar bins -- explicitly DEFERRED to F4,
+unchanged.  Not silently refactored here.
+
+CO-15 phase span -- CONSISTENT/documented.
+contour_peak.py:147-149 _phase_center maps [-pi, pi] -> [0, 4];
+POPULATION_AXES['CONTOUR_PEAK'] at contracts/registries.py:185
+gives slot 4 (phase) range 2.0 = cycle/2 with cycle 4 == emitter
+phase_bin count (theta slot 0 likewise 6.0/cycle 12), as
+documented at registries.py:180-184.  The wrap fires; no span
+mismatch live.
+
+topo codes -- ALLOCATED, no spare.  contracts/registries.py:1743
+rel_topo slot (0.0, 8.0, 8 bins): codes 0-7 all allocated, so a
+distinct topo=0/none sentinel needs a contract change (H6:
+not contract-safe).  Recorded, untouched.
+
+READOUT_SCALES["SURFACE"][30] -- DRIFT RECORDED, not refit.
+Stored 68.78948212962425 (contracts/contracts.py:165; asserted
+in tests/test_m70_v23_synthetic.py:92).  placemap.py:454-458:
+fit32 SD under the pre-H6 box floor; H6 disk pooling shifted
+the measured floor (x1.18 white / x0.89 cat1) for a ~10-15%
+scale drift.  No fit protocol/dataset exists in tree to refit
+honestly, and refitting shifts LLR scales -- deferred as
+carryover, exactly as H6 left it.  Re-verified value identical
+at I5.
+
+**Verdict (I5):** verification only.  Closed: CO-7 (production
+path), CO-13, CO-15.  Documented-design: CO-6.  Open/deferred:
+CO-14 (F4), topo sentinel (contract), SURFACE[30] refit (no
+protocol).  Each now carries an exact file:line in this DELTA.
+
+Cache: NO (report-only).  Schema: NO.
