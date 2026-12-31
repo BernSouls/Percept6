@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: 4af05381bd523c177ef3263281707191966553d9  (commit date 2026-12-31)
+HEAD: 4636286819b57eabdf1f4c4e442b51ecdaaa198e  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -8,7 +8,7 @@ HEAD: 4af05381bd523c177ef3263281707191966553d9  (commit date 2026-12-31)
 - `channels_placemap/continuity.py` (1786 lines)
 - `channels_placemap/placemap.py` (814 lines)
 - `channels_placemap/placemap_frame.py` (426 lines)
-- `channels_placemap/placemap_readouts.py` (1333 lines)
+- `channels_placemap/placemap_readouts.py` (1388 lines)
 - `channels_placemap/placemap_v2_precompute.py` (583 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.

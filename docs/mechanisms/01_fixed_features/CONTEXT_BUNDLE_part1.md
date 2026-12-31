@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: 4af05381bd523c177ef3263281707191966553d9  (commit date 2026-12-31)
+HEAD: 4636286819b57eabdf1f4c4e442b51ecdaaa198e  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 

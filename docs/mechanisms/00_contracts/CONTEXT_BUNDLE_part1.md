@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: 4af05381bd523c177ef3263281707191966553d9  (commit date 2026-12-31)
+HEAD: 4636286819b57eabdf1f4c4e442b51ecdaaa198e  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -86,7 +86,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 52: `caller:channels_placemap/placemap_frame.py:370`
 - block 53: `caller:channels_placemap/placemap_readouts.py:2`
 - block 54: `caller:channels_placemap/placemap_readouts.py:143`
-- block 55: `caller:channels_placemap/placemap_readouts.py:172`
+- block 55: `caller:channels_placemap/placemap_readouts.py:175`
 - block 56: `caller:channels_placemap/placemap_v2_precompute.py:3`
 - block 57: `caller:channels_placemap/placemap_v2_precompute.py:34`
 - block 58: `caller:channels_placemap/placemap_v2_precompute.py:66`

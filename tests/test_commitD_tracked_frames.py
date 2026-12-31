@@ -43,13 +43,19 @@ def test_F15_directed_frame_continuous_in_coherence():
                            polarity=1.0, coherence=0.9) == pytest.approx(0.0)
 
 
-def test_F15_antipodal_cancellation_abstains_to_radial():
-    #: polarity exactly opposite radial at w_pol=0.5 (mid-band r,
-    #: full coherence): resultant ~0 -> radial fallback, not atan2
-    #: of a near-zero vector.
+def test_F15_antipodal_midpoint_perpendicular_slerp():
+    #: [Remediation R1] polarity exactly opposite radial at
+    #: w_pol=0.5: the vector-sum blend vanished there and the old
+    #: <0.05 deadband abstained to radial -- but sweeping w_pol
+    #: across 0.52->0.53 still snapped 180deg.  The blend is now a
+    #: shortest-arc slerp: the antipodal midpoint frames
+    #: PERPENDICULAR (the continuous path), pinned by the full
+    #: sweep test in test_remediationR1_readouts.py.  Deliberate
+    #: pin update (was: radial abstention at the single point).
     got = _directed_frame(10.0, 5.0, 5.0, 5.0, r_norm=0.15,
                           polarity=math.pi, coherence=1.0)
-    assert got == pytest.approx(0.0)
+    d = abs(got - 1.5 * math.pi) % (2 * math.pi)
+    assert min(d, 2 * math.pi - d) < 1e-9, got
 
 
 # ------------------------------------------------------------------ F24

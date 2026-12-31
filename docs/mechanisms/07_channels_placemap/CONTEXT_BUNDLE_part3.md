@@ -1,4 +1,4 @@
-### `channels_placemap/placemap_readouts.py:1-1333`
+### `channels_placemap/placemap_readouts.py:1-1388`
 
 ```python
 """Per-place channel readouts for the place map (extracted Step 3).
@@ -178,10 +178,14 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
     between polarity and radial -- a >45deg jump from noise).  Now
     ``w_pol = coh_w * rad_w`` with smoothstep weights (coherence
     0.15->0.50 ramp; r_norm RADIAL_BLEND_LO->HI ramp, semantics kept),
-    so the frame moves continuously with both.  ANTIPODAL GUARD: when
-    polarity and radial nearly cancel (resultant < 0.05 -- the sign is
-    genuinely undecidable), the frame ABSTAINS to the rotation-
-    invariant radial instead of trusting atan2 of a near-zero vector.
+    so the frame moves continuously with both.  [Remediation R1] the
+    blend is a SHORTEST-ARC rotation (slerp) from radial toward
+    polarity, NOT a unit-vector sum: the vector sum passes through
+    zero for antipodal polarity at w_pol=0.5, and the old <0.05
+    deadband only hid that single point -- sweeping w_pol across
+    0.52->0.53 snapped the frame 180deg.  Slerp is continuous in
+    w_pol for every fixed (polarity, radial) pair (the antipodal
+    midpoint frames perpendicular, the continuous path).
     """
     dx, dy = float(ax) - float(cx), float(ay) - float(cy)
     if dx == 0.0 and dy == 0.0:
@@ -208,11 +212,12 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
     if _w_pol <= 0.0:
         return radial
     pol = float(polarity) % TWO_PI
-    vx = _w_pol * math.cos(pol) + (1.0 - _w_pol) * math.cos(radial)
-    vy = _w_pol * math.sin(pol) + (1.0 - _w_pol) * math.sin(radial)
-    if math.hypot(vx, vy) < 0.05:
-        return radial                       # antipodal: sign abstains
-    return math.atan2(vy, vx) % TWO_PI
+    #: [Remediation R1] shortest-arc interpolation (see docstring):
+    #: continuous in _w_pol even for antipodal polarity (the vector
+    #: sum this replaced vanished at _w_pol=0.5 and snapped 180deg
+    #: just outside its <0.05 deadband).
+    _d = (pol - radial + math.pi) % TWO_PI - math.pi
+    return (radial + _w_pol * _d) % TWO_PI
 
 
 def _box_mean(arr: np.ndarray, ix: int, iy: int) -> float:
@@ -453,11 +458,18 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
         _gxx, _gxy, _gyy = [np.asarray(f[ya:yb, xa:xb],
                                        dtype=np.float64)[mask] for f in hess]
         den = gxm * gxm + gym * gym
-        #: [Commit B/F16] noise floor is RELATIVE to the disk's own
-        #: gradient energy (the absolute 1e-15 admitted pure-noise
-        #: pixels at high supports and excluded real signal at low
-        #: supports).
-        ok = den > 1e-12 * (float(np.median(den)) if den.size else 1e-15)
+        #: [Remediation R1] ABSOLUTE noise-calibrated floor (same
+        #: calibration as slot 27's grad_min gate at the placemap call
+        #: site): the Commit-B purely-relative floor degenerated on
+        #: flat noise -- median(den) ~1e-6 there made the threshold
+        #: ~1e-18, admitting every pure-noise pixel (worse than the
+        #: old absolute 1e-15).  The relative term is kept only as a
+        #: never-binding guard for extreme-energy disks.
+        _grad_min_cal = min(0.02, CURVATURE_GRAD_MIN
+                            * max(1.0, (32.0 / max(float(r), 1e-6)) ** 2))
+        _den_floor = max(_grad_min_cal ** 2,
+                         1e-12 * (float(np.median(den)) if den.size else 0.0))
+        ok = den > _den_floor
         if ok.any() and tot > 1e-12:
             kap = np.zeros_like(gxm)
             #: [Commit B/F16] k = kappa * support_r (dimensionless at
@@ -466,10 +478,15 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
             #: cancels that).  Same convention/scale as slot 27's
             #: place.curvature_norm (isophote_curvature now takes
             #: support_r, not the view extent [F14]).
-            kap[ok] = ((_gxx[ok] * gym[ok] ** 2
-                        - 2.0 * _gxy[ok] * gxm[ok] * gym[ok]
-                        + _gyy[ok] * gxm[ok] ** 2)
-                       / den[ok] ** 1.5) * r
+            #: [Remediation R1] SIGN: slot 27 (isophote_curvature) carries
+            #: a leading minus on this bracket; the extended module's
+            #: copy omitted it, so slot 51 (signed imbalance) was
+            #: systematically OPPOSITE to slot 27 despite both comments
+            #: claiming the unified convention.  Minus restored.
+            kap[ok] = -((_gxx[ok] * gym[ok] ** 2
+                         - 2.0 * _gxy[ok] * gxm[ok] * gym[ok]
+                         + _gyy[ok] * gxm[ok] ** 2)
+                        / den[ok] ** 1.5) * r
             kap = np.clip(kap, -50.0, 50.0)
             wk = mag[ok]; kk = kap[ok]
             sw = float(wk.sum())
@@ -1138,6 +1155,14 @@ def _graph_flags(g, near_ids: Sequence[int], *,
     counts = {"corner": 0, "junction": 0, "border_own": 0, "n": 0,
               "bo_w": 0.0, "bo_sum": 0.0, "bo_vx": 0.0, "bo_vy": 0.0,
               "t_junction": 0, "vertex_junction": 0, "termination": 0}
+    #: [Remediation R1/F23] signature-junction positions (support-cell
+    #: keys) so sidecar records for the SAME physical junction (minted
+    #: both as a graph signature node and as an observation sidecar)
+    #: are not counted twice below.  Cell semantics mirror
+    #: extract_form_cues' across-place dedup (support-sized cells).
+    _node_pos = getattr(g, "node_positions", None) or {}
+    _sig_t_cells: set = set()
+    _sig_v_cells: set = set()
     for u in near_ids:
         s = g.sigs.get(int(u))
         if s is None:
@@ -1162,10 +1187,27 @@ def _graph_flags(g, near_ids: Sequence[int], *,
         subtype = raw_k if raw_k in (
             "T", "TJUNCTION", "Y", "L", "ARROW", "YJUNCTION",
             "LJUNCTION", "CORNER", "CORNERPOINT") else cls
-        if subtype in ("T", "TJUNCTION"):
-            counts["t_junction"] += 1
-        elif subtype in ("Y", "L", "ARROW", "YJUNCTION", "LJUNCTION"):
-            counts["vertex_junction"] += 1
+        if subtype in ("T", "TJUNCTION") or subtype in (
+                "Y", "L", "ARROW", "YJUNCTION", "LJUNCTION"):
+            _pos = _node_pos.get(int(u)) if _node_pos else None
+            if _pos is None and _node_pos:
+                _pos = _node_pos.get(u)
+            _cell = None
+            if _pos is not None and support_r is not None:
+                _cr = max(float(support_r), 1.0)
+                try:
+                    _cell = (int(round(float(_pos[0]) / _cr)),
+                             int(round(float(_pos[1]) / _cr)))
+                except (TypeError, ValueError, IndexError):
+                    _cell = None
+            if subtype in ("T", "TJUNCTION"):
+                counts["t_junction"] += 1
+                if _cell is not None:
+                    _sig_t_cells.add(_cell)
+            else:
+                counts["vertex_junction"] += 1
+                if _cell is not None:
+                    _sig_v_cells.add(_cell)
         #: [v2.2] end-stopped / contour-termination cue (optional kind).
         if cls in ("ENDSTOPPED", "ENDSTOPPEDCELL") or raw_k in (
                 "ENDSTOPPED", "ENDSTOPPEDCELL", "ENDSTOP"):
@@ -1202,6 +1244,13 @@ def _graph_flags(g, near_ids: Sequence[int], *,
                     continue
                 if (math.isfinite(tx) and math.isfinite(ty)
                         and math.hypot(tx - px, ty - py) <= sr):
+                    #: [Remediation R1/F23] skip when a T signature at
+                    #: the same support cell already counted this
+                    #: physical junction.
+                    _tcell = (int(round(tx / max(sr, 1.0))),
+                              int(round(ty / max(sr, 1.0))))
+                    if _tcell in _sig_t_cells:
+                        continue
                     counts["t_junction"] += 1
                     counts["junction"] += 1
             for rec in getattr(g, "vertex_junction_positions", ()) or ():
@@ -1214,6 +1263,12 @@ def _graph_flags(g, near_ids: Sequence[int], *,
                     continue
                 if (math.isfinite(vx) and math.isfinite(vy)
                         and math.hypot(vx - px, vy - py) <= sr):
+                    #: [Remediation R1/F23] same-cell signature dedup
+                    #: as for T sidecars above.
+                    _vcell = (int(round(vx / max(sr, 1.0))),
+                              int(round(vy / max(sr, 1.0))))
+                    if _vcell in _sig_v_cells:
+                        continue
                     counts["vertex_junction"] += 1
                     counts["junction"] += 1
     bw = counts["bo_w"]
@@ -2192,162 +2247,4 @@ class Place:
                                     (d.get("edge_flags") or ())),
                    border_own_vec=tuple(d.get("border_own_vec")
                                         or (0.0, 0.0)))
-```
-
-### `contracts/contracts.py:789-888` — class `PlaceMap`
-
-```python
-class PlaceMap:
-    """One view's shared Place map: Places + their four-slot readouts.
-
-    ``centroid``/``extent`` are the perception-derived object frame the
-    scale-normalized storage is measured against; ``support_radius`` is the
-    patch disk (10-15% of the active object extent) every readout was pooled
-    in.  ``places`` and ``readouts`` are parallel, canonical (sorted by
-    place_id), and length-matched -- the shared identity Item 3's four
-    geometries are keyed by.
-    """
-    view_id: str
-    object_id: str
-    centroid: Tuple[float, float]
-    extent: float
-    support_radius: float
-    places: Tuple[Place, ...]
-    readouts: Tuple[PlaceReadouts, ...]
-    colour_constancy: str = "none"
-    #: [Commit D/F17] frame PROVENANCE report: which estimator produced
-    #: (centroid, extent, seed_orientation) -- "pixel" / "weighted" /
-    #: "graph" / "objectness" / "objectness-graph" ("" = unreported,
-    #: legacy constructions).  Distinct from build_place_map's
-    #: frame_source PARAMETER ("anchors"/"objectness" selector).
-    frame_origin: str = ""
-    #: [Commit D/F17] moment anisotropy of the frame cloud in [0, 1]
-    #: (0 = isotropic: seed orientation is meaningless; -1 = unreported).
-    frame_anisotropy: float = -1.0
-    #: [Commit D/F24] the uniform-border verdict this map was built
-    #: under (hysteresis input for the tracked lane; False = cluttered
-    #: or unreported).
-    border_uniform: bool = False
-
-    def __post_init__(self) -> None:
-        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
-            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
-        for name in ("view_id", "object_id"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
-        ext = _finite(self.extent, "extent")
-        if ext <= 0.0:
-            raise ValueError("extent must be > 0, got %r" % (ext,))
-        object.__setattr__(self, "extent", ext)
-        sr = _finite(self.support_radius, "support_radius")
-        if sr <= 0.0:
-            raise ValueError("support_radius must be > 0, got %r" % (sr,))
-        object.__setattr__(self, "support_radius", sr)
-        places = tuple(self.places)
-        reads = tuple(self.readouts)
-        if not places:
-            raise ValueError("places must be non-empty")
-        if len(places) != len(reads):
-            raise ValueError("places/readouts length mismatch: %d vs %d"
-                             % (len(places), len(reads)))
-        order = sorted(range(len(places)), key=lambda i: places[i].place_id)
-        p2 = tuple(places[i] for i in order)
-        r2 = tuple(reads[i] for i in order)
-        seen = set()
-        for p, r in zip(p2, r2):
-            if p.place_id in seen:
-                raise ValueError("duplicate place_id %r" % (p.place_id,))
-            seen.add(p.place_id)
-            if r.place_id != p.place_id:
-                raise ValueError("readouts %r misaligned with place %r"
-                                 % (r.place_id, p.place_id))
-            if p.view_id != self.view_id:
-                raise ValueError("place %r belongs to %r, not this map's %r"
-                                 % (p.place_id, p.view_id, self.view_id))
-        object.__setattr__(self, "places", p2)
-        object.__setattr__(self, "readouts", r2)
-
-    @property
-    def place_ids(self) -> Tuple[str, ...]:
-        return tuple(p.place_id for p in self.places)
-
-    @property
-    def by_id(self) -> Dict[str, Place]:
-        return {p.place_id: p for p in self.places}
-
-    def readout_by_id(self) -> Dict[str, PlaceReadouts]:
-        return {r.place_id: r for r in self.readouts}
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_PLACEMAP, "view_id": self.view_id,
-                "object_id": self.object_id, "centroid": list(self.centroid),
-                "extent": self.extent, "support_radius": self.support_radius,
-                "places": [p.to_dict() for p in self.places],
-                "readouts": [r.to_dict() for r in self.readouts],
-                "colour_constancy": self.colour_constancy}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
-        _schema(d, SCHEMA_PLACEMAP)
-        return cls(view_id=d["view_id"], object_id=d["object_id"],
-                   centroid=tuple(d["centroid"]), extent=d["extent"],
-                   support_radius=d["support_radius"],
-                   places=tuple(Place.from_dict(p) for p in d["places"]),
-                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
-                   colour_constancy=d.get("colour_constancy", "none"))
-```
-
-### `contracts/contracts.py:470-517` — class `PlaceReadouts`
-
-```python
-class PlaceReadouts:
-    """The four separable per-Place channel readout vectors (Item 2 defines dims)."""
-    place_id: str
-    boundary: Tuple[float, ...]
-    colour: Tuple[float, ...]
-    surface: Tuple[float, ...]
-    structure: Tuple[float, ...]
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.place_id, str) or not self.place_id:
-            raise ValueError("place_id must be a non-empty string")
-        object.__setattr__(self, "boundary", _flist(self.boundary, "boundary"))
-        object.__setattr__(self, "colour", _flist(self.colour, "colour"))
-        object.__setattr__(self, "surface", _flist(self.surface, "surface"))
-        object.__setattr__(self, "structure", _flist(self.structure, "structure"))
-
-    def channel(self, name: str) -> Tuple[float, ...]:
-        """The one separable readout vector for ``name`` (no cross-channel view)."""
-        if name not in CHANNELS:
-            raise KeyError("unknown channel %r" % (name,))
-        return getattr(self, name.lower())
-
-    @property
-    def dims(self) -> Dict[str, int]:
-        return {c: len(getattr(self, c.lower())) for c in CHANNELS}
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_READOUTS, "place_id": self.place_id,
-                **{c.lower(): list(getattr(self, c.lower())) for c in CHANNELS}}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceReadouts":
-        _schema(d, SCHEMA_READOUTS)
-        out = cls(place_id=d["place_id"], boundary=tuple(d.get("boundary", ())),
-                  colour=tuple(d.get("colour", ())), surface=tuple(d.get("surface", ())),
-                  structure=tuple(d.get("structure", ())))
-        #: [Finding B] deserialization must not silently default missing /
-        #: short vectors to (): the channel contract is READOUT_DIMS and
-        #: [Build F] also accepts the clean v2 descriptor layout.
-        dims = {ch: len(getattr(out, ch.lower())) for ch in CHANNELS}
-        try:
-            descriptor_version_for_dims(dims)
-        except ValueError:
-            bad = {ch: dims[ch] for ch in CHANNELS
-                   if dims[ch] != READOUT_DIMS[ch]}
-            raise ValueError("PlaceReadouts dims violate v1/v2 contracts: %r "
-                             "(v1 expected %r)" % (bad, READOUT_DIMS))
-        return out
 ```

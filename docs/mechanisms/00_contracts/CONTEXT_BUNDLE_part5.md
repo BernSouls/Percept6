@@ -2321,19 +2321,20 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
 
 ```
 
-### caller `channels_placemap/placemap_readouts.py:172-200` (references `TWO_PI`)
+### caller `channels_placemap/placemap_readouts.py:175-203` (references `TWO_PI`)
 
 ```python
-    [Commit D/F15] CONTINUOUS coherence-weighted blend (was: hard
-    coherence >= POLARITY_COHERENCE_MIN (~0.30) gate, so a place whose
-    coherence oscillated across 0.30 frame-to-frame flipped its frame
     between polarity and radial -- a >45deg jump from noise).  Now
     ``w_pol = coh_w * rad_w`` with smoothstep weights (coherence
     0.15->0.50 ramp; r_norm RADIAL_BLEND_LO->HI ramp, semantics kept),
-    so the frame moves continuously with both.  ANTIPODAL GUARD: when
-    polarity and radial nearly cancel (resultant < 0.05 -- the sign is
-    genuinely undecidable), the frame ABSTAINS to the rotation-
-    invariant radial instead of trusting atan2 of a near-zero vector.
+    so the frame moves continuously with both.  [Remediation R1] the
+    blend is a SHORTEST-ARC rotation (slerp) from radial toward
+    polarity, NOT a unit-vector sum: the vector sum passes through
+    zero for antipodal polarity at w_pol=0.5, and the old <0.05
+    deadband only hid that single point -- sweeping w_pol across
+    0.52->0.53 snapped the frame 180deg.  Slerp is continuous in
+    w_pol for every fixed (polarity, radial) pair (the antipodal
+    midpoint frames perpendicular, the continuous path).
     """
     dx, dy = float(ax) - float(cx), float(ay) - float(cy)
     if dx == 0.0 and dy == 0.0:
@@ -2352,7 +2353,6 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
     def _smooth01(u: float) -> float:
         u = min(max(float(u), 0.0), 1.0)
         return u * u * (3.0 - 2.0 * u)
-
 ```
 
 ### caller `channels_placemap/placemap_v2_precompute.py:3-31` (references `COLOUR_CONSTANCY_MODES`)
