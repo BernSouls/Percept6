@@ -70,6 +70,35 @@ from channels_placemap.placemap_v2_precompute import GRID_SCALE_INDEX, GRID_SITE
 from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX, CURVATURE_GRAD_MIN
 
 
+def _shade_floor_disk(sgx, sgy, support_r):
+    """[H6] frame shade floor on the SAME statistic a place's q uses.
+
+    Place q (placemap_readouts._readouts_for) is |mean of the signed
+    shade gradient over the support disk| (polar-site quadrature,
+    per-site disk pooling).  The pre-H6 floor pooled with a SQUARE
+    box of side round(support_r) -- area support_r^2 vs the disk's
+    pi*support_r^2 -- so the floor's med/MAD described a different
+    (smaller-area) mean than the quantity it gates.  Measured on
+    live builds (white t15 retained build + cat1 builds 0-19):
+    disk-pooling moves the floor x1.18 on white (smooth shading:
+    less cancellation over the larger area) and x0.89 on cat1
+    (fur texture: more cancellation), while the place-population
+    floor (med+1.25MAD of the q values themselves) agrees with the
+    disk floor to ~2-4% on cat1 -- i.e. the disk field IS the
+    matched statistic.  k=1.25 and the med+k*MAD form are unchanged
+    (D3c swept k; E2 re-check below).  Returns (floor, field).
+    """
+    from fixed_features.noise_floor import measured_floor as _mfloor
+    from scipy.ndimage import convolve as _conv
+    r = max(1, int(round(float(support_r))))
+    _yy, _xx = np.mgrid[-r:r + 1, -r:r + 1]
+    _k = (_xx * _xx + _yy * _yy <= r * r).astype(np.float64)
+    _k /= _k.sum()
+    _field = np.hypot(_conv(np.asarray(sgx, np.float64), _k, mode="nearest"),
+                      _conv(np.asarray(sgy, np.float64), _k, mode="nearest"))
+    return float(_mfloor(_field, 1.25)[2]), _field
+
+
 def build_place_map(path: str, *, view_id: str, object_id: str,
                     target: int = PLACE_TARGET,
                     region: Optional[Sequence[float]] = None,
@@ -395,19 +424,17 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _shade_gx = np.where(_valid_h_er, _shade_gx, 0.0)
     _shade_gy = np.where(_valid_h_er, _shade_gy, 0.0)
     #: [D3c] frame measured shade floor over the POOLED gradient
-    #: field (box-pooled at support scale, hypot -- the same signed-
-    #: mean statistic a place's q is drawn from; a pixel-magnitude
-    #: floor at k=3 sits above every pooled q on textured frames and
-    #: would zero real object shading too).  Studio-backdrop shading
-    #: sits at this level and was amplified by _pm_scale into slot-30
-    #: claims on every background place; _readouts_for gates q
-    #: against it BEFORE amplification.
-    from fixed_features.noise_floor import measured_floor as _mfloor
-    from scipy.ndimage import uniform_filter as _ufilter
-    _psz = max(1, int(round(float(support_r))))
-    _pgx = _ufilter(_shade_gx, size=_psz, mode="nearest")
-    _pgy = _ufilter(_shade_gy, size=_psz, mode="nearest")
-    _shade_floor = float(_mfloor(np.hypot(_pgx, _pgy), 1.25)[2])
+    #: field (hypot of the signed-mean pooled components -- the
+    #: same signed-mean statistic a place's q is drawn from; a
+    #: pixel-magnitude floor at k=3 sits above every pooled q on
+    #: textured frames and would zero real object shading too).
+    #: Studio-backdrop shading sits at this level and was amplified
+    #: by _pm_scale into slot-30 claims on every background place;
+    #: _readouts_for gates q against it BEFORE amplification.
+    #: [H6] pooled with a support-radius DISK (the place-q
+    #: footprint), not the former support-side square box -- see
+    #: _shade_floor_disk.  k and the med+k*MAD form unchanged.
+    _shade_floor, _ = _shade_floor_disk(_shade_gx, _shade_gy, support_r)
     #: [E2 re-check] floor-sweep verdict (mult x {0.5,0.75,1,1.5} on
     #: the frame floor + F9_SHADE_Q_MIN, t=15): cats 14-18% of places
     #: sit in the [0.75,1.0]x floor band vs 11-20% above it, and 0%
@@ -420,7 +447,14 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: D3c (lower admits backdrop claims), and band directions are
     #: partial-cancellation residuals -- unreliable by construction.
     #: The structural remedy (floor aware of the place-q statistic)
-    #: is deferred (F4 record).  F9_SHADE_Q_MIN (2e-3) never binds on
+    #: was deferred (F4 record) and LANDED in H6 as disk pooling
+    #: (_shade_floor_disk): measured floor x1.18 white / x0.89 cat1,
+    #: frac(q>floor) white-build 0.75->0.68, cat1 0.21->0.27;
+    #: place-population floor agrees with disk floor to ~2-4%.
+    #: READOUT_SCALES["SURFACE"][30] (fit32 SD under the box floor)
+    #: is NOT refit here -- no fit protocol/dataset in tree; the
+    #: ~10-15% scale drift is recorded as carryover in DELTA H6.
+    #: F9_SHADE_Q_MIN (2e-3) never binds on
     #: real frames (measured floors 0.50-1.34); it guards only the
     #: blank-frame med=mad=0 case.
     #: [Part 4 extended + 1D.1] Lab opponent gradient fields

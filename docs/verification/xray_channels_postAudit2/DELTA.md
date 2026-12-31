@@ -298,3 +298,32 @@ that is the documented CF-17 trade, now measured in magnitude.
 No schema change; no production change.
 
 Cache: NO; Schema: NO; BASIS_VERSION v7 unchanged.
+
+## H6-1 — SURFACE[30] shade floor recalibrated on the place-q statistic (disk pooling; FIX)
+
+Mismatch: the frame floor pooled the signed shade gradient with a
+square box of side round(support_r) (area r²) while place q is
+|signed mean| over the support disk (area πr²). Measured on live
+builds (exact q replication via _sample_area/_polar_offsets;
+white retained t15 build r=11, cat1 builds 0-19 r=30): disk floor
+= x1.18 box floor on white (1.343→1.407 enroll; 0.742→0.875
+tracked), x0.89 on cat1 (0.566→0.514); frac(q>floor) white
+0.75→0.68, cat1 0.21→0.27; cat1 place-population floor agrees
+with disk floor to ~2-4% (box side sqrt(pi)r differs from disk by
+only ~2% -- area is the whole effect, shape negligible).
+
+Fix (_shade_floor_disk in placemap.py): disk-pooled signed means,
+radius round(support_r), mode="nearest"; k=1.25 and med+k*MAD
+unchanged (D3c swept k; no blind weakening). New
+tests/test_h6_shade_floor.py (4 passed; fails pre-fix cp-toggle):
+cancelling texture disk<0.75*box (synthetic 0.58x), sparse smooth
+blob disk>1.05*box (1.12x), form pin, constant/blank.
+White live cp-toggle capture identical (t15 0.613, t30 0.827 both
+-- figure path does not read slot-30 gating). Suites m70_v23/R3/
+R4/h6: 26 passed; 1 pre-existing failure
+(test_inspect_channels_truth::test_surface_readout_slot_mapping_anchor
+-- stale source-string assert, absent at HEAD too, verified).
+READOUT_SCALES["SURFACE"][30]=68.789 (fit32 SD under box floor)
+NOT refit: no fit protocol/dataset in tree; measured drift
+~10-15% recorded as carryover. Cache: NO (readout-side);
+Schema: NO; BASIS_VERSION v7 unchanged.
