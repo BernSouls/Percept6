@@ -243,3 +243,31 @@ both, steps fire both). B4 gradient expectation updated (975→29
 nodes by design; ordering uniform<gradient<<noise preserved).
 Suites: m36/m58/z7c/h1/h5a/z7a 42 passed. Cache: YES (dense key);
 Schema: NO; BASIS_VERSION v7 unchanged.
+
+## H5b — periodic_strength sweep: NOT enabled (report-only)
+
+Sweep s ∈ {0, .25, .5, .75, 1} × 4 tags × 2 frames (single-frame
+recompute, flow=0; typed cause counts LUM/TEX/MULTI):
+
+| frame | LUM s0→s1 | MULTI s0→s1 | COL s0→s1 | TEX | periodic_px |
+|---|---|---|---|---|---|
+| cat1·15 | 3484→3211 | 4360→4307 | 3013→3066 | 3154 | 4622 |
+| cat1·26 | 3068→2809 | 4824→4763 | 3411→3472 | 3126 | 5090 |
+| cat3·15 | 3432→3313 | 4648→4580 | 2552→2620 | 3872 | 3886 |
+| cat3·25 | 3621→3492 | 4883→4873 | 2577→2587 | 3724 | 3861 |
+| cat5·15 | 4978→4288 | 8881→6328 | 3216→5769 | 5516 | 8951 |
+| cat5·51 | 5798→5357 | 3755→3656 | 2599→2698 | 7537 | 3822 |
+| white·15 | 1695→1632 | 3161→3134 | 253→280 | 436 | 1009 |
+| white·30 | 1313→1307 | 4671→4650 | 281→302 | 1075 | 564 |
+
+Findings: suppression acts only on the luminance response, so
+TEX_ONLY (the stripe texture typing) is untouched on every frame;
+LUM_ONLY falls 3–8% on cats; on cat5·15 the dominant effect is
+RE-TYPING blinds MULTI→COLOUR_ONLY (−2553/+2553px), not clutter
+removal. cause_raw/strength_raw verified bit-identical across s
+(figure wall cap + runner corroboration read raw, runner.py:3297,
+figure.py:1732 -- figure barriers unaffected by construction, and
+test_periodic_wall_separation pins mask identity). The enable
+condition (cuts periodic clutter without side effects) is not met:
+default stays 0.0. Cache: NO; Schema: NO. Note: s>0 runs
+_type_maps twice (consensus.py ~848) -- no change made.
