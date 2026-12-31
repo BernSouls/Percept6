@@ -1532,7 +1532,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:770-856` — class `PlaceMap`
+### `contracts/contracts.py:778-864` — class `PlaceMap`
 
 ```python
 class PlaceMap:

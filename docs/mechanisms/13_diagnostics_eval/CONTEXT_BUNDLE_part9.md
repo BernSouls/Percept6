@@ -1164,7 +1164,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:328-447` — class `Place`
+### `contracts/contracts.py:336-455` — class `Place`
 
 ```python
 class Place:
@@ -1289,7 +1289,7 @@ class Place:
                                     (d.get("edge_flags") or ())))
 ```
 
-### `contracts/contracts.py:770-856` — class `PlaceMap`
+### `contracts/contracts.py:778-864` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1381,7 +1381,7 @@ class PlaceMap:
                    colour_constancy=d.get("colour_constancy", "none"))
 ```
 
-### `contracts/contracts.py:451-498` — class `PlaceReadouts`
+### `contracts/contracts.py:459-506` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:

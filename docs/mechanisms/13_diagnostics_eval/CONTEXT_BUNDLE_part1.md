@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: d873e1d4a8af095137bd41efeef117aa20a7e880  (commit date 2026-12-31)
+HEAD: df42a6f6517ff13642e88290725b9fab3a6b95dc  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -13,7 +13,7 @@ HEAD: d873e1d4a8af095137bd41efeef117aa20a7e880  (commit date 2026-12-31)
 - `scripts/co3d_eval_adapter.py` (537 lines)
 - `scripts/diag_atoms_curves.py` (202 lines)
 - `scripts/eval_figure_iou.py` (584 lines)
-- `scripts/inspect_channels.py` (1443 lines)
+- `scripts/inspect_channels.py` (1445 lines)
 - `scripts/inspect_memory.py` (1798 lines)
 - `scripts/make_iou_masks.py` (57 lines)
 - `scripts/make_traces_z8b.py` (124 lines)

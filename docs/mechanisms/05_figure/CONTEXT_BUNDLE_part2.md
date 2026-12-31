@@ -100,7 +100,7 @@
                 _edges.append(_dorsal.OrdinalEdge(
 ```
 
-### caller `scripts/inspect_channels.py:1125-1153` (references `build_figure`)
+### caller `scripts/inspect_channels.py:1127-1155` (references `build_figure`)
 
 ```python
     out = Path(outdir) / f"consensus_{tag}_t{t:04d}.png"
@@ -134,7 +134,7 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir,
             seed_source = "none"
 ```
 
-### caller `scripts/inspect_channels.py:1164-1192` (references `place_capture_rate`)
+### caller `scripts/inspect_channels.py:1166-1194` (references `place_capture_rate`)
 
 ```python
         F = _FR2()
@@ -168,7 +168,7 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir,
     ax = axes[1]
 ```
 
-### caller `scripts/inspect_channels.py:1212-1240` (references `mask_bbox`)
+### caller `scripts/inspect_channels.py:1214-1242` (references `mask_bbox`)
 
 ```python
     ax.set_xlim(0, img.shape[1]); ax.set_ylim(img.shape[0], 0)

@@ -65,10 +65,11 @@ def test_append_only_old_slots_bit_identical():
     assert ext.boundary[:39] == plain.boundary[:39]
     assert ext.colour[:48] == plain.colour[:48]
     assert ext.colour[51:57] == plain.colour[51:57]
-    # [48:51] carved out: [S2.2-5] the zero-bank fallback pools the
-    # axial chroma triple from chroma_grad (passed only on the ext
-    # path in this synthetic); with a dense bank present -- every
-    # real build -- the legacy nearest-node values are bit-identical.
+    # [48:51] carved out: [Commit C/F12] the pooled chroma triple
+    # reads chroma_grad, passed only on the ext path in this
+    # synthetic (plain path has none -> (0,0,0) sentinel).  The
+    # nearest-DenseNode estimator was deleted; pooled is the sole
+    # path on fresh and tracked builds alike.
     assert ext.surface == plain.surface
     assert ext.structure[:7] == plain.structure[:7]
     # extended slots are live (not all zero on this scene)
@@ -578,7 +579,10 @@ def test_colour_axial_triple_fires_zero_gabor():
         chroma_grad=(flat, flat, flat, flat),
         logopp_grad=(flat, flat, flat, flat))
     assert list(r0.colour[48:51]) == [0.0, 0.0, 0.0]
-    # dense bank present: legacy nearest-node triple untouched
+    # [Commit C/F12] dense bank present: the pooled estimator is
+    # now the SOLE path -- the nearest-node triple (old legacy:
+    # (cos 0.6, sin 0.6, 0.4) from chroma=(0.3, 0.4)) is gone; the
+    # same vertical chroma edge pools to (-1, 0, ~1) as above.
     node = SimpleNamespace(x=40.0, y=40.0, chroma=(0.3, 0.4),
                            theta=0.0, coh=0.0)
     r1 = _readouts_for(
@@ -589,9 +593,8 @@ def test_colour_axial_triple_fires_zero_gabor():
         support_r=30.0, gx=flat, gy=flat,
         chroma_grad=(gxA, gyA, gxB, gyB),
         logopp_grad=(gxA, gyA, gxB, gyB))
-    assert abs(r1.colour[48] - np.cos(0.6)) < 1e-9, r1.colour[48:51]
-    assert abs(r1.colour[49] - np.sin(0.6)) < 1e-9, r1.colour[48:51]
-    assert r1.colour[50] == 0.4, r1.colour[48:51]
+    assert r1.colour[48] < -0.5 and abs(r1.colour[49]) < 0.2, r1.colour[48:51]
+    assert r1.colour[50] > 0.5, r1.colour[48:51]
 
 
 def test_pooled_chroma_orientation_gates_invalid_sites():

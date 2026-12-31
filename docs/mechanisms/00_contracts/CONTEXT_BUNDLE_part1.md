@@ -1,13 +1,13 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: d873e1d4a8af095137bd41efeef117aa20a7e880  (commit date 2026-12-31)
+HEAD: df42a6f6517ff13642e88290725b9fab3a6b95dc  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `contracts/__init__.py` (0 lines)
 - `contracts/_text.py` (800 lines)
 - `contracts/concept_graph.py` (269 lines)
-- `contracts/contracts.py` (856 lines)
+- `contracts/contracts.py` (864 lines)
 - `contracts/digests.py` (27 lines)
 - `contracts/geometry_ops.py` (44 lines)
 - `contracts/graded_features.py` (90 lines)
@@ -1217,7 +1217,7 @@ class ConceptGraph:
 
 ```
 
-### `contracts/contracts.py:1-856`
+### `contracts/contracts.py:1-864`
 
 ```python
 """[M70] Typed immutable contracts: Place, PlaceReadouts, GeometryEdge,
@@ -1495,6 +1495,14 @@ def readout_scale_floors_for(version: str = DEFAULT_DESCRIPTOR_VERSION
 FEATURE_META_DIMS_V1 = {
     "BOUNDARY": (16,),
     "COLOUR": (51, 52, 53, 56),
+    #: [Commit C/F11] SURFACE 25 (isotropy = 1-strength) and 27
+    #: (strength / mean coherence) retired from features: on the
+    #: production lum-only path they are one tensor number written
+    #: twice (strength and 1-strength), double-counting orientation
+    #: coherence in every SURFACE distance.  Both slots are still
+    #: WRITTEN (metadata readings; extract_form_cues reads [27]
+    #: directly as its coherence gate).
+    "SURFACE": (25, 27),
 }
 
 

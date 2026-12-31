@@ -27,7 +27,7 @@ import contracts._text as P
 import contracts.contracts as C
 import channels_placemap.placemap as PM
 from channels_placemap.placemap_frame import count_variation, coverage, object_frame
-from channels_placemap.placemap_readouts import _directed_frame, _family, _nearest_dense_chroma, _polar_offsets, _sample
+from channels_placemap.placemap_readouts import _directed_frame, _family, _pooled_chroma_orientation, _polar_offsets, _sample
 from channels_placemap.placemap_v2_precompute import N_RINGS, N_SECTORS, PLACE_MAX, PLACE_MIN, RING_RADII, SUPPORT_FRAC, _rgb_to_lab, _view_precompute, colour_fields
 
 
@@ -68,30 +68,24 @@ def test_directed_frame_prefers_coherent_polarity_near_the_centroid():
 
 
 def test_chroma_and_fold_slots_are_circularly_encoded():
-    """[Finding G] chroma is AXIAL in [0, pi) (local_difference emits
-    0.5*atan2 % pi); the stored encoding must be the double angle
-    (cos 2th, sin 2th) or the 0/pi seam fakes a sign flip."""
-    for th in (0.05, 1.0, math.pi - 0.05, math.pi - 1e-9):
-        node = type("N", (), {"chroma": (th, 0.7)})()
-        cos, sin, coh = _nearest_dense_chroma(np.array([[0.0, 0.0]]),
-                                                 [node], 0.5, 0.5)
-        assert cos == pytest.approx(math.cos(2.0 * th))
-        assert sin == pytest.approx(math.sin(2.0 * th))
-        assert coh == pytest.approx(0.7)
-    #: axial seam wraparound: 0.05 and pi - 0.05 are 0.1 rad apart as
-    #: orientation LINES (doubled-angle dot = cos 0.2 > 0.9).  The old
-    #: single-angle encoding gave dot ~ -1 there -- a false flip.
-    a = _nearest_dense_chroma(np.array([[0.0, 0.0]]),
-                                 [type("N", (), {"chroma": (0.05, 1.0)})()],
-                                 0.5, 0.5)
-    b = _nearest_dense_chroma(np.array([[0.0, 0.0]]),
-                                 [type("N", (), {"chroma": (math.pi - 0.05,
-                                                            1.0)})()],
-                                 0.5, 0.5)
-    assert a[0] * b[0] + a[1] * b[1] == pytest.approx(math.cos(0.2))
-    assert a[0] * b[0] + a[1] * b[1] > 0.9
+    """[Finding G]/[Commit C/F12] chroma-edge orientation is AXIAL
+    (tangent-aligned double angle from the pooled Di Zenzo tensor;
+    the nearest-DenseNode estimator was deleted).  Gradient along x
+    -> vertical tangent (cos2th = -1); along y -> (cos2th = +1);
+    reversed gradients (same orientation line) agree exactly --
+    the 0/pi seam cannot fake a sign flip."""
+    xs = np.array([3.0, 4.0, 5.0]); ys = np.array([4.0, 4.0, 4.0])
+    z = np.zeros((8, 8))
+    gx = np.ones((8, 8))
+    c, sn, coh = _pooled_chroma_orientation((gx, z, z, z), xs, ys)
+    assert c == pytest.approx(-1.0) and sn == pytest.approx(0.0)
+    assert coh == pytest.approx(1.0)
+    c2, sn2, _ = _pooled_chroma_orientation((-gx, z, z, z), xs, ys)
+    assert (c, sn) == (c2, sn2)                      # seam: same line
+    cy, sy, _ = _pooled_chroma_orientation((z, gx, z, z), xs, ys)
+    assert cy == pytest.approx(1.0) and sy == pytest.approx(0.0)
     #: absent sentinel
-    assert _nearest_dense_chroma(np.zeros((0, 2)), [], 0.0, 0.0) == (0.0, 0.0, 0.0)
+    assert _pooled_chroma_orientation((z, z, z, z), xs, ys) == (0.0, 0.0, 0.0)
     assert _family("t") == "junction"
     assert _family("Y") == "junction"
     assert _family("Arrow") == "junction"

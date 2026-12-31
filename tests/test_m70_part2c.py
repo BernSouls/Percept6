@@ -66,10 +66,11 @@ def test_pooled_tensor_zero_field_and_edge_window():
 def test_slice_feature_rows_widths():
     #: [Part 3] v1-only widths now (the v2 8->6 / 17 widths died with
     #: the v2 descriptor; unknown widths pass through untouched).
-    #: [Part 4 extended + 1D.5a] widths 58/61/33/29 -> feature 57/57/33/29.
+    #: [Part 4 extended + 1D.5a] widths 58/61/33/29 -> feature 57/57/31/29.
+    #: [Commit C/F11] SURFACE feature width 33 -> 31 (slots 25/27 retired).
     assert CT._slice_feature_rows(np.zeros((2, 58))).shape == (2, 57)
     assert CT._slice_feature_rows(np.zeros((2, 61))).shape == (2, 57)
-    assert CT._slice_feature_rows(np.zeros((2, 33))).shape == (2, 33)
+    assert CT._slice_feature_rows(np.zeros((2, 33))).shape == (2, 31)
     assert CT._slice_feature_rows(np.zeros((2, 29))).shape == (2, 29)
     assert CT._slice_feature_rows(np.zeros((2, 5))).shape == (2, 5)  # unknown
 
@@ -193,7 +194,8 @@ def test_query_self_feat_weights_stop_rewarding_jitter_dims():
     pm = SimpleNamespace(places=places, readouts=reads)
     out = QW.query_self_weights(pm)
     fw = out.feature_weights["SURFACE"]
-    assert len(fw) == 33
+    #: [Commit C/F11] weights run over feature dims (33 - retired 25/27)
+    assert len(fw) == 31
     assert float(np.mean(fw[:17])) > float(np.mean(fw[17:]))
 
 

@@ -1,4 +1,4 @@
-### `scripts/inspect_channels.py:1-1443`
+### `scripts/inspect_channels.py:1-1445`
 
 ```python
 #!/usr/bin/env python3
@@ -889,14 +889,16 @@ def panel_surface(pm_z4, edges, counts, bbox, tag, t, outdir):
     # surface_lum_only=False path writes mean activity / mean
     # coherence there.  Labels follow the recorded build mode.
     _lum = bool(pm_z4.get("surface_lum_only", True))
-    _s2627 = ("[26] tensor trace + [27] tensor strength "
+    #: [Commit C/F11] [26] is mean activity on BOTH paths now; only
+    #: [27] remains mode-conditional (strength vs mean coherence).
+    _s2627 = ("[26] mean activity + [27] tensor strength "
               "(surface_lum_only=True)") if _lum else (
               "[26] mean activity + [27] mean coherence "
               "(surface_lum_only=False)")
     fig.suptitle(f"{tag} t={t}: SURFACE (33 = v1: [0:24] sector dense activity + [24] roughness + [25] isotropy + {_s2627} + [28,29] canonical fold + [30:33] shading gradient — READOUT_DIMS_V1) — {_tracked_mode()}",
                  fontsize=13)
     _heat(axes[0, 0], anch, S[:, 26], img,
-          "tensor trace [26] (lum-only)" if _lum else "mean activity [26]")
+          "mean activity [26]")
     _heat(axes[0, 1], anch, S[:, 24], img, "roughness [24]")
     _heat(axes[0, 2], anch, S[:, 25], img, "isotropy [25] (1=isotropic)")
     _heat(axes[0, 3], anch, S[:, 27], img,

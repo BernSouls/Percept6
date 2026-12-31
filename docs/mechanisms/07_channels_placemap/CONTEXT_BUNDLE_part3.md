@@ -1,4 +1,4 @@
-### `channels_placemap/placemap_readouts.py:1-1310`
+### `channels_placemap/placemap_readouts.py:1-1301`
 
 ```python
 """Per-place channel readouts for the place map (extracted Step 3).
@@ -738,17 +738,19 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     h, w = grey.shape
     ix = int(round(np.clip(x0, 0, w - 1)))
     iy = int(round(np.clip(y0, 0, h - 1)))
-    ch_c, ch_s, ch_coh = _nearest_dense_chroma(dense_pts, nodes, x0, y0)
-    if not len(nodes) and chroma_grad is not None:
-        #: [S2.2-5] zero-Gabor tracked builds carry no DenseNodes, so
-        #: the nearest-node triple above is always the (0, 0, 0)
-        #: absent sentinel and COLOUR[48:51] are dead in every
-        #: tracked map (X-ray z4: 100% zero on 13/13 tags, live in
-        #: full builds).  Re-pool the same quantity from the
-        #: Lab-opponent gradients the tracked build already carries.
-        #: Full builds (non-empty dense bank) are untouched.
+    #: [Commit C/F12] COLOUR[48:51] pools the axial chroma-edge
+    #: orientation (Di Zenzo tensor over both Lab opponents at the
+    #: polar sites, tangent-aligned like the dense bank) on BOTH
+    #: fresh and tracked builds.  The nearest-DenseNode read
+    #: (_nearest_dense_chroma, DELETED) was dead (0,0,0) on every
+    #: zero-Gabor tracked build and a single-node sample on fresh
+    #: ones; the pooled estimator measures the same quantity from
+    #: the gradient fields both paths already carry.
+    if chroma_grad is not None:
         ch_c, ch_s, ch_coh = _pooled_chroma_orientation(
             chroma_grad, xs, ys, valid_col=valid_col)
+    else:
+        ch_c, ch_s, ch_coh = (0.0, 0.0, 0.0)
     ch_c2, ch_s2 = math.cos(2.0 * phi), math.sin(2.0 * phi)
     colour[n48] = ch_c * ch_c2 + ch_s * ch_s2
     colour[n48 + 1] = -ch_c * ch_s2 + ch_s * ch_c2
@@ -914,12 +916,22 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         jyy = float(np.mean(gy[y_min:y_max, x_min:x_max] ** 2))
         jxy = float(np.mean(gx[y_min:y_max, x_min:x_max] * gy[y_min:y_max, x_min:x_max]))
         tr = jxx + jyy
+        #: [Commit C/F11] SURFACE[26] is the TRUE mean activity (mean
+        #: of the 24 pooled act_map sector values -- the same quantity
+        #: the non-lum path writes from node activities) on BOTH
+        #: paths.  The lum path previously wrote the tensor trace tr
+        #: here (an energy, ~10-100x the activity scale), which
+        #: starved the SURFACE_ACT_STEP_MIN=0.05 fold-step gate to a
+        #: 0.000 firing fraction.  Slots [25]=1-strength and
+        #: [27]=strength are RETAINED as metadata readings but are
+        #: retired from feature_dims (contracts.FEATURE_META_DIMS_V1)
+        #: -- they are one number written twice.
+        surface[n24 + 2] = float(surface[:n24].mean())
         if tr > 1e-12:
             c2 = (jxx - jyy) / tr
             s2 = 2.0 * jxy / tr
             strength = min(1.0, math.hypot(c2, s2))
             surface[n24 + 1] = float(np.clip(1.0 - strength, 0.0, 1.0))
-            surface[n24 + 2] = float(tr)
             surface[n24 + 3] = strength
             surface[n24 + 4] = c2 * sc2 + s2 * ss2
             surface[n24 + 5] = -c2 * ss2 + s2 * sc2
@@ -1243,34 +1255,13 @@ def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
     return hist / total
 
 
-def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,
-                          y: float) -> Tuple[float, float, float]:
-    """[Finding G] AXIAL chroma-EDGE orientation, double-angle encoding:
-    ``(cos 2*theta_c, sin 2*theta_c, coherence)``.  This is the local chroma
-    edge orientation (not a hue angle); it is rotated into the Place frame by
-    the caller.
-
-    ``perception/local_difference`` emits ``theta_c_c`` as an axial angle in
-    ``[0, pi)`` (``0.5 * atan2(...) % pi`` -- an orientation LINE has no
-    head).  Encoding it with ``(cos theta, sin theta)`` treated it as a
-    directed angle: the 0/pi seam produced a false sign flip, and the hue
-    histogram downstream could only ever fill half its bins.  The doubled
-    angle lives on the 2*pi-periodic double cover, so the seam is smooth.
-    ``(0, 0, 0)`` when no chroma exists (absent sentinel)."""
-    if not len(dense_pts) or not len(nodes):
-        return (0.0, 0.0, 0.0)
-    d = np.hypot(dense_pts[:, 0] - x, dense_pts[:, 1] - y)
-    k = int(np.argmin(d))
-    ch = getattr(nodes[k], "chroma", None)
-    if ch is None:
-        return (0.0, 0.0, 0.0)
-    th = float(ch[0])
-    return (math.cos(2.0 * th), math.sin(2.0 * th), float(ch[1]))
-
-
 def _pooled_chroma_orientation(chroma_grad, xs, ys, valid_col=None
                                ) -> Tuple[float, float, float]:
-    """[S2.2-5] Zero-Gabor fallback for `_nearest_dense_chroma`:
+    """[S2.2-5]/[Commit C/F12] dominant Lab-opponent gradient
+    orientation pooled (Di Zenzo tensor over both opponent channels)
+    at the place's polar sites -- the SOLE COLOUR[48:51] estimator
+    on fresh and tracked builds alike (the nearest-DenseNode read
+    was deleted; see _readouts_for).  Original [S2.2-5] text:
     dominant Lab-opponent gradient orientation pooled (Di Zenzo
     tensor over both opponent channels) at the place's sample
     sites.  Returns the same contract -- ``(cos 2*theta, sin 2*theta,
@@ -1892,7 +1883,7 @@ CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__
 COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
 ```
 
-### `contracts/contracts.py:556-602` — class `ChannelGeometry`
+### `contracts/contracts.py:564-610` — class `ChannelGeometry`
 
 ```python
 class ChannelGeometry:
@@ -1944,7 +1935,7 @@ class ChannelGeometry:
                    edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
 ```
 
-### `contracts/contracts.py:502-552` — class `GeometryEdge`
+### `contracts/contracts.py:510-560` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -2012,7 +2003,7 @@ KERNEL_MODE: str = "per_dim"
 KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
 ```
 
-### `contracts/contracts.py:328-447` — class `Place`
+### `contracts/contracts.py:336-455` — class `Place`
 
 ```python
 class Place:
@@ -2137,7 +2128,7 @@ class Place:
                                     (d.get("edge_flags") or ())))
 ```
 
-### `contracts/contracts.py:770-856` — class `PlaceMap`
+### `contracts/contracts.py:778-864` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -2229,7 +2220,7 @@ class PlaceMap:
                    colour_constancy=d.get("colour_constancy", "none"))
 ```
 
-### `contracts/contracts.py:451-498` — class `PlaceReadouts`
+### `contracts/contracts.py:459-506` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:

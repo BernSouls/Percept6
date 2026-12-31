@@ -273,6 +273,14 @@ def readout_scale_floors_for(version: str = DEFAULT_DESCRIPTOR_VERSION
 FEATURE_META_DIMS_V1 = {
     "BOUNDARY": (16,),
     "COLOUR": (51, 52, 53, 56),
+    #: [Commit C/F11] SURFACE 25 (isotropy = 1-strength) and 27
+    #: (strength / mean coherence) retired from features: on the
+    #: production lum-only path they are one tensor number written
+    #: twice (strength and 1-strength), double-counting orientation
+    #: coherence in every SURFACE distance.  Both slots are still
+    #: WRITTEN (metadata readings; extract_form_cues reads [27]
+    #: directly as its coherence gate).
+    "SURFACE": (25, 27),
 }
 
 
