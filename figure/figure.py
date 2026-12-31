@@ -1055,7 +1055,12 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         _shadow_map = _mf5(np.asarray(layers.shadow, float),
                            size=5, mode="nearest")
     _dc_seed = np.hypot(lab_a - proto[1], lab_b - proto[2])
-    _shade_l_wide = min(100.0, 2.0 * float(cfg.shade_l_gate))
+    #: [G2/CF-4] was min(100, 2.0*shade_l_gate) = DeltaL*<=70: combined
+    #: with the chroma-ratio widening below that let a same-hue
+    #: near-black/near-white pixel traverse as "shading".  1.5x
+    #: (DeltaL*<=52.5) still covers a linear-multiply shadow
+    #: (s=0.2: DeltaL* ~17-31 across the L* range).
+    _shade_l_wide = min(100.0, 1.5 * float(cfg.shade_l_gate))
     # Shading-walk widening on global_ok: hue-direction-matched,
     # chroma-seed-strict pixels may traverse L* up to the wide bound.
     # [Build Z9.5 F9] under a linear multiply, Lab chroma scales
@@ -1066,8 +1071,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # the absolute bound stays for the non-directional path.
     _C_seed = float(np.hypot(proto[1], proto[2]))
     _Cr_seed = _Cmag / max(_C_seed, 1e-9)
+    #: [G2/CF-4] chroma-ratio widening bounds, was [0.2, 5.0]: under a
+    #: linear shadow multiply s, Lab chroma scales ~s^(1/3), so real
+    #: shading (s in [0.15, 1.8]) lands in ratio [0.53, 1.22]; the old
+    #: bounds admitted same-hue materials at up to 5x the seed chroma.
+    #: [0.35, 2.5] keeps ~2x margin over the physical range.  Applied
+    #: at all three ratio sites (seed widening, drift alternative,
+    #: shadow-step local ratio).
+    _CR_LO, _CR_HI = 0.35, 2.5
     _dc_ok_seed = (_dc_seed <= float(cfg.colour_gate)) | (
-        (_Cr_seed >= 0.2) & (_Cr_seed <= 5.0))
+        (_Cr_seed >= _CR_LO) & (_Cr_seed <= _CR_HI))
     global_ok = global_ok | (_shade_dir_ok
                              & _dc_ok_seed
                              & (np.abs(lab_l - proto[0]) <= _shade_l_wide))
@@ -1310,8 +1323,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                >= float(cfg.shadow_step_shadow_min)) \
             & (_Cmag[_ys0, _xs0] >= float(cfg.shade_dir_cmin)) \
             & (_mC >= float(cfg.shade_dir_cmin)) \
-            & (_Cmag[_ys0, _xs0] / np.maximum(_mC, 1e-9) >= 0.2) \
-            & (_Cmag[_ys0, _xs0] / np.maximum(_mC, 1e-9) <= 5.0) \
+            & (_Cmag[_ys0, _xs0] / np.maximum(_mC, 1e-9) >= _CR_LO) \
+            & (_Cmag[_ys0, _xs0] / np.maximum(_mC, 1e-9) <= _CR_HI) \
             & (np.hypot(_Ua[_ys0, _xs0] - _mUa,
                         _Ub[_ys0, _xs0] - _mUb)
                <= float(cfg.shadow_step_du_max))
@@ -1330,7 +1343,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                # [Build Z9.5 F9] hue-stable scaled chroma (shadow
                # multiply) is not cumulative hue drift.
                | (_shade_dir_ok[ys, xs]
-                  & (_Cr_seed[ys, xs] >= 0.2) & (_Cr_seed[ys, xs] <= 5.0)))
+                  & (_Cr_seed[ys, xs] >= _CR_LO)
+                  & (_Cr_seed[ys, xs] <= _CR_HI)))
         # Local surface reference: mean of the local-std fields over
         # the ERODED region (interior, excluding the 2px frontier
         # band) part of a small window around each frontier pixel.
@@ -1438,9 +1452,17 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         # arbitrates.  Texture-only disagreement no longer reaches
         # the witness.  Both-fail still rejects.  The ridge block
         # and par_hard vetoes below still apply to every path.
-        _colour_claim = global_ok[ys, xs] \
+        #: [G2/CF-3] _drift_ok (cumulative bound vs the SEED prototype)
+        #: gates BOTH admission paths now.  Previously the dloc path
+        #: (within colour_gate of the RUNNING prototype) had no drift
+        #: bound, so a gradual chroma walk following the moving median
+        #: could leave the seed material step by step (bounded only
+        #: by global_ok's 2*colour_gate).  _drift_ok's own shade
+        #: alternative (hue-stable scaled chroma) still admits real
+        #: shading walks.
+        _colour_claim = global_ok[ys, xs] & _drift_ok \
             & ((dloc <= float(cfg.colour_gate))
-               | ((_near_ok | _shadow_step) & _drift_ok))
+               | _near_ok | _shadow_step)
         _texture_claim = _lstd_ok | _shadow_bypass
         #: [G1/CF-1] disputed = colour-pass/texture-fail ONLY.  The
         #: XOR form also admitted texture-pass/colour-fail pixels
