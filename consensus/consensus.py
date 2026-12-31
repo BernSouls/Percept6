@@ -407,10 +407,12 @@ def _activity_lum_both(lum01: np.ndarray,
         dtype=np.float64)
     mode = _normaliser()
     out = np.zeros((h, w), np.float64)
+    _n_valid = 0
     for isf in scales:
         isf = int(isf)
         if isf < 0 or isf >= energy_all.shape[1]:
             continue
+        _n_valid += 1
         sigma = float(bank_sigma(bank, isf))
         pool = float(max(0.8, POOL_FRAC * sigma))
         pooled = gaussian_filter(energy_all[:, isf].sum(axis=0), pool,
@@ -422,6 +424,13 @@ def _activity_lum_both(lum01: np.ndarray,
                                    mode="reflect")
         out = np.maximum(out, np.abs(centre - surround)
                          / _denominator(surround, mode))
+    if _n_valid == 0:
+        # [G3/CF-8] all requested scales out of range: fail loudly
+        # instead of returning an all-zero activity map that downstream
+        # typing reads as "no luminance edges anywhere".
+        raise ValueError(
+            f"no valid activity scales in {tuple(scales)!r} for "
+            f"bank with {energy_all.shape[1]} sf bands")
     # Centre-surround differences are bandpass responses: they null
     # exactly on a step ridge and peak ±2-3 px either side (node
     # placement reads those flank maxima).  B types pixels, so the
@@ -484,10 +493,12 @@ def _activity_col_both(opp: np.ndarray,
     bank = _bank(h, w)
     mode = _normaliser()
     out = np.zeros((h, w), np.float64)
+    _n_valid = 0
     for isf in scales:
         isf = int(isf)
         if isf < 0 or isf >= int(np.asarray(bank.sf).shape[0]):
             continue
+        _n_valid += 1
         sigma = float(bank_sigma(bank, isf))
         pool = float(max(0.8, POOL_FRAC * sigma))
         sc = max(0.6, CENTRE_FRAC * sigma)
@@ -508,6 +519,11 @@ def _activity_col_both(opp: np.ndarray,
                               float(_COL_DENOM_FLOOR))
             act = np.maximum(act, np.abs(centre_s - surround_s) / _den)
         out = np.maximum(out, act)
+    if _n_valid == 0:
+        # [G3/CF-8] see _activity_lum_both.
+        raise ValueError(
+            f"no valid activity scales in {tuple(scales)!r} for "
+            f"bank with {int(np.asarray(bank.sf).shape[0])} sf bands")
     # Same thin ridge assignment as _activity_lum (bandpass null
     # at centre) [Phase B/Addendum-6b]; direction from the
     # smoothed response gradient.
@@ -548,8 +564,9 @@ def _shadow_likelihood(lum01: np.ndarray, opp: Optional[np.ndarray],
     * Part 1 — chromaticity ratio preserved across the edge: the
       normalised opponent direction (rg, by)/lum sampled just on the
       light and dark sides must agree in direction and magnitude.
-      Achromatic sides (both magnitudes ~0) carry no hue evidence and
-      pass vacuously — greyscale input measures Part 2 only.
+      Achromatic sides (both magnitudes ~0) carry no hue evidence
+      and zero Part 1 ([Build Z7f]), so greyscale input yields an
+      identically-zero shadow map (availability False, [G3/CF-7]).
     * Part 2 — uniform multiplicative attenuation on the darker side:
       log(lum_dark/lum_light) sampled at several offsets along the
       edge tangent must have low variance (and mean attenuation < 1).
@@ -765,7 +782,14 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         # step stays luminance_only.
         lum_hi = g_lum_ >= cfg.lum_thr
         strength_ = np.clip(g_lum_ / cfg.lum_thr, 0.0, cap).astype(np.float64)
-        strength_ += np.clip(g_tex / cfg.texture_thr, 0.0, cap)
+        #: [G3/CF-10] luminance and texture are ONE cue group (same L*
+        #: channel -- see _type_maps comment above): within-group
+        #: strength is their MAX, not their sum.  Summing double-
+        #: counted a single channel's evidence at material steps
+        #: (energy contrast firing both terms).  Independent groups
+        #: (colour, motion) still add below.
+        strength_ = np.maximum(
+            strength_, np.clip(g_tex / cfg.texture_thr, 0.0, cap))
         if g_col is not None:
             strength_ += np.clip(g_col / cfg.chroma_thr, 0.0, cap)
         if g_mot is not None:
@@ -802,7 +826,11 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         available={"luminance": True, "colour": bool(is_colour),
                    "texture": True, "motion": g_mot is not None,
                    "motion_fb": bool(_motion_fb),
-                   "shadow": True},
+                   #: [G3/CF-7] greyscale shadow likelihood is
+                   #: identically zero (part1 zeroed on achromatic
+                   #: sides -- see _shadow_likelihood): report the
+                   #: cue unavailable instead of True.
+                   "shadow": bool(is_colour)},
         shadow=shadow,
         luminance_pre=g_lum_pre.astype(np.float32),
         colour_pre=None if g_col_pre is None
