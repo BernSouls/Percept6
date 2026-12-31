@@ -282,7 +282,11 @@ def dense_settings_key() -> tuple:
             # changing either changes every dense field, so the cache
             # key must name them.
             float(getattr(P, "FRONT_END_REF_DIAGONAL_PX", 362.0386719678744)),
-            float(_CHROMA_DENOM_EPS))
+            float(_CHROMA_DENOM_EPS),
+            # [D4/FF-17] sigma slot scale-normalised + achromatic
+            # frames carry chroma=None: dense fields built before this
+            # differ, so the cache key must name the change.
+            "ff17-sigma-norm+grey-chroma-none")
 
 
 def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
@@ -324,6 +328,16 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
         _rg_c = np.asarray(compute_responses(bank, np.asarray(planes["rg"], dtype=np.float32))["complex"], dtype=np.float32)
         _by_c = np.asarray(compute_responses(bank, np.asarray(planes["by"], dtype=np.float32))["complex"], dtype=np.float32)
         energy_chroma = np.maximum(_rg_c, _by_c)
+        # [D4/FF-17] An achromatic 3-channel frame (R==G==B) has exactly
+        # zero opponent planes, hence an exactly-zero chromatic tensor:
+        # every node's chroma would read (0.0, 0.0) -- an unmeasured
+        # slot pretending to be a value (the same class as the bank-off
+        # None).  A uniform tint is likewise orientation-free (Gabor
+        # responses vanish).  Gate on the tensor itself: no chromatic
+        # oriented energy anywhere -> no chroma measurement.  Node
+        # placement (act_col) reads the planes directly, unaffected.
+        if float(np.max(energy_chroma)) <= 0.0:
+            energy_chroma = None
         #: [Build F3 / #5 DECOUPLING] `energy_chroma` is NEVER folded into
         #: `energy_all` any more: `energy_all` here is the purely
         #: luminance tensor driving `DenseNode.theta` / `DenseNode.coh`
@@ -460,7 +474,11 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
                 _norm01(float(lum_s[y, x])),                     # lum          (0..1)
                 float(np.clip(rg_s[y, x], -1.0, 1.0)),           # rg           (-1..1)
                 float(np.clip(by_s[y, x], -1.0, 1.0)),           # by           (-1..1)
-                _norm01(float(np.log2(max(sigma, 1e-3)) / 5.0)),  # sigma        (log2 px over 2^5)
+                # [D4/FF-17] sigma normalised by the front-end scale:
+                # the bank is built at scale_fe, so raw sigma_px grows
+                # with frame size and this slot drifted by log2(scale_fe)
+                # between resolutions of the same scene.
+                _norm01(float(np.log2(max(sigma / max(scale_fe, 1e-9), 1e-3)) / 5.0)),  # sigma (log2 ref-scale px over 2^5)
             )
             nodes.append(DenseNode(
                 x=float(x), y=float(y), scale_index=isf, sigma_px=float(sigma),
