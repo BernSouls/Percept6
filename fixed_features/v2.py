@@ -1380,13 +1380,21 @@ class JunctionLens(HigherLens):
         self._pattern_key_cache: Dict[int, Tuple[Any, ...]] = {}
 
     def _spine_classes(self) -> Tuple[str, ...]:
+        # [D1] ORIENTATION_SEGMENT restored: the spine family is every
+        # class the Orientation lens emits (the same tuple
+        # _ORIENTATION_FAMILY_CLASSES names above).  SEGMENT was
+        # omitted here, so on boundary-polyline views (where every
+        # Orientation detection is a SEGMENT) the angle-relation
+        # candidate generation saw an EMPTY spine and emitted no
+        # bend/junction pattern edges -- JunctionLens then found no
+        # authorised pairs and produced nothing, starving CurveComplex.
+        # The family tuple above already carries SEGMENT (M60/PART 2b);
+        # this list now derives from it instead of restating a subset.
         if getattr(P, "ORIENTATION_SPINE_WIRED", True):
-            base = ("ORIENTATION", "ORIENTATION_POL", "ORIENTATION_GABOR")
-        else:
-            base = ("ORIENTATION", "ORIENTATION_POL")
-        extra = tuple(cls for _lens, cls in
-                      (getattr(P, "ORIENTATION_SPINE_EXTRA", ()) or ()))
-        return tuple(base) + extra
+            extra = tuple(cls for _lens, cls in
+                          (getattr(P, "ORIENTATION_SPINE_EXTRA", ()) or ()))
+            return tuple(_ORIENTATION_FAMILY_CLASSES) + extra
+        return ("ORIENTATION", "ORIENTATION_POL")
 
     def _canonical_pair_key(self, cg: Any, u: int, v: int) -> Tuple[Any, ...]:
         table = getattr(cg, "_pattern_node_id_by_key", None) or {}
