@@ -60,3 +60,37 @@ against only 7095 frontier evals (and `rej_texture=2661` > `rej_colour
 =859`); at t26 with no par_hard the same seeds-source grows to 0.40.
 Replay A/B (parallax ablation, gate sweeps) follows in H3b.
 Cache: NO (report only); Schema: NO; BASIS_VERSION v7.
+
+## H3b — cat1 enclosure stall: par_hard veto inside strong enclosure (FIX)
+
+Hypothesis (H3a counts): stall is the parallax veto, not colour/texture
+gates. Replay A/B on recorded cat1 t15 inputs: noPar 0.0681→0.4147
+(capt 0.453); texGate5/8, colGate30, disputeDepth14, encMin0.5,
+shadeL50, ridgeOff all stall at 0.068. Mechanism: par_hard fires
+inside the enclosure (11.7% of enc>0.85 vs 4.1% outside) while the
+eroded-belief mask is empty (0px, coldstart), so `~eroded` vetoes
+unconditionally (4229 vetoes / 7095 evals).
+
+Fix (`figure/figure.py` par arbitration): strong-enclosure interior
+(`enc>0.85`) counts as inside; veto there requires corroboration or
+colour-step rejection. Curve (replay, post-fix code):
+
+| frame | mask before→after | capture | leak enc<0.15 px | verdict |
+|---|---|---|---|---|
+| cat1·15 | 0.0681→0.3651 | 0.107→0.407 | 26→398 | recovered |
+| cat1·26 | 0.3985→0.3985 | 0.413 | 450 | unchanged (par None) |
+| cat3·15 | 0.4378→0.4382 | 0.580→0.580 | 272 | unchanged |
+| cat3·25 | 0.4458→0.4458 | 0.533 | 604 | unchanged |
+| cat5·15 | 0.5536→0.5536 raw | 0.647 raw | 2308 | unchanged (par None; runner gate still empties) |
+| white·15 | 0.1799→0.1799 | 0.607 | 0 | unchanged |
+| white·30 | 0.2662→0.2686 | 0.827→0.827 | 2 | control ✓ (±0.02) |
+
+Synthetic fixture `tests/test_h3b_par_enclosure.py`: interior par
+barrier band across an enclosed disk stalls right-torso coverage at
+0.0 pre-fix, >0.85 covered post-fix; exterior par ridge in low
+enclosure still seals (<0.02 crossing). Regression: figure suites
+86 passed, 3 failed — all 3 verified pre-existing by cp-toggle
+(`test_abstain_band_borderline_and_default_off`,
+`test_screened_poisson_enclosure_no_midline_cliff`,
+`test_screened_poisson_probe_table`). Cache: NO (growth arbitration
+only); Schema: NO; BASIS_VERSION v7.

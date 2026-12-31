@@ -1645,8 +1645,29 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             # (~(_near_ok | _shadow_step)).  _near_ok is referenced
             # only inside this loop, by construction.
             if _par_eroded is not None:
+                #: [H3b] strong-enclosure interior counts as "inside"
+                #: for this arbitration.  Measured cat1 t15: the
+                #: eroded warped-belief mask is EMPTY on coldstart
+                #: frames while par_hard fires inside the closed
+                #: enclosure (11.7% of enc>0.85 vs 4.1% outside;
+                #: 164/508 seed px par_hard) -- nonrigid subject
+                #: motion, not a depth edge -- so the ~eroded term
+                #: vetoed the whole torso frontier (mask 0.0681
+                #: against an enclosure covering 87% unclaimed px;
+                #: parallax ablation alone recovers 0.415, every
+                #: colour/texture gate variant stalls).
+                #: Deep-interior pixels (enc>0.85, past the diffusion
+                #: front the dispute witness reads at 0.65) are
+                #: inside by the current frame's own boundary
+                #: evidence: the veto there then requires the
+                #: corroboration map or a colour-step rejection,
+                #: exactly as inside the eroded belief.  Outside
+                #: enc>0.85 the veto is unchanged (replay: cat3
+                #: mask/capture identical, white t30 capture
+                #: identical; synthetic ridge-seal fixture).
+                _par_inside = _par_eroded[ys, xs] | (_enc_vals > 0.85)
                 _par_block = par_hard[ys, xs] & (
-                    ~_par_eroded[ys, xs] | _par_corr[ys, xs]
+                    ~_par_inside | _par_corr[ys, xs]
                     | (~(_near_ok | _shadow_step)))
                 _par_frontier_vetoes += int((_par_block & ok).sum())
                 ok = ok & (~_par_block)
