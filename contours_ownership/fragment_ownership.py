@@ -573,12 +573,17 @@ def _pair_edges(fragments: List[Dict[str, Any]]) -> None:
     _grid_cell = 0.0
     for f in _elig:
         _grid_cell = max(_grid_cell, radius_scale * float(f["offset"]))
-    _grid: Dict[Tuple[int, int], List[Dict[str, Any]]] = {}
+    #: [F1] cells store (fragment_index, fragment) so the query can
+    #: assemble candidates from the 9 cells alone (sorted by index to
+    #: restore original order) instead of scanning every fragment.
+    _grid: Dict[Tuple[int, int], List[Tuple[int, Dict[str, Any]]]] = {}
     if _grid_cell > 0.0:
-        for f in _elig:
+        for _fi, f in enumerate(fragments):
+            if abs(f["signed"]) < _AMBIGUOUS:
+                continue
             _grid.setdefault(
                 (int(math.floor(f["pos"][0] / _grid_cell)),
-                 int(math.floor(f["pos"][1] / _grid_cell))), []).append(f)
+                 int(math.floor(f["pos"][1] / _grid_cell))), []).append((_fi, f))
 
     # [F2c] each chain's own sampling step, from its consecutive members
     rows_of: Dict[Any, List[Dict[str, Any]]] = {}
@@ -622,10 +627,16 @@ def _pair_edges(fragments: List[Dict[str, Any]]) -> None:
         if _grid_cell > 0.0:
             _tc = (int(math.floor(tx / _grid_cell)),
                    int(math.floor(ty / _grid_cell)))
-            _cand_ids = {id(g) for _ci in range(_tc[0] - 1, _tc[0] + 2)
-                         for _cj in range(_tc[1] - 1, _tc[1] + 2)
-                         for g in _grid.get((_ci, _cj), ())}
-            _cand = [g for g in fragments if id(g) in _cand_ids]
+            #: [F1] gather the 9 cells' (idx, g) pairs and sort by idx:
+            #: O(k log k) in the candidate count k instead of the old
+            #: O(N) scan of all fragments per query.  Sorting restores
+            #: exact original iteration order (tie-breaking unchanged);
+            #: each fragment lives in exactly one cell, so no dedup.
+            _cand = [g for _fi, g in sorted(
+                (p for _ci in range(_tc[0] - 1, _tc[0] + 2)
+                 for _cj in range(_tc[1] - 1, _tc[1] + 2)
+                 for p in _grid.get((_ci, _cj), ())),
+                key=lambda p: p[0])]
         else:
             _cand = fragments
         for g in _cand:
