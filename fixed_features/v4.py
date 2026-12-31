@@ -431,6 +431,15 @@ def _region_shape_measurements(poly, observation, closed):
 
     Returns (hist_values, area_norm, elong_norm, sym_score, axis_angle).
     """
+    # [B6/FF-10] strip the trailing duplicate closing vertex of a ring
+    # (poly[-1] == poly[0], appended for closed chains upstream): kept,
+    # it manufactures two zero-vector turns at the seam (theta == 0
+    # with real arc weight in the curvature histogram) and
+    # double-counts the vertex in the centroid/eigen moments.
+    # Periodic indexing closes the ring without it.
+    if closed and len(poly) > 1 and poly[-1][0] == poly[0][0] \
+            and poly[-1][1] == poly[0][1]:
+        poly = poly[:-1]
     n_pts = len(poly)
     periodic = bool(closed) and n_pts >= 3
     raw_area_sum = 0.0
@@ -1810,17 +1819,23 @@ class RegionShapeLens(HigherLens):
                    # [Audit] fold slot spans 0..6 in 6 bins: the bin
                    # CENTRE (k + 0.5) is the graded reading, not the
                    # edge-scaled k/5*6 (which pinned bin 5 on the edge).
-                   float(fold_bin) + 0.5),
+                   # [B6/FF-18] an OPEN chain has no fold count (the
+                   # descriptor reads a wrapped arc as a ring): the
+                   # graded fold abstains (None) beside the ABSENT bin.
+                   None if not closed else float(fold_bin) + 0.5),
             )
 
             quantized = hist_bins + ((ABSENT if missing_area else float(area_bin)),
                                      float(max(0.0, elong_bin)))
             # [B6c] open chains abstain on the sym bin too (the descriptor
-            # measured it on a wrapped-shut ring); fold keeps the
-            # descriptor reading -- out of this abstention's scope.
+            # measured it on a wrapped-shut ring).  [B6/FF-18] fold joins
+            # the abstention: on an open chain the descriptor's fold count
+            # is a wrapped-arc reading, not a measurement.
             quantized = quantized + ((float(ABSENT) if not closed
                                       else float(sym_bin)),
-                                     axis_bin_out, fold_bin)
+                                     axis_bin_out,
+                                     float(ABSENT) if not closed
+                                     else fold_bin)
 
             # [L15b] opt-in shadow attenuation of z ONLY.  Poly
             # vertices are (x, y) (anchor_positions convention);

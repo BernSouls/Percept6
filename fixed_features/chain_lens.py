@@ -318,8 +318,13 @@ class ChainLens(HigherLens):
                         _slot1_spec,
                         (mean_theta / math.pi) * N_THETA_BINS))
                 else:
+                    # [B6/FF-18] +1e-9 restored (dropped in bcb1a96):
+                    # the field emits channel angles EXACTLY on bin
+                    # boundaries; float dust just below a boundary
+                    # would floor into the bin underneath.
                     slot1 = float(int(math.floor(
-                        mean_theta * N_THETA_BINS / math.pi)) % N_THETA_BINS)
+                        mean_theta * N_THETA_BINS / math.pi + 1e-9))
+                        % N_THETA_BINS)
 
             # Slot 2: circular spread (0 = all members agree).
             slot2 = float(_circular_spread_bin(member_thetas))

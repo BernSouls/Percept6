@@ -631,7 +631,12 @@ def _contour_measurements(bins: List[int], closed: bool,
     seq, canonical_total, curv = _canonical_curvature_measurements(
         mags, turns, x, periodic)
 
-    total = sum(mags) * unit
+    # [B6/FF-18] total bending is sum(|turn|) over the SIGNED turns
+    # (radians), not sum(mags)*unit: mags charges a half-cycle jump a
+    # pi turn while the turn model records it as 0.0 (axial identity:
+    # anti-parallel is the same orientation), so the proxy taxed
+    # every half-cycle flip pi radians of bending that never turned.
+    total = sum(abs(float(t)) for t in turns)
     total_bin = min(7, int(8.0 * math.log1p(total) / math.log1p(P.CONTOUR_TOTAL_TURN_MAX)))
     # [M60-C / STEP 2] THE CORNER THRESHOLD WAS IN THE WRONG UNITS, so `corners`
     # was ALWAYS 0.
@@ -1153,6 +1158,15 @@ def polyline_shape_descriptor(poly, observation, closed: bool = True):
     curvature encoding and whether the walk wraps. A closing edge is only
     real for a ring, so an open walk is not given spurious wrap turns.
     """
+    # [B6/FF-10] strip the trailing duplicate closing vertex of a ring
+    # (poly[-1] == poly[0], appended for closed chains upstream): kept,
+    # it manufactures two zero-vector turns at the seam (theta == 0
+    # with real arc weight in the curvature histogram) and
+    # double-counts the vertex in the centroid/eigen moments.
+    # Periodic indexing closes the ring without it.
+    if closed and len(poly) > 1 and poly[-1][0] == poly[0][0] \
+            and poly[-1][1] == poly[0][1]:
+        poly = poly[:-1]
     n_pts = len(poly)
     periodic = bool(closed) and n_pts >= 3
     raw_area_sum = 0.0
