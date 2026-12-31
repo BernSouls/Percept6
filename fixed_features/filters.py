@@ -31,6 +31,10 @@ def split_on_off(lum, center_sigma=None):
     off = np.maximum(-dog, 0.0).astype(np.float32)
     return on, off
 
+#: [A5] defined above first use (was at module bottom, line ~464).
+_TINY = 1e-12
+
+
 def luminance_adapt(lum: np.ndarray) -> np.ndarray:
     """Divisive local luminance adaptation (Weber regime).
 
@@ -220,25 +224,29 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
         if a.size and float(np.max(a)) > 1.5:
             a = a / 255.0
     a = np.clip(a, 0.0, 1.0)
-    if a.ndim == 3:
-        if a.shape[-1] >= 3:
-            lin = srgb_to_linear(a[..., :3])
-            y = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
-                 + lin[..., 2] * BT709_Y[2])
-            #: [M39B / item 6c] ONE SWITCH, ONE OTHER GREY, AND IT IS NOT RUN UNTIL THE READ.
-            #: `linear_grey` is the single definition every caller shares; `GREY_FORM` names the
-            #: transfer applied to the luminance, and it defaults to "linear" -- the shipped
-            #: reading.  "lstar" is the perceptual (CIE L*, on the 0..1 scale) reading, declared
-            #: here so arm D of the read is one flag and not a second copy of this function.
-            #: Nothing runs it before step 7: the pinned scores are measured under "linear".
-            import contracts._text as _P
-            if str(getattr(_P, "GREY_FORM", "linear")).lower() in ("lstar", "l*"):
-                y = np.where(y > 216.0 / 24389.0,
-                             116.0 * np.cbrt(y) - 16.0,
-                             y * 24389.0 / 27.0) / 100.0
-            return np.asarray(y, dtype=np.float32)
-        a = a[..., 0]
-    return srgb_to_linear(a).astype(np.float32)
+    if a.ndim == 3 and a.shape[-1] >= 3:
+        lin = srgb_to_linear(a[..., :3])
+        y = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
+             + lin[..., 2] * BT709_Y[2])
+    elif a.ndim == 3:
+        y = srgb_to_linear(a[..., 0])
+    else:
+        y = srgb_to_linear(a)
+    #: [M39B / item 6c] ONE SWITCH, ONE OTHER GREY, AND IT IS NOT RUN UNTIL THE READ.
+    #: `linear_grey` is the single definition every caller shares; `GREY_FORM` names the
+    #: transfer applied to the luminance, and it defaults to "linear" -- the shipped
+    #: reading.  "lstar" is the perceptual (CIE L*, on the 0..1 scale) reading, declared
+    #: here so arm D of the read is one flag and not a second copy of this function.
+    #: Nothing runs it before step 7: the pinned scores are measured under "linear".
+    #: [A5] the switch now applies AFTER merging the 2D/3D paths, so a 2D
+    #: grey frame and its equal-channel 3D twin read identically under
+    #: GREY_FORM="lstar" (previously only the 3D branch transferred).
+    import contracts._text as _P
+    if str(getattr(_P, "GREY_FORM", "linear")).lower() in ("lstar", "l*"):
+        y = np.where(y > 216.0 / 24389.0,
+                     116.0 * np.cbrt(y) - 16.0,
+                     y * 24389.0 / 27.0) / 100.0
+    return np.asarray(y, dtype=np.float32)
 
 
 def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0) -> dict:
@@ -459,7 +467,4 @@ def compute_responses(bank, img):
     complex_ = np.sqrt(simple[:, :, 0] ** 2 + simple[:, :, 1] ** 2)
     phase = np.arctan2(simple[:, :, 1], simple[:, :, 0])
     return {"simple": simple, "complex": complex_, "phase": phase}
-
-
-_TINY = 1e-12
 

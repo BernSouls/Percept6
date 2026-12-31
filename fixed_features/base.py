@@ -1820,8 +1820,11 @@ class LensExecutor:
             peaks = _find_local_peaks(complex_, P.ORIENTATION_MIN_RESPONSE)
             for (it, isf, v) in peaks:
                 spatial_pool = float(pooled[it, isf])
+                # [A5] orientation axis is circular (period pi): wrap
+                # the theta neighbours so it=0 pools {nt-1, 0, 1}
+                # instead of 2 bins (the sf axis keeps clipped edges).
                 cross_channel_pool = float(
-                    pooled[max(0, it - 1):it + 2,
+                    pooled[[(it - 1) % nt, it, (it + 1) % nt],
                            max(0, isf - 1):isf + 2].mean())
                 total_pool = (P.DIVISIVE_W_SPATIAL * spatial_pool
                               + P.DIVISIVE_W_CROSS * cross_channel_pool)
