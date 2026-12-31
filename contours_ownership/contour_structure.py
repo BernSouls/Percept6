@@ -445,9 +445,16 @@ def _front_end_scale(h: int, w: int) -> float:
     tuning holds at any resolution. 1.0 at the 256x256 reference frame, so
     behaviour there is unchanged. See the note on
     P.FRONT_END_REF_DIAGONAL_PX for the A/B/C experiment that motivated this.
+
+    [C1/CO-R6] Delegates to the single definition
+    (``contour_field.front_end_scale``); this wrapper re-implemented
+    the identical formula (same fallback constant; verified
+    numerically equal on every frame size).  Local import keeps the
+    module graph acyclic.
     """
-    ref = float(getattr(P, "FRONT_END_REF_DIAGONAL_PX", 362.0386719678744))
-    return math.hypot(float(h), float(w)) / max(ref, 1e-6)
+    from contours_ownership.contour_field import front_end_scale
+
+    return float(front_end_scale(int(h), int(w)))
 
 def _extract_association_field_contours(
     complex_energy: np.ndarray,

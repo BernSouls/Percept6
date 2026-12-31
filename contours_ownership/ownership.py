@@ -82,6 +82,29 @@ def _neighbor(det: Any) -> Optional[Any]:
     return None
 
 
+def _weighted_logodds_sum(
+    cues: Mapping[str, Optional[float]],
+    weights: Mapping[str, float],
+) -> float:
+    """Shared weighted log-odds loop [C1/CO-R6 dedupe].
+
+    ``ownership_logodds`` returns this raw; ``combine_ownership_logodds``
+    squashes it through ``tanh``.  Non-finite cues abstain (a NaN
+    clamped to +/-0.999 would fabricate a maximal vote).
+    """
+    total = 0.0
+    for name, w in weights.items():
+        v = cues.get(name)
+        if v is None:
+            continue
+        fv = float(v)
+        if not math.isfinite(fv):
+            continue
+        v = max(-0.999, min(0.999, fv))
+        total += float(w) * math.log((1.0 + v) / (1.0 - v))
+    return float(total)
+
+
 def ownership_logodds(
     cues: Mapping[str, Optional[float]],
     weights: Mapping[str, float],
@@ -98,19 +121,7 @@ def ownership_logodds(
     vote is not squashed into the same band as three weak ones, and it is the
     input the calibrated probability below is fitted on.
     """
-    total = 0.0
-    for name, w in weights.items():
-        v = cues.get(name)
-        if v is None:
-            continue
-        fv = float(v)
-        # [A2] non-finite cues abstain (mirror depth.py): clamping a
-        # NaN would fabricate a maximal +/-0.999 vote.
-        if not math.isfinite(fv):
-            continue
-        v = max(-0.999, min(0.999, fv))
-        total += float(w) * math.log((1.0 + v) / (1.0 - v))
-    return float(total)
+    return _weighted_logodds_sum(cues, weights)
 
 
 def ownership_probability(evidence: float, *,
@@ -160,18 +171,7 @@ def combine_ownership_logodds(
     occluding layouts). This is the C3 combiner for the fragment producer;
     `combine_ownership_cues` remains the equal-authority mean used elsewhere.
     """
-    total = 0.0
-    for name, w in weights.items():
-        v = cues.get(name)
-        if v is None:
-            continue
-        fv = float(v)
-        # [A2] non-finite cues abstain; all cues skipped -> 0.0 non-vote.
-        if not math.isfinite(fv):
-            continue
-        v = max(-0.999, min(0.999, fv))
-        lo = math.log((1.0 + v) / (1.0 - v))
-        total += float(w) * lo
+    total = _weighted_logodds_sum(cues, weights)
     if not math.isfinite(total):
         return 0.0
     return max(-1.0, min(1.0, math.tanh(total)))
