@@ -224,15 +224,17 @@ def build_graph(image: np.ndarray, name: str = "",
             #    `_ap` is the caller-owned map the GABOR runner writes its
             #    tuple anchors into.
             _ap = derive_anchor_positions(obs)
+            # [R2/A6 fix] snapshot BEFORE loop.step: step writes lens
+            # anchors (Peak/Chain/Corner/EndStopped) into _ap, and
+            # aliasing anchor_positions to _ap leaked them into the
+            # region-only map (returned in trace, read by the illusory
+            # inducer lookup).  derive is pure in obs, so the snapshot
+            # equals the pre-A6 fresh derive without recomputing
+            # gabor_place_positions.
+            anchor_positions = dict(_ap)
             D_raw = loop.step(t, obs, anchor_positions=_ap)
             _lens_positions = _ap
 
-            # [A6/FF-13] reuse the step map (derive is a pure
-            # function of obs; loop.step may have added lens anchors
-            # into _ap, which binder_positions merges below anyway --
-            # deriving a second time recomputed gabor_place_positions
-            # for an identical dict).
-            anchor_positions = _ap
             binder_positions = dict(anchor_positions)
             if _lens_positions:
                 binder_positions.update(_lens_positions)
