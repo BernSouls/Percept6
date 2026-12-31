@@ -1793,8 +1793,18 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     if par_hard is not None:
         _filled_pre_par = filled.copy()
         if _par_eroded is not None:
+            #: [I1b] strip with the SAME inside-definition as growth
+            #: (the _par_inside arbitration above): strong-enclosure
+            #: interior counts as inside, so the strip cannot remove
+            #: fill additions the waiver deliberately admitted
+            #: (measured cat1 t15: 251 truly-removed torso px the
+            #: eroded-only strip took out of `filled` while growth
+            #: had admitted them; synthetic hole-band px likewise).
+            #: Corroborated depth edges still strip everywhere --
+            #: the corroboration term is unchanged.
+            _par_inside_full = _par_eroded | (enclosure > 0.85)
             filled = filled & (~(par_hard
-                                 & (~_par_eroded | _par_corr)))
+                                 & (~_par_inside_full | _par_corr)))
         else:
             filled = filled & (~par_hard)
         _par_stripped_px = int((_filled_pre_par & ~filled).sum())

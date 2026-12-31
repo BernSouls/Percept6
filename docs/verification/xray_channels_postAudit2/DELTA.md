@@ -434,3 +434,34 @@ cat3·15 strip 15→1; white·30 strip 463→403. The 515px cat1
 leak is par-independent — deferred to I3 (enclosure barrier).
 
 Cache: NO (report-only); Schema: NO.
+
+## I1b — strip/grow parallax consistency (FIX)
+
+Fix (figure.py strip block): strip now uses the same
+inside-definition as growth — `_par_inside_full = _par_eroded |
+(enclosure > 0.85)` — so `filled` loses only
+`par_hard & (~inside | _par_corr)`. Corroboration still blocks
+both paths; the H3b growth waiver is unchanged.
+
+Synthetic fixture tests/test_i1_strip_par_consistency.py (3):
+A. leaking enclosure (enc=0.95 everywhere) + uncorroborated par
+   ridge, empty eroded: growth crosses (H3b intact) and
+   par_stripped_px == 0 post-fix (pre-fix: 288 = ridge px).
+B. corroborated ridge: growth blocked (mask right <0.02) both
+   pre/post (safety pin).
+C. ring + enclosed hole with par band across it: hole-fill
+   additions on par px retained post-fix (pre-fix hole-band
+   mask 0.0, 538 stripped = interior stripe removed from mask).
+Cp-toggle: A+C fail pre-fix, all pass post-fix. H3b fixture
+still green; periodic/z7c suites 22 passed with fixture.
+
+Live post-fix (vs I1a pre-fix fork numbers): cat1·15 mask
+0.3831 capt 0.420 identical, par_stripped 882→403 (exactly the
+predicted waiver-strip count; rescued px were already in mask
+via region). cat3·15 mask 0.4383 capt 0.580 identical, strip
+15→1. white·15 identical (no parallax); white·30 mask 0.2686
+capt 0.8267 identical (control ±0.02 ✓), strip 463→403.
+The 515px cat1 exterior leak is par-independent (I1a) — I3.
+
+Cache: YES (figure masks/diag shift on hole-fill frames);
+Schema: NO; BASIS_VERSION v7 unchanged.
