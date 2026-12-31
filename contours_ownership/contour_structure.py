@@ -607,7 +607,11 @@ def _extract_association_field_contours(
         # resolution (one diagonal step = sqrt(2) px), so the closure
         # gap cannot shrink below ~2px when the frame is small --
         # 3.0*scale alone reached 0.75px at 64x64 and no ring closed.
-        is_closed = (d_close <= max(3.0 * scale, 2.0) and len(full_pts) >= 16)
+        # [FIX-4] the length floor scales too (B6c floored only the
+        # distance): 16 px at reference scale is a 4-vertex ring at
+        # 64x64 (scale 0.25) -- an absolute 16 blocked every small ring.
+        is_closed = (d_close <= max(3.0 * scale, 2.0)
+                     and len(full_pts) >= max(6, int(round(16 * scale))))
         if is_closed:
             full_pts.append(full_pts[0])
             full_th.append(full_th[0])

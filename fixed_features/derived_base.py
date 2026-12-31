@@ -163,26 +163,53 @@ class EndStoppedLens(HigherLens):
         # [A4] memoised map (shared with the chord gate): one compute
         # per observation instead of recomputing here; the cached
         # rel_best uses the identical max-combination formula.
-        from fixed_features.derived_common import endstopped_map_for
-        _cached = endstopped_map_for(observation)
-        if _cached is None:
-            return []
-        rel_best, side, _thetas_c, _eg_c = _cached
+        # [FIX-4] the memo is honoured only when BOTH caches are seeded
+        # (the chord gate via endstopped_map_for seeds both).  Otherwise
+        # compute through this module's compute_endstopped_map seam --
+        # the pre-A4 call site -- and seed both caches.  The old code
+        # called endstopped_map_for unconditionally and returned []
+        # when it produced None, making the compute branch dead and
+        # breaking any caller/test that patches the seam (the A4
+        # endstopped test failure): a fresh observation double has no
+        # seeded cache, so the memo path computed the REAL map and the
+        # patched evidence never reached the lens.
         _rel = getattr(observation, "_endstopped_rel_cache", None)
-        if _rel is None:  # pragma: no cover - cache seeded externally
-            rel_s, rel_d, _side2 = compute_endstopped_map(
-                Eg, thetas, sfs, kappa=_kappa)
-        else:
+        _cached = getattr(observation, "_endstopped_map_cache", None)
+        if _rel is not None and _cached is not None:
+            rel_best, side = _cached[0], _cached[1]
             rel_s, rel_d = _rel
+        else:
+            rel_s, rel_d, side = compute_endstopped_map(
+                Eg, thetas, sfs, kappa=_kappa)
+            # identical combination to endstopped_map_for (derived_common)
+            rel_best = np.where(rel_d >= P.ENDSTOP_DOUBLE_RATIO * rel_s,
+                                rel_d, rel_s)
+            try:
+                observation._endstopped_rel_cache = (rel_s, rel_d)
+                observation._endstopped_map_cache = (
+                    np.ascontiguousarray(rel_best),
+                    np.ascontiguousarray(side), list(thetas),
+                    np.ascontiguousarray(Eg))
+            except Exception:                                  # pragma: no cover
+                pass
 
         # [B7] TWO energy conditions: the relative frac-of-max AND the
         # frame's own measured noise floor (med + 3*MAD -- the k=3 the
         # noise_floor module records for this gate).  A channel can
         # clear a quarter of a hot frame's max while sitting inside
         # that frame's background noise.
+        # [FIX-4] the floor is PER-CHANNEL (each (theta, sf) plane's own
+        # med+3MAD): a single global floor let one hot channel's spread
+        # gate out every other channel, and on a uniformly hot fixture
+        # it exceeded gmax itself (floor 1.9 > max 1.0 -> zero emissions
+        # anywhere -- the degenerate half of the A4 test failure).
         from fixed_features.noise_floor import measured_floor
-        _e_floor = measured_floor(Eg, 3.0)[2]
-        energy_ok = (Eg >= P.ENDSTOP_ENERGY_FRAC * gmax) & (Eg >= _e_floor)
+        _floor_c = np.array(
+            [[measured_floor(Eg[_it, _isf], 3.0)[2]
+              for _isf in range(Eg.shape[1])]
+             for _it in range(Eg.shape[0])], dtype=np.float64)
+        energy_ok = ((Eg >= P.ENDSTOP_ENERGY_FRAC * gmax)
+                     & (Eg >= _floor_c[:, :, None, None]))
         win = np.max(np.where(energy_ok, rel_best, -np.inf), axis=(0, 1))
 
         L_px = max(1.0, _kappa * 3.0)

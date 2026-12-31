@@ -778,9 +778,15 @@ class SurfaceLens(HigherLens):
         # the pooled override fill what they measure, and whatever is
         # still ABSENT at the tuple is written as ABSENT -- the same
         # abstention `_surface_population` encodes as a flat vector.
-        lum = slot_value(c_det.sigma, "COLOR", "lum", default=0.0) if c_q else ABSENT
-        sat = slot_value(c_det.sigma, "COLOR", "sat", default=0.0) if c_q else ABSENT
-        hue = slot_value(c_det.sigma, "COLOR", "hue", default=0.0) if c_q else ABSENT
+        # [FIX-4] default=ABSENT (not 0.0): a COLOR detection missing an
+        # axis abstains on it -- the old 0.0 default fabricated level 0
+        # (black / grey / RED) from no measurement, contradicting the
+        # Audit-2 abstention the quantized tuple below already encodes
+        # via is_absent.  B3's achromatic hue=ABSENT then flows through
+        # the same guarded path.
+        lum = slot_value(c_det.sigma, "COLOR", "lum", default=ABSENT) if c_q else ABSENT
+        sat = slot_value(c_det.sigma, "COLOR", "sat", default=ABSENT) if c_q else ABSENT
+        hue = slot_value(c_det.sigma, "COLOR", "hue", default=ABSENT) if c_q else ABSENT
         # [ROUND 10 / D] Texture. `texture_richness` already prefers the B4
         # rich signature (second-order statistics of the pooled Gabor complex
         # energy) when the region carries one; for a field-region surface with
