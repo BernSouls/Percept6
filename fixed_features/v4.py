@@ -34,7 +34,8 @@ from contours_ownership.depth import (  # noqa: F401
     _extract_member_anchors,
     spatial_clustering,
 )
-from fixed_features.derived_common import CURVATURE_TEMPLATES, _canonical_curvature_sequence, _chamfer, _resample_closed, polyline_shape_descriptor, contour_self_symmetry, match_templates, qi, qi_circ, sample_curvature_profile
+from fixed_features.derived_common import CURVATURE_TEMPLATES, _canonical_curvature_sequence, _chamfer, _resample_closed, _image_area, polyline_shape_descriptor, contour_self_symmetry, match_templates, qi, qi_circ, sample_curvature_profile  # [C2/FF-23] _image_area single-sourced here (was a verbatim twin in v4)
+from fixed_features._anchors import _typed_anchor_key as _member_anchor  # [C2/FF-23] single-sourced (was a verbatim twin in v4)
 from fixed_features.derived_base import (  # noqa: F401
     HigherLens,
 )
@@ -56,30 +57,6 @@ def _area_from_shape() -> bool:
     return bool(getattr(P, "LENS_AREA_FROM_SHAPE", False))
 
 
-def _image_area(observation) -> float:
-    """[M36/AUDIT-B1] THE FRAME AREA, FROM THE ATTRIBUTE THE FRAME ACTUALLY HAS.
-
-    `getattr(observation, "image_area", 0.0) or 1.0` never found `image_area`:
-    `Observation2D` exposes `image_shape` (and no `image_area`), so the divisor was
-    always the fallback 1.0, `log10(area / 1.0) >= 0` for every region, and the
-    area slot saturated on its top bin on 98/98 measured observations.  ON, the area
-    comes from the shape; an observation with neither attribute still falls back to
-    1.0 rather than raising.
-    """
-    if not _area_from_shape():
-        return float(getattr(observation, "image_area", 0.0)) or 1.0
-    area = getattr(observation, "image_area", None)
-    if area:
-        return float(area)
-    shape = getattr(observation, "image_shape", None)
-    try:
-        h, w = int(shape[0]), int(shape[1])
-        if h > 0 and w > 0:
-            return float(h * w)
-    except (TypeError, IndexError, ValueError):
-        pass
-    return 1.0
-
 def _level_bin(spec, level: float) -> float:
     """A SOURCE detection's LEVEL, written back through the unit table.
 
@@ -90,27 +67,6 @@ def _level_bin(spec, level: float) -> float:
     on the same level.
     """
     return float(quantise(spec, float(level) / float(spec.n_bins)))
-
-
-def _flank_lum_contrast(flank: Optional[Dict[str, Any]]) -> float:
-    """[P1-10] The flank fields' mean |left - right| LUMINANCE contrast.
-
-    A MEASUREMENT (a difference of the two flanks' sampled luminances,
-    averaged over the chain's members), not a bin: the flank fields carry
-    it per member and the surface slot names it.
-    """
-    if not flank:
-        return 0.0
-    members = flank.get("members") or ()
-    if not members:
-        return 0.0
-    total = 0.0
-    for m in members:
-        try:
-            total += abs(float(m.get("lum_diff", 0.0)))
-        except (TypeError, ValueError):
-            continue
-    return total / len(members)
 
 
 def _surface_population(
@@ -1273,26 +1229,6 @@ class IllusoryContourLens(HigherLens):
         self._emitted_total += len(emitted)
         return emitted
 
-def _member_anchor(anchor: Any) -> Any:
-    """The position-map key for a role anchor.
-
-    [M60-C / C5] A `rho` role carries an ANCHOR TUPLE -- (anchor id, surface,
-    region, label) -- while the position map is keyed by the ANCHOR ID ALONE.
-    Looking the tuple up directly could never hit (measured: 40/40 misses on
-    apple/1, so 0 contours ever reached the CurveComplex link rule), which
-    silently disabled the whole grouping. A non-tuple anchor is returned as it
-    is, so a map keyed by the tuple itself keeps working.
-    """
-    #: [Build B3 audit] unwrap ONLY the canonical typed role anchor
-    #: (id, surface, region, label); keypoint/segment tuple anchors stay
-    #: intact so one typed anchor contract applies everywhere.
-    if (isinstance(anchor, tuple) and len(anchor) == 4
-            and isinstance(anchor[0], int) and isinstance(anchor[1], int)
-            and isinstance(anchor[2], int)):
-        return anchor[0]
-    return anchor
-
-
 # [Audit] moved verbatim from the deleted perception/attachment.py
 # (its only live consumers were the two helpers below).
 def _members(det: Any) -> List[Any]:
@@ -1898,4 +1834,3 @@ class RegionShapeLens(HigherLens):
             emitted.append(_det)
         self._emitted_total += len(emitted)
         return emitted
-

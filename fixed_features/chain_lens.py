@@ -216,7 +216,7 @@ class ChainLens(HigherLens):
             if observation is not None:
                 try:
                     observation._t_contacts_from_cuts = []
-                except Exception:
+                except (AttributeError, TypeError):  # [C2/FF-21] setattr on a foreign observation object
                     pass
             return []
 

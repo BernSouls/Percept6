@@ -116,7 +116,7 @@ def _weights() -> Dict[str, float]:
             w = data.get("weights") if isinstance(data, dict) else None
             if isinstance(w, dict) and w:
                 fitted = {k: float(v) for k, v in w.items()}
-    except Exception:
+    except (ImportError, OSError, ValueError, TypeError, AttributeError):  # [C2/FF-21] JSON calibration load
         fitted = None
     if fitted:
         base = dict(DEFAULT_WEIGHTS)
@@ -152,7 +152,7 @@ def _calibration() -> Dict[str, float]:
             if isinstance(got, dict):
                 fitted = {"slope": float(got.get("slope", 1.0)),
                           "intercept": float(got.get("intercept", 0.0))}
-    except Exception:
+    except (ImportError, OSError, ValueError, TypeError, AttributeError):  # [C2/FF-21] JSON calibration load
         fitted = None
     if fitted is None:
         fitted = {"slope": float(getattr(P, "BO_CALIBRATION_SLOPE", 1.0)),
@@ -287,11 +287,6 @@ _ENCLOSURE_AVAILABLE: Optional[bool] = None
 _ENCLOSURE_WARNED = False
 
 
-def enclosure_available() -> Optional[bool]:
-    """True/False once the interior field import was attempted; None before."""
-    return _ENCLOSURE_AVAILABLE
-
-
 def _note_enclosure_import(ok: bool) -> None:
     global _ENCLOSURE_AVAILABLE, _ENCLOSURE_WARNED
     _ENCLOSURE_AVAILABLE = bool(ok)
@@ -382,7 +377,7 @@ def _t_junctions(observation: Any,
         try:
             from contours_ownership.chain_formation import LAST_T_CONTACTS
             pts.extend((float(x), float(y)) for x, y in LAST_T_CONTACTS)
-        except Exception:
+        except (ImportError, TypeError, ValueError):  # [C2/FF-21]
             pass
         return pts
     g = getattr(observation, "get_t_junctions", None)
@@ -418,7 +413,7 @@ def _t_junctions(observation: Any,
             try:
                 from contours_ownership.chain_formation import LAST_T_CONTACTS
                 pts.extend((float(x), float(y)) for x, y in LAST_T_CONTACTS)
-            except Exception:
+            except (ImportError, TypeError, ValueError):  # [C2/FF-21]
                 pass
     return pts
 

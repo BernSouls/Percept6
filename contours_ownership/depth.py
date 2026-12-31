@@ -60,46 +60,6 @@ def _extract_node_ids_for_role(
     pairs.sort()
     return [n for _, n in pairs]
 
-def _extract_member_node_ids(det: Detection) -> List[int]:
-    """Pattern-node ids of members (B.6/B.7/B.8 role "member_node")."""
-    return _extract_node_ids_for_role(det, "member_node")
-
-def _extract_cc_node_ids(det: Detection) -> List[int]:
-    """CurveComplex node ids of a Part (role "curveComplex")."""
-    return _extract_node_ids_for_role(det, "curveComplex")
-
-def _extract_content_node_ids(det: Detection) -> List[int]:
-    """Content node ids of a Part (role "content_node")."""
-    return _extract_node_ids_for_role(det, "content_node")
-
-def _extract_part_node_ids(det: Detection) -> List[int]:
-    """Part node ids of an ObjectShape (role "part_node")."""
-    return _extract_node_ids_for_role(det, "part_node")
-
-def _mean_position(
-    member_anchors: List[Any],
-    anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
-) -> Optional[Tuple[float, ...]]:
-    """Centroid of the members that actually have a position.
-
-    Returns None when no member is positioned, or when the positioned
-    members disagree on dimensionality — a ragged position table would make
-    the centroid meaningless, and silently averaging it would put a
-    higher-tier node at a position no observation supports.
-    """
-    anchor_positions = anchor_positions or {}
-    positions = [
-        anchor_positions[a] for a in member_anchors if a in anchor_positions
-    ]
-    if not positions:
-        return None
-    dims = len(positions[0])
-    if any(len(p) != dims for p in positions):
-        return None
-    return tuple(
-        sum(p[d] for p in positions) / len(positions) for d in range(dims)
-    )
-
 def _pos_dist(a: Tuple[float, ...], b: Tuple[float, ...]) -> float:
     """Euclidean distance over at most 3 dims (workspace is 2D/3D)."""
     dims = min(len(a), len(b), 3)
@@ -318,47 +278,3 @@ def depth_layout(kept):
         for m in members:
             layers[m] = L
     return rank, layers
-
-
-
-def depth_layout_bounds(kept):
-    """-> (lo, hi, layers).  The honest version of ``depth_layout``.
-
-    ``depth_layout`` gives every node its LONGEST-PATH-FROM-A-SOURCE rank.
-    That pushes every node as NEAR as the evidence allows: in A->B->C plus
-    D->C, D gets rank 0 and so looks nearer than B, although no constraint
-    compares D with B.  Ordinal depth from occlusion is a PARTIAL order, and a
-    single integer per node asserts comparisons the evidence never made.
-
-    ``lo[n]`` = that same longest path from a source (nearest layer n can be
-    in).  ``hi[n]`` = (layers - 1) minus the longest path from n to a sink
-    (farthest layer n can be in).  ``lo[n] == hi[n]`` means the constraints
-    PIN n's layer; ``lo[n] < hi[n]`` means n is under-determined and any
-    layer-vs-layer claim involving n is not supported.  Same component rules
-    as ``depth_layout``: layers are comparable only inside a weakly connected
-    component.  Raises ValueError on a cyclic input, like ``depth_layout``.
-    """
-    lo, layers = depth_layout(kept)
-    succs = defaultdict(list)
-    for a, b, _, _ in kept:
-        succs[a].append(b)
-    down = {}                                   # longest path n -> any sink
-
-    def _down(n):
-        # iterative post-order (no recursion limit on deep chains)
-        stack = [n]
-        while stack:
-            v = stack[-1]
-            if v in down:
-                stack.pop()
-                continue
-            pending = [w for w in succs[v] if w not in down]
-            if pending:
-                stack.extend(pending)
-                continue
-            down[v] = 1 + max((down[w] for w in succs[v]), default=-1)
-            stack.pop()
-        return down[n]
-
-    hi = {n: layers[n] - 1 - _down(n) for n in lo}
-    return lo, hi, layers

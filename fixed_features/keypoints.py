@@ -67,7 +67,7 @@ def _front_end_scale_px(h: int, w: int) -> float:
         s = float(front_end_scale(int(h), int(w)))
         import math as _math
         return s if (_math.isfinite(s) and s > 0.0) else 1.0
-    except Exception:                                            # pragma: no cover - defensive
+    except (ImportError, AttributeError, TypeError, ValueError):  # pragma: no cover - defensive  # [C2/FF-21]
         return 1.0
 
 #: [M38 / F6] THE FRAME-ALIGNED VARIANCES SHIP.  The M36 fix (`across, along = vx, vy`) was

@@ -420,7 +420,7 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
         _wl = float(np.median(1.0 / np.maximum(_sfs, 1e-9)))
         if math.isfinite(_wl) and _wl > 0.0:
             _bank_wl = _wl
-    except Exception:
+    except (AttributeError, TypeError, ValueError):  # [C2/FF-21] bank-ladder reads
         pass
     if contours:
         for c_info in contours:

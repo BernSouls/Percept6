@@ -619,7 +619,7 @@ def chain_is_closed(det: Any) -> bool:
         if len(q) < 4:
             return False
         return float(q[3]) >= 0.5
-    except Exception:
+    except (AttributeError, TypeError, ValueError):  # [C2/FF-21]
         return False
 
 

@@ -613,7 +613,7 @@ def _endstopped_claims(
                 from contours_ownership.contour_field import \
                     front_end_scale as _fes
                 _fe = float(_fes(int(Eg.shape[-2]), int(Eg.shape[-1])))
-            except Exception:
+            except (ImportError, AttributeError, TypeError, ValueError):  # [C2/FF-21]
                 _fe = 1.0
             _sf_min = P.GABOR_SF_MIN / max(_fe, 1e-6)
             _sigma_min = P.GABOR_SIGMA_X_FRAC / max(_sf_min, 1e-6)

@@ -732,7 +732,7 @@ def _local_continuity_edges(inst_det, anchor_positions, extraction_scale):
             continue
         try:
             theta = float(orientation_theta_radians(det.sigma))
-        except Exception:
+        except (AttributeError, TypeError, ValueError, KeyError):  # [C2/FF-21] slot-read helper
             continue
         if not (math.isfinite(theta) and math.isfinite(float(p[0]))
                 and math.isfinite(float(p[1]))):

@@ -200,12 +200,7 @@ def _planes(rgb: Any, *, linear_chroma: bool = True) -> Dict[str, np.ndarray]:
             "by": np.asarray(opp[:, :, 2], dtype=np.float32)}
 
 
-def _front_end_scale(h: int, w: int) -> float:
-    """[B7] Unified with contours_ownership.contour_field.front_end_scale:
-    the frame-diagonal ratio versus the reference (1.0 at 256x256).  The
-    local min(h, w)/256 form diverged on every non-square frame."""
-    from contours_ownership.contour_field import front_end_scale
-    return float(front_end_scale(int(h), int(w)))
+from contours_ownership.contour_structure import _front_end_scale  # [C2/FF-23] single definition (delegates to contour_field.front_end_scale; was a verbatim twin)
 
 
 def _normaliser() -> str:
@@ -213,7 +208,7 @@ def _normaliser() -> str:
     try:
         import contracts._text as P
         v = str(getattr(P, "DENSE_NORMALISER", "") or DENSE_NORMALISER)
-    except Exception:  # pragma: no cover
+    except (ImportError, AttributeError, TypeError, ValueError):  # pragma: no cover  # [C2/FF-21]
         v = DENSE_NORMALISER
     return v if v in ("local", "local_none", "global", "none") else DENSE_NORMALISER
 
@@ -569,33 +564,6 @@ def object_mask(rgb: Any, tol: float = 18.0) -> np.ndarray:
     if m.mean() < 0.02:                      # a frame whose border is not background
         m = d > float(np.percentile(d, 75.0))
     return m
-
-
-def object_coverage(field_: DenseField, rgb: Any) -> float:
-    """The share of OBJECT pixels inside some node's support (B4)."""
-    img = np.asarray(rgb)
-    h, w = int(img.shape[0]), int(img.shape[1])
-    mask = object_mask(img)
-    if not mask.any():
-        return float("nan")
-    cover = np.zeros((h, w), dtype=bool)
-    yy, xx = np.mgrid[0:h, 0:w]
-    for n in field_.nodes:
-        cover |= ((yy - n.y) ** 2 + (xx - n.x) ** 2) <= float(n.support_px) ** 2
-    return float((cover & mask).sum()) / float(mask.sum())
-
-
-def content_variation(rgb: Any) -> float:
-    """A measure of the IMAGE's own content variation, for B4's correlation.
-
-    The mean absolute Laplacian of the luminance, in [0, 1]: a uniform frame is 0,
-    a textured one is large.  Computed from the pixels, independent of the field,
-    so it is a genuine external regressor rather than a restatement of the node
-    count.
-    """
-    from scipy.ndimage import laplace
-    lum = _norm_planes_lum(_planes(rgb)["lum"])
-    return float(np.abs(laplace(lum, mode="reflect")).mean())
 
 
 def content_matrix(field_: DenseField) -> np.ndarray:

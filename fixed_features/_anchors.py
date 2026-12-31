@@ -197,7 +197,3 @@ def bo_for_region(region_anchor: Any,
     """The BorderOwnership row nearest a region-anchored detection."""
     pos = _position(anchor_positions, region_anchor)
     return nearest(list(bo_dets), pos, anchor_positions, name=name)
-
-
-def reset_counts() -> None:
-    ANCHOR_RESOLUTION.clear()

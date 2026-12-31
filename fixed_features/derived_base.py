@@ -147,7 +147,7 @@ class EndStoppedLens(HigherLens):
             from contours_ownership.contour_field import front_end_scale as _fes
             _h, _w = int(Eg.shape[-2]), int(Eg.shape[-1])
             _fe_scale = float(_fes(_h, _w))
-        except Exception:                                        # pragma: no cover - defensive
+        except (ImportError, AttributeError, TypeError, ValueError):  # pragma: no cover - defensive  # [C2/FF-21]
             _fe_scale = 1.0
         # THE NMS WINDOW AND THE RIM ARE DIFFERENT KINDS OF QUANTITY.  The window is how
         # far apart on the OBJECT two terminations must be, so it is the flank length times

@@ -34,7 +34,7 @@ def _field_key(lum: np.ndarray, v1_triple: Any = None) -> Tuple:
         try:
             _tfp = (id(v1_triple),
                     tuple(np.asarray(_t).shape for _t in v1_triple))
-        except Exception:
+        except (TypeError, AttributeError, ValueError):  # [C2/FF-21] shape reads on the triple
             _tfp = (id(v1_triple), None)
     return (lum.shape, h, field_fingerprint(), _tfp)
 

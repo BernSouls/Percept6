@@ -716,14 +716,6 @@ def qi(v: float, n: int, lo: float = 0.0, hi: float = 1.0) -> float:
 def qi_circ(v: float, period: float, n: int) -> float:
     return float(int(((v % period) / period) * n) % n)
 
-def circ_mean_bin(bins: List[float], n: int) -> float:
-    if not bins:
-        return 0.0
-    s = sum(math.sin(2 * math.pi * (b + 0.5) / n) for b in bins)
-    c = sum(math.cos(2 * math.pi * (b + 0.5) / n) for b in bins)
-    ang = math.atan2(s, c) % (2 * math.pi)
-    return float(int((ang / (2 * math.pi)) * n) % n)
-
 def texture_richness(det: Optional[Detection]) -> float:
     # [C2] ONE implementation: rich.texture_richness is the guarded
     # accessor (ABSENT/non-finite slots read 0.0, divisor BO_TEXTURE_
@@ -779,27 +771,6 @@ def contour_self_symmetry(pts):
         if max(0.0, 1.0 - _chamfer(R @ Rk.T, R) / tol) >= P.SYM_FOLD_THRESHOLD:
             fold = k
     return float(qi(max(scores), 8)), float(axis_bin), float(fold - 1)
-
-def _point_in_poly(pt, poly) -> bool:
-    x, y = pt
-    inside = False
-    n = len(poly)
-    for i in range(n):
-        x1, y1 = poly[i]
-        x2, y2 = poly[(i + 1) % n]
-        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1 + 1e-12) + x1:
-            inside = not inside
-    return inside
-
-def reflection_symmetry(kappa, n_axes=8):
-    k = np.asarray(kappa, float)
-    if k.ndim != 1 or k.size < 2:
-        return [0.0] * n_axes
-    n = int(k.size)
-    den = float(k @ k) + 1e-12
-    idx = np.arange(n)
-    return [max(0.0, float(k @ k[(m - idx) % n]) / den)
-            for m in (np.arange(n_axes) * n // n_axes)]
 
 def _arm_tangent_stats(
     j: int,

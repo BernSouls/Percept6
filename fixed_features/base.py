@@ -20,38 +20,6 @@ from contours_ownership.polar import polar_boundary_fragments
 from scipy.ndimage import gaussian_filter
 
 
-def _second_peak(e: np.ndarray, min_sep: int = 2) -> Tuple[int, int, float]:
-    """[AUDIT #13 FIX] Second LOCAL MAXIMUM at least `min_sep` bins away.
-    Returns (i1, i2, e2); e2 == 0.0 when no such peak exists.
-    """
-    n = len(e)
-    i1 = int(np.argmax(e))
-    best, j2 = 0.0, i1
-    for j in range(n):
-        if min(abs(j - i1), n - abs(j - i1)) < min_sep:
-            continue
-        if e[j] >= e[(j - 1) % n] and e[j] >= e[(j + 1) % n] and e[j] > best:
-            best, j2 = float(e[j]), j
-    return i1, j2, best
-
-
-def motion_energy_maps(
-    Ix: np.ndarray,
-    Iy: np.ndarray,
-    It: np.ndarray,
-    dirs: Sequence[float],
-    rf_sigma: float,
-) -> np.ndarray:
-    """[AUDIT #13 FIX] Direction-energy POPULATION accumulated over the RF."""
-    return np.stack([
-        gaussian_filter(
-            np.maximum(0.0, -(Ix * math.cos(a) + Iy * math.sin(a)) * It),
-            rf_sigma,
-        )
-        for a in dirs
-    ])
-
-
 EPSILON = P.EPSILON
 
 _LENS_NAMES: Tuple[str, ...] = (
@@ -608,7 +576,7 @@ def _gabor_pixel_anchor(obs: Any, u: int, it: int, isf: int
     try:
         if it < 0 or isf < 0 or it >= gx.shape[0] or isf >= gx.shape[1]:
             return None
-    except Exception:
+    except (TypeError, AttributeError):  # [C2/FF-21]
         return None
     chan = np.asarray(gx[it, isf], dtype=np.float32)
     if chan.ndim != 2:
@@ -676,7 +644,7 @@ def _gabor_pixel_anchor(obs: Any, u: int, it: int, isf: int
     try:
         rp = float(getattr(obs, "_regions", [{}] * (u + 1))[u]
                    .get("radius_px", 0.0) or 0.0)
-    except Exception:
+    except (AttributeError, TypeError):  # [C2/FF-21]
         rp = 0.0
     # [U26] The anchor must lie inside the region's OWN Voronoi tile.
     # `radius_px` is the (overlapping) receptive-field radius; the tile
@@ -736,7 +704,7 @@ def gabor_place_positions(obs: Any,
         return {}
     try:
         chan0 = np.asarray(gx[0, 0])
-    except Exception:
+    except (IndexError, TypeError, AttributeError):  # [C2/FF-21]
         return {}
     if chan0.ndim != 2:
         return {}
@@ -756,7 +724,7 @@ def gabor_place_positions(obs: Any,
                     v = float(np.abs(gx[it, isf][yi, xi]))
                     if best is None or v > best[0]:
                         best = (v, it, isf)
-        except Exception:
+        except (IndexError, TypeError, AttributeError, ValueError):  # [C2/FF-21]
             continue
         if best is None or best[0] <= 0.0:
             continue
@@ -2650,4 +2618,3 @@ def compute_polarity_bin(observation, u):
     if g is None:
         return None
     return PolarityLens._anchor_polarity(g)
-
