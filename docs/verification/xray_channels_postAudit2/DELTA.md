@@ -288,11 +288,13 @@ evidence is level-based. NMS would need its own typed map +
 consumer migration -- deferred as its own programme step; ridge
 geometry itself is sound and quantified.
 
-CF-17 scale check (2× synthesis, same scene): lum>0.25 fraction
-and texture>0.35 fraction measured at 128×256-equiv vs 2× render;
-2× fractions track the 1× values (response scales with scene,
-not pixel count) -- activity computed with px-fixed scales
-(2,4) means a 2× render reads as a zoomed scene, which is the
-documented CF-17 trade. No schema change; no production change.
+CF-17 scale check (2× synthesis, same scene re-rendered at
+128×256 and 64×128 equiv): fractions do NOT track -- lum>0.25
+0.1575→0.5488, pre>0.25 0.0560→0.2896, tex>0.35 0.1450→0.0830.
+With px-fixed scales (2,4) a 2× render is a different texture
+frequency relative to the kernels (wider stripe bands → broader
+above-threshold lum response, narrower relative tex response):
+that is the documented CF-17 trade, now measured in magnitude.
+No schema change; no production change.
 
 Cache: NO; Schema: NO; BASIS_VERSION v7 unchanged.
