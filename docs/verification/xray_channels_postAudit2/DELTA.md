@@ -130,3 +130,40 @@ enc≈1.0 is itself the leak). Synthetic fixture
 post-fix). Suites: provisional/starve/commit3/commitA 14 passed;
 1 failure (`test_panel_surface_labels...`) verified pre-existing by
 cp-toggle. Cache: NO; Schema: NO; BASIS_VERSION v7.
+
+## H3d — cat3 enclosure leak & dispute carry: measured, no safe small fix (report-only)
+
+(1) H3c alone (replay, post-H3c seeds): cat3·25 mask 0.4458→0.4108,
+capt 0.533→0.507, seeds torso-band 0.00→0.92; cat3·15 unchanged
+(starve path). The mask barely moves because the enclosure band,
+not the seeds, drives growth.
+
+(2) `_disp_depth` reset A/B (cp-toggle variants, replay):
+noreset (depth = ring distance): cat3·15 mask 0.438→0.083 capt
+0.580→0.107; white·15 capt 0.613→0.520 (control FAIL); cat1 capt
+−0.04 both frames. Bounded (reset only at depth-0 neighbours):
+cat3·15 0.159/0.200, t25 0.320/0.400; white/control unchanged;
+cat1 ≈unchanged. Verdict: the both-pass reset is load-bearing --
+legitimate growth traverses texture-conflicting fur via disputed
+chains longer than dispute_max_depth=7 rings from seed, re-rooting
+at both-pass pixels. REJECTED both variants; reset0 kept.
+
+(3) Why the enclosure leaks: screened-Poisson diffusion over the
+normalized lum+chroma+texture-ridge barrier. Barrier along the
+enc>0.85 component boundary is broadly weak: 189/490 boundary px
+have edge<0.3 (tail↔tan-floor and head↔dark-rug junctions have
+edge≈0 segments -- soft/shadowed outline stretches normalized down
+by the frame's strong rug-stripe edges). κ=60 conductivity with
+~21px diffusion length bridges the gaps: rug corner, cat body and
+bottom-left wood form ONE enc>0.85 component (9526px). Parameter
+sweeps cannot seal it: κ200 and 3px barrier dilation GROW the
+interior (enc85 9526→11313/10941, dispute 6325→6773/6927);
+_K_LAM 36→9 collapses enc85 (cat1→0, breaks H3b witness) and
+white capt 0.613→0.573. `dispute_enc_min` 0.85/0.95 trades capture
+on every tag (white 0.573/0.473 FAIL). REJECTED all.
+
+Root cause statement: cat3's remaining mask error is enclosure
+barrier quality at outline junctions (edge≈0 segments), not the
+dispute machinery. A barrier-source change (e.g. typed-edge
+strength into _diffuse_enclosure) is a new enclosure programme,
+out of H3 scope. No code change in H3d. Cache: NO; Schema: NO.
