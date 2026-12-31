@@ -1,3 +1,55 @@
+### `contracts/contracts.py:629-675` — class `ChannelGeometry`
+
+```python
+class ChannelGeometry:
+    """One channel's continuity graph over a view's shared Place IDs.
+
+    The four graphs built for a view MUST carry byte-identical ``place_ids``
+    sets (the Item-3 gate -- see :func:`assert_shared_place_ids`) while keeping
+    distinct typed edges.
+    """
+    channel: str
+    view_id: str
+    place_ids: Tuple[str, ...]      # canonical: sorted, unique
+    edges: Tuple[GeometryEdge, ...]
+
+    def __post_init__(self) -> None:
+        if self.channel not in CHANNELS:
+            raise ValueError("channel %r not in %r" % (self.channel, CHANNELS))
+        if not isinstance(self.view_id, str) or not self.view_id:
+            raise ValueError("view_id must be a non-empty string")
+        ids = tuple(sorted(set(self.place_ids)))
+        if not ids:
+            raise ValueError("place_ids must be non-empty")
+        object.__setattr__(self, "place_ids", ids)
+        edges = tuple(self.edges)
+        known = set(ids)
+        for e in edges:
+            if not isinstance(e, GeometryEdge):
+                raise ValueError("edges must be GeometryEdge instances: %r" % (e,))
+            if e.a not in known or e.b not in known:
+                raise ValueError(
+                    "edge %s->%s references a Place outside place_ids (%s)"
+                    % (e.a, e.b, self.channel))
+        object.__setattr__(self, "edges", edges)
+
+    @property
+    def edge_types(self) -> Tuple[str, ...]:
+        return tuple(sorted({e.kind for e in self.edges}))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_GEOMETRY, "channel": self.channel,
+                "view_id": self.view_id, "place_ids": list(self.place_ids),
+                "edges": [e.to_dict() for e in self.edges]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "ChannelGeometry":
+        _schema(d, SCHEMA_GEOMETRY)
+        return cls(channel=d["channel"], view_id=d["view_id"],
+                   place_ids=tuple(d["place_ids"]),
+                   edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
+```
+
 ### `contracts/contracts.py:575-625` — class `GeometryEdge`
 
 ```python
@@ -441,13 +493,13 @@ READOUT_TEMPERATURE: Dict[str, float] = {
 STRUCTURE_SYM_SLOTS: Tuple[int, ...] = (0, 3, 4)
 ```
 
-### `fixed_features/filters.py:205-205` — const `BT709_Y`
+### `fixed_features/filters.py:209-209` — const `BT709_Y`
 
 ```python
 BT709_Y = np.array([0.2126, 0.7152, 0.0722], dtype=np.float64)
 ```
 
-### `fixed_features/filters.py:181-185` — const `M_srgb_to_xyz`
+### `fixed_features/filters.py:185-189` — const `M_srgb_to_xyz`
 
 ```python
 M_srgb_to_xyz = np.array([
@@ -457,7 +509,7 @@ M_srgb_to_xyz = np.array([
 ], dtype=np.float64)
 ```
 
-### `fixed_features/filters.py:244-319` — def `compute_opponent_retinex`
+### `fixed_features/filters.py:252-327` — def `compute_opponent_retinex`
 
 ```python
 def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0) -> dict:
@@ -538,7 +590,7 @@ def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0)
     }
 ```
 
-### `fixed_features/filters.py:208-241` — def `linear_grey`
+### `fixed_features/filters.py:212-249` — def `linear_grey`
 
 ```python
 def linear_grey(rgb: np.ndarray) -> np.ndarray:
@@ -556,28 +608,32 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
         if a.size and float(np.max(a)) > 1.5:
             a = a / 255.0
     a = np.clip(a, 0.0, 1.0)
-    if a.ndim == 3:
-        if a.shape[-1] >= 3:
-            lin = srgb_to_linear(a[..., :3])
-            y = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
-                 + lin[..., 2] * BT709_Y[2])
-            #: [M39B / item 6c] ONE SWITCH, ONE OTHER GREY, AND IT IS NOT RUN UNTIL THE READ.
-            #: `linear_grey` is the single definition every caller shares; `GREY_FORM` names the
-            #: transfer applied to the luminance, and it defaults to "linear" -- the shipped
-            #: reading.  "lstar" is the perceptual (CIE L*, on the 0..1 scale) reading, declared
-            #: here so arm D of the read is one flag and not a second copy of this function.
-            #: Nothing runs it before step 7: the pinned scores are measured under "linear".
-            import contracts._text as _P
-            if str(getattr(_P, "GREY_FORM", "linear")).lower() in ("lstar", "l*"):
-                y = np.where(y > 216.0 / 24389.0,
-                             116.0 * np.cbrt(y) - 16.0,
-                             y * 24389.0 / 27.0) / 100.0
-            return np.asarray(y, dtype=np.float32)
-        a = a[..., 0]
-    return srgb_to_linear(a).astype(np.float32)
+    if a.ndim == 3 and a.shape[-1] >= 3:
+        lin = srgb_to_linear(a[..., :3])
+        y = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
+             + lin[..., 2] * BT709_Y[2])
+    elif a.ndim == 3:
+        y = srgb_to_linear(a[..., 0])
+    else:
+        y = srgb_to_linear(a)
+    #: [M39B / item 6c] ONE SWITCH, ONE OTHER GREY, AND IT IS NOT RUN UNTIL THE READ.
+    #: `linear_grey` is the single definition every caller shares; `GREY_FORM` names the
+    #: transfer applied to the luminance, and it defaults to "linear" -- the shipped
+    #: reading.  "lstar" is the perceptual (CIE L*, on the 0..1 scale) reading, declared
+    #: here so arm D of the read is one flag and not a second copy of this function.
+    #: Nothing runs it before step 7: the pinned scores are measured under "linear".
+    #: [A5] the switch now applies AFTER merging the 2D/3D paths, so a 2D
+    #: grey frame and its equal-channel 3D twin read identically under
+    #: GREY_FORM="lstar" (previously only the 3D branch transferred).
+    import contracts._text as _P
+    if str(getattr(_P, "GREY_FORM", "linear")).lower() in ("lstar", "l*"):
+        y = np.where(y > 216.0 / 24389.0,
+                     116.0 * np.cbrt(y) - 16.0,
+                     y * 24389.0 / 27.0) / 100.0
+    return np.asarray(y, dtype=np.float32)
 ```
 
-### `fixed_features/filters.py:193-195` — def `srgb_to_linear`
+### `fixed_features/filters.py:197-199` — def `srgb_to_linear`
 
 ```python
 def srgb_to_linear(c: np.ndarray) -> np.ndarray:
@@ -585,7 +641,7 @@ def srgb_to_linear(c: np.ndarray) -> np.ndarray:
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 ```
 
-### `fixed_features/frontend.py:75-85` — def `load_view`
+### `fixed_features/frontend.py:94-104` — def `load_view`
 
 ```python
 def load_view(path: str | Path, size: int | None = None) -> ViewInput:
@@ -599,6 +655,24 @@ def load_view(path: str | Path, size: int | None = None) -> ViewInput:
     if P.VIEWGRAPH_DROP_CLASSES:
         graph = without_classes(graph, P.VIEWGRAPH_DROP_CLASSES)
     return ViewInput(fields, graph)
+```
+
+### `fixed_features/noise_floor.py:35-47` — def `measured_floor`
+
+```python
+def measured_floor(x: np.ndarray, k: float) -> Tuple[float, float, float]:
+    """Return (med, mad, floor) for the finite values in `x`.
+
+    floor = med + k * mad.  All three are 0.0 for empty / all-NaN /
+    degenerate input.
+    """
+    a = np.asarray(x, dtype=np.float64).ravel()
+    a = a[np.isfinite(a)]
+    if a.size == 0:
+        return 0.0, 0.0, 0.0
+    med = float(np.median(a))
+    mad = float(np.median(np.abs(a - med)))
+    return med, mad, med + float(k) * mad
 ```
 
 ### caller `orchestrator/runner.py:12-40` (references `build_channel_geometries`)

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: 0c4891b994819ae7fbf3afe1fa25c3842e7dc3dc  (commit date 2026-12-31)
+HEAD: 2e75ab03573f76ba480b02f2cde24ce7875bdac2  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -13,7 +13,7 @@ HEAD: 0c4891b994819ae7fbf3afe1fa25c3842e7dc3dc  (commit date 2026-12-31)
 - `contracts/graded_features.py` (90 lines)
 - `contracts/graph_keys.py` (174 lines)
 - `contracts/graph_types.py` (168 lines)
-- `contracts/hashing.py` (181 lines)
+- `contracts/hashing.py` (191 lines)
 - `contracts/junction_families.py` (2 lines)
 - `contracts/keypoint_classes.py` (262 lines)
 - `contracts/m70_digests.py` (50 lines)
@@ -21,7 +21,7 @@ HEAD: 0c4891b994819ae7fbf3afe1fa25c3842e7dc3dc  (commit date 2026-12-31)
 - `contracts/population.py` (508 lines)
 - `contracts/population_distance.py` (503 lines)
 - `contracts/quantize.py` (138 lines)
-- `contracts/registries.py` (2174 lines)
+- `contracts/registries.py` (2183 lines)
 - `contracts/schema.py` (2346 lines)
 - `contracts/slots.py` (363 lines)
 - `contracts/spatial.py` (107 lines)
@@ -97,8 +97,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 63: `caller:contours_ownership/chain_formation.py:580`
 - block 64: `caller:contours_ownership/chain_formation.py:693`
 - block 65: `caller:contours_ownership/chain_polylines.py:28`
-- block 66: `caller:contours_ownership/chain_polylines.py:176`
-- block 67: `caller:contours_ownership/chain_polylines.py:489`
+- block 66: `caller:contours_ownership/chain_polylines.py:210`
+- block 67: `caller:contours_ownership/chain_polylines.py:523`
 - block 68: `caller:contours_ownership/contour_field.py:8`
 - block 69: `caller:contours_ownership/contour_field.py:39`
 - block 70: `caller:contours_ownership/contour_field.py:68`
@@ -106,14 +106,14 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 72: `caller:contours_ownership/contour_peak.py:27`
 - block 73: `caller:contours_ownership/contour_peak.py:57`
 - block 74: `caller:contours_ownership/contour_structure.py:4`
-- block 75: `caller:contours_ownership/contour_structure.py:175`
-- block 76: `caller:contours_ownership/contour_structure.py:204`
+- block 75: `caller:contours_ownership/contour_structure.py:167`
+- block 76: `caller:contours_ownership/contour_structure.py:214`
 - block 77: `caller:contours_ownership/depth.py:1`
 - block 78: `caller:contours_ownership/depth.py:49`
 - block 79: `caller:contours_ownership/depth.py:103`
-- block 80: `caller:contours_ownership/fragment_ownership.py:54`
-- block 81: `caller:contours_ownership/fragment_ownership.py:86`
-- block 82: `caller:contours_ownership/fragment_ownership.py:143`
+- block 80: `caller:contours_ownership/fragment_ownership.py:55`
+- block 81: `caller:contours_ownership/fragment_ownership.py:87`
+- block 82: `caller:contours_ownership/fragment_ownership.py:144`
 - block 83: `caller:diagnostics_eval/evaluation.py:13`
 - block 84: `caller:diagnostics_eval/evaluation.py:167`
 - block 85: `caller:diagnostics_eval/evaluation.py:213`
@@ -658,7 +658,7 @@ INTERIOR_EDGE_SCALE_PCT: float = 90.0
 
 COCIRCULAR_MAX_PATH_ANGLE: float = math.pi / 6.0
 
-# [STAGE 7 / PHASE 7] `lenses/v2.py` reads JUNCTION_ARM_CLUSTER_TOL with a
+# [STAGE 7 / PHASE 7] `fixed_features/v2.py` reads JUNCTION_ARM_CLUSTER_TOL with a
 # fallback of pi/36 and NO declaration anywhere: the knob existed only in the
 # call site.  Declared at the value the fallback already supplied.
 JUNCTION_ARM_CLUSTER_TOL: float = math.pi / 36.0

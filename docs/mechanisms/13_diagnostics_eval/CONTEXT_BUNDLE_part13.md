@@ -1,3 +1,16 @@
+            _tid, _x, _y = _obs_pts[_oi]
+            _xy = _kps[_ki][0]
+            _dist = float(math.hypot(_x - _xy[0], _y - _xy[1]))
+            if _dist <= _tol:
+                _triples.append((_dist, str(_tid), _ki, _tid))
+        _triples.sort(key=lambda _z: (_z[0], _z[1], _z[2]))
+        _used_t, _used_k, _out = set(), set(), {}
+        for _dist, _ts, _ki, _tid in _triples:
+            if _tid in _used_t or _ki in _used_k:
+                continue
+            _used_t.add(_tid)
+            _used_k.add(_ki)
+            _out[_tid] = _kps[_ki][1]
         return _out or None
 
     def _phaseb_assign(self, rest, node_cur, prev_by_node, sr):
@@ -2081,13 +2094,3 @@
             # abstention (keyframe.Drift contract).
             drift = {tid: _dbt[tid] for tid, _w, _r, _c in recs
                      if tid in _dbt}
-            R_use, c_use, rd_use = R_cam_part, c_cam, ref_dist
-            centry = self._parts.get(pid)
-            if pid != part_id and centry is not None \
-                    and centry.get("R_ref") is not None:
-                # [Build V] LIVE camera-to-child extrinsic (mirrors
-                # _stage2_test_part's R0/t0), so ViewBins bins the
-                # child's viewpoint as the camera orbits.  Was the
-                # constant split-epoch (R_ref, t_ref): one frozen
-                # bin forever.  Pinned pair only as no-extrinsic
-                # fallback.

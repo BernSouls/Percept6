@@ -1,4 +1,4 @@
-### caller `contours_ownership/chain_polylines.py:176-204` (references `PEAK_ANCHOR_BASE`)
+### caller `contours_ownership/chain_polylines.py:210-238` (references `PEAK_ANCHOR_BASE`)
 
 ```python
     if not closed or len(pts) < 3:
@@ -32,7 +32,7 @@ def member_entries(det: Any,
             continue
 ```
 
-### caller `contours_ownership/chain_polylines.py:489-517` (references `CHAIN_MIN_POLYLINE`)
+### caller `contours_ownership/chain_polylines.py:523-551` (references `CHAIN_MIN_POLYLINE`)
 
 ```python
         a = pts[order[(i - 1) % n]]
@@ -85,7 +85,7 @@ Determinism
 - direct convolution (scipy.ndimage.convolve, mode="reflect") for
   kernels at or below FFT_KERNEL_THRESHOLD; fftconvolve otherwise. BLAS
   threading is capped at the project's standard single-worker setting
-  (enforced at the top of perception.filters, inherited here).
+  (enforced at the top of fixed_features.filters, inherited here).
 
 Runtime note
 ------------
@@ -296,43 +296,48 @@ def _local_edge_at(lum, cy, cx):
     def at(y, x):
 ```
 
-### caller `contours_ownership/contour_structure.py:175-203` (references `T_JUNCTION_MIN_FOREIGN_ARC`)
+### caller `contours_ownership/contour_structure.py:167-195` (references `T_JUNCTION_MAX_GAP`)
 
 ```python
+
+def _detect_t_junctions(
+    regions: List[Dict[str, Any]], *, scale: float = 1.0
+) -> List[Tuple[int, int, Tuple[float, float], float]]:
+    """[v9] Geometric T-junction detection. Returns
+    [(stem_region_idx, top_region_idx, contact_point, confidence)].
+
+    [FIX-6/CO-19] pixel-denominated thresholds (max gap, min foreign arc)
+    scale with the front-end scale -- at 512px the old unscaled 6px gap /
+    10px arc demanded a far tighter contact than the same physical
+    junction at 256px.  Closed stems are skipped: a closed polyline has
+    no endpoint, so it cannot terminate on a bar (its "ends" are the
+    same point twice)."""
+    sc = max(float(scale), 1e-3)
+    max_gap = P.T_JUNCTION_MAX_GAP * sc
+    min_arc = P.T_JUNCTION_MIN_FOREIGN_ARC * sc
+    tjs: List[Tuple[int, int, Tuple[float, float], float]] = []
+    for i, r_stem in enumerate(regions):
         poly_stem = r_stem.get("boundary_polyline", [])
         if not poly_stem or len(poly_stem) < 2:
             continue
+        if bool(r_stem.get("is_closed", False)) or (
+                len(poly_stem) >= 2
+                and math.hypot(float(poly_stem[0][0]) - float(poly_stem[-1][0]),
+                               float(poly_stem[0][1]) - float(poly_stem[-1][1])) <= 1e-6):
+            continue        # closed stem: no endpoint to terminate on a bar
         for is_start in (True, False):
             pt = poly_stem[0] if is_start else poly_stem[-1]
             tan_stem_in = _tangent_at(poly_stem, at_start=is_start)
-            tan_stem_out = (tan_stem_in + math.pi) % (2.0 * math.pi)
-            for j, r_top in enumerate(regions):
-                if i == j:
-                    continue
-                poly_top = r_top.get("boundary_polyline", [])
-                if not poly_top or len(poly_top) < 2:
-                    continue
-                top_arc = _polyline_arc_length(poly_top)
-                if top_arc < P.T_JUNCTION_MIN_FOREIGN_ARC:
-                    continue
-                best_d = float("inf")
-                best_idx = -1
-                for k, q in enumerate(poly_top):
-                    dd = math.sqrt(
-                        (pt[0] - q[0]) ** 2 + (pt[1] - q[1]) ** 2
-                    )
-                    if dd < best_d:
-                        best_d = dd
+```
+
+### caller `contours_ownership/contour_structure.py:214-242` (references `T_JUNCTION_MAX_PERP_DEV`)
+
+```python
                         best_idx = k
-                if best_d > P.T_JUNCTION_MAX_GAP:
+                if best_d > max_gap:
                     continue
                 lo = max(0, best_idx - 3)
                 hi = min(len(poly_top) - 1, best_idx + 3)
-```
-
-### caller `contours_ownership/contour_structure.py:204-232` (references `T_JUNCTION_MIN_FOREIGN_ARC`)
-
-```python
                 if hi - lo < 1:
                     continue
                 p_lo, p_hi = poly_top[lo], poly_top[hi]
@@ -344,10 +349,10 @@ def _local_edge_at(lum, cy, cx):
                 perp_dev = abs(ang - math.pi / 2.0)
                 if perp_dev > P.T_JUNCTION_MAX_PERP_DEV:
                     continue
-                gap_conf = 1.0 - best_d / P.T_JUNCTION_MAX_GAP
+                gap_conf = 1.0 - best_d / max_gap
                 perp_conf = 1.0 - perp_dev / P.T_JUNCTION_MAX_PERP_DEV
                 len_conf = min(
-                    1.0, top_arc / (2.0 * P.T_JUNCTION_MIN_FOREIGN_ARC)
+                    1.0, top_arc / (2.0 * min_arc)
                 )
                 confidence = gap_conf * perp_conf * len_conf
                 if confidence < P.OCCLUSION_MIN_CONFIDENCE:
@@ -357,11 +362,6 @@ def _local_edge_at(lum, cy, cx):
                     (pt[1] + poly_top[best_idx][1]) / 2.0,
                 )
                 tjs.append((i, j, contact_pt, confidence))
-    return tjs
-
-def _detect_vertex_junctions(
-    regions: List[Dict[str, Any]], *, scale: float = 1.0
-) -> List[Tuple[str, Tuple[float, float], float]]:
 ```
 
 ### caller `contours_ownership/depth.py:1-27` (references `serialize_value`)
@@ -464,10 +464,9 @@ def spatial_clustering(
         raise ValueError("unpositioned must be 'drop' or 'singleton'")
 ```
 
-### caller `contours_ownership/fragment_ownership.py:54-82` (references `_detection_sort_key`)
+### caller `contours_ownership/fragment_ownership.py:55-83` (references `_detection_sort_key`)
 
 ```python
-linking/descriptor property (perception/chain_flanks.py), not a side vote.
 
 All geometry is read from positions the lenses already maintain, so this module
 is testable without an image and deterministic: chains are visited in
@@ -476,6 +475,7 @@ detection-sort order and every tie-break is explicit.
 from __future__ import annotations
 
 import math
+import warnings
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -498,7 +498,7 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "convexity": 1.0,
 ```
 
-### caller `contours_ownership/fragment_ownership.py:86-114` (references `BO_LOGODDS_WEIGHTS`)
+### caller `contours_ownership/fragment_ownership.py:87-115` (references `BO_LOGODDS_WEIGHTS`)
 
 ```python
 
@@ -532,7 +532,7 @@ def _weights() -> Dict[str, float]:
                 data = json.load(fh)
 ```
 
-### caller `contours_ownership/fragment_ownership.py:143-171` (references `BO_CALIBRATION_SLOPE`)
+### caller `contours_ownership/fragment_ownership.py:144-172` (references `BO_CALIBRATION_SLOPE`)
 
 ```python
         import json

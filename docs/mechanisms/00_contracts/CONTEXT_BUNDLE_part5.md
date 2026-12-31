@@ -1389,13 +1389,13 @@ EDGE_CATEGORY_DIRECTED = frozenset({
 
 ```
 
-### `fixed_features/cache.py:17-17` — const `ROOT`
+### `fixed_features/cache.py:18-18` — const `ROOT`
 
 ```python
 ROOT = Path(__file__).resolve().parents[1]
 ```
 
-### `fixed_features/cache.py:23-28` — def `frontend_source_digest`
+### `fixed_features/cache.py:28-33` — def `frontend_source_digest`
 
 ```python
 def frontend_source_digest(root: Path = ROOT) -> str:
@@ -2680,8 +2680,10 @@ import contracts._text as P
 # 3 is the minimum for a non-degenerate turn angle at the middle vertex.
 CHAIN_MIN_POLYLINE = int(P.CHAIN_MIN_POLYLINE)
 
-# curvature of a 3-point arc is 2*sin(turn/2)/|chord|; a straight run has
-# turn == 0. Bins span [0, CURV_CLIP] as a graded, unsigned quantity.
+# curvature of a 3-point arc is the Menger curvature 2*sin(turn)/|chord|
+# (turn = exterior angle at the middle vertex; equals 1/R on a circle);
+# a straight run has turn == 0. Bins span [0, CURV_CLIP] as a graded,
+# unsigned quantity.
 CURV_CLIP = 0.35
 N_CURV_BINS = 8
 
@@ -2691,6 +2693,4 @@ N_CURV_BINS = 8
 # callers ask for the same ring several times per closed chain. The cache
 # is bounded; the oldest entry is evicted first.
 _RING_ORDER_CACHE: Dict[Any, Optional[List[int]]] = {}
-_RING_ORDER_CACHE_MAX = 256
-_RING_ORDER_MISS = object()
 ```

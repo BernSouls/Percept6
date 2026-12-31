@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 0c4891b994819ae7fbf3afe1fa25c3842e7dc3dc  (commit date 2026-12-31)
+HEAD: 2e75ab03573f76ba480b02f2cde24ce7875bdac2  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -26,11 +26,11 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 12: `ext:fixed_features/local_difference.py:POOL_FRAC`
 - block 13: `ext:fixed_features/local_difference.py:SURROUND_FRAC`
 - block 14: `ext:fixed_features/local_difference.py:bank_sigma`
-- block 15: `caller:orchestrator/runner.py:2703`
-- block 16: `caller:orchestrator/runner.py:2775`
-- block 17: `caller:orchestrator/runner.py:2809`
-- block 18: `caller:scripts/inspect_channels.py:1026`
-- block 19: `caller:scripts/inspect_channels.py:1079`
+- block 15: `caller:orchestrator/runner.py:2711`
+- block 16: `caller:orchestrator/runner.py:2783`
+- block 17: `caller:orchestrator/runner.py:2817`
+- block 18: `caller:scripts/inspect_channels.py:1029`
+- block 19: `caller:scripts/inspect_channels.py:1082`
 - block 20: `caller:scripts/eval_figure_iou.py:52`
 - block 21: `caller:scripts/eval_figure_iou.py:109`
 - block 22: `caller:scripts/eval_figure_iou.py:367`
@@ -938,7 +938,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     return _lab_from_linear(lin)
 ```
 
-### `contours_ownership/chain_flanks.py:107-146` — def `planes_from_rgb`
+### `contours_ownership/chain_flanks.py:126-165` — def `planes_from_rgb`
 
 ```python
 def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[str, Any]]:
@@ -989,7 +989,7 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
 DENSE_NORMALISER: str = "local"
 ```
 
-### `fixed_features/filters.py:354-423` — class `GaborBank`
+### `fixed_features/filters.py:362-431` — class `GaborBank`
 
 ```python
 class GaborBank:
@@ -1064,7 +1064,7 @@ class GaborBank:
         )
 ```
 
-### `fixed_features/filters.py:440-461` — def `compute_responses`
+### `fixed_features/filters.py:448-494` — def `compute_responses`
 
 ```python
 def compute_responses(bank, img):
@@ -1085,13 +1085,38 @@ def compute_responses(bank, img):
     for it in range(nt):
         for isf in range(nsf):
             for ip in range(nph):
-                simple[it, isf, ip] = _conv2d(img, bank.kernels[it, isf, ip])
+                # [C1] crop convolution support: each padded kernel's
+                # exactly-zero flanks are trimmed before convolving,
+                # then the cropped response is placed back at the SAME
+                # centre (response[h][w] is the centred 'same' output,
+                # so trimming symmetric zero flanks changes nothing --
+                # the zero rows/cols contribute nothing either path).
+                # Only when the padded offsets are EQUAL on both sides
+                # (the bank's own construction centres each spec) is
+                # the crop applied; asymmetric supports fall back to
+                # the full padded kernel.
+                _k = bank.kernels[it, isf, ip]
+                _kh, _kw = _k.shape
+                _nzr = np.nonzero(np.any(_k != 0.0, axis=1))[0]
+                _nzc = np.nonzero(np.any(_k != 0.0, axis=0))[0]
+                _crop = None
+                if _nzr.size and _nzc.size:
+                    _r0, _r1 = int(_nzr[0]), int(_nzr[-1]) + 1
+                    _c0, _c1 = int(_nzc[0]), int(_nzc[-1]) + 1
+                    if (_r0 == _kh - _r1 and _c0 == _kw - _c1
+                            and (_r1 - _r0) % 2 == 1 and (_c1 - _c0) % 2 == 1):
+                        _crop = (_r0, _r1, _c0, _c1)
+                if _crop is not None:
+                    _r0, _r1, _c0, _c1 = _crop
+                    simple[it, isf, ip] = _conv2d(img, _k[_r0:_r1, _c0:_c1])
+                else:
+                    simple[it, isf, ip] = _conv2d(img, _k)
     complex_ = np.sqrt(simple[:, :, 0] ** 2 + simple[:, :, 1] ** 2)
     phase = np.arctan2(simple[:, :, 1], simple[:, :, 0])
     return {"simple": simple, "complex": complex_, "phase": phase}
 ```
 
-### `fixed_features/filters.py:73-97` — def `opponent_channels`
+### `fixed_features/filters.py:77-101` — def `opponent_channels`
 
 ```python
 def opponent_channels(rgb, *, linear_chroma: bool = True):
@@ -1127,7 +1152,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
 CENTRE_FRAC: float = 0.5
 ```
 
-### `fixed_features/local_difference.py:106-106` — const `DENOM_FLOOR_FRAC`
+### `fixed_features/local_difference.py:111-111` — const `DENOM_FLOOR_FRAC`
 
 ```python
 DENOM_FLOOR_FRAC: float = 0.5
@@ -1145,7 +1170,7 @@ POOL_FRAC: float = 0.5
 SURROUND_FRAC: float = 1.5
 ```
 
-### `fixed_features/local_difference.py:487-491` — def `bank_sigma`
+### `fixed_features/local_difference.py:507-511` — def `bank_sigma`
 
 ```python
 def bank_sigma(bank: Any, isf: int) -> float:
@@ -1155,7 +1180,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
     return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
 ```
 
-### caller `orchestrator/runner.py:2703-2731` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2711-2739` (references `compute_boundary_layers`)
 
 ```python
             _claimed_t.add(tid3)
@@ -1189,7 +1214,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         return freeze_fg_motion_frac(
 ```
 
-### caller `orchestrator/runner.py:2775-2803` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2783-2811` (references `compute_boundary_layers`)
 
 ```python
         # [Part 4] figure gain unconditional; the RW/FB/log-ratio
@@ -1223,7 +1248,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
             a = np.asarray(a)
 ```
 
-### caller `orchestrator/runner.py:2809-2837` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2817-2845` (references `compute_boundary_layers`)
 
 ```python
             return np.clip(np.round(af), 0, 255).astype(np.uint8)
@@ -1257,7 +1282,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         if _pairs and pm is not None:
 ```
 
-### caller `scripts/inspect_channels.py:1026-1054` (references `CAUSE_COLOUR_ONLY`)
+### caller `scripts/inspect_channels.py:1029-1057` (references `CAUSE_COLOUR_ONLY`)
 
 ```python
                              for k in CHANNEL_KINDS[ch]}, cap=120)
@@ -1291,7 +1316,7 @@ def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
         flow = cv2.calcOpticalFlowFarneback(
 ```
 
-### caller `scripts/inspect_channels.py:1079-1107` (references `cause_summary`)
+### caller `scripts/inspect_channels.py:1082-1110` (references `cause_summary`)
 
 ```python
     fig, axes = plt.subplots(2, 4, figsize=(19, 10), dpi=170)

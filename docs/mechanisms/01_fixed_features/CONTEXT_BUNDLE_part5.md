@@ -723,7 +723,7 @@ def as_detections(image: Any, t: int = 0, **kw: Any) -> Tuple[List[Any], Dict[An
 
 ```
 
-### `fixed_features/local_difference.py:1-665`
+### `fixed_features/local_difference.py:1-685`
 
 ```python
 """[MISSION 36 / PART B] THE DENSE LOCAL-DIFFERENCE FIELD.
@@ -737,7 +737,7 @@ nodes.
 THE OPERATION, and why each part of it is the right one:
 
   * CENTRE-SURROUND.  The difference is measured as a difference of Gaussians of
-    the local energy, exactly the retinal operation (`perception.filters.
+    the local energy, exactly the retinal operation (`fixed_features.filters.
     center_surround`): a zero-mean kernel, so a uniform field gives exactly 0
     (Kuffler 1953).  Dividing by the local mean (Weber) is what keeps the
     response to the SAME surface stable under a change of illumination (Turner et
@@ -822,6 +822,11 @@ MIN_SPACING_FRAC: float = 1.5
 DENSE_PEAK_ONLY: bool = False
 #: Floor on the Weber denominator, in the same units as the pooled energy.
 _WEBER_EPS: float = 1e-3
+#: [B7] Floor on the CHROMA denominator: opponent planes carry larger
+#: quantization noise than the luminance tensor, so the shared 1e-3
+#: Weber floor amplified flat-area chroma noise into fake colour
+#: activity; the chroma ratio floors at 0.015 instead.
+_CHROMA_DENOM_EPS: float = 0.015
 #: [M36/B1 FIX] THE DENOMINATOR'S FLOOR, as a fraction of the frame's MEDIAN
 #: surround energy at that scale.  Without it the Weber ratio divides by a
 #: surround that can be ~0 in a smooth area, and sensor noise is amplified into
@@ -912,16 +917,23 @@ def _planes(rgb: Any, *, linear_chroma: bool = True) -> Dict[str, np.ndarray]:
     pl = planes_from_rgb(np.asarray(rgb), linear_chroma=linear_chroma)
     if pl is not None and all(k in pl for k in ("lum", "rg", "by")):
         return {k: np.asarray(pl[k], dtype=np.float32) for k in ("lum", "rg", "by")}
-    from fixed_features.filters import opponent_channels
+    from fixed_features.filters import luminance_adapt, opponent_channels
     opp = opponent_channels(np.asarray(rgb), linear_chroma=linear_chroma)
-    return {"lum": np.asarray(opp[:, :, 0], dtype=np.float32),
+    # [B7] the fallback (the 2-D grey path: planes_from_rgb requires 3
+    # bands) applies the SAME luminance adaptation as the main path --
+    # raw linear grey here made the dense field's luminance a different
+    # plane from the chains' on grey frames.
+    return {"lum": np.asarray(luminance_adapt(opp[:, :, 0]), dtype=np.float32),
             "rg": np.asarray(opp[:, :, 1], dtype=np.float32),
             "by": np.asarray(opp[:, :, 2], dtype=np.float32)}
 
 
 def _front_end_scale(h: int, w: int) -> float:
-    """The bank's scale for a frame: 1.0 at the 256-px reference (the tree's convention)."""
-    return max(float(min(h, w)) / 256.0, 1e-6)
+    """[B7] Unified with contours_ownership.contour_field.front_end_scale:
+    the frame-diagonal ratio versus the reference (1.0 at 256x256).  The
+    local min(h, w)/256 form diverged on every non-square frame."""
+    from contours_ownership.contour_field import front_end_scale
+    return float(front_end_scale(int(h), int(w)))
 
 
 def _normaliser() -> str:
@@ -997,7 +1009,13 @@ def dense_settings_key() -> tuple:
             P.LUM_ADAPT_FRAC, P.LUM_ADAPT_L0, P.LUM_ADAPT_A,
             P.GABOR_N_THETA, P.GABOR_SF_MIN, P.GABOR_SF_MAX, P.GABOR_N_SF,
             P.GABOR_SIGMA_X_FRAC, P.GABOR_ASPECT, P.GABOR_KERNEL_SIZE_FROM_MAX_SIGMA,
-            P.GABOR_KERNEL_MAX, P.FFT_KERNEL_THRESHOLD)
+            P.GABOR_KERNEL_MAX, P.FFT_KERNEL_THRESHOLD,
+            # [B7] scale/floor tag: the unified front-end scale's
+            # reference diagonal and the chroma denominator floor --
+            # changing either changes every dense field, so the cache
+            # key must name them.
+            float(getattr(P, "FRONT_END_REF_DIAGONAL_PX", 362.0386719678744)),
+            float(_CHROMA_DENOM_EPS))
 
 
 def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
@@ -1107,14 +1125,16 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
             mag = gaussian_filter(np.abs(signed), sigma=pool, mode=border_mode)
             den_mag = gaussian_filter(mag, sigma=max(1.2, SURROUND_FRAC * sigma), mode=border_mode)
             _gc = float(np.median(den_mag))
+            # [B7] chroma denominators floor at _CHROMA_DENOM_EPS (0.015),
+            # not the shared luminance _WEBER_EPS -- see the constant.
             if _normaliser() == "global":
-                cden = np.full_like(den_mag, max(_gc, _WEBER_EPS))
+                cden = np.full_like(den_mag, max(_gc, _CHROMA_DENOM_EPS))
             elif _normaliser() == "none":
                 cden = np.ones_like(den_mag)
             elif _normaliser() == "local_none":
-                cden = np.maximum(den_mag, _WEBER_EPS)
+                cden = np.maximum(den_mag, _CHROMA_DENOM_EPS)
             else:
-                cden = np.maximum(den_mag, max(_WEBER_EPS, DENOM_FLOOR_FRAC * _gc))
+                cden = np.maximum(den_mag, max(_CHROMA_DENOM_EPS, DENOM_FLOOR_FRAC * _gc))
             act_col = np.maximum(act_col, np.abs(centre_s - surround_s) / cden)
 
         #: [Build F3 / #5] placement activity may combine luminance and
@@ -1447,7 +1467,7 @@ def measured_floor(x: np.ndarray, k: float) -> Tuple[float, float, float]:
 
 ```
 
-### `fixed_features/observation.py:1-205`
+### `fixed_features/observation.py:1-217`
 
 ```python
 """Observation geometry, V1 suppression, and bound graph readout."""
@@ -1510,7 +1530,11 @@ def surround_suppress(
     sample_pos = next(iter(anchor_positions.values()), None)
     if sample_pos is None:
         return dets
-    dims = min(3, len(sample_pos))
+    # [B1] suppression is planar: fix the grid at 2 dims.  The old
+    # dims-from-first-entry (up to 3) aborted the WHOLE suppression
+    # whenever the map mixed 2D and 3D positions (any(len < dims));
+    # _pos_dist already handles mixed lengths via min(len, 3).
+    dims = min(2, len(sample_pos))
     if any(len(p) < dims for p in anchor_positions.values()):
         return dets
     radius = P.KAPPA_SURROUND_SUPPRESS * extraction_scale
@@ -1528,7 +1552,15 @@ def surround_suppress(
         ] = defaultdict(list)
         cell_size = radius
         for d in group_sorted:
-            pos = _anchor_pos(d.alpha, anchor_positions)
+            # [B1] a detection's own recorded place wins over the
+            # anchor map: fragments sharing one parent anchor would
+            # otherwise all resolve to the anchor's single position
+            # (mutual distance 0) and suppress each other.
+            _pp = getattr(d, "_place_pos", None)
+            if _pp is not None and len(_pp) >= 2:
+                pos = tuple(float(v) for v in _pp)
+            else:
+                pos = _anchor_pos(d.alpha, anchor_positions)
             if pos is None:
                 kept.add(d)
                 continue

@@ -1,4 +1,4 @@
-### `orchestrator/runner.py:428-5504` — class `Stage1Runner`
+### `orchestrator/runner.py:428-5512` — class `Stage1Runner`
 
 ```python
 class Stage1Runner:
@@ -1879,7 +1879,15 @@ class Stage1Runner:
         else:
             source = "abstain"
             conf = 0.0
-        active = bool(conf >= 0.6 and pts)
+        # [D3d] minimum support: a handful of scattered tracks with a
+        # degenerate fg_frac denominator (4 weighted places, all >= 0.5
+        # -> conf 1.0) activated a belief whose bbox was 3-4 noise
+        # points (cat5 t8-t12: bbox on the blinds, conf 1.0, pts=4).
+        # _robust_fg_keep itself refuses to cluster below n=8; the
+        # belief requires >= 16 points AFTER the keep (the n=8 floor
+        # alone still admitted cat5 t9's 8-point blinds cluster,
+        # x[105,112] y[77,90], carried back ever after).
+        active = bool(conf >= 0.6 and len(pts) >= 16)
         labels = ({t: self._part_label_for_tid(t) for t in fg_tids}
                   if active else {})
         self.last_top_down_belief = TopDownBelief(
@@ -2228,16 +2236,3 @@ class Stage1Runner:
                      if math.hypot(_x - _xy[0], _y - _xy[1]) <= _tol]
         _triples = []
         for _oi, _ki in _cand:
-            _tid, _x, _y = _obs_pts[_oi]
-            _xy = _kps[_ki][0]
-            _dist = float(math.hypot(_x - _xy[0], _y - _xy[1]))
-            if _dist <= _tol:
-                _triples.append((_dist, str(_tid), _ki, _tid))
-        _triples.sort(key=lambda _z: (_z[0], _z[1], _z[2]))
-        _used_t, _used_k, _out = set(), set(), {}
-        for _dist, _ts, _ki, _tid in _triples:
-            if _tid in _used_t or _ki in _used_k:
-                continue
-            _used_t.add(_tid)
-            _used_k.add(_ki)
-            _out[_tid] = _kps[_ki][1]

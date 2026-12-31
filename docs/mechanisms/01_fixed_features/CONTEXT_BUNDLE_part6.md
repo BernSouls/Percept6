@@ -1,4 +1,4 @@
-### `fixed_features/observation_2d.py:1-1563`
+### `fixed_features/observation_2d.py:1-1619`
 
 ```python
 """Image observation, receptive-field responses and measured anchors."""
@@ -51,19 +51,42 @@ def _window_mean(arr: Any, y0: int, y1: int, x0: int, x1: int) -> Optional[float
 
 
 def _window_circular_mean(arr: Any, y0: int, y1: int, x0: int, x1: int,
-                          period: float = 2.0 * math.pi) -> Optional[float]:
+                          period: float = 2.0 * math.pi,
+                          weights: Any = None,
+                          min_mean_weight: float = 0.0) -> Optional[float]:
     """Circular mean of an angular `arr` over a window, or None.
 
     Averaging angles linearly is wrong (pi and -pi are neighbours, 0 and 2*pi
     are the same angle). The mean is taken on the unit circle and returned in
     [0, period). [O3] This is the window statistic the retinex hue and the
     ON/OFF phase planes use instead of a single pixel's phase.
+
+    [B3] `weights` (same shape as `arr`, e.g. the retinex saturation
+    plane) makes the pooling CHROMA-WEIGHTED: an achromatic pixel's hue
+    is atan2(noise) and must not outvote a chromatic neighbour's measured
+    hue.  When the window's mean weight falls below `min_mean_weight`
+    the window measured no chroma at all and the mean ABSTAINS (None)
+    instead of fabricating an angle.
     """
     a = np.asarray(arr, dtype=np.float64)
     win = a[y0:y1, x0:x1]
     if win.size == 0:
         return None
-    z = np.mean(np.exp(1j * (win * (2.0 * math.pi / period))))
+    unit = np.exp(1j * (win * (2.0 * math.pi / period)))
+    if weights is not None:
+        w = np.asarray(weights, dtype=np.float64)[y0:y1, x0:x1]
+        if w.shape != win.shape:
+            w = None
+    else:
+        w = None
+    if w is None:
+        z = np.mean(unit)
+    else:
+        w = np.where(np.isfinite(w) & (w > 0.0), w, 0.0)
+        wsum = float(w.sum())
+        if wsum <= 0.0 or (wsum / w.size) < float(min_mean_weight):
+            return None
+        z = np.sum(w * unit) / wsum
     if not np.isfinite(z.real) or not np.isfinite(z.imag) or abs(z) <= 1e-12:
         return None
     ang = math.atan2(z.imag, z.real) * (period / (2.0 * math.pi))
@@ -94,10 +117,10 @@ def _memo_conv2d(bank, simple, src_img):
     """A `conv2d` for ``compute_responses_b1`` that REUSES an already
     computed raw Gabor triple.
 
-    [SPEED / TRAP 5] ``perception.rich.compute_responses_b1`` convolves the
-    bank on a plane; ``perception.filters.compute_responses`` convolves the
+    [SPEED / TRAP 5] ``fixed_features.rich.compute_responses_b1`` convolves the
+    bank on a plane; ``fixed_features.filters.compute_responses`` convolves the
     SAME bank on the SAME plane, with the SAME convolution routine
-    (``perception.filters._conv2d``) and the SAME kernels, so the two
+    (``fixed_features.filters._conv2d``) and the SAME kernels, so the two
     ``simple`` arrays are BIT-IDENTICAL.  Running the bank twice therefore
     buys nothing: this closure returns the already-computed plane for each
     kernel and removes one full bank pass (n_theta * n_sf * n_phase
@@ -638,7 +661,9 @@ class Observation2D:
                             )
 
         # [v9] T-junction detection on the final region list.
-        self._t_junctions = _detect_t_junctions(self._regions)
+        # [FIX-6/CO-19] pixel thresholds scale with the frame.
+        self._t_junctions = _detect_t_junctions(
+            self._regions, scale=self._fe_scale)
         # [Build C1] 3D-vertex / corner junction subtypes (Y/L/ARROW) from the
         # same observation-owned contour geometry.
         self._vertex_junctions = _detect_vertex_junctions(
@@ -1231,8 +1256,31 @@ class Observation2D:
                 #: rich._regularity_periodicity (L5c).
                 r["gabor_complex"] = window_slice.mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros((len(bank.theta), len(bank.sf)), dtype=np.float32)
 
-                r["gabor_simple"] = simple[:, :, :, cy, cx].copy()
-                r["gabor_phase"] = phase[:, :, cy, cx].copy()
+                # [FIX-6/FF-14.2] per-pixel planes (simple/phase) sample
+                # at the contour's ARC-LENGTH MIDPOINT for boundary
+                # regions, not the interior centroid pixel: for a curved
+                # or closed contour the centroid can sit off-contour
+                # entirely (a ring's centre is background), so the old
+                # (cy, cx) read described the hole, not the contour.
+                _sx, _sy = cx, cy
+                if r.get("is_boundary", False):
+                    _poly = r.get("boundary_polyline") or []
+                    if len(_poly) >= 2:
+                        _segs = [math.hypot(
+                            float(_poly[k + 1][0]) - float(_poly[k][0]),
+                            float(_poly[k + 1][1]) - float(_poly[k][1]))
+                            for k in range(len(_poly) - 1)]
+                        _tot = sum(_segs)
+                        if _tot > 1e-9:
+                            _acc = 0.0
+                            for _k, _sl in enumerate(_segs):
+                                if _acc + _sl >= 0.5 * _tot:
+                                    _sx = int(np.clip(round(float(_poly[_k][0])), 0, w - 1))
+                                    _sy = int(np.clip(round(float(_poly[_k][1])), 0, h - 1))
+                                    break
+                                _acc += _sl
+                r["gabor_simple"] = simple[:, :, :, _sy, _sx].copy()
+                r["gabor_phase"] = phase[:, :, _sy, _sx].copy()
                 r["gabor_complex_pooled"] = complex_pooled[:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
                 r["gabor_complex_on"] = _on_resp["complex"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
                 r["gabor_complex_off"] = _off_resp["complex"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
@@ -1262,7 +1310,11 @@ class Observation2D:
                     _window_mean(retinex_res["rg_comp"], y0, y1, x0, x1),
                     _window_mean(retinex_res["by_comp"], y0, y1, x0, x1),
                     _window_mean(retinex_res["sat_norm"], y0, y1, x0, x1),
-                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1),
+                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1,
+                                        weights=retinex_res["sat_norm"],
+                                        min_mean_weight=(
+                                            P.COLOR_ACHROMATIC_EPS
+                                            / P.COLOR_SAT_SCALE)),
                 ]
                 _ret_point = (
                     float(retinex_res["lum_comp"][cy, cx]),
@@ -1365,7 +1417,11 @@ class Observation2D:
                     _window_mean(retinex_res["rg_comp"], y0, y1, x0, x1),
                     _window_mean(retinex_res["by_comp"], y0, y1, x0, x1),
                     _window_mean(retinex_res["sat_norm"], y0, y1, x0, x1),
-                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1),
+                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1,
+                                        weights=retinex_res["sat_norm"],
+                                        min_mean_weight=(
+                                            P.COLOR_ACHROMATIC_EPS
+                                            / P.COLOR_SAT_SCALE)),
                 ]
                 _ret_point = (
                     float(retinex_res["lum_comp"][cy, cx]),
@@ -1567,7 +1623,7 @@ def _bilinear_resize(img, nh, nw):
 
 ```
 
-### `fixed_features/peak_lens.py:1-99`
+### `fixed_features/peak_lens.py:1-129`
 
 ```python
 """V1 peak lens. Owns the contour-field cache and emits CONTOUR_PEAK only.
@@ -1598,6 +1654,36 @@ def _field_key(lum: np.ndarray) -> Tuple:
     """
     h = hashlib.blake2b(np.ascontiguousarray(lum).tobytes(), digest_size=16).digest()
     return (lum.shape, h, field_fingerprint())
+
+
+def sfs_for_observation(observation: Any,
+                        lum_shape: Any = None) -> Optional[np.ndarray]:
+    """[A4] Spatial frequencies for a lens, from cached observation state.
+
+    SurfaceLens/TextureBoundaryLens used to call field_from_luminance
+    (a full field pass) just to read ``sfs``.  Read the observation's
+    cached contour field first, then its Gabor bank sfs; as a last
+    resort replicate contour_field's own geomspace ladder exactly
+    (same constants and front_end_scale), so values are unchanged.
+    """
+    f = getattr(observation, "_contour_field_cache", None) \
+        if observation is not None else None
+    if isinstance(f, dict) and f.get("sfs") is not None:
+        return np.asarray(f["sfs"], dtype=np.float64)
+    sfs = getattr(observation, "_gabor_sfs", None) \
+        if observation is not None else None
+    if sfs is not None:
+        return np.asarray(sfs, dtype=np.float64)
+    from contours_ownership import contour_field as _cf
+
+    scale = 1.0
+    if lum_shape is not None:
+        scale = float(_cf.front_end_scale(int(lum_shape[0]),
+                                          int(lum_shape[1])))
+    return np.geomspace(
+        _cf._GABOR_SF_MIN / max(scale, 1e-6),
+        _cf._GABOR_SF_MAX / max(scale, 1e-6),
+        _cf._GABOR_N_SF).astype(np.float64)
 
 
 def field_for_observation(observation: Any, luminance: Any = None) -> Optional[Dict]:

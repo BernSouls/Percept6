@@ -1,4 +1,4 @@
-### `fixed_features/rich.py:1-1446`
+### `fixed_features/rich.py:1-1459`
 
 ```python
 """Per-region population measurements and texture readouts."""
@@ -39,6 +39,12 @@ _B1_W_SF_CURV = 0.5
 _B1_SCHEMA_CACHE = {}  # C5 fix: cache by (nt, nsf)
 
 _B1_PREP_CACHE = {}    # per-bank prep, keyed on geometry + relevant params
+
+# [C2] bounded: the prep cache grew without limit across distinct bank
+# geometries; cap it with least-recently-used eviction (a MISS simply
+# recomputes the prep).  Pinned at 8 entries -- one per live geometry
+# is all the front end ever holds.
+_B1_PREP_CACHE_MAX = 8
 
 def _envelope_cov(env):
     """Second-moment covariance of a filter-envelope map (real values)."""
@@ -102,8 +108,9 @@ def _prepare_bank_b1(bank):
     # hung off the bank instance. A module-level dict keyed on the full geometry
     # + parameter key is equivalent (the key already encodes shape and every
     # constant that feeds the prep) and avoids the FrozenInstanceError.
-    c = _B1_PREP_CACHE.get(key)
+    c = _B1_PREP_CACHE.pop(key, None)
     if c is not None:
+        _B1_PREP_CACHE[key] = c          # re-insert: LRU touch
         return c
 
     nph = bank.kernels.shape[2]
@@ -161,6 +168,8 @@ def _prepare_bank_b1(bank):
              theta_w=W, valid_sf=(np.asarray(bank.sf) > 0), env=env,
              norm_wt=norm_wt, norm_ws=norm_ws, surround_sigma=surround_sigma)
     _B1_PREP_CACHE[key] = c
+    while len(_B1_PREP_CACHE) > _B1_PREP_CACHE_MAX:
+        _B1_PREP_CACHE.pop(next(iter(_B1_PREP_CACHE)))   # evict LRU
     return c
 
 def compute_responses_b1(bank, img, conv2d=None):
@@ -1445,12 +1454,16 @@ def texture_richness(det: Any) -> float:
         _b = _measured(q[1])
         if _a is None or _b is None:
             return 0.0
-        return (_a / 7.0) * (1.0 - _b / 7.0)
+        # [A4] bins run 0..BO_TEXTURE_BIN_MAX (9.0): /7.0 fabricated
+        # richness up to 1.286 and negatives at the top bin.  The
+        # _measured() guard above stays (ABSENT/non-finite -> 0.0).
+        _bmax = float(P.BO_TEXTURE_BIN_MAX)
+        return (_a / _bmax) * (1.0 - _b / _bmax)
     return 0.0
 
 ```
 
-### `fixed_features/settle.py:1-50`
+### `fixed_features/settle.py:1-61`
 
 ```python
 """Coarse-to-fine settling of image detections."""
@@ -1473,13 +1486,21 @@ class SettleLoop:
 
     def __init__(self):
         self.lenses = LensExecutor()
+        # [B4] the last step's settle outcome, recorded instead of leaving
+        # convergence implicit in the iteration count nobody kept.
+        self.converged: bool = False
+        self.last_iterations: int = 0
 
     def step(self, t, obs, *, anchor_positions=None):
         coarse_obs = obs.at_scale(P.PYRAMID_N_LEVELS - 1)
         if coarse_obs is not obs and coarse_obs is not None:
             coarse_anchors = _FrameAnchors(range(coarse_obs.num_atoms()))
-            # Preserve the coarse pass's lens state updates, without writing
-            # coarse anchors into the fine-scale position map or changing presence.
+            # [B4] the coarse pass is now ISOLATED: update_homeostasis=False
+            # propagates through every emission/manual update in the
+            # executor, so the coarse pass moves no theta/C/F/M_prev and
+            # writes no coarse anchors into the fine-scale position map.
+            # (It previously updated lens homeostasis despite asking not
+            # to -- only the presence update honoured the flag.)
             self.lenses.run_all(coarse_anchors, coarse_obs, t - 1,
                                 update_homeostasis=False, anchor_positions={})
 
@@ -1487,11 +1508,14 @@ class SettleLoop:
         prev_dets = detections = set()
         # The former hypothesis stability was always 1 on the image route.
         threshold = 1.0 - P.SETTLE_STABILITY_EPS
+        self.converged = False
         for iteration in range(P.SETTLE_MAX_ITERS):
             detections = set(self.lenses.run_all(
                 anchors, obs, t, update_homeostasis=iteration == 0,
                 anchor_positions=anchor_positions))
+            self.last_iterations = iteration + 1
             if iteration > 0 and 1.0 > threshold and _det_stability(prev_dets, detections) > threshold:
+                self.converged = True
                 break
             prev_dets = detections
         return detections

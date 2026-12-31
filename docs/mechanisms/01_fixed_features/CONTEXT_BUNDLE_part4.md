@@ -1,7 +1,7 @@
-### `fixed_features/derived_common.py:1-1217`
+### `fixed_features/derived_common.py:1-1219`
 
 ```python
-"""lenses/derived_common.py -- shared constants and helpers for the derived lenses (Move 3.5, part 2)."""
+"""fixed_features/derived_common.py -- shared constants and helpers for the derived lenses (Move 3.5, part 2)."""
 from __future__ import annotations
 
 import numpy as np
@@ -721,16 +721,12 @@ def circ_mean_bin(bins: List[float], n: int) -> float:
     return float(int((ang / (2 * math.pi)) * n) % n)
 
 def texture_richness(det: Optional[Detection]) -> float:
-    if det is None:
-        return 0.0
-    q, c = det.sigma.quantized, det.sigma.class_
-    if c.startswith("TEXTURE_RICH_"):
-        if len(q) >= 4:
-            return float(q[-2]) * (1.0 - float(q[-4]))
-        return 0.0
-    if len(q) >= 2:
-        return (float(q[0]) / BO_TEXTURE_BIN_MAX) * (1.0 - float(q[1]) / BO_TEXTURE_BIN_MAX)
-    return 0.0
+    # [C2] ONE implementation: rich.texture_richness is the guarded
+    # accessor (ABSENT/non-finite slots read 0.0, divisor BO_TEXTURE_
+    # BIN_MAX).  This local copy fabricated richness from ABSENT slots
+    # and is deleted; the name is re-exported for existing readers.
+    from fixed_features.rich import texture_richness as _rich_texture_richness
+    return _rich_texture_richness(det)
 
 _TINY = 1e-12
 
@@ -883,12 +879,10 @@ def _collect_continuity_neighbours(
     return continuity_nbr
 
 def _envelope_cov(env: np.ndarray) -> np.ndarray:
-    kh, kw = env.shape
-    yy, xx = np.mgrid[0:kh, 0:kw].astype(np.float64)
-    w = env / (env.sum() + 1e-12)
-    dy, dx = yy - (w * yy).sum(), xx - (w * xx).sum()
-    return np.array([[(w * dy * dy).sum(), (w * dy * dx).sum()],
-                     [(w * dx * dy).sum(), (w * dx * dx).sum()]], dtype=np.float64)
+    # [C2] delegate to rich._envelope_cov (the one implementation;
+    # identical arithmetic, _TINY = 1e-12 both sides).
+    from fixed_features.rich import _envelope_cov as _rich_envelope_cov
+    return _rich_envelope_cov(env)
 
 def compute_endstopped_map(
     Eg: np.ndarray,
@@ -916,7 +910,10 @@ def compute_endstopped_map(
             if sfs[isf] <= 0:
                 continue
 
-            sx = P.GABOR_SIGMA_X_FRAC / max(float(sfs[isf]), 0.05)
+            # [B7] no 0.05 sf floor: a fine band (sf < 0.05) used to be
+            # silently treated as sf = 0.05, shrinking its flank; the
+            # band's own sf denominates (positivity guarded above).
+            sx = P.GABOR_SIGMA_X_FRAC / max(float(sfs[isf]), 1e-6)
             L_opt = max(1.5, kappa * sx)
             L_long = L_opt * 2.2
 
@@ -985,6 +982,11 @@ def endstopped_map_for(observation):
            np.ascontiguousarray(Eg))
     try:
         observation._endstopped_map_cache = out
+        # [A4] the lens also needs the uncombined planes (strength is
+        # their max, ends==0 their ratio test); stash them alongside
+        # without changing the public 4-tuple contract.
+        observation._endstopped_rel_cache = (
+            np.ascontiguousarray(rel_s), np.ascontiguousarray(rel_d))
     except (AttributeError, TypeError):
         pass
     return out
@@ -1221,7 +1223,7 @@ def polyline_shape_descriptor(poly, observation, closed: bool = True):
 
 ```
 
-### `fixed_features/filters.py:1-465`
+### `fixed_features/filters.py:1-495`
 
 ```python
 """Retinal, opponent-colour and oriented receptive-field filters."""
@@ -1256,6 +1258,10 @@ def split_on_off(lum, center_sigma=None):
     on = np.maximum(dog, 0.0).astype(np.float32)
     off = np.maximum(-dog, 0.0).astype(np.float32)
     return on, off
+
+#: [A5] defined above first use (was at module bottom, line ~464).
+_TINY = 1e-12
+
 
 def luminance_adapt(lum: np.ndarray) -> np.ndarray:
     """Divisive local luminance adaptation (Weber regime).
@@ -1446,25 +1452,29 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
         if a.size and float(np.max(a)) > 1.5:
             a = a / 255.0
     a = np.clip(a, 0.0, 1.0)
-    if a.ndim == 3:
-        if a.shape[-1] >= 3:
-            lin = srgb_to_linear(a[..., :3])
-            y = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
-                 + lin[..., 2] * BT709_Y[2])
-            #: [M39B / item 6c] ONE SWITCH, ONE OTHER GREY, AND IT IS NOT RUN UNTIL THE READ.
-            #: `linear_grey` is the single definition every caller shares; `GREY_FORM` names the
-            #: transfer applied to the luminance, and it defaults to "linear" -- the shipped
-            #: reading.  "lstar" is the perceptual (CIE L*, on the 0..1 scale) reading, declared
-            #: here so arm D of the read is one flag and not a second copy of this function.
-            #: Nothing runs it before step 7: the pinned scores are measured under "linear".
-            import contracts._text as _P
-            if str(getattr(_P, "GREY_FORM", "linear")).lower() in ("lstar", "l*"):
-                y = np.where(y > 216.0 / 24389.0,
-                             116.0 * np.cbrt(y) - 16.0,
-                             y * 24389.0 / 27.0) / 100.0
-            return np.asarray(y, dtype=np.float32)
-        a = a[..., 0]
-    return srgb_to_linear(a).astype(np.float32)
+    if a.ndim == 3 and a.shape[-1] >= 3:
+        lin = srgb_to_linear(a[..., :3])
+        y = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
+             + lin[..., 2] * BT709_Y[2])
+    elif a.ndim == 3:
+        y = srgb_to_linear(a[..., 0])
+    else:
+        y = srgb_to_linear(a)
+    #: [M39B / item 6c] ONE SWITCH, ONE OTHER GREY, AND IT IS NOT RUN UNTIL THE READ.
+    #: `linear_grey` is the single definition every caller shares; `GREY_FORM` names the
+    #: transfer applied to the luminance, and it defaults to "linear" -- the shipped
+    #: reading.  "lstar" is the perceptual (CIE L*, on the 0..1 scale) reading, declared
+    #: here so arm D of the read is one flag and not a second copy of this function.
+    #: Nothing runs it before step 7: the pinned scores are measured under "linear".
+    #: [A5] the switch now applies AFTER merging the 2D/3D paths, so a 2D
+    #: grey frame and its equal-channel 3D twin read identically under
+    #: GREY_FORM="lstar" (previously only the 3D branch transferred).
+    import contracts._text as _P
+    if str(getattr(_P, "GREY_FORM", "linear")).lower() in ("lstar", "l*"):
+        y = np.where(y > 216.0 / 24389.0,
+                     116.0 * np.cbrt(y) - 16.0,
+                     y * 24389.0 / 27.0) / 100.0
+    return np.asarray(y, dtype=np.float32)
 
 
 def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0) -> dict:
@@ -1681,18 +1691,40 @@ def compute_responses(bank, img):
     for it in range(nt):
         for isf in range(nsf):
             for ip in range(nph):
-                simple[it, isf, ip] = _conv2d(img, bank.kernels[it, isf, ip])
+                # [C1] crop convolution support: each padded kernel's
+                # exactly-zero flanks are trimmed before convolving,
+                # then the cropped response is placed back at the SAME
+                # centre (response[h][w] is the centred 'same' output,
+                # so trimming symmetric zero flanks changes nothing --
+                # the zero rows/cols contribute nothing either path).
+                # Only when the padded offsets are EQUAL on both sides
+                # (the bank's own construction centres each spec) is
+                # the crop applied; asymmetric supports fall back to
+                # the full padded kernel.
+                _k = bank.kernels[it, isf, ip]
+                _kh, _kw = _k.shape
+                _nzr = np.nonzero(np.any(_k != 0.0, axis=1))[0]
+                _nzc = np.nonzero(np.any(_k != 0.0, axis=0))[0]
+                _crop = None
+                if _nzr.size and _nzc.size:
+                    _r0, _r1 = int(_nzr[0]), int(_nzr[-1]) + 1
+                    _c0, _c1 = int(_nzc[0]), int(_nzc[-1]) + 1
+                    if (_r0 == _kh - _r1 and _c0 == _kw - _c1
+                            and (_r1 - _r0) % 2 == 1 and (_c1 - _c0) % 2 == 1):
+                        _crop = (_r0, _r1, _c0, _c1)
+                if _crop is not None:
+                    _r0, _r1, _c0, _c1 = _crop
+                    simple[it, isf, ip] = _conv2d(img, _k[_r0:_r1, _c0:_c1])
+                else:
+                    simple[it, isf, ip] = _conv2d(img, _k)
     complex_ = np.sqrt(simple[:, :, 0] ** 2 + simple[:, :, 1] ** 2)
     phase = np.arctan2(simple[:, :, 1], simple[:, :, 0])
     return {"simple": simple, "complex": complex_, "phase": phase}
 
 
-_TINY = 1e-12
-
-
 ```
 
-### `fixed_features/frontend.py:1-85`
+### `fixed_features/frontend.py:1-104`
 
 ```python
 """Read both the dense field and graph evidence from one RGB snapshot."""
@@ -1754,7 +1786,25 @@ def _fields(encoded: bytes, settings_key: tuple,
         rgb = np.asarray(source.convert("RGB"), dtype=np.uint8)
     if size is not None:
         rgb = _resize_width(rgb, int(size))
-    return ViewFields(rgb, dense_field(rgb))
+    fields = ViewFields(rgb, dense_field(rgb))
+    #: [A1] the LRU master must be immutable: no caller mutates dense
+    #: maps in place (verified by grep), so write-protect the shared
+    #: arrays once; load_fields copies the containers per call.
+    fields.image.setflags(write=False)
+    for _arr in fields.dense.maps.values():
+        if isinstance(_arr, np.ndarray):
+            _arr.setflags(write=False)
+    return fields
+
+
+def _copy_fields(fields: ViewFields) -> ViewFields:
+    """Container copy of cached fields (arrays shared, read-only)."""
+    import copy as _copy
+
+    dense = _copy.copy(fields.dense)
+    dense.maps = dict(fields.dense.maps)
+    dense.stats = dict(fields.dense.stats)
+    return ViewFields(fields.image, dense)
 
 
 def load_fields(path: str | Path, size: int | None = None) -> ViewFields:
@@ -1766,7 +1816,8 @@ def load_fields(path: str | Path, size: int | None = None) -> ViewFields:
     places) lives in the resized frame consistently.  `size=None`
     (default) or an image already at `size` px wide is
     bit-identical to the historical native-res path."""
-    return _fields(Path(path).read_bytes(), dense_settings_key(), size)
+    return _copy_fields(_fields(Path(path).read_bytes(),
+                                 dense_settings_key(), size))
 
 
 def load_view(path: str | Path, size: int | None = None) -> ViewInput:

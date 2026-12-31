@@ -1,3 +1,13 @@
+            R_use, c_use, rd_use = R_cam_part, c_cam, ref_dist
+            centry = self._parts.get(pid)
+            if pid != part_id and centry is not None \
+                    and centry.get("R_ref") is not None:
+                # [Build V] LIVE camera-to-child extrinsic (mirrors
+                # _stage2_test_part's R0/t0), so ViewBins bins the
+                # child's viewpoint as the camera orbits.  Was the
+                # constant split-epoch (R_ref, t_ref): one frozen
+                # bin forever.  Pinned pair only as no-extrinsic
+                # fallback.
                 _Rcur = getattr(self, "_cur_R", None)
                 _tcur = getattr(self, "_cur_t", None)
                 _Rr = np.array(centry["R_ref"], float)

@@ -1,15 +1,15 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: 0c4891b994819ae7fbf3afe1fa25c3842e7dc3dc  (commit date 2026-12-31)
+HEAD: 2e75ab03573f76ba480b02f2cde24ce7875bdac2  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `channels_placemap/__init__.py` (0 lines)
 - `channels_placemap/continuity.py` (2179 lines)
 - `channels_placemap/geometry.py` (103 lines)
-- `channels_placemap/placemap.py` (839 lines)
+- `channels_placemap/placemap.py` (853 lines)
 - `channels_placemap/placemap_frame.py` (422 lines)
-- `channels_placemap/placemap_readouts.py` (1629 lines)
+- `channels_placemap/placemap_readouts.py` (1669 lines)
 - `channels_placemap/placemap_v2_precompute.py` (593 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
@@ -44,56 +44,57 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 25: `ext:fixed_features/filters.py:linear_grey`
 - block 26: `ext:fixed_features/filters.py:srgb_to_linear`
 - block 27: `ext:fixed_features/frontend.py:load_view`
-- block 28: `caller:orchestrator/runner.py:12`
-- block 29: `caller:orchestrator/runner.py:155`
-- block 30: `caller:orchestrator/runner.py:192`
-- block 31: `caller:scripts/inspect_channels.py:1`
-- block 32: `caller:scripts/inspect_channels.py:33`
-- block 33: `caller:scripts/inspect_channels.py:100`
-- block 34: `caller:scripts/build_atoms_fit.py:44`
-- block 35: `caller:scripts/build_atoms_fit.py:164`
-- block 36: `caller:scripts/eval_figure_iou.py:54`
-- block 37: `caller:scripts/eval_figure_iou.py:124`
-- block 38: `caller:scripts/make_xray_z8b.py:21`
-- block 39: `caller:scripts/make_xray_z8b.py:399`
-- block 40: `caller:scripts/pc_eval_build_f.py:46`
-- block 41: `caller:scripts/pc_eval_build_f.py:201`
-- block 42: `caller:scripts/pc_eval_build_f.py:240`
-- block 43: `caller:scripts/pc_eval_build_h.py:43`
-- block 44: `caller:scripts/pc_eval_build_h.py:231`
-- block 45: `caller:scripts/pc_eval_build_h.py:275`
-- block 46: `caller:scripts/pc_eval_build_i.py:45`
-- block 47: `caller:scripts/pc_eval_build_i.py:558`
-- block 48: `caller:scripts/pc_eval_video.py:41`
-- block 49: `caller:scripts/pc_eval_video.py:382`
-- block 50: `caller:scripts/pc_eval_video.py:532`
-- block 51: `caller:consensus/consensus.py:9`
-- block 52: `caller:consensus/consensus.py:68`
-- block 53: `caller:consensus/consensus.py:661`
-- block 54: `caller:diagnostics_eval/evaluation.py:22`
-- block 55: `caller:diagnostics_eval/evaluation.py:425`
-- block 56: `caller:docs/tensor_frame_eval_harness.py:1`
-- block 57: `caller:figure/figure.py:90`
-- block 58: `caller:figure/figure.py:818`
-- block 59: `caller:figure/figure.py:886`
-- block 60: `caller:learned_atoms/v3_basis.py:1`
-- block 61: `caller:learned_atoms/v3_basis.py:387`
-- block 62: `caller:learned_atoms/v3_basis.py:417`
-- block 63: `caller:motion_ego_rigidity/tracking_view.py:100`
-- block 64: `caller:motion_ego_rigidity/tracking_view.py:293`
-- block 65: `caller:similarity_scoring/correspondence.py:15`
-- block 66: `caller:similarity_scoring/correspondence.py:737`
-- block 67: `caller:similarity_scoring/correspondence_assign.py:7`
-- block 68: `caller:similarity_scoring/correspondence_proposals.py:7`
-- block 69: `caller:similarity_scoring/correspondence_proposals.py:211`
-- block 70: `caller:similarity_scoring/correspondence_refine.py:6`
-- block 71: `caller:similarity_scoring/correspondence_score.py:6`
-- block 72: `caller:similarity_scoring/correspondence_score.py:106`
-- block 73: `caller:similarity_scoring/correspondence_score.py:211`
-- block 74: `caller:similarity_scoring/recognition.py:1`
-- block 75: `caller:similarity_scoring/recognition.py:41`
-- block 76: `caller:similarity_scoring/retrieval.py:347`
-- block 77: `__PINS__`
+- block 28: `ext:fixed_features/noise_floor.py:measured_floor`
+- block 29: `caller:orchestrator/runner.py:12`
+- block 30: `caller:orchestrator/runner.py:155`
+- block 31: `caller:orchestrator/runner.py:192`
+- block 32: `caller:scripts/inspect_channels.py:1`
+- block 33: `caller:scripts/inspect_channels.py:33`
+- block 34: `caller:scripts/inspect_channels.py:100`
+- block 35: `caller:scripts/build_atoms_fit.py:44`
+- block 36: `caller:scripts/build_atoms_fit.py:164`
+- block 37: `caller:scripts/eval_figure_iou.py:54`
+- block 38: `caller:scripts/eval_figure_iou.py:124`
+- block 39: `caller:scripts/make_xray_z8b.py:21`
+- block 40: `caller:scripts/make_xray_z8b.py:399`
+- block 41: `caller:scripts/pc_eval_build_f.py:46`
+- block 42: `caller:scripts/pc_eval_build_f.py:201`
+- block 43: `caller:scripts/pc_eval_build_f.py:240`
+- block 44: `caller:scripts/pc_eval_build_h.py:43`
+- block 45: `caller:scripts/pc_eval_build_h.py:231`
+- block 46: `caller:scripts/pc_eval_build_h.py:275`
+- block 47: `caller:scripts/pc_eval_build_i.py:45`
+- block 48: `caller:scripts/pc_eval_build_i.py:558`
+- block 49: `caller:scripts/pc_eval_video.py:41`
+- block 50: `caller:scripts/pc_eval_video.py:382`
+- block 51: `caller:scripts/pc_eval_video.py:532`
+- block 52: `caller:consensus/consensus.py:9`
+- block 53: `caller:consensus/consensus.py:68`
+- block 54: `caller:consensus/consensus.py:661`
+- block 55: `caller:diagnostics_eval/evaluation.py:22`
+- block 56: `caller:diagnostics_eval/evaluation.py:425`
+- block 57: `caller:docs/tensor_frame_eval_harness.py:1`
+- block 58: `caller:figure/figure.py:90`
+- block 59: `caller:figure/figure.py:818`
+- block 60: `caller:figure/figure.py:886`
+- block 61: `caller:learned_atoms/v3_basis.py:1`
+- block 62: `caller:learned_atoms/v3_basis.py:387`
+- block 63: `caller:learned_atoms/v3_basis.py:417`
+- block 64: `caller:motion_ego_rigidity/tracking_view.py:100`
+- block 65: `caller:motion_ego_rigidity/tracking_view.py:293`
+- block 66: `caller:similarity_scoring/correspondence.py:15`
+- block 67: `caller:similarity_scoring/correspondence.py:737`
+- block 68: `caller:similarity_scoring/correspondence_assign.py:7`
+- block 69: `caller:similarity_scoring/correspondence_proposals.py:7`
+- block 70: `caller:similarity_scoring/correspondence_proposals.py:211`
+- block 71: `caller:similarity_scoring/correspondence_refine.py:6`
+- block 72: `caller:similarity_scoring/correspondence_score.py:6`
+- block 73: `caller:similarity_scoring/correspondence_score.py:106`
+- block 74: `caller:similarity_scoring/correspondence_score.py:211`
+- block 75: `caller:similarity_scoring/recognition.py:1`
+- block 76: `caller:similarity_scoring/recognition.py:41`
+- block 77: `caller:similarity_scoring/retrieval.py:347`
+- block 78: `__PINS__`
 
 ### `channels_placemap/__init__.py:1-0`
 

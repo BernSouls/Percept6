@@ -36,7 +36,15 @@
         else:
             source = "abstain"
             conf = 0.0
-        active = bool(conf >= 0.6 and pts)
+        # [D3d] minimum support: a handful of scattered tracks with a
+        # degenerate fg_frac denominator (4 weighted places, all >= 0.5
+        # -> conf 1.0) activated a belief whose bbox was 3-4 noise
+        # points (cat5 t8-t12: bbox on the blinds, conf 1.0, pts=4).
+        # _robust_fg_keep itself refuses to cluster below n=8; the
+        # belief requires >= 16 points AFTER the keep (the n=8 floor
+        # alone still admitted cat5 t9's 8-point blinds cluster,
+        # x[105,112] y[77,90], carried back ever after).
+        active = bool(conf >= 0.6 and len(pts) >= 16)
         labels = ({t: self._part_label_for_tid(t) for t in fg_tids}
                   if active else {})
         self.last_top_down_belief = TopDownBelief(
@@ -2141,12 +2149,3 @@
                             # no-op and hysteresis cutting is unchanged.
                             if getattr(self, "_deform", None) is not None:  # [Part 4] instant cut sole path
                                 try:
-                                    _mapped = {
-                                        _tk: _lab[_lk]
-                                        for _tk, _lk in
-                                        (getattr(self, "_lk_by_track2d",
-                                                 {}) or {}).items()
-                                        if _lk in _lab}
-                                    if _mapped:
-                                        self._deform.cut_by_labels(_mapped)
-                                except (TypeError, ValueError,

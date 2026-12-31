@@ -1,4 +1,301 @@
-### `contracts/registries.py:46-292` — const `CONSTITUTIONAL_RANGES`
+### `contracts/population.py:122-157` — def `population_centre_bins`
+
+```python
+def population_centre_bins(vec: Sequence[float], axis: PopAxis) -> float:
+    """The CONTINUOUS bin position a tuning bump is centred at, recovered
+    from its activity vector.
+
+    The inverse of `soft_bump_bins`: a bump centred at a fractional bin
+    position has its activity distribution's centre at that same
+    fractional position.  This is what lets a reader address a population
+    WITHOUT going through the quantiser -- and therefore without the
+    quantiser's bin-edge jumps.
+
+    For a circular axis the centre is the CIRCULAR mean of the activity
+    weighted by the angle, so a bump straddling the wrap point still
+    reports its true centre.
+    """
+    n = axis.n_bins
+    if len(vec) != n or n == 0:
+        return 0.0
+    if axis.circular:
+        s = 0.0
+        c = 0.0
+        for j, a in enumerate(vec):
+            ang = 2.0 * math.pi * j / n
+            s += a * math.sin(ang)
+            c += a * math.cos(ang)
+        if abs(s) < 1e-15 and abs(c) < 1e-15:
+            return 0.0
+        frac = (math.atan2(s, c) / (2.0 * math.pi)) % 1.0
+        return frac * n
+    total = 0.0
+    acc = 0.0
+    for j, a in enumerate(vec):
+        acc += j * a
+        total += a
+    if total <= 0.0:
+        return 0.0
+    return acc / total
+```
+
+### `contracts/population.py:78-93` — def `soft_bump_bins`
+
+```python
+def soft_bump_bins(center_bins: float, axis: PopAxis) -> Tuple[float, ...]:
+    """A normalised tuning bump centred at `center_bins` (a continuous bin index).
+
+    Deterministic Gaussian profile; circular axes wrap. Returns an L1-normalised
+    tuple of length `axis.n_bins`.
+    """
+    n = axis.n_bins
+    s = axis.sigma_bins
+    act = []
+    for j in range(n):
+        d = _wrapped_bin_distance(j - center_bins, n, axis.circular)
+        act.append(math.exp(-0.5 * (d / s) ** 2))
+    total = sum(act)
+    if total <= 0.0:
+        return tuple(1.0 / n for _ in range(n))
+    return tuple(a / total for a in act)
+```
+
+### `contracts/population.py:96-119` — def `soft_bump_from_value`
+
+```python
+def soft_bump_from_value(value: float, lo: float, hi: float,
+                         axis: PopAxis) -> Tuple[float, ...]:
+    """A normalised tuning bump for a CONTINUOUS value in [lo, hi], centred at
+    the sub-bin position (value - lo) / (hi - lo) * n_bins.
+
+    This is the graded companion of `population_for_bins`: the same axis, but
+    centred on the pre-quantization value so the activity vector carries the
+    sub-bin information the coarse bin throws away (the representation thesis:
+    keep the full vector on the detection, bins as index only).
+    """
+    span = hi - lo
+    if span <= 0.0:
+        center = 0.0
+    else:
+        if not axis.circular:
+            value = min(max(float(value), float(lo)), float(hi))
+        # [M38 / F7] THE BUMP LANDS ON A NEURON, NEVER PAST THE LAST ONE.  A linear axis maps its
+        # span onto its n neurons (`t * (n - 1)`), so `hi` centres on neuron n-1 exactly and no
+        # value can centre past it; the old `t * n` put `hi` a whole neuron outside the axis and
+        # collapsed the top interval onto the last neuron.  A circular axis has no last neuron and
+        # keeps `t * n`.
+        n = float(axis.n_bins if axis.circular else max(0, axis.n_bins - 1))
+        center = (float(value) - float(lo)) / span * n
+    return soft_bump_bins(center, axis)
+```
+
+### `contracts/quantize.py:13-13` — const `_MAX_BINS`
+
+```python
+_MAX_BINS = 20  # Generic cap for signature quantization
+```
+
+### `contracts/quantize.py:93-96` — def `_aang`
+
+```python
+def _aang(a: float, b: float) -> float:
+    """Undirected angle difference in [0, pi/2] (orientations are axial)."""
+    d = abs(a - b) % math.pi
+    return min(d, math.pi - d)
+```
+
+### `contracts/quantize.py:113-133` — def `_opens_toward`
+
+```python
+def _opens_toward(det, vec, n_theta: int) -> bool:
+    """Does this EndStopped terminator face along `vec`?
+
+    [AUDIT #7 FIX] `ends` (D1 slot 2): 0 = both flanks empty (short bar/dot,
+    directionless -> accept), 1 = open toward -a, 2 = open toward +a, where
+    a = the bar's long axis = (-sin th, cos th) in (x, y).
+    """
+    if len(det.sigma.quantized) < 3:
+        return True
+    # [O2] The ENDSTOPPED OPEN SIDE, by name.
+    ends = int(slot_value(det.sigma, "ENDSTOPPED", "ends",
+                           default=0.0))
+    if ends == 0:
+        return True
+    # [O2] The terminator THETA, by name.
+    # ENDSTOPPED uses a round quantizer with bin q at q * pi / n_theta and
+    # the bar axis is (cos(th), sin(th)) (no half-bin shift, no +pi/2).
+    th = slot_value(det.sigma, "ENDSTOPPED", "theta",
+                    default=0.0) * math.pi / n_theta
+    a = (math.cos(th), math.sin(th))  # +a in (x, y)
+    return (ends == 2) == ((a[0] * vec[0] + a[1] * vec[1]) > 0)
+```
+
+### `contracts/quantize.py:87-90` — def `_q_linear_safe`
+
+```python
+def _q_linear_safe(v: float, n_bins: int, lo: float, hi: float) -> int:
+    """Wrapper for q_linear that enforces half-open [lo, hi) contract."""
+    v = max(lo, min(hi, float(v)))
+    return int(min(n_bins - 1, max(0, q_linear(v, n_bins, lo, hi))))
+```
+
+### `contracts/quantize.py:69-84` — def `_q_signed`
+
+```python
+def _q_signed(value: float, max_bins: int = 8) -> int:
+    """Quantize a signed value in [-1, 1] into [0, max_bins - 1].
+
+    Values outside [-1, 1] are clamped. The mapping is (v + 1) / 2 * max_bins,
+    floored, and capped at max_bins - 1. Deterministic.
+    """
+    if not math.isfinite(value):
+        raise ValueError(f"cannot quantize non-finite value: {value}")
+    if max_bins <= 0:
+        raise ValueError(f"max_bins must be positive, got {max_bins}")
+    v = max(-1.0, min(1.0, value))
+    norm = (v + 1.0) * 0.5
+    q = int(math.floor(norm * max_bins))
+    if q >= max_bins:
+        return max_bins - 1
+    return q
+```
+
+### `contracts/quantize.py:52-66` — def `_q_unsigned`
+
+```python
+def _q_unsigned(value: float, step: float, max_bins: int = _MAX_BINS) -> int:
+    """Quantize a non-negative scalar into [0, max_bins].
+
+    Deterministic: floor of value / step, clamped to [0, max_bins].
+    Raises on non-finite input. Raises on non-positive step.
+    """
+    if step <= 0.0:
+        raise ValueError(f"quantize step must be positive, got {step}")
+    if not math.isfinite(value):
+        raise ValueError(f"cannot quantize non-finite value: {value}")
+    v = max(0.0, value)
+    q = int(math.floor(v / step))
+    if q > max_bins:
+        return max_bins
+    return q
+```
+
+### `contracts/quantize.py:102-110` — def `carrier_to_tangent`
+
+```python
+def carrier_to_tangent(theta_rad: float) -> float:
+    """Return the bar tangent for an orientation theta.
+
+    Verified against fixed_features/filters.py:_gabor_kernel: channel `it` responds
+    to a bar at exactly `it * pi / n_theta` in image coordinates, so the bank
+    theta IS the bar tangent. The old +pi/2 rotation was a 90-degree error;
+    this identity alias is kept for callers that still import the name.
+    """
+    return float(theta_rad) % math.pi
+```
+
+### `contracts/quantize.py:16-49` — def `q_linear`
+
+```python
+def q_linear(value: float, n_bins: int, lo: float = 0.0, hi: float = 1.0) -> int:
+    """[C-ARITY.1 / C1] Canonical quantizer. Quantize value into
+    [0, n_bins-1] over [lo, hi].
+
+    Deterministic: floor of normalized value, clamped to [0, n_bins-1].
+    Bin k means value in [lo + k*(hi-lo)/n_bins, lo + (k+1)*(hi-lo)/n_bins).
+
+    [V9 Track 2] Prerequisite for the arity work: C-ARITY.2 (Contour
+    curvature-profile slots) and C-ARITY.3 (ObjectShape symmetry/aspect/
+    identity histogram) both quantize through this function.
+
+    Scope note on the other two wrappers, so nobody "unifies" them by
+    mistake:
+      * `_q_unsigned` / `_q_signed` below already reproduce the drafts'
+        bodies line-for-line (verified), so they are NOT rewritten here --
+        rewriting them is a no-op with a fingerprint risk and zero gain.
+      * `_q_arc_len` already derives its step from
+        P.ORIENTATION_SEGMENT_ARC_MAX / P.ORIENTATION_SEGMENT_N_ARC
+        (:325-327). The draft's B.26a calls that rewrite a behaviour
+        change and gates it; measured, it is arithmetically identical on
+        every input domain (only the exception type on +/-inf differs).
+        Left alone -- it is already canonical and the arity work does not
+        need it.
+    """
+    if n_bins <= 0:
+        raise ValueError(f"n_bins must be positive, got {n_bins}")
+    if not math.isfinite(value):
+        raise ValueError(f"cannot quantize non-finite value: {value}")
+    if hi <= lo:
+        raise ValueError(f"hi must be > lo, got lo={lo}, hi={hi}")
+    v = max(lo, min(hi, value))
+    norm = (v - lo) / (hi - lo)
+    q = int(math.floor(norm * n_bins))
+    return min(n_bins - 1, max(0, q))
+```
+
+### `contracts/registries.py:35-35` — const `ABSENT`
+
+```python
+ABSENT: float = -1.0e9
+```
+
+### `contracts/registries.py:298-348` — const `CIRCULAR_CYCLE_LENGTHS`
+
+```python
+CIRCULAR_CYCLE_LENGTHS: Dict[str, Dict[int, int]] = {
+    "ORIENTATION": {0: 24},
+    "ORIENTATION_SEGMENT": {0: 24},
+    # [v32 CONTENT TIER] theta slot of the anchor-stripped Orientation.
+    "ORIENTATION_CONTENT": {0: 24},
+    # [PHASE B] futurework3.md B.5–B.7. CONTOUR/JUNCTION cycle is
+    # ORIENTATION_N_THETA (24); mirrored here for the same layering
+    # reason as the ORIENTATION entry above.
+    "CONTOUR": {1: 24},
+    # [Stage 3] ContourFragment slot 1 is the polar angle (24-cycle -> range 12).
+    "CONTOUR_FRAGMENT": {1: 24},
+    # [Stage A2 / A5c] CONTOUR_PEAK: slot 0 runs 0..11 (contour_peak.py
+    # theta_idx %12) -> cycle 12, range 6; slot 4 runs 0..3 (phase_bin %4)
+    # -> cycle 4, range 2. Cycle must equal the emitted bin count, or the
+    # wrap never fires and adjacent bins score maximally far apart.
+    "CONTOUR_PEAK": {0: 12, 4: 4},
+    # [A5] PEAK_CHAIN: slot 1 is the circular-mean member-theta bin. 12
+    # bins over a 24-cycle odometer: the range is 6.0 per the N/2
+    # convention, and the emitted bin index is taken mod 12.
+    "PEAK_CHAIN": {1: 12},
+    "JUNCTION": {1: 24},
+    "ENDSTOPPED": {0: 24},
+    "ENDSTOPPED_CONTENT": {0: 24},
+    # [singular points] CORNER slot 1 is the corner-bisector orientation over a
+    # 12-cycle (range 6.0 under the N/2 convention).
+    "CORNER": {1: 12},
+    "CORNER_CONTENT": {1: 12},
+    "ORIENTATION_GABOR": {0: 12, 2: 24},
+    "ORIENTATION_GABOR_CONTENT": {0: 12},
+    "MOTION_POPULATION": {11: 8, 12: 8},
+    "MOTION_CONTENT": {0: 8, 1: 8},
+    "TEXTURE_BOUNDARY": {1: 24},
+    "TEXTURE_BOUNDARY_CONTENT": {0: 24},
+    "COLOR_BOUNDARY": {1: 24},
+    "COLOR_BOUNDARY_CONTENT": {0: 24},
+    "COLOR": {4: 16},
+    "COLOR_CONTENT": {0: 16},
+    "COLOR_LEGACY_CONTENT": {0: 16},
+    "SURFACE_PATCH": {2: 16},
+    "SURFACE_PATCH_CONTENT": {2: 16},
+    "REGION_SHAPE": {19: 12},
+    "ILLUSORY_CONTOUR": {0: 24},
+    "ILLUSORY_CONTOUR_CONTENT": {0: 24},
+    # [U30] The 8 canonical physical edge-categories: bearing (axial over pi),
+    # gap-angle (axial) and polar_angle (24 over 2pi) define 12-/12-/24-cycles.
+    "EDGE_PROXIMITY": {1: 12},
+    "EDGE_CONTINUITY": {1: 12},
+    "EDGE_CONTAINMENT": {1: 24},
+    # [aIT Holistic Shape] slot 3 sym_axis is a 12-cycle (12 = undefined),
+    # same convention as REGION_SHAPE slot 19.
+}
+```
+
+### `contracts/registries.py:46-296` — const `CONSTITUTIONAL_RANGES`
 
 ```python
 CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
@@ -97,7 +394,11 @@ CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
     # range would under-penalize opposite angles.
     #
     # [B6 FIX v2 / ROUND 10 C] BorderOwnership: PER-FRAGMENT signed direction.
-    # Arity 4: (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin).
+    # Arity 6: (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin,
+    # owner_nx_bin, owner_ny_bin).  [B5] the owner-direction unit vector
+    # (slots 4-5, appended by the emitter long ago) is now REGISTERED like
+    # every other slot: registry, population layout and axes all declare
+    # the same six slots the emitter quantises.
     # Slot 1 is a SIGNED LINEAR scalar, NOT circular: + means the owner (figure)
     # is on the LEFT of the fragment's TRAVEL direction, magnitude is the
     # confidence, near zero is ambiguous. Slot 2 is signed linear too; no slot
@@ -105,7 +406,7 @@ CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
     # member), so a boundary is a field of fragments. The population axis for
     # slot 1 is therefore linear (see POPULATION_AXES derivation below), and
     # every reader uses the same signed convention.
-    "BORDER_OWNERSHIP": (8.0, 8.0, 8.0, 8.0),
+    "BORDER_OWNERSHIP": (8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
     # [Stage 3] ContourFragment: Pasupathy & Connor object-centred polar
     # fragment. Arity 4: (kappa_bin 0..8, theta_bin 0..23 circular, r_bin 0..7,
     # tangent_vs_radial_bin 0..7). Slot 1 is the polar angle on a 24-cycle, so
@@ -146,7 +447,7 @@ CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
     #   3 closure_bin          binary
     #   4 curvature_summary_bin graded, 0..7
     #   5 length_bin           graded, 0..7
-    # Bin edges are fixed in lenses/chain_lens.py.
+    # Bin edges are fixed in fixed_features/chain_lens.py.
     "PEAK_CHAIN": (15.0, 6.0, 7.0, 1.0, 7.0, 7.0),
     "CONTOUR_CONTENT": (8.0, 2.0, 8.0, 8.0, 8.0),
     # B.7+B21 Junction, arity 19:
@@ -250,19 +551,19 @@ CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
 }
 ```
 
-### `contracts/registries.py:1508-1508` — const `GABOR_NSF`
+### `contracts/registries.py:1517-1517` — const `GABOR_NSF`
 
 ```python
 GABOR_NSF: int = _GABOR_NSF
 ```
 
-### `contracts/registries.py:1506-1506` — const `GABOR_NT`
+### `contracts/registries.py:1515-1515` — const `GABOR_NT`
 
 ```python
 GABOR_NT: int = _GABOR_NT
 ```
 
-### `contracts/registries.py:442-486` — const `POPULATION_AXES`
+### `contracts/registries.py:446-490` — const `POPULATION_AXES`
 
 ```python
 POPULATION_AXES: Dict[str, Tuple[PopAxis, ...]] = {
@@ -312,7 +613,7 @@ POPULATION_AXES: Dict[str, Tuple[PopAxis, ...]] = {
 }
 ```
 
-### `contracts/registries.py:677-954` — const `POPULATION_SLOTS`
+### `contracts/registries.py:681-963` — const `POPULATION_SLOTS`
 
 ```python
 POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
@@ -358,7 +659,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("signed", "signed_polarity", -1.0, 1.0, 8,
               quantiser="lookup_key", keys=(0.0, 1.0, 2.0)),
     ),
-    # ENDSTOPPED (lenses/derived_base.py): the terminator orientation (24,
+    # ENDSTOPPED (fixed_features/derived_base.py): the terminator orientation (24,
     # circular over pi), the scale index (the emitter bins the INDEX over
     # [0, nsf - 1]; the graded axis carries the same fraction of the range),
     # the OPEN-SIDE (signed: -1 open toward -a, +1 open toward +a, 0 no end;
@@ -371,15 +672,20 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
               quantiser="lookup_key", keys=(0.0, 1.0, 2.0)),
         _slot("strength", "endstop_strength", 0.0, 1.0, 8),
     ),
-    # BORDER_OWNERSHIP (lenses/v2.py, the fragment path): the arc position,
-    # the SIGNED ownership direction, the signed curvature and the strength.
+    # BORDER_OWNERSHIP (fixed_features/v2.py, the fragment path): the arc position,
+    # the SIGNED ownership direction, the signed curvature, the strength and
+    # [B5] the owner-direction unit vector (sign(signed) * left-normal), whose
+    # components occupy slots 4-5 -- declared here so the graded population
+    # and the axes carry the same six measurements the bins quantise.
     "BORDER_OWNERSHIP": (
         _slot("arc", "arc_fraction", 0.0, 1.0, 8),
         _slot("signed_dir", "signed_direction", -1.0, 1.0, 8),
         _slot("curvature", "signed_curvature", -1.0, 1.0, 8),
         _slot("strength", "confidence", 0.0, 1.0, 8),
+        _slot("owner_nx", "owner_direction_x", -1.0, 1.0, 8),
+        _slot("owner_ny", "owner_direction_y", -1.0, 1.0, 8),
     ),
-    # TEXTURE_BOUNDARY (lenses/v2.py, the FIELD arm -- the live one): the
+    # TEXTURE_BOUNDARY (fixed_features/v2.py, the FIELD arm -- the live one): the
     # arc position, the AXIAL orientation difference (24, circular over pi),
     # the log-scale-factor difference, the OPPONENT-CONTRAST DROP (the slot
     # the old layout mislabelled "log2_energy" over a [0, 3] span, while the
@@ -396,7 +702,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("conc_a", "opponent_concentration", 0.0, 1.0, 8),
         _slot("conc_b", "opponent_concentration", 0.0, 1.0, 8),
     ),
-    # COLOR_BOUNDARY (lenses/v2.py): the OPPONENT-COLOUR sibling of TEXTURE_BOUNDARY, with
+    # COLOR_BOUNDARY (fixed_features/v2.py): the OPPONENT-COLOUR sibling of TEXTURE_BOUNDARY, with
     # the same eight slots in the same units.  Every one of them is a colour measurement --
     # the direction and size of the opponent step across the boundary, the contrast drop,
     # the luminance distance and the two flanks' chromatic concentration -- so the class is
@@ -412,7 +718,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("conc_a", "opponent_concentration", 0.0, 1.0, 8),
         _slot("conc_b", "opponent_concentration", 0.0, 1.0, 8),
     ),
-    # SURFACE_PATCH (lenses/v4.py): the shape (the curvature-variance
+    # SURFACE_PATCH (fixed_features/v4.py): the shape (the curvature-variance
     # fraction), the luminance LEVEL, the hue (16, circular over 2pi), the
     # saturation LEVEL, the texture richness, the gradient magnitude (the
     # ownership field's strength) and the gradient side (its signed
@@ -428,7 +734,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("grad_mag", "ownership_strength", 0.0, 1.0, 8),
         _slot("grad_side", "signed_direction", 0.0, 1.0, 8),
     ),
-    # JUNCTION (lenses/v2.py): the degree (the arm count), the reference
+    # JUNCTION (fixed_features/v2.py): the degree (the arm count), the reference
     # orientation, the topology class, the NORMALISED gap spread, the four
     # arm gaps IN RADIANS, the arm support (the mean number of oriented
     # segments per arm), the arm sharpness (mean and min, both a doubled-
@@ -454,7 +760,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("arm_angle6", "pair_count", 0.0, 8.0, 8),
         _slot("arm_angle7", "pair_count", 0.0, 8.0, 8),
     ),
-    # CONTOUR (lenses/v2.py, derived_common._contour_slots): the arc length
+    # CONTOUR (fixed_features/v2.py, derived_common._contour_slots): the arc length
     # (in members), the mean AXIAL orientation (24, circular over pi), the
     # circular variance, the closure flag, the total turn (log compressed),
     # the corner count, the chirality (signed) and the 20-bin canonical
@@ -490,7 +796,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("polarity", "signed_polarity", -1.0, 1.0, 8,
               quantiser="lookup_key", keys=(0.0, 1.0, 2.0)),
     ),
-    # REGION_SHAPE (lenses/v4.py, B14 + B22): the 16 curvature-histogram
+    # REGION_SHAPE (fixed_features/v4.py, B14 + B22): the 16 curvature-histogram
     # slots (each the square-root of the normalised arc mass in that turn
     # bin, quantised to 8 levels), the area (the log10 of the region's area
     # as a fraction of the image), the elongation (the eigenvalue ratio,
@@ -506,7 +812,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
               quantiser="round"),
         _slot("fold", "fold_count", 0.0, 6.0, 6),
     ),
-    # CURVE_COMPLEX (lenses/v4.py, B.8): the contour count, the junction
+    # CURVE_COMPLEX (fixed_features/v4.py, B.8): the contour count, the junction
     # count, the spatial extent (the normalised span), the closure (the mean
     # closure flag), the eight curvature-template ENERGIES (each normalised
     # to [-1, 1] over the bundle's strongest template) and the twelve
@@ -529,7 +835,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot(f"arc_curv{i}", "signed_log_curvature", -1.0, 1.0, 9,
               quantiser="signed_log")
         for i in range(20)),
-    # ILLUSORY_CONTOUR (lenses/v4.py, B17): the completed orientation (the
+    # ILLUSORY_CONTOUR (fixed_features/v4.py, B17): the completed orientation (the
     # axial angle in radians), the gap length as a FRACTION of the maximum
     # illusory gap, and the completion strength.
     "ILLUSORY_CONTOUR": (
@@ -595,13 +901,13 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
 }
 ```
 
-### `contracts/registries.py:1859-1859` — const `SLOT_WEIGHT_PRIORS`
+### `contracts/registries.py:1868-1868` — const `SLOT_WEIGHT_PRIORS`
 
 ```python
 SLOT_WEIGHT_PRIORS: Dict[str, Tuple[float, ...]] = {}
 ```
 
-### `contracts/registries.py:359-407` — def `_verify_circular_ranges`
+### `contracts/registries.py:363-411` — def `_verify_circular_ranges`
 
 ```python
 def _verify_circular_ranges(ranges: dict, cycles: dict, enforce_classes: set) -> None:
@@ -655,7 +961,7 @@ def _verify_circular_ranges(ranges: dict, cycles: dict, enforce_classes: set) ->
                     warnings.warn(f"{msg} (Legacy class, not enforced at boot)")
 ```
 
-### `contracts/registries.py:1341-1343` — def `b1_class_name`
+### `contracts/registries.py:1350-1352` — def `b1_class_name`
 
 ```python
 def b1_class_name(nt: int, nsf: int) -> str:
@@ -663,7 +969,7 @@ def b1_class_name(nt: int, nsf: int) -> str:
     return f"ORIENTATION_RICH_{nt}_{nsf}"
 ```
 
-### `contracts/registries.py:1414-1464` — def `b1_slot_layout`
+### `contracts/registries.py:1423-1473` — def `b1_slot_layout`
 
 ```python
 def b1_slot_layout(nt: int, nsf: int) -> Tuple[Tuple[str, float, float, Optional[float], str], ...]:
@@ -719,7 +1025,7 @@ def b1_slot_layout(nt: int, nsf: int) -> Tuple[Tuple[str, float, float, Optional
     return tuple(out)
 ```
 
-### `contracts/registries.py:1345-1347` — def `b4_class_name`
+### `contracts/registries.py:1354-1356` — def `b4_class_name`
 
 ```python
 def b4_class_name(nt: int, nsf: int) -> str:
@@ -727,7 +1033,7 @@ def b4_class_name(nt: int, nsf: int) -> str:
     return f"TEXTURE_RICH_{nt}_{nsf}"
 ```
 
-### `contracts/registries.py:1311-1313` — def `get_population_axes`
+### `contracts/registries.py:1320-1322` — def `get_population_axes`
 
 ```python
 def get_population_axes(class_name: str) -> Optional[Tuple[PopAxis, ...]]:
@@ -746,7 +1052,7 @@ def is_absent(value: Any) -> bool:
         return False
 ```
 
-### `contracts/registries.py:1125-1130` — def `population_axis`
+### `contracts/registries.py:1134-1139` — def `population_axis`
 
 ```python
 def population_axis(class_name: str, axis_name: str) -> Optional[PopAxis]:
@@ -757,7 +1063,7 @@ def population_axis(class_name: str, axis_name: str) -> Optional[PopAxis]:
     return None
 ```
 
-### `contracts/registries.py:1069-1085` — def `population_for_bins`
+### `contracts/registries.py:1078-1094` — def `population_for_bins`
 
 ```python
 def population_for_bins(class_name: str,
@@ -779,7 +1085,7 @@ def population_for_bins(class_name: str,
     return tuple(soft_bump_bins(float(b), ax) for ax, b in zip(axes, bins))
 ```
 
-### `contracts/registries.py:1133-1156` — def `population_for_slot_value`
+### `contracts/registries.py:1142-1165` — def `population_for_slot_value`
 
 ```python
 def population_for_slot_value(class_name: str,
@@ -808,7 +1114,7 @@ def population_for_slot_value(class_name: str,
     return soft_bump_bins(population_centre(spec, x), axis)
 ```
 
-### `contracts/registries.py:1159-1178` — def `population_from_named_vectors`
+### `contracts/registries.py:1168-1187` — def `population_from_named_vectors`
 
 ```python
 def population_from_named_vectors(class_name: str,
@@ -833,7 +1139,7 @@ def population_from_named_vectors(class_name: str,
     return tuple(out)
 ```
 
-### `contracts/registries.py:1212-1249` — def `population_from_values`
+### `contracts/registries.py:1221-1258` — def `population_from_values`
 
 ```python
 def population_from_values(class_name: str,
@@ -876,7 +1182,7 @@ def population_from_values(class_name: str,
     return tuple(out)
 ```
 
-### `contracts/registries.py:1181-1209` — def `population_slot_vector`
+### `contracts/registries.py:1190-1218` — def `population_slot_vector`
 
 ```python
 def population_slot_vector(population: Sequence[Sequence[float]],
@@ -910,7 +1216,7 @@ def population_slot_vector(population: Sequence[Sequence[float]],
     return tuple(population[pos])
 ```
 
-### `contracts/registries.py:1252-1291` — def `population_values_in_span`
+### `contracts/registries.py:1261-1300` — def `population_values_in_span`
 
 ```python
 def population_values_in_span(class_name: str,
@@ -955,7 +1261,7 @@ def population_values_in_span(class_name: str,
     return tuple(out)
 ```
 
-### `contracts/registries.py:662-669` — def `quantise`
+### `contracts/registries.py:666-673` — def `quantise`
 
 ```python
 def quantise(spec: SlotSpec, value: float) -> int:
@@ -968,7 +1274,7 @@ def quantise(spec: SlotSpec, value: float) -> int:
     return bin_at_centre(spec, bin_centre(spec, value))
 ```
 
-### `contracts/registries.py:1106-1122` — def `slot_axes`
+### `contracts/registries.py:1115-1131` — def `slot_axes`
 
 ```python
 def slot_axes(class_name: str) -> Tuple[Tuple[SlotSpec, PopAxis], ...]:
@@ -990,7 +1296,7 @@ def slot_axes(class_name: str) -> Tuple[Tuple[SlotSpec, PopAxis], ...]:
     return tuple(pairs)
 ```
 
-### `contracts/registries.py:1299-1308` — def `slot_spec`
+### `contracts/registries.py:1308-1317` — def `slot_spec`
 
 ```python
 def slot_spec(class_name: str, slot_name: str) -> Optional[SlotSpec]:
@@ -1469,7 +1775,7 @@ def serialize_detection(det: "Detection") -> bytes:
     )
 ```
 
-### `enclosure/interior_field.py:466-535` — def `interior_field_for`
+### `enclosure/interior_field.py:472-541` — def `interior_field_for`
 
 ```python
 def interior_field_for(observation: Any = None,
@@ -1544,7 +1850,7 @@ def interior_field_for(observation: Any = None,
     return hit
 ```
 
-### `enclosure/interior_field.py:374-427` — def `interior_weighted_sample`
+### `enclosure/interior_field.py:380-433` — def `interior_weighted_sample`
 
 ```python
 def interior_weighted_sample(
@@ -2230,268 +2536,4 @@ def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
     ramp = np.clip((d - FIGURE_RAMP_LO) / max(hi - FIGURE_RAMP_LO, 1e-6),
                    0.0, 1.0)
     return ramp, True
-```
-
-### caller `channels_placemap/placemap_frame.py:308-336` (references `load_view`)
-
-```python
-    ax = np.asarray([a[0] for a in acc_xy])
-    ay = np.asarray([a[1] for a in acc_xy])
-    d = np.min(np.hypot(active[:, None, 0] - ax[None, :],
-                        active[:, None, 1] - ay[None, :]), axis=1)
-    return d <= support_r
-
-
-def active_anchors(path: str,
-                   region: Optional[Sequence[float]] = None) -> np.ndarray:
-    """The coverage population: in-core graph + dense-field anchors (no mask).
-
-    ``region`` (fovea) filters the population exactly as ``build_place_map``
-    does, so coverage at a ROI is measured only against in-ROI anchors.
-    """
-    from fixed_features.frontend import load_view
-
-    view = load_view(path)
-    g, field = view.graph, view.fields.dense
-    anchors_u = getattr(g.subgraph, "anchor_of_node", {}) or {}
-    graph_pts = np.asarray([(float(a[0]), float(a[1]))
-                            for a in anchors_u.values()], dtype=np.float64)
-    #: [Phase B/Addendum-2] mirror exclude proposals from the frame
-    _b2_prop2 = getattr(g, "b2_proposers", None) or {}
-    _b2_str2 = {str(k) for k in _b2_prop2}
-    if _b2_str2 and len(graph_pts):
-        _fm2 = np.array([str(u) not in _b2_str2 for u in anchors_u])
-        frame_pts2 = (graph_pts[_fm2] if _fm2.any() else graph_pts)
-    else:
-        frame_pts2 = graph_pts
-```
-
-### caller `channels_placemap/placemap_readouts.py:97-125` (references `linear_grey`)
-
-```python
-#: normalizing pure noise to unit length / full direction.
-F9_LUM_MEAN_MAG_MIN = 2e-3        #: mean |grad log-grey| (disk/ring)
-F9_CHROMA_MEAN_MAG_MIN = 0.04     #: mean opponent grad mag (Lab units)
-F9_CHROMA_HIST_MEAN_MIN = 5e-4    #: mean Di Zenzo mag_c (Lab/100 units)
-F9_SHADE_Q_MIN = 2e-3             #: pooled shade-gradient magnitude
-F9_RESID_VAR_MIN = 4e-4           #: mean resid^2 of detrended grey profile
-F9_COLOUR_SHARE_DEN_MIN = 1.0     #: |dL| + dAB contrast (Lab units)
-F9_E_LUM_MIN = 4e-6               #: lum energy density floor (log-ratio)
-F9_E_CHR_MIN = 4e-4               #: logopp chroma energy density floor
-
-
-def smoothed_grey_grad(img, support_r):
-    """[Build F2] log-luminance Gaussian-smoothed at sigma = support_r/8.
-
-    Computes log(linear_grey + eps) so multiplicative dimming/exposure
-    changes become additive constants and gradients are exposure invariant.
-    A shadow/clip SNR mask zeros gradients in ultra-dark or clipped pixels
-    (no explosion of dark noise, no fake edges from clipped highlights).
-    Returns ``(grey, log_sm, gx, gy, grad_mag)``.
-    """
-    from scipy.ndimage import gaussian_filter, binary_erosion
-    from fixed_features.filters import linear_grey
-    grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
-    #: [Commit B/F20] sigma floor: max(0.5, support_r/8) -- below
-    #: support_r = 4 the floor binds and smoothing is wider than
-    #: support_r/8 (documented, not hidden: pooling scale then
-    #: exceeds the nominal support fraction).  Production supports
-    #: (>= ~16px) are unaffected.
-    sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
-```
-
-### caller `channels_placemap/placemap_v2_precompute.py:61-89` (references `linear_grey`)
-
-```python
-SMOOTH_SIGMA_FRAC: float = 1.0 / 8.0
-#: [Commit G2/F29] RADIAL_R_NORM_MAX (0.12) deleted: unused since the
-#: Commit D smoothstep blend replaced the hard r_norm gate (the
-#: RADIAL_BLEND_LO/HI band below carries the semantics now).
-POLARITY_COHERENCE_MIN: float = 0.30
-#: [v2.1] smooth frame-angle blend between polarity and radial over this
-#: r_norm band, so moving a Place across 0.12 never flips its patch 180 deg.
-RADIAL_BLEND_LO: float = 0.06
-RADIAL_BLEND_HI: float = 0.24
-#: [v2.1] signed isophote curvature floor: below this structure-tensor
-#: coherence (or with a zero gradient) the curvature is 0.0 (no claim).
-CURVATURE_COHERENCE_MIN: float = 0.15
-#: [v2.2] gradient-magnitude floor (grey units / px on the smoothed grey):
-#: a weak gradient cannot support a reliable curvature claim either.
-#: [Build F2] `smoothed_grey_grad` now returns log(linear_grey + eps)
-#: gradients (exposure invariant); gradients are d/dpx of log luminance.
-#: [v2.2 BUG FIX] historical linear-light grey gradient units were in [0, 1]
-#: (gradients 1e-4 .. 1e-1 per px), NOT
-#: on a 0..255 scale -- the 0.5 floor was above the whole distribution
-#: (max ~0.10), so `isophote_curvature` returned 0.0 at EVERY real anchor
-#: and BOUNDARY[27] / Place.curvature_norm were identically zero.  0.5 on a
-#: 0..255 grey is 0.5/255 = 0.00196 in these units.
-CURVATURE_GRAD_MIN: float = 0.5 / 255.0
-#: [v2.1] roughness denominator floor: flat zero-activity patches report
-#: ~0, never 50.0 from dividing by 1e-6.
-RGH_FLOOR: float = 0.05
-#: [v2.1] axial-vector shrinkage pseudo-count: a single noisy dense node
-#: cannot force isotropy to 0.0.
-ISOTROPY_SHRINK: float = 3.0
-```
-
-### caller `channels_placemap/placemap_v2_precompute.py:202-230` (references `srgb_to_linear`)
-
-```python
-
-
-V2_LOG_EPS = 1e-4
-V2_SHADOW_MIN = 0.004          # linear luminance floor (ultra-dark abstains)
-V2_CLIP_MAX = 0.985            # linear value near 1.0 = clipped highlight
-V2_SHADOW_CONF = 0.01          # SNR confidence half-saturation luminance
-V2_SNR_ABSTAIN = 0.20          # confidence below this abstains chroma
-V2_VALID_FRAC_MIN = 0.50       # usable-pixel fraction below this abstains
-
-def _snr_valid_mask(grey, rgb=None):
-    """Pixel validity from shadow/clip SNR: valid dark texture ok, pure
-    black / clipped highlights / noisy ultra-dark pixels abstain."""
-    g = np.asarray(grey, dtype=np.float64)
-    if rgb is not None:
-        from fixed_features.filters import srgb_to_linear
-        arr = np.asarray(rgb, dtype=np.float64)
-        if arr.ndim == 3 and arr.shape[-1] >= 3:
-            a = arr[..., :3]
-            if a.size and float(np.max(a)) > 1.5:
-                a = a / 255.0
-            lin = srgb_to_linear(np.clip(a, 0.0, 1.0))
-            max_ch = lin.max(axis=-1)
-            valid = (g > V2_SHADOW_MIN) & (max_ch < V2_CLIP_MAX)
-            return valid, lin
-    valid = (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX)
-    lin = np.stack([g, g, g], axis=-1)
-    return valid, lin
-
-
-```
-
-### caller `channels_placemap/placemap_v2_precompute.py:287-315` (references `M_srgb_to_xyz`)
-
-```python
-    means = border.mean(axis=0)
-    target = float(np.mean(means))
-    if target <= V2_SHADOW_MIN or float(np.min(means)) <= V2_SHADOW_MIN:
-        return np.ones(3, dtype=np.float64)
-    return target / np.maximum(means, 1e-4)
-
-
-def _lab_from_linear(lin: np.ndarray
-                     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """CIELAB (D65) from linear-light sRGB already in hand -- the
-    conversion tail of `_rgb_to_lab`, split out so callers that
-    already linearized (`colour_fields`, `_view_precompute`) do not
-    re-linearize (and re-estimate gains) on the border-illuminant
-    path."""
-    from fixed_features.filters import M_srgb_to_xyz
-    xyz = lin @ M_srgb_to_xyz.T
-    wp = np.array([0.95047, 1.0, 1.08883])
-    t = xyz / wp
-    delta = 6.0 / 29.0
-    f = np.where(t > delta ** 3, np.cbrt(np.clip(t, 1e-12, None)),
-                 t / (3 * delta ** 2) + 4.0 / 29.0)
-    L = 116.0 * f[..., 1] - 16.0
-    A = 500.0 * (f[..., 0] - f[..., 1])
-    B = 200.0 * (f[..., 1] - f[..., 2])
-    return L, A, B
-
-
-def _illuminant_valid_mask(lin: np.ndarray) -> np.ndarray:
-    """[S2.2-15] THE shared border-illuminant validity definition:
-```
-
-### caller `consensus/consensus.py:1-21` (references `coverage`)
-
-```python
-"""[Build Z7a→Z7b] Dense typed cross-channel boundary layer ``B(x,y)``.
-
-A pure, read-only layer *above* extraction: it consumes dense
-per-pixel measurements and types every strong physical discontinuity
-by the independent physical cause(s) that produced it.  It never
-feeds back into extraction (zero circular poisoning) and it never
-biases the 150-place coverage sample, which deliberately protects
-low-texture interiors for STRUCTURE annulus sectors.
-
-Measurement reuse (verified in code): Z7a used raw ``sigma=1.0`` Lab
-gradients and typified ``colour_only`` at only 0.7–1.7% of pixels.
-Build Z7b instead wires the front end's own multi-scale
-centre-surround contrast maps from ``perception.local_difference``
-— ``activity_col_2/4`` (signed opponent-plane DoG ratios: isoluminant
-sign flips fire, luminance-only blanket stripes stay dark) and
-``activity_lum_2/4`` (pooled Gabor-energy DoG ratios) — replicating
-their exact formulas (same planes via ``planes_from_rgb``, same
-pool/centre/surround fractions, same local-Weber denominators; the
-colour replica is bit-comparable to the enrollment maps, max diff
-~2e-7 = float32 rounding).  The Gabor bank is built once per frame
-scale and cached; responses cost ~0.15 s on a 128×228 frame, and the
-```
-
-### caller `consensus/consensus.py:70-98` (references `GaborBank`)
-
-```python
-the colour cue is ``None`` for single-channel (greyscale) input.
-Invalid inputs raise typed ``TypeError``/``ValueError`` — no bare
-``except`` anywhere in this module.
-"""
-from __future__ import annotations
-
-from dataclasses import dataclass
-from typing import Dict, Optional, Tuple
-
-import numpy as np
-from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
-
-from channels_placemap.placemap_v2_precompute import _rgb_to_lab
-from contours_ownership.chain_flanks import planes_from_rgb
-from fixed_features.filters import GaborBank, compute_responses, opponent_channels
-from fixed_features.local_difference import CENTRE_FRAC, DENOM_FLOOR_FRAC, POOL_FRAC, SURROUND_FRAC, bank_sigma
-
-CAUSE_NONE = 0
-CAUSE_LUMINANCE_ONLY = 1
-CAUSE_COLOUR_ONLY = 2
-CAUSE_TEXTURE_ONLY = 3
-CAUSE_MOTION_ONLY = 4
-CAUSE_MULTI = 5
-
-CAUSE_NAMES: Dict[int, str] = {
-    CAUSE_NONE: "none",
-    CAUSE_LUMINANCE_ONLY: "luminance_only",
-    CAUSE_COLOUR_ONLY: "colour_only",
-    CAUSE_TEXTURE_ONLY: "texture_only",
-```
-
-### caller `consensus/consensus.py:106-134` (references `GaborBank`)
-
-```python
-# [-0.5, 0.5]); +-1 uint8 JPEG ripples on a neutral wall are
-# ~0.003 in opponent units, and dividing that by the 1e-3 Weber
-# floor lit up seamless neutral walls (white validation frame:
-# colour_only frac 0.38 / multi 0.53 on wall pixels).  Measured
-# candidates on synthetic independent-channel +-1-level wall
-# ripple + faint isoluminant steps + cat1/cat5 frames (white/cat3
-# are report-only validation, never calibrated on): floor 0.01
-# left ripple colour_hi at 0.74, 0.015 at 0.11, 0.02 at 0.005
-# (~0), while faint/isoluminant seam bands stay fully typed at
-# every candidate (edge denominator magnitude >> floor) and cat5
-# frames are unchanged; cat1 colour_hi falls 0.471 -> 0.383 at
-# 0.02 (reported in findings).  Shipped: 0.02 opponent units
-# (~5 uint8 levels of chroma).
-_COL_DENOM_FLOOR = 0.02
-_BANK_CACHE: Dict[float, GaborBank] = {}
-
-
-@dataclass(frozen=True)
-class ConsensusConfig:
-    """All thresholds/scales of the B layer.  ``lum_thr``/``chroma_thr``
-    are activity-ratio thresholds (defaults = the front end's own
-    ``DENSE_TAU`` node threshold, not fitted to any video — cat3
-    remains an untouched generalization check); texture is in L*
-    local-std units per pixel; motion in (px/frame) per pixel."""
-    activity_scales: Tuple[int, ...] = (2, 4)  # isf indices for col/lum cues
-    texture_sigma: float = 2.0    # local texture window (px)
-    texture_offset: int = 4       # two-sided sampling offset (px)
-    motion_sigma: float = 1.0     # flow smoothing before gradient (px)
-    lum_thr: float = 0.25         # activity_lum ratio (== DENSE_TAU)
 ```

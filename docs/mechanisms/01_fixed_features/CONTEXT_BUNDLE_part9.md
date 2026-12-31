@@ -1,7 +1,46 @@
-### `fixed_features/v4.py:1-1725`
+                    alpha=(anchor, int(vidx)),
+                    z=float(z_conf),
+                    t=t,
+                    rho=(("entity", anchor, 0, "+"),
+                         ("vertex", vidx, 0, "+")),
+                )
+                # [B2] the vertex's own place, on the detection AND in the
+                # anchor map under the emitted alpha: without either, these
+                # detections were invisible to surround suppression (B1) and
+                # to every other position consumer of later steps.
+                _vx = m.get('vertex')
+                if _vx is not None:
+                    try:
+                        _place = (float(_vx[0]), float(_vx[1]))
+                    except (TypeError, IndexError, ValueError):
+                        _place = None
+                    if _place is not None and all(
+                            math.isfinite(v) for v in _place):
+                        object.__setattr__(_det, "_place_pos", _place)
+                        if anchor_positions is not None:
+                            anchor_positions[(anchor, int(vidx))] = _place
+                emitted.append(_det)
+        self._emitted_total += len(emitted)
+        return emitted
+
+    def get_diagnostics(self) -> Dict[str, int]:
+        return {
+            "candidates_evaluated": self._candidates_evaluated,
+            "emitted_total": self._emitted_total,
+            "skipped_bad_input": self._skipped_bad_input,
+            "field_errors": self._field_errors,
+            "skipped_nonfinite": self._skipped_nonfinite,
+            "skipped_luminance_explained": self._skipped_luminance_explained,
+            "skipped_no_measured_step": self._skipped_no_measured_step,
+        }
+
+
+```
+
+### `fixed_features/v4.py:1-1787`
 
 ```python
-"""lenses/v4.py -- extracted from derived.py
+"""fixed_features/v4.py -- extracted from derived.py
 (Move 3.5).
 
 MOVE ONLY: whole top-level statements, verbatim.
@@ -315,6 +354,10 @@ def _surface_population(
     })
 
 
+# [B3] pooled-chroma floor for claiming a hue (see _enclosure_pooled_material).
+_POOLED_HUE_SAT_FLOOR = 0.01
+
+
 def _enclosure_pooled_material(
     interior: Any,
     planes: Optional[Dict[str, Any]],
@@ -358,7 +401,14 @@ def _enclosure_pooled_material(
     ts = _s("hue_sin")
     tex = _s("tex")
     hue: Optional[float] = None
-    if tc is not None and ts is not None and (abs(tc) + abs(ts)) > 1e-12:
+    # [B3] ACHROMATIC ABSTENTION: the hue is claimed only when the pooled
+    # CHROMA itself is above the opponent planes' quantization-noise
+    # floor (~0.01 in rg/by units, about 2.5 levels at 8 bits) and the
+    # pooled opponent vector does not vanish.  Below the floor the
+    # angle is atan2(noise) -- unmeasured, so hue stays None.
+    if (tc is not None and ts is not None and sat is not None
+            and sat > _POOLED_HUE_SAT_FLOOR
+            and math.hypot(tc, ts) > 1e-12):
         hue = float(math.atan2(ts, tc) % (2.0 * math.pi))
     return {"lum": lum, "sat": sat, "hue": hue, "tex": tex}
 
@@ -397,7 +447,7 @@ def _symmetry_measurements(pts):
 def _region_shape_measurements(poly, observation, closed):
     """The CONTINUOUS measurements behind the REGION_SHAPE slots.
 
-    polyline_shape_descriptor (lenses/derived_common.py) returns
+    polyline_shape_descriptor (fixed_features/derived_common.py) returns
     only the BINS; the graded code needs the pre-quantisation values, so
     they are recomputed here from the SAME polyline with the SAME formulas
     (the curvature histogram, the shoelace area and the elongation
@@ -442,7 +492,12 @@ def _region_shape_measurements(poly, observation, closed):
         )
         bin_idx = min(P.REGION_SHAPE_CURV_BINS - 1, max(0, bin_idx))
         L_local = (math.hypot(v1x, v1y) + math.hypot(v2x, v2y)) / 2.0
-        hist[bin_idx] += L_local
+        # [B6c] OPEN-ENDPOINT GUARD, mirroring polyline_shape_descriptor:
+        # a clamped endpoint has a zero neighbour vector (theta == 0 by
+        # construction); its arc weight must not pollute the curvature
+        # histogram (the graded values drifted from the bins without it).
+        if periodic or 0 < i < n_pts - 1:
+            hist[bin_idx] += L_local
         _arc += L_local
 
     total_L = sum(hist)
@@ -473,7 +528,16 @@ def _region_shape_measurements(poly, observation, closed):
         elong = 1.0
     elong_norm = min(1.0, (elong - 1.0) / 4.0)
 
-    sym_score, axis_angle = _symmetry_measurements(poly)
+    # [B6c] OPEN-CHAIN SYMMETRY ABSTENTION: symmetry is a property of a
+    # closed outline; _symmetry_measurements resamples the polyline as a
+    # RING, which for an open arc fabricates a score (and possibly an
+    # axis) by wrapping the arc shut.  Open chains abstain (None, None);
+    # the caller maps that to ABSENT/flat on the sym axis and the
+    # registered undefined sentinel (12) on the axis slot.
+    if periodic:
+        sym_score, axis_angle = _symmetry_measurements(poly)
+    else:
+        sym_score, axis_angle = None, None
     return hist_values, area_norm, elong_norm, sym_score, axis_angle
 
 
@@ -604,10 +668,14 @@ class SurfaceLens(HigherLens):
                     channels = planes_from_rgb(rgb)
                     if channels is not None:
                         try:
-                            f = field_from_luminance(
-                                np.asarray(channels.get("lum", [0]),
-                                           dtype=np.float32))
-                            sfs = np.asarray(f["sfs"], dtype=np.float64)
+                            # [A4] read sfs from cached observation state
+                            # instead of a full field_from_luminance pass.
+                            from fixed_features.peak_lens import (
+                                sfs_for_observation)
+                            _lum_shape = np.asarray(
+                                channels.get("lum", [0])).shape
+                            sfs = sfs_for_observation(observation,
+                                                      _lum_shape)
                             med_wl = float(np.median(
                                 1.0 / np.maximum(sfs, 1e-6)))
                         except (ValueError, TypeError, FloatingPointError):
@@ -629,17 +697,23 @@ class SurfaceLens(HigherLens):
                 if (_lum_p.ndim == 2 and _rg_p.shape == _lum_p.shape
                         and _by_p.shape == _lum_p.shape):
                     from scipy.ndimage import gaussian_filter as _gf
-                    _hue_p = np.arctan2(_by_p, _rg_p) % (2.0 * math.pi)
                     _loc = _gf(_lum_p, sigma=2.0, mode="nearest")
                     _dev = np.abs(_lum_p - _loc)
                     _scale = float(np.percentile(_dev, 95.0)) if _dev.size else 0.0
                     if not np.isfinite(_scale) or _scale <= 1e-12:
                         _scale = float(_dev.max()) if _dev.size else 1.0
+                    # [B3] CHROMA-WEIGHTED hue pooling: the "hue_cos"/
+                    # "hue_sin" planes carry rg/by THEMSELVES (= chroma *
+                    # unit hue vector), not unit vectors.  Pooling unit
+                    # vectors let achromatic pixels (hue = atan2(noise))
+                    # outvote chromatic ones; pooling rg/by weights each
+                    # pixel by its own chroma, which is the circular mean
+                    # the consumer computes atan2 of.
                     pool_planes = {
                         "lum": _lum_p,
                         "sat": np.hypot(_rg_p, _by_p),
-                        "hue_cos": np.cos(_hue_p),
-                        "hue_sin": np.sin(_hue_p),
+                        "hue_cos": _rg_p,
+                        "hue_sin": _by_p,
                         "tex": np.clip(_dev / max(_scale, 1e-12), 0.0, 1.0),
                     }
                     try:
@@ -746,9 +820,15 @@ class SurfaceLens(HigherLens):
         # the pooled override fill what they measure, and whatever is
         # still ABSENT at the tuple is written as ABSENT -- the same
         # abstention `_surface_population` encodes as a flat vector.
-        lum = slot_value(c_det.sigma, "COLOR", "lum", default=0.0) if c_q else ABSENT
-        sat = slot_value(c_det.sigma, "COLOR", "sat", default=0.0) if c_q else ABSENT
-        hue = slot_value(c_det.sigma, "COLOR", "hue", default=0.0) if c_q else ABSENT
+        # [FIX-4] default=ABSENT (not 0.0): a COLOR detection missing an
+        # axis abstains on it -- the old 0.0 default fabricated level 0
+        # (black / grey / RED) from no measurement, contradicting the
+        # Audit-2 abstention the quantized tuple below already encodes
+        # via is_absent.  B3's achromatic hue=ABSENT then flows through
+        # the same guarded path.
+        lum = slot_value(c_det.sigma, "COLOR", "lum", default=ABSENT) if c_q else ABSENT
+        sat = slot_value(c_det.sigma, "COLOR", "sat", default=ABSENT) if c_q else ABSENT
+        hue = slot_value(c_det.sigma, "COLOR", "hue", default=ABSENT) if c_q else ABSENT
         # [ROUND 10 / D] Texture. `texture_richness` already prefers the B4
         # rich signature (second-order statistics of the pooled Gabor complex
         # energy) when the region carries one; for a field-region surface with
@@ -1360,22 +1440,30 @@ class CurveComplexLens(HigherLens):
                 G_v4[nid].add(edge.parent)
                 G_v4[edge.parent].add(nid)
 
-        visited: Set[int] = set()
-        components: List[Set[int]] = []
-        for start in sorted(G_v4.keys()):
-            if start in visited:
-                continue
-            comp: Set[int] = set()
-            stack = [start]
-            visited.add(start)
-            while stack:
-                x = stack.pop()
-                comp.add(x)
-                for y in sorted(G_v4.get(x, ())):
-                    if y not in visited:
-                        visited.add(y)
-                        stack.append(y)
-            components.append(comp)
+        # [FIX-5/FF-2] no CONTOUR_CONTINUITY/JUNCTION_CONTOUR edges in
+        # the graph (build_graph mints none): fall back to the geometric
+        # component rule instead of emitting every node as a singleton.
+        if not any(G_v4[n] for n in G_v4):
+            components = self._geometric_components(
+                node_id_to_detection, node_id_to_kind, anchor_positions,
+                float(extraction_scale))
+        else:
+            visited: Set[int] = set()
+            components = []
+            for start in sorted(G_v4.keys()):
+                if start in visited:
+                    continue
+                comp: Set[int] = set()
+                stack = [start]
+                visited.add(start)
+                while stack:
+                    x = stack.pop()
+                    comp.add(x)
+                    for y in sorted(G_v4.get(x, ())):
+                        if y not in visited:
+                            visited.add(y)
+                            stack.append(y)
+                components.append(comp)
 
 
         emitted: List[Detection] = []
@@ -1672,8 +1760,14 @@ class RegionShapeLens(HigherLens):
                 # The outline is isotropic: there is no preferred axis, so the
                 # graded axis carries no measurement (a uniform activity) and
                 # the lookup key keeps the undefined sentinel.
+                # [B6c] an OPEN chain abstains on symmetry outright: its
+                # axis bin is forced to the same registered undefined
+                # sentinel (12 on slot 19's 12-cycle -- audited against
+                # CIRCULAR_CYCLE_LENGTHS/P.SYM_AXIS_UNDEFINED_BIN and
+                # found consistent, so the sentinel itself is unchanged).
                 axis_angle = None
-                axis_bin_out = float(axis_bin)
+                axis_bin_out = (float(axis_bin) if closed
+                                else float(P.SYM_AXIS_UNDEFINED_BIN))
             else:
                 axis_bin_out = float(quantise(_REGION_SHAPE_SPEC["axis"],
                                               float(axis_angle)))
@@ -1684,7 +1778,9 @@ class RegionShapeLens(HigherLens):
                 tuple(float(v) for v in hist_values)
                 + ((None if missing_area else float(area_norm)),
                    float(elong_norm),
-                   float(sym_score),
+                   # [B6c] None on an open chain: the graded sym axis
+                   # abstains (flat) exactly as the bins carry ABSENT.
+                   None if sym_score is None else float(sym_score),
                    (float(axis_angle) if axis_angle is not None else None),
                    # [Audit] fold slot spans 0..6 in 6 bins: the bin
                    # CENTRE (k + 0.5) is the graded reading, not the
@@ -1694,7 +1790,12 @@ class RegionShapeLens(HigherLens):
 
             quantized = hist_bins + ((ABSENT if missing_area else float(area_bin)),
                                      float(max(0.0, elong_bin)))
-            quantized = quantized + (sym_bin, axis_bin_out, fold_bin)
+            # [B6c] open chains abstain on the sym bin too (the descriptor
+            # measured it on a wrapped-shut ring); fold keeps the
+            # descriptor reading -- out of this abstention's scope.
+            quantized = quantized + ((float(ABSENT) if not closed
+                                      else float(sym_bin)),
+                                     axis_bin_out, fold_bin)
 
             # [L15b] opt-in shadow attenuation of z ONLY.  Poly
             # vertices are (x, y) (anchor_positions convention);
@@ -1729,7 +1830,7 @@ class RegionShapeLens(HigherLens):
 
 ```
 
-### `contours_ownership/chain_flanks.py:407-531` — def `chain_flank_fields`
+### `contours_ownership/chain_flanks.py:451-582` — def `chain_flank_fields`
 
 ```python
 def chain_flank_fields(
@@ -1782,13 +1883,20 @@ def chain_flank_fields(
         return None
 
     # per-member ownership: signed difference, left minus right
+    # [B3] the per-member side is THREE-WAY: +1 left flank brighter,
+    # -1 right flank brighter, 0 ABSTAIN (no measurable luminance
+    # difference).  The old binary {0, 1} forced a verdict on an
+    # isoluminant member (lum_diff == 0 read as "left brighter") and
+    # conflated "right brighter" with "no difference" in every mean.
+    _FLANK_SIDE_EPS = 1e-6
     for m in members:
         (ll, la, lb) = m['left']
         (rl, ra, rb) = m['right']
         m['lum_diff'] = ll - rl
         m['opp0_diff'] = la - ra
         m['opp1_diff'] = lb - rb
-        m['side'] = 1 if m['lum_diff'] >= 0.0 else 0
+        m['side'] = (1 if m['lum_diff'] > _FLANK_SIDE_EPS
+                     else (-1 if m['lum_diff'] < -_FLANK_SIDE_EPS else 0))
 
     n = len(members)
     mean_lum = sum(m['left'][0] for m in members) / n
@@ -1859,7 +1967,7 @@ def chain_flank_fields(
     )
 ```
 
-### `contours_ownership/chain_flanks.py:534-572` — def `flank_signature_slots`
+### `contours_ownership/chain_flanks.py:585-627` — def `flank_signature_slots`
 
 ```python
 def flank_signature_slots(f: Dict[str, Any]) -> Dict[str, float]:
@@ -1869,8 +1977,10 @@ def flank_signature_slots(f: Dict[str, Any]) -> Dict[str, float]:
                         the chain's members
     1 sat_contrast_bin  graded 0..7  mean |left-right| opponent magnitude
     2 lum_level_bin     graded 0..7  mean left-flank luminance level
-    3 side_bin          graded 0..7  fraction of members whose left flank
-                        is brighter
+    3 side_bin          graded 0..7  the members' THREE-WAY side mean
+                        ([B3] in [-1, 1]: +1 left brighter, -1 right
+                        brighter, 0 abstain) mapped onto 0..7, so the
+                        middle bins are a mixed/abstaining chain
 
     All four are graded differences or levels -- none is a thresholded flag,
     so a chain with weak contrast still occupies its measured position
@@ -1899,11 +2009,13 @@ def flank_signature_slots(f: Dict[str, Any]) -> Dict[str, float]:
         #: (mean_hue_step is an axial difference in [0, pi]).
         "hue_step_bin": _g(float(f.get("mean_hue_step", 0.0)), math.pi, n=16),
         "lum_level_bin": _g(f['mean_lum_left'], 1.0),
-        "side_bin": _g(side, 1.0),
+        # [B3] `side` is now the mean of the three-way per-member side
+        # in [-1, 1]; (side + 1) / 2 puts it on the graded 0..1 span.
+        "side_bin": _g((side + 1.0) / 2.0, 1.0),
     }
 ```
 
-### `contours_ownership/chain_flanks.py:107-146` — def `planes_from_rgb`
+### `contours_ownership/chain_flanks.py:126-165` — def `planes_from_rgb`
 
 ```python
 def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[str, Any]]:
@@ -1948,7 +2060,7 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
             "by": np.asarray(opp[..., 2], dtype=np.float64)}
 ```
 
-### `contours_ownership/chain_flanks.py:274-404` — def `texture_flank_evidence`
+### `contours_ownership/chain_flanks.py:318-448` — def `texture_flank_evidence`
 
 ```python
 def texture_flank_evidence(det: Any,
@@ -2084,6 +2196,12 @@ def texture_flank_evidence(det: Any,
                 theta_axis=[float(v) for v in theta_axis.tolist()])
 ```
 
+### `contours_ownership/chain_formation.py:133-133` — const `ALIGNMENT_TOL`
+
+```python
+ALIGNMENT_TOL = 0.196 * 3.141592653589793  # ~0.616 rad (35 deg)
+```
+
 ### `contours_ownership/chain_formation.py:1052-1200` — def `continuous_orientations`
 
 ```python
@@ -2109,7 +2227,7 @@ def continuous_orientations(
 
     `complex_` is the field's energy with shape (n_theta, n_sf, H, W) on a
     PI-PERIODIC axis: channel i is centred on ``i * pi / n_theta`` (see
-    perception/filters.py), so the doubled-angle mean below is a DIRECTION on
+    fixed_features/filters.py), so the doubled-angle mean below is a DIRECTION on
     the same pi-periodic axis, which is what the caller folds mod pi anyway.
 
     At a peak's coordinate the energy as a function of theta peaks around the
@@ -2235,126 +2353,5 @@ def continuous_orientations(
             offset = 0.5 * (y0 - y2) / denom
         offset = max(-0.5, min(0.5, offset))
         out[i] = (bin_theta[ti] + offset * (math.pi / n_theta)) % math.pi
-    return out
-```
-
-### `contours_ownership/chain_formation.py:2541-2607` — def `form_chains`
-
-```python
-def form_chains(
-    peaks: List[Dict],
-    endstopped_map,
-    median_wavelength: float,
-    chain_max_gap_factor: float = 2.0,
-    chain_angle_tol: float = 0.3,  # [M2] superseded by co-circularity
-    chain_endstop_max: float = CHAIN_ENDSTOP_MAX,
-    chain_min_peaks: int = 2,
-    orientations: Optional[np.ndarray] = None,
-    integration: Optional[np.ndarray] = None,
-    sfs: Optional[np.ndarray] = None,
-    link_support_min: float = LINK_SUPPORT_MIN,
-) -> List[Tuple[List[int], bool]]:
-    """Group peaks into chains. Returns (chain, is_ring) tuples, each chain
-    being a list of indices into ``peaks`` ordered along the chain. Chains
-    smaller than ``chain_min_peaks`` are dropped. Uses only peak["x"],
-    peak["y"], peak["theta"] (or ``orientations`` when supplied, which is
-    the same length and index-aligned with ``peaks``).
-
-    ``integration``/``sfs`` are the field's integration array and spatial
-    frequencies. When supplied, the link-support rule (LINK_SUPPORT_MIN) is
-    applied; when omitted, only the geometric, corner and end-stop rules
-    gate adjacency, which is the behaviour callers that have no field (unit
-    tests, synthetic peak lists) rely on.
-
-    ``endstopped_map`` is the R-D3 v2 evidence bundle:
-    ``(rel_best, side[, thetas])`` from
-    ``lenses.derived_common.endstopped_map_for(observation)`` —
-    the RAW pre-normalization energy plane and the map's open-side sign,
-    or a plain 4-D raw-energy array (side=None — the chord gate then never
-    rejects), or None (no evidence, nothing rejects). The chord gate
-    follows the R-D3 v2 amendment: matched-orientation evidence floored
-    against the channel's med + 3*MAD_raw with an eps_q backstop; only
-    samples within one chain spacing of an endpoint count; mid-chord
-    claims are ignored; a claim rejects only with its open side facing
-    along the chord toward the other endpoint; subtractive over rejections
-    only.
-
-    This is the ORDINARY path: no occlusion bridging. Junction separation
-    is the SAME structural split `form_chains_detailed` uses (U4/CH-1):
-    `_apply_junction_split` runs on the spanning tree before path
-    decomposition, so a stem terminating on a through-contour is released as
-    its own component rather than stitched into it. Nothing here bridges an
-    occluded gap."""
-    g = _graph_components(
-        peaks,
-        endstopped_map,
-        median_wavelength,
-        chain_max_gap_factor,
-        chain_endstop_max,
-        orientations,
-        integration,
-        sfs,
-        link_support_min,
-    )
-    if g["n"] == 0:
-        return []
-    # [U4 / CH-1] One structural mechanism owns junction separation for BOTH
-    # entry points. Before this, the ordinary path applied a second, local
-    # >120-degree turn cutter inside `_chains_from`, which could not fire on a
-    # 90-degree T-junction and left the two entry points disagreeing.
-    tree, keys, _cuts, cut_keys = _apply_junction_split(g)
-    closure_keys = set(g.get("geo_keys", ())) - cut_keys
-    comps = _components_of(tree, g["n"], keep_isolated=True)
-    return _chains_from(
-        g, comps, tree, keys, chain_min_peaks, closure_keys=closure_keys
-    )
-```
-
-### `contours_ownership/chain_polylines.py:573-586` — def `chain_is_closed`
-
-```python
-def chain_is_closed(det: Any) -> bool:
-    """Whether a PEAK_CHAIN detection reports itself as a closed ring.
-
-    The flag is the chain's OWN closure slot (slot 3 of the six PEAK_CHAIN
-    slots), measured by the chain lens from the total turning of the chain
-    (the Hopf Umlaufsatz test). It is not inferred from a region.
-    """
-    try:
-        q = det.sigma.quantized
-        if len(q) < 4:
-            return False
-        return float(q[3]) >= 0.5
-    except Exception:
-        return False
-```
-
-### `contours_ownership/chain_polylines.py:589-613` — def `chain_polylines`
-
-```python
-def chain_polylines(
-    dets: Optional[List[Any]],
-    anchor_positions: Optional[Dict[Any, Any]],
-    with_closure: bool = False,
-) -> Dict[Any, Any]:
-    """anchor -> ordered polyline, one per PEAK_CHAIN (a contour FRAGMENT).
-
-    The chain's member order IS the polyline's order, so the polyline is
-    determined by the field rather than by a drawing routine, and the chain's
-    own closure slot says whether it is a ring. There is no region, no chord
-    envelope and no entity here: a fragment is what it is.
-
-    `with_closure=True` returns `anchor -> (polyline, closed)`.
-    """
-    out: Dict[Any, Any] = {}
-    for det in (dets or ()):
-        pts = chain_polyline(det, anchor_positions)
-        if not pts:
-            continue
-        closed = chain_is_closed(det)
-        if with_closure:
-            out[det.alpha] = (close_polyline(pts, closed), closed)
-        else:
-            out[det.alpha] = pts
     return out
 ```

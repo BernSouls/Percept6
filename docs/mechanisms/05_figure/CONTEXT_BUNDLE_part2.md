@@ -32,7 +32,7 @@
         #:    are never mutated).  The correspondence/memory APIs
 ```
 
-### caller `orchestrator/runner.py:2751-2779` (references `filter_seed_points`)
+### caller `orchestrator/runner.py:2759-2787` (references `filter_seed_points`)
 
 ```python
         if _attn is None:
@@ -66,7 +66,7 @@
         # front (before every early return): it is re-added below
 ```
 
-### caller `orchestrator/runner.py:2815-2843` (references `_fuse_gain`)
+### caller `orchestrator/runner.py:2823-2851` (references `_fuse_gain`)
 
 ```python
                 if np.ndim(prev) == 3 else _to_u8(prev)
@@ -100,7 +100,7 @@
                 _edges.append(_dorsal.OrdinalEdge(
 ```
 
-### caller `scripts/inspect_channels.py:1138-1166` (references `build_figure`)
+### caller `scripts/inspect_channels.py:1141-1169` (references `build_figure`)
 
 ```python
     out = Path(outdir) / f"consensus_{tag}_t{t:04d}.png"
@@ -134,7 +134,7 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir,
             seed_source = "none"
 ```
 
-### caller `scripts/inspect_channels.py:1177-1205` (references `place_capture_rate`)
+### caller `scripts/inspect_channels.py:1180-1208` (references `place_capture_rate`)
 
 ```python
         F = _FR2()
@@ -168,7 +168,7 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir,
     ax = axes[1]
 ```
 
-### caller `scripts/inspect_channels.py:1225-1253` (references `mask_bbox`)
+### caller `scripts/inspect_channels.py:1228-1256` (references `mask_bbox`)
 
 ```python
     ax.set_xlim(0, img.shape[1]); ax.set_ylim(img.shape[0], 0)

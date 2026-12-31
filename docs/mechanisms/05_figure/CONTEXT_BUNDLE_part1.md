@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 0c4891b994819ae7fbf3afe1fa25c3842e7dc3dc  (commit date 2026-12-31)
+HEAD: 2e75ab03573f76ba480b02f2cde24ce7875bdac2  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -24,11 +24,11 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 10: `ext:consensus/consensus.py:CAUSE_TEXTURE_ONLY`
 - block 11: `ext:enclosure/enclosure.py:_enclosure_map`
 - block 12: `caller:orchestrator/runner.py:551`
-- block 13: `caller:orchestrator/runner.py:2751`
-- block 14: `caller:orchestrator/runner.py:2815`
-- block 15: `caller:scripts/inspect_channels.py:1138`
-- block 16: `caller:scripts/inspect_channels.py:1177`
-- block 17: `caller:scripts/inspect_channels.py:1225`
+- block 13: `caller:orchestrator/runner.py:2759`
+- block 14: `caller:orchestrator/runner.py:2823`
+- block 15: `caller:scripts/inspect_channels.py:1141`
+- block 16: `caller:scripts/inspect_channels.py:1180`
+- block 17: `caller:scripts/inspect_channels.py:1228`
 - block 18: `caller:scripts/eval_figure_iou.py:15`
 - block 19: `caller:scripts/eval_figure_iou.py:53`
 - block 20: `caller:scripts/eval_figure_iou.py:108`

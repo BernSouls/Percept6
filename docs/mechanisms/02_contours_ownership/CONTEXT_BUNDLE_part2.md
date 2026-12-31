@@ -1,4 +1,4 @@
-### `contours_ownership/chain_formation.py:1-2708`
+### `contours_ownership/chain_formation.py:1-2844`
 
 ```python
 """chain_formation.py -- Step A5 chain formation, standalone.
@@ -52,7 +52,7 @@ Design decisions the spec left open (each is argued in the report):
   D3. End-stop at a sample = max over the spatial-frequency axis of the
       channel whose orientation is the axial mean of theta_A and theta_B.
       [A3#1, corrected] The bank's channel i is centred on ``i * pi /
-      n_theta`` (perception/filters.py builds ``bank.theta = k * pi /
+      n_theta`` (fixed_features/filters.py builds ``bank.theta = k * pi /
       n_theta`` and ``_channel_theta`` in contour_field.py asserts the same),
       so the NEAREST channel to an angle is ``round(theta * n_theta / pi)``,
       not its floor: floor() biased every channel choice half a bin low.
@@ -1074,7 +1074,7 @@ def continuous_orientations(
 
     `complex_` is the field's energy with shape (n_theta, n_sf, H, W) on a
     PI-PERIODIC axis: channel i is centred on ``i * pi / n_theta`` (see
-    perception/filters.py), so the doubled-angle mean below is a DIRECTION on
+    fixed_features/filters.py), so the doubled-angle mean below is a DIRECTION on
     the same pi-periodic axis, which is what the caller folds mod pi anyway.
 
     At a peak's coordinate the energy as a function of theta peaks around the
@@ -1901,6 +1901,14 @@ BRIDGE_MIN_STRENGTH = 0.30
 # read by chain formation itself and never enters a Detection or an identity.
 LAST_BRIDGE_CANDIDATES: List[Dict] = []
 
+# [FIX-6/U3c] T-contact points minted from _split_branches cuts by the
+# last form_chains / form_chains_detailed call (junction-vertex
+# positions, gated by transversality + branch support -- see
+# _t_contacts_from_cuts).  fragment_ownership reads these as occlusion
+# contact evidence when the observation carries no T-junction records
+# of its own.  Reset at every entry point, beside LAST_BRIDGE_CANDIDATES.
+LAST_T_CONTACTS: List[Tuple[float, float]] = []
+
 
 def _apply_junction_split(g: Dict):
     """[U3] Structural junction split on the spanning tree.
@@ -1923,6 +1931,64 @@ def _apply_junction_split(g: Dict):
         cut_keys.add(int(c["junction"]) * n + int(c["branch"]))
         cut_keys.add(int(c["branch"]) * n + int(c["junction"]))
     return tree, keys, cuts, cut_keys
+
+
+def _t_contacts_from_cuts(g: Dict, tree: List[List[int]],
+                          cuts: List[Dict]) -> List[Tuple[float, float]]:
+    """[FIX-6/U3c] T-contact points minted from junction-split cuts.
+
+    A cut stem terminating on the through-contour IS a T-contact at the
+    junction vertex -- but only under evidence, gated two ways:
+
+    * TRANSVERSALITY: the stem direction (junction -> branch) must cross
+      the through chord near-orthogonally, |sin| >= sin(60deg).  (The
+      split's own D2 gate admits sin > 0.574; a contact claim is
+      stronger evidence than a split, so the bar is higher.)
+    * SUPPORT: the released branch piece (its post-cut component) must
+      hold >= 3 peaks -- a lone vertex is a spur, not a stem.
+
+    Returns contact points (x, y) at the junction vertices, sorted.
+    """
+    xl, yl = g["xl"], g["yl"]
+    sin60 = 0.8660254037844386
+    # post-cut component sizes (support of each released branch piece)
+    comp_of: Dict[int, int] = {}
+    comp_size: Dict[int, int] = {}
+    for root, members in _components_of(tree, g["n"], keep_isolated=True).items():
+        comp_size[root] = len(members)
+        for m in members:
+            comp_of[m] = root
+    contacts: List[Tuple[float, float]] = []
+    for c in cuts:
+        v = int(c["junction"]); u = int(c["branch"])
+        if comp_size.get(comp_of.get(u, -1), 0) < 3:
+            continue                    # support floor: spur, not a stem
+        through = c.get("through") or []
+        if len(through) < 2:
+            continue
+        a, b = int(through[0]), int(through[1])
+        # through chord direction (difference of unit edge vectors)
+        tax, tay = xl[a] - xl[v], yl[a] - yl[v]
+        tbx, tby = xl[b] - xl[v], yl[b] - yl[v]
+        na = math.hypot(tax, tay); nb = math.hypot(tbx, tby)
+        if na < 1e-9 or nb < 1e-9:
+            continue
+        chx = tax / na - tbx / nb
+        chy = tay / na - tby / nb
+        cn = math.hypot(chx, chy)
+        if cn < 1e-9:
+            continue
+        chx, chy = chx / cn, chy / cn
+        sx, sy = xl[u] - xl[v], yl[u] - yl[v]
+        sn = math.hypot(sx, sy)
+        if sn < 1e-9:
+            continue
+        sinang = abs(sx / sn * chy - sy / sn * chx)
+        if sinang < sin60:
+            continue                    # not transversal: no contact claim
+        contacts.append((float(xl[v]), float(yl[v])))
+    contacts.sort()
+    return contacts
 
 
 def _axial(x: float) -> float:
@@ -1997,6 +2063,15 @@ def _split_branches(g: Dict):
     made. That is the same cycle check the bridge step needs, applied here so
     junction separation is ring-safe by construction.
 
+    [D2] Two further termination gates, both scale-aware: the branch must
+    meet the junction near-ORTHOGONALLY to the through chord (within
+    cos35deg of perpendicular -- a shallow fork is a Y, not a T, and stays
+    attached), and its first vertex must lie within one median wavelength
+    of the junction (a farther branch is a separate contour whose tree
+    link merely passes this vertex). The bridge search radius in
+    `_find_bridges` is likewise per-pair scale-aware (reach extends to
+    the chord midpoint plus a wavelength for wide gaps).
+
     [U4.3 measured, refuted] An end-to-end-fold pass (turn > 2*pi/3 gated on
     a transversal bar, then additionally on candidate degree, then with an
     orientation-chosen cut side) was built and measured: E3 stayed 0/8 in all
@@ -2055,8 +2130,42 @@ def _split_branches(g: Dict):
             if best is None:
                 continue
             keep = {best[1], best[2]}
+            # [D2] orthogonal branch termination: a branch is only a
+            # TERMINATION (a stem ending on the through-contour) when it
+            # meets the junction near-orthogonally to the THROUGH CHORD.
+            # The chord direction is the difference of the two through
+            # edges' unit vectors (their bisector is degenerate exactly
+            # when the through-pair is straight -- the common T case);
+            # a branch within ~35 deg of that chord line is a shallow
+            # fork (a Y), not a T, and stays attached.  Scale-aware via
+            # the graph's median wavelength: the branch must also REACH
+            # the junction within one wavelength to count as terminating
+            # there (a branch whose first vertex sits farther than wl
+            # from v is a separate contour whose tree link passes near v).
+            _wl = float(g.get("median_wavelength", 0.0) or 0.0)
+            _ta = (xl[best[1]] - xl[v], yl[best[1]] - yl[v])
+            _tb = (xl[best[2]] - xl[v], yl[best[2]] - yl[v])
+            _na = math.hypot(*_ta); _nb = math.hypot(*_tb)
+            _chord = None
+            if _na > 1e-9 and _nb > 1e-9:
+                _dx = _ta[0] / _na - _tb[0] / _nb
+                _dy = _ta[1] / _na - _tb[1] / _nb
+                _dn = math.hypot(_dx, _dy)
+                if _dn > 1e-9:
+                    _chord = (_dx / _dn, _dy / _dn)
             for u in nbrs:
                 if u in keep:
+                    continue
+                # [D2] termination gates (see above): near-orthogonal to
+                # the through chord AND within one wavelength of the
+                # junction.  Either failing leaves the branch attached.
+                _vu = (xl[u] - xl[v], yl[u] - yl[v])
+                _nu = math.hypot(*_vu)
+                if _chord is not None and _nu > 1e-9:
+                    _cos_b = abs((_vu[0] * _chord[0] + _vu[1] * _chord[1]) / _nu)
+                    if _cos_b > 0.8192:      # cos(35 deg): shallow fork
+                        continue
+                if _wl > 0.0 and _nu > _wl:
                     continue
                 # The release must genuinely separate the branch from the
                 # junction; otherwise this vertex closes a cycle.
@@ -2429,148 +2538,15 @@ def _find_bridges(
             if d < wl or d > band:
                 continue
             rel = _relatability((xl[ea], yl[ea]), th[ea], (xl[eb], yl[eb]), th[eb])
-            ta = _nearest_transversal(
-                g, tree, piece_of, ea, pa_id, th[ea], radius, tj_min_angle
-            )
-            tb = _nearest_transversal(
-                g, tree, piece_of, eb, pb_id, th[eb], radius, tj_min_angle
-            )
-            same_bar = bool(ta is not None and tb is not None and ta[3] == tb[3])
-            ca = (
-                0.0
-                if ta is None
-                else max(0.0, 1.0 - ta[0] / radius)
-                * ((-ta[1] - tj_min_angle) / (math.pi / 2.0 - tj_min_angle))
-            )
-            cb = (
-                0.0
-                if tb is None
-                else max(0.0, 1.0 - tb[0] / radius)
-                * ((-tb[1] - tj_min_angle) / (math.pi / 2.0 - tj_min_angle))
-            )
-            ca = min(1.0, max(0.0, ca))
-            cb = min(1.0, max(0.0, cb))
-            grade_rel = (
-                max(0.0, 1.0 - rel["err"] / relat_tol)
-                if math.isfinite(rel["err"])
-                else 0.0
-            )
-            # [A3#13] only form_chains_detailed sets g["curv"]; a direct
-            # _find_bridges caller raised KeyError.
-            curv = g.get("curv", {})
-            ka, kb = curv.get(ea, 0.0), curv.get(eb, 0.0)
-            if abs(ka) + abs(kb) > 1e-12:
-                grade_curv = 1.0 - abs(ka - kb) / (abs(ka) + abs(kb))
-            else:
-                grade_curv = 1.0
-            strength = grade_rel * ca * cb * grade_curv
-            reason = None
-            if not math.isfinite(rel["err"]) or rel["err"] > relat_tol:
-                reason = "not_relatable"
-            elif ta is None or tb is None:
-                reason = "no_transversal_bar"
-            elif not same_bar:
-                reason = "bar_differs"
-            elif strength < min_strength:
-                reason = "weak"
-            cands.append(
-                dict(
-                    a=int(ea),
-                    b=int(eb),
-                    piece_a=int(pa_id),
-                    piece_b=int(pb_id),
-                    d_px=float(d),
-                    d_wl=float(d / wl),
-                    relat_err=None
-                    if not math.isfinite(rel["err"])
-                    else float(rel["err"]),
-                    R_px=None if not math.isfinite(rel["R"]) else float(rel["R"]),
-                    bar_piece=None if not same_bar else int(ta[3]),
-                    bar_a=None
-                    if ta is None
-                    else [int(ta[2]), float(ta[0] / wl), math.degrees(-ta[1])],
-                    bar_b=None
-                    if tb is None
-                    else [int(tb[2]), float(tb[0] / wl), math.degrees(-tb[1])],
-                    grade_rel=float(grade_rel),
-                    grade_a=float(ca),
-                    grade_b=float(cb),
-                    grade_curv=float(grade_curv),
-                    strength=float(strength),
-                    accepted=reason is None,
-                    reason=reason,
-                )
-            )
-    # Deterministic greedy acceptance: strongest first, then (a, b). One
-    # bridge per end, so no vertex ever gains a second link.
-    cands.sort(key=lambda c: (-c["strength"], c["a"], c["b"]))
-    used: Set[int] = set()
-    accepted: List[Dict] = []
-    # [A3#4] "one bridge per end" does NOT prevent a cycle: two bridges can join
-    # the same pair of pieces, or three pieces can be joined in a loop. The
-    # resulting cyclic "forest" made `_subtree_adj` walk back into main and
-    # `_decompose_paths` recurse on essentially the same graph (RecursionError).
-    # A union-find over the PIECES refuses a bridge that would close a cycle.
-    puf: Dict[int, int] = {pid: pid for pid in pieces}
-
-    def pfind(x: int) -> int:
-        while puf[x] != x:
-            puf[x] = puf[puf[x]]
-            x = puf[x]
-        return x
-
-    for c in cands:
-        if not c["accepted"]:
-            continue
-        if c["a"] in used or c["b"] in used:
-            c["accepted"] = False
-            c["reason"] = "end_already_bridged"
-            continue
-        ra, rb = pfind(c["piece_a"]), pfind(c["piece_b"])
-        if ra == rb:
-            c["accepted"] = False
-            c["reason"] = "would_close_cycle"
-            continue
-        puf[max(ra, rb)] = min(ra, rb)
-        used.add(c["a"])
-        used.add(c["b"])
-        accepted.append(c)
-    accepted.sort(key=lambda c: (c["a"], c["b"]))
-    # [Part 4] amodal-bridge metadata sidecar DELETED (was opt-in
-    # ``enable_amodal_bridges``: candidates never merged into chains).
-    return accepted, cands
-
-
-def form_chains(
-    peaks: List[Dict],
-    endstopped_map,
-    median_wavelength: float,
-    chain_max_gap_factor: float = 2.0,
-    chain_angle_tol: float = 0.3,  # [M2] superseded by co-circularity
-    chain_endstop_max: float = CHAIN_ENDSTOP_MAX,
-    chain_min_peaks: int = 2,
-    orientations: Optional[np.ndarray] = None,
-    integration: Optional[np.ndarray] = None,
-    sfs: Optional[np.ndarray] = None,
-    link_support_min: float = LINK_SUPPORT_MIN,
-) -> List[Tuple[List[int], bool]]:
-    """Group peaks into chains. Returns (chain, is_ring) tuples, each chain
-    being a list of indices into ``peaks`` ordered along the chain. Chains
-    smaller than ``chain_min_peaks`` are dropped. Uses only peak["x"],
-    peak["y"], peak["theta"] (or ``orientations`` when supplied, which is
-    the same length and index-aligned with ``peaks``).
-
-    ``integration``/``sfs`` are the field's integration array and spatial
-    frequencies. When supplied, the link-support rule (LINK_SUPPORT_MIN) is
-    applied; when omitted, only the geometric, corner and end-stop rules
-    gate adjacency, which is the behaviour callers that have no field (unit
-    tests, synthetic peak lists) rely on.
-
-    ``endstopped_map`` is the R-D3 v2 evidence bundle:
-    ``(rel_best, side[, thetas])`` from
-    ``lenses.derived_common.endstopped_map_for(observation)`` —
-    the RAW pre-normalization energy plane and the map's open-side sign,
-    or a plain 4-D raw-energy array (side=None — the chord gate then never
-    rejects), or None (no evidence, nothing rejects). The chord gate
-    follows the R-D3 v2 amendment: matched-orientation evidence floored
-    against the channel's med + 3*MAD_raw with an eps_q backstop; only
+            # [D2] the transversal-bar search radius is now SCALE-AWARE
+            # per end pair.  The occluder must pass between the two
+            # ends, so the reach must extend at least to the chord
+            # midpoint (d/2) plus a wavelength of margin -- for a wide
+            # gap (the corpus's true hidden gaps are 8-12 wavelengths)
+            # the fixed nominal reach (t_cross_wl * wl = 2 wl) could
+            # never find the bar at all:
+            #   radius_pair = max( radius, 0.5*d + wl )
+            # Tight pairs (d <= 3 wl) keep the nominal reach unchanged.
+            # The grade falloffs below use radius_pair, so a bar's
+            # credit is relative to the reach it was actually found
+            # within.  (Module note above: with tangent contamination

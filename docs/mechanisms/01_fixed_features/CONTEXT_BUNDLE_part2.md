@@ -1,4 +1,4 @@
-### `fixed_features/base.py:1-2540`
+### `fixed_features/base.py:1-2629`
 
 ```python
 """Image lens execution, homeostasis, and polarity measurements."""
@@ -786,6 +786,11 @@ class LensExecutor:
         }
         self.t: int = -1
         self._first_step: bool = True
+        # [B4] the run-level homeostasis switch: `run_all` sets it from its
+        # `update_homeostasis` argument and every emission / manual update
+        # below consults it, so a settle/calibration pass that asks for no
+        # homeostasis update cannot move theta/C/F/M_prev behind its back.
+        self._homeostasis_enabled: bool = True
 
         # Per-anchor history
         self._presence_ema: Dict[Any, float] = defaultdict(float)
@@ -810,22 +815,34 @@ class LensExecutor:
     ) -> Set[Detection]:
         """Measure one presentation, optionally updating anchor presence."""
         self.t = t
+        # [B4] propagate the switch to every emission/manual update below.
+        # [FIX-3] try/finally restore: an exception mid-pass must not
+        # leave homeostasis permanently disabled for later passes; the
+        # previous flag value (the caller's steady state) is restored.
+        _prev_homeo = bool(getattr(self, "_homeostasis_enabled", True))
+        self._homeostasis_enabled = bool(update_homeostasis)
+        try:
+            if update_homeostasis:
+                self._update_presence(S_t, t)
 
-        if update_homeostasis:
-            self._update_presence(S_t, t)
+            detections: Set[Detection] = set()
+            detections.update(self._run_boundary(S_t, obs))
+            detections.update(self._run_contour_fragments(S_t, obs))
+            detections.update(self._run_color(S_t, obs))
+            detections.update(self._run_texture(S_t, obs))
+            detections.update(self._run_position(S_t, obs))
+            detections.update(self._run_onset(S_t))
+            detections.update(self._run_orientation(S_t, obs, anchor_positions))
+            detections.update(self._run_orientation_pol(S_t, obs))
 
-        detections: Set[Detection] = set()
-        detections.update(self._run_boundary(S_t, obs))
-        detections.update(self._run_contour_fragments(S_t, obs))
-        detections.update(self._run_color(S_t, obs))
-        detections.update(self._run_texture(S_t, obs))
-        detections.update(self._run_position(S_t, obs))
-        detections.update(self._run_onset(S_t))
-        detections.update(self._run_orientation(S_t, obs, anchor_positions))
-        detections.update(self._run_orientation_pol(S_t, obs))
-
-        self._first_step = False
-        return detections
+            # [FIX-3] only a homeostasis-updating pass may consume the
+            # first-step state; a coarse settle pass (False) must not
+            # flip it (presence EMA init reads it on the next real pass).
+            if update_homeostasis:
+                self._first_step = False
+            return detections
+        finally:
+            self._homeostasis_enabled = _prev_homeo
 
     # -------------------------------------------------------------------------
     def reset(self) -> None:
@@ -901,6 +918,13 @@ class LensExecutor:
         beta_presence = P.PRESENCE_EMA_BETA
         for u in all_anchors:
             if u in current:
+                # [B4] a first-seen anchor at t=0 is FULLY present, not
+                # (1-beta) present: the first frame is the scene by
+                # definition, and ramping from ~0 made every first-frame
+                # response ride on an accidentally tiny presence weight.
+                if t == 0 and u not in self._presence_prev:
+                    self._presence_ema[u] = 1.0
+                    continue
                 self._presence_ema[u] = (
                     beta_presence * self._presence_ema[u]
                     + (1.0 - beta_presence)
@@ -1046,19 +1070,26 @@ class LensExecutor:
             )
 
         # [PASS 27 IN-PLACE MERGE FIX] Merge base candidate states without overwriting M_prev
-        for idx, ident in enumerate(identities):
-            state["M_prev"][ident] = M_hyst[idx]
+        # [B4] M_prev maintenance is gated on the RUN-level switch, not on
+        # this call's `update_homeostasis`: lenses that pass False here do
+        # their own manual update below (Texture/Orientation) and still
+        # need M_prev written, while a run_all(update_homeostasis=False)
+        # pass (settle coarse/refinement iterations) must leave ALL lens
+        # state untouched.
+        if self._homeostasis_enabled:
+            for idx, ident in enumerate(identities):
+                state["M_prev"][ident] = M_hyst[idx]
 
-        # Bound memory growth over long episodes via FIFO pruning
-        # [Audit] this is insertion-order eviction, NOT LRU: M_prev is
-        # a plain dict and overwriting an existing key does not move
-        # it, so the oldest-INSERTED identities leave first regardless
-        # of recent use.  (Comment corrected; behaviour unchanged.)
-        max_m_prev = getattr(P, "MAX_M_PREV_SIZE", 50000)
-        if len(state["M_prev"]) > max_m_prev:
-            excess = len(state["M_prev"]) - (max_m_prev // 2)
-            for k in list(state["M_prev"].keys())[:excess]:
-                del state["M_prev"][k]
+            # Bound memory growth over long episodes via FIFO pruning
+            # [Audit] this is insertion-order eviction, NOT LRU: M_prev is
+            # a plain dict and overwriting an existing key does not move
+            # it, so the oldest-INSERTED identities leave first regardless
+            # of recent use.  (Comment corrected; behaviour unchanged.)
+            max_m_prev = getattr(P, "MAX_M_PREV_SIZE", 50000)
+            if len(state["M_prev"]) > max_m_prev:
+                excess = len(state["M_prev"]) - (max_m_prev // 2)
+                for k in list(state["M_prev"].keys())[:excess]:
+                    del state["M_prev"][k]
 
         # Optional single-pass homeostatic update
         if update_homeostasis:
@@ -1130,6 +1161,12 @@ class LensExecutor:
             # the node is the same node) for the attachment relation to read.
             object.__setattr__(_fd, "_frag_mid",
                                (float(f["mid"][0]), float(f["mid"][1])))
+            # [B1] the fragment's own place for surround suppression:
+            # without it every fragment of one contour resolves to the
+            # shared parent anchor position and fragments suppress
+            # each other at distance 0.
+            object.__setattr__(_fd, "_place_pos",
+                               (float(f["mid"][0]), float(f["mid"][1])))
             object.__setattr__(_fd, "_frag_host_arc",
                                (float(f["host_arc_start"]), float(f["host_arc_end"])))
             if f.get("tangent") is not None:
@@ -1190,7 +1227,7 @@ class LensExecutor:
             )
             return sigma, (("entity", anchor, 0, "+"),)
 
-        return self._emit("Boundary", responses, anchors, _sig, lambda a: serialize_tuple([serialize_int(1), serialize_value(a)]))
+        return self._emit("Boundary", responses, anchors, _sig, lambda a: serialize_tuple([serialize_int(1), serialize_value(a)]), update_homeostasis=self._homeostasis_enabled)
 
     def _run_color(self, S_t: Any, obs: Any) -> List[Detection]:
         # [AUDIT-B 4.2 FIX â€” WRONG ACCESSOR NAME MADE B8 DEAD.] This probed
@@ -1213,8 +1250,15 @@ class LensExecutor:
 
         responses: List[float] = []
         anchors: List[Any] = []
-        color_bins: List[Tuple[int, int, int, int, int]] = []
-        color_cont: List[Tuple[float, float, float, float, float]] = []
+        color_bins: List[Tuple[int, int, int, int, float]] = []
+        color_cont: List[Tuple[float, float, float, float, Optional[float]]] = []
+        # [B3] ACHROMATIC ABSTENTION: below the front end's own achromatic
+        # threshold (COLOR_ACHROMATIC_EPS on the raw saturation, expressed
+        # in sat_norm units) the hue angle measures noise, not colour.
+        # The hue bin then carries ABSENT and the continuous hue is None
+        # (the graded population reads a None axis as flat/uniform), so
+        # an achromatic surface no longer fabricates a RED/noise hue.
+        _hue_sat_floor = P.COLOR_ACHROMATIC_EPS / P.COLOR_SAT_SCALE
 
         for u in S_t.entity_indices:
             opp = _get_opp(u)
@@ -1225,15 +1269,18 @@ class LensExecutor:
             rg_bin = _q_linear_safe(float(rg_comp), P.COLOR_RG_BINS, -1.0, 1.0)
             by_bin = _q_linear_safe(float(by_comp), P.COLOR_BY_BINS, -1.0, 1.0)
             sat_bin = _q_linear_safe(float(sat_norm), P.COLOR_SAT_BINS, 0.0, 1.0)
-            hue_bin = _q_linear_safe(float(hue), P.COLOR_HUE_BINS, 0.0, 2 * math.pi)
+            _achromatic = float(sat_norm) < _hue_sat_floor
+            hue_bin = (float(ABSENT) if _achromatic
+                       else _q_linear_safe(float(hue), P.COLOR_HUE_BINS, 0.0, 2 * math.pi))
 
             color_bins.append((lum_bin, rg_bin, by_bin, sat_bin, hue_bin))
             # Continuous values feed the graded colour population: sub-bin
             # centres, so the activity vector carries the pre-quantization hue
-            # (circular), saturation and luminance/opponent levels.
+            # (circular), saturation and luminance/opponent levels.  An
+            # achromatic hue abstains as None (see above).
             color_cont.append(
                 (float(lum_comp), float(rg_comp), float(by_comp),
-                 float(sat_norm), float(hue))
+                 float(sat_norm), None if _achromatic else float(hue))
             )
             presence = max(self._presence_ema.get(u, 0.0), EPSILON)
             responses.append(presence * (1.0 + float(sat_norm)))
@@ -1262,7 +1309,7 @@ class LensExecutor:
         def _tb(anchor: Any) -> bytes:
             return serialize_tuple([serialize_int(2), serialize_value(anchor)])
 
-        return self._emit("Color", responses, anchors, _sig, _tb)
+        return self._emit("Color", responses, anchors, _sig, _tb, update_homeostasis=self._homeostasis_enabled)
 
     def _run_color_legacy_rgb(self, S_t: Any, obs: Any) -> List[Detection]:
         if not hasattr(obs, "get_anchor_rgb"):
@@ -1317,7 +1364,7 @@ class LensExecutor:
         def _tb(anchor: Any) -> bytes:
             return serialize_tuple([serialize_int(2), serialize_value(anchor)])
 
-        return self._emit("Color", responses, anchors, _sig, _tb)
+        return self._emit("Color", responses, anchors, _sig, _tb, update_homeostasis=self._homeostasis_enabled)
 
     # -------------------------------------------------------------------------
     # Motion lens â€” velocity & spatiotemporal energy of a single entity
@@ -1468,13 +1515,15 @@ class LensExecutor:
                     if resp >= threshold:
                         z_val = clamp((resp - theta_eff) / (1.0 - theta_eff + EPSILON), 0.0, 1.0)
                         rich_candidates.append((z_val, ident, u, b4_sig))
-                    else:
+                    elif self._homeostasis_enabled:
+                        # [B4] no state writes on a no-update pass
                         M_prev[ident] = 0
 
             rich_candidates.sort(key=lambda x: (-x[0], x[1]))
             selected_rich = rich_candidates[:cap]
             for z_val, ident, u, b4_sig in selected_rich:
-                M_prev[ident] = 1
+                if self._homeostasis_enabled:
+                    M_prev[ident] = 1
                 rich_emitted.append(
                     Detection(
                         k="Texture",
@@ -1488,19 +1537,23 @@ class LensExecutor:
                     )
                 )
 
-        # Unified homeostatic update across all emissions for this channel
-        total_emitted = len(base_emitted) + len(rich_emitted)
-        n_active = max(len(anchors), 1)
-        r_rate = total_emitted / float(n_active)
-        state["r_bar"] = (1.0 - P.KAPPA_R_CHANNEL) * state["r_bar"] + P.KAPPA_R_CHANNEL * r_rate
-        state["theta"] = clamp(
-            state["theta"] + P.KAPPA_CHANNEL_THETA * (state["r_bar"] - P.RHO_CHANNEL_TARGET),
-            P.THETA_CHANNEL_MIN,
-            P.THETA_CHANNEL_MAX,
-        )
-        had_emission = 1.0 if total_emitted > 0 else 0.0
-        state["C"] = (1.0 - P.KAPPA_C_CHANNEL) * state["C"] + P.KAPPA_C_CHANNEL * had_emission
-        state["F"] = P.BETA_F_CHANNEL * state["F"] + (1.0 - P.BETA_F_CHANNEL) * had_emission
+        # [B4] Unified homeostatic update across all emissions for this
+        # channel -- gated on the RUN-level switch, like every other
+        # emission path: a settle pass that asked for no update must not
+        # move theta/C/F through this manual block either.
+        if self._homeostasis_enabled:
+            total_emitted = len(base_emitted) + len(rich_emitted)
+            n_active = max(len(anchors), 1)
+            r_rate = total_emitted / float(n_active)
+            state["r_bar"] = (1.0 - P.KAPPA_R_CHANNEL) * state["r_bar"] + P.KAPPA_R_CHANNEL * r_rate
+            state["theta"] = clamp(
+                state["theta"] + P.KAPPA_CHANNEL_THETA * (state["r_bar"] - P.RHO_CHANNEL_TARGET),
+                P.THETA_CHANNEL_MIN,
+                P.THETA_CHANNEL_MAX,
+            )
+            had_emission = 1.0 if total_emitted > 0 else 0.0
+            state["C"] = (1.0 - P.KAPPA_C_CHANNEL) * state["C"] + P.KAPPA_C_CHANNEL * had_emission
+            state["F"] = P.BETA_F_CHANNEL * state["F"] + (1.0 - P.BETA_F_CHANNEL) * had_emission
 
         return base_emitted + rich_emitted
 
@@ -1510,6 +1563,12 @@ class LensExecutor:
         anchors: List[Any] = []
         pos_bins: List[Tuple[int, int, int]] = []
         positions = {u: obs.get_position(u) for u in S_t.entity_indices}
+        # [FIX-2] drop non-finite positions BEFORE the centroid: one NaN
+        # anchor would poison cx/cy and every dx/dy (clamp -> bin 0).
+        positions = {u: p for u, p in positions.items()
+                     if p is not None and len(p) >= 2
+                     and math.isfinite(float(p[0]))
+                     and math.isfinite(float(p[1]))}
         if not positions:
             return []
         xs = [p[0] for p in positions.values()]
@@ -1519,6 +1578,11 @@ class LensExecutor:
         for u, (x, y, _) in positions.items():
             dx = (x - cx) / (0.5 * max(wx, 1e-6))
             dy = (y - cy) / (0.5 * max(wy, 1e-6))
+            # [FIX-2] a non-finite position is NOT a maximal-negative
+            # offset: clamp(NaN, -1, 1) returns -1.0 (bin 0).  Skip the
+            # anchor instead of fabricating an edge offset vote.
+            if not (math.isfinite(dx) and math.isfinite(dy)):
+                continue
             pos_bins.append((_q_signed(clamp(dx, -1.0, 1.0), max_bins=16),
                              _q_signed(clamp(dy, -1.0, 1.0), max_bins=16), ABSENT))
             responses.append(max(self._presence_ema.get(u, 1.0), EPSILON))
@@ -1534,7 +1598,7 @@ class LensExecutor:
             )
             return sigma, (("entity", anchor, 0, "+"),)
 
-        return self._emit("Position", responses, anchors, _sig, lambda a: serialize_tuple([serialize_int(6), serialize_value(a)]))
+        return self._emit("Position", responses, anchors, _sig, lambda a: serialize_tuple([serialize_int(6), serialize_value(a)]), update_homeostasis=self._homeostasis_enabled)
 
     # -------------------------------------------------------------------------
     # Orientation lens â€” major-axis angle of an elongated region
@@ -1764,7 +1828,8 @@ class LensExecutor:
         # (it is keyed by region), so without this its nodes reached the
         # graph POSITION-LESS -- measured: 45 Orientation place nodes, 27
         # with a position.  A place without a position is not a place.
-        _out7 = self._emit("Orientation", responses, anchors, _sig, _tb)
+        _out7 = self._emit("Orientation", responses, anchors, _sig, _tb,
+                                  update_homeostasis=self._homeostasis_enabled)
         if bool(getattr(P, "FE_PLACE_LAYER", False)):
             _gp = getattr(obs, "get_region_centroid_by_anchor", None)
             for _d7 in _out7:
@@ -1823,8 +1888,11 @@ class LensExecutor:
             peaks = _find_local_peaks(complex_, P.ORIENTATION_MIN_RESPONSE)
             for (it, isf, v) in peaks:
                 spatial_pool = float(pooled[it, isf])
+                # [A5] orientation axis is circular (period pi): wrap
+                # the theta neighbours so it=0 pools {nt-1, 0, 1}
+                # instead of 2 bins (the sf axis keeps clipped edges).
                 cross_channel_pool = float(
-                    pooled[max(0, it - 1):it + 2,
+                    pooled[[(it - 1) % nt, it, (it + 1) % nt],
                            max(0, isf - 1):isf + 2].mean())
                 total_pool = (P.DIVISIVE_W_SPATIAL * spatial_pool
                               + P.DIVISIVE_W_CROSS * cross_channel_pool)
@@ -1855,7 +1923,10 @@ class LensExecutor:
                 on_l = float(g["complex_on"][it, isf]) if "complex_on" in g else max(0.0, ev)
                 off_l = float(g["complex_off"][it, isf]) if "complex_off" in g else max(0.0, -ev)
                 asym = (on_l - off_l) / (on_l + off_l + 1e-6)
-                asym_bin = float(min(7, max(0, int(math.floor(((clamp(asym, -1.0, 1.0) + 1.0) / 2.0) * 8.0)))))
+                # [FIX-2] NaN asym ABSENTs; clamp(NaN,-1,1) would emit
+                # bin 0 (maximal negative asymmetry) from no evidence.
+                asym_bin = (float(ABSENT) if not math.isfinite(asym)
+                            else float(min(7, max(0, int(math.floor(((clamp(asym, -1.0, 1.0) + 1.0) / 2.0) * 8.0))))))
 
                 responses.append(v_norm)
                 raws.append(v)
@@ -1879,7 +1950,9 @@ class LensExecutor:
 
                 # [B3b] Simple path asymmetry is cos(phase)
                 simple_asym = math.cos(phase_rad)
-                simple_asym_bin = float(min(7, max(0, int(math.floor(((clamp(simple_asym, -1.0, 1.0) + 1.0) / 2.0) * 8.0)))))
+                # [FIX-2] same guard: NaN phase -> ABSENT bin, not bin 0.
+                simple_asym_bin = (float(ABSENT) if not math.isfinite(simple_asym)
+                                   else float(min(7, max(0, int(math.floor(((clamp(simple_asym, -1.0, 1.0) + 1.0) / 2.0) * 8.0))))))
 
                 simple_v_norm = amp / (P.DIVISIVE_SIGMA + total_pool)
                 responses.append(simple_v_norm * P.SIMPLE_CELL_GAIN)
@@ -2063,13 +2136,15 @@ class LensExecutor:
                     if resp >= threshold:
                         z_val = clamp((resp - theta_eff) / (1.0 - theta_eff + EPSILON), 0.0, 1.0)
                         rich_candidates.append((z_val, ident, u, b1_sig))
-                    else:
+                    elif self._homeostasis_enabled:
+                        # [B4] no state writes on a no-update pass
                         M_prev[ident] = 0
 
             rich_candidates.sort(key=lambda x: (-x[0], x[1]))
             selected_rich = rich_candidates[:cap]
             for z_val, ident, u, b1_sig in selected_rich:
-                M_prev[ident] = 1
+                if self._homeostasis_enabled:
+                    M_prev[ident] = 1
                 rich_emitted.append(
                     Detection(
                         k="Orientation",
@@ -2096,21 +2171,28 @@ class LensExecutor:
                     serialize_int(int(_it)), serialize_int(int(_isf)),
                     serialize_bytes(str(_kind).encode()),
                 ]))
-        state["M_prev"] = {k: v for k, v in state["M_prev"].items() if k in active_idents}
+        # [B4] gated like every other state write: on a no-update pass
+        # this cleanup would delete the FINE pass's hysteresis memory.
+        if self._homeostasis_enabled:
+            state["M_prev"] = {k: v for k, v in state["M_prev"].items() if k in active_idents}
 
-        # Unified homeostatic update across all emissions for this channel
-        total_emitted = len(base_emitted) + len(rich_emitted)
-        n_active = max(len(anchors), 1)
-        r_rate = total_emitted / float(n_active)
-        state["r_bar"] = (1.0 - P.KAPPA_R_CHANNEL) * state["r_bar"] + P.KAPPA_R_CHANNEL * r_rate
-        state["theta"] = clamp(
-            state["theta"] + P.KAPPA_CHANNEL_THETA * (state["r_bar"] - P.RHO_CHANNEL_TARGET),
-            P.THETA_CHANNEL_MIN,
-            P.THETA_CHANNEL_MAX,
-        )
-        had_emission = 1.0 if total_emitted > 0 else 0.0
-        state["C"] = (1.0 - P.KAPPA_C_CHANNEL) * state["C"] + P.KAPPA_C_CHANNEL * had_emission
-        state["F"] = P.BETA_F_CHANNEL * state["F"] + (1.0 - P.BETA_F_CHANNEL) * had_emission
+        # [B4] Unified homeostatic update across all emissions for this
+        # channel -- gated on the RUN-level switch, like every other
+        # emission path: a settle pass that asked for no update must not
+        # move theta/C/F through this manual block either.
+        if self._homeostasis_enabled:
+            total_emitted = len(base_emitted) + len(rich_emitted)
+            n_active = max(len(anchors), 1)
+            r_rate = total_emitted / float(n_active)
+            state["r_bar"] = (1.0 - P.KAPPA_R_CHANNEL) * state["r_bar"] + P.KAPPA_R_CHANNEL * r_rate
+            state["theta"] = clamp(
+                state["theta"] + P.KAPPA_CHANNEL_THETA * (state["r_bar"] - P.RHO_CHANNEL_TARGET),
+                P.THETA_CHANNEL_MIN,
+                P.THETA_CHANNEL_MAX,
+            )
+            had_emission = 1.0 if total_emitted > 0 else 0.0
+            state["C"] = (1.0 - P.KAPPA_C_CHANNEL) * state["C"] + P.KAPPA_C_CHANNEL * had_emission
+            state["F"] = P.BETA_F_CHANNEL * state["F"] + (1.0 - P.BETA_F_CHANNEL) * had_emission
 
         # [MISSION 6] THE WRITER FIX, under the same dark flag.
         #
@@ -2192,7 +2274,7 @@ class LensExecutor:
         responses: List[float] = []
         anchors: List[Any] = []
         pol_bins: List[Tuple[int, int, int, int]] = []
-        pol_cont: List[Tuple[float, float, float, float]] = []
+        pol_cont: List[Tuple[float, float, Optional[float], float]] = []
 
         for u in S_t.entity_indices:
             # [Gradient gate] Same gate, same anchors as _run_orientation.
@@ -2240,8 +2322,14 @@ class LensExecutor:
             # four slots: the axial orientation in radians, the elongation
             # level, the position class and the SIGNED polarity (the
             # 3-class categorical stays the lookup key).
+            # [B6d] an ABSTAINED anchor class passes None here, not
+            # float(ABSENT): -1e9 clamped into the slot span fabricated
+            # an edge-peaked population; None abstains flat (the bins
+            # path above still carries the ABSENT sentinel).
             pol_cont.append((float(angle % math.pi), float(elong_norm),
-                             float(anchor_bin), float(polarity_signed)))
+                             None if anchor_bin == ABSENT
+                             else float(anchor_bin),
+                             float(polarity_signed)))
 
         if not responses:
             return []
@@ -2270,6 +2358,7 @@ class LensExecutor:
         return self._emit(
             "OrientationPol", responses, anchors, _sig,
             lambda a: serialize_tuple([serialize_int(9), serialize_value(a)]),
+            update_homeostasis=self._homeostasis_enabled,
         )
 
 
@@ -2312,7 +2401,7 @@ class LensExecutor:
         def _tb(anchor: Any) -> bytes:
             return serialize_tuple([serialize_int(7), serialize_value(anchor)])
 
-        return self._emit("Onset", responses, anchors, _sig, _tb)
+        return self._emit("Onset", responses, anchors, _sig, _tb, update_homeostasis=self._homeostasis_enabled)
 
 
 
@@ -2386,130 +2475,3 @@ class PolarityLens:
             # KEY. The population carries the signed value, so two
             # polarities that fall in the same class but at different
             # strengths are no longer identical.
-            pop = population_from_values("POLARITY", (signed_polarity,))
-            sigma = TypedSignature(
-                kind="CANONICAL",
-                class_="POLARITY",
-                relation="LUMINANCE_POLARITY",
-                quantized=_pol_slots,
-                population=pop,
-            )
-            emitted.append(Detection(
-                k="Polarity",
-                source_layer=1,
-                scale=0,
-                sigma=sigma,
-                alpha=anchor,
-                z=1.0,
-                t=t,
-                rho=(("entity", anchor, 0, "+"),)))
-
-        self._emitted_total += len(emitted)
-        return emitted
-
-    @staticmethod
-    def _field_quadrature_at(simple, anchor_positions, anchor):
-        """[M57 / 3.9] The field's even channel at the anchor's SUB-PIXEL position, ON/OFF split.
-
-        `simple` is (n_theta, n_sf, n_phase, H, W) with phase 0 the EVEN (cosine) channel.
-        The value returned per channel is the bilinear sample at the anchor's exact (x, y) --
-        not the nearest pixel: an anchor whose position is 10.6 is read at 10.6, so a node that
-        slides across a pixel boundary does not change its polarity.
-
-        The ON and OFF halves are the positive and negative parts of that sample, summed over
-        (theta, sf): `{"simple": even, "on": ..., "off": ...}`.  `_anchor_polarity` uses the
-        split when it is present and falls back to the signed mean when it is not, so a caller
-        that hands it a bare `simple` array (the older entry shape) still works.
-        """
-        if simple is None:
-            return None
-        pos = (anchor_positions or {}).get(anchor)
-        if pos is None or len(pos) < 2:
-            return None
-        try:
-            arr = simple if getattr(simple, "ndim", 0) == 5 else np.asarray(simple)
-            if arr.ndim != 5 or arr.shape[2] < 1:
-                return None
-            h, w = arr.shape[-2], arr.shape[-1]
-            fx, fy = float(pos[0]), float(pos[1])
-            if not (np.isfinite(fx) and np.isfinite(fy)):
-                return None
-            x0 = int(math.floor(fx))
-            y0 = int(math.floor(fy))
-            if not (0 <= x0 < w and 0 <= y0 < h):
-                return None
-            x1 = min(w - 1, x0 + 1)
-            y1 = min(h - 1, y0 + 1)
-            ax = fx - x0
-            ay = fy - y0
-            even_plane = np.asarray(arr[:, :, 0, :, :], dtype=np.float64)
-            v = (even_plane[:, :, y0, x0] * (1.0 - ax) * (1.0 - ay)
-                 + even_plane[:, :, y0, x1] * ax * (1.0 - ay)
-                 + even_plane[:, :, y1, x0] * (1.0 - ax) * ay
-                 + even_plane[:, :, y1, x1] * ax * ay)
-            on = float(np.maximum(v, 0.0).sum())
-            off = float(np.maximum(-v, 0.0).sum())
-            return {"simple": v.reshape(1, v.size, 1), "on": on, "off": off,
-                    "polarity_split": ((on - off) / (on + off)) if (on + off) > 1e-12 else 0.0}
-        except Exception:
-            return None
-
-    @staticmethod
-    def _anchor_polarity(g):
-        """[TIER-1 Fix A] The polarity of an anchor: the 3-class LOOKUP KEY
-        plus the SIGNED continuous value behind it.
-
-        Returns (class, signed): class 0 = OFF-dominant, 1 = balanced,
-        2 = ON-dominant; signed is the magnitude-weighted mean of the even
-        Gabor channel over its rms, in [-1, 1]. The class is the index; the
-        signed value is the MEASUREMENT, and it is what the population code
-        carries -- two polarities in the same class but of different
-        strength are no longer identical.
-        """
-        simple = g.get("simple")
-        if simple is None or simple.size == 0:
-            return 1, 0.0
-        # [V9.3 CORRECTION] The array is (n_theta, n_sf, n_phase) with
-        # n_phase == 2 (phases 0 and pi/2), NOT (n_theta, n_sf, 2) as
-        # the original fix text claimed. Both happen to index the same
-        # way -- `simple[:, :, 0]` is the even (cosine) channel -- but
-        # the shape claim was wrong and would mislead anyone writing a
-        # guard. See B.6 (`r["gabor_simple"] = simple[:, :, :, cy, cx]`
-        # over a 5-D `simple`) and B.3 (`phases = (0.0, pi/2)`).
-        even = np.asarray(simple[:, :, 0], dtype=np.float32).ravel()
-        weights = np.abs(even)
-        total_w = float(weights.sum())
-        if total_w < 1e-9:
-            return 1, 0.0
-        mean_signed = float((even * weights).sum() / total_w)
-        rms = float(np.sqrt((even ** 2).mean())) + 1e-9
-        normalized = mean_signed / rms
-        # [M57 / 3.9] WHEN THE CALLER HANDS BOTH HALVES, THE SIGNED VALUE IS THE SPLIT.
-        # `_field_quadrature_at` separates the ON and OFF evidence before combining it:
-        #   (ON - OFF) / (ON + OFF),
-        # which is the quantity the `POLARITY` slot declares (0 OFF-dominant, 1 balanced,
-        # 2 ON-dominant).  The mean-over-rms above stays as the fallback for a caller that
-        # hands a bare `simple` array, and the two agree in sign by construction (the split is
-        # the same sum with its two halves kept apart).
-        _split = g.get("polarity_split") if isinstance(g, dict) else None
-        if _split is not None:
-            # [Audit-2] a bool or non-finite split is NO measurement,
-            # never a verdict: min/max clamping would silently turn
-            # NaN into -1.0 (strong OFF-dominant) and +inf into +1.0.
-            if isinstance(_split, bool):
-                return 1, 0.0
-            try:
-                _split_f = float(_split)
-            except (TypeError, ValueError):
-                return 1, 0.0
-            if not math.isfinite(_split_f):
-                return 1, 0.0
-            normalized = _split_f
-        # [Audit-2] the fallback ratio can also be non-finite (a NaN/inf
-        # sample in `simple`): abstain-balanced, never a clamped verdict.
-        if not math.isfinite(normalized):
-            return 1, 0.0
-        # [Audit] the POLARITY axis is declared [-1, 1]: the
-        # |even|-weighted mean over the unweighted rms can exceed it
-        # on spiky arrays (one dominant sample), and a hand-built
-        # polarity_split need not be in range either -- clamp both

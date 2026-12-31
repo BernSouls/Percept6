@@ -1,12 +1,12 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: 0c4891b994819ae7fbf3afe1fa25c3842e7dc3dc  (commit date 2026-12-31)
+HEAD: 2e75ab03573f76ba480b02f2cde24ce7875bdac2  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `enclosure/__init__.py` (0 lines)
 - `enclosure/enclosure.py` (303 lines)
-- `enclosure/interior_field.py` (535 lines)
+- `enclosure/interior_field.py` (541 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -33,22 +33,23 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 18: `ext:fixed_features/filters.py:luminance_adapt`
 - block 19: `ext:fixed_features/filters.py:opponent_channels`
 - block 20: `caller:orchestrator/runner.py:1627`
-- block 21: `caller:orchestrator/runner.py:2704`
-- block 22: `caller:orchestrator/runner.py:2776`
+- block 21: `caller:orchestrator/runner.py:2712`
+- block 22: `caller:orchestrator/runner.py:2784`
 - block 23: `caller:scripts/eval_figure_iou.py:55`
 - block 24: `caller:scripts/eval_figure_iou.py:119`
 - block 25: `caller:scripts/make_xray_z8b.py:20`
 - block 26: `caller:scripts/make_xray_z8b.py:128`
 - block 27: `caller:scripts/make_xray_z8b.py:424`
-- block 28: `caller:contours_ownership/fragment_ownership.py:279`
-- block 29: `caller:contours_ownership/fragment_ownership.py:592`
-- block 30: `caller:figure/figure.py:47`
-- block 31: `caller:figure/figure.py:92`
-- block 32: `caller:figure/figure.py:409`
-- block 33: `caller:fixed_features/v4.py:13`
-- block 34: `caller:fixed_features/v4.py:336`
-- block 35: `caller:fixed_features/v4.py:372`
-- block 36: `__PINS__`
+- block 28: `caller:contours_ownership/fragment_ownership.py:268`
+- block 29: `caller:contours_ownership/fragment_ownership.py:313`
+- block 30: `caller:contours_ownership/fragment_ownership.py:690`
+- block 31: `caller:figure/figure.py:47`
+- block 32: `caller:figure/figure.py:92`
+- block 33: `caller:figure/figure.py:409`
+- block 34: `caller:fixed_features/v4.py:13`
+- block 35: `caller:fixed_features/v4.py:340`
+- block 36: `caller:fixed_features/v4.py:383`
+- block 37: `__PINS__`
 
 ### `enclosure/__init__.py:1-0`
 
@@ -365,7 +366,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
 
 ```
 
-### `enclosure/interior_field.py:1-535`
+### `enclosure/interior_field.py:1-541`
 
 ```python
 """perception/interior_field.py -- bounded-diffusion interior/exterior field.
@@ -738,7 +739,13 @@ def ownership_from_enclosure(field: Dict[str, np.ndarray],
     nx, ny = nx / nrm, ny / nrm
     plus = _bilinear(interior, y + ny * p, x + nx * p)
     minus = _bilinear(interior, y - ny * p, x - nx * p)
-    return float(max(-1.0, min(1.0, (plus - minus) * 2.0)))
+    diff = (plus - minus) * 2.0
+    # [A2] propagate non-finite evidence as NaN instead of clamping it
+    # to a fabricated +1.0 vote; the sole caller (_enclosure_cue)
+    # abstains per-probe on non-finite values.
+    if not math.isfinite(diff):
+        return float("nan")
+    return float(max(-1.0, min(1.0, diff)))
 
 
 def interior_weighted_sample(
@@ -960,7 +967,7 @@ class BoundaryLayers:
     periodic_mask: Optional[np.ndarray] = None
 ```
 
-### `contours_ownership/chain_flanks.py:107-146` — def `planes_from_rgb`
+### `contours_ownership/chain_flanks.py:126-165` — def `planes_from_rgb`
 
 ```python
 def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[str, Any]]:
@@ -1071,7 +1078,7 @@ INTERIOR_TEXTURE_BARRIER = True
 INTERIOR_WORK_SIZE: int = 64
 ```
 
-### `fixed_features/filters.py:34-51` — def `luminance_adapt`
+### `fixed_features/filters.py:38-55` — def `luminance_adapt`
 
 ```python
 def luminance_adapt(lum: np.ndarray) -> np.ndarray:
@@ -1094,7 +1101,7 @@ def luminance_adapt(lum: np.ndarray) -> np.ndarray:
     return (lum / (lum + P.LUM_ADAPT_L0 + P.LUM_ADAPT_A * lbar + _TINY)).astype(np.float32)
 ```
 
-### `fixed_features/filters.py:73-97` — def `opponent_channels`
+### `fixed_features/filters.py:77-101` — def `opponent_channels`
 
 ```python
 def opponent_channels(rgb, *, linear_chroma: bool = True):
@@ -1158,7 +1165,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             _img = getattr(self, "_image", None)
 ```
 
-### caller `orchestrator/runner.py:2704-2732` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:2712-2740` (references `_enclosure_map`)
 
 ```python
             _claimed_n.add(_bn)
@@ -1192,7 +1199,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             snap, prev_pos, cur_pos, getattr(self, "_last_ego_T", None))
 ```
 
-### caller `orchestrator/runner.py:2776-2804` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:2784-2812` (references `_enclosure_map`)
 
 ```python
         # sidecar companions are DELETED (dead/metadata-only or a
@@ -1396,7 +1403,41 @@ def render_enclosure_strip():
     scenes = {}
 ```
 
-### caller `contours_ownership/fragment_ownership.py:279-307` (references `interior_field`)
+### caller `contours_ownership/fragment_ownership.py:268-296` (references `interior_field_for`)
+
+```python
+        return None
+    sfs = field.get("sfs")
+    if sfs is None:
+        return None
+    arr = np.asarray(sfs, dtype=np.float64).ravel()
+    if arr.size == 0:
+        return None
+    wl = float(np.median(1.0 / np.maximum(arr, 1e-6)))
+    if not math.isfinite(wl) or wl <= 0.0:
+        return None
+    return wl
+
+
+#: [A3] enclosure-field availability, recorded once: the producer used
+#: to swallow a failed `interior_field_for` import silently (interior =
+#: None looked identical to a genuinely flat field).  We now warn once
+#: and carry the outcome so callers/tests can tell "no enclosure
+#: evidence available" from "enclosure evidence says flat".
+_ENCLOSURE_AVAILABLE: Optional[bool] = None
+_ENCLOSURE_WARNED = False
+
+
+def enclosure_available() -> Optional[bool]:
+    """True/False once the interior field import was attempted; None before."""
+    return _ENCLOSURE_AVAILABLE
+
+
+def _note_enclosure_import(ok: bool) -> None:
+    global _ENCLOSURE_AVAILABLE, _ENCLOSURE_WARNED
+```
+
+### caller `contours_ownership/fragment_ownership.py:313-341` (references `interior_field`)
 
 ```python
 
@@ -1422,15 +1463,15 @@ def _enclosure_cue(field: Optional[Dict[str, np.ndarray]],
     for k, scale in enumerate(probes):
         probe = float(P.INTERIOR_PROBE_PX) * float(scale)
         v = ownership_from_enclosure(field, point, normal, probe=probe)
+        # [A2] non-finite probe values abstain (their weight leaves the
+        # denominator too); all probes non-finite -> None non-vote
+        # below, never a fabricated +1.0 from clamping NaN.
+        if v is None or not math.isfinite(float(v)):
+            continue
         w = 1.0 / (k + 1.0)
-        num += w * float(v)
-        den += w
-    if den <= 1e-12:
-        return None
-    return max(-1.0, min(1.0, num / den))
 ```
 
-### caller `contours_ownership/fragment_ownership.py:592-620` (references `interior_field`)
+### caller `contours_ownership/fragment_ownership.py:690-718` (references `interior_field`)
 
 ```python
       the owner is on when ``signed > 0``.
@@ -1449,7 +1490,10 @@ def _enclosure_cue(field: Optional[Dict[str, np.ndarray]],
     try:
         from enclosure.interior_field import interior_field_for
         interior = interior_field_for(observation, luminance=lum)
+        _note_enclosure_import(True)
     except Exception:
+        # [A3] warn-once + recorded flag instead of silent swallow.
+        _note_enclosure_import(False)
         interior = None
     median_wl = _median_wavelength(observation)
     if median_wl is None or median_wl <= 0.0:
@@ -1459,9 +1503,6 @@ def _enclosure_cue(field: Optional[Dict[str, np.ndarray]],
     tjs = _t_junctions(observation, t_junction_positions)
     junction_radius = float(P.BO_PARTNER_RADIUS_SCALE) * offset
     weights = _weights()
-
-    fragments: List[Dict[str, Any]] = []
-    for det in sorted(chain_dets, key=_detection_sort_key):
 ```
 
 ### caller `figure/figure.py:47-75` (references `_diffuse_enclosure`)
@@ -1600,7 +1641,7 @@ from fixed_features.derived_base import (  # noqa: F401
 _SURFACE_SPEC = {s.name: s for s in POPULATION_SLOTS["SURFACE_PATCH"]}
 ```
 
-### caller `fixed_features/v4.py:336-364` (references `interior_weighted_sample`)
+### caller `fixed_features/v4.py:340-368` (references `interior_weighted_sample`)
 
 ```python
     Returns None when there is no field/planes; a per-key None means that
@@ -1625,16 +1666,16 @@ _SURFACE_SPEC = {s.name: s for s in POPULATION_SLOTS["SURFACE_PATCH"]}
     ts = _s("hue_sin")
     tex = _s("tex")
     hue: Optional[float] = None
-    if tc is not None and ts is not None and (abs(tc) + abs(ts)) > 1e-12:
-        hue = float(math.atan2(ts, tc) % (2.0 * math.pi))
-    return {"lum": lum, "sat": sat, "hue": hue, "tex": tex}
-
-
-def _symmetry_measurements(pts):
-    """The symmetry SCORE and the symmetry AXIS ANGLE of a closed outline.
+    # [B3] ACHROMATIC ABSTENTION: the hue is claimed only when the pooled
+    # CHROMA itself is above the opponent planes' quantization-noise
+    # floor (~0.01 in rg/by units, about 2.5 levels at 8 bits) and the
+    # pooled opponent vector does not vanish.  Below the floor the
+    # angle is atan2(noise) -- unmeasured, so hue stays None.
+    if (tc is not None and ts is not None and sat is not None
+            and sat > _POOLED_HUE_SAT_FLOOR
 ```
 
-### caller `fixed_features/v4.py:372-400` (references `_chamfer`)
+### caller `fixed_features/v4.py:383-411` (references `_chamfer`)
 
 ```python
     over the axes is below P.SYM_ISOTROPIC_SPREAD): there is no preferred
@@ -1662,7 +1703,7 @@ def _symmetry_measurements(pts):
 def _region_shape_measurements(poly, observation, closed):
     """The CONTINUOUS measurements behind the REGION_SHAPE slots.
 
-    polyline_shape_descriptor (lenses/derived_common.py) returns
+    polyline_shape_descriptor (fixed_features/derived_common.py) returns
     only the BINS; the graded code needs the pre-quantisation values, so
     they are recomputed here from the SAME polyline with the SAME formulas
     (the curvature histogram, the shoelace area and the elongation

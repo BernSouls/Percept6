@@ -1,3 +1,152 @@
+            # at occluder boundaries, 0 accepted bridges remains the
+            # expected, non-fabricating outcome -- this widens the
+            # SEARCH, not the acceptance.)
+            radius_pair = max(radius, 0.5 * d + wl)
+            ta = _nearest_transversal(
+                g, tree, piece_of, ea, pa_id, th[ea], radius_pair, tj_min_angle
+            )
+            tb = _nearest_transversal(
+                g, tree, piece_of, eb, pb_id, th[eb], radius_pair, tj_min_angle
+            )
+            same_bar = bool(ta is not None and tb is not None and ta[3] == tb[3])
+            ca = (
+                0.0
+                if ta is None
+                else max(0.0, 1.0 - ta[0] / radius_pair)
+                * ((-ta[1] - tj_min_angle) / (math.pi / 2.0 - tj_min_angle))
+            )
+            cb = (
+                0.0
+                if tb is None
+                else max(0.0, 1.0 - tb[0] / radius_pair)
+                * ((-tb[1] - tj_min_angle) / (math.pi / 2.0 - tj_min_angle))
+            )
+            ca = min(1.0, max(0.0, ca))
+            cb = min(1.0, max(0.0, cb))
+            grade_rel = (
+                max(0.0, 1.0 - rel["err"] / relat_tol)
+                if math.isfinite(rel["err"])
+                else 0.0
+            )
+            # [A3#13] only form_chains_detailed sets g["curv"]; a direct
+            # _find_bridges caller raised KeyError.
+            curv = g.get("curv", {})
+            ka, kb = curv.get(ea, 0.0), curv.get(eb, 0.0)
+            if abs(ka) + abs(kb) > 1e-12:
+                grade_curv = 1.0 - abs(ka - kb) / (abs(ka) + abs(kb))
+            else:
+                grade_curv = 1.0
+            strength = grade_rel * ca * cb * grade_curv
+            reason = None
+            if not math.isfinite(rel["err"]) or rel["err"] > relat_tol:
+                reason = "not_relatable"
+            elif ta is None or tb is None:
+                reason = "no_transversal_bar"
+            elif not same_bar:
+                reason = "bar_differs"
+            elif strength < min_strength:
+                reason = "weak"
+            cands.append(
+                dict(
+                    a=int(ea),
+                    b=int(eb),
+                    piece_a=int(pa_id),
+                    piece_b=int(pb_id),
+                    d_px=float(d),
+                    d_wl=float(d / wl),
+                    relat_err=None
+                    if not math.isfinite(rel["err"])
+                    else float(rel["err"]),
+                    R_px=None if not math.isfinite(rel["R"]) else float(rel["R"]),
+                    bar_piece=None if not same_bar else int(ta[3]),
+                    bar_a=None
+                    if ta is None
+                    else [int(ta[2]), float(ta[0] / wl), math.degrees(-ta[1])],
+                    bar_b=None
+                    if tb is None
+                    else [int(tb[2]), float(tb[0] / wl), math.degrees(-tb[1])],
+                    grade_rel=float(grade_rel),
+                    grade_a=float(ca),
+                    grade_b=float(cb),
+                    grade_curv=float(grade_curv),
+                    strength=float(strength),
+                    accepted=reason is None,
+                    reason=reason,
+                )
+            )
+    # Deterministic greedy acceptance: strongest first, then (a, b). One
+    # bridge per end, so no vertex ever gains a second link.
+    cands.sort(key=lambda c: (-c["strength"], c["a"], c["b"]))
+    used: Set[int] = set()
+    accepted: List[Dict] = []
+    # [A3#4] "one bridge per end" does NOT prevent a cycle: two bridges can join
+    # the same pair of pieces, or three pieces can be joined in a loop. The
+    # resulting cyclic "forest" made `_subtree_adj` walk back into main and
+    # `_decompose_paths` recurse on essentially the same graph (RecursionError).
+    # A union-find over the PIECES refuses a bridge that would close a cycle.
+    puf: Dict[int, int] = {pid: pid for pid in pieces}
+
+    def pfind(x: int) -> int:
+        while puf[x] != x:
+            puf[x] = puf[puf[x]]
+            x = puf[x]
+        return x
+
+    for c in cands:
+        if not c["accepted"]:
+            continue
+        if c["a"] in used or c["b"] in used:
+            c["accepted"] = False
+            c["reason"] = "end_already_bridged"
+            continue
+        ra, rb = pfind(c["piece_a"]), pfind(c["piece_b"])
+        if ra == rb:
+            c["accepted"] = False
+            c["reason"] = "would_close_cycle"
+            continue
+        puf[max(ra, rb)] = min(ra, rb)
+        used.add(c["a"])
+        used.add(c["b"])
+        accepted.append(c)
+    accepted.sort(key=lambda c: (c["a"], c["b"]))
+    # [Part 4] amodal-bridge metadata sidecar DELETED (was opt-in
+    # ``enable_amodal_bridges``: candidates never merged into chains).
+    return accepted, cands
+
+
+def form_chains(
+    peaks: List[Dict],
+    endstopped_map,
+    median_wavelength: float,
+    chain_max_gap_factor: float = 2.0,
+    chain_angle_tol: float = 0.3,  # [M2] superseded by co-circularity
+    chain_endstop_max: float = CHAIN_ENDSTOP_MAX,
+    chain_min_peaks: int = 2,
+    orientations: Optional[np.ndarray] = None,
+    integration: Optional[np.ndarray] = None,
+    sfs: Optional[np.ndarray] = None,
+    link_support_min: float = LINK_SUPPORT_MIN,
+) -> List[Tuple[List[int], bool]]:
+    """Group peaks into chains. Returns (chain, is_ring) tuples, each chain
+    being a list of indices into ``peaks`` ordered along the chain. Chains
+    smaller than ``chain_min_peaks`` are dropped. Uses only peak["x"],
+    peak["y"], peak["theta"] (or ``orientations`` when supplied, which is
+    the same length and index-aligned with ``peaks``).
+
+    ``integration``/``sfs`` are the field's integration array and spatial
+    frequencies. When supplied, the link-support rule (LINK_SUPPORT_MIN) is
+    applied; when omitted, only the geometric, corner and end-stop rules
+    gate adjacency, which is the behaviour callers that have no field (unit
+    tests, synthetic peak lists) rely on.
+
+    ``endstopped_map`` is the R-D3 v2 evidence bundle:
+    ``(rel_best, side[, thetas])`` from
+    ``lenses.derived_common.endstopped_map_for(observation)`` —
+    the RAW pre-normalization energy plane and the map's open-side sign,
+    or a plain 4-D raw-energy array (side=None — the chord gate then never
+    rejects), or None (no evidence, nothing rejects). The chord gate
+    follows the R-D3 v2 amendment: matched-orientation evidence floored
+    against the channel's med + 3*MAD_raw with an eps_q backstop; only
     samples within one chain spacing of an endpoint count; mid-chord
     claims are ignored; a claim rejects only with its open side facing
     along the chord toward the other endpoint; subtractive over rejections
@@ -27,6 +176,12 @@
     # >120-degree turn cutter inside `_chains_from`, which could not fire on a
     # 90-degree T-junction and left the two entry points disagreeing.
     tree, keys, _cuts, cut_keys = _apply_junction_split(g)
+    # [FIX-6/U3c] mint T-contacts from the cuts (transversality +
+    # support gated); reset on every call beside the bridge ledger.
+    global LAST_T_CONTACTS
+    LAST_T_CONTACTS = (_t_contacts_from_cuts(g, tree, _cuts)
+                       if _cuts else [])
+    g["t_contacts"] = LAST_T_CONTACTS
     closure_keys = set(g.get("geo_keys", ())) - cut_keys
     comps = _components_of(tree, g["n"], keep_isolated=True)
     return _chains_from(
@@ -73,8 +228,9 @@ def form_chains_detailed(
     """
     # [A3#13] reset FIRST: an empty input returned without clearing the
     # previous call's candidates, so diagnostics showed stale bridges.
-    global LAST_BRIDGE_CANDIDATES
+    global LAST_BRIDGE_CANDIDATES, LAST_T_CONTACTS
     LAST_BRIDGE_CANDIDATES = []
+    LAST_T_CONTACTS = []
     g = _graph_components(
         peaks,
         endstopped_map,
@@ -97,6 +253,10 @@ def form_chains_detailed(
     # used to live inside `_chains_from` is gone; it could not fire on a
     # 90-degree T-junction and made the two entry points disagree.
     tree, keys, cuts, cut_keys = _apply_junction_split(g)
+    # [FIX-6/U3c] mint T-contacts on the pure split tree, before any
+    # bridge edges are appended below.
+    LAST_T_CONTACTS = _t_contacts_from_cuts(g, tree, cuts) if cuts else []
+    g["t_contacts"] = LAST_T_CONTACTS
     accepted: List[Dict] = []
     cands: List[Dict] = []
     if bridge:
@@ -136,7 +296,7 @@ def form_chains_detailed(
 
 ```
 
-### `contours_ownership/chain_polylines.py:1-613`
+### `contours_ownership/chain_polylines.py:1-650`
 
 ```python
 """perception/chain_polylines.py -- [W1] Ordered polylines from PEAK_CHAINs.
@@ -182,8 +342,10 @@ import contracts._text as P
 # 3 is the minimum for a non-degenerate turn angle at the middle vertex.
 CHAIN_MIN_POLYLINE = int(P.CHAIN_MIN_POLYLINE)
 
-# curvature of a 3-point arc is 2*sin(turn/2)/|chord|; a straight run has
-# turn == 0. Bins span [0, CURV_CLIP] as a graded, unsigned quantity.
+# curvature of a 3-point arc is the Menger curvature 2*sin(turn)/|chord|
+# (turn = exterior angle at the middle vertex; equals 1/R on a circle);
+# a straight run has turn == 0. Bins span [0, CURV_CLIP] as a graded,
+# unsigned quantity.
 CURV_CLIP = 0.35
 N_CURV_BINS = 8
 
@@ -233,43 +395,75 @@ def close_polyline(pts: List[Tuple[float, float]],
     return list(pts) + [first]
 
 
-def turn_angles(pts: List[Tuple[float, float]]) -> List[float]:
-    """Signed turn angle at every interior vertex, in (-pi, pi].
+def _vertex_triples(pts: List[Tuple[float, float]],
+                    closed: bool = False
+                    ) -> List[Tuple[Tuple[float, float], Tuple[float, float],
+                                     Tuple[float, float]]]:
+    """(prev, vertex, next) triples the turn/curvature sequences measure.
+
+    [B6a] a CLOSED ring is a cycle: every vertex has neighbours on both
+    sides (the seam vertex wraps to the last), so the triples are cyclic
+    and one per vertex -- member/vertex correspondence is preserved.
+    An open polyline measures interior vertices only.
+    """
+    n = len(pts)
+    if closed and n >= 3:
+        return [(pts[(i - 1) % n], pts[i], pts[(i + 1) % n])
+                for i in range(n)]
+    return [(pts[i - 1], pts[i], pts[i + 1]) for i in range(1, n - 1)]
+
+
+def turn_angles(pts: List[Tuple[float, float]],
+                closed: bool = False) -> List[float]:
+    """Signed turn angle at every measured vertex, in (-pi, pi].
 
     The turn at vertex i is the angle between the incoming and outgoing
     segments, signed by the 2-D cross product so left and right turns are
     distinguishable. This is the standard discrete curvature of a polyline
     and is what a curvature-tuned cortical unit responds to.
+
+    [B6a] with `closed=True` the ring is treated cyclically: one turn per
+    vertex, aligned with `pts` (the seam vertex included), instead of the
+    interior-only sequence of an open chain.
     """
     out: List[float] = []
-    for i in range(1, len(pts) - 1):
-        ax, ay = pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]
-        bx, by = pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]
+    for p_prev, p, p_next in _vertex_triples(pts, closed):
+        ax, ay = p[0] - p_prev[0], p[1] - p_prev[1]
+        bx, by = p_next[0] - p[0], p_next[1] - p[1]
         cross = ax * by - ay * bx
         dot = ax * bx + ay * by
         out.append(math.atan2(cross, dot))
     return out
 
 
-def signed_curvature_sequence(pts: List[Tuple[float, float]]) -> List[float]:
-    """Per-vertex curvature 2*sin(turn/2)/|chord|, signed.
+def signed_curvature_sequence(pts: List[Tuple[float, float]],
+                              closed: bool = False) -> List[float]:
+    """Per-vertex Menger curvature 2*sin(turn)/|chord|, signed.
 
     Normalising the raw turn angle by the local chord length keeps the
     measure comparable across chain lengths, so a 3-peak tight corner and
     a 9-peak tight corner land in the same bin.
+
+    [B6a] with `closed=True` the sequence is CYCLIC: one curvature per
+    vertex, aligned with `pts` including the seam (a degenerate chord
+    contributes 0.0 rather than dropping the vertex and shifting every
+    later correspondence).  Open chains keep the interior-only sequence.
     """
+    cyclic = bool(closed) and len(pts) >= 3
     out: List[float] = []
-    for i in range(1, len(pts) - 1):
-        ax = pts[i][0] - pts[i - 1][0]
-        ay = pts[i][1] - pts[i - 1][1]
-        bx = pts[i + 1][0] - pts[i][0]
-        by = pts[i + 1][1] - pts[i][1]
+    for p_prev, p, p_next in _vertex_triples(pts, closed):
+        ax = p[0] - p_prev[0]
+        ay = p[1] - p_prev[1]
+        bx = p_next[0] - p[0]
+        by = p_next[1] - p[1]
         chord = math.hypot(ax + bx, ay + by)
         if chord <= 1e-9:
+            if cyclic:
+                out.append(0.0)
             continue
         turn = math.atan2(ax * by - ay * bx, ax * bx + ay * by)
         # Menger curvature of the three consecutive points: for a circle arc
-        # of radius R this equals 1/R (the old sin(turn/2) numerator was half).
+        # of radius R this equals 1/R (2*sin(turn)/|chord|, turn exterior).
         out.append(2.0 * math.sin(turn) / chord)
     return out
 
@@ -680,7 +874,10 @@ def chain_polyline_for_detection(
         if order is not None:
             pts = [pts[i] for i in order]
     walk = close_polyline(pts, closed)
-    curv = signed_curvature_sequence(walk)
+    # [B6a] turns/curvatures are measured CYCLICALLY on the ring's own
+    # vertices (not on the duplicated-seam walk), so a closed chain's
+    # sequences align 1:1 with `points` -- seam vertex included.
+    curv = signed_curvature_sequence(pts, closed)
     cx, cy, area = centroid_and_area(walk, closed)
     length = sum(math.hypot(walk[i + 1][0] - walk[i][0],
                             walk[i + 1][1] - walk[i][1])
@@ -689,7 +886,7 @@ def chain_polyline_for_detection(
         points=pts, closed=closed, walk=walk,
         curvatures=curv,
         curvature_hist=curvature_histogram(curv),
-        turns=turn_angles(walk),
+        turns=turn_angles(pts, closed),
         area=area, centroid=(cx, cy), length=length,
     )
 
@@ -755,7 +952,7 @@ def chain_polylines(
 
 ```
 
-### `contours_ownership/complex_links.py:1-203`
+### `contours_ownership/complex_links.py:1-271`
 
 ```python
 """[STAGE 6 / R5] The CurveComplex link rule: one step of geometry.
@@ -779,7 +976,7 @@ section 4) reads no weight at all:
     unless a second junction is nearly as near); an end a junction holds is
     not available for a contour link.  A junction may hold any number of ends.
 
-Pure geometry: no graph, no state.  `lenses/v4.py` (CurveComplexLens) and
+Pure geometry: no graph, no state.  `fixed_features/v4.py` (CurveComplexLens) and
 `diagnostics/phase6_complex_rule.py` both call `group`.
 """
 from __future__ import annotations
@@ -884,16 +1081,63 @@ def group(
     j_links: List[Tuple[int, int]] = []           # (contour index, junction index)
     cands: List[Tuple[float, int, int, int, int]] = []
     if scale > 0.0:
+        # [C1] exact-value-preserving junction search.  An end is
+        # ACCEPTED only when best <= gap_max, and flagged ambiguous
+        # only when second - best < junction_margin.  So a junction
+        # returning from the search must cover every junction that
+        # could be best-accepted (distance <= gap_max*scale px) AND
+        # every junction that could witness ambiguity against an
+        # accepted best (second < best + margin <= (gap_max +
+        # junction_margin)*scale px).  A grid cell of
+        # (gap_max + junction_margin)*scale px with its 3x3 block
+        # covers exactly that reach: any point more than one cell
+        # away on an axis is farther than the reach on that axis.
+        # Distances inside are computed identically to the full scan,
+        # and the scan order (grid cell-major) only matters through
+        # the strict `<` comparisons, which keep the same nearest /
+        # second-nearest VALUES regardless of order -- best_j can
+        # differ only on an exact distance tie between two junctions,
+        # where the full scan kept the lowest ji; the grid version
+        # keeps the first minimum encountered, then the same '<' rule
+        # applies.  (Tie-breaking between equidistant junctions is
+        # NOT preserved in general -- see the loop note below.)
+        _reach = (gap_max + junction_margin) * scale
+        _jgrid: Dict[Tuple[int, int], List[int]] = {}
+        if _reach > 0.0:
+            for ji, (_k, pj) in enumerate(js):
+                _jgrid.setdefault((int(math.floor(pj[0] / _reach)),
+                                    int(math.floor(pj[1] / _reach))),
+                                   []).append(ji)
+        _ncell = 1   # cell == reach, so the 3x3 block covers +/- reach
         for ci, c in enumerate(cs):
             one_place = c.ends[0] == c.ends[1]
             # a one-vertex contour has ONE place: one junction at most
             for e in ((0,) if one_place else (0, 1)):
                 best = second = None
                 best_j = -1
-                for ji, (_k, pj) in enumerate(js):
+                if _reach > 0.0:
+                    _ex, _ey = c.ends[e]
+                    _gx, _gy = (int(math.floor(_ex / _reach)),
+                                int(math.floor(_ey / _reach)))
+                    _near = [ji for _cx in range(_gx - _ncell, _gx + _ncell + 1)
+                             for _cy in range(_gy - _ncell, _gy + _ncell + 1)
+                             for ji in _jgrid.get((_cx, _cy), ())]
+                else:
+                    _near = range(len(js))
+                for ji in _near:
+                    _k, pj = js[ji]
                     d = math.hypot(pj[0] - c.ends[e][0], pj[1] - c.ends[e][1]) / scale
-                    if best is None or d < best:
-                        second, best, best_j = best, d, ji
+                    # [C1] the `ji < best_j` tie-break makes the chosen
+                    # junction the LOWEST index among equidistant minima,
+                    # exactly as the full scan did -- regardless of the
+                    # grid iteration order.
+                    if (best is None or d < best
+                            or (d == best and ji < best_j)):
+                        if best is not None and d >= best:
+                            second = best      # equidistant old best
+                        else:
+                            second = best
+                        best, best_j = d, ji
                     elif second is None or d < second:
                         second = d
                 if best is None or best > gap_max + _EPS:
@@ -906,18 +1150,39 @@ def group(
                     taken[(ci, 1)] = ("J", best_j)
                 j_links.append((ci, best_j))
                 stats["ends_on_junctions"] += 1
-        for ai in range(len(cs)):
-            for bi in range(ai + 1, len(cs)):
+        # [C1] ends-to-ends candidates via a uniform grid over end
+        # positions (cell = gap_max*scale px): only ends within
+        # gap_max*scale px can satisfy gap <= gap_max, and the
+        # expensive link_evidence (which computes the bend) runs only
+        # for those pairs.  Candidates are generated per end pair and
+        # then sorted -- the sort makes generation order irrelevant,
+        # and the (cost, ai, ea, bi, eb) tuples are identical to the
+        # full pair scan's.
+        _ends_grid: Dict[Tuple[int, int], List[Tuple[int, int]]] = {}
+        _ecell = gap_max * scale
+        if _ecell > 0.0:
+            for _ci, _c in enumerate(cs):
+                for _e in (0, 1):
+                    _px, _py = _c.ends[_e]
+                    _ends_grid.setdefault(
+                        (int(math.floor(_px / _ecell)),
+                         int(math.floor(_py / _ecell))), []).append((_ci, _e))
+            for ai in range(len(cs)):
                 for ea in (0, 1):
                     if (ai, ea) in taken:
                         continue
-                    for eb in (0, 1):
-                        if (bi, eb) in taken:
-                            continue
-                        gap, bend = link_evidence(cs[ai], ea, cs[bi], eb, scale)
-                        if gap <= gap_max + _EPS and bend <= bend_max + _EPS:
-                            cands.append((gap / gap_max + bend / bend_max,
-                                          ai, ea, bi, eb))
+                    _pa = cs[ai].ends[ea]
+                    _gx, _gy = (int(math.floor(_pa[0] / _ecell)),
+                                int(math.floor(_pa[1] / _ecell)))
+                    for _cx in range(_gx - 1, _gx + 2):
+                        for _cy in range(_gy - 1, _gy + 2):
+                            for bi, eb in _ends_grid.get((_cx, _cy), ()):
+                                if bi <= ai or (bi, eb) in taken:
+                                    continue
+                                gap, bend = link_evidence(cs[ai], ea, cs[bi], eb, scale)
+                                if gap <= gap_max + _EPS and bend <= bend_max + _EPS:
+                                    cands.append((gap / gap_max + bend / bend_max,
+                                                  ai, ea, bi, eb))
         stats["candidates"] = len(cands)
         cands.sort()
     parent = list(range(len(cs) + len(js)))

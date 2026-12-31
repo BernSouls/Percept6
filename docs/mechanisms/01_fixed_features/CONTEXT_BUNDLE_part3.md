@@ -1,3 +1,130 @@
+            pop = population_from_values("POLARITY", (signed_polarity,))
+            sigma = TypedSignature(
+                kind="CANONICAL",
+                class_="POLARITY",
+                relation="LUMINANCE_POLARITY",
+                quantized=_pol_slots,
+                population=pop,
+            )
+            emitted.append(Detection(
+                k="Polarity",
+                source_layer=1,
+                scale=0,
+                sigma=sigma,
+                alpha=anchor,
+                z=1.0,
+                t=t,
+                rho=(("entity", anchor, 0, "+"),)))
+
+        self._emitted_total += len(emitted)
+        return emitted
+
+    @staticmethod
+    def _field_quadrature_at(simple, anchor_positions, anchor):
+        """[M57 / 3.9] The field's even channel at the anchor's SUB-PIXEL position, ON/OFF split.
+
+        `simple` is (n_theta, n_sf, n_phase, H, W) with phase 0 the EVEN (cosine) channel.
+        The value returned per channel is the bilinear sample at the anchor's exact (x, y) --
+        not the nearest pixel: an anchor whose position is 10.6 is read at 10.6, so a node that
+        slides across a pixel boundary does not change its polarity.
+
+        The ON and OFF halves are the positive and negative parts of that sample, summed over
+        (theta, sf): `{"simple": even, "on": ..., "off": ...}`.  `_anchor_polarity` uses the
+        split when it is present and falls back to the signed mean when it is not, so a caller
+        that hands it a bare `simple` array (the older entry shape) still works.
+        """
+        if simple is None:
+            return None
+        pos = (anchor_positions or {}).get(anchor)
+        if pos is None or len(pos) < 2:
+            return None
+        try:
+            arr = simple if getattr(simple, "ndim", 0) == 5 else np.asarray(simple)
+            if arr.ndim != 5 or arr.shape[2] < 1:
+                return None
+            h, w = arr.shape[-2], arr.shape[-1]
+            fx, fy = float(pos[0]), float(pos[1])
+            if not (np.isfinite(fx) and np.isfinite(fy)):
+                return None
+            x0 = int(math.floor(fx))
+            y0 = int(math.floor(fy))
+            if not (0 <= x0 < w and 0 <= y0 < h):
+                return None
+            x1 = min(w - 1, x0 + 1)
+            y1 = min(h - 1, y0 + 1)
+            ax = fx - x0
+            ay = fy - y0
+            even_plane = np.asarray(arr[:, :, 0, :, :], dtype=np.float64)
+            v = (even_plane[:, :, y0, x0] * (1.0 - ax) * (1.0 - ay)
+                 + even_plane[:, :, y0, x1] * ax * (1.0 - ay)
+                 + even_plane[:, :, y1, x0] * (1.0 - ax) * ay
+                 + even_plane[:, :, y1, x1] * ax * ay)
+            on = float(np.maximum(v, 0.0).sum())
+            off = float(np.maximum(-v, 0.0).sum())
+            return {"simple": v.reshape(1, v.size, 1), "on": on, "off": off,
+                    "polarity_split": ((on - off) / (on + off)) if (on + off) > 1e-12 else 0.0}
+        except Exception:
+            return None
+
+    @staticmethod
+    def _anchor_polarity(g):
+        """[TIER-1 Fix A] The polarity of an anchor: the 3-class LOOKUP KEY
+        plus the SIGNED continuous value behind it.
+
+        Returns (class, signed): class 0 = OFF-dominant, 1 = balanced,
+        2 = ON-dominant; signed is the magnitude-weighted mean of the even
+        Gabor channel over its rms, in [-1, 1]. The class is the index; the
+        signed value is the MEASUREMENT, and it is what the population code
+        carries -- two polarities in the same class but of different
+        strength are no longer identical.
+        """
+        simple = g.get("simple")
+        if simple is None or simple.size == 0:
+            return 1, 0.0
+        # [V9.3 CORRECTION] The array is (n_theta, n_sf, n_phase) with
+        # n_phase == 2 (phases 0 and pi/2), NOT (n_theta, n_sf, 2) as
+        # the original fix text claimed. Both happen to index the same
+        # way -- `simple[:, :, 0]` is the even (cosine) channel -- but
+        # the shape claim was wrong and would mislead anyone writing a
+        # guard. See B.6 (`r["gabor_simple"] = simple[:, :, :, cy, cx]`
+        # over a 5-D `simple`) and B.3 (`phases = (0.0, pi/2)`).
+        even = np.asarray(simple[:, :, 0], dtype=np.float32).ravel()
+        weights = np.abs(even)
+        total_w = float(weights.sum())
+        if total_w < 1e-9:
+            return 1, 0.0
+        mean_signed = float((even * weights).sum() / total_w)
+        rms = float(np.sqrt((even ** 2).mean())) + 1e-9
+        normalized = mean_signed / rms
+        # [M57 / 3.9] WHEN THE CALLER HANDS BOTH HALVES, THE SIGNED VALUE IS THE SPLIT.
+        # `_field_quadrature_at` separates the ON and OFF evidence before combining it:
+        #   (ON - OFF) / (ON + OFF),
+        # which is the quantity the `POLARITY` slot declares (0 OFF-dominant, 1 balanced,
+        # 2 ON-dominant).  The mean-over-rms above stays as the fallback for a caller that
+        # hands a bare `simple` array, and the two agree in sign by construction (the split is
+        # the same sum with its two halves kept apart).
+        _split = g.get("polarity_split") if isinstance(g, dict) else None
+        if _split is not None:
+            # [Audit-2] a bool or non-finite split is NO measurement,
+            # never a verdict: min/max clamping would silently turn
+            # NaN into -1.0 (strong OFF-dominant) and +inf into +1.0.
+            if isinstance(_split, bool):
+                return 1, 0.0
+            try:
+                _split_f = float(_split)
+            except (TypeError, ValueError):
+                return 1, 0.0
+            if not math.isfinite(_split_f):
+                return 1, 0.0
+            normalized = _split_f
+        # [Audit-2] the fallback ratio can also be non-finite (a NaN/inf
+        # sample in `simple`): abstain-balanced, never a clamped verdict.
+        if not math.isfinite(normalized):
+            return 1, 0.0
+        # [Audit] the POLARITY axis is declared [-1, 1]: the
+        # |even|-weighted mean over the unweighted rms can exceed it
+        # on spiky arrays (one dominant sample), and a hand-built
+        # polarity_split need not be in range either -- clamp both
         # branches onto the declared span before classifying.
         normalized = min(1.0, max(-1.0, float(normalized)))
         if normalized > P.POLARITY_ON_THRESHOLD:
@@ -29,7 +156,7 @@ def compute_polarity_bin(observation, u):
 
 ```
 
-### `fixed_features/build.py:1-496`
+### `fixed_features/build.py:1-507`
 
 ```python
 """Build one view graph without loading the episode or matching pipeline.
@@ -323,12 +450,15 @@ def build_graph(image: np.ndarray, name: str = "",
                         skipped.append(lens_name)
                         tier_dets[lens_name] = []
                         continue
+                    # [FIX-5/FF-2] Contour reads the MERGED position map
+                    # (tier registrations + step map), not binder_positions
+                    # alone: orientation anchors registered by the tier
+                    # itself were invisible to the geometric fallbacks.
                     out = host._run_higher_lens(
                         lens_name, t, cg, None,
-                        (binder_positions
-                         if (lens_name == "Junction"
-                             or (lens_name == "Contour" and P.CONTOUR_SPINE_MAP))
-                         else anchor_positions),
+                        (binder_positions if lens_name == "Junction"
+                         else (_merged_positions() if lens_name == "Contour"
+                               else anchor_positions)),
                         by_k, extraction_scale, obs)
                     out = (out if not _HIGHER_LENS_OUTPUT_SORTED[lens_name]
                            else sorted(out, key=_detection_sort_key))
@@ -407,6 +537,14 @@ def build_graph(image: np.ndarray, name: str = "",
                 + list(tier_dets.get("Chain", []))
                 + list(tier_dets.get("Corner", []))
                 + list(tier_dets.get("IllusoryContour", [])))
+        # [A4] unconditional catch-up mint for the D_v2 tier (mirrors
+        # the lens_dets catch-up above): pattern nodes for these
+        # detections were minted only when their own lens ran in the
+        # tier loop, so a skipped lens left Peak/Junction/Chain dets
+        # in D_bind_all with no pattern nodes.  Idempotent via the
+        # higher_present/v1_present guards in _mint_higher.  Placed
+        # AFTER D_v2 is bound (not at the lens_dets catch-up site).
+        _mint_higher(D_v2, _merged_positions())
         D_v4 = (list(tier_dets.get("CurveComplex", []))
                 + list(tier_dets.get("EndStopped", []))
                 + list(tier_dets.get("RegionShape", []))
@@ -531,12 +669,13 @@ def without_classes(graph: ImageGraph, classes: Sequence[str]) -> ImageGraph:
 
 ```
 
-### `fixed_features/cache.py:1-78`
+### `fixed_features/cache.py:1-112`
 
 ```python
 """Local graph cache keyed by image content, settings, and writer sources."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import os
 import pickle
@@ -552,8 +691,12 @@ from fixed_features.recipe import ensure_recipe
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_DIR = Path(os.environ.get("PERCEPT_GRAPH_CACHE", ROOT / ".cache" / "graphcache"))
-_SOURCE_DIRS = ("core", "perception", "lenses", "graph", "dynamics", "parameters")
-_SOURCE_FILES = ("concept_graph.py",)
+#: [A1] writer-relevant source dirs (post-flatten layout).  The
+#: pre-flatten names hashed only "<missing>" placeholders, so the
+#: frontend digest never moved when writer code changed and stale
+#: cached graphs survived code edits.
+_SOURCE_DIRS = ("fixed_features", "contours_ownership", "enclosure", "contracts")
+_SOURCE_FILES: tuple = ()
 
 
 def frontend_source_digest(root: Path = ROOT) -> str:
@@ -607,18 +750,47 @@ def _read_or_build(cache_dir: Path, key: str, shape: tuple[int, ...],
     return graph
 
 
+def _copy_graph(graph: ImageGraph) -> ImageGraph:
+    """Shallow-copy a cached graph's top-level mutable containers.
+
+    [A1] The LRU/disk master must never escape: callers (load_view's
+    without_classes, placemap, tests) were free to mutate the shared
+    object's dicts/lists in place.  Scalars and the frozen-set
+    subgraph structure are shared; every dict/list field is copied
+    (det_counts one level deep), as is subgraph.edge_params."""
+    g = copy.copy(graph)
+    g.sigs = dict(graph.sigs)
+    g.node_anchor = dict(graph.node_anchor)
+    g.node_positions = dict(graph.node_positions)
+    g.det_counts = {k: dict(v) for k, v in graph.det_counts.items()}
+    g.skipped_lenses = list(graph.skipped_lenses)
+    g.t_junction_positions = list(graph.t_junction_positions)
+    g.vertex_junction_positions = list(graph.vertex_junction_positions)
+    g.v1_dets = list(graph.v1_dets)
+    if graph.subgraph is not None:
+        sg = copy.copy(graph.subgraph)
+        if hasattr(sg, "edge_params"):
+            sg.edge_params = dict(graph.subgraph.edge_params)
+        g.subgraph = sg
+    return g
+
+
 def get_or_build(image: np.ndarray) -> ImageGraph:
-    """Return a cached graph or build it from the supplied image."""
+    """Return a cached graph or build it from the supplied image.
+
+    [A1] Always returns a container copy; the cached master object
+    stays pristine (identity ``is`` is no longer guaranteed)."""
     image = np.ascontiguousarray(image)
-    return _read_or_build(Path(CACHE_DIR), key_for(image), image.shape,
-                          image.dtype.str, image.tobytes())
+    return _copy_graph(_read_or_build(Path(CACHE_DIR), key_for(image),
+                                      image.shape, image.dtype.str,
+                                      image.tobytes()))
 
 ```
 
-### `fixed_features/chain_lens.py:1-445`
+### `fixed_features/chain_lens.py:1-475`
 
 ```python
-"""lenses/chain_lens.py -- [A5] ChainLens.
+"""fixed_features/chain_lens.py -- [A5] ChainLens.
 
 Groups the continuous contour field's peaks into chains via
 `perception.chain_formation.form_chains` and emits one PEAK_CHAIN detection
@@ -663,6 +835,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import contracts._text as P
+from contracts.registries import ABSENT, POPULATION_SLOTS, quantise
 from contracts.types import Detection, TypedSignature
 from contours_ownership.chain_formation import form_chains
 from fixed_features.peak_lens import field_for_observation
@@ -875,7 +1048,10 @@ class ChainLens(HigherLens):
                     orientations = continuous_orientations(
                         np.asarray(_cplx, dtype=np.float64), peaks,
                         sfs=np.asarray(field["sfs"], dtype=np.float64))
-            except Exception:
+            except (ValueError, TypeError, IndexError, KeyError):
+                # [B6d] NARROW exceptions: a malformed complex/peak set
+                # abstains on orientations; anything else is a bug and
+                # must propagate instead of being swallowed here.
                 orientations = None
             chains = form_chains(peaks, emap, median_wl,
                                  integration=np.asarray(support_field),
@@ -909,13 +1085,26 @@ class ChainLens(HigherLens):
             slot0 = float(min(15, len(members)))
 
             # Slot 1: circular mean folded onto the 12-bin orientation axis.
-            # +1e-9: the field emits channel angles EXACTLY on bin boundaries
-            # (it * pi / 12), so float noise in the circular mean alone decided
-            # between neighbouring bins (channels 5, 7, 8, 10, 11 landed one bin
-            # low). Same guard as v2.py [A4#5].
+            # [B6d] ALIGNED with the registered PEAK_CHAIN slot-1 spec and
+            # the theta_dist population axis (12 circular bins over pi;
+            # the registered span is bin-position space), so the bin is
+            # quantise()d through the spec -- the same convention the
+            # theta_dist mixture centres use.  A MISSING mean (opposing
+            # member thetas cancel, _circular_mean_theta -> None)
+            # abstains as ABSENT; it used to fabricate bin 0 (theta = 0).
             mean_theta = _circular_mean_theta(member_thetas)
-            slot1 = float(int(math.floor(mean_theta * N_THETA_BINS / math.pi + 1e-9))
-                          % N_THETA_BINS) if mean_theta is not None else 0.0
+            if mean_theta is None:
+                slot1 = float(ABSENT)
+            else:
+                _pc_specs = POPULATION_SLOTS.get(CLASS_CHAIN) or ()
+                _slot1_spec = _pc_specs[1] if len(_pc_specs) > 1 else None
+                if _slot1_spec is not None:
+                    slot1 = float(quantise(
+                        _slot1_spec,
+                        (mean_theta / math.pi) * N_THETA_BINS))
+                else:
+                    slot1 = float(int(math.floor(
+                        mean_theta * N_THETA_BINS / math.pi)) % N_THETA_BINS)
 
             # Slot 2: circular spread (0 = all members agree).
             slot2 = float(_circular_spread_bin(member_thetas))
@@ -947,17 +1136,30 @@ class ChainLens(HigherLens):
             slot4 = float(_clip_bin(curv_mean, N_CURV_BINS, 0.0, 1.0))
 
             # Slot 5: total chain length, in units of 8 wavelengths.
+            # [B6d] measured on the peaks' SUBPIXEL positions (x_sub/
+            # y_sub) when the field carries them -- the integer pixel
+            # coords quantise short chains to the pixel grid.
+            def _peak_xy(pk: Dict[str, Any]) -> Tuple[float, float]:
+                xs, ys = pk.get("x_sub"), pk.get("y_sub")
+                if (isinstance(xs, (int, float)) and not isinstance(xs, bool)
+                        and isinstance(ys, (int, float))
+                        and not isinstance(ys, bool)
+                        and math.isfinite(float(xs))
+                        and math.isfinite(float(ys))):
+                    return float(xs), float(ys)
+                return float(pk.get("x", 0)), float(pk.get("y", 0))
+
             length = 0.0
             for a, b in zip(members, members[1:]):
-                pa, pb = peaks[a], peaks[b]
-                length += math.hypot(float(pa.get("x", 0)) - float(pb.get("x", 0)),
-                                     float(pa.get("y", 0)) - float(pb.get("y", 0)))
+                ax_, ay_ = _peak_xy(peaks[a])
+                bx_, by_ = _peak_xy(peaks[b])
+                length += math.hypot(bx_ - ax_, by_ - ay_)
             if is_ring and len(members) >= 3:
                 # The closing chord members[-1] -> members[0] is a real
                 # arc of the chain: leaving it out shortchanges ring reach.
-                pa, pb = peaks[members[-1]], peaks[members[0]]
-                length += math.hypot(float(pa.get("x", 0)) - float(pb.get("x", 0)),
-                                     float(pa.get("y", 0)) - float(pb.get("y", 0)))
+                ax_, ay_ = _peak_xy(peaks[members[-1]])
+                bx_, by_ = _peak_xy(peaks[members[0]])
+                length += math.hypot(bx_ - ax_, by_ - ay_)
             len_frac = length / (LEN_FULL_WAVELENGTHS * median_wl)
             slot5 = float(_clip_bin(len_frac, N_LEN_BINS, 0.0, 1.0))
 
@@ -1066,10 +1268,10 @@ if __name__ == "__main__":
 
 ```
 
-### `fixed_features/corner_lens.py:1-239`
+### `fixed_features/corner_lens.py:1-270`
 
 ```python
-"""lenses/corner_lens.py -- [Phase 1] CornerLens.
+"""fixed_features/corner_lens.py -- [Phase 1] CornerLens.
 
 Emits one CORNER typed node per LOCAL TURN-ANGLE EXTREMUM along a boundary
 chain. This is the corners arm of the Phase 1 singular-point representation:
@@ -1198,6 +1400,37 @@ class CornerLens(HigherLens):
         if not chains:
             return []
 
+        # [B6d] arm lengths are denominated in the bank's own MEDIAN
+        # WAVELENGTH (from the observation's cached Gabor scales), so
+        # the scale slot saturates at the same physical arm length at
+        # any resolution; the caller's extraction_scale is only the
+        # fallback when no scales can be read.
+        arm_scale = float(extraction_scale) if extraction_scale else 0.0
+        try:
+            from fixed_features.peak_lens import sfs_for_observation
+            _mx = 0.0
+            _my = 0.0
+            for _p in (anchor_positions or {}).values():
+                try:
+                    _mx = max(_mx, abs(float(_p[0])))
+                    _my = max(_my, abs(float(_p[1])))
+                except (TypeError, IndexError, ValueError):
+                    continue
+            _shape = ((int(math.ceil(_my)) + 1, int(math.ceil(_mx)) + 1)
+                      if (_mx > 0.0 or _my > 0.0) else None)
+            _sfs = sfs_for_observation(observation, _shape)
+            if _sfs is not None:
+                _wls = sorted(1.0 / max(float(s), 1e-6) for s in _sfs
+                              if math.isfinite(float(s)))
+                if _wls:
+                    _m = len(_wls)
+                    _med = (_wls[_m // 2] if _m % 2 else
+                            0.5 * (_wls[_m // 2 - 1] + _wls[_m // 2]))
+                    if math.isfinite(_med) and _med > 0.0:
+                        arm_scale = float(_med)
+        except (ValueError, TypeError, AttributeError):
+            pass
+
         min_turn = float(P.CORNER_MIN_TURN)
         emitted: List[Detection] = []
         ordinal = 0
@@ -1261,13 +1494,13 @@ class CornerLens(HigherLens):
                     int(math.floor(bisector * N_ORIENT_BINS / math.pi))
                     % N_ORIENT_BINS)
                 prom_bin = float(_clip_bin(prom, N_GRADED_BINS, 0.0, math.pi / 2.0))
-                if extraction_scale > 0.0:
+                if arm_scale > 0.0:
                     a = pts[(k - 1) % n]
                     b = pts[k % n]
                     c = pts[(k + 1) % n]
                     arm = min(math.hypot(b[0] - a[0], b[1] - a[1]),
                               math.hypot(c[0] - b[0], c[1] - b[1]))
-                    arm_frac = arm / (CORNER_FULL_ARM_WAVELENGTHS * extraction_scale)
+                    arm_frac = arm / (CORNER_FULL_ARM_WAVELENGTHS * arm_scale)
                     scale_bin = float(_clip_bin(arm_frac, N_GRADED_BINS, 0.0, 1.0))
                 else:
                     arm_frac = 0.0
@@ -1311,10 +1544,10 @@ class CornerLens(HigherLens):
 
 ```
 
-### `fixed_features/derived_base.py:1-260`
+### `fixed_features/derived_base.py:1-315`
 
 ```python
-"""lenses/derived_base.py -- extracted from derived.py
+"""fixed_features/derived_base.py -- extracted from derived.py
 (Move 3.5).
 
 MOVE ONLY: whole top-level statements, verbatim.
@@ -1342,7 +1575,12 @@ from contracts.types import (  # noqa: F401
     Detection,
     TypedSignature,
 )
-from contracts.registries import population_from_values  # noqa: F401
+from contracts.registries import POPULATION_SLOTS, population_from_values, quantise  # noqa: F401
+
+# [B7] the ENDSTOPPED unit table, by name: the lens's bins are quantise()d
+# through these specs so the lookup key and the graded population name
+# the same measurements (the ends slot is a lookup_key and stays direct).
+_ENDSTOPPED_SPEC = {s.name: s for s in POPULATION_SLOTS["ENDSTOPPED"]}
 
 class HigherLens:
     """Base class for all higher lenses. Each subclass initializes its
@@ -1471,12 +1709,56 @@ class EndStoppedLens(HigherLens):
         # the FIELD's peak extraction decides it.
         _kappa = float(P.ENDSTOP_FLANK_KAPPA)
 
-        rel_s, rel_d, side = compute_endstopped_map(
-            Eg, thetas, sfs, kappa=_kappa
-        )
+        # [A4] memoised map (shared with the chord gate): one compute
+        # per observation instead of recomputing here; the cached
+        # rel_best uses the identical max-combination formula.
+        # [FIX-4] the memo is honoured only when BOTH caches are seeded
+        # (the chord gate via endstopped_map_for seeds both).  Otherwise
+        # compute through this module's compute_endstopped_map seam --
+        # the pre-A4 call site -- and seed both caches.  The old code
+        # called endstopped_map_for unconditionally and returned []
+        # when it produced None, making the compute branch dead and
+        # breaking any caller/test that patches the seam (the A4
+        # endstopped test failure): a fresh observation double has no
+        # seeded cache, so the memo path computed the REAL map and the
+        # patched evidence never reached the lens.
+        _rel = getattr(observation, "_endstopped_rel_cache", None)
+        _cached = getattr(observation, "_endstopped_map_cache", None)
+        if _rel is not None and _cached is not None:
+            rel_best, side = _cached[0], _cached[1]
+            rel_s, rel_d = _rel
+        else:
+            rel_s, rel_d, side = compute_endstopped_map(
+                Eg, thetas, sfs, kappa=_kappa)
+            # identical combination to endstopped_map_for (derived_common)
+            rel_best = np.where(rel_d >= P.ENDSTOP_DOUBLE_RATIO * rel_s,
+                                rel_d, rel_s)
+            try:
+                observation._endstopped_rel_cache = (rel_s, rel_d)
+                observation._endstopped_map_cache = (
+                    np.ascontiguousarray(rel_best),
+                    np.ascontiguousarray(side), list(thetas),
+                    np.ascontiguousarray(Eg))
+            except Exception:                                  # pragma: no cover
+                pass
 
-        energy_ok = Eg >= P.ENDSTOP_ENERGY_FRAC * gmax
-        rel_best = np.where(rel_d >= P.ENDSTOP_DOUBLE_RATIO * rel_s, rel_d, rel_s)
+        # [B7] TWO energy conditions: the relative frac-of-max AND the
+        # frame's own measured noise floor (med + 3*MAD -- the k=3 the
+        # noise_floor module records for this gate).  A channel can
+        # clear a quarter of a hot frame's max while sitting inside
+        # that frame's background noise.
+        # [FIX-4] the floor is PER-CHANNEL (each (theta, sf) plane's own
+        # med+3MAD): a single global floor let one hot channel's spread
+        # gate out every other channel, and on a uniformly hot fixture
+        # it exceeded gmax itself (floor 1.9 > max 1.0 -> zero emissions
+        # anywhere -- the degenerate half of the A4 test failure).
+        from fixed_features.noise_floor import measured_floor
+        _floor_c = np.array(
+            [[measured_floor(Eg[_it, _isf], 3.0)[2]
+              for _isf in range(Eg.shape[1])]
+             for _it in range(Eg.shape[0])], dtype=np.float64)
+        energy_ok = ((Eg >= P.ENDSTOP_ENERGY_FRAC * gmax)
+                     & (Eg >= _floor_c[:, :, None, None]))
         win = np.max(np.where(energy_ok, rel_best, -np.inf), axis=(0, 1))
 
         L_px = max(1.0, _kappa * 3.0)
@@ -1515,9 +1797,15 @@ class EndStoppedLens(HigherLens):
             else:
                 ends = 2 if int(side[it, isf, y, x]) > 0 else 1
 
-            theta_bin = int(round((it / max(len(thetas), 1)) * n_theta)) % n_theta
-            sf_bin = q_linear(float(isf), 8, 0.0, float(max(nsf - 1, 1)))
-            strength_bin = q_linear(clamp(strength, 0.0, 1.0), 8, 0.0, 1.0)
+            # [B7] bins through the ENDSTOPPED unit table (POPULATION_
+            # SLOTS); the ends slot is a lookup_key categorical and
+            # keeps its direct assignment above.
+            _es_spec = _ENDSTOPPED_SPEC
+            theta_bin = quantise(_es_spec["theta"],
+                                 (it / max(len(thetas), 1)) * math.pi)
+            sf_bin = quantise(_es_spec["sf"], isf / max(nsf - 1, 1))
+            strength_bin = quantise(_es_spec["strength"],
+                                    clamp(strength, 0.0, 1.0))
 
             syn = hash_64(
                 serialize_tuple([

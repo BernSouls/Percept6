@@ -1,4 +1,268 @@
-### caller `contours_ownership/chain_flanks.py:105-133` (references `luminance_adapt`)
+### caller `channels_placemap/placemap_frame.py:308-336` (references `load_view`)
+
+```python
+    ax = np.asarray([a[0] for a in acc_xy])
+    ay = np.asarray([a[1] for a in acc_xy])
+    d = np.min(np.hypot(active[:, None, 0] - ax[None, :],
+                        active[:, None, 1] - ay[None, :]), axis=1)
+    return d <= support_r
+
+
+def active_anchors(path: str,
+                   region: Optional[Sequence[float]] = None) -> np.ndarray:
+    """The coverage population: in-core graph + dense-field anchors (no mask).
+
+    ``region`` (fovea) filters the population exactly as ``build_place_map``
+    does, so coverage at a ROI is measured only against in-ROI anchors.
+    """
+    from fixed_features.frontend import load_view
+
+    view = load_view(path)
+    g, field = view.graph, view.fields.dense
+    anchors_u = getattr(g.subgraph, "anchor_of_node", {}) or {}
+    graph_pts = np.asarray([(float(a[0]), float(a[1]))
+                            for a in anchors_u.values()], dtype=np.float64)
+    #: [Phase B/Addendum-2] mirror exclude proposals from the frame
+    _b2_prop2 = getattr(g, "b2_proposers", None) or {}
+    _b2_str2 = {str(k) for k in _b2_prop2}
+    if _b2_str2 and len(graph_pts):
+        _fm2 = np.array([str(u) not in _b2_str2 for u in anchors_u])
+        frame_pts2 = (graph_pts[_fm2] if _fm2.any() else graph_pts)
+    else:
+        frame_pts2 = graph_pts
+```
+
+### caller `channels_placemap/placemap_readouts.py:97-125` (references `linear_grey`)
+
+```python
+#: normalizing pure noise to unit length / full direction.
+F9_LUM_MEAN_MAG_MIN = 2e-3        #: mean |grad log-grey| (disk/ring)
+F9_CHROMA_MEAN_MAG_MIN = 0.04     #: mean opponent grad mag (Lab units)
+F9_CHROMA_HIST_MEAN_MIN = 5e-4    #: mean Di Zenzo mag_c (Lab/100 units)
+F9_SHADE_Q_MIN = 2e-3             #: pooled shade-gradient magnitude
+F9_RESID_VAR_MIN = 4e-4           #: mean resid^2 of detrended grey profile
+F9_COLOUR_SHARE_DEN_MIN = 1.0     #: |dL| + dAB contrast (Lab units)
+F9_E_LUM_MIN = 4e-6               #: lum energy density floor (log-ratio)
+F9_E_CHR_MIN = 4e-4               #: logopp chroma energy density floor
+
+
+def smoothed_grey_grad(img, support_r):
+    """[Build F2] log-luminance Gaussian-smoothed at sigma = support_r/8.
+
+    Computes log(linear_grey + eps) so multiplicative dimming/exposure
+    changes become additive constants and gradients are exposure invariant.
+    A shadow/clip SNR mask zeros gradients in ultra-dark or clipped pixels
+    (no explosion of dark noise, no fake edges from clipped highlights).
+    Returns ``(grey, log_sm, gx, gy, grad_mag)``.
+    """
+    from scipy.ndimage import gaussian_filter, binary_erosion
+    from fixed_features.filters import linear_grey
+    grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
+    #: [Commit B/F20] sigma floor: max(0.5, support_r/8) -- below
+    #: support_r = 4 the floor binds and smoothing is wider than
+    #: support_r/8 (documented, not hidden: pooling scale then
+    #: exceeds the nominal support fraction).  Production supports
+    #: (>= ~16px) are unaffected.
+    sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
+```
+
+### caller `channels_placemap/placemap_v2_precompute.py:61-89` (references `linear_grey`)
+
+```python
+SMOOTH_SIGMA_FRAC: float = 1.0 / 8.0
+#: [Commit G2/F29] RADIAL_R_NORM_MAX (0.12) deleted: unused since the
+#: Commit D smoothstep blend replaced the hard r_norm gate (the
+#: RADIAL_BLEND_LO/HI band below carries the semantics now).
+POLARITY_COHERENCE_MIN: float = 0.30
+#: [v2.1] smooth frame-angle blend between polarity and radial over this
+#: r_norm band, so moving a Place across 0.12 never flips its patch 180 deg.
+RADIAL_BLEND_LO: float = 0.06
+RADIAL_BLEND_HI: float = 0.24
+#: [v2.1] signed isophote curvature floor: below this structure-tensor
+#: coherence (or with a zero gradient) the curvature is 0.0 (no claim).
+CURVATURE_COHERENCE_MIN: float = 0.15
+#: [v2.2] gradient-magnitude floor (grey units / px on the smoothed grey):
+#: a weak gradient cannot support a reliable curvature claim either.
+#: [Build F2] `smoothed_grey_grad` now returns log(linear_grey + eps)
+#: gradients (exposure invariant); gradients are d/dpx of log luminance.
+#: [v2.2 BUG FIX] historical linear-light grey gradient units were in [0, 1]
+#: (gradients 1e-4 .. 1e-1 per px), NOT
+#: on a 0..255 scale -- the 0.5 floor was above the whole distribution
+#: (max ~0.10), so `isophote_curvature` returned 0.0 at EVERY real anchor
+#: and BOUNDARY[27] / Place.curvature_norm were identically zero.  0.5 on a
+#: 0..255 grey is 0.5/255 = 0.00196 in these units.
+CURVATURE_GRAD_MIN: float = 0.5 / 255.0
+#: [v2.1] roughness denominator floor: flat zero-activity patches report
+#: ~0, never 50.0 from dividing by 1e-6.
+RGH_FLOOR: float = 0.05
+#: [v2.1] axial-vector shrinkage pseudo-count: a single noisy dense node
+#: cannot force isotropy to 0.0.
+ISOTROPY_SHRINK: float = 3.0
+```
+
+### caller `channels_placemap/placemap_v2_precompute.py:202-230` (references `srgb_to_linear`)
+
+```python
+
+
+V2_LOG_EPS = 1e-4
+V2_SHADOW_MIN = 0.004          # linear luminance floor (ultra-dark abstains)
+V2_CLIP_MAX = 0.985            # linear value near 1.0 = clipped highlight
+V2_SHADOW_CONF = 0.01          # SNR confidence half-saturation luminance
+V2_SNR_ABSTAIN = 0.20          # confidence below this abstains chroma
+V2_VALID_FRAC_MIN = 0.50       # usable-pixel fraction below this abstains
+
+def _snr_valid_mask(grey, rgb=None):
+    """Pixel validity from shadow/clip SNR: valid dark texture ok, pure
+    black / clipped highlights / noisy ultra-dark pixels abstain."""
+    g = np.asarray(grey, dtype=np.float64)
+    if rgb is not None:
+        from fixed_features.filters import srgb_to_linear
+        arr = np.asarray(rgb, dtype=np.float64)
+        if arr.ndim == 3 and arr.shape[-1] >= 3:
+            a = arr[..., :3]
+            if a.size and float(np.max(a)) > 1.5:
+                a = a / 255.0
+            lin = srgb_to_linear(np.clip(a, 0.0, 1.0))
+            max_ch = lin.max(axis=-1)
+            valid = (g > V2_SHADOW_MIN) & (max_ch < V2_CLIP_MAX)
+            return valid, lin
+    valid = (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX)
+    lin = np.stack([g, g, g], axis=-1)
+    return valid, lin
+
+
+```
+
+### caller `channels_placemap/placemap_v2_precompute.py:287-315` (references `M_srgb_to_xyz`)
+
+```python
+    means = border.mean(axis=0)
+    target = float(np.mean(means))
+    if target <= V2_SHADOW_MIN or float(np.min(means)) <= V2_SHADOW_MIN:
+        return np.ones(3, dtype=np.float64)
+    return target / np.maximum(means, 1e-4)
+
+
+def _lab_from_linear(lin: np.ndarray
+                     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """CIELAB (D65) from linear-light sRGB already in hand -- the
+    conversion tail of `_rgb_to_lab`, split out so callers that
+    already linearized (`colour_fields`, `_view_precompute`) do not
+    re-linearize (and re-estimate gains) on the border-illuminant
+    path."""
+    from fixed_features.filters import M_srgb_to_xyz
+    xyz = lin @ M_srgb_to_xyz.T
+    wp = np.array([0.95047, 1.0, 1.08883])
+    t = xyz / wp
+    delta = 6.0 / 29.0
+    f = np.where(t > delta ** 3, np.cbrt(np.clip(t, 1e-12, None)),
+                 t / (3 * delta ** 2) + 4.0 / 29.0)
+    L = 116.0 * f[..., 1] - 16.0
+    A = 500.0 * (f[..., 0] - f[..., 1])
+    B = 200.0 * (f[..., 1] - f[..., 2])
+    return L, A, B
+
+
+def _illuminant_valid_mask(lin: np.ndarray) -> np.ndarray:
+    """[S2.2-15] THE shared border-illuminant validity definition:
+```
+
+### caller `consensus/consensus.py:1-21` (references `coverage`)
+
+```python
+"""[Build Z7a→Z7b] Dense typed cross-channel boundary layer ``B(x,y)``.
+
+A pure, read-only layer *above* extraction: it consumes dense
+per-pixel measurements and types every strong physical discontinuity
+by the independent physical cause(s) that produced it.  It never
+feeds back into extraction (zero circular poisoning) and it never
+biases the 150-place coverage sample, which deliberately protects
+low-texture interiors for STRUCTURE annulus sectors.
+
+Measurement reuse (verified in code): Z7a used raw ``sigma=1.0`` Lab
+gradients and typified ``colour_only`` at only 0.7–1.7% of pixels.
+Build Z7b instead wires the front end's own multi-scale
+centre-surround contrast maps from ``perception.local_difference``
+— ``activity_col_2/4`` (signed opponent-plane DoG ratios: isoluminant
+sign flips fire, luminance-only blanket stripes stay dark) and
+``activity_lum_2/4`` (pooled Gabor-energy DoG ratios) — replicating
+their exact formulas (same planes via ``planes_from_rgb``, same
+pool/centre/surround fractions, same local-Weber denominators; the
+colour replica is bit-comparable to the enrollment maps, max diff
+~2e-7 = float32 rounding).  The Gabor bank is built once per frame
+scale and cached; responses cost ~0.15 s on a 128×228 frame, and the
+```
+
+### caller `consensus/consensus.py:70-98` (references `GaborBank`)
+
+```python
+the colour cue is ``None`` for single-channel (greyscale) input.
+Invalid inputs raise typed ``TypeError``/``ValueError`` — no bare
+``except`` anywhere in this module.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, Optional, Tuple
+
+import numpy as np
+from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
+
+from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from contours_ownership.chain_flanks import planes_from_rgb
+from fixed_features.filters import GaborBank, compute_responses, opponent_channels
+from fixed_features.local_difference import CENTRE_FRAC, DENOM_FLOOR_FRAC, POOL_FRAC, SURROUND_FRAC, bank_sigma
+
+CAUSE_NONE = 0
+CAUSE_LUMINANCE_ONLY = 1
+CAUSE_COLOUR_ONLY = 2
+CAUSE_TEXTURE_ONLY = 3
+CAUSE_MOTION_ONLY = 4
+CAUSE_MULTI = 5
+
+CAUSE_NAMES: Dict[int, str] = {
+    CAUSE_NONE: "none",
+    CAUSE_LUMINANCE_ONLY: "luminance_only",
+    CAUSE_COLOUR_ONLY: "colour_only",
+    CAUSE_TEXTURE_ONLY: "texture_only",
+```
+
+### caller `consensus/consensus.py:106-134` (references `GaborBank`)
+
+```python
+# [-0.5, 0.5]); +-1 uint8 JPEG ripples on a neutral wall are
+# ~0.003 in opponent units, and dividing that by the 1e-3 Weber
+# floor lit up seamless neutral walls (white validation frame:
+# colour_only frac 0.38 / multi 0.53 on wall pixels).  Measured
+# candidates on synthetic independent-channel +-1-level wall
+# ripple + faint isoluminant steps + cat1/cat5 frames (white/cat3
+# are report-only validation, never calibrated on): floor 0.01
+# left ripple colour_hi at 0.74, 0.015 at 0.11, 0.02 at 0.005
+# (~0), while faint/isoluminant seam bands stay fully typed at
+# every candidate (edge denominator magnitude >> floor) and cat5
+# frames are unchanged; cat1 colour_hi falls 0.471 -> 0.383 at
+# 0.02 (reported in findings).  Shipped: 0.02 opponent units
+# (~5 uint8 levels of chroma).
+_COL_DENOM_FLOOR = 0.02
+_BANK_CACHE: Dict[float, GaborBank] = {}
+
+
+@dataclass(frozen=True)
+class ConsensusConfig:
+    """All thresholds/scales of the B layer.  ``lum_thr``/``chroma_thr``
+    are activity-ratio thresholds (defaults = the front end's own
+    ``DENSE_TAU`` node threshold, not fitted to any video — cat3
+    remains an untouched generalization check); texture is in L*
+    local-std units per pixel; motion in (px/frame) per pixel."""
+    activity_scales: Tuple[int, ...] = (2, 4)  # isf indices for col/lum cues
+    texture_sigma: float = 2.0    # local texture window (px)
+    texture_offset: int = 4       # two-sided sampling offset (px)
+    motion_sigma: float = 1.0     # flow smoothing before gradient (px)
+    lum_thr: float = 0.25         # activity_lum ratio (== DENSE_TAU)
+```
+
+### caller `contours_ownership/chain_flanks.py:124-152` (references `luminance_adapt`)
 
 ```python
 
@@ -32,7 +296,7 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
         return None
 ```
 
-### caller `contours_ownership/chain_flanks.py:138-166` (references `compute_opponent_retinex`)
+### caller `contours_ownership/chain_flanks.py:157-185` (references `compute_opponent_retinex`)
 
 ```python
         a = a.astype(np.float32) / 255.0
@@ -66,7 +330,7 @@ class ChannelSampler:
             # so an older caller still resolves.
 ```
 
-### caller `contours_ownership/chain_flanks.py:230-258` (references `GaborBank`)
+### caller `contours_ownership/chain_flanks.py:263-291` (references `GaborBank`)
 
 ```python
 # described by a direction (the energy-weighted axial mean of the two orientations that straddle
@@ -236,14 +500,14 @@ def _local_edge_at(lum, cy, cx):
     gx = (at(cy, cx + 1) - at(cy, cx - 1)) * 0.5
 ```
 
-### caller `contours_ownership/contour_structure.py:196-224` (references `_angle_diff`)
+### caller `contours_ownership/contour_structure.py:211-239` (references `_angle_diff`)
 
 ```python
                     )
                     if dd < best_d:
                         best_d = dd
                         best_idx = k
-                if best_d > P.T_JUNCTION_MAX_GAP:
+                if best_d > max_gap:
                     continue
                 lo = max(0, best_idx - 3)
                 hi = min(len(poly_top) - 1, best_idx + 3)
@@ -258,10 +522,10 @@ def _local_edge_at(lum, cy, cx):
                 perp_dev = abs(ang - math.pi / 2.0)
                 if perp_dev > P.T_JUNCTION_MAX_PERP_DEV:
                     continue
-                gap_conf = 1.0 - best_d / P.T_JUNCTION_MAX_GAP
+                gap_conf = 1.0 - best_d / max_gap
                 perp_conf = 1.0 - perp_dev / P.T_JUNCTION_MAX_PERP_DEV
                 len_conf = min(
-                    1.0, top_arc / (2.0 * P.T_JUNCTION_MIN_FOREIGN_ARC)
+                    1.0, top_arc / (2.0 * min_arc)
                 )
                 confidence = gap_conf * perp_conf * len_conf
                 if confidence < P.OCCLUSION_MIN_CONFIDENCE:
@@ -270,9 +534,26 @@ def _local_edge_at(lum, cy, cx):
                     (pt[0] + poly_top[best_idx][0]) / 2.0,
 ```
 
-### caller `contours_ownership/contour_structure.py:544-572` (references `_axial_angle_diff`)
+### caller `contours_ownership/contour_structure.py:567-595` (references `_axial_angle_diff`)
 
 ```python
+            # of wandering along the bar or stopping one pixel short.
+            contact = None
+
+            for dx, dy in neighbor_offsets:
+                nx, ny = cx + dx, cy + dy
+                if not (0 <= nx < w and 0 <= ny < h):
+                    continue
+                if used[ny, nx]:
+                    if contact is None and \
+                            strength_norm[ny, nx] >= (s_thresh * 0.4):
+                        _sd = math.atan2(dy, dx)
+                        _dh = abs((_sd - curr_heading + math.pi)
+                                  % (2.0 * math.pi) - math.pi)
+                        if _dh <= (math.pi / 2.0) and \
+                                _axial_angle_diff(tangent_rad[ny, nx],
+                                                  curr_heading) > math.pi / 4.0:
+                            contact = (nx, ny)
                     continue
                 if strength_norm[ny, nx] < (s_thresh * 0.4):
                     continue
@@ -284,23 +565,6 @@ def _local_edge_at(lum, cy, cx):
                 d_head = abs((step_dir - curr_heading + math.pi) % (2.0 * math.pi) - math.pi)
                 if d_head > (math.pi / 2.0):
                     continue
-
-                # Tangent agreement (axial mod pi)
-                n_tangent = tangent_rad[ny, nx]
-                d_theta = _axial_angle_diff(n_tangent, curr_heading)
-
-                # Association field equation
-                w_assoc = (
-                    math.exp(-(d_theta ** 2) / (s_theta ** 2))
-                    * math.exp(-(step_dist ** 2) / (s_dist ** 2))
-                    * (max(0.0, math.cos(d_head)) ** p_cos)
-                    * float(strength_norm[ny, nx])
-                )
-
-                if w_assoc > best_w:
-                    best_w = w_assoc
-                    best_next = (nx, ny)
-                    best_heading = step_dir
 
 ```
 
@@ -398,7 +662,7 @@ def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
     return _cached_view(root, label, vname, img.shape, img.tobytes(), PLACE_MIN,
 ```
 
-### caller `enclosure/interior_field.py:443-471` (references `opponent_channels`)
+### caller `enclosure/interior_field.py:449-477` (references `opponent_channels`)
 
 ```python
     `_raw_image` is what `get_luminance` falls back to; the same source gives the colour, and the
@@ -432,7 +696,7 @@ def interior_field_for(observation: Any = None,
     reachable."""
 ```
 
-### caller `enclosure/interior_field.py:484-512` (references `luminance_adapt`)
+### caller `enclosure/interior_field.py:490-518` (references `luminance_adapt`)
 
 ```python
         # the fingerprint it was computed under is still the current one.

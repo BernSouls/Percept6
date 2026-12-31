@@ -1,20 +1,20 @@
 # CONTEXT BUNDLE — 02_contours_ownership
 
-HEAD: 0c4891b994819ae7fbf3afe1fa25c3842e7dc3dc  (commit date 2026-12-31)
+HEAD: 2e75ab03573f76ba480b02f2cde24ce7875bdac2  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `contours_ownership/__init__.py` (0 lines)
-- `contours_ownership/chain_flanks.py` (595 lines)
-- `contours_ownership/chain_formation.py` (2708 lines)
-- `contours_ownership/chain_polylines.py` (613 lines)
-- `contours_ownership/complex_links.py` (203 lines)
+- `contours_ownership/chain_flanks.py` (650 lines)
+- `contours_ownership/chain_formation.py` (2844 lines)
+- `contours_ownership/chain_polylines.py` (650 lines)
+- `contours_ownership/complex_links.py` (271 lines)
 - `contours_ownership/contour_field.py` (1926 lines)
-- `contours_ownership/contour_peak.py` (409 lines)
-- `contours_ownership/contour_structure.py` (729 lines)
-- `contours_ownership/depth.py` (339 lines)
-- `contours_ownership/fragment_ownership.py` (710 lines)
-- `contours_ownership/ownership.py` (255 lines)
+- `contours_ownership/contour_peak.py` (417 lines)
+- `contours_ownership/contour_structure.py` (786 lines)
+- `contours_ownership/depth.py` (364 lines)
+- `contours_ownership/fragment_ownership.py` (861 lines)
+- `contours_ownership/ownership.py` (268 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -123,30 +123,30 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 100: `caller:enclosure/enclosure.py:9`
 - block 101: `caller:enclosure/enclosure.py:253`
 - block 102: `caller:fixed_features/chain_lens.py:1`
-- block 103: `caller:fixed_features/chain_lens.py:33`
-- block 104: `caller:fixed_features/chain_lens.py:119`
+- block 103: `caller:fixed_features/chain_lens.py:34`
+- block 104: `caller:fixed_features/chain_lens.py:120`
 - block 105: `caller:fixed_features/corner_lens.py:25`
-- block 106: `caller:fixed_features/corner_lens.py:135`
-- block 107: `caller:fixed_features/derived_base.py:127`
+- block 106: `caller:fixed_features/corner_lens.py:166`
+- block 107: `caller:fixed_features/derived_base.py:132`
 - block 108: `caller:fixed_features/derived_common.py:1`
-- block 109: `caller:fixed_features/derived_common.py:863`
-- block 110: `caller:fixed_features/derived_common.py:1025`
+- block 109: `caller:fixed_features/derived_common.py:859`
+- block 110: `caller:fixed_features/derived_common.py:1027`
 - block 111: `caller:fixed_features/keypoints.py:50`
 - block 112: `caller:fixed_features/keypoints.py:688`
-- block 113: `caller:fixed_features/local_difference.py:169`
-- block 114: `caller:fixed_features/local_difference.py:464`
+- block 113: `caller:fixed_features/local_difference.py:174`
+- block 114: `caller:fixed_features/local_difference.py:484`
 - block 115: `caller:fixed_features/observation_2d.py:9`
-- block 116: `caller:fixed_features/observation_2d.py:245`
-- block 117: `caller:fixed_features/observation_2d.py:304`
+- block 116: `caller:fixed_features/observation_2d.py:268`
+- block 117: `caller:fixed_features/observation_2d.py:327`
 - block 118: `caller:fixed_features/peak_lens.py:1`
-- block 119: `caller:fixed_features/peak_lens.py:48`
-- block 120: `caller:fixed_features/peak_lens.py:80`
+- block 119: `caller:fixed_features/peak_lens.py:39`
+- block 120: `caller:fixed_features/peak_lens.py:78`
 - block 121: `caller:fixed_features/v2.py:2`
-- block 122: `caller:fixed_features/v2.py:115`
-- block 123: `caller:fixed_features/v2.py:150`
+- block 122: `caller:fixed_features/v2.py:125`
+- block 123: `caller:fixed_features/v2.py:264`
 - block 124: `caller:fixed_features/v4.py:11`
-- block 125: `caller:fixed_features/v4.py:490`
-- block 126: `caller:fixed_features/v4.py:551`
+- block 125: `caller:fixed_features/v4.py:515`
+- block 126: `caller:fixed_features/v4.py:576`
 - block 127: `__PINS__`
 
 ### `contours_ownership/__init__.py:1-0`
@@ -155,7 +155,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `contours_ownership/chain_flanks.py:1-595`
+### `contours_ownership/chain_flanks.py:1-650`
 
 ```python
 """perception/chain_flanks.py -- [Slice 2] Per-member flank fields on chains.
@@ -212,6 +212,25 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import contracts._text as P
+
+# [C1][FIX-1] content-hash-keyed LRU for _tb_orient_energy, keyed by
+# the CONTENT of the luminance plane -- never id(lum) (an array's id
+# is reused after free, and its bytes can change under the same id).
+# The key hashes the FULL plane bytes (blake2b over arr.tobytes()):
+# the C1 draft sampled flat[::step] (~4KB, ~1% of a 320x180 float64
+# plane), so edits anywhere in the unsampled 99% silently returned
+# stale Gabor energy.  Full hashing is still sub-ms per call.
+# Bounded to 4 entries; eviction is least-recently-used.
+_TB_ENERGY_CACHE: Dict[Any, Any] = {}
+_TB_CACHE_MAX = 4
+
+
+def _tb_cache_key(lum_plane: np.ndarray, image_shape: Tuple[int, int],
+                  wavelength_px: float) -> Any:
+    arr = np.asarray(lum_plane)
+    import hashlib as _hashlib
+    digest = _hashlib.blake2b(arr.tobytes(), digest_size=16).digest()
+    return ((arr.shape, arr.dtype.str, float(wavelength_px)), digest)
 
 # perpendicular offset as a multiple of the median wavelength. Using the
 # wavelength keeps the flank separation matched to the contour's own scale
@@ -347,6 +366,14 @@ class ChannelSampler:
                     o = np.asarray(o, dtype=np.float64)
                     if o.ndim == 3 and o.size:
                         self.opp = o
+            # [B3] VALIDATE SHAPES: an opponent plane whose spatial shape
+            # disagrees with the luminance plane must never be sampled
+            # through the luminance bounds (out-of-range reads raised, or
+            # read the wrong pixel).  Drop it: the sampler then reports
+            # the luminance-only reading and chroma abstains downstream.
+            if self.opp is not None and self.lum is not None:
+                if tuple(self.opp.shape[:2]) != (self.h, self.w):
+                    self.opp = None
         if self.lum is None and image_shape is not None:
             self.h, self.w = int(image_shape[0]), int(image_shape[1])
 
@@ -370,7 +397,13 @@ class ChannelSampler:
         if self.opp is not None:
             a = self._px(self.opp[..., 0], x, y)
             b = self._px(self.opp[..., 1], x, y)
-            return (l, a if a is not None else 0.0, b if b is not None else 0.0)
+            # [B3] an opponent plane EXISTS but this sample is out of
+            # bounds or non-finite: the member is DROPPED (None), never
+            # zero-filled -- a fabricated 0.0 opponent pair reads as a
+            # measured achromatic flank that was never measured.
+            if a is None or b is None:
+                return None
+            return (l, a, b)
         return (l, 0.0, 0.0)
 
 
@@ -419,16 +452,27 @@ def _tb_orient_energy(lum_plane: np.ndarray, image_shape: Tuple[int, int],
     """((n_theta, n_sf, H, W) quadrature energy, theta axis, sf axis) in the boundary's band."""
     import numpy as _np
     from fixed_features.filters import compute_responses, GaborBank
+    # [C1] content-keyed LRU (see _tb_cache_key): a HIT returns the
+    # identical tuple computed this process for the same plane bytes.
+    _key = _tb_cache_key(lum_plane, image_shape, wavelength_px)
+    _hit = _TB_ENERGY_CACHE.get(_key)
+    if _hit is not None:
+        _TB_ENERGY_CACHE[_key] = _TB_ENERGY_CACHE.pop(_key)   # touch (LRU)
+        return _hit
     try:
         full, lo, hi = _tb_bank(image_shape, wavelength_px)
         bank = GaborBank(kernels=full.kernels[:, lo:hi], theta=full.theta,
                          sf=full.sf[lo:hi])
         r = compute_responses(bank, _np.asarray(lum_plane, dtype=_np.float32))
-        return (_np.asarray(r["complex"], dtype=_np.float64),
-                _np.asarray(full.theta, dtype=_np.float64),
-                _np.asarray(full.sf[lo:hi], dtype=_np.float64))
+        out = (_np.asarray(r["complex"], dtype=_np.float64),
+               _np.asarray(full.theta, dtype=_np.float64),
+               _np.asarray(full.sf[lo:hi], dtype=_np.float64))
     except Exception:                                            # pragma: no cover - defensive
         return None
+    _TB_ENERGY_CACHE[_key] = out
+    while len(_TB_ENERGY_CACHE) > _TB_CACHE_MAX:
+        _TB_ENERGY_CACHE.pop(next(iter(_TB_ENERGY_CACHE)))
+    return out
 
 
 def texture_flank_evidence(det: Any,
@@ -614,13 +658,20 @@ def chain_flank_fields(
         return None
 
     # per-member ownership: signed difference, left minus right
+    # [B3] the per-member side is THREE-WAY: +1 left flank brighter,
+    # -1 right flank brighter, 0 ABSTAIN (no measurable luminance
+    # difference).  The old binary {0, 1} forced a verdict on an
+    # isoluminant member (lum_diff == 0 read as "left brighter") and
+    # conflated "right brighter" with "no difference" in every mean.
+    _FLANK_SIDE_EPS = 1e-6
     for m in members:
         (ll, la, lb) = m['left']
         (rl, ra, rb) = m['right']
         m['lum_diff'] = ll - rl
         m['opp0_diff'] = la - ra
         m['opp1_diff'] = lb - rb
-        m['side'] = 1 if m['lum_diff'] >= 0.0 else 0
+        m['side'] = (1 if m['lum_diff'] > _FLANK_SIDE_EPS
+                     else (-1 if m['lum_diff'] < -_FLANK_SIDE_EPS else 0))
 
     n = len(members)
     mean_lum = sum(m['left'][0] for m in members) / n
@@ -698,8 +749,10 @@ def flank_signature_slots(f: Dict[str, Any]) -> Dict[str, float]:
                         the chain's members
     1 sat_contrast_bin  graded 0..7  mean |left-right| opponent magnitude
     2 lum_level_bin     graded 0..7  mean left-flank luminance level
-    3 side_bin          graded 0..7  fraction of members whose left flank
-                        is brighter
+    3 side_bin          graded 0..7  the members' THREE-WAY side mean
+                        ([B3] in [-1, 1]: +1 left brighter, -1 right
+                        brighter, 0 abstain) mapped onto 0..7, so the
+                        middle bins are a mixed/abstaining chain
 
     All four are graded differences or levels -- none is a thresholded flag,
     so a chain with weak contrast still occupies its measured position
@@ -728,7 +781,9 @@ def flank_signature_slots(f: Dict[str, Any]) -> Dict[str, float]:
         #: (mean_hue_step is an axial difference in [0, pi]).
         "hue_step_bin": _g(float(f.get("mean_hue_step", 0.0)), math.pi, n=16),
         "lum_level_bin": _g(f['mean_lum_left'], 1.0),
-        "side_bin": _g(side, 1.0),
+        # [B3] `side` is now the mean of the three-way per-member side
+        # in [-1, 1]; (side + 1) / 2 puts it on the graded 0..1 span.
+        "side_bin": _g((side + 1.0) / 2.0, 1.0),
     }
 
 

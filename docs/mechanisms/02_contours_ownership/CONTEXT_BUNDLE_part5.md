@@ -1,4 +1,4 @@
-### `contours_ownership/contour_structure.py:1-729`
+### `contours_ownership/contour_structure.py:1-786`
 
 ```python
 """perception/contour_structure.py -- contour tracing, structure and lattice
@@ -169,15 +169,30 @@ def _moore_neighbor_trace(
     return trace
 
 def _detect_t_junctions(
-    regions: List[Dict[str, Any]],
+    regions: List[Dict[str, Any]], *, scale: float = 1.0
 ) -> List[Tuple[int, int, Tuple[float, float], float]]:
     """[v9] Geometric T-junction detection. Returns
-    [(stem_region_idx, top_region_idx, contact_point, confidence)]."""
+    [(stem_region_idx, top_region_idx, contact_point, confidence)].
+
+    [FIX-6/CO-19] pixel-denominated thresholds (max gap, min foreign arc)
+    scale with the front-end scale -- at 512px the old unscaled 6px gap /
+    10px arc demanded a far tighter contact than the same physical
+    junction at 256px.  Closed stems are skipped: a closed polyline has
+    no endpoint, so it cannot terminate on a bar (its "ends" are the
+    same point twice)."""
+    sc = max(float(scale), 1e-3)
+    max_gap = P.T_JUNCTION_MAX_GAP * sc
+    min_arc = P.T_JUNCTION_MIN_FOREIGN_ARC * sc
     tjs: List[Tuple[int, int, Tuple[float, float], float]] = []
     for i, r_stem in enumerate(regions):
         poly_stem = r_stem.get("boundary_polyline", [])
         if not poly_stem or len(poly_stem) < 2:
             continue
+        if bool(r_stem.get("is_closed", False)) or (
+                len(poly_stem) >= 2
+                and math.hypot(float(poly_stem[0][0]) - float(poly_stem[-1][0]),
+                               float(poly_stem[0][1]) - float(poly_stem[-1][1])) <= 1e-6):
+            continue        # closed stem: no endpoint to terminate on a bar
         for is_start in (True, False):
             pt = poly_stem[0] if is_start else poly_stem[-1]
             tan_stem_in = _tangent_at(poly_stem, at_start=is_start)
@@ -189,7 +204,7 @@ def _detect_t_junctions(
                 if not poly_top or len(poly_top) < 2:
                     continue
                 top_arc = _polyline_arc_length(poly_top)
-                if top_arc < P.T_JUNCTION_MIN_FOREIGN_ARC:
+                if top_arc < min_arc:
                     continue
                 best_d = float("inf")
                 best_idx = -1
@@ -200,7 +215,7 @@ def _detect_t_junctions(
                     if dd < best_d:
                         best_d = dd
                         best_idx = k
-                if best_d > P.T_JUNCTION_MAX_GAP:
+                if best_d > max_gap:
                     continue
                 lo = max(0, best_idx - 3)
                 hi = min(len(poly_top) - 1, best_idx + 3)
@@ -215,10 +230,10 @@ def _detect_t_junctions(
                 perp_dev = abs(ang - math.pi / 2.0)
                 if perp_dev > P.T_JUNCTION_MAX_PERP_DEV:
                     continue
-                gap_conf = 1.0 - best_d / P.T_JUNCTION_MAX_GAP
+                gap_conf = 1.0 - best_d / max_gap
                 perp_conf = 1.0 - perp_dev / P.T_JUNCTION_MAX_PERP_DEV
                 len_conf = min(
-                    1.0, top_arc / (2.0 * P.T_JUNCTION_MIN_FOREIGN_ARC)
+                    1.0, top_arc / (2.0 * min_arc)
                 )
                 confidence = gap_conf * perp_conf * len_conf
                 if confidence < P.OCCLUSION_MIN_CONFIDENCE:
@@ -393,6 +408,14 @@ def _detect_vertex_junctions(
             if any(abs(g - math.pi) < collinear_tol for g in gaps):
                 continue
             balance = min(gaps) / (2.0 * math.pi / 3.0)
+            # [FIX-6/CO-20] balance floor: at balance -> 0 the conf
+            # formula gives 0.4 * compact_factor >= 0.4 * 0.75 = 0.30
+            # == min_conf -- a degenerate 3-arm cluster (two arms nearly
+            # coincident) passed the 3-arm gate for free.  Require the
+            # tightest angular gap to span at least a quarter of the
+            # ideal 120deg before this counts as a 3-arm vertex.
+            if balance < 0.25:
+                continue
             conf = min(1.0, 0.4 + 0.6 * balance) * compact_factor
             if max(gaps) > math.pi + collinear_tol:
                 subtype = "ARROW"
@@ -540,10 +563,27 @@ def _extract_association_field_contours(
             best_next = None
             best_w = 0.0
             best_heading = curr_heading
+            # [FIX-6/CO-8] a used neighbour whose tangent runs
+            # near-ORTHOGONALLY to our heading is a crossing bar we
+            # have run into (a T contact), not a continuation: recorded
+            # so the trace can terminate ON that contact pixel instead
+            # of wandering along the bar or stopping one pixel short.
+            contact = None
 
             for dx, dy in neighbor_offsets:
                 nx, ny = cx + dx, cy + dy
-                if not (0 <= nx < w and 0 <= ny < h) or used[ny, nx]:
+                if not (0 <= nx < w and 0 <= ny < h):
+                    continue
+                if used[ny, nx]:
+                    if contact is None and \
+                            strength_norm[ny, nx] >= (s_thresh * 0.4):
+                        _sd = math.atan2(dy, dx)
+                        _dh = abs((_sd - curr_heading + math.pi)
+                                  % (2.0 * math.pi) - math.pi)
+                        if _dh <= (math.pi / 2.0) and \
+                                _axial_angle_diff(tangent_rad[ny, nx],
+                                                  curr_heading) > math.pi / 4.0:
+                            contact = (nx, ny)
                     continue
                 if strength_norm[ny, nx] < (s_thresh * 0.4):
                     continue
@@ -574,6 +614,15 @@ def _extract_association_field_contours(
                     best_heading = step_dir
 
             if best_next is None or best_w < 0.05:
+                if contact is not None:
+                    # [FIX-6/CO-8] terminate ON the bar contact pixel:
+                    # the stem's endpoint touches the through-contour
+                    # (a T-contact).  Not marked used -- it belongs to
+                    # the bar's own trace.
+                    _nx, _ny = contact
+                    path.append((_nx, _ny))
+                    thetas.append(float(tangent_rad[_ny, _nx]))
+                    strengths.append(float(strength_norm[_ny, _nx]))
                 break
 
             nx, ny = best_next
@@ -606,7 +655,15 @@ def _extract_association_field_contours(
             continue
 
         d_close = math.hypot(full_pts[0][0] - full_pts[-1][0], full_pts[0][1] - full_pts[-1][1])
-        is_closed = (d_close <= 3.0 * scale and len(full_pts) >= 16)
+        # [B6c] closure floor: tracing steps are pixel-adjacent at ANY
+        # resolution (one diagonal step = sqrt(2) px), so the closure
+        # gap cannot shrink below ~2px when the frame is small --
+        # 3.0*scale alone reached 0.75px at 64x64 and no ring closed.
+        # [FIX-4] the length floor scales too (B6c floored only the
+        # distance): 16 px at reference scale is a 4-vertex ring at
+        # 64x64 (scale 0.25) -- an absolute 16 blocked every small ring.
+        is_closed = (d_close <= max(3.0 * scale, 2.0)
+                     and len(full_pts) >= max(6, int(round(16 * scale))))
         if is_closed:
             full_pts.append(full_pts[0])
             full_th.append(full_th[0])
@@ -733,7 +790,7 @@ def _segment_profile(r, tol):
 
 ```
 
-### `contours_ownership/depth.py:1-339`
+### `contours_ownership/depth.py:1-364`
 
 ```python
 """perception/depth.py -- depth DAG helpers (Tarjan, constraint
@@ -877,8 +934,24 @@ def spatial_clustering(
         if unpositioned == "singleton":
             return [[d] for d in dets]
         return []
+    # [C1] uniform-grid neighbour search (exact-value-preserving): a
+    # detection within `radius` of a query point lies in the query
+    # point's cell or an adjacent one (cell = radius).  Component
+    # MEMBERSHIP is identical to the full scan; the member ORDER is
+    # re-sorted to the original `dets` order before returning, so the
+    # output lists are byte-identical to the full-scan version.
     components: List[List[Detection]] = []
     assigned: Set[Detection] = set()
+    _grid: Dict[Tuple[int, int], List[Detection]] = {}
+    if radius > 0.0:
+        for d in dets:
+            _p = anchor_positions.get(d.alpha)
+            if _p is None or len(_p) < 2:
+                continue
+            _grid.setdefault(
+                (int(math.floor(_p[0] / radius)),
+                 int(math.floor(_p[1] / radius))), []).append(d)
+    _order = {id(d): k for k, d in enumerate(dets)}
     for d in dets:
         if d in assigned:
             continue
@@ -896,7 +969,15 @@ def spatial_clustering(
             p_curr = anchor_positions.get(curr.alpha)
             if p_curr is None or len(p_curr) < 2:
                 continue
-            for other in dets:
+            if radius > 0.0:
+                _gx, _gy = (int(math.floor(p_curr[0] / radius)),
+                            int(math.floor(p_curr[1] / radius)))
+                _near = [o for _cx in range(_gx - 1, _gx + 2)
+                         for _cy in range(_gy - 1, _gy + 2)
+                         for o in _grid.get((_cx, _cy), ())]
+            else:
+                _near = dets
+            for other in _near:
                 if other in assigned:
                     continue
                 p_other = anchor_positions.get(other.alpha)
@@ -906,6 +987,7 @@ def spatial_clustering(
                     comp.append(other)
                     assigned.add(other)
                     stack.append(other)
+        comp.sort(key=lambda z: _order[id(z)])
         components.append(comp)
     return components
 
@@ -1078,10 +1160,10 @@ def depth_layout_bounds(kept):
 
 ```
 
-### `contours_ownership/fragment_ownership.py:1-710`
+### `contours_ownership/fragment_ownership.py:1-861`
 
 ```python
-"""perception/fragment_ownership.py -- [ROUND 10 / C] Per-flank fragment ownership.
+"""contours_ownership/fragment_ownership.py -- [ROUND 10 / C] Per-flank fragment ownership.
 
 WHAT THIS REPLACES
 ------------------
@@ -1143,6 +1225,7 @@ detection-sort order and every tie-break is explicit.
 from __future__ import annotations
 
 import math
+import warnings
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -1360,6 +1443,39 @@ def _median_wavelength(observation: Any) -> Optional[float]:
     return wl
 
 
+#: [A3] enclosure-field availability, recorded once: the producer used
+#: to swallow a failed `interior_field_for` import silently (interior =
+#: None looked identical to a genuinely flat field).  We now warn once
+#: and carry the outcome so callers/tests can tell "no enclosure
+#: evidence available" from "enclosure evidence says flat".
+_ENCLOSURE_AVAILABLE: Optional[bool] = None
+_ENCLOSURE_WARNED = False
+
+
+def enclosure_available() -> Optional[bool]:
+    """True/False once the interior field import was attempted; None before."""
+    return _ENCLOSURE_AVAILABLE
+
+
+def _note_enclosure_import(ok: bool) -> None:
+    global _ENCLOSURE_AVAILABLE, _ENCLOSURE_WARNED
+    _ENCLOSURE_AVAILABLE = bool(ok)
+    if not ok and not _ENCLOSURE_WARNED:
+        _ENCLOSURE_WARNED = True
+        warnings.warn(
+            "enclosure.interior_field import failed; ownership "
+            "enclosure cues will abstain (interior=None)",
+            RuntimeWarning, stacklevel=3)
+
+
+def _clamp_signed(v: Any) -> float:
+    """Clamp to [-1, 1]; non-finite input abstains to neutral 0.0 [A2]."""
+    fv = float(v)
+    if not math.isfinite(fv):
+        return 0.0
+    return max(-1.0, min(1.0, fv))
+
+
 def _enclosure_cue(field: Optional[Dict[str, np.ndarray]],
                    point: Tuple[float, float],
                    normal: Tuple[float, float]) -> Optional[float]:
@@ -1382,6 +1498,11 @@ def _enclosure_cue(field: Optional[Dict[str, np.ndarray]],
     for k, scale in enumerate(probes):
         probe = float(P.INTERIOR_PROBE_PX) * float(scale)
         v = ownership_from_enclosure(field, point, normal, probe=probe)
+        # [A2] non-finite probe values abstain (their weight leaves the
+        # denominator too); all probes non-finite -> None non-vote
+        # below, never a fabricated +1.0 from clamping NaN.
+        if v is None or not math.isfinite(float(v)):
+            continue
         w = 1.0 / (k + 1.0)
         num += w * float(v)
         den += w
@@ -1421,15 +1542,37 @@ def _t_junctions(observation: Any,
                 continue
         return pts
     if observation is None:
+        # [FIX-6/U3c] no observation: fall back to the T-contacts minted
+        # by the chain-formation cuts of the most recent call.
+        try:
+            from contours_ownership.chain_formation import LAST_T_CONTACTS
+            pts.extend((float(x), float(y)) for x, y in LAST_T_CONTACTS)
+        except Exception:
+            pass
         return pts
     g = getattr(observation, "get_t_junctions", None)
     if callable(g):
+        # [A3] per-record isolation (mirrors the explicit path above):
+        # one malformed record must not discard every valid contact.
         try:
-            for rec in g():
-                cp = rec[2]
-                pts.append((float(cp[0]), float(cp[1])))
+            recs = list(g())
         except Exception:
             return []
+        for rec in recs:
+            try:
+                cp = rec[2]
+                pts.append((float(cp[0]), float(cp[1])))
+            except (TypeError, IndexError, ValueError):
+                continue
+    if not pts:
+        # [FIX-6/U3c] the observation carries no T-junction records:
+        # fall back to the contacts minted from chain-formation cuts
+        # (transversality + support gated there).
+        try:
+            from contours_ownership.chain_formation import LAST_T_CONTACTS
+            pts.extend((float(x), float(y)) for x, y in LAST_T_CONTACTS)
+        except Exception:
+            pass
     return pts
 
 
@@ -1464,6 +1607,9 @@ def _t_junction_cue(point: Tuple[float, float],
             continue
         side = (jx - point[0]) * nx + (jy - point[1]) * ny
         val = max(-1.0, min(1.0, side / (d + 1e-9))) * math.exp(-d / radius)
+        # [A2] non-finite geometry abstains instead of clamping to +1.
+        if not math.isfinite(val):
+            continue
         if best is None or abs(val) > abs(best):
             best = val
     return best
@@ -1573,6 +1719,25 @@ def _pair_edges(fragments: List[Dict[str, Any]]) -> None:
     radius_scale = float(P.BO_PARTNER_RADIUS_SCALE)
     exclude = int(P.BO_PARTNER_EXCLUDE_NEIGHBOURS)
 
+    # [C1] uniform-grid candidate pruning (exact-value-preserving).  The
+    # candidate search only ever needs the fragment CLOSEST to the
+    # owner-side target within `radius`, so candidates are bucketed by
+    # their own positions on a grid of cell = max radius over eligible
+    # fragments: any fragment outside the 3x3 cells around the target
+    # lies beyond `radius` (two cells away on an axis is more than one
+    # cell width -- hence more than `radius` -- from the target on that
+    # axis alone; see the loop comment below).
+    _elig = [f for f in fragments if abs(f["signed"]) >= _AMBIGUOUS]
+    _grid_cell = 0.0
+    for f in _elig:
+        _grid_cell = max(_grid_cell, radius_scale * float(f["offset"]))
+    _grid: Dict[Tuple[int, int], List[Dict[str, Any]]] = {}
+    if _grid_cell > 0.0:
+        for f in _elig:
+            _grid.setdefault(
+                (int(math.floor(f["pos"][0] / _grid_cell)),
+                 int(math.floor(f["pos"][1] / _grid_cell))), []).append(f)
+
     # [F2c] each chain's own sampling step, from its consecutive members
     rows_of: Dict[Any, List[Dict[str, Any]]] = {}
     for f in fragments:
@@ -1604,11 +1769,26 @@ def _pair_edges(fragments: List[Dict[str, Any]]) -> None:
         best_d = None
         best_g = None
         best_key = None
-        for j, g in enumerate(fragments):
-            if j == i:
+        # [C1] candidate set: the 3x3 grid cells around the target.  Any
+        # fragment within `radius` of (tx, ty) lies in a cell differing
+        # from the target's cell by at most one per axis, because the
+        # cell width is >= every eligible fragment's radius (cell =
+        # max radius): a point two cells away on an axis is more than
+        # one cell width -- hence more than `radius` -- from the target
+        # on that axis alone.  Iterated in the original fragment order
+        # so tie-breaking is unchanged.
+        if _grid_cell > 0.0:
+            _tc = (int(math.floor(tx / _grid_cell)),
+                   int(math.floor(ty / _grid_cell)))
+            _cand_ids = {id(g) for _ci in range(_tc[0] - 1, _tc[0] + 2)
+                         for _cj in range(_tc[1] - 1, _tc[1] + 2)
+                         for g in _grid.get((_ci, _cj), ())}
+            _cand = [g for g in fragments if id(g) in _cand_ids]
+        else:
+            _cand = fragments
+        for g in _cand:
+            if g is f:
                 continue
-            if abs(g["signed"]) < _AMBIGUOUS:
-                continue        # [F2d] no owner side -> cannot be a flank
             d_self = math.hypot(g["pos"][0] - f["pos"][0],
                                 g["pos"][1] - f["pos"][1])
             if g["chain"] == f["chain"]:
@@ -1688,7 +1868,10 @@ def fragment_ownership_records(
     try:
         from enclosure.interior_field import interior_field_for
         interior = interior_field_for(observation, luminance=lum)
+        _note_enclosure_import(True)
     except Exception:
+        # [A3] warn-once + recorded flag instead of silent swallow.
+        _note_enclosure_import(False)
         interior = None
     median_wl = _median_wavelength(observation)
     if median_wl is None or median_wl <= 0.0:
@@ -1736,6 +1919,29 @@ def fragment_ownership_records(
                               junction_radius)
         cal = _calibration()
         chain_key = serialize_value(det.alpha)
+        # [B6a] the arc position is ARC-LENGTH normalised (cumulative
+        # chord length from the chain start to this vertex, over the
+        # chain's total length; a closed ring includes the wrap segment),
+        # not the member index fraction -- unevenly spaced peaks of one
+        # contour must sit at their geometric positions along it.  Falls
+        # back to the index fraction when the chain has no measurable
+        # length.
+        _segs = [math.hypot(float(positions[k + 1][0]) - float(positions[k][0]),
+                            float(positions[k + 1][1]) - float(positions[k][1]))
+                 for k in range(n - 1)]
+        if closed and n >= 3:
+            _segs.append(math.hypot(float(positions[0][0]) - float(positions[-1][0]),
+                                    float(positions[0][1]) - float(positions[-1][1])))
+        _arc_total = sum(_segs)
+        if _arc_total > 0.0 and math.isfinite(_arc_total):
+            arc_fracs: List[float] = []
+            _cum = 0.0
+            for _ai in range(n):
+                arc_fracs.append(_cum / _arc_total)
+                if _ai < len(_segs):
+                    _cum += _segs[_ai]
+        else:
+            arc_fracs = [(_ai + 0.5) / n for _ai in range(n)]
         for i in range(n):
             fr = frames[i]
             if fr is None:
@@ -1762,6 +1968,7 @@ def fragment_ownership_records(
                 n_chain=n,
                 closed=closed,
                 offset=offset,
+                arc=float(arc_fracs[i]),
             ))
 
     _pair_edges(fragments)
@@ -1769,19 +1976,45 @@ def fragment_ownership_records(
     records: List[Dict[str, Any]] = []
     for f in fragments:
         n = max(1, f["n_chain"])
-        signed = max(-1.0, min(1.0, float(f["signed"])))
+        # [A2] non-finite record values abstain to the neutral 0.0
+        # instead of clamping to +1.0 (a fabricated strong vote).
+        signed = _clamp_signed(f["signed"])
+        # [B6b] HONEST turn_angle: `curv` is the normalised TURN ANGLE
+        # from _frame (turn / (pi/2) into [-1, 1]), not a Menger
+        # curvature, and the record now names it so.  `turn` remains as
+        # its legacy alias key; `curvature` -- the key the BORDER_
+        # OWNERSHIP slot reads -- carries the OWNER-RELATIVE bend
+        # turn * sign(signed), so the slot's sign is measured from the
+        # owner's side.  A chain where NO vertex measured a turn (a
+        # 2-member OPEN chain: no vertex has two neighbours) ABSTAINS
+        # with None rather than a fabricated 0.0 -- and CHAIN_MIN_
+        # POLYLINE is not raised to hide the case.
+        _turn_angle = _clamp_signed(f["curv"])
+        if not f["closed"] and int(f["n_chain"]) < 3:
+            _turn_angle = None
+            _curvature = None
+        elif signed == 0.0:
+            # [FIX-2] no owner side -> owner-relative curvature is
+            # UNDEFINED: multiplying turn by 0.0 reported a sharp 90deg
+            # corner as curvature 0.0 ("straight").  Abstain (None ->
+            # ABSENT in the v2 writer); turn_angle stays measured.
+            _curvature = None
+        else:
+            _sgn = 1.0 if signed > 0.0 else -1.0
+            _curvature = _clamp_signed(_turn_angle * _sgn)
         records.append(dict(
             alpha=f["alpha"],
             partner=f["partner"],
             neighbor=f["neighbor"],
             signed=signed,
-            curvature=max(-1.0, min(1.0, float(f["curv"]))),
-            arc=(f["index"] + 0.5) / n,
+            curvature=_curvature,
+            arc=float(f.get("arc", (f["index"] + 0.5) / n)),
             strength=abs(signed),
             vertex=int(f["index"]),
             pos=(float(f["pos"][0]), float(f["pos"][1])),
             normal=(float(f["normal"][0]), float(f["normal"][1])),
-            turn=max(-1.0, min(1.0, float(f["curv"]))),
+            turn=_turn_angle,
+            turn_angle=_turn_angle,
             chain=f["chain"],
             n_chain=n,
             closed=bool(f["closed"]),
@@ -1794,12 +2027,12 @@ def fragment_ownership_records(
 
 ```
 
-### `contours_ownership/ownership.py:1-255`
+### `contours_ownership/ownership.py:1-268`
 
 ```python
 """perception/ownership.py -- the ONE border-ownership reader.
 
-WHY THIS MODULE EXISTS. `BorderOwnershipLens` (lenses/v2.py) emits
+WHY THIS MODULE EXISTS. `BorderOwnershipLens` (fixed_features/v2.py) emits
 one detection per sampled boundary vertex with signature (arity 4):
 
     (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin)
@@ -1808,7 +2041,7 @@ one detection per sampled boundary vertex with signature (arity 4):
 in [-1, 1] mapped to 0..7 -- NOT an angle, and NOT a cyclic direction. Three
 readers in the tree disagreed about that slot:
 
-  * lenses/v2.py ContourLens: treated it as an 8-bin direction over
+  * fixed_features/v2.py ContourLens: treated it as an 8-bin direction over
     2*pi and compared it with an edge bearing (a category error);
   * orchestration/binder.py `_run_border_ownership_edge`: treated it as an
     AXIAL angle over pi: `(bin + 0.5) * pi / 8` (a category error);
@@ -1821,11 +2054,11 @@ cannot drift again. The signed scalar is the edge-level FIGURE-GROUND signal:
 of the boundary, `< 0` means the named neighbour in `rho` ("neighbor") is.
 
 SIGN + TRAVEL-ORDER NOTE. The producer `fragment_ownership_records`
-(perception/fragment_ownership.py) walks each chain in TRAVEL order
+(contours_ownership/fragment_ownership.py) walks each chain in TRAVEL order
 (closed chains reordered by `order_ring_positions`), rotates the tangent
 +90 deg to get the LEFT normal, and emits `signed > 0` when the figure is
 on that left side (equivalently: this detection's entity `alpha` is the
-figure). `lenses/v2.py` ContourLens consumes the SAME scalar with the same
+figure). `fixed_features/v2.py` ContourLens consumes the SAME scalar with the same
 convention (neighbour side `cross = t x d` against `signed`). Two nearby
 detections with opposite figure side, or with opposite travel direction
 across the same physical boundary, therefore produce OPPOSITE signed
@@ -1902,7 +2135,12 @@ def ownership_logodds(
         v = cues.get(name)
         if v is None:
             continue
-        v = max(-0.999, min(0.999, float(v)))
+        fv = float(v)
+        # [A2] non-finite cues abstain (mirror depth.py): clamping a
+        # NaN would fabricate a maximal +/-0.999 vote.
+        if not math.isfinite(fv):
+            continue
+        v = max(-0.999, min(0.999, fv))
         total += float(w) * math.log((1.0 + v) / (1.0 - v))
     return float(total)
 
@@ -1959,9 +2197,15 @@ def combine_ownership_logodds(
         v = cues.get(name)
         if v is None:
             continue
-        v = max(-0.999, min(0.999, float(v)))
+        fv = float(v)
+        # [A2] non-finite cues abstain; all cues skipped -> 0.0 non-vote.
+        if not math.isfinite(fv):
+            continue
+        v = max(-0.999, min(0.999, fv))
         lo = math.log((1.0 + v) / (1.0 - v))
         total += float(w) * lo
+    if not math.isfinite(total):
+        return 0.0
     return max(-1.0, min(1.0, math.tanh(total)))
 
 
@@ -2015,8 +2259,10 @@ def combine_ownership_cues(
     evidence does not dilute the ones that do.  With no voting cue at all the
     result is 0.0 (a non-vote).
     """
+    # [A2] non-finite cues abstain like None (never clamp NaN to +1.0).
     votes = [max(-1.0, min(1.0, float(v)))
-             for v in cues.values() if v is not None]
+             for v in cues.values()
+             if v is not None and math.isfinite(float(v))]
     if not votes:
         return 0.0
     return float(sum(votes) / len(votes))
@@ -2493,7 +2739,7 @@ T_JUNCTION_MAX_PERP_DEV = 0.5
 T_JUNCTION_MIN_FOREIGN_ARC = 10.0
 ```
 
-### `contracts/hashing.py:166-172` — def `_detection_sort_key`
+### `contracts/hashing.py:176-182` — def `_detection_sort_key`
 
 ```python
 def _detection_sort_key(d: Detection) -> Tuple[Any, ...]:
@@ -2505,10 +2751,20 @@ def _detection_sort_key(d: Detection) -> Tuple[Any, ...]:
     )
 ```
 
-### `contracts/hashing.py:157-158` — def `clamp`
+### `contracts/hashing.py:157-168` — def `clamp`
 
 ```python
 def clamp(x: float, lo: float, hi: float) -> float:
+    # [A2] NaN-safe: max(lo, min(hi, nan)) == hi would fabricate a maximal
+    # reading from missing evidence.  NaN returns the lo bound (the
+    # neutral floor); +/-inf still saturate to hi/lo naturally.
+    # [FIX-2] WARNING for SIGNED callers: at lo=-1 the returned floor is
+    # bin 0 -- a maximal NEGATIVE vote.  Signed callers must
+    # math.isfinite-guard before clamping (see fixed_features/base.py
+    # _run_position / _run_orientation_gabor).
+    x = float(x)
+    if x != x:
+        return float(lo)
     return max(lo, min(hi, x))
 ```
 
@@ -2562,13 +2818,13 @@ def soft_bump_bins(center_bins: float, axis: PopAxis) -> Tuple[float, ...]:
     return tuple(a / total for a in act)
 ```
 
-### `contracts/registries.py:440-440` — const `CONTOUR_PEAK_STRENGTH_Z_SCALE`
+### `contracts/registries.py:444-444` — const `CONTOUR_PEAK_STRENGTH_Z_SCALE`
 
 ```python
 CONTOUR_PEAK_STRENGTH_Z_SCALE: float = 25.0
 ```
 
-### `contracts/registries.py:1125-1130` — def `population_axis`
+### `contracts/registries.py:1134-1139` — def `population_axis`
 
 ```python
 def population_axis(class_name: str, axis_name: str) -> Optional[PopAxis]:
@@ -2577,434 +2833,4 @@ def population_axis(class_name: str, axis_name: str) -> Optional[PopAxis]:
         if ax.name == axis_name:
             return ax
     return None
-```
-
-### `contracts/types.py:680-810` — class `Detection`
-
-```python
-class Detection:
-    """Frozen value object for lens/binder-emitted detections.
-
-    Deliberately NOT a @dataclass. The dataclass decorator's interaction
-    with class-body __hash__ / __eq__ has produced a tp_hash desync on
-    Python 3.11.9 where hash(d) dispatches to a slot wrapper instead of
-    the class-dict __hash__, silently bypassing the cached serialized
-    hash. An explicit class with __slots__ guarantees the declared
-    methods are the ones actually invoked by hash() and ==.
-    """
-
-    __slots__ = (
-        "k",
-        "source_layer",
-        "scale",
-        "sigma",
-        "alpha",
-        "z",
-        "t",
-        "rho",
-        "substrate_hash",
-        "_hash_cache",
-        "_curv_profile",
-        # [STAGE 6 / R1] a ContourFragment's own midpoint and chord direction.
-        # Carried like `_curv_profile`: not part of the signature, the
-        # equality or the hash, so the node is the same node.  Read by
-        # perception/attachment.py.
-        "_frag_mid",
-        "_frag_tangent",
-        "_frag_host_arc",
-        # [MISSION 6] A detection's OWN measured place position, in pixels.
-        #
-        # The node position used to be looked up in the step map by
-        # `d.alpha`, and for the tiling lenses that key is the REGION index,
-        # so every node took the region CENTROID.  A lens that measures a
-        # better position (the Gabor pixel anchor, the keypoint layer) had
-        # nowhere to put it.  Carried like `_frag_mid`: not part of the
-        # signature, equality or hash, so the node is the same node and a
-        # dark flag cannot move a single default bit.
-        "_place_pos",
-        # [L11] A keypoint detection's OWN anisotropy side-car:
-        # (theta_normal, var_across, var_along, dim) in the keypoint's
-        # frame.  Carried like `_place_pos`: not part of the signature,
-        # the equality or the hash, so the node is the same node and a
-        # dark flag cannot move a single default bit.  Read only by
-        # opt-in anisotropic-kp consumers (deform / correspondence /
-        # memory attention) as a measurement side-car.
-        "_kp_aniso",
-        # [M60-C / C3] The ORDER-ALONG-CHAIN successor of a Contour landmark.
-        #
-        # A contour chain is the grouping BACKBONE; the identity lives in the
-        # curvature landmarks ON it, and their ORDER along the chain is the one
-        # relation that says "this landmark precedes that one". Without it the
-        # binder can only relate contour pairs by proximity -- which is what
-        # CURVATURE_SIGN_CONTINUITY turned out to be doing (see C3), because the
-        # chirality gate it rests on is constant on this corpus and the gate
-        # therefore passes for every pair within 2R.
-        #
-        # Held WITHOUT duplicate mass: the value is the tuple
-        #     (member_ordinal, arc_offset_wavelengths, turn_radians, closed)
-        # for the successor member, and the successor is derived from `rho`'s
-        # own ordinals, so it adds ORDER and no new node. Carried like
-        # `_curv_profile`: not part of the signature, equality or hash, so the
-        # contour node is the same node and a dark flag moves no default bit.
-        "_chain_successor",
-    )
-
-    def __init__(
-        self,
-        k: str,
-        source_layer: int,
-        scale: int,
-        sigma: TypedSignature,
-        alpha: Any,
-        z: float,
-        t: int,
-        rho: Tuple[Tuple, ...],
-        substrate_hash: int = 0,
-    ):
-        object.__setattr__(self, "k", k)
-        object.__setattr__(self, "source_layer", source_layer)
-        object.__setattr__(self, "scale", scale)
-        object.__setattr__(self, "sigma", sigma)
-        object.__setattr__(self, "alpha", alpha)
-        object.__setattr__(self, "z", z)
-        object.__setattr__(self, "t", t)
-        object.__setattr__(self, "rho", rho)
-        object.__setattr__(self, "substrate_hash", substrate_hash)
-        object.__setattr__(self, "_curv_profile", None)
-        object.__setattr__(self, "_frag_mid", None)
-        object.__setattr__(self, "_frag_tangent", None)
-        object.__setattr__(self, "_frag_host_arc", None)
-        object.__setattr__(self, "_place_pos", None)
-        object.__setattr__(self, "_kp_aniso", None)
-        object.__setattr__(self, "_chain_successor", None)
-        object.__setattr__(
-            self, "_hash_cache", hash_64_signed(serialize_detection(self))
-        )
-
-    def __setattr__(self, name, value):
-        raise AttributeError(f"Detection is immutable; cannot set attribute {name!r}")
-
-    def __delattr__(self, name):
-        raise AttributeError(
-            f"Detection is immutable; cannot delete attribute {name!r}"
-        )
-
-    def __hash__(self) -> int:
-        return self._hash_cache
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Detection):
-            return NotImplemented
-        return (
-            self.k == other.k
-            and self.source_layer == other.source_layer
-            and self.scale == other.scale
-            and self.sigma == other.sigma
-            and self.alpha == other.alpha
-            and serialize_float(self.z) == serialize_float(other.z)
-            and self.t == other.t
-            and self.rho == other.rho
-            and self.substrate_hash == other.substrate_hash
-        )
-
-    def __repr__(self) -> str:
-        return (
-            f"Detection(k={self.k!r}, source_layer={self.source_layer}, "
-            f"scale={self.scale}, z={self.z}, t={self.t}, "
-            f"substrate_hash={self.substrate_hash})"
-        )
-```
-
-### `contracts/types.py:335-397` — class `TypedSignature`
-
-```python
-class TypedSignature:
-    kind: str
-    type_tag: str = ""
-    hash_value: int = 0
-    class_: str = ""
-    relation: str = ""
-    quantized: Tuple[float, ...] = ()
-    # [POPULATION CODING] Graded activity vectors, one per declared axis (see
-    # core/registries.POPULATION_AXES). Deliberately EXCLUDED from the byte
-    # serialization / hash / equality: the quantized bins are the coarse INDEX
-    # (node identity, edge extraction), while the population is the graded
-    # truth the similarity reads. Empty => bins-only (all legacy signatures).
-    population: Tuple[Tuple[float, ...], ...] = ()
-
-    def __post_init__(self):
-        b = _typed_signature_bytes(self)
-        object.__setattr__(self, "_bytes_cache", b)
-        object.__setattr__(self, "_hash_cache", hash_64_signed(b))
-
-    @staticmethod
-    def opaque(type_tag: str, hash_value: int) -> "TypedSignature":
-        return TypedSignature(kind="OPAQUE", type_tag=type_tag, hash_value=hash_value)
-
-    def __hash__(self) -> int:
-        return self._hash_cache
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, TypedSignature):
-            return False
-        if self.kind != other.kind:
-            return False
-        if self.kind == "CANONICAL":
-            return (
-                self.class_ == other.class_
-                and self.relation == other.relation
-                and self.quantized == other.quantized
-            )
-        return self.type_tag == other.type_tag and self.hash_value == other.hash_value
-
-    def serialize(self) -> bytes:
-        return self._bytes_cache
-
-    def compatible(self, other) -> bool:
-        """Structural compatibility (§A.6): CANONICAL signatures match on
-        class, relation, and quantized arity regardless of values."""
-        if self.kind == "CANONICAL" and getattr(other, "kind", None) == "CANONICAL":
-            return (
-                self.class_ == other.class_
-                and self.relation == other.relation
-                and len(self.quantized) == len(other.quantized)
-            )
-        return False
-
-    def similarity(self, other, context: Any = None) -> float:
-        """Phase A dispatcher: Gaussian (default) or legacy linear L1.
-
-        SIMILARITY_MODE is snapshotted at import (see _SIM_MODE). Both
-        branches preserve the §2.21.5 contract (OPAQUE hash equality,
-        CANONICAL class/relation/arity gate, unregistered class → 0.0).
-        """
-        base = _SIMILARITY_IMPL(self, other, context=context)
-        from contracts.graded_features import feature_similarity
-        return feature_similarity(self, other, base)
-```
-
-### `enclosure/interior_field.py:466-535` — def `interior_field_for`
-
-```python
-def interior_field_for(observation: Any = None,
-                       luminance: Any = None,
-                       chroma: Any = None) -> Optional[Dict[str, np.ndarray]]:
-    """Share one interior field per observation, memoised by content hash +
-    fingerprint (module-level, bounded). Returns None when no luminance is
-    reachable."""
-    cached = None
-    if observation is not None:
-        c = getattr(observation, "_interior_field_cache", None)
-        if isinstance(c, dict) and "interior" in c:
-            cached = c
-    lum = luminance
-    if lum is None and observation is not None:
-        getter = getattr(observation, "get_luminance", None)
-        if callable(getter):
-            lum = getter()
-    if lum is None:
-        # [U30 D7] The observation's cached field is only handed back when
-        # the fingerprint it was computed under is still the current one.
-        # Without this check the observation cache silently outlived
-        # changes to any INTERIOR_* constant that moved enclosure — the
-        # cached field was handed back with no parameters verification at
-        # all.  Unverifiable -> abstain (the caller keeps its own
-        # default), never a stale field.
-        fp = getattr(observation, "_interior_field_fingerprint", None)
-        if (cached is not None
-                and fp is not None
-                and fp == interior_fingerprint()):
-            return cached
-        return None
-    arr = np.asarray(lum)
-    if arr.ndim == 3:
-        from fixed_features.filters import luminance_adapt, opponent_channels
-        opp = opponent_channels(arr.astype(np.float32))
-        if chroma is None:
-            # [M53 / D1] Preserve opponent chroma when an RGB image is passed directly.
-            chroma = np.stack([opp[..., 1], opp[..., 2]], axis=-1).astype(np.float32)
-        arr = luminance_adapt(opp[..., 0])
-    if arr.ndim != 2:
-        return cached
-    arr = arr.astype(np.float32, copy=False)
-    if chroma is None:
-        chroma = _chroma_planes(observation)
-    else:
-        chroma = np.asarray(chroma, dtype=np.float32)
-    key = _cache_key(arr)
-    if chroma is not None:
-        #: [M38 / F8] the field now depends on the colour as well as on the luminance, so the
-        #: content hash must too -- otherwise two frames with the same grey and different
-        #: colours share one cached field.
-        key = key + (":c" + str(zlib.crc32(np.ascontiguousarray(chroma).tobytes()) & 0xFFFFFFFF),)
-    if cached is not None and getattr(
-            observation, "_interior_field_cache_key", None) == key:
-        return cached
-    hit = _CACHE.get(key)
-    if hit is None:
-        hit = interior_field(arr, chroma=chroma)
-        size = int(P.INTERIOR_FIELD_CACHE_SIZE)
-        if size > 0:
-            if len(_CACHE) >= size:
-                _CACHE.pop(next(iter(_CACHE)))
-            _CACHE[key] = hit
-    if observation is not None:
-        try:
-            observation._interior_field_cache = hit
-            observation._interior_field_cache_key = key
-            observation._interior_field_fingerprint = interior_fingerprint()
-        except (AttributeError, TypeError):
-            pass
-    return hit
-```
-
-### `enclosure/interior_field.py:351-371` — def `ownership_from_enclosure`
-
-```python
-def ownership_from_enclosure(field: Dict[str, np.ndarray],
-                             point: Tuple[float, float],
-                             normal: Tuple[float, float],
-                             probe: Optional[float] = None) -> float:
-    """Enclosure cue at a boundary point: positive when the +normal side is the
-    enclosed (interior) side, negative when the -normal side is, 0 when the
-    field is flat there (no enclosure evidence). `point` is (x, y); `normal` is
-    a (nx, ny) whose sign is the candidate figure direction."""
-    interior = field.get("interior")
-    if interior is None:
-        return 0.0
-    p = float(P.INTERIOR_PROBE_PX) if probe is None else float(probe)
-    x, y = float(point[0]), float(point[1])
-    nx, ny = float(normal[0]), float(normal[1])
-    nrm = (nx * nx + ny * ny) ** 0.5
-    if nrm <= 1e-9:
-        return 0.0
-    nx, ny = nx / nrm, ny / nrm
-    plus = _bilinear(interior, y + ny * p, x + nx * p)
-    minus = _bilinear(interior, y - ny * p, x - nx * p)
-    return float(max(-1.0, min(1.0, (plus - minus) * 2.0)))
-```
-
-### `fixed_features/filters.py:354-423` — class `GaborBank`
-
-```python
-class GaborBank:
-    """V1 Gabor filter bank.
-
-    Hubel & Wiesel 1962; De Valois & De Valois 1988; Jones & Palmer 1987.
-    """
-
-    kernels: Any
-    theta: Any
-    sf: Any
-
-    @classmethod
-    def build_default(cls, scale: float = 1.0):
-        """Build the bank. `scale` is _front_end_scale(h, w) of the frame:
-        the cycles-per-pixel band is DIVIDED by it so the bank stays tuned to
-        the same physical structures at any resolution (1.0 = the 256x256
-        reference, i.e. the historical band).
-
-        Note: the top of the band can exceed Nyquist at low resolution; those
-        filters simply match nothing. The bank arity (n_sf) is deliberately
-        NOT reduced, because signature class names embed it.
-        """
-        n_theta = P.GABOR_N_THETA
-        s = max(float(scale), 1e-6)
-        sfs = np.geomspace(P.GABOR_SF_MIN / s, P.GABOR_SF_MAX / s, P.GABOR_N_SF)
-        phases = (0.0, math.pi / 2.0)
-        specs = []
-        max_size = 1
-        for isf, sf in enumerate(sfs):
-            sx = P.GABOR_SIGMA_X_FRAC / float(sf)
-            sy = sx / P.GABOR_ASPECT
-            # [FIX 1] With GABOR_KERNEL_SIZE_FROM_MAX_SIGMA on, size uses
-            # max(sigma_x, sigma_y) = sigma_y (since GABOR_ASPECT=0.5 makes
-            # sy = 2*sx). Otherwise the old behavior uses sigma_x, clipping
-            # the bar-length envelope at 1.5 * sigma_y instead of 3 * sigma_y.
-            sigma_for_size = max(sx, sy) if P.GABOR_KERNEL_SIZE_FROM_MAX_SIGMA else sx
-            size = int(2 * math.ceil(3.0 * sigma_for_size)) + 1
-            # [ROUND 11 / O3] GABOR_KERNEL_MAX is the support cap at the
-            # 256x256 reference (scale 1.0). At a higher front-end scale the
-            # SAME physical support occupies more pixels, so the cap scales
-            # with it; a fixed pixel cap truncates the coarsest band at high
-            # resolution and the field stops being degree-invariant (same
-            # scene, different detections). The cap is kept odd so kernels
-            # stay centred. At scale 1.0 this is exactly the old cap.
-            cap = int(round(float(P.GABOR_KERNEL_MAX) * max(1.0, s)))
-            if cap % 2 == 0:
-                cap += 1
-            size = min(size, cap)
-            if size % 2 == 0:
-                size += 1
-            max_size = max(max_size, size)
-            specs.append((isf, float(sf), sx, sy, size))
-        padded = np.zeros(
-            (n_theta, len(sfs), 2, max_size, max_size), dtype=np.float32
-        )
-        for isf, sf, sx, sy, size in specs:
-            off = (max_size - size) // 2
-            for it in range(n_theta):
-                theta = it * math.pi / n_theta
-                for ip, phase in enumerate(phases):
-                    padded[
-                        it, isf, ip, off:off + size, off:off + size
-                    ] = _gabor_kernel(theta, sf, phase, sx, sy, size)
-        return cls(
-            kernels=padded,
-            theta=np.array(
-                [k * math.pi / n_theta for k in range(n_theta)],
-                dtype=np.float32,
-            ),
-            sf=sfs.astype(np.float32),
-        )
-```
-
-### `fixed_features/filters.py:440-461` — def `compute_responses`
-
-```python
-def compute_responses(bank, img):
-    """Run the whole bank on ONE channel.
-
-    [B.46 adoption] Returns a dict rather than a positional tuple, so
-    the ON and OFF results cannot be positionally confused:
-    {"simple": (n_theta, n_sf, n_phase, H, W),
-     "complex": (n_theta, n_sf, H, W),
-     "phase":   (n_theta, n_sf, H, W)}.
-    The arrays are byte-identical to the former positional return. The
-    key is "complex" (the tree's public name), not the draft
-    snippet's "complex_" -- one spelling per array.
-    """
-    nt, nsf, nph = bank.kernels.shape[:3]
-    h, w = img.shape
-    simple = np.zeros((nt, nsf, nph, h, w), dtype=np.float32)
-    for it in range(nt):
-        for isf in range(nsf):
-            for ip in range(nph):
-                simple[it, isf, ip] = _conv2d(img, bank.kernels[it, isf, ip])
-    complex_ = np.sqrt(simple[:, :, 0] ** 2 + simple[:, :, 1] ** 2)
-    phase = np.arctan2(simple[:, :, 1], simple[:, :, 0])
-    return {"simple": simple, "complex": complex_, "phase": phase}
-```
-
-### `fixed_features/filters.py:34-51` — def `luminance_adapt`
-
-```python
-def luminance_adapt(lum: np.ndarray) -> np.ndarray:
-    """Divisive local luminance adaptation (Weber regime).
-
-    R = L / (L + L0 + A * Lbar_local).
-
-    Scaling the whole scene by k leaves R unchanged once k*Lbar >> L0, so a
-    shadowed and a sunlit copy of the same material produce the SAME
-    signature. Output in [0, 1).
-
-    [B19 NOTE] R is in [0,1) but its MEAN is well below 1 (typically ~0.4-0.5),
-    so every absolute threshold calibrated on raw luminance is now too high by
-    roughly 2x. B18's noise floor must be measured on ADAPTED energy; see the
-    B18 note. Re-measure the B1 block weights at the same time.
-    """
-    lum = np.clip(np.asarray(lum, np.float64), 0.0, None)
-    s = max(2.0, P.LUM_ADAPT_FRAC * min(lum.shape[:2]))
-    lbar = gaussian_filter(lum, sigma=s, mode="reflect")
-    return (lum / (lum + P.LUM_ADAPT_L0 + P.LUM_ADAPT_A * lbar + _TINY)).astype(np.float32)
 ```

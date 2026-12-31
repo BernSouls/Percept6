@@ -1,4 +1,131 @@
-### `contours_ownership/chain_polylines.py:259-361` — def `order_ring_positions`
+### `contours_ownership/chain_formation.py:2666-2738` — def `form_chains`
+
+```python
+def form_chains(
+    peaks: List[Dict],
+    endstopped_map,
+    median_wavelength: float,
+    chain_max_gap_factor: float = 2.0,
+    chain_angle_tol: float = 0.3,  # [M2] superseded by co-circularity
+    chain_endstop_max: float = CHAIN_ENDSTOP_MAX,
+    chain_min_peaks: int = 2,
+    orientations: Optional[np.ndarray] = None,
+    integration: Optional[np.ndarray] = None,
+    sfs: Optional[np.ndarray] = None,
+    link_support_min: float = LINK_SUPPORT_MIN,
+) -> List[Tuple[List[int], bool]]:
+    """Group peaks into chains. Returns (chain, is_ring) tuples, each chain
+    being a list of indices into ``peaks`` ordered along the chain. Chains
+    smaller than ``chain_min_peaks`` are dropped. Uses only peak["x"],
+    peak["y"], peak["theta"] (or ``orientations`` when supplied, which is
+    the same length and index-aligned with ``peaks``).
+
+    ``integration``/``sfs`` are the field's integration array and spatial
+    frequencies. When supplied, the link-support rule (LINK_SUPPORT_MIN) is
+    applied; when omitted, only the geometric, corner and end-stop rules
+    gate adjacency, which is the behaviour callers that have no field (unit
+    tests, synthetic peak lists) rely on.
+
+    ``endstopped_map`` is the R-D3 v2 evidence bundle:
+    ``(rel_best, side[, thetas])`` from
+    ``lenses.derived_common.endstopped_map_for(observation)`` —
+    the RAW pre-normalization energy plane and the map's open-side sign,
+    or a plain 4-D raw-energy array (side=None — the chord gate then never
+    rejects), or None (no evidence, nothing rejects). The chord gate
+    follows the R-D3 v2 amendment: matched-orientation evidence floored
+    against the channel's med + 3*MAD_raw with an eps_q backstop; only
+    samples within one chain spacing of an endpoint count; mid-chord
+    claims are ignored; a claim rejects only with its open side facing
+    along the chord toward the other endpoint; subtractive over rejections
+    only.
+
+    This is the ORDINARY path: no occlusion bridging. Junction separation
+    is the SAME structural split `form_chains_detailed` uses (U4/CH-1):
+    `_apply_junction_split` runs on the spanning tree before path
+    decomposition, so a stem terminating on a through-contour is released as
+    its own component rather than stitched into it. Nothing here bridges an
+    occluded gap."""
+    g = _graph_components(
+        peaks,
+        endstopped_map,
+        median_wavelength,
+        chain_max_gap_factor,
+        chain_endstop_max,
+        orientations,
+        integration,
+        sfs,
+        link_support_min,
+    )
+    if g["n"] == 0:
+        return []
+    # [U4 / CH-1] One structural mechanism owns junction separation for BOTH
+    # entry points. Before this, the ordinary path applied a second, local
+    # >120-degree turn cutter inside `_chains_from`, which could not fire on a
+    # 90-degree T-junction and left the two entry points disagreeing.
+    tree, keys, _cuts, cut_keys = _apply_junction_split(g)
+    # [FIX-6/U3c] mint T-contacts from the cuts (transversality +
+    # support gated); reset on every call beside the bridge ledger.
+    global LAST_T_CONTACTS
+    LAST_T_CONTACTS = (_t_contacts_from_cuts(g, tree, _cuts)
+                       if _cuts else [])
+    g["t_contacts"] = LAST_T_CONTACTS
+    closure_keys = set(g.get("geo_keys", ())) - cut_keys
+    comps = _components_of(tree, g["n"], keep_isolated=True)
+    return _chains_from(
+        g, comps, tree, keys, chain_min_peaks, closure_keys=closure_keys
+    )
+```
+
+### `contours_ownership/chain_polylines.py:610-623` — def `chain_is_closed`
+
+```python
+def chain_is_closed(det: Any) -> bool:
+    """Whether a PEAK_CHAIN detection reports itself as a closed ring.
+
+    The flag is the chain's OWN closure slot (slot 3 of the six PEAK_CHAIN
+    slots), measured by the chain lens from the total turning of the chain
+    (the Hopf Umlaufsatz test). It is not inferred from a region.
+    """
+    try:
+        q = det.sigma.quantized
+        if len(q) < 4:
+            return False
+        return float(q[3]) >= 0.5
+    except Exception:
+        return False
+```
+
+### `contours_ownership/chain_polylines.py:626-650` — def `chain_polylines`
+
+```python
+def chain_polylines(
+    dets: Optional[List[Any]],
+    anchor_positions: Optional[Dict[Any, Any]],
+    with_closure: bool = False,
+) -> Dict[Any, Any]:
+    """anchor -> ordered polyline, one per PEAK_CHAIN (a contour FRAGMENT).
+
+    The chain's member order IS the polyline's order, so the polyline is
+    determined by the field rather than by a drawing routine, and the chain's
+    own closure slot says whether it is a ring. There is no region, no chord
+    envelope and no entity here: a fragment is what it is.
+
+    `with_closure=True` returns `anchor -> (polyline, closed)`.
+    """
+    out: Dict[Any, Any] = {}
+    for det in (dets or ()):
+        pts = chain_polyline(det, anchor_positions)
+        if not pts:
+            continue
+        closed = chain_is_closed(det)
+        if with_closure:
+            out[det.alpha] = (close_polyline(pts, closed), closed)
+        else:
+            out[det.alpha] = pts
+    return out
+```
+
+### `contours_ownership/chain_polylines.py:293-395` — def `order_ring_positions`
 
 ```python
 def order_ring_positions(pts: List[Tuple[float, float]],
@@ -482,19 +609,34 @@ def peaks_to_contour_peak_detections(
     return out
 ```
 
-### `contours_ownership/contour_structure.py:168-228` — def `_detect_t_junctions`
+### `contours_ownership/contour_structure.py:168-243` — def `_detect_t_junctions`
 
 ```python
 def _detect_t_junctions(
-    regions: List[Dict[str, Any]],
+    regions: List[Dict[str, Any]], *, scale: float = 1.0
 ) -> List[Tuple[int, int, Tuple[float, float], float]]:
     """[v9] Geometric T-junction detection. Returns
-    [(stem_region_idx, top_region_idx, contact_point, confidence)]."""
+    [(stem_region_idx, top_region_idx, contact_point, confidence)].
+
+    [FIX-6/CO-19] pixel-denominated thresholds (max gap, min foreign arc)
+    scale with the front-end scale -- at 512px the old unscaled 6px gap /
+    10px arc demanded a far tighter contact than the same physical
+    junction at 256px.  Closed stems are skipped: a closed polyline has
+    no endpoint, so it cannot terminate on a bar (its "ends" are the
+    same point twice)."""
+    sc = max(float(scale), 1e-3)
+    max_gap = P.T_JUNCTION_MAX_GAP * sc
+    min_arc = P.T_JUNCTION_MIN_FOREIGN_ARC * sc
     tjs: List[Tuple[int, int, Tuple[float, float], float]] = []
     for i, r_stem in enumerate(regions):
         poly_stem = r_stem.get("boundary_polyline", [])
         if not poly_stem or len(poly_stem) < 2:
             continue
+        if bool(r_stem.get("is_closed", False)) or (
+                len(poly_stem) >= 2
+                and math.hypot(float(poly_stem[0][0]) - float(poly_stem[-1][0]),
+                               float(poly_stem[0][1]) - float(poly_stem[-1][1])) <= 1e-6):
+            continue        # closed stem: no endpoint to terminate on a bar
         for is_start in (True, False):
             pt = poly_stem[0] if is_start else poly_stem[-1]
             tan_stem_in = _tangent_at(poly_stem, at_start=is_start)
@@ -506,7 +648,7 @@ def _detect_t_junctions(
                 if not poly_top or len(poly_top) < 2:
                     continue
                 top_arc = _polyline_arc_length(poly_top)
-                if top_arc < P.T_JUNCTION_MIN_FOREIGN_ARC:
+                if top_arc < min_arc:
                     continue
                 best_d = float("inf")
                 best_idx = -1
@@ -517,7 +659,7 @@ def _detect_t_junctions(
                     if dd < best_d:
                         best_d = dd
                         best_idx = k
-                if best_d > P.T_JUNCTION_MAX_GAP:
+                if best_d > max_gap:
                     continue
                 lo = max(0, best_idx - 3)
                 hi = min(len(poly_top) - 1, best_idx + 3)
@@ -532,10 +674,10 @@ def _detect_t_junctions(
                 perp_dev = abs(ang - math.pi / 2.0)
                 if perp_dev > P.T_JUNCTION_MAX_PERP_DEV:
                     continue
-                gap_conf = 1.0 - best_d / P.T_JUNCTION_MAX_GAP
+                gap_conf = 1.0 - best_d / max_gap
                 perp_conf = 1.0 - perp_dev / P.T_JUNCTION_MAX_PERP_DEV
                 len_conf = min(
-                    1.0, top_arc / (2.0 * P.T_JUNCTION_MIN_FOREIGN_ARC)
+                    1.0, top_arc / (2.0 * min_arc)
                 )
                 confidence = gap_conf * perp_conf * len_conf
                 if confidence < P.OCCLUSION_MIN_CONFIDENCE:
@@ -548,7 +690,7 @@ def _detect_t_junctions(
     return tjs
 ```
 
-### `contours_ownership/contour_structure.py:230-414` — def `_detect_vertex_junctions`
+### `contours_ownership/contour_structure.py:245-437` — def `_detect_vertex_junctions`
 
 ```python
 def _detect_vertex_junctions(
@@ -714,6 +856,14 @@ def _detect_vertex_junctions(
             if any(abs(g - math.pi) < collinear_tol for g in gaps):
                 continue
             balance = min(gaps) / (2.0 * math.pi / 3.0)
+            # [FIX-6/CO-20] balance floor: at balance -> 0 the conf
+            # formula gives 0.4 * compact_factor >= 0.4 * 0.75 = 0.30
+            # == min_conf -- a degenerate 3-arm cluster (two arms nearly
+            # coincident) passed the 3-arm gate for free.  Require the
+            # tightest angular gap to span at least a quarter of the
+            # ideal 120deg before this counts as a 3-arm vertex.
+            if balance < 0.25:
+                continue
             conf = min(1.0, 0.4 + 0.6 * balance) * compact_factor
             if max(gaps) > math.pi + collinear_tol:
                 subtype = "ARROW"
@@ -738,7 +888,7 @@ def _detect_vertex_junctions(
     return kept
 ```
 
-### `contours_ownership/contour_structure.py:429-625` — def `_extract_association_field_contours`
+### `contours_ownership/contour_structure.py:452-682` — def `_extract_association_field_contours`
 
 ```python
 def _extract_association_field_contours(
@@ -852,10 +1002,27 @@ def _extract_association_field_contours(
             best_next = None
             best_w = 0.0
             best_heading = curr_heading
+            # [FIX-6/CO-8] a used neighbour whose tangent runs
+            # near-ORTHOGONALLY to our heading is a crossing bar we
+            # have run into (a T contact), not a continuation: recorded
+            # so the trace can terminate ON that contact pixel instead
+            # of wandering along the bar or stopping one pixel short.
+            contact = None
 
             for dx, dy in neighbor_offsets:
                 nx, ny = cx + dx, cy + dy
-                if not (0 <= nx < w and 0 <= ny < h) or used[ny, nx]:
+                if not (0 <= nx < w and 0 <= ny < h):
+                    continue
+                if used[ny, nx]:
+                    if contact is None and \
+                            strength_norm[ny, nx] >= (s_thresh * 0.4):
+                        _sd = math.atan2(dy, dx)
+                        _dh = abs((_sd - curr_heading + math.pi)
+                                  % (2.0 * math.pi) - math.pi)
+                        if _dh <= (math.pi / 2.0) and \
+                                _axial_angle_diff(tangent_rad[ny, nx],
+                                                  curr_heading) > math.pi / 4.0:
+                            contact = (nx, ny)
                     continue
                 if strength_norm[ny, nx] < (s_thresh * 0.4):
                     continue
@@ -886,6 +1053,15 @@ def _extract_association_field_contours(
                     best_heading = step_dir
 
             if best_next is None or best_w < 0.05:
+                if contact is not None:
+                    # [FIX-6/CO-8] terminate ON the bar contact pixel:
+                    # the stem's endpoint touches the through-contour
+                    # (a T-contact).  Not marked used -- it belongs to
+                    # the bar's own trace.
+                    _nx, _ny = contact
+                    path.append((_nx, _ny))
+                    thetas.append(float(tangent_rad[_ny, _nx]))
+                    strengths.append(float(strength_norm[_ny, _nx]))
                 break
 
             nx, ny = best_next
@@ -918,7 +1094,15 @@ def _extract_association_field_contours(
             continue
 
         d_close = math.hypot(full_pts[0][0] - full_pts[-1][0], full_pts[0][1] - full_pts[-1][1])
-        is_closed = (d_close <= 3.0 * scale and len(full_pts) >= 16)
+        # [B6c] closure floor: tracing steps are pixel-adjacent at ANY
+        # resolution (one diagonal step = sqrt(2) px), so the closure
+        # gap cannot shrink below ~2px when the frame is small --
+        # 3.0*scale alone reached 0.75px at 64x64 and no ring closed.
+        # [FIX-4] the length floor scales too (B6c floored only the
+        # distance): 16 px at reference scale is a 4-vertex ring at
+        # 64x64 (scale 0.25) -- an absolute 16 blocked every small ring.
+        is_closed = (d_close <= max(3.0 * scale, 2.0)
+                     and len(full_pts) >= max(6, int(round(16 * scale))))
         if is_closed:
             full_pts.append(full_pts[0])
             full_th.append(full_th[0])
@@ -940,7 +1124,7 @@ def _extract_association_field_contours(
     return contours
 ```
 
-### `contours_ownership/contour_structure.py:417-427` — def `_front_end_scale`
+### `contours_ownership/contour_structure.py:440-450` — def `_front_end_scale`
 
 ```python
 def _front_end_scale(h: int, w: int) -> float:
@@ -995,7 +1179,7 @@ def _extract_member_anchors(det: Detection) -> List[Any]:
     return [a for _, _, a in pairs]
 ```
 
-### `contours_ownership/depth.py:116-172` — def `spatial_clustering`
+### `contours_ownership/depth.py:116-197` — def `spatial_clustering`
 
 ```python
 def spatial_clustering(
@@ -1024,8 +1208,24 @@ def spatial_clustering(
         if unpositioned == "singleton":
             return [[d] for d in dets]
         return []
+    # [C1] uniform-grid neighbour search (exact-value-preserving): a
+    # detection within `radius` of a query point lies in the query
+    # point's cell or an adjacent one (cell = radius).  Component
+    # MEMBERSHIP is identical to the full scan; the member ORDER is
+    # re-sorted to the original `dets` order before returning, so the
+    # output lists are byte-identical to the full-scan version.
     components: List[List[Detection]] = []
     assigned: Set[Detection] = set()
+    _grid: Dict[Tuple[int, int], List[Detection]] = {}
+    if radius > 0.0:
+        for d in dets:
+            _p = anchor_positions.get(d.alpha)
+            if _p is None or len(_p) < 2:
+                continue
+            _grid.setdefault(
+                (int(math.floor(_p[0] / radius)),
+                 int(math.floor(_p[1] / radius))), []).append(d)
+    _order = {id(d): k for k, d in enumerate(dets)}
     for d in dets:
         if d in assigned:
             continue
@@ -1043,7 +1243,15 @@ def spatial_clustering(
             p_curr = anchor_positions.get(curr.alpha)
             if p_curr is None or len(p_curr) < 2:
                 continue
-            for other in dets:
+            if radius > 0.0:
+                _gx, _gy = (int(math.floor(p_curr[0] / radius)),
+                            int(math.floor(p_curr[1] / radius)))
+                _near = [o for _cx in range(_gx - 1, _gx + 2)
+                         for _cy in range(_gy - 1, _gy + 2)
+                         for o in _grid.get((_cx, _cy), ())]
+            else:
+                _near = dets
+            for other in _near:
                 if other in assigned:
                     continue
                 p_other = anchor_positions.get(other.alpha)
@@ -1053,11 +1261,12 @@ def spatial_clustering(
                     comp.append(other)
                     assigned.add(other)
                     stack.append(other)
+        comp.sort(key=lambda z: _order[id(z)])
         components.append(comp)
     return components
 ```
 
-### `contours_ownership/fragment_ownership.py:572-710` — def `fragment_ownership_records`
+### `contours_ownership/fragment_ownership.py:670-861` — def `fragment_ownership_records`
 
 ```python
 def fragment_ownership_records(
@@ -1096,7 +1305,10 @@ def fragment_ownership_records(
     try:
         from enclosure.interior_field import interior_field_for
         interior = interior_field_for(observation, luminance=lum)
+        _note_enclosure_import(True)
     except Exception:
+        # [A3] warn-once + recorded flag instead of silent swallow.
+        _note_enclosure_import(False)
         interior = None
     median_wl = _median_wavelength(observation)
     if median_wl is None or median_wl <= 0.0:
@@ -1144,6 +1356,29 @@ def fragment_ownership_records(
                               junction_radius)
         cal = _calibration()
         chain_key = serialize_value(det.alpha)
+        # [B6a] the arc position is ARC-LENGTH normalised (cumulative
+        # chord length from the chain start to this vertex, over the
+        # chain's total length; a closed ring includes the wrap segment),
+        # not the member index fraction -- unevenly spaced peaks of one
+        # contour must sit at their geometric positions along it.  Falls
+        # back to the index fraction when the chain has no measurable
+        # length.
+        _segs = [math.hypot(float(positions[k + 1][0]) - float(positions[k][0]),
+                            float(positions[k + 1][1]) - float(positions[k][1]))
+                 for k in range(n - 1)]
+        if closed and n >= 3:
+            _segs.append(math.hypot(float(positions[0][0]) - float(positions[-1][0]),
+                                    float(positions[0][1]) - float(positions[-1][1])))
+        _arc_total = sum(_segs)
+        if _arc_total > 0.0 and math.isfinite(_arc_total):
+            arc_fracs: List[float] = []
+            _cum = 0.0
+            for _ai in range(n):
+                arc_fracs.append(_cum / _arc_total)
+                if _ai < len(_segs):
+                    _cum += _segs[_ai]
+        else:
+            arc_fracs = [(_ai + 0.5) / n for _ai in range(n)]
         for i in range(n):
             fr = frames[i]
             if fr is None:
@@ -1170,6 +1405,7 @@ def fragment_ownership_records(
                 n_chain=n,
                 closed=closed,
                 offset=offset,
+                arc=float(arc_fracs[i]),
             ))
 
     _pair_edges(fragments)
@@ -1177,19 +1413,45 @@ def fragment_ownership_records(
     records: List[Dict[str, Any]] = []
     for f in fragments:
         n = max(1, f["n_chain"])
-        signed = max(-1.0, min(1.0, float(f["signed"])))
+        # [A2] non-finite record values abstain to the neutral 0.0
+        # instead of clamping to +1.0 (a fabricated strong vote).
+        signed = _clamp_signed(f["signed"])
+        # [B6b] HONEST turn_angle: `curv` is the normalised TURN ANGLE
+        # from _frame (turn / (pi/2) into [-1, 1]), not a Menger
+        # curvature, and the record now names it so.  `turn` remains as
+        # its legacy alias key; `curvature` -- the key the BORDER_
+        # OWNERSHIP slot reads -- carries the OWNER-RELATIVE bend
+        # turn * sign(signed), so the slot's sign is measured from the
+        # owner's side.  A chain where NO vertex measured a turn (a
+        # 2-member OPEN chain: no vertex has two neighbours) ABSTAINS
+        # with None rather than a fabricated 0.0 -- and CHAIN_MIN_
+        # POLYLINE is not raised to hide the case.
+        _turn_angle = _clamp_signed(f["curv"])
+        if not f["closed"] and int(f["n_chain"]) < 3:
+            _turn_angle = None
+            _curvature = None
+        elif signed == 0.0:
+            # [FIX-2] no owner side -> owner-relative curvature is
+            # UNDEFINED: multiplying turn by 0.0 reported a sharp 90deg
+            # corner as curvature 0.0 ("straight").  Abstain (None ->
+            # ABSENT in the v2 writer); turn_angle stays measured.
+            _curvature = None
+        else:
+            _sgn = 1.0 if signed > 0.0 else -1.0
+            _curvature = _clamp_signed(_turn_angle * _sgn)
         records.append(dict(
             alpha=f["alpha"],
             partner=f["partner"],
             neighbor=f["neighbor"],
             signed=signed,
-            curvature=max(-1.0, min(1.0, float(f["curv"]))),
-            arc=(f["index"] + 0.5) / n,
+            curvature=_curvature,
+            arc=float(f.get("arc", (f["index"] + 0.5) / n)),
             strength=abs(signed),
             vertex=int(f["index"]),
             pos=(float(f["pos"][0]), float(f["pos"][1])),
             normal=(float(f["normal"][0]), float(f["normal"][1])),
-            turn=max(-1.0, min(1.0, float(f["curv"]))),
+            turn=_turn_angle,
+            turn_angle=_turn_angle,
             chain=f["chain"],
             n_chain=n,
             closed=bool(f["closed"]),
@@ -1515,12 +1777,6 @@ CONTOUR_N_SEQ: int = 20
 CONTOUR_SEQ_LEVELS: int = 9                 # odd: zero sits on the centre level
 ```
 
-### `contracts/_text.py:160-160` — const `CONTOUR_SPINE_MAP`
-
-```python
-CONTOUR_SPINE_MAP: bool = os.environ.get("CONTOUR_SPINE_MAP", "1") != "0"
-```
-
 ### `contracts/_text.py:185-185` — const `CONTOUR_TOTAL_TURN_MAX`
 
 ```python
@@ -1712,6 +1968,12 @@ FE_SUBPIXEL_PEAK_POS: bool = False
 
 ```python
 FFT_KERNEL_THRESHOLD = 31
+```
+
+### `contracts/_text.py:661-661` — const `FRONT_END_REF_DIAGONAL_PX`
+
+```python
+FRONT_END_REF_DIAGONAL_PX: float = 362.0386719678744  # sqrt(256^2 + 256^2)
 ```
 
 ### `contracts/_text.py:335-335` — const `GABOR_ASPECT`
@@ -2743,7 +3005,7 @@ def edge_params_for(cg, edges) -> Dict[Tuple[int, int, Any], Any]:
     return out
 ```
 
-### `contracts/hashing.py:166-172` — def `_detection_sort_key`
+### `contracts/hashing.py:176-182` — def `_detection_sort_key`
 
 ```python
 def _detection_sort_key(d: Detection) -> Tuple[Any, ...]:
@@ -2755,7 +3017,7 @@ def _detection_sort_key(d: Detection) -> Tuple[Any, ...]:
     )
 ```
 
-### `contracts/hashing.py:174-180` — def `_node_signature_hash`
+### `contracts/hashing.py:184-190` — def `_node_signature_hash`
 
 ```python
 def _node_signature_hash(sigma: TypedSignature) -> bytes:
@@ -2767,10 +3029,20 @@ def _node_signature_hash(sigma: TypedSignature) -> bytes:
     raise ValueError(f"Unknown sigma kind: {sigma.kind}")
 ```
 
-### `contracts/hashing.py:157-158` — def `clamp`
+### `contracts/hashing.py:157-168` — def `clamp`
 
 ```python
 def clamp(x: float, lo: float, hi: float) -> float:
+    # [A2] NaN-safe: max(lo, min(hi, nan)) == hi would fabricate a maximal
+    # reading from missing evidence.  NaN returns the lo bound (the
+    # neutral floor); +/-inf still saturate to hi/lo naturally.
+    # [FIX-2] WARNING for SIGNED callers: at lo=-1 the returned floor is
+    # bin 0 -- a maximal NEGATIVE vote.  Signed callers must
+    # math.isfinite-guard before clamping (see fixed_features/base.py
+    # _run_position / _run_orientation_gabor).
+    x = float(x)
+    if x != x:
+        return float(lo)
     return max(lo, min(hi, x))
 ```
 
@@ -3036,301 +3308,4 @@ def mixture_bins(center_bins_list: Sequence[float], axis: PopAxis,
     if total <= 0.0:
         return tuple(1.0 / n for _ in range(n))
     return tuple(a / total for a in acc)
-```
-
-### `contracts/population.py:122-157` — def `population_centre_bins`
-
-```python
-def population_centre_bins(vec: Sequence[float], axis: PopAxis) -> float:
-    """The CONTINUOUS bin position a tuning bump is centred at, recovered
-    from its activity vector.
-
-    The inverse of `soft_bump_bins`: a bump centred at a fractional bin
-    position has its activity distribution's centre at that same
-    fractional position.  This is what lets a reader address a population
-    WITHOUT going through the quantiser -- and therefore without the
-    quantiser's bin-edge jumps.
-
-    For a circular axis the centre is the CIRCULAR mean of the activity
-    weighted by the angle, so a bump straddling the wrap point still
-    reports its true centre.
-    """
-    n = axis.n_bins
-    if len(vec) != n or n == 0:
-        return 0.0
-    if axis.circular:
-        s = 0.0
-        c = 0.0
-        for j, a in enumerate(vec):
-            ang = 2.0 * math.pi * j / n
-            s += a * math.sin(ang)
-            c += a * math.cos(ang)
-        if abs(s) < 1e-15 and abs(c) < 1e-15:
-            return 0.0
-        frac = (math.atan2(s, c) / (2.0 * math.pi)) % 1.0
-        return frac * n
-    total = 0.0
-    acc = 0.0
-    for j, a in enumerate(vec):
-        acc += j * a
-        total += a
-    if total <= 0.0:
-        return 0.0
-    return acc / total
-```
-
-### `contracts/population.py:78-93` — def `soft_bump_bins`
-
-```python
-def soft_bump_bins(center_bins: float, axis: PopAxis) -> Tuple[float, ...]:
-    """A normalised tuning bump centred at `center_bins` (a continuous bin index).
-
-    Deterministic Gaussian profile; circular axes wrap. Returns an L1-normalised
-    tuple of length `axis.n_bins`.
-    """
-    n = axis.n_bins
-    s = axis.sigma_bins
-    act = []
-    for j in range(n):
-        d = _wrapped_bin_distance(j - center_bins, n, axis.circular)
-        act.append(math.exp(-0.5 * (d / s) ** 2))
-    total = sum(act)
-    if total <= 0.0:
-        return tuple(1.0 / n for _ in range(n))
-    return tuple(a / total for a in act)
-```
-
-### `contracts/population.py:96-119` — def `soft_bump_from_value`
-
-```python
-def soft_bump_from_value(value: float, lo: float, hi: float,
-                         axis: PopAxis) -> Tuple[float, ...]:
-    """A normalised tuning bump for a CONTINUOUS value in [lo, hi], centred at
-    the sub-bin position (value - lo) / (hi - lo) * n_bins.
-
-    This is the graded companion of `population_for_bins`: the same axis, but
-    centred on the pre-quantization value so the activity vector carries the
-    sub-bin information the coarse bin throws away (the representation thesis:
-    keep the full vector on the detection, bins as index only).
-    """
-    span = hi - lo
-    if span <= 0.0:
-        center = 0.0
-    else:
-        if not axis.circular:
-            value = min(max(float(value), float(lo)), float(hi))
-        # [M38 / F7] THE BUMP LANDS ON A NEURON, NEVER PAST THE LAST ONE.  A linear axis maps its
-        # span onto its n neurons (`t * (n - 1)`), so `hi` centres on neuron n-1 exactly and no
-        # value can centre past it; the old `t * n` put `hi` a whole neuron outside the axis and
-        # collapsed the top interval onto the last neuron.  A circular axis has no last neuron and
-        # keeps `t * n`.
-        n = float(axis.n_bins if axis.circular else max(0, axis.n_bins - 1))
-        center = (float(value) - float(lo)) / span * n
-    return soft_bump_bins(center, axis)
-```
-
-### `contracts/quantize.py:13-13` — const `_MAX_BINS`
-
-```python
-_MAX_BINS = 20  # Generic cap for signature quantization
-```
-
-### `contracts/quantize.py:93-96` — def `_aang`
-
-```python
-def _aang(a: float, b: float) -> float:
-    """Undirected angle difference in [0, pi/2] (orientations are axial)."""
-    d = abs(a - b) % math.pi
-    return min(d, math.pi - d)
-```
-
-### `contracts/quantize.py:113-133` — def `_opens_toward`
-
-```python
-def _opens_toward(det, vec, n_theta: int) -> bool:
-    """Does this EndStopped terminator face along `vec`?
-
-    [AUDIT #7 FIX] `ends` (D1 slot 2): 0 = both flanks empty (short bar/dot,
-    directionless -> accept), 1 = open toward -a, 2 = open toward +a, where
-    a = the bar's long axis = (-sin th, cos th) in (x, y).
-    """
-    if len(det.sigma.quantized) < 3:
-        return True
-    # [O2] The ENDSTOPPED OPEN SIDE, by name.
-    ends = int(slot_value(det.sigma, "ENDSTOPPED", "ends",
-                           default=0.0))
-    if ends == 0:
-        return True
-    # [O2] The terminator THETA, by name.
-    # ENDSTOPPED uses a round quantizer with bin q at q * pi / n_theta and
-    # the bar axis is (cos(th), sin(th)) (no half-bin shift, no +pi/2).
-    th = slot_value(det.sigma, "ENDSTOPPED", "theta",
-                    default=0.0) * math.pi / n_theta
-    a = (math.cos(th), math.sin(th))  # +a in (x, y)
-    return (ends == 2) == ((a[0] * vec[0] + a[1] * vec[1]) > 0)
-```
-
-### `contracts/quantize.py:87-90` — def `_q_linear_safe`
-
-```python
-def _q_linear_safe(v: float, n_bins: int, lo: float, hi: float) -> int:
-    """Wrapper for q_linear that enforces half-open [lo, hi) contract."""
-    v = max(lo, min(hi, float(v)))
-    return int(min(n_bins - 1, max(0, q_linear(v, n_bins, lo, hi))))
-```
-
-### `contracts/quantize.py:69-84` — def `_q_signed`
-
-```python
-def _q_signed(value: float, max_bins: int = 8) -> int:
-    """Quantize a signed value in [-1, 1] into [0, max_bins - 1].
-
-    Values outside [-1, 1] are clamped. The mapping is (v + 1) / 2 * max_bins,
-    floored, and capped at max_bins - 1. Deterministic.
-    """
-    if not math.isfinite(value):
-        raise ValueError(f"cannot quantize non-finite value: {value}")
-    if max_bins <= 0:
-        raise ValueError(f"max_bins must be positive, got {max_bins}")
-    v = max(-1.0, min(1.0, value))
-    norm = (v + 1.0) * 0.5
-    q = int(math.floor(norm * max_bins))
-    if q >= max_bins:
-        return max_bins - 1
-    return q
-```
-
-### `contracts/quantize.py:52-66` — def `_q_unsigned`
-
-```python
-def _q_unsigned(value: float, step: float, max_bins: int = _MAX_BINS) -> int:
-    """Quantize a non-negative scalar into [0, max_bins].
-
-    Deterministic: floor of value / step, clamped to [0, max_bins].
-    Raises on non-finite input. Raises on non-positive step.
-    """
-    if step <= 0.0:
-        raise ValueError(f"quantize step must be positive, got {step}")
-    if not math.isfinite(value):
-        raise ValueError(f"cannot quantize non-finite value: {value}")
-    v = max(0.0, value)
-    q = int(math.floor(v / step))
-    if q > max_bins:
-        return max_bins
-    return q
-```
-
-### `contracts/quantize.py:102-110` — def `carrier_to_tangent`
-
-```python
-def carrier_to_tangent(theta_rad: float) -> float:
-    """Return the bar tangent for an orientation theta.
-
-    Verified against perception/filters.py:_gabor_kernel: channel `it` responds
-    to a bar at exactly `it * pi / n_theta` in image coordinates, so the bank
-    theta IS the bar tangent. The old +pi/2 rotation was a 90-degree error;
-    this identity alias is kept for callers that still import the name.
-    """
-    return float(theta_rad) % math.pi
-```
-
-### `contracts/quantize.py:16-49` — def `q_linear`
-
-```python
-def q_linear(value: float, n_bins: int, lo: float = 0.0, hi: float = 1.0) -> int:
-    """[C-ARITY.1 / C1] Canonical quantizer. Quantize value into
-    [0, n_bins-1] over [lo, hi].
-
-    Deterministic: floor of normalized value, clamped to [0, n_bins-1].
-    Bin k means value in [lo + k*(hi-lo)/n_bins, lo + (k+1)*(hi-lo)/n_bins).
-
-    [V9 Track 2] Prerequisite for the arity work: C-ARITY.2 (Contour
-    curvature-profile slots) and C-ARITY.3 (ObjectShape symmetry/aspect/
-    identity histogram) both quantize through this function.
-
-    Scope note on the other two wrappers, so nobody "unifies" them by
-    mistake:
-      * `_q_unsigned` / `_q_signed` below already reproduce the drafts'
-        bodies line-for-line (verified), so they are NOT rewritten here --
-        rewriting them is a no-op with a fingerprint risk and zero gain.
-      * `_q_arc_len` already derives its step from
-        P.ORIENTATION_SEGMENT_ARC_MAX / P.ORIENTATION_SEGMENT_N_ARC
-        (:325-327). The draft's B.26a calls that rewrite a behaviour
-        change and gates it; measured, it is arithmetically identical on
-        every input domain (only the exception type on +/-inf differs).
-        Left alone -- it is already canonical and the arity work does not
-        need it.
-    """
-    if n_bins <= 0:
-        raise ValueError(f"n_bins must be positive, got {n_bins}")
-    if not math.isfinite(value):
-        raise ValueError(f"cannot quantize non-finite value: {value}")
-    if hi <= lo:
-        raise ValueError(f"hi must be > lo, got lo={lo}, hi={hi}")
-    v = max(lo, min(hi, value))
-    norm = (v - lo) / (hi - lo)
-    q = int(math.floor(norm * n_bins))
-    return min(n_bins - 1, max(0, q))
-```
-
-### `contracts/registries.py:35-35` — const `ABSENT`
-
-```python
-ABSENT: float = -1.0e9
-```
-
-### `contracts/registries.py:294-344` — const `CIRCULAR_CYCLE_LENGTHS`
-
-```python
-CIRCULAR_CYCLE_LENGTHS: Dict[str, Dict[int, int]] = {
-    "ORIENTATION": {0: 24},
-    "ORIENTATION_SEGMENT": {0: 24},
-    # [v32 CONTENT TIER] theta slot of the anchor-stripped Orientation.
-    "ORIENTATION_CONTENT": {0: 24},
-    # [PHASE B] futurework3.md B.5–B.7. CONTOUR/JUNCTION cycle is
-    # ORIENTATION_N_THETA (24); mirrored here for the same layering
-    # reason as the ORIENTATION entry above.
-    "CONTOUR": {1: 24},
-    # [Stage 3] ContourFragment slot 1 is the polar angle (24-cycle -> range 12).
-    "CONTOUR_FRAGMENT": {1: 24},
-    # [Stage A2 / A5c] CONTOUR_PEAK: slot 0 runs 0..11 (contour_peak.py
-    # theta_idx %12) -> cycle 12, range 6; slot 4 runs 0..3 (phase_bin %4)
-    # -> cycle 4, range 2. Cycle must equal the emitted bin count, or the
-    # wrap never fires and adjacent bins score maximally far apart.
-    "CONTOUR_PEAK": {0: 12, 4: 4},
-    # [A5] PEAK_CHAIN: slot 1 is the circular-mean member-theta bin. 12
-    # bins over a 24-cycle odometer: the range is 6.0 per the N/2
-    # convention, and the emitted bin index is taken mod 12.
-    "PEAK_CHAIN": {1: 12},
-    "JUNCTION": {1: 24},
-    "ENDSTOPPED": {0: 24},
-    "ENDSTOPPED_CONTENT": {0: 24},
-    # [singular points] CORNER slot 1 is the corner-bisector orientation over a
-    # 12-cycle (range 6.0 under the N/2 convention).
-    "CORNER": {1: 12},
-    "CORNER_CONTENT": {1: 12},
-    "ORIENTATION_GABOR": {0: 12, 2: 24},
-    "ORIENTATION_GABOR_CONTENT": {0: 12},
-    "MOTION_POPULATION": {11: 8, 12: 8},
-    "MOTION_CONTENT": {0: 8, 1: 8},
-    "TEXTURE_BOUNDARY": {1: 24},
-    "TEXTURE_BOUNDARY_CONTENT": {0: 24},
-    "COLOR_BOUNDARY": {1: 24},
-    "COLOR_BOUNDARY_CONTENT": {0: 24},
-    "COLOR": {4: 16},
-    "COLOR_CONTENT": {0: 16},
-    "COLOR_LEGACY_CONTENT": {0: 16},
-    "SURFACE_PATCH": {2: 16},
-    "SURFACE_PATCH_CONTENT": {2: 16},
-    "REGION_SHAPE": {19: 12},
-    "ILLUSORY_CONTOUR": {0: 24},
-    "ILLUSORY_CONTOUR_CONTENT": {0: 24},
-    # [U30] The 8 canonical physical edge-categories: bearing (axial over pi),
-    # gap-angle (axial) and polar_angle (24 over 2pi) define 12-/12-/24-cycles.
-    "EDGE_PROXIMITY": {1: 12},
-    "EDGE_CONTINUITY": {1: 12},
-    "EDGE_CONTAINMENT": {1: 24},
-    # [aIT Holistic Shape] slot 3 sym_axis is a 12-cycle (12 = undefined),
-    # same convention as REGION_SHAPE slot 19.
-}
 ```

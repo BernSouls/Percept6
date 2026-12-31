@@ -1,7 +1,7 @@
-### `fixed_features/v2.py:1-2262`
+### `fixed_features/v2.py:1-2414`
 
 ```python
-"""lenses/v2.py -- extracted from derived.py
+"""fixed_features/v2.py -- extracted from derived.py
 (Move 3.5).
 
 MOVE ONLY: whole top-level statements, verbatim.
@@ -41,6 +41,16 @@ _TEXTURE_BOUNDARY_SPEC = {
 #: two roles are described by the same declaration and a slot cannot drift between them.
 _COLOR_BOUNDARY_SPEC = {
     s.name: s for s in POPULATION_SLOTS["COLOR_BOUNDARY"]}
+#: [B5] the BORDER_OWNERSHIP unit table, same by-name lookup: the emitter's
+#: bins are quantise()d through these specs so the lookup key and the graded
+#: population name the same six measurements (incl. the owner vector).
+_BORDER_OWNERSHIP_SPEC = {
+    s.name: s for s in POPULATION_SLOTS["BORDER_OWNERSHIP"]}
+
+#: [B5] below this |enclosure| the calibrated owner_prob carries no
+#: information (sigmoid of ~the intercept alone), so z falls back to
+#: |signed| instead of routing the near-constant probability.
+_BO_ENCLOSURE_EPS = 1e-6
 
 #: [M57 / B3.3] THE TEXTURE DIVERGENCE FLOORS.  How far apart two flanks of the SAME texture
 #: measure -- 6 degrees of axial orientation and a quarter of an octave of dominant spatial
@@ -221,8 +231,9 @@ class BorderOwnershipLens(HigherLens):
     """B.6 [FIX v2] — V2 figure-ground as a PER-BOUNDARY-POINT FIELD.
 
     Emits ONE BORDER_OWNERSHIP detection per sampled boundary vertex.
-    Signature (arity 4, linear):
-        (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin)
+    Signature (arity 6, linear) [B5]:
+        (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin,
+         owner_nx_bin, owner_ny_bin)
     `alpha` is the live region anchor `a`; rho carries entity/neighbour/vertex.
 
     Field length <= BO_FIELD_SAMPLE_COUNT per boundary. Open AND closed arcs
@@ -275,8 +286,14 @@ class BorderOwnershipLens(HigherLens):
         for r in records:
             # [A4#14] a NaN arc/signed/curvature/strength reached the
             # quantisers and the population through the single reader.
+            # [B6b] curvature may be None (the producer abstains when no
+            # turn was measurable): that abstains the curvature AXIS --
+            # ABSENT bin, flat population -- it does not kill the record
+            # and must never reach float() (TypeError).
+            _curv = r.get("curvature")
             _nrm = r.get("normal") or (0.0, 0.0)
-            vals = (r["arc"], r["signed"], r["curvature"], r["strength"],
+            vals = (r["arc"], r["signed"],
+                    _curv if _curv is not None else 0.0, r["strength"],
                     _nrm[0], _nrm[1])
             if not all(math.isfinite(float(v)) for v in vals):
                 self._skipped_nonfinite += 1
@@ -295,23 +312,40 @@ class BorderOwnershipLens(HigherLens):
             #: _graph_flags and projections stay below the 0.15 gates.
             _sgn = (0.0 if signed == 0.0
                     else (1.0 if signed > 0 else -1.0))
+            # [B5] the bins are quantise()d through the class' unit table and
+            # the graded population carries the SAME six continuous values,
+            # so lookup key and population name one measurement set --
+            # including the owner vector the population used to drop.
+            # Guard: signed == 0.0 keeps slots[3] (the strength bin) at 0.0,
+            # because strength stays |signed|-based; the calibrated
+            # owner_prob routes to z only (below), never into slot 3.
+            _owner = (_sgn * float(_nrm[0]), _sgn * float(_nrm[1]))
+            _bo_spec = _BORDER_OWNERSHIP_SPEC
             slots = (
-                float(_q_unsigned(float(r["arc"]), 1.0 / 8.0, max_bins=7)),
-                float(_q_signed(signed, max_bins=8)),
-                float(_q_signed(float(r["curvature"]), max_bins=8)),
-                float(_q_unsigned(float(r["strength"]), 1.0 / 8.0,
-                                  max_bins=7)),
-                float(_q_signed(_sgn * float(_nrm[0]), max_bins=8)),
-                float(_q_signed(_sgn * float(_nrm[1]), max_bins=8)),
+                float(quantise(_bo_spec["arc"], float(r["arc"]))),
+                float(quantise(_bo_spec["signed_dir"], signed)),
+                # [B6b] an abstained curvature carries ABSENT, never a
+                # fabricated centre bin and never a float(None) crash.
+                float(ABSENT) if _curv is None else float(
+                    quantise(_bo_spec["curvature"], float(_curv))),
+                float(quantise(_bo_spec["strength"],
+                               float(r["strength"]))),
+                float(quantise(_bo_spec["owner_nx"], _owner[0])),
+                float(quantise(_bo_spec["owner_ny"], _owner[1])),
             )
-            # [GRADED POPULATION] The CONTINUOUS ownership measurements: the
-            # arc position, the SIGNED ownership direction, the signed
-            # curvature and the confidence. The bins stay the lookup key; the
-            # activity vector carries the sub-bin position the bin drops.
             _bo_pop = population_from_values(
                 "BORDER_OWNERSHIP",
-                (float(r["arc"]), signed, float(r["curvature"]),
-                 float(r["strength"])))
+                (float(r["arc"]), signed, _curv,
+                 float(r["strength"]), _owner[0], _owner[1]))
+            # [B5] z is the CALIBRATED confidence: owner_prob (fitted on
+            # |enclosure|) when the enclosure cue actually measured
+            # something; |signed| when it did not (~0 enclosure, where
+            # owner_prob is just sigmoid(intercept), a constant).
+            _enc = abs(float(r.get("enclosure", 0.0)))
+            _op = r.get("owner_prob")
+            _z_conf = (float(_op) if (_op is not None
+                                      and _enc > _BO_ENCLOSURE_EPS)
+                       else abs(signed))
             rho: Tuple[Tuple[str, Any, int, str], ...] = (
                 ("entity", r["alpha"], 0, "+"),
                 ("vertex", int(r["vertex"]), 0, "+"),
@@ -328,7 +362,7 @@ class BorderOwnershipLens(HigherLens):
                     quantized=slots,
                     population=_bo_pop,
                 ),
-                alpha=r["alpha"], z=min(1.0, max(0.0, float(r["strength"]))), t=t, rho=rho,
+                alpha=r["alpha"], z=min(1.0, max(0.0, _z_conf)), t=t, rho=rho,
             ))
         self._candidates_evaluated += len(records)
         return emitted
@@ -644,6 +678,69 @@ def edge_association_strength(edge: Any, t: int) -> float:
     return float(getattr(edge, "weight", 0.0))
 
 
+def _local_continuity_edges(inst_det, anchor_positions, extraction_scale):
+    """[FIX-5/FF-2] Geometric continuity between orientation representatives.
+
+    The graph path authorises links only from stored
+    ORIENTATION_CONTINUITY/CURVATURE edges, but build_graph() mints none
+    (the binder that laid them is deleted), so ContourLens saw an empty
+    G_c and emitted nothing.  This fallback links instance pairs that
+    are (a) within the continuity link radius, (b) axially aligned in
+    orientation (<= ALIGNMENT_TOL), and (c) axially aligned with their
+    own bearing -- the same three conditions the stored edges encoded.
+    Uniform-grid bucketed (cell = link radius); returns instance-index
+    pairs (i, j), i < j.  No position or no theta reading -> no link.
+    """
+    from contours_ownership.chain_formation import ALIGNMENT_TOL
+    link_radius = max(float(P.KAPPA_CONTOUR_CONTINUITY)
+                       * float(extraction_scale), 1e-6)
+    cell = link_radius
+    pts = []
+    for i, det in enumerate(inst_det):
+        a = det.alpha
+        if a not in anchor_positions:
+            continue
+        p = anchor_positions[a]
+        if p is None or len(p) < 2:
+            continue
+        try:
+            theta = float(orientation_theta_radians(det.sigma))
+        except Exception:
+            continue
+        if not (math.isfinite(theta) and math.isfinite(float(p[0]))
+                and math.isfinite(float(p[1]))):
+            continue
+        pts.append((i, float(p[0]), float(p[1]), theta))
+    grid: Dict[Tuple[int, int], List[Tuple[int, float, float, float]]] = {}
+    for rec in pts:
+        grid.setdefault((int(math.floor(rec[1] / cell)),
+                         int(math.floor(rec[2] / cell))), []).append(rec)
+
+    def _axial_diff(u: float, v: float) -> float:
+        return abs((u - v + math.pi / 2.0) % math.pi - math.pi / 2.0)
+
+    pairs: Set[Tuple[int, int]] = set()
+    for i, x, y, th_i in pts:
+        gx, gy = int(math.floor(x / cell)), int(math.floor(y / cell))
+        for cx in (gx - 1, gx, gx + 1):
+            for cy in (gy - 1, gy, gy + 1):
+                for j, xj, yj, th_j in grid.get((cx, cy), ()):
+                    if j <= i:
+                        continue
+                    dx, dy = xj - x, yj - y
+                    d = math.hypot(dx, dy)
+                    if d < 1e-9 or d > link_radius:
+                        continue
+                    if _axial_diff(th_i, th_j) > ALIGNMENT_TOL:
+                        continue
+                    bearing = math.atan2(dy, dx)
+                    if (_axial_diff(bearing, th_i) > ALIGNMENT_TOL
+                            or _axial_diff(bearing, th_j) > ALIGNMENT_TOL):
+                        continue
+                    pairs.add((i, j))
+    return pairs
+
+
 class ContourLens(HigherLens):
     """B.6 — V2 contour chains over Orientation segments.
 
@@ -778,6 +875,14 @@ class ContourLens(HigherLens):
                     if _pos_dist(anchor_positions[ai], anchor_positions[aj]) <= link_radius:
                         G_c[i].add(j)
                         G_c[j].add(i)
+        # [FIX-5/FF-2] no stored continuity edges at all (build_graph
+        # mints none): fall back to local geometric continuity so the
+        # contour tier is not starved by the deleted binder.
+        if not authorised:
+            for _li, _lj in _local_continuity_edges(
+                    inst_det, anchor_positions, extraction_scale):
+                G_c[_li].add(_lj)
+                G_c[_lj].add(_li)
         # [U25 V2] same-signature instances at the same position are duplicate
         # observations of one segment: link them so they form a chain instead
         # of being silently dropped (no teleport across distance).
@@ -1224,7 +1329,13 @@ def _arm_bearing_clusters(pairs: Any, tol: float) -> List[Any]:
     ordered = sorted(pairs, key=lambda p: p[0])
     clusters: List[List[Any]] = []
     for p in ordered:
-        if clusters and (p[0] - clusters[-1][-1][0]) <= tol:
+        # [D2] seed-anchored, NOT single-linkage chaining: membership is
+        # measured from the cluster's FIRST bearing, so a cluster's
+        # width is bounded by tol.  The old last-member comparison
+        # chained (0deg, 4deg, 8deg at tol=5deg -> one arm), letting a
+        # drift of near-duplicate bearings collapse a genuine 3-arm T
+        # into a 2-arm corner.
+        if clusters and (p[0] - clusters[-1][0][0]) <= tol:
             clusters[-1].append(p)
         else:
             clusters.append([p])
@@ -1349,13 +1460,21 @@ class JunctionLens(HigherLens):
         self._pattern_key_cache: Dict[int, Tuple[Any, ...]] = {}
 
     def _spine_classes(self) -> Tuple[str, ...]:
+        # [D1] ORIENTATION_SEGMENT restored: the spine family is every
+        # class the Orientation lens emits (the same tuple
+        # _ORIENTATION_FAMILY_CLASSES names above).  SEGMENT was
+        # omitted here, so on boundary-polyline views (where every
+        # Orientation detection is a SEGMENT) the angle-relation
+        # candidate generation saw an EMPTY spine and emitted no
+        # bend/junction pattern edges -- JunctionLens then found no
+        # authorised pairs and produced nothing, starving CurveComplex.
+        # The family tuple above already carries SEGMENT (M60/PART 2b);
+        # this list now derives from it instead of restating a subset.
         if getattr(P, "ORIENTATION_SPINE_WIRED", True):
-            base = ("ORIENTATION", "ORIENTATION_POL", "ORIENTATION_GABOR")
-        else:
-            base = ("ORIENTATION", "ORIENTATION_POL")
-        extra = tuple(cls for _lens, cls in
-                      (getattr(P, "ORIENTATION_SPINE_EXTRA", ()) or ()))
-        return tuple(base) + extra
+            extra = tuple(cls for _lens, cls in
+                          (getattr(P, "ORIENTATION_SPINE_EXTRA", ()) or ()))
+            return tuple(_ORIENTATION_FAMILY_CLASSES) + extra
+        return ("ORIENTATION", "ORIENTATION_POL")
 
     def _canonical_pair_key(self, cg: Any, u: int, v: int) -> Tuple[Any, ...]:
         table = getattr(cg, "_pattern_node_id_by_key", None) or {}
@@ -2021,13 +2140,19 @@ class TextureBoundaryLens(HigherLens):
         if rgb is None:
             return []
         rgb = np.asarray(rgb)
+        # [B2] a 2-D grey plane is a legitimate input (grey views have no
+        # colour bands): promote it to three identical bands instead of
+        # discarding the whole field arm.  planes_from_rgb then yields
+        # zero opponent planes and a real luminance plane, so luminance /
+        # texture steps are measured and only colour steps abstain.
+        if rgb.ndim == 2:
+            rgb = np.repeat(rgb[..., None], 3, axis=2)
         # [A4#9] say WHY, and require an image: a caller passing a 2-D plane
         # named `luminance` silently emitted nothing, and a 2-band plane read
         # shape[2] as 2.
         if rgb.ndim != 3 or rgb.shape[2] not in (3, 4):
             self._skipped_bad_input += 1
             return []
-        from contours_ownership.contour_field import field_from_luminance
         from contours_ownership.chain_flanks import planes_from_rgb
         channels = planes_from_rgb(rgb)
         if channels is None:
@@ -2041,12 +2166,13 @@ class TextureBoundaryLens(HigherLens):
             return []
         # [A4#9] counted, not swallowed: a broken front end used to look like
         # "no texture boundaries", and an empty sfs gave a NaN median silently.
+        # [A4] sfs from cached observation state, not a redundant field pass.
         try:
-            f = field_from_luminance(lum_plane)
-        except (ValueError, TypeError):
+            from fixed_features.peak_lens import sfs_for_observation
+            sfs = sfs_for_observation(observation, lum_plane.shape)
+        except (ValueError, TypeError, AttributeError):
             self._field_errors += 1
             return []
-        sfs = np.asarray(f["sfs"], dtype=np.float64)
         if sfs.size == 0 or not np.all(np.isfinite(sfs)):
             self._field_errors += 1
             return []
@@ -2195,6 +2321,16 @@ class TextureBoundaryLens(HigherLens):
                 # and skipped by the colour role in turn; neither name is earned.)
                 _is_texture = _tm is not None and _tex_step > 0.0
                 _cls = "TEXTURE_BOUNDARY" if _is_texture else "COLOR_BOUNDARY"
+                # [B2] slots 1-2 of a COLOR boundary are the OPPONENT step
+                # (direction and luminance ratio of the colour difference),
+                # not whatever texture measurement happened to be available:
+                # a texture measurement below its measurement floor (or an
+                # unmeasured flank) used to overwrite both slots with ~0 for
+                # a boundary whose class is COLOUR, so the colour step's own
+                # (dtheta, dlogsf) never reached the signature.
+                if not _is_texture:
+                    dtheta = math.atan2(o1_l - o1_r, o0_l - o0_r) % math.pi
+                    dlogsf = _dlogsf(la, lb)
                 #: the verdict, kept on the lens for diagnostics and for the test that pins the
                 #: decision (a reader cannot recover it from the emitted kind alone without
                 #: re-deriving both steps).
@@ -2226,7 +2362,7 @@ class TextureBoundaryLens(HigherLens):
                     z_conf = _texture_confidence(_color_step, lum_dist)
                 if z_conf <= 0.0:
                     self._skipped_luminance_explained += 1
-                emitted.append(Detection(
+                _det = Detection(
                     k="TextureBoundary" if _is_texture else "ColorBoundary",
                     source_layer=1,
                     scale=0,
@@ -2243,25 +2379,3 @@ class TextureBoundaryLens(HigherLens):
                         ),
                         population=_pop,
                     ),
-                    alpha=(anchor, int(vidx)),
-                    z=float(z_conf),
-                    t=t,
-                    rho=(("entity", anchor, 0, "+"),
-                         ("vertex", vidx, 0, "+")),
-                ))
-        self._emitted_total += len(emitted)
-        return emitted
-
-    def get_diagnostics(self) -> Dict[str, int]:
-        return {
-            "candidates_evaluated": self._candidates_evaluated,
-            "emitted_total": self._emitted_total,
-            "skipped_bad_input": self._skipped_bad_input,
-            "field_errors": self._field_errors,
-            "skipped_nonfinite": self._skipped_nonfinite,
-            "skipped_luminance_explained": self._skipped_luminance_explained,
-            "skipped_no_measured_step": self._skipped_no_measured_step,
-        }
-
-
-```

@@ -1,4 +1,4 @@
-### `channels_placemap/placemap_readouts.py:1-1629`
+### `channels_placemap/placemap_readouts.py:1-1669`
 
 ```python
 """Per-place channel readouts for the place map (extracted Step 3).
@@ -766,7 +766,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   support_r: float, pool_mode: str = "area",
                   coarse_L=None, coarse_chroma=None,
                   side_ids=None, side_pts=None,
-                  gx=None, gy=None, shade_grad=None,
+                  gx=None, gy=None, shade_grad=None, shade_floor=None,
                   chroma_grad=None, hess=None, raw_lab=None,
                   valid=None, valid_col=None, logopp_grad=None,
                   boundary_orient_mode: str = "hist8_soft",
@@ -1111,6 +1111,15 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     # SURFACE [v2.2]: smooth-shading gradient magnitude + direction in the
     # Place's directed frame (slots 30..32), from the coarse L* gradient.
     _shade_q = 0.0
+    #: [D3c] effective shade floor: the absolute F9 floor, raised by the
+    #: frame's measured floor (med + 1.25*MAD of the pooled shade-gradient
+    #: field, computed in placemap.py) when supplied.  Applied
+    #: BEFORE _pm_scale amplification -- studio-backdrop micro-shading
+    #: at/below the frame floor now reads slot 30 = 0 (abstained below)
+    # instead of an amplified noise claim on every background place.
+    _shade_floor_eff = F9_SHADE_Q_MIN
+    if shade_floor is not None and math.isfinite(float(shade_floor)):
+        _shade_floor_eff = max(_shade_floor_eff, float(shade_floor))
     if shade_grad is not None:
         sgx, sgy = shade_grad
         mx = float(np.mean(_pool(np.asarray(sgx, dtype=np.float64))))
@@ -1120,11 +1129,12 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         ly = -mx * sf + my * cf
         q = math.hypot(lx, ly)
         _shade_q = q
-        surface[n24 + 6] = q * _pm_scale  # [Commit B/F14] per-place scale, not view extent
+        surface[n24 + 6] = (max(0.0, q - _shade_floor_eff) * _pm_scale
+                            if q > _shade_floor_eff else 0.0)
         #: [Commit F/F9] absolute shade-magnitude floor for the
         #: direction slots (was q > 1e-12: pure noise got a
         #: full-length direction on every place).
-        if q >= F9_SHADE_Q_MIN:
+        if q >= _shade_floor_eff:
             surface[n24 + 7] = lx / q
             surface[n24 + 8] = ly / q
 
@@ -1252,7 +1262,11 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         #: [Remediation R4] slot 30 is a shade reading: abstain
         #: whenever no shade field was supplied at all.
         _svalid[n24 + 6] = False
-    if shade_grad is None or _shade_q < F9_SHADE_Q_MIN:
+    elif _shade_q < _shade_floor_eff:
+        #: [D3c] below the calibrated/measured floor the magnitude is
+        #: backdrop noise, not shading: slot 30 abstains with it.
+        _svalid[n24 + 6] = False
+    if shade_grad is None or _shade_q < _shade_floor_eff:
         _svalid[n24 + 7:n24 + 9] = False
 
     _tvalid = np.ones(STRUCTURE_DIM, dtype=bool)
@@ -1307,6 +1321,21 @@ def _sidecar_positions(g) -> Tuple[List[int], np.ndarray]:
     arr = (np.asarray(pts, dtype=np.float64).reshape(-1, 2) if pts
            else np.zeros((0, 2), dtype=np.float64))
     return ids, arr
+
+
+#: [D3a] soft-mode presence rate for _graph_flags (see the calibration
+#: note there): one count reads 0.139, two counts 0.259, against the
+#: downstream 0.2 flag threshold.
+_PRES_SOFT_RATE: float = 0.15
+
+#: [FIX-7] per-kind soft rates.  D3a's global 0.15 correctly de-saturated
+#: the dense kinds (corner/junction/termination/vertex_junction: one
+#: nearby node no longer flags a place), but it also buried the RARE
+#: cue: a single true T-junction in a support disk read 0.139 < 0.2 and
+#: vanished, though one T-contact is strong occlusion evidence, not
+#: noise.  t_junction keeps the sensitive 0.25 rate (cnt=1 -> 0.221 >
+#: 0.2); the dense kinds stay at the calibrated 0.15.
+_PRES_SOFT_RATES: Dict[str, float] = {"t_junction": 0.25}
 
 
 def _presence(count: int) -> float:
@@ -1478,18 +1507,29 @@ def _graph_flags(g, near_ids: Sequence[int], *,
                     counts["vertex_junction"] += 1
                     counts["junction"] += 1
     bw = counts["bo_w"]
-    def _pres(cnt: int) -> float:
+    def _pres(cnt: int, kind: str = "") -> float:
         if flag_mode == "soft":
-            return float(1.0 - math.exp(-0.25 * max(int(cnt), 0)))
+            # [D3a] calibrated soft rate: the BOUNDARY flag slots are
+            # read against a 0.2 presence threshold downstream, so a
+            # SINGLE nearby node must not cross it (the old 0.25 rate
+            # gave 1-exp(-0.25)=0.221 for cnt=1 -- every place with one
+            # corner/junction in support flagged present).  At 0.15:
+            # cnt=1 -> 0.139 (< 0.2), cnt=2 -> 0.259 (> 0.2): the flag
+            # now requires corroboration by at least two nodes.
+            # [FIX-7] per-kind override: t_junction keeps the sensitive
+            # 0.25 rate (see _PRES_SOFT_RATES) so one true T-contact in
+            # a disk still flags; dense kinds stay calibrated.
+            _rate = _PRES_SOFT_RATES.get(kind, _PRES_SOFT_RATE)
+            return float(1.0 - math.exp(-_rate * max(int(cnt), 0)))
         return _presence(cnt)
     # [Part 4] separate_border_own encoding DELETED (legacy v2-era
     # shift to [0.33, 1.0]); signed [-1, +1] ownership is the sole form.
     bo_val = (counts["bo_sum"] / bw) if bw > 1e-12 else 0.0
-    return {"corner": _pres(counts["corner"]),
-            "junction": _pres(counts["junction"]),
-            "t_junction": _pres(counts["t_junction"]),
-            "vertex_junction": _pres(counts["vertex_junction"]),
-            "termination": _pres(counts["termination"]),
+    return {"corner": _pres(counts["corner"], "corner"),
+            "junction": _pres(counts["junction"], "junction"),
+            "t_junction": _pres(counts["t_junction"], "t_junction"),
+            "vertex_junction": _pres(counts["vertex_junction"], "vertex_junction"),
+            "termination": _pres(counts["termination"], "termination"),
             "border_own": bo_val,
             #: [Commit E/F21] mean owner-direction vector (unit-ish;
             #: magnitude <= 1; (0,0) when no vector slots present).
@@ -2242,56 +2282,4 @@ CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__
 
 ```python
 COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
-```
-
-### `contracts/contracts.py:629-675` — class `ChannelGeometry`
-
-```python
-class ChannelGeometry:
-    """One channel's continuity graph over a view's shared Place IDs.
-
-    The four graphs built for a view MUST carry byte-identical ``place_ids``
-    sets (the Item-3 gate -- see :func:`assert_shared_place_ids`) while keeping
-    distinct typed edges.
-    """
-    channel: str
-    view_id: str
-    place_ids: Tuple[str, ...]      # canonical: sorted, unique
-    edges: Tuple[GeometryEdge, ...]
-
-    def __post_init__(self) -> None:
-        if self.channel not in CHANNELS:
-            raise ValueError("channel %r not in %r" % (self.channel, CHANNELS))
-        if not isinstance(self.view_id, str) or not self.view_id:
-            raise ValueError("view_id must be a non-empty string")
-        ids = tuple(sorted(set(self.place_ids)))
-        if not ids:
-            raise ValueError("place_ids must be non-empty")
-        object.__setattr__(self, "place_ids", ids)
-        edges = tuple(self.edges)
-        known = set(ids)
-        for e in edges:
-            if not isinstance(e, GeometryEdge):
-                raise ValueError("edges must be GeometryEdge instances: %r" % (e,))
-            if e.a not in known or e.b not in known:
-                raise ValueError(
-                    "edge %s->%s references a Place outside place_ids (%s)"
-                    % (e.a, e.b, self.channel))
-        object.__setattr__(self, "edges", edges)
-
-    @property
-    def edge_types(self) -> Tuple[str, ...]:
-        return tuple(sorted({e.kind for e in self.edges}))
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_GEOMETRY, "channel": self.channel,
-                "view_id": self.view_id, "place_ids": list(self.place_ids),
-                "edges": [e.to_dict() for e in self.edges]}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "ChannelGeometry":
-        _schema(d, SCHEMA_GEOMETRY)
-        return cls(channel=d["channel"], view_id=d["view_id"],
-                   place_ids=tuple(d["place_ids"]),
-                   edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
 ```

@@ -1,3 +1,12 @@
+                                    _mapped = {
+                                        _tk: _lab[_lk]
+                                        for _tk, _lk in
+                                        (getattr(self, "_lk_by_track2d",
+                                                 {}) or {}).items()
+                                        if _lk in _lab}
+                                    if _mapped:
+                                        self._deform.cut_by_labels(_mapped)
+                                except (TypeError, ValueError,
                                         KeyError, AttributeError,
                                         IndexError):
                                     pass

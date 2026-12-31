@@ -1,4 +1,4 @@
-### `channels_placemap/placemap.py:73-801` — def `build_place_map`
+### `channels_placemap/placemap.py:73-815` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -325,6 +325,20 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: manufactures shading direction along every mask border.
     _shade_gx = np.where(_valid_h_er, _shade_gx, 0.0)
     _shade_gy = np.where(_valid_h_er, _shade_gy, 0.0)
+    #: [D3c] frame measured shade floor over the POOLED gradient
+    #: field (box-pooled at support scale, hypot -- the same signed-
+    #: mean statistic a place's q is drawn from; a pixel-magnitude
+    #: floor at k=3 sits above every pooled q on textured frames and
+    #: would zero real object shading too).  Studio-backdrop shading
+    #: sits at this level and was amplified by _pm_scale into slot-30
+    #: claims on every background place; _readouts_for gates q
+    #: against it BEFORE amplification.
+    from fixed_features.noise_floor import measured_floor as _mfloor
+    from scipy.ndimage import uniform_filter as _ufilter
+    _psz = max(1, int(round(float(support_r))))
+    _pgx = _ufilter(_shade_gx, size=_psz, mode="nearest")
+    _pgy = _ufilter(_shade_gy, size=_psz, mode="nearest")
+    _shade_floor = float(_mfloor(np.hypot(_pgx, _pgy), 1.25)[2])
     #: [Part 4 extended + 1D.1] Lab opponent gradient fields
     #: (o1 = A, o2 = B) for the chromatic BOUNDARY/STRUCTURE contour
     #: modules: RAW (never constancy-corrected -- illuminant
@@ -704,7 +718,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             coarse_L=coarse_L, coarse_chroma=coarse_chroma,
             side_ids=side_ids, side_pts=side_pts,
             gx=gx, gy=gy,
-            shade_grad=(_shade_gx, _shade_gy),
+            shade_grad=(_shade_gx, _shade_gy), shade_floor=_shade_floor,
             #: [Part 4 extended] Lab-opponent gradients (o1=A, o2=B)
             #: + smoothed-grey Hessian fields for the BOUNDARY/
             #: STRUCTURE modules (computed once per view).
@@ -2471,38 +2485,4 @@ def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
             if np.isfinite(d).all():
                 disp[p.place_id] = d
     if len(disp) < 4:
-```
-
-### caller `motion_ego_rigidity/dorsal.py:1483-1511` (references `CommonFateSocket`)
-
-```python
-    disp = _sm
-    speed = {i: float(np.linalg.norm(d)) for i, d in disp.items()}
-    if sum(v >= min_fg_speed_px for v in speed.values()) < 2:
-        reason = "static_object_hold" if held else "no_independent_motion"
-        return _cue_abstain(name, reason, place_weights=held), None, None
-
-    scene = analyze(pm, (field_builder or _residual_field)(pm, disp), tolerance=tolerance_px,
-                    rigidity_floor=rigidity_floor)
-    weights = {i: 0.9 * w for i, w in held.items()}
-    for i, v in speed.items():
-        now = float(np.clip(v / min_fg_speed_px - 0.5, 0.0, 1.0))
-        weights[i] = max(now, weights.get(i, 0.0))
-    result = CueResult(name, True, float(len(disp) / len(pm.places)), place_weights=weights,
-                       values={"ego_assumed_static": ego_transform is None})
-    return result, scene, CommonFateSocket.from_scene(scene)
-
-
-def _reaches(graph, start, goal):
-    stack, seen = [start], set()
-    while stack:
-        u = stack.pop()
-        if u == goal:
-            return True
-        if u not in seen:
-            seen.add(u)
-            stack.extend(graph.get(u, ()))
-    return False
-
-
 ```

@@ -1,4 +1,4 @@
-### `contracts/hashing.py:1-181`
+### `contracts/hashing.py:1-191`
 
 ```python
 """core/hashing.py -- pure serialization, hashing and numeric utilities.
@@ -158,6 +158,16 @@ def hash_128(data: bytes) -> bytes:
     return hashlib.sha256(data).digest()[:16]
 
 def clamp(x: float, lo: float, hi: float) -> float:
+    # [A2] NaN-safe: max(lo, min(hi, nan)) == hi would fabricate a maximal
+    # reading from missing evidence.  NaN returns the lo bound (the
+    # neutral floor); +/-inf still saturate to hi/lo naturally.
+    # [FIX-2] WARNING for SIGNED callers: at lo=-1 the returned floor is
+    # bin 0 -- a maximal NEGATIVE vote.  Signed callers must
+    # math.isfinite-guard before clamping (see fixed_features/base.py
+    # _run_position / _run_orientation_gabor).
+    x = float(x)
+    if x != x:
+        return float(lo)
     return max(lo, min(hi, x))
 
 def heaviside(x: float) -> int:
@@ -1780,7 +1790,7 @@ def _aang(a: float, b: float) -> float:
 def carrier_to_tangent(theta_rad: float) -> float:
     """Return the bar tangent for an orientation theta.
 
-    Verified against perception/filters.py:_gabor_kernel: channel `it` responds
+    Verified against fixed_features/filters.py:_gabor_kernel: channel `it` responds
     to a bar at exactly `it * pi / n_theta` in image coordinates, so the bank
     theta IS the bar tangent. The old +pi/2 rotation was a 90-degree error;
     this identity alias is kept for callers that still import the name.

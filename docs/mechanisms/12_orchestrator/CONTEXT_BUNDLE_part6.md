@@ -1654,7 +1654,7 @@ def as_detections(image: Any, t: int = 0, **kw: Any) -> Tuple[List[Any], Dict[An
     return dets, pos
 ```
 
-### `fixed_features/local_difference.py:170-177` — class `DenseField`
+### `fixed_features/local_difference.py:175-182` — class `DenseField`
 
 ```python
 class DenseField:
