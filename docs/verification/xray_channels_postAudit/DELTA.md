@@ -101,8 +101,99 @@ Batch F (each needs its own measured step; no code was touched):
   chromaticity in both implementations + dense key bump. No longer
   deferred.
 
-## E4 — single-SHA render stats
+## E4 — single-SHA render (HEAD `2234034`, all tags t=15)
 
-TODO at E4 (one SHA, all four tags, frame 15; BOUNDARY[28],
-CurveComplex extent, Junction counts, SURFACE[30], figure stats,
-consensus counts, dead_slots, stale-cache list).
+One invocation (`inspect_channels.main`, `--tags cat1,cat3,cat5,white`,
+targets overridden to [15]): `meta.git_sha = 2234034` covers every
+panel and stat below — no mixed SHAs (supersedes the postFF
+mixed-SHA render). 32 panel PNGs + `channel_stats.json` +
+`index.html` in this directory. t=0 BOUNDARY[28] / junction /
+curve-complex numbers from supplementary full builds at the same
+SHA (`full_build` frame 0 + frame 15, graph sigs + readout mats).
+
+### BOUNDARY[28] (topo slot; soft population values, median is 0
+everywhere — read pct_zero / p95 / nearest-bin histogram)
+
+| tag | t0: %0 / p95 / hist | t15: %0 / p95 / hist |
+|---|---|---|
+| cat1 | 94.0 / 0.221 / {0:141, 2:9} | 76.0 / 0.632 / {0:114, 2:6, 3:12, 4:4, 5:8, 6:3, 7:3} |
+| cat3 | 85.3 / 0.393 / {0:128, 2:10, 3:12} | 81.3 / 0.393 / {0:122, 2:17, 3:8, 4:3} |
+| cat5 | 76.0 / 0.393 / {0:114, 2:12, 3:24} | 79.3 / 0.221 / {0:119, 2:25, 3:6} |
+| white | 94.0 / 0.221 / {0:141, 2:9} | 94.7 / 0.122 / {0:142, 2:8} |
+
+Nearest-bin decode (round(v·8); bin2=T clean, bin3=Y, bin4=X,
+bin7=grazing T): at t15 — T: cat1 6, cat3 17, cat5 25, white 8;
+Y: 12 / 8 / 6 / 0; X: 4 / 3 / 0 / 0; grazing(7): 3 / 0 / 0 / 0.
+Graph-level JUNCTION sigs are few (cat1 7, cat3 8, cat5 10, white
+2 at t15) and all carry topo bin 0 in `quantized[2]` (residual
+kind) — the T/Y/X/grazing differentiation lives in the place-level
+BOUNDARY population above, not the graph sigs.
+
+### CurveComplex (full-build graph sigs, class CURVE_COMPLEX)
+
+| tag | t15: n complexes (extent bins max/med, Σn_contours) | t0: n |
+|---|---|---|
+| cat1 | 16 (7 / 2, Σ=37) | 13 |
+| cat3 | 12 (7 / 2, Σ=28) | 12 |
+| cat5 | 14 (7 / 2, Σ=34) | 13 |
+| white | 2 (4 / 3, Σ=8) | 12 |
+
+Extent slot is bin 0–7 of extent_fraction (8 bins, [0,1]);
+closure bins are 0 for every complex at t15 (open bundles, no
+closed loops). One complex per cat frame carries junctions
+(n_junctions 5–7); the rest are junction-free bundles.
+
+### SURFACE[30] (full map)
+
+| tag | t15 median / %0 | t0 median / %0 |
+|---|---|---|
+| cat1 | 0.0 / 81.3% | 0.0 / 79.3% |
+| cat3 | 0.0 / 86.0% | 0.0 / 84.0% |
+| cat5 | 0.0 / 86.0% | 0.0 / 86.0% |
+| white | 71.56 / 16.0% | 0.0 / 60.0% |
+
+(White t0 median 0 is the clip's blank opening frames.) Z4-tracked
+SURFACE[30] t15: cats median 0 (%0 76.7–81.3), white 60.99 / 24.7%.
+
+### Figure F at t15 (render stats; dispute split from E3 § above —
+figure-affecting code identical since `78fe106`, cat1 value
+bit-identical across the two runs)
+
+| tag | mask_frac | capture | bbox | abstain | seeds | dispute (colour/texture-only) | filled |
+|---|---|---|---|---|---|---|---|
+| cat1 | 0.0681 | 0.107 | [0,30,52,107] | — | 53 / 508px | 396 / 0 | 19 |
+| cat3 | 0.4378 | 0.580 | [0,0,127,227] | — | 51 / 186px | 6314 / 0 | 459 |
+| cat5 | 0.0000 | 0.000 | — | coldstart_flood | 96 / 679px | 4139 / 0 (pre-cap) | 1253 (pre_cap) |
+| white | 0.1799 | 0.607 | [40,28,95,87] | — | 64 / 311px | not instrumented in panel stats | 70 |
+
+### Consensus B counts at t15 (frame 128×256 = 32768 px)
+
+| tag | none | luminance | colour | texture | motion | multi_cue |
+|---|---|---|---|---|---|---|
+| cat1 | 13940 | 3112 | 2784 | 2485 | 1233 | 5630 |
+| cat3 | 14187 | 3107 | 2549 | 3866 | 493 | 4982 |
+| cat5 | 6162 | 4464 | 2522 | 5096 | 431 | 10509 |
+| white | 5505 | 1939 | 144 | 234 | 373 | 4093 |
+
+### dead_slots
+
+**0** dead slots across all tags/builds (std < 1e-9 or ≥99% zero
+criterion) — same as postFF.
+
+### Stale caches / BASIS_VERSION
+
+- `BASIS_VERSION = "v7"` (`learned_atoms/v3_basis.py:82`) —
+  **unchanged** through Batches R/G/F (no slot-layout or basis
+  changes). Atoms fits keyed v7 remain layout-valid, but dense
+  fields changed at G4 (normalized act_col), so refitting atoms is
+  advised before reuse.
+- Dense-field cache: settings key changed at G4
+  (`"cf5-norm-chroma"` tag; `_CHROMA_DENOM_EPS` 0.015 → 0.05) —
+  pre-G4 dense caches miss/stale by design.
+- Graph/module caches are source-digest keyed: every R/G batch
+  edit auto-invalidates; any cache dir predating `b382fe1` is stale.
+- `docs/mechanisms/` bundles @ `a3b9a33` (52 files) stale by
+  A1–R5 + G1–G6 + F1 — regeneration not part of E4.
+- Baselines `xray_channels_postFF/` (mixed `6c77898`/`79ba105`)
+  and `xray_channels_postH/` (`0c4891b`) superseded by this
+  single-SHA render.
