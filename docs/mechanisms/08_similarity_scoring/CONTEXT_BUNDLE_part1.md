@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 08_similarity_scoring
 
-HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
+HEAD: 50e093e0c997840b3b52dd488c590a675def9b07  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -91,7 +91,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 64: `caller:scripts/pc_eval_build_m.py:164`
 - block 65: `caller:scripts/pc_eval_video.py:1`
 - block 66: `caller:scripts/pc_eval_video.py:42`
-- block 67: `caller:scripts/pc_eval_video.py:247`
+- block 67: `caller:scripts/pc_eval_video.py:254`
 - block 68: `caller:attention_memory/attention_wiring.py:21`
 - block 69: `caller:attention_memory/attention_wiring.py:50`
 - block 70: `caller:attention_memory/attention_wiring.py:88`

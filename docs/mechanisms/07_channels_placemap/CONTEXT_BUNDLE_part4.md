@@ -705,7 +705,7 @@ from similarity_scoring.correspondence import match_pair as _match_pair
 from similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 ```
 
-### caller `scripts/pc_eval_video.py:375-403` (references `build_place_map`)
+### caller `scripts/pc_eval_video.py:382-410` (references `build_place_map`)
 
 ```python
     if abs(X[3]) < 1e-12:
@@ -739,7 +739,7 @@ def enroll_lifted(frames_sub, tag, tmp_root, R_list, Ps_sub=None,
     Ortho->metric conversion: DLT fit under real P matrices if given
 ```
 
-### caller `scripts/pc_eval_video.py:525-553` (references `build_channel_geometries`)
+### caller `scripts/pc_eval_video.py:532-560` (references `build_channel_geometries`)
 
 ```python
     for pl in pm0.places:

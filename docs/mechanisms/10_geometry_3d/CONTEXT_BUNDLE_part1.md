@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 10_geometry_3d
 
-HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
+HEAD: 50e093e0c997840b3b52dd488c590a675def9b07  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -36,9 +36,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 20: `caller:scripts/pc_eval_build_m.py:385`
 - block 21: `caller:scripts/pc_eval_build_m.py:418`
 - block 22: `caller:scripts/pc_eval_build_m.py:462`
-- block 23: `caller:scripts/pc_eval_video.py:250`
-- block 24: `caller:scripts/pc_eval_video.py:298`
-- block 25: `caller:scripts/pc_eval_video.py:327`
+- block 23: `caller:scripts/pc_eval_video.py:257`
+- block 24: `caller:scripts/pc_eval_video.py:305`
+- block 25: `caller:scripts/pc_eval_video.py:334`
 - block 26: `caller:attention_memory/attention_wiring.py:107`
 - block 27: `caller:attention_memory/attention_wiring.py:164`
 - block 28: `caller:motion_ego_rigidity/dorsal.py:562`
@@ -2537,7 +2537,7 @@ def _verify_mv_k(chain, query_vg, pool_tags):
             flipped_depth_order=[int(x) for x in vr.flipped_depth_order])
 ```
 
-### caller `scripts/pc_eval_video.py:250-278` (references `CameraTable`)
+### caller `scripts/pc_eval_video.py:257-285` (references `CameraTable`)
 
 ```python
     mag = np.hypot(gx, gy)
@@ -2571,7 +2571,7 @@ def _rq_from_P(P):
     r2 = r2 / np.linalg.norm(r2)
 ```
 
-### caller `scripts/pc_eval_video.py:298-326` (references `CameraTable`)
+### caller `scripts/pc_eval_video.py:305-333` (references `CameraTable`)
 
 ```python
              (R[0, 1] + R[1, 0]) / s_, (R[0, 2] + R[2, 0]) / s_)
@@ -2605,7 +2605,7 @@ def herz_cameras(p_dir, stems, orig_wh, width=128):
         K0 = K if K0 is None else K0
 ```
 
-### caller `scripts/pc_eval_video.py:327-355` (references `CameraTable`)
+### caller `scripts/pc_eval_video.py:334-362` (references `CameraTable`)
 
 ```python
         Rs.append(R); Cs.append(C); Ps.append(S @ P)

@@ -432,22 +432,22 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     ``fit_similarity_2d`` on background tracks) instead of a
 ```
 
-### caller `motion_ego_rigidity/tracking_view.py:412-428` (references `DenseField`)
+### caller `motion_ego_rigidity/tracking_view.py:430-446` (references `DenseField`)
 
 ```python
-        _keep = set(keep_ids) if keep_ids is not None else set(_sub_nodes)
-        _stale_str = {str(_s) for _s in _stale}
-        _keep = {k for k in _keep
-                 if k not in _stale and str(k) not in _stale_str}
-        if _keep:
-            import dataclasses as _dc
-            if _dc.is_dataclass(graph):
+                if _live_new:
+                    graph = _dc.replace(
+                        graph, subgraph=_dc.replace(
+                            graph.subgraph,
+                            nodes=frozenset(set(_sub_nodes)
+                                            | (_live_new & _keep)
+                                            | (set(_sub_nodes) & _keep))))
                 graph = _restrict_graph_nodes(graph, _keep)
             elif getattr(graph.subgraph, "nodes", None) is not None:
                 # plain-namespace graphs (unit-test fakes are not
                 # dataclasses): restrict the node set in place.
                 graph.subgraph.nodes = frozenset(
-                    n for n in graph.subgraph.nodes
+                    n for n in (set(graph.subgraph.nodes) | _live_new)
                     if n in _keep or str(n) in _keep)
     empty_dense = DenseField(nodes=(), maps={}, stats={})
     return frontend.ViewInput(
@@ -607,6 +607,7 @@ def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
 - `tests/test_phaseB_tracked_view.py`: `test_active_anchors_region_only_proposers_guarded`, `test_b2_proposal_cap_never_exceeds_live`, `test_distant_sidecar_follows_ego_not_neighbour_drag`, `test_distant_sidecar_stale_when_ego_abstains`, `test_freeze_enc_contrast_excludes_border_abstain`, `test_no_proposal_when_ego_abstains`, `test_out_of_frame_measured_anchor_dropped_not_clipped`, `test_provisional_motion_seeds_pre_bank`, `test_still_part_proposed_by_colour_continuity`
 - `tests/test_phaseE_bootstrap.py`: `test_bc_option_a_ratio_separates_shape_over_scale`, `test_bc_option_b_floor_abstains_dim_pairs`, `test_bc_ratio_basics`, `test_exact_budget_large_n_matches_quantile_approx`, `test_exact_budget_small_n_reconciles_test_boundary`, `test_option_b_at_least_as_wide_as_a`, `test_stem_prefixed_rec_keys_distinct`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
+- `tests/test_tracking_identity_commit2.py`: `test_bg_identity_kd_fallback_degrades_with_drift`, `test_bg_identity_persistent_ids_exact`, `test_lktracks_cap_raised_to_enrollment`, `test_runner_bg_ids_contract_and_glue`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z4_flags.py`: `test_cf_smoothing_pulls_isolated_mover`, `test_local_ordinal_locality_gate`, `test_motion_gate_off_is_legacy_passthrough`, `test_motion_gate_region_and_disjoint_rejection`, `test_ref2d_population_admits_new_tracks_without_refresh`, `test_ref2d_population_retires_stale_tracks`, `test_robust_fg_keep_dominant_cluster`, `test_robust_fg_keep_small_or_connected`, `test_z4_flags_default_off`, `test_z4_flags_opt_in`
 - `tests/test_z5_fixes.py`: `test_amodal_swallowed_legacy_fires_additive`, `test_bilateral_typed_suppresses_part_offset`, `test_colour_local_threshold_emits_steps`, `test_colour_local_threshold_uniform_view_stays_silent`, `test_colour_step_mode_validated`, `test_containment_typed_suppresses_part_offset`, `test_coverage_fill_reaches_low_texture_region`, `test_mem_coast_holds_when_memory_matches`, `test_mem_coast_relaxes_on_false_lock`, `test_mem_occlusion_relaxes_and_empty_abstains`, `test_mem_off_and_no_ref_abstain`, `test_mem_proposal_rejected_on_false_lock`, `test_mem_small_object_synthetic`, `test_structure_selection_reserves_typed_kinds`, `test_support_radius_pin_honored_and_validated`, `test_z5_flag_removed`

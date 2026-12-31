@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
+HEAD: 50e093e0c997840b3b52dd488c590a675def9b07  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -17,7 +17,7 @@ HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
 - `scripts/inspect_memory.py` (1797 lines)
 - `scripts/make_iou_masks.py` (57 lines)
 - `scripts/make_traces_z8b.py` (123 lines)
-- `scripts/make_traces_z95.py` (230 lines)
+- `scripts/make_traces_z95.py` (231 lines)
 - `scripts/make_xray_2_5b.py` (298 lines)
 - `scripts/make_xray_z8b.py` (537 lines)
 - `scripts/make_z95_scoreboard.py` (127 lines)
@@ -27,7 +27,7 @@ HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
 - `scripts/pc_eval_build_i.py` (876 lines)
 - `scripts/pc_eval_build_k.py` (1003 lines)
 - `scripts/pc_eval_build_m.py` (1036 lines)
-- `scripts/pc_eval_video.py` (1000 lines)
+- `scripts/pc_eval_video.py` (1008 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 

@@ -791,7 +791,7 @@ def projection_test(cluster, pair, center, obs, ortho, persp, x_sigma=None,
                 identifiable_fraction=sxx / raw, sse_change=T[:, 3].sum())
 ```
 
-### `motion_ego_rigidity/tracking_view.py:1-428`
+### `motion_ego_rigidity/tracking_view.py:1-446`
 
 ```python
 """Tracked-view construction (extracted from runner).
@@ -1205,19 +1205,37 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
                 node_positions.pop(_nid, None)
     if keep_ids is not None or _stale:
         _sub_nodes = getattr(graph.subgraph, "nodes", ()) or ()
-        _keep = set(keep_ids) if keep_ids is not None else set(_sub_nodes)
+        # [Commit 2] live-tracking additions (nid<0 replenishments)
+        # ride anchors/node_positions but were never subgraph members;
+        # the stale prune used to seed _keep from _sub_nodes alone, so
+        # ANY single stale node wiped every newly added node via
+        # _restrict_graph_nodes.  Surviving new keys now join the keep
+        # set (and the node set, so their positions survive restrict);
+        # genuinely stale keys are still removed below, and an
+        # explicit keep_ids still wins outright.
+        _live_new = ((_updated_keys - _stale)
+                     if (_add_new and keep_ids is None) else set())
+        _keep = (set(keep_ids) if keep_ids is not None
+                 else set(_sub_nodes) | _live_new)
         _stale_str = {str(_s) for _s in _stale}
         _keep = {k for k in _keep
                  if k not in _stale and str(k) not in _stale_str}
         if _keep:
             import dataclasses as _dc
             if _dc.is_dataclass(graph):
+                if _live_new:
+                    graph = _dc.replace(
+                        graph, subgraph=_dc.replace(
+                            graph.subgraph,
+                            nodes=frozenset(set(_sub_nodes)
+                                            | (_live_new & _keep)
+                                            | (set(_sub_nodes) & _keep))))
                 graph = _restrict_graph_nodes(graph, _keep)
             elif getattr(graph.subgraph, "nodes", None) is not None:
                 # plain-namespace graphs (unit-test fakes are not
                 # dataclasses): restrict the node set in place.
                 graph.subgraph.nodes = frozenset(
-                    n for n in graph.subgraph.nodes
+                    n for n in (set(graph.subgraph.nodes) | _live_new)
                     if n in _keep or str(n) in _keep)
     empty_dense = DenseField(nodes=(), maps={}, stats={})
     return frontend.ViewInput(
@@ -2580,7 +2598,7 @@ def harness_profile():
     """Same construction as tests/dense_harness.profile() (the shared
 ```
 
-### caller `scripts/pc_eval_video.py:246-274` (references `orbit_depth`)
+### caller `scripts/pc_eval_video.py:253-281` (references `orbit_depth`)
 
 ```python
     h, w = gray.shape[:2]
@@ -2634,38 +2652,4 @@ def ortho_from_pose(pose, sample_points):
     return proj, R, t
 
 
-```
-
-### caller `attention_memory/adapters.py:23-51` (references `AnchorResult`)
-
-```python
-
-
-def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
-                  min_correspondences=4, **verify_kwargs):
-    """build_inputs(obs, reasons, allow_3d) -> None, or
-    (cloud, correspondences, depth_order_edges, inlier_ids(result)).
-    Edges must be in the target view's frame."""
-    def anchor(obs, reasons, allow_3d):
-        #: [Build Q guard] allow_3d is enforced HERE, not delegated:
-        #: with allow_3d=False the 3D verification never runs (no
-        #: cloud build, no verify_cloud) -- fall back to the 2D
-        #: refresh on drift, else abstain.
-        if not allow_3d:
-            if refresh_2d and "drift" in reasons and refresh_2d(obs):
-                return AnchorResult(Status.REFRESHED_2D)
-            return AnchorResult(Status.ABSTAINED)
-        inputs = build_inputs(obs, reasons, allow_3d)
-        if inputs is None:
-            if refresh_2d and "drift" in reasons and refresh_2d(obs):
-                return AnchorResult(Status.REFRESHED_2D)
-            return AnchorResult(Status.ABSTAINED)
-        cloud, corr, edges, inlier_ids = inputs
-        r = verify_cloud(cloud, corr, depth_order_edges=edges,
-                         min_correspondences=min_correspondences, **verify_kwargs)
-        if r.n_correspondences < min_correspondences:
-            return AnchorResult(Status.ABSTAINED)
-        if not r.accepted:
-            return AnchorResult(Status.REJECTED)
-        return AnchorResult(Status.ACCEPTED, tuple(inlier_ids(r)))
 ```

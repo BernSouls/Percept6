@@ -124,6 +124,7 @@ def run(tag):
             prev_xy = cur_xy = np.zeros((0, 2))
             bg = np.zeros(0, bool)
             fg = []
+            ids = []
         else:
             ids, prev_xy, cur_xy, ages = tr.step(
                 PEV._track_gray(frames[t - 1]), PEV._track_gray(fr))
@@ -144,7 +145,7 @@ def run(tag):
             fg_mask = gt[nt]
         try:
             r.step_frame(image=fr, prev_xy=prev_xy, cur_xy=cur_xy,
-                         bg_mask=bg, tracked_ids=fg,
+                         bg_mask=bg, tracked_ids=fg, bg_tracked_ids=ids,
                          view_id=f'tracked:{t}', object_id=tag,
                          depths=None,
                          prev_graph=view0.graph if t == 0 else None,

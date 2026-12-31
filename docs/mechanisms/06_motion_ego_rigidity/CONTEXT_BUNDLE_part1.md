@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
+HEAD: 50e093e0c997840b3b52dd488c590a675def9b07  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -15,7 +15,7 @@ HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
 - `motion_ego_rigidity/projectors.py` (112 lines)
 - `motion_ego_rigidity/rigidity.py` (337 lines)
 - `motion_ego_rigidity/stage0b.py` (54 lines)
-- `motion_ego_rigidity/tracking_view.py` (428 lines)
+- `motion_ego_rigidity/tracking_view.py` (446 lines)
 - `motion_ego_rigidity/views.py` (107 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
@@ -70,7 +70,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 45: `caller:scripts/pc_eval_build_i.py:86`
 - block 46: `caller:scripts/pc_eval_video.py:1`
 - block 47: `caller:scripts/pc_eval_video.py:45`
-- block 48: `caller:scripts/pc_eval_video.py:246`
+- block 48: `caller:scripts/pc_eval_video.py:253`
 - block 49: `caller:attention_memory/adapters.py:1`
 - block 50: `caller:attention_memory/adapters.py:23`
 - block 51: `caller:attention_memory/attention_wiring.py:134`

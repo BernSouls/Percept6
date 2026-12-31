@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
+HEAD: 50e093e0c997840b3b52dd488c590a675def9b07  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -352,8 +352,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 316: `caller:scripts/pc_eval_build_h.py:220`
 - block 317: `caller:scripts/pc_eval_build_h.py:274`
 - block 318: `caller:scripts/pc_eval_build_i.py:557`
-- block 319: `caller:scripts/pc_eval_video.py:374`
-- block 320: `caller:scripts/pc_eval_video.py:651`
+- block 319: `caller:scripts/pc_eval_video.py:381`
+- block 320: `caller:scripts/pc_eval_video.py:658`
 - block 321: `caller:channels_placemap/continuity.py:289`
 - block 322: `caller:channels_placemap/placemap.py:1`
 - block 323: `caller:channels_placemap/placemap.py:71`
@@ -382,7 +382,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 346: `caller:enclosure/interior_field.py:484`
 - block 347: `caller:motion_ego_rigidity/tracking_view.py:3`
 - block 348: `caller:motion_ego_rigidity/tracking_view.py:51`
-- block 349: `caller:motion_ego_rigidity/tracking_view.py:412`
+- block 349: `caller:motion_ego_rigidity/tracking_view.py:430`
 - block 350: `caller:similarity_scoring/recognition.py:40`
 - block 351: `__PINS__`
 

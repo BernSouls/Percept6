@@ -1,4 +1,4 @@
-### `scripts/pc_eval_video.py:1-1000`
+### `scripts/pc_eval_video.py:1-1008`
 
 ```python
 """Build T: real-sequence end-to-end driver for p6ext Stage1Runner.
@@ -155,6 +155,13 @@ class LKTracks:
         self.pos = {int(k): (float(v[0]), float(v[1]))
                     for k, v in anchors.items()}
         self.age = {k: 0 for k in self.pos}
+        # [Commit 2] density-appropriate cap: the seeded enrollment
+        # must not starve replenishment.  With the old fixed cap=900
+        # a ~3,043-point enrollment decayed lane-by-lane to 900 live
+        # tracks before replenishment could ever run (cap now floors
+        # at the seeded enrollment size = frame coverage, never
+        # below the 900 default).
+        self.cap = max(self.cap, len(self.pos))
 
     def _detect(self, gray):
         pts = cv2.goodFeaturesToTrack(gray, 4000, 0.001, 2)
@@ -825,7 +832,8 @@ def _run(frames, tag, *, stage2, stage3, focal, seed, bg_disp_px, verbose,
                         geom["R"][t - 1], geom["R"][t2], a_t, b_t)
         runner.step_frame(
             image=fr, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg_mask,
-            tracked_ids=fg_ids, view_id=f"tracked:{t}", object_id=tag,
+            tracked_ids=fg_ids, bg_tracked_ids=ids,
+            view_id=f"tracked:{t}", object_id=tag,
             depths=depths,
             prev_graph=view0.graph if t == 0 else None,
             fg_mask=None, R_cam_part=R_cam_part, c_cam=c_cam,

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
+HEAD: 50e093e0c997840b3b52dd488c590a675def9b07  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -33,7 +33,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 19: `caller:scripts/eval_figure_iou.py:53`
 - block 20: `caller:scripts/eval_figure_iou.py:108`
 - block 21: `caller:scripts/make_traces_z95.py:28`
-- block 22: `caller:scripts/make_traces_z95.py:213`
+- block 22: `caller:scripts/make_traces_z95.py:214`
 - block 23: `caller:scripts/make_xray_z8b.py:296`
 - block 24: `caller:scripts/make_xray_z8b.py:330`
 - block 25: `__PINS__`

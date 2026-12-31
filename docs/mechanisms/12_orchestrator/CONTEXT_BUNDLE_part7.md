@@ -378,7 +378,7 @@ def seam_test(X, cov, uv, s, proj, sigma, R0, t0, widths=(0.15, 0.35),
     return SeamResult(name, *best[name][1:])
 ```
 
-### `motion_ego_rigidity/tracking_view.py:59-428` — def `tracked_view_input`
+### `motion_ego_rigidity/tracking_view.py:59-446` — def `tracked_view_input`
 
 ```python
 def tracked_view_input(prev_graph: Any, image: np.ndarray,
@@ -734,19 +734,37 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
                 node_positions.pop(_nid, None)
     if keep_ids is not None or _stale:
         _sub_nodes = getattr(graph.subgraph, "nodes", ()) or ()
-        _keep = set(keep_ids) if keep_ids is not None else set(_sub_nodes)
+        # [Commit 2] live-tracking additions (nid<0 replenishments)
+        # ride anchors/node_positions but were never subgraph members;
+        # the stale prune used to seed _keep from _sub_nodes alone, so
+        # ANY single stale node wiped every newly added node via
+        # _restrict_graph_nodes.  Surviving new keys now join the keep
+        # set (and the node set, so their positions survive restrict);
+        # genuinely stale keys are still removed below, and an
+        # explicit keep_ids still wins outright.
+        _live_new = ((_updated_keys - _stale)
+                     if (_add_new and keep_ids is None) else set())
+        _keep = (set(keep_ids) if keep_ids is not None
+                 else set(_sub_nodes) | _live_new)
         _stale_str = {str(_s) for _s in _stale}
         _keep = {k for k in _keep
                  if k not in _stale and str(k) not in _stale_str}
         if _keep:
             import dataclasses as _dc
             if _dc.is_dataclass(graph):
+                if _live_new:
+                    graph = _dc.replace(
+                        graph, subgraph=_dc.replace(
+                            graph.subgraph,
+                            nodes=frozenset(set(_sub_nodes)
+                                            | (_live_new & _keep)
+                                            | (set(_sub_nodes) & _keep))))
                 graph = _restrict_graph_nodes(graph, _keep)
             elif getattr(graph.subgraph, "nodes", None) is not None:
                 # plain-namespace graphs (unit-test fakes are not
                 # dataclasses): restrict the node set in place.
                 graph.subgraph.nodes = frozenset(
-                    n for n in graph.subgraph.nodes
+                    n for n in (set(graph.subgraph.nodes) | _live_new)
                     if n in _keep or str(n) in _keep)
     empty_dense = DenseField(nodes=(), maps={}, stats={})
     return frontend.ViewInput(
@@ -1943,7 +1961,7 @@ def harness_profile():
     def curve(ch):
 ```
 
-### caller `scripts/pc_eval_video.py:666-694` (references `Stage1Runner`)
+### caller `scripts/pc_eval_video.py:673-701` (references `Stage1Runner`)
 
 ```python
     pm0 = build_place_map(str(p0), view_id="stored:0", object_id=tag,

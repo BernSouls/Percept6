@@ -1,3 +1,34 @@
+    # Part-relational graph matching over CONFIRMED Stage-2 parts'
+    # frozen canonical 3D clouds.  Geometry only -- no appearance,
+    # no L5 stacking: scores land in stage3_scores/stage3_log and
+    # Evidence.totals() is untouched.  Functional/affordance (L6c)
+    # is abstained (logged as None), never fabricated.
+    @staticmethod
+    def _stage3_top(clouds: List[np.ndarray]) -> Optional[int]:
+        """Index of the unambiguous anisotropic (flat) part, else None.
+
+        Mirrors partgraph.build's polarity gate (ev[2]/ev[1] <
+        plane_ratio): with zero or several candidates the top is
+        ambiguous and polarity abstains (top=None)."""
+        cands = []
+        for i, X in enumerate(clouds):
+            if len(X) < 2:
+                continue
+            ev = np.maximum(np.linalg.eigvalsh(
+                np.cov((X - X.mean(0)).T))[::-1], 1e-12)
+            if len(ev) >= 3 and ev[1] > 0 and ev[2] / ev[1] < 0.2:
+                cands.append(i)
+        return cands[0] if len(cands) == 1 else None
+
+    def _stage3_update(self, view_id: str) -> None:
+        """Rebuild the part graph when the confirmed part set changes
+        and match it against the previous graph (dustbin z).
+
+        Abstentions are logged, never forced: <2 usable parts (each
+        >=2 finite canon points, so np.cov is never NaN from a
+        singleton) -> no graph; first graph -> no match yet."""
+        sig = tuple(sorted((pid, len(part.get("canon", {}) or {}))
+                           for pid, part in self._parts.items()))
         if sig == self._stage3_sig:
             return
         self._stage3_sig = sig

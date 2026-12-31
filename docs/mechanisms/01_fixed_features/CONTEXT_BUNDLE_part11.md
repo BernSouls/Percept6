@@ -1970,7 +1970,7 @@ def _apply_fit(fit: Dict[str, Any]) -> CAL.CalibratedLLRProfile:
             entry.update(verify_accepted=False,
 ```
 
-### caller `scripts/pc_eval_video.py:374-402` (references `load_view`)
+### caller `scripts/pc_eval_video.py:381-409` (references `load_view`)
 
 ```python
     X = Vt[-1]
@@ -2004,7 +2004,7 @@ def enroll_lifted(frames_sub, tag, tmp_root, R_list, Ps_sub=None,
     via match_pair alignments, fused with fuse_chained_points.
 ```
 
-### caller `scripts/pc_eval_video.py:651-679` (references `load_view`)
+### caller `scripts/pc_eval_video.py:658-686` (references `load_view`)
 
 ```python
                               sigma_z=float(abs(b_t) * float(d.sigma_z)),

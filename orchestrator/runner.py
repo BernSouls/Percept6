@@ -3408,6 +3408,7 @@ class Stage1Runner:
                    prev_xy: np.ndarray, cur_xy: np.ndarray,
                    bg_mask: np.ndarray,
                    tracked_ids: Sequence[Any],
+                   bg_tracked_ids: Optional[Sequence[Any]] = None,
                    view_id: str, object_id: str,
                    depths: Optional[Sequence[Any]] = None,
                    prev_graph: Any = None,
@@ -3422,7 +3423,16 @@ class Stage1Runner:
         ``prev_xy``/``cur_xy`` are aligned 2D tracks (background +
         foreground); ``bg_mask`` marks camera-motion witnesses;
         ``tracked_ids`` labels the foreground tracks (graph node ids
-        for the tracked rebuild).  Depths, when supplied, belong to
+        for the tracked rebuild).  ``bg_tracked_ids`` (Commit 2,
+        optional) labels every row with its persistent track id;
+        only background entries are consumed, updating those graph
+        nodes at their current tracked coords by IDENTITY.  When
+        omitted, background identity falls back to greedy KD-tree
+        proximity against ``_prev_graph`` anchors (prev-epoch
+        coords; ``prev_graph`` is caller-pinned -- pc_eval_video
+        passes the enrollment graph at t=0 and None after, so the
+        fallback anchors stay at enrollment positions and identity
+        error grows with drift; supplying ids avoids it entirely).  Depths, when supplied, belong to
         the PREVIOUS map's view (lifted from it); they are gated by
         `require_frame` against the view recorded at lift time
         (``_depths_view_id``), never by self-consistency.
@@ -3485,9 +3495,11 @@ class Stage1Runner:
         wh = (int(self._image.shape[1]), int(self._image.shape[0]))
         # [Build Z3] top-down decay + ego suppression (flag-gated;
         # legacy path bit-identical when off).  Suppressed tids are
-        # matched on fg rows by tracked_id; bg rows carry no ids in
-        # this API, so they are matched by proximity to the belief's
-        # expected foreground points (previous-frame positions).
+        # matched on fg rows by tracked_id; bg rows are matched by
+        # proximity to the belief's expected foreground points
+        # (previous-frame positions) -- this suppression path does
+        # not consume bg_tracked_ids (identity there only feeds the
+        # tracked rebuild below).
         self._decay_top_down()
         bg_eff = bg_mask
         _td = getattr(self, "last_top_down_belief", None)
@@ -3877,19 +3889,31 @@ class Stage1Runner:
                             map(float, deform_pred[tid_prev]))
                         pred_xy[gi] = np.asarray(deform_pred[tid_prev],
                                                  dtype=float)
-            # [Build Z9.5 F2] live background nodes stay current:
-            # match bg rows to prev-graph anchors by prev-epoch
-            # proximity (greedy 1-to-1, KD-tree), then update those
-            # nodes to their CURRENT tracked coords.  Scene-graph
-            # population is decoupled from fg identity (fg_idx /
-            # _positions2d / cold seeds unchanged); tracked_view_
-            # input prunes only nodes no live row explains, floored
-            # at PLACE_MIN anchors, so low-fg frames cannot starve
-            # the tracked rebuild / belief / freeze.
+            # [Build Z9.5 F2] live background nodes stay current.
+            # [Commit 2] when the caller carries persistent per-row
+            # track ids (bg_tracked_ids), bg rows update their OWN
+            # graph nodes by identity at current coords -- no
+            # proximity rematching.  Otherwise fall back to matching
+            # bg rows to prev-graph anchors by prev-epoch proximity
+            # (greedy 1-to-1, KD-tree; documented fallback, see the
+            # step_frame docstring).  Scene-graph population is
+            # decoupled from fg identity (fg_idx / _positions2d /
+            # cold seeds unchanged); tracked_view_input prunes only
+            # nodes no live row explains, floored at PLACE_MIN
+            # anchors, so low-fg frames cannot starve the tracked
+            # rebuild / belief / freeze.
+            _bg_ids_given = (bg_tracked_ids is not None
+                             and len(bg_tracked_ids) == len(prev_xy))
+            if _bg_ids_given:
+                for _gi in np.flatnonzero(bg_mask & finite_xy):
+                    _tid = bg_tracked_ids[int(_gi)]
+                    if _tid is not None and _tid not in positions:
+                        positions[_tid] = tuple(map(float, cur_xy[_gi]))
             _prev_anchors = getattr(
                 getattr(self._prev_graph, "subgraph", None),
                 "anchor_of_node", None) or {}
-            if _prev_anchors and len(bg_mask) == len(prev_xy):
+            if (not _bg_ids_given and _prev_anchors
+                    and len(bg_mask) == len(prev_xy)):
                 try:
                     from scipy.spatial import cKDTree as _CKD
                     _sr_pm = float(getattr(self._pm, "support_radius",

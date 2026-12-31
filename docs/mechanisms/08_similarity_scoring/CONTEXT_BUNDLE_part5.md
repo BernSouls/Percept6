@@ -1923,7 +1923,7 @@ from similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 
 ```
 
-### caller `scripts/pc_eval_video.py:247-275` (references `match_pair`)
+### caller `scripts/pc_eval_video.py:254-282` (references `match_pair`)
 
 ```python
     b = max(1, min(band, h // 4, w // 4))

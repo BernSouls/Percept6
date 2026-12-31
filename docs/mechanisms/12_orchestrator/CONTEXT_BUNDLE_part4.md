@@ -1,3 +1,27 @@
+                                                    self, "_cur_view_id",
+                                                    None)})
+                                        except Exception:
+                                            pass
+                                    self._prev_graph_2d = _g2d
+                            # [Build Z2] re-anchor after a confirmed
+                            # split: the next test measures from the
+                            # post-split frame, Persist restarts.
+                            self._ref2d[_part] = dict(_now)
+                            self._ref2d_age[_part] = 0
+                            self._ref2d_low[_part] = 0
+                            self._ref2d_seen[_part] = {
+                                _t: self._rig2d_frame for _t in _now}
+                            self._ref2d_set[_part] = {
+                                _t: self._rig2d_frame for _t in _now}
+                            self._persist2d[_part] = Persist(3)
+                            self.ref2d_refreshes += 1
+                    # age advances every hook frame (even when no
+                    # test ran, e.g. an empty frame-0 anchor) so the
+                    # overlap refresh can always fire later.
+                    self._ref2d_age[_part] = \
+                        int(self._ref2d_age.get(_part, 0)) + 1
+        # [Build Z3] internal depth build (pending for next frame),
+        # 2.5D object model summary, top-down belief update -- all
         # flag-gated internally, no-ops when their flags are off.
         self._video_depth_build()
         self._build_object_model_2d()

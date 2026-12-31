@@ -1,3 +1,37 @@
+### caller `attention_memory/adapters.py:23-51` (references `AnchorResult`)
+
+```python
+
+
+def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
+                  min_correspondences=4, **verify_kwargs):
+    """build_inputs(obs, reasons, allow_3d) -> None, or
+    (cloud, correspondences, depth_order_edges, inlier_ids(result)).
+    Edges must be in the target view's frame."""
+    def anchor(obs, reasons, allow_3d):
+        #: [Build Q guard] allow_3d is enforced HERE, not delegated:
+        #: with allow_3d=False the 3D verification never runs (no
+        #: cloud build, no verify_cloud) -- fall back to the 2D
+        #: refresh on drift, else abstain.
+        if not allow_3d:
+            if refresh_2d and "drift" in reasons and refresh_2d(obs):
+                return AnchorResult(Status.REFRESHED_2D)
+            return AnchorResult(Status.ABSTAINED)
+        inputs = build_inputs(obs, reasons, allow_3d)
+        if inputs is None:
+            if refresh_2d and "drift" in reasons and refresh_2d(obs):
+                return AnchorResult(Status.REFRESHED_2D)
+            return AnchorResult(Status.ABSTAINED)
+        cloud, corr, edges, inlier_ids = inputs
+        r = verify_cloud(cloud, corr, depth_order_edges=edges,
+                         min_correspondences=min_correspondences, **verify_kwargs)
+        if r.n_correspondences < min_correspondences:
+            return AnchorResult(Status.ABSTAINED)
+        if not r.accepted:
+            return AnchorResult(Status.REJECTED)
+        return AnchorResult(Status.ACCEPTED, tuple(inlier_ids(r)))
+```
+
 ### caller `attention_memory/attention_wiring.py:134-162` (references `Depth`)
 
 ```python
@@ -257,6 +291,8 @@ class NoCorrespondence(ValueError):
 - `tests/test_p6ext_audit_fixes.py`: `test_belief_uses_live_evidence_only`, `test_enclosure_colour_fallback_is_2d`, `test_greedy_assignment_nan_row_cannot_steal_place`, `test_greyscale_store_prototype_is_Lstar`, `test_greyscale_texture_on_Lstar_scale`, `test_par_hard_stripping_all_seeds_abstains`, `test_ref2d_population_frame1_stamps`, `test_refresh_2d_inherits_ids_and_reuses_gate`, `test_refresh_2d_stub_maps_without_places`, `test_reinit_clears_positions_and_freeze_state`, `test_scale_helpers_dark_uint8_and_float01_agree`, `test_split_transfers_founded_and_canon_epoch`, `test_static_matched_entry_popped_on_early_return`, `test_step_frame_nan_bg_row`, `test_step_frame_nan_fg_row_alignment`, `test_tracked_view_input_legacy_str_keys`, `test_tracked_view_input_live_prune_keeps_sidecars`, `test_tracked_view_input_moves_unanchored_sidecars`, `test_verify_undercued_slot0_cannot_veto`
 - `tests/test_phaseB_tracked_view.py`: `test_active_anchors_region_only_proposers_guarded`, `test_b2_proposal_cap_never_exceeds_live`, `test_distant_sidecar_follows_ego_not_neighbour_drag`, `test_distant_sidecar_stale_when_ego_abstains`, `test_freeze_enc_contrast_excludes_border_abstain`, `test_no_proposal_when_ego_abstains`, `test_out_of_frame_measured_anchor_dropped_not_clipped`, `test_provisional_motion_seeds_pre_bank`, `test_still_part_proposed_by_colour_continuity`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
+- `tests/test_tracking_identity_commit2.py`: `test_bg_identity_kd_fallback_degrades_with_drift`, `test_bg_identity_persistent_ids_exact`, `test_lktracks_cap_raised_to_enrollment`, `test_runner_bg_ids_contract_and_glue`
+- `tests/test_tracking_view_stale_wipe.py`: `test_explicit_keep_ids_still_wins`, `test_stale_prune_keeps_new_nodes_dataclass_graph`, `test_stale_prune_keeps_new_nodes_namespace_graph`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z4_flags.py`: `test_cf_smoothing_pulls_isolated_mover`, `test_local_ordinal_locality_gate`, `test_motion_gate_off_is_legacy_passthrough`, `test_motion_gate_region_and_disjoint_rejection`, `test_ref2d_population_admits_new_tracks_without_refresh`, `test_ref2d_population_retires_stale_tracks`, `test_robust_fg_keep_dominant_cluster`, `test_robust_fg_keep_small_or_connected`, `test_z4_flags_default_off`, `test_z4_flags_opt_in`
 - `tests/test_z5_fixes.py`: `test_amodal_swallowed_legacy_fires_additive`, `test_bilateral_typed_suppresses_part_offset`, `test_colour_local_threshold_emits_steps`, `test_colour_local_threshold_uniform_view_stays_silent`, `test_colour_step_mode_validated`, `test_containment_typed_suppresses_part_offset`, `test_coverage_fill_reaches_low_texture_region`, `test_mem_coast_holds_when_memory_matches`, `test_mem_coast_relaxes_on_false_lock`, `test_mem_occlusion_relaxes_and_empty_abstains`, `test_mem_off_and_no_ref_abstain`, `test_mem_proposal_rejected_on_false_lock`, `test_mem_small_object_synthetic`, `test_structure_selection_reserves_typed_kinds`, `test_support_radius_pin_honored_and_validated`, `test_z5_flag_removed`
