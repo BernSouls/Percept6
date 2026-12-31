@@ -72,6 +72,7 @@ tests/test_m70_v2_v22_synthetic.py
 tests/test_m70_wiring_smoke.py
 tests/test_new_cues.py
 tests/test_phaseB_tracked_view.py
+tests/test_remediationCfold_gate.py
 tests/test_remediationR1_readouts.py
 tests/test_remediationR2_f21_serial.py
 tests/test_remediationR3_validity_flags.py

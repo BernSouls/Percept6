@@ -146,6 +146,7 @@ tests/test_periodic_wall_separation.py
 tests/test_phaseB_figure.py
 tests/test_phaseB_tracked_view.py
 tests/test_phaseE_bootstrap.py
+tests/test_remediationCfold_gate.py
 tests/test_remediationR1_readouts.py
 tests/test_remediationR2_f21_serial.py
 tests/test_remediationR3_validity_flags.py
