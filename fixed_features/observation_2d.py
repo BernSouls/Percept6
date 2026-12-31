@@ -381,7 +381,18 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
         _sep = float(getattr(P, "CONTENT_KEYPOINT_SEP_PX", 8.0)) * fe
         _cap = int(getattr(P, "CONTENT_NODE_MAX_PER_KIND", 120))
         _kept: List[Tuple[float, float]] = []
-        for kp in sorted(_kp_detect(image), key=lambda q: -float(q.resp)):
+        # [B5/FF-12] per-kind resp normalization before thinning (the
+        # _nms defect repeated here: raw resp units differ by kind,
+        # so blobs hogged the greedy material quota).
+        _kps = _kp_detect(image)
+        _kmax: Dict[str, float] = {}
+        for _q in _kps:
+            _kmax[_q.kind] = max(_kmax.get(_q.kind, 0.0),
+                                 abs(float(_q.resp)))
+        def _kp_key(q):
+            _m = _kmax.get(q.kind, 0.0)
+            return -(float(q.resp) / _m) if _m > 0.0 else 0.0
+        for kp in sorted(_kps, key=_kp_key):
             if any(abs(float(kp.x) - a) <= _sep and abs(float(kp.y) - b) <= _sep
                    for a, b in _kept):
                 continue
@@ -396,6 +407,21 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
         pass
 
     # ---- 2. chain flanks ----------------------------------------------------
+    # [B5/FF-12] the bank wavelength: median of the Gabor ladder
+    # (the same geomspace fallback sfs_for_observation replicates).
+    # c_info dicts carry NO per-chain wavelength/scale key.
+    _bank_wl = 8.0
+    try:
+        from contours_ownership import contour_field as _cf
+        _fe_bank = float(_cf.front_end_scale(h, w))
+        _sfs = np.geomspace(_cf._GABOR_SF_MIN / max(_fe_bank, 1e-6),
+                            _cf._GABOR_SF_MAX / max(_fe_bank, 1e-6),
+                            int(_cf._GABOR_N_SF))
+        _wl = float(np.median(1.0 / np.maximum(_sfs, 1e-9)))
+        if math.isfinite(_wl) and _wl > 0.0:
+            _bank_wl = _wl
+    except Exception:
+        pass
     if contours:
         for c_info in contours:
             poly = c_info.get("polyline") or ()
@@ -411,7 +437,17 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
             if norm <= 1e-9:
                 continue
             nx, ny = -ty / norm, tx / norm
-            rad = float(c_info.get("radius_px", 8.0) or 8.0)
+            # [B5/FF-12] c_info carries {polyline, theta_profile,
+            # strength_profile, length, is_closed} ONLY -- the old
+            # reads of "radius_px"/"major_axis_angle" never existed,
+            # so .get defaults silently pinned scale=8.0 and
+            # theta=0.0 on EVERY chain_flank point.  Scale is the
+            # bank wavelength (above); theta is the chain tangent
+            # at the midpoint vertex (theta_profile is per-vertex,
+            # aligned with polyline).
+            rad = _bank_wl
+            _th = c_info.get("theta_profile") or ()
+            _theta = float(_th[mid]) if mid < len(_th) else 0.0
             off = max(float(P.TEXTURE_MIN_WINDOW) * fe,
                       float(getattr(P, "PERPENDICULAR_SCALE", 1.0)) * rad * 0.25)
             for sgn in (1.0, -1.0):
@@ -420,8 +456,7 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
                 if not (1 <= px <= w - 2 and 1 <= py <= h - 2):
                     continue
                 pts.append(dict(kind="chain_flank", xy=(px, py),
-                                scale=float(rad), theta=float(c_info.get(
-                                    "major_axis_angle", 0.0) or 0.0),
+                                scale=float(rad), theta=float(_theta),
                                 radius_px=off))
 
     # ---- 3. dense nodes: content-driven seeding, NO LATTICE ------------------

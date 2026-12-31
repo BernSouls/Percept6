@@ -439,8 +439,22 @@ def _nms(points: List[Keypoint], min_sep: float) -> List[Keypoint]:
     def _log2_scale(_s: float) -> float:
         return math.log2(_s) if _s > 0.0 else float("-inf")
 
+    # [B5/FF-12] per-kind resp normalization BEFORE thinning: raw
+    # resp units differ by orders of magnitude across kinds (Harris
+    # ~1e-2, LoG ~1e0, gradient ~1e-1), so a raw cross-kind sort let
+    # every blob outrank every corner in a clash for no reason but
+    # units.  Each kind is divided by its own max |resp| (the same
+    # convention as the detection z in step_keypoints); within-kind
+    # order is unchanged, cross-kind clashes compare rel. strength.
+    _kmax: Dict[str, float] = {}
+    for _q in points:
+        _kmax[_q.kind] = max(_kmax.get(_q.kind, 0.0), abs(float(_q.resp)))
+    def _nms_key(q: Keypoint):
+        _m = _kmax.get(q.kind, 0.0)
+        _r = (float(q.resp) / _m) if _m > 0.0 else 0.0
+        return (-_r, q.kind, q.x, q.y, q.scale)
     keep: List[Tuple[Keypoint, float]] = []
-    for p in sorted(points, key=lambda q: (-q.resp, q.kind, q.x, q.y, q.scale)):
+    for p in sorted(points, key=_nms_key):
         _lp = _log2_scale(float(p.scale))
         clash = False
         for q, _lq in keep:
