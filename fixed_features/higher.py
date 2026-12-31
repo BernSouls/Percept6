@@ -63,14 +63,14 @@ class HigherLensRunner:
         by_k = current_detections_by_k
         if name == "Peak":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None, {},
                 extraction_scale=extraction_scale,
                 observation=observation,
             )
         if name == "Chain":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None,
                 {"Orientation": by_k.get("Orientation", [])},
                 extraction_scale=extraction_scale,
@@ -102,7 +102,7 @@ class HigherLensRunner:
             )
         if name == "Contour":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None,
                 {
                     "Orientation": by_k.get("Orientation", []),
@@ -116,7 +116,7 @@ class HigherLensRunner:
             )
         if name == "Junction":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None,
                 {
                     "Orientation": by_k.get("Orientation", []),
@@ -127,7 +127,7 @@ class HigherLensRunner:
             )
         if name == "Corner":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None,
                 {"PEAK_CHAIN": list(by_k.get("PEAK_CHAIN", []))},
                 extraction_scale=extraction_scale,
@@ -144,7 +144,7 @@ class HigherLensRunner:
             )
         if name == "IllusoryContour":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None,
                 {
                     "EndStopped": by_k.get("EndStopped", []),
@@ -154,7 +154,7 @@ class HigherLensRunner:
             )
         if name == "CurveComplex":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None,
                 {
                     "Contour": by_k.get("Contour", []),

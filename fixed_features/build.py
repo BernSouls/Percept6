@@ -324,7 +324,15 @@ def build_graph(image: np.ndarray, name: str = "",
                     if lens_name != "CurveComplex":
                         if lens_name == "Junction":
                             for d in out:
-                                if d.k != "Junction":
+                                # [B8/FF-22b] a junction family's "Corner"
+                                # kind must not enter by_k["Corner"]: that
+                                # bucket is CornerLens' kind (class CORNER);
+                                # these are class JUNCTION and already reach
+                                # readers via the "Junction" alias bucket
+                                # below.  Disambiguated at the bucket, not
+                                # the kind string (persisted graph vocab;
+                                # declarations never read "Corner").
+                                if d.k not in ("Junction", "Corner"):
                                     by_k[d.k].append(d)
                             by_k["Junction"].extend(junction_alias(out))
                         else:

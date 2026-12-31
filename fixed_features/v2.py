@@ -1343,8 +1343,12 @@ def _dlogsf(brighter: Any, darker: Any) -> float:
     DESIGN, so it cannot also be signed. The caller therefore has to pick the
     flanks by luminance (see `_step_field`), not by `lum_diff`'s sign.
     """
-    return math.log(max(float(brighter), _LUM_FLOOR)
-                    / max(float(darker), _LUM_FLOOR))
+    # [B8/FF-22b] log2 (OCTAVES), not natural log: the dlogsf slot
+    # family is octave-denominated (texture path's _compute_subbin is
+    # log2; _TB_DLOGSF_FLOOR is "a quarter of an octave"), so ln fed
+    # the colour slot values 0.693x the registered unit.
+    return math.log2(max(float(brighter), _LUM_FLOOR)
+                     / max(float(darker), _LUM_FLOOR))
 
 
 def _canonical_tolerances(step_c: Any, step_k: Any) -> Tuple[float, float]:
@@ -2154,7 +2158,7 @@ class TextureBoundaryLens(HigherLens):
     _skipped_bad_input = 0
     _field_errors = 0
     _skipped_nonfinite = 0
-    _skipped_luminance_explained = 0
+    _emitted_zero_confidence = 0
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -2163,7 +2167,7 @@ class TextureBoundaryLens(HigherLens):
         self._skipped_bad_input = 0
         self._field_errors = 0
         self._skipped_nonfinite = 0
-        self._skipped_luminance_explained = 0
+        self._emitted_zero_confidence = 0
         #: [M57 / B3.3] pairs whose flanks showed no measured step in texture OR in colour.
         self._skipped_no_measured_step = 0
 
@@ -2439,7 +2443,11 @@ class TextureBoundaryLens(HigherLens):
                     # LOW-CONFIDENCE colour edge, not a cull (see the note below).
                     z_conf = _texture_confidence(_color_step, lum_dist)
                 if z_conf <= 0.0:
-                    self._skipped_luminance_explained += 1
+                    # [B8/FF-22b] counted, NOT skipped: the pair still
+                    # emits below at z=0 (a low-confidence edge,
+                    # [A4#15]).  The old name claimed a cull that
+                    # never happens.
+                    self._emitted_zero_confidence += 1
                 _det = Detection(
                     k="TextureBoundary" if _is_texture else "ColorBoundary",
                     source_layer=1,
@@ -2489,7 +2497,7 @@ class TextureBoundaryLens(HigherLens):
             "skipped_bad_input": self._skipped_bad_input,
             "field_errors": self._field_errors,
             "skipped_nonfinite": self._skipped_nonfinite,
-            "skipped_luminance_explained": self._skipped_luminance_explained,
+            "emitted_zero_confidence": self._emitted_zero_confidence,
             "skipped_no_measured_step": self._skipped_no_measured_step,
         }
 
