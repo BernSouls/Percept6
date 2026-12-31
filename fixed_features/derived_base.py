@@ -26,7 +26,12 @@ from contracts.types import (  # noqa: F401
     Detection,
     TypedSignature,
 )
-from contracts.registries import population_from_values  # noqa: F401
+from contracts.registries import POPULATION_SLOTS, population_from_values, quantise  # noqa: F401
+
+# [B7] the ENDSTOPPED unit table, by name: the lens's bins are quantise()d
+# through these specs so the lookup key and the graded population name
+# the same measurements (the ends slot is a lookup_key and stays direct).
+_ENDSTOPPED_SPEC = {s.name: s for s in POPULATION_SLOTS["ENDSTOPPED"]}
 
 class HigherLens:
     """Base class for all higher lenses. Each subclass initializes its
@@ -170,7 +175,14 @@ class EndStoppedLens(HigherLens):
         else:
             rel_s, rel_d = _rel
 
-        energy_ok = Eg >= P.ENDSTOP_ENERGY_FRAC * gmax
+        # [B7] TWO energy conditions: the relative frac-of-max AND the
+        # frame's own measured noise floor (med + 3*MAD -- the k=3 the
+        # noise_floor module records for this gate).  A channel can
+        # clear a quarter of a hot frame's max while sitting inside
+        # that frame's background noise.
+        from fixed_features.noise_floor import measured_floor
+        _e_floor = measured_floor(Eg, 3.0)[2]
+        energy_ok = (Eg >= P.ENDSTOP_ENERGY_FRAC * gmax) & (Eg >= _e_floor)
         win = np.max(np.where(energy_ok, rel_best, -np.inf), axis=(0, 1))
 
         L_px = max(1.0, _kappa * 3.0)
@@ -209,9 +221,15 @@ class EndStoppedLens(HigherLens):
             else:
                 ends = 2 if int(side[it, isf, y, x]) > 0 else 1
 
-            theta_bin = int(round((it / max(len(thetas), 1)) * n_theta)) % n_theta
-            sf_bin = q_linear(float(isf), 8, 0.0, float(max(nsf - 1, 1)))
-            strength_bin = q_linear(clamp(strength, 0.0, 1.0), 8, 0.0, 1.0)
+            # [B7] bins through the ENDSTOPPED unit table (POPULATION_
+            # SLOTS); the ends slot is a lookup_key categorical and
+            # keeps its direct assignment above.
+            _es_spec = _ENDSTOPPED_SPEC
+            theta_bin = quantise(_es_spec["theta"],
+                                 (it / max(len(thetas), 1)) * math.pi)
+            sf_bin = quantise(_es_spec["sf"], isf / max(nsf - 1, 1))
+            strength_bin = quantise(_es_spec["strength"],
+                                    clamp(strength, 0.0, 1.0))
 
             syn = hash_64(
                 serialize_tuple([

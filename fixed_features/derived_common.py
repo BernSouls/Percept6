@@ -913,7 +913,10 @@ def compute_endstopped_map(
             if sfs[isf] <= 0:
                 continue
 
-            sx = P.GABOR_SIGMA_X_FRAC / max(float(sfs[isf]), 0.05)
+            # [B7] no 0.05 sf floor: a fine band (sf < 0.05) used to be
+            # silently treated as sf = 0.05, shrinking its flank; the
+            # band's own sf denominates (positivity guarded above).
+            sx = P.GABOR_SIGMA_X_FRAC / max(float(sfs[isf]), 1e-6)
             L_opt = max(1.5, kappa * sx)
             L_long = L_opt * 2.2
 
