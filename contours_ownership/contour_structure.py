@@ -603,7 +603,11 @@ def _extract_association_field_contours(
             continue
 
         d_close = math.hypot(full_pts[0][0] - full_pts[-1][0], full_pts[0][1] - full_pts[-1][1])
-        is_closed = (d_close <= 3.0 * scale and len(full_pts) >= 16)
+        # [B6c] closure floor: tracing steps are pixel-adjacent at ANY
+        # resolution (one diagonal step = sqrt(2) px), so the closure
+        # gap cannot shrink below ~2px when the frame is small --
+        # 3.0*scale alone reached 0.75px at 64x64 and no ring closed.
+        is_closed = (d_close <= max(3.0 * scale, 2.0) and len(full_pts) >= 16)
         if is_closed:
             full_pts.append(full_pts[0])
             full_th.append(full_th[0])

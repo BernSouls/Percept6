@@ -450,7 +450,12 @@ def _region_shape_measurements(poly, observation, closed):
         )
         bin_idx = min(P.REGION_SHAPE_CURV_BINS - 1, max(0, bin_idx))
         L_local = (math.hypot(v1x, v1y) + math.hypot(v2x, v2y)) / 2.0
-        hist[bin_idx] += L_local
+        # [B6c] OPEN-ENDPOINT GUARD, mirroring polyline_shape_descriptor:
+        # a clamped endpoint has a zero neighbour vector (theta == 0 by
+        # construction); its arc weight must not pollute the curvature
+        # histogram (the graded values drifted from the bins without it).
+        if periodic or 0 < i < n_pts - 1:
+            hist[bin_idx] += L_local
         _arc += L_local
 
     total_L = sum(hist)
@@ -481,7 +486,16 @@ def _region_shape_measurements(poly, observation, closed):
         elong = 1.0
     elong_norm = min(1.0, (elong - 1.0) / 4.0)
 
-    sym_score, axis_angle = _symmetry_measurements(poly)
+    # [B6c] OPEN-CHAIN SYMMETRY ABSTENTION: symmetry is a property of a
+    # closed outline; _symmetry_measurements resamples the polyline as a
+    # RING, which for an open arc fabricates a score (and possibly an
+    # axis) by wrapping the arc shut.  Open chains abstain (None, None);
+    # the caller maps that to ABSENT/flat on the sym axis and the
+    # registered undefined sentinel (12) on the axis slot.
+    if periodic:
+        sym_score, axis_angle = _symmetry_measurements(poly)
+    else:
+        sym_score, axis_angle = None, None
     return hist_values, area_norm, elong_norm, sym_score, axis_angle
 
 
@@ -1690,8 +1704,14 @@ class RegionShapeLens(HigherLens):
                 # The outline is isotropic: there is no preferred axis, so the
                 # graded axis carries no measurement (a uniform activity) and
                 # the lookup key keeps the undefined sentinel.
+                # [B6c] an OPEN chain abstains on symmetry outright: its
+                # axis bin is forced to the same registered undefined
+                # sentinel (12 on slot 19's 12-cycle -- audited against
+                # CIRCULAR_CYCLE_LENGTHS/P.SYM_AXIS_UNDEFINED_BIN and
+                # found consistent, so the sentinel itself is unchanged).
                 axis_angle = None
-                axis_bin_out = float(axis_bin)
+                axis_bin_out = (float(axis_bin) if closed
+                                else float(P.SYM_AXIS_UNDEFINED_BIN))
             else:
                 axis_bin_out = float(quantise(_REGION_SHAPE_SPEC["axis"],
                                               float(axis_angle)))
@@ -1702,7 +1722,9 @@ class RegionShapeLens(HigherLens):
                 tuple(float(v) for v in hist_values)
                 + ((None if missing_area else float(area_norm)),
                    float(elong_norm),
-                   float(sym_score),
+                   # [B6c] None on an open chain: the graded sym axis
+                   # abstains (flat) exactly as the bins carry ABSENT.
+                   None if sym_score is None else float(sym_score),
                    (float(axis_angle) if axis_angle is not None else None),
                    # [Audit] fold slot spans 0..6 in 6 bins: the bin
                    # CENTRE (k + 0.5) is the graded reading, not the
@@ -1712,7 +1734,12 @@ class RegionShapeLens(HigherLens):
 
             quantized = hist_bins + ((ABSENT if missing_area else float(area_bin)),
                                      float(max(0.0, elong_bin)))
-            quantized = quantized + (sym_bin, axis_bin_out, fold_bin)
+            # [B6c] open chains abstain on the sym bin too (the descriptor
+            # measured it on a wrapped-shut ring); fold keeps the
+            # descriptor reading -- out of this abstention's scope.
+            quantized = quantized + ((float(ABSENT) if not closed
+                                      else float(sym_bin)),
+                                     axis_bin_out, fold_bin)
 
             # [L15b] opt-in shadow attenuation of z ONLY.  Poly
             # vertices are (x, y) (anchor_positions convention);
