@@ -167,3 +167,17 @@ barrier quality at outline junctions (edge≈0 segments), not the
 dispute machinery. A barrier-source change (e.g. typed-edge
 strength into _diffuse_enclosure) is a new enclosure programme,
 out of H3 scope. No code change in H3d. Cache: NO; Schema: NO.
+
+## H3e — cat5 coldstart_flood verification post-H3b–d (no fix; cap untouched)
+
+Fresh live runner capture (post-H3b/H3c/H3d code): cat5·15 still
+`coldstart_flood` -- raw build mask_frac 0.5536 (seed_cov 0.251,
+96 kept seeds on upper torso/neck), runner empties it; diag
+identical to H3a (dispute 4139 colour-only, fill_additions 576,
+pre_cap_filled_hole_pixels 1253, frontier 188745). cat5·51:
+`insufficient_seeds` (no dominant cluster [6,4,3,1] of 14
+survivors) -- provisional not invoked (cold pool present), so
+H3b/H3c cannot affect it. Seeds were never cat5's problem
+(unlike cat3): vertical-blinds/tile enclosure flooding is. The
+0.45 cap is not weakened; cat5 remains safely abstained at both
+frames. Cache: NO; Schema: NO.
