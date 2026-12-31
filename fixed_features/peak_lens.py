@@ -28,6 +28,36 @@ def _field_key(lum: np.ndarray) -> Tuple:
     return (lum.shape, h, field_fingerprint())
 
 
+def sfs_for_observation(observation: Any,
+                        lum_shape: Any = None) -> Optional[np.ndarray]:
+    """[A4] Spatial frequencies for a lens, from cached observation state.
+
+    SurfaceLens/TextureBoundaryLens used to call field_from_luminance
+    (a full field pass) just to read ``sfs``.  Read the observation's
+    cached contour field first, then its Gabor bank sfs; as a last
+    resort replicate contour_field's own geomspace ladder exactly
+    (same constants and front_end_scale), so values are unchanged.
+    """
+    f = getattr(observation, "_contour_field_cache", None) \
+        if observation is not None else None
+    if isinstance(f, dict) and f.get("sfs") is not None:
+        return np.asarray(f["sfs"], dtype=np.float64)
+    sfs = getattr(observation, "_gabor_sfs", None) \
+        if observation is not None else None
+    if sfs is not None:
+        return np.asarray(sfs, dtype=np.float64)
+    from contours_ownership import contour_field as _cf
+
+    scale = 1.0
+    if lum_shape is not None:
+        scale = float(_cf.front_end_scale(int(lum_shape[0]),
+                                          int(lum_shape[1])))
+    return np.geomspace(
+        _cf._GABOR_SF_MIN / max(scale, 1e-6),
+        _cf._GABOR_SF_MAX / max(scale, 1e-6),
+        _cf._GABOR_N_SF).astype(np.float64)
+
+
 def field_for_observation(observation: Any, luminance: Any = None) -> Optional[Dict]:
     """Share one field per observation between V1 PeakLens and V2 ChainLens."""
     cached = None

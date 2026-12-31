@@ -373,6 +373,14 @@ def build_graph(image: np.ndarray, name: str = "",
                 + list(tier_dets.get("Chain", []))
                 + list(tier_dets.get("Corner", []))
                 + list(tier_dets.get("IllusoryContour", [])))
+        # [A4] unconditional catch-up mint for the D_v2 tier (mirrors
+        # the lens_dets catch-up above): pattern nodes for these
+        # detections were minted only when their own lens ran in the
+        # tier loop, so a skipped lens left Peak/Junction/Chain dets
+        # in D_bind_all with no pattern nodes.  Idempotent via the
+        # higher_present/v1_present guards in _mint_higher.  Placed
+        # AFTER D_v2 is bound (not at the lens_dets catch-up site).
+        _mint_higher(D_v2, _merged_positions())
         D_v4 = (list(tier_dets.get("CurveComplex", []))
                 + list(tier_dets.get("EndStopped", []))
                 + list(tier_dets.get("RegionShape", []))

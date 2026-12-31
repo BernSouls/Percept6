@@ -155,12 +155,22 @@ class EndStoppedLens(HigherLens):
         # the FIELD's peak extraction decides it.
         _kappa = float(P.ENDSTOP_FLANK_KAPPA)
 
-        rel_s, rel_d, side = compute_endstopped_map(
-            Eg, thetas, sfs, kappa=_kappa
-        )
+        # [A4] memoised map (shared with the chord gate): one compute
+        # per observation instead of recomputing here; the cached
+        # rel_best uses the identical max-combination formula.
+        from fixed_features.derived_common import endstopped_map_for
+        _cached = endstopped_map_for(observation)
+        if _cached is None:
+            return []
+        rel_best, side, _thetas_c, _eg_c = _cached
+        _rel = getattr(observation, "_endstopped_rel_cache", None)
+        if _rel is None:  # pragma: no cover - cache seeded externally
+            rel_s, rel_d, _side2 = compute_endstopped_map(
+                Eg, thetas, sfs, kappa=_kappa)
+        else:
+            rel_s, rel_d = _rel
 
         energy_ok = Eg >= P.ENDSTOP_ENERGY_FRAC * gmax
-        rel_best = np.where(rel_d >= P.ENDSTOP_DOUBLE_RATIO * rel_s, rel_d, rel_s)
         win = np.max(np.where(energy_ok, rel_best, -np.inf), axis=(0, 1))
 
         L_px = max(1.0, _kappa * 3.0)

@@ -601,10 +601,14 @@ class SurfaceLens(HigherLens):
                     channels = planes_from_rgb(rgb)
                     if channels is not None:
                         try:
-                            f = field_from_luminance(
-                                np.asarray(channels.get("lum", [0]),
-                                           dtype=np.float32))
-                            sfs = np.asarray(f["sfs"], dtype=np.float64)
+                            # [A4] read sfs from cached observation state
+                            # instead of a full field_from_luminance pass.
+                            from fixed_features.peak_lens import (
+                                sfs_for_observation)
+                            _lum_shape = np.asarray(
+                                channels.get("lum", [0])).shape
+                            sfs = sfs_for_observation(observation,
+                                                      _lum_shape)
                             med_wl = float(np.median(
                                 1.0 / np.maximum(sfs, 1e-6)))
                         except (ValueError, TypeError, FloatingPointError):

@@ -1442,5 +1442,9 @@ def texture_richness(det: Any) -> float:
         _b = _measured(q[1])
         if _a is None or _b is None:
             return 0.0
-        return (_a / 7.0) * (1.0 - _b / 7.0)
+        # [A4] bins run 0..BO_TEXTURE_BIN_MAX (9.0): /7.0 fabricated
+        # richness up to 1.286 and negatives at the top bin.  The
+        # _measured() guard above stays (ABSENT/non-finite -> 0.0).
+        _bmax = float(P.BO_TEXTURE_BIN_MAX)
+        return (_a / _bmax) * (1.0 - _b / _bmax)
     return 0.0

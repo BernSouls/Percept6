@@ -982,6 +982,11 @@ def endstopped_map_for(observation):
            np.ascontiguousarray(Eg))
     try:
         observation._endstopped_map_cache = out
+        # [A4] the lens also needs the uncombined planes (strength is
+        # their max, ends==0 their ratio test); stash them alongside
+        # without changing the public 4-tuple contract.
+        observation._endstopped_rel_cache = (
+            np.ascontiguousarray(rel_s), np.ascontiguousarray(rel_d))
     except (AttributeError, TypeError):
         pass
     return out

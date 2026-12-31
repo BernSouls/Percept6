@@ -2024,7 +2024,6 @@ class TextureBoundaryLens(HigherLens):
         if rgb.ndim != 3 or rgb.shape[2] not in (3, 4):
             self._skipped_bad_input += 1
             return []
-        from contours_ownership.contour_field import field_from_luminance
         from contours_ownership.chain_flanks import planes_from_rgb
         channels = planes_from_rgb(rgb)
         if channels is None:
@@ -2038,12 +2037,13 @@ class TextureBoundaryLens(HigherLens):
             return []
         # [A4#9] counted, not swallowed: a broken front end used to look like
         # "no texture boundaries", and an empty sfs gave a NaN median silently.
+        # [A4] sfs from cached observation state, not a redundant field pass.
         try:
-            f = field_from_luminance(lum_plane)
-        except (ValueError, TypeError):
+            from fixed_features.peak_lens import sfs_for_observation
+            sfs = sfs_for_observation(observation, lum_plane.shape)
+        except (ValueError, TypeError, AttributeError):
             self._field_errors += 1
             return []
-        sfs = np.asarray(f["sfs"], dtype=np.float64)
         if sfs.size == 0 or not np.all(np.isfinite(sfs)):
             self._field_errors += 1
             return []
