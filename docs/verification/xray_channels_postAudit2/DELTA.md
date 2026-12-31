@@ -465,3 +465,67 @@ The 515px cat1 exterior leak is par-independent (I1a) — I3.
 
 Cache: YES (figure masks/diag shift on hole-fill frames);
 Schema: NO; BASIS_VERSION v7 unchanged.
+
+## I2a/I2b — full-vs-z4 border_own inversions + cat1_t0026 dead BOUNDARY[28] (report-only: stale by design, no frame bug)
+
+Method: per-build capture (anchors, frame_angle, BOUNDARY mats,
+graph-sig census via _graph_flags wrapper) across enroll +
+tracked builds + full builds, tags white/cat1/cat5.
+
+**border_own mechanism (code-verified):** BOUNDARY[26] is the
+strength-weighted MEAN of decoded signed ownership scalars
+(_graph_flags: decoded `(q[1]+0.5)/8*2-1` from stored quantized
+bins — a frame-free entity-vs-neighbour scalar, NOT a bearing in
+the place frame). tracked_view_input propagates sidecar
+POSITIONS (nearest-anchor displacement, zero-Gabor refresh) but
+signatures stay enrollment-frozen by design. Census confirms:
+border_ownership sig counts enroll→z4 identical (white 190,
+cat1 82, cat5 94).
+
+**Matched-place results** (both |bo|>0.2; nearest anchor ≤10px):
+- z4 vs enrollment sign agreement: white·15 0.91 (35), white·30
+  0.98 (44), cat1·15 0.97 (39), cat1·26 **1.00** (28), cat5·15
+  0.97 (37). NOT verbatim values (0.00–0.18 exact) — bo is a mean
+  over the nearby sidecar set, and neighborhoods change as
+  positions propagate (|Δbo| med 0.03–0.17). Stale scalars, fresh
+  neighborhoods.
+- z4 vs full sign agreement: white·15 0.57, white·30 0.50,
+  cat1·15 0.88, cat1·26 **0.05**, cat5·15 0.31. Enrollment bo
+  distributions (white 9+/49−, cat1 46+/3−, cat5 16+/43−) match
+  their z4 descendants; full builds at t15/t26/t30 measure
+  CURRENT ownership, which genuinely reversed where the subject
+  turned (cat1·26: full 7+/35− vs enrollment-preserved z4 50+/0−).
+- φ drift enroll→z4 medians 0.07–0.28 rad, and the decode is
+  frame-free regardless — **no phi/rotation bug**.
+
+**cat1_t0026 dead BOUNDARY[28] (= t_junction fraction):**
+enrollment graph carries exactly ONE t_junction_position (cat1;
+white also 1, cat5 5). [28]nz tracked builds 1–17: 5–7 places
+(the one contact inside several disks). At tracked:18 the
+single position's _shift returns None (beyond the 1-support-
+radius borrow cap from updated anchors + ego transform
+unavailable/out-of-frame → stale by design) and is DROPPED from
+graph.t_junction_positions; [28]nz = 0 from build 18 onward
+(t26 z4 dead slot explained). vertex_junction_positions stay
+alive (21–28). Not R5 (border_own abstention guard) nor D1
+(topo-7 tier) — plain stale-drop of a singleton sidecar list.
+Anchor treatment differs (absent anchors keep old position;
+sidecars drop) — designed in _shift, but the readout consequence
+is a false measured 0.0 rather than abstention.
+
+**Verdict (I2b):** strictly stale enrollment signatures by
+design for [26]; [28] death = designed stale-drop with an
+abstention-shaped hole. No code fix taken in I2 (changing
+propagation or validity semantics here is a contract-adjacent
+step needing its own programme item). **Flagged follow-ups:**
+(1) z4 BOUNDARY[26] should carry staleness (enrollment age /
+sig-refresh validity) instead of reading as current ownership —
+consumers comparing z4 vs graph/full will keep seeing inversions
+whenever the subject's ownership flips post-enrollment;
+(2) BOUNDARY[28] (and sibling flag slots) should abstain
+(valid=False) when the tracked graph's sidecar population for
+that kind is empty-by-drop rather than measured-absent;
+(3) anchor-vs-sidecar stale treatment asymmetry (keep vs drop)
+deserves one consistent rule.
+
+Cache: NO (report-only); Schema: NO.
