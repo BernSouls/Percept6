@@ -775,3 +775,25 @@ No production code touched by either fix.
 
 Cache: NO for t=0 stats/tests (docs + test strings only; bundle
 regen is docs).  Schema: NO.
+
+## I7 -- final: suites + single-SHA render postI (5ee5776)
+
+Suites (curated H+I set at 5ee5776, see postI DELTA for the list):
+113 passed, 3 failed -- all pre-existing m36 trio, verified
+failing identically with 5f01590 production files (cp-toggle).
+Render: one inspect_channels invocation at 5ee5776 into
+docs/verification/xray_channels_postI/ -- 68 files, meta.git_sha
+5ee5776, targets cat1[15,26] cat3[15,25] cat5[15,51] white[15,30],
+dead_slots identical to H7 (cat1_t0026 z4 BOUNDARY[28] only).
+Before(5f01590)->after(5ee5776): masks identical at 4dp on all
+frames; movements are I1b strip counts (cat3*15 strip 15->1,
+white*30 463->403, cat1*15 882->403; filled +3px cat3*15) and I4
+unique seed counts (cat3*15 51->21, cat5*15 96->73).  White
+delta 0.0000 both frames.  Full tables + Known Carryovers with
+exact file:line in docs/verification/xray_channels_postI/DELTA.md.
+
+I programme complete.  Next: Learned Atoms master prompt,
+Stages 0->4, one atomic commit per stage.
+
+Cache: NO (render + docs; I1b/I4 cache declarations stand in
+their sections).  Schema: NO.
