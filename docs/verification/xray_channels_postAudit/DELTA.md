@@ -70,6 +70,37 @@ edges — `subgraph.edges`/`edge_params`/`weights` are empty by design
 (~500k candidate typed edges discarded), so the X-ray `graph_edges`
 stat is structurally zero on every frame.
 
+## Deferred to F4 (record-only, Batch F close-out)
+
+These audit items were assessed and intentionally NOT changed in
+Batch F (each needs its own measured step; no code was touched):
+
+- **FF-14 / FF-19** (filters audit remainders): deferred filters
+  items touching the observation sampling paths (cf. the FF-14.2
+  arc-midpoint sampling already landed at FIX-6,
+  `observation_2d.py`). Require per-item measurement before edits.
+- **E2 place-q-aware shade floor**: the SURFACE shade floor
+  (`placemap_readouts.py` [D3c]:1112ff) compares |signed disk-mean|
+  place readings against a pooled-magnitude floor statistic.
+  Measured partial over-clipping on cats (14–18% of slot-30 readings
+  in the [0.75, 1.0]×floor band vs 4% on white; E2 sweep). A
+  place-q-aware floor needs recalibration data; no k change taken.
+- **D5 circular owner_angle**: `BORDER_OWNERSHIP` slot 1 is a signed
+  linear scalar (`contracts/registries.py`:147), not circular.
+  Making it circular requires the registry, every BORDER_OWNERSHIP
+  consumer, and recalibration in one step (skipped at D5).
+- **CO-14 polar host frame**: global (cx, cy, R) host frame for
+  polar bins deferred (in-code note `polar.py`:103).
+- **CF-17 fixed pixel scales**: figure/consensus scales denominated
+  in raw pixels (texture windows, dispute depth, shadow offsets)
+  rather than front-end-scale units. Needs a scale-audit pass.
+- **B2 Y→T/X sensitivity**: junction-family Y vs T/X discrimination
+  sensitivity (hub/bearing guard region, `v2.py`:2013 π/6) deferred;
+  B2's stats-only fallback stands.
+- ~~CF-5~~ **resolved in G4** (`8522e36`): act_col normalized
+  chromaticity in both implementations + dense key bump. No longer
+  deferred.
+
 ## E4 — single-SHA render stats
 
 TODO at E4 (one SHA, all four tags, frame 15; BOUNDARY[28],
