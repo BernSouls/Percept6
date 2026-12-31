@@ -485,10 +485,27 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                                "n_cluster_kept": 0,
                                "n_cold_reacquired_clusters": 0,
                                "n_cold_kept": 0,
+                               # [G5] CF-12 lab-gate bypass count,
+                               # CF-13 equal-top-cluster abstention,
+                               # CF-11 empty-belief nullification.
+                               "n_lab_bypass_cold": 0,
+                               "equal_cluster_abstain": False,
+                               "belief_mask_empty": False,
                                "reason": "ok"}
     if n == 0:
         info["reason"] = "empty_candidates"
         return np.zeros((0, 2), float), info
+    #: [G5/CF-11] an EMPTY belief mask is no belief: nullify mask AND
+    #: lab together so the frame takes the cold-start dominance path
+    #: instead of failing every cluster's core test against an empty
+    #: set (and still applying the belief Lab gate).  Non-2D masks are
+    #: left untouched -- the step-4 validation still raises on them.
+    if belief_mask is not None:
+        _bm0 = np.asarray(belief_mask, bool)
+        if _bm0.ndim == 2 and not _bm0.any():
+            belief_mask = None
+            belief_lab = None
+            info["belief_mask_empty"] = True
     keep = np.ones(n, bool)
     if pair_cos is not None:
         pc = np.asarray(pair_cos, float).ravel()
@@ -530,7 +547,19 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             raise ValueError(f"belief_lab must have shape (3,), "
                              f"got {proto.shape}")
         dist = np.sqrt(((pl - proto[None, :]) ** 2).sum(axis=1))
-        keep &= dist <= float(cfg.lab_gate)
+        #: [G5/CF-12] strong cold points bypass the belief Lab gate:
+        #: is_cold AND pair_cos >= cold_reacq_cos (step 5's own
+        #: strength bar -- memory-verified foreground identity).
+        #: Without the bypass the pre-clustering gate kills a
+        #: legitimately moved/recoloured part before step-5 cold
+        #: re-acquisition can ever see it.  Weak cold points and
+        #: temporal points stay gated.
+        _bypass = np.zeros(n, bool)
+        if _ic is not None and pair_cos is not None:
+            _bypass = _ic & (pc >= float(cfg.cold_reacq_cos))
+        info["n_lab_bypass_cold"] = int(
+            (_bypass & (dist > float(cfg.lab_gate))).sum())
+        keep &= (dist <= float(cfg.lab_gate)) | _bypass
         info["n_lab_ok"] = int(keep.sum())
         if not keep.any():
             info["reason"] = "belief_lab_gate_empty"
@@ -674,6 +703,11 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             return np.zeros((0, 2), float), info
     else:
         top = groups[0]
+        #: [G5/CF-13] record the tie explicitly: two equal-size top
+        #: clusters abstain by dominance tie (step 4), distinct from
+        #: too-small / insufficient-share abstentions.
+        info["equal_cluster_abstain"] = bool(
+            len(groups) > 1 and len(groups[0]) == len(groups[1]))
         if len(top) < int(cfg.min_cluster_points) \
                 or len(top) <= float(cfg.dominance_min) * m:
             info["reason"] = "no_dominant_cluster"
@@ -1703,6 +1737,19 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     else:
         closed = region.copy()
     filled = binary_fill_holes(closed)
+    #: [G5/CF-14] cap hole-fill additions: a sparse grown rim that
+    #: happens to close a large loop must not flood the enclosed
+    #: area into the figure (cat5 pre-cap mask: 1787 filled px vs
+    #: 426 seed px).  Additions are capped at
+    #: max(3x closed_px, 8x seed_px) -- generous for legit donut /
+    #: interior closure (measured thin-ring donut additions
+    #: 2.0x closed pass; probeG5) while rejecting loop-floods.
+    #: Rejection keeps the closed mask and is recorded.
+    _fill_add_px = int((filled & ~closed).sum())
+    _fill_cap_px = max(3 * int(closed.sum()), 8 * int(n_seed))
+    _fill_rejected = bool(_fill_add_px > _fill_cap_px)
+    if _fill_rejected:
+        filled = closed.copy()
     if _wall.any():
         # Exterior-connected background in the closed set.  Wall
         # additions within the closing radius of that background
@@ -1824,6 +1871,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     _si["rej_both_px"] = int(_rej_both_px)
     _si["rej_witness_px"] = int(_rej_witness_px)
     _si["rej_ridge_px"] = int(_rej_ridge_px)
+    _si["fill_additions_px"] = int(_fill_add_px)
+    _si["fill_rejected"] = bool(_fill_rejected)
     _si["par_stripped_px"] = int(_par_stripped_px)
     return FigureRegion(mask=mask, prob=prob, contour=contour,
                         abstain_reason=None, available=available,
@@ -1917,6 +1966,12 @@ def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
     prototype preserved, TTL ages) -- never a hard abstain."""
     n_cold = 0 if cold_pts is None else len(cold_pts)
     if n_cold < int(min_cold):
+        return False
+    #: [G5/CF-16] no kept seeds (n_kept 0/None) means nothing exists
+    #: to corroborate: the fraction test below must not be skipped
+    #: into a True by its `if n_kept` guard.  (cold_pts=None already
+    #: abstains via n_cold=0 above.)
+    if not n_kept:
         return False
     if n_kept and n_cold < int(strong_cold) \
             and n_cold / float(n_kept) < float(min_frac):

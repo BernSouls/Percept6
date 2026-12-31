@@ -1080,6 +1080,15 @@ def _sample_bilinear(
     field: np.ndarray, x: np.ndarray, y: np.ndarray,
 ) -> np.ndarray:
     H, W = field.shape
+    #: [G5/CF-15] scrub non-finite coords BEFORE the int cast:
+    #: floor(nan/inf).astype(int32) is undefined behaviour (INT_MIN
+    #: sentinels that clip() then maps arbitrarily) and nan weights
+    #: poisoned downstream fields.  nan -> 0, +inf -> far edge,
+    #: -inf -> 0; finite coords pass through bit-identical.
+    x = np.nan_to_num(np.asarray(x, float), nan=0.0,
+                      posinf=float(W - 1), neginf=0.0)
+    y = np.nan_to_num(np.asarray(y, float), nan=0.0,
+                      posinf=float(H - 1), neginf=0.0)
     x0 = np.floor(x).astype(np.int32)
     y0 = np.floor(y).astype(np.int32)
     x1 = np.clip(x0 + 1, 0, W - 1)
