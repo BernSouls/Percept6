@@ -108,23 +108,34 @@ def _kp_noise_k() -> float:
 #: with margin rather than by a hair.  These are not tuning knobs: on a real image the percentile
 #: is far above every one of them (measured on 8 ETH-80 views: identical counts at K = 0, 6, 20),
 #: so the factor only ever decides what a *flat* frame emits.
-_KP_NOISE_TAIL = {"corner": 4.0, "blob": 1.6, "edge": 1.0}
+#: [B4/FF-4] RE-MEASURED under the corrected operators (actual-gradient
+#: impulse terms at the worst -- border -- position, composite LoG,
+#: Immerkaer 1.4826 sd): worst full-frame max/predicted over the F6
+#: explicit regime (160^2) AND the fe-scaled regimes (128^2, 64^2),
+#: 3 seeds each, is corner 7.36 / blob 5.04 / edge 4.39.  Floor factors
+#: (K=6 x tail) are 24 / 9.6 / 9.0 -- margins 3.3x / 1.9x / 2.1x over
+#: the worst observed.  Only the edge tail moved (1.0 -> 1.5, restoring
+#: the >=2x margin its 1.0 had lost when the border units shrank the
+#: predicted scale); corner/blob tails are unchanged.
+_KP_NOISE_TAIL = {"corner": 4.0, "blob": 1.6, "edge": 1.5}
 
 
 def _noise_sd(g: np.ndarray) -> float:
-    """Immerkaer's noise estimate: `median(|laplacian|) * sqrt(pi/2) / 6`.
+    """Immerkaer's noise estimate: `median(|laplacian|) * 1.4826 / 6`.
 
-    The 3x3 Laplacian `[[1,-2,1],[-2,4,-2],[1,-2,1]]` has unit response to white noise of unit
-    variance, and the MAD-to-sigma factor for a zero-centred Gaussian is `sqrt(pi/2)`; the 6 is the
-    kernel's own `sqrt(sum(k^2))`.  Structure raises the median only where the structure covers the
-    whole frame, so an edge or a textured object does not inflate the estimate.
+    The 3x3 Laplacian `[[1,-2,1],[-2,4,-2],[1,-2,1]]` has `sqrt(sum(k^2))` = 6, and the
+    MAD-to-sigma factor for a zero-centred Gaussian MEDIAN is `1/0.6745 = 1.4826`
+    (the 0.75-quantile of |N(0,1)|).  [B4/FF-4] was `sqrt(pi/2)` = 1.2533 -- the
+    MEAN-absolute-deviation factor applied to a median, which understates sigma by
+    1.2533/1.4826 = 0.845x.  Structure raises the median only where the structure
+    covers the whole frame, so an edge or a textured object does not inflate it.
     """
     from scipy.ndimage import convolve
     if g.size < 9:
         return 0.0
     k = np.array([[1.0, -2.0, 1.0], [-2.0, 4.0, -2.0], [1.0, -2.0, 1.0]])
     r = convolve(g.astype(np.float64), k, mode="nearest")
-    return float(np.median(np.abs(r)) * np.sqrt(np.pi / 2.0) / 6.0)
+    return float(np.median(np.abs(r)) * 1.4826 / 6.0)
 
 
 #: [M39B / item 6d] THE IMPULSE TERMS ARE A PROPERTY OF THE FILTER, NOT OF THE IMAGE.  They used
@@ -142,7 +153,7 @@ def _impulse_terms(kind: str, shape: Tuple[int, int], sigma: float) -> float:
     Returned for a NOISE_SD of 1; `_noise_response` applies the image's own power, exactly as the
     one-expression version did, so every float is the float it was before.
     """
-    from scipy.ndimage import gaussian_filter, gaussian_laplace
+    from scipy.ndimage import gaussian_filter, laplace
     key = (str(kind), (int(shape[0]), int(shape[1])), round(float(sigma), 12))
     got = _IMPULSE_TERMS.get(key)
     if got is not None:
@@ -150,14 +161,36 @@ def _impulse_terms(kind: str, shape: Tuple[int, int], sigma: float) -> float:
     h, w = shape
     n = max(9, int(h), int(w))
     imp = np.zeros((n, n))
-    imp[n // 2, n // 2] = 1.0
-    if kind == "blob":
-        k = -float(sigma) ** 2 * gaussian_laplace(imp, float(sigma), mode="nearest")
-        val = float(np.sum(k * k))
-    else:
-        bl = gaussian_filter(imp, float(sigma), mode="nearest")
-        v = float(np.sum(bl * bl)) / 2.0
-        val = v
+    # [B4/FF-4] impulse terms from the ACTUAL operators, at the WORST
+    # position (centre / edge-mid / corner): the border gain of
+    # np.gradient's one-sided edge differences and the nearest-
+    # extension blur shelf is far above the interior's (measured
+    # corner-position gradient energy 228x centre at sigma=4; blob
+    # energy 530x), and a centre-only impulse is blind to it -- every
+    # blank-frame keypoint the old floor leaked sat on the border
+    # (x=0 corners).  A frame-wide floor must cover the operator's
+    # worst position, so the term is the max over positions (the
+    # position energies are themselves the exact white-noise variance
+    # multipliers at those pixels for the linear kinds, and a
+    # conservative proxy for the quadratic corner scale).
+    val = 0.0
+    for (_py, _px) in ((n // 2, n // 2), (0, n // 2), (0, 0)):
+        imp[:] = 0.0
+        imp[_py, _px] = 1.0
+        if kind == "blob":
+            # [B4/FF-4] the SAME composite the detector applies:
+            # laplace(gaussian_filter(..., mode="nearest")) -- NOT
+            # gaussian_laplace, whose derivative-kernel
+            # discretisation has a different norm.
+            k = -float(sigma) ** 2 * laplace(
+                gaussian_filter(imp, float(sigma), mode="nearest"))
+            _v = float(np.sum(k * k))
+        else:
+            bl = gaussian_filter(imp, float(sigma), mode="nearest")
+            _igy, _igx = np.gradient(bl)
+            _v = (float(np.sum(_igx * _igx))
+                  + float(np.sum(_igy * _igy))) / 2.0
+        val = max(val, _v)
     if len(_IMPULSE_TERMS) > _IMPULSE_CAP:                    # pragma: no cover - bounded
         _IMPULSE_TERMS.clear()
     _IMPULSE_TERMS[key] = val
@@ -455,7 +488,7 @@ def detect(image: Any, sigmas: Sequence[float] = None,
         sigmas = tuple(float(s) * _fe for s in DEFAULT_SIGMAS)
     if min_sep is None:
         min_sep = float(MIN_SEPARATION_PX) * _fe
-    from scipy.ndimage import gaussian_laplace
+    from scipy.ndimage import laplace
     g = _gray(image)
     if g.ndim != 2 or min(g.shape) < 5:
         return []
@@ -511,8 +544,10 @@ def detect(image: Any, sigmas: Sequence[float] = None,
                                     fe_scale=float(_fe)))
 
         # --- blobs: LoG, sub-pixel from the LoG response
-        log = -float(sigma) ** 2 * gaussian_laplace(g, float(sigma),
-                                                    mode="nearest")
+        # [B4/FF-4] laplace(gaussian_filter(..., mode="nearest")) --
+        # gs IS that blur (see _blur), so the composite reuses it;
+        # the noise-floor impulse term measures this same operator.
+        log = -float(sigma) ** 2 * laplace(gs)
         alog = np.abs(log)
         finite = alog[np.isfinite(alog)]
         if finite.size:
