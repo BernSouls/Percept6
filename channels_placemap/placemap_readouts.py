@@ -1132,7 +1132,11 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         #: [Commit F/F9] absolute shade-magnitude floor for the
         #: direction slots (was q > 1e-12: pure noise got a
         #: full-length direction on every place).
-        if q >= _shade_floor_eff:
+        #: [E2] strict >: at q == floor the reading abstains
+        #: (slots 30-32), exactly mirroring slot 30's branch above
+        #: and the validity gates below -- previously the boundary
+        #: kept slot 30 valid-at-0.0 and set the direction.
+        if q > _shade_floor_eff:
             surface[n24 + 7] = lx / q
             surface[n24 + 8] = ly / q
 
@@ -1260,11 +1264,12 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         #: [Remediation R4] slot 30 is a shade reading: abstain
         #: whenever no shade field was supplied at all.
         _svalid[n24 + 6] = False
-    elif _shade_q < _shade_floor_eff:
-        #: [D3c] below the calibrated/measured floor the magnitude is
-        #: backdrop noise, not shading: slot 30 abstains with it.
+    elif _shade_q <= _shade_floor_eff:
+        #: [D3c] at/below the calibrated/measured floor the magnitude
+        #: is backdrop noise, not shading: slot 30 abstains with it.
+        #: [E2] <= (boundary abstains; see direction gate above).
         _svalid[n24 + 6] = False
-    if shade_grad is None or _shade_q < _shade_floor_eff:
+    if shade_grad is None or _shade_q <= _shade_floor_eff:
         _svalid[n24 + 7:n24 + 9] = False
 
     _tvalid = np.ones(STRUCTURE_DIM, dtype=bool)

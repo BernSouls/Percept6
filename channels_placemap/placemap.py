@@ -408,6 +408,21 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _pgx = _ufilter(_shade_gx, size=_psz, mode="nearest")
     _pgy = _ufilter(_shade_gy, size=_psz, mode="nearest")
     _shade_floor = float(_mfloor(np.hypot(_pgx, _pgy), 1.25)[2])
+    #: [E2 re-check] floor-sweep verdict (mult x {0.5,0.75,1,1.5} on
+    #: the frame floor + F9_SHADE_Q_MIN, t=15): cats 14-18% of places
+    #: sit in the [0.75,1.0]x floor band vs 11-20% above it, and 0%
+    #: of cat3 places exceed 1.5x floor -- the floor DOES slice the
+    #: cat place-q distribution, because it is calibrated on
+    #: per-pixel pooled magnitudes while place q is |signed mean|
+    #: over the disk (|mean| <= mean|.|, strict exactly where fur
+    #: texture cancels).  White t15 is cleanly separated (69% above
+    #: 1.5x, 4% in-band).  NO k change: k=1.25 was already swept in
+    #: D3c (lower admits backdrop claims), and band directions are
+    #: partial-cancellation residuals -- unreliable by construction.
+    #: The structural remedy (floor aware of the place-q statistic)
+    #: is deferred (F4 record).  F9_SHADE_Q_MIN (2e-3) never binds on
+    #: real frames (measured floors 0.50-1.34); it guards only the
+    #: blank-frame med=mad=0 case.
     #: [Part 4 extended + 1D.1] Lab opponent gradient fields
     #: (o1 = A, o2 = B) for the chromatic BOUNDARY/STRUCTURE contour
     #: modules: RAW (never constancy-corrected -- illuminant
