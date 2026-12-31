@@ -2308,8 +2308,10 @@ class Stage1Runner:
         # -> conf 1.0) activated a belief whose bbox was 3-4 noise
         # points (cat5 t8-t12: bbox on the blinds, conf 1.0, pts=4).
         # _robust_fg_keep itself refuses to cluster below n=8; the
-        # belief now requires the same floor AFTER the keep.
-        active = bool(conf >= 0.6 and len(pts) >= 8)
+        # belief requires >= 16 points AFTER the keep (the n=8 floor
+        # alone still admitted cat5 t9's 8-point blinds cluster,
+        # x[105,112] y[77,90], carried back ever after).
+        active = bool(conf >= 0.6 and len(pts) >= 16)
         labels = ({t: self._part_label_for_tid(t) for t in fg_tids}
                   if active else {})
         self.last_top_down_belief = TopDownBelief(
