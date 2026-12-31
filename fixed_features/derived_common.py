@@ -938,6 +938,18 @@ def compute_endstopped_map(
     return rel_s, rel_d, side
 
 
+def _endstopped_fp(Eg, thetas, kappa):
+    """[A7/FF-22a] Parameter/content fingerprint for the endstopped-map
+    memo: (kappa, double-ratio, thetas, Eg shape/dtype/content hash).
+    The memo previously keyed on the observation alone, so a kappa /
+    bank / energy change silently reused the stale map."""
+    import hashlib as _hl
+    _a = np.ascontiguousarray(np.asarray(Eg))
+    return (float(kappa), float(P.ENDSTOP_DOUBLE_RATIO),
+            tuple(float(t) for t in thetas), _a.shape, _a.dtype.str,
+            _hl.blake2b(_a.tobytes(), digest_size=16).digest())
+
+
 def endstopped_map_for(observation):
     """[U30 R-D3] The endstopped evidence for the chord gate, once per
     observation, memoised on the observation.
@@ -963,14 +975,25 @@ def endstopped_map_for(observation):
     """
     if observation is None:
         return None
-    cached = getattr(observation, "_endstopped_map_cache", None)
-    if cached is not None:
-        return cached
     Eg = getattr(observation, "_gabor_complex", None)
     thetas = getattr(observation, "_gabor_thetas", None)
     sfs_l = getattr(observation, "_gabor_sfs", None)
+    cached = getattr(observation, "_endstopped_map_cache", None)
+    _fp = None
+    if cached is not None:
+        # [A7] honour the memo only when the fingerprint matches the
+        # current bank/energy/parameters (or cannot be computed
+        # because the observation no longer exposes them -- legacy
+        # trust path for region-built doubles).
+        if Eg is None or thetas is None:
+            return cached
+        _fp = _endstopped_fp(Eg, thetas, P.ENDSTOP_FLANK_KAPPA)
+        if getattr(observation, "_endstopped_map_fp", None) == _fp:
+            return cached
     if Eg is None or thetas is None or sfs_l is None:
         return None
+    if _fp is None:
+        _fp = _endstopped_fp(Eg, thetas, P.ENDSTOP_FLANK_KAPPA)
     rel_s, rel_d, side = compute_endstopped_map(
         Eg, thetas, sfs_l, kappa=P.ENDSTOP_FLANK_KAPPA)
     rel_best = np.where(rel_d >= P.ENDSTOP_DOUBLE_RATIO * rel_s,
@@ -980,6 +1003,7 @@ def endstopped_map_for(observation):
            list(thetas),
            np.ascontiguousarray(Eg))
     try:
+        observation._endstopped_map_fp = _fp
         observation._endstopped_map_cache = out
         # [A4] the lens also needs the uncombined planes (strength is
         # their max, ends==0 their ratio test); stash them alongside

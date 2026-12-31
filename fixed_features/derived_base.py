@@ -20,6 +20,7 @@ from contracts.quantize import (  # noqa: F401
     q_linear,
 )
 from fixed_features.derived_common import (  # noqa: F401
+    _endstopped_fp,
     compute_endstopped_map,
 )
 from contracts.types import (  # noqa: F401
@@ -175,6 +176,12 @@ class EndStoppedLens(HigherLens):
         # patched evidence never reached the lens.
         _rel = getattr(observation, "_endstopped_rel_cache", None)
         _cached = getattr(observation, "_endstopped_map_cache", None)
+        # [A7/FF-22a] memo honoured only on fingerprint match (same
+        # Eg/thetas/kappa/double-ratio the map was computed from).
+        _fp = _endstopped_fp(Eg, thetas, _kappa)
+        if getattr(observation, "_endstopped_map_fp", None) != _fp:
+            _rel = None
+            _cached = None
         if _rel is not None and _cached is not None:
             rel_best, side = _cached[0], _cached[1]
             rel_s, rel_d = _rel
@@ -185,6 +192,7 @@ class EndStoppedLens(HigherLens):
             rel_best = np.where(rel_d >= P.ENDSTOP_DOUBLE_RATIO * rel_s,
                                 rel_d, rel_s)
             try:
+                observation._endstopped_map_fp = _fp
                 observation._endstopped_rel_cache = (rel_s, rel_d)
                 observation._endstopped_map_cache = (
                     np.ascontiguousarray(rel_best),

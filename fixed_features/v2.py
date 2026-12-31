@@ -344,9 +344,17 @@ class BorderOwnershipLens(HigherLens):
             # owner_prob is just sigmoid(intercept), a constant).
             _enc = abs(float(r.get("enclosure", 0.0)))
             _op = r.get("owner_prob")
-            _z_conf = (float(_op) if (_op is not None
-                                      and _enc > _BO_ENCLOSURE_EPS)
-                       else abs(signed))
+            # [A7/FF-22a] finite-guard the calibrated confidence
+            # BEFORE any min/max downstream: a NaN owner_prob must
+            # fall back to |signed|, never propagate.
+            _z_conf = abs(signed)
+            if _op is not None and _enc > _BO_ENCLOSURE_EPS:
+                try:
+                    _op_f = float(_op)
+                except (TypeError, ValueError):
+                    _op_f = float("nan")
+                if math.isfinite(_op_f):
+                    _z_conf = _op_f
             rho: Tuple[Tuple[str, Any, int, str], ...] = (
                 ("entity", r["alpha"], 0, "+"),
                 ("vertex", int(r["vertex"]), 0, "+"),
@@ -1044,6 +1052,11 @@ class ContourLens(HigherLens):
                     (float(anchor_positions[a][0]), float(anchor_positions[a][1]))
                     for a in member_anchors
                 ]
+                # [A7/FF-22a] non-finite geometry abstains to the
+                # uniform-spacing fallback instead of NaN turns.
+                if not all(math.isfinite(_x) and math.isfinite(_y)
+                           for _x, _y in pts):
+                    pts = None
 
             # [GRADED POPULATION] The CONTINUOUS contour measurements, in
             # the order the CONTOUR graded layout declares

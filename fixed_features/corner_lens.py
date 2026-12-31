@@ -171,7 +171,17 @@ class CornerLens(HigherLens):
                 if p is None or len(p) < 2:
                     ok = False
                     break
-                pts.append((float(p[0]), float(p[1])))
+                # [A7/FF-22a] a NaN/inf coordinate abstains the chain
+                # instead of poisoning every downstream turn angle.
+                try:
+                    _px, _py = float(p[0]), float(p[1])
+                except (TypeError, ValueError):
+                    ok = False
+                    break
+                if not (math.isfinite(_px) and math.isfinite(_py)):
+                    ok = False
+                    break
+                pts.append((_px, _py))
             if not ok or len(pts) < 3:
                 continue
             self._candidates_evaluated += 1

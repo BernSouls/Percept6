@@ -26,7 +26,7 @@ from contours_ownership.contour_structure import (  # noqa: F401
     _front_end_scale,
     _local_edge_at,
 )
-from fixed_features.filters import GaborBank, _conv2d, color_constancy, color_contrast, compute_opponent_retinex, compute_responses, luminance_adapt, opponent_channels, split_on_off
+from fixed_features.filters import GaborBank, _conv2d, _max_gt_1p5, color_constancy, color_contrast, compute_opponent_retinex, compute_responses, luminance_adapt, opponent_channels, split_on_off
 from fixed_features.rich import _B1_SLOT_WEIGHTS_BY_CLASS, b1_region_signature, b1_register, b4_register, compute_responses_b1
 
 def _window_mean(arr: Any, y0: int, y1: int, x0: int, x1: int) -> Optional[float]:
@@ -508,7 +508,7 @@ def _local_energy_map(image: Any) -> Optional[np.ndarray]:
             a2 = arr
             if a2.dtype == np.uint8 or np.issubdtype(a2.dtype, np.integer):
                 a2 = a2.astype(np.float32) / 255.0
-            elif a2.size and float(a2.max()) > 1.5:
+            elif a2.size and _max_gt_1p5(a2):
                 a2 = a2.astype(np.float32) / 255.0
             from fixed_features.filters import luminance_adapt
             lum = luminance_adapt(a2.astype(np.float32, copy=False))
@@ -1351,8 +1351,15 @@ class Observation2D:
                     float(retinex_res["sat_norm"][cy, cx]),
                     float(retinex_res["hue"][cy, cx]),
                 )
+                # [A7/FF-22a] hue (slot 4) PRESERVES the circular-mean
+                # abstention: _ret[4] is None for achromatic windows,
+                # and the point fallback would fabricate atan2(noise)
+                # hue.  Slots 0-3 keep the point fallback (consumers
+                # require floats there -- see base._run_color).
                 r["opponent_retinex"] = tuple(
-                    _ret_point[_k] if _ret[_k] is None else float(_ret[_k])
+                    (None if _ret[4] is None else float(_ret[4])) if _k == 4
+                    else (_ret_point[_k] if _ret[_k] is None
+                          else float(_ret[_k]))
                     for _k in range(5))
                 _corr = [
                     _window_mean(corrected_opp[..., _k], y0, y1, x0, x1)
@@ -1458,8 +1465,15 @@ class Observation2D:
                     float(retinex_res["sat_norm"][cy, cx]),
                     float(retinex_res["hue"][cy, cx]),
                 )
+                # [A7/FF-22a] hue (slot 4) PRESERVES the circular-mean
+                # abstention: _ret[4] is None for achromatic windows,
+                # and the point fallback would fabricate atan2(noise)
+                # hue.  Slots 0-3 keep the point fallback (consumers
+                # require floats there -- see base._run_color).
                 r["opponent_retinex"] = tuple(
-                    _ret_point[_k] if _ret[_k] is None else float(_ret[_k])
+                    (None if _ret[4] is None else float(_ret[4])) if _k == 4
+                    else (_ret_point[_k] if _ret[_k] is None
+                          else float(_ret[_k]))
                     for _k in range(5))
 
         # [M60 / AUDIT A2] LIGHTWEIGHT PER-ANCHOR QUADRATURE ON rich=False.

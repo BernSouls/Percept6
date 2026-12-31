@@ -499,8 +499,16 @@ def _norm_planes_lum(lum: Any) -> np.ndarray:
     may be 0..255.  The bank is scale-free, yet the Weber denominator is not: one
     convention keeps `_WEBER_EPS` meaningful."""
     a = np.asarray(lum, dtype=np.float32)
-    if float(a.max()) > 1.5:
-        a = a / 255.0
+    # [A7/FF-22a] empty-safe + NaN-safe scale decision (nanmax);
+    # float(a.max()) raised on empty planes and read False on any
+    # NaN pixel, leaving 0..255 planes unscaled.
+    if a.size:
+        import warnings as _w
+        with _w.catch_warnings():
+            _w.simplefilter("ignore")
+            _m = float(np.nanmax(a))
+        if _m > 1.5:
+            a = a / 255.0
     return np.clip(a, 0.0, 1.0).astype(np.float32)
 
 

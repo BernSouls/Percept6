@@ -53,18 +53,25 @@ def surround_suppress(
     """
     if not anchor_positions:
         return dets
-    if extraction_scale <= 0.0:
+    # [A7/FF-22a] NaN scale must not reach int(floor(pos/NaN)).
+    try:
+        _es = float(extraction_scale)
+    except (TypeError, ValueError):
         return dets
+    if not (math.isfinite(_es) and _es > 0.0):
+        return dets
+    extraction_scale = _es
     sample_pos = next(iter(anchor_positions.values()), None)
-    if sample_pos is None:
+    if sample_pos is None or len(sample_pos) < 1:
         return dets
     # [B1] suppression is planar: fix the grid at 2 dims.  The old
     # dims-from-first-entry (up to 3) aborted the WHOLE suppression
     # whenever the map mixed 2D and 3D positions (any(len < dims));
     # _pos_dist already handles mixed lengths via min(len, 3).
     dims = min(2, len(sample_pos))
-    if any(len(p) < dims for p in anchor_positions.values()):
-        return dets
+    # [A7/FF-22a] ONE short/malformed anchor no longer aborts
+    # suppression for the whole frame: such detections are kept
+    # unsuppressed individually (per-det check below).
     radius = P.KAPPA_SURROUND_SUPPRESS * extraction_scale
     by_k: Dict[str, List[Detection]] = defaultdict(list)
     for d in sorted(dets, key=_detection_sort_key):
@@ -89,7 +96,15 @@ def surround_suppress(
                 pos = tuple(float(v) for v in _pp)
             else:
                 pos = _anchor_pos(d.alpha, anchor_positions)
-            if pos is None:
+            # [A7] skip THIS det on short/non-finite positions
+            # instead of aborting the frame's suppression.
+            try:
+                _pos_ok = (pos is not None and len(pos) >= dims
+                           and all(math.isfinite(float(pos[i]))
+                                   for i in range(dims)))
+            except (TypeError, ValueError, IndexError):
+                _pos_ok = False
+            if not _pos_ok:
                 kept.add(d)
                 continue
             cell = tuple(

@@ -58,7 +58,12 @@ class SettleLoop:
                 anchors, obs, t, update_homeostasis=iteration == 0,
                 anchor_positions=anchor_positions))
             self.last_iterations = iteration + 1
-            if iteration > 0 and 1.0 > threshold and _det_stability(prev_dets, detections) > threshold:
+            # [A7/FF-22a] the old `1.0 > threshold` conjunct made
+            # SETTLE_STABILITY_EPS <= 0 a silent never-converge trap
+            # (threshold >= 1 unreachable by any stability <= 1);
+            # stability > threshold already encodes that, so the
+            # conjunct is dropped -- behaviour identical, intent clear.
+            if iteration > 0 and _det_stability(prev_dets, detections) > threshold:
                 self.converged = True
                 break
             prev_dets = detections

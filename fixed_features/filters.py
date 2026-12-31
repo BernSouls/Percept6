@@ -86,7 +86,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
     if arr.ndim == 3 and arr.shape[-1] >= 3:
         rgb3 = arr[..., :3]
         if (rgb3.dtype == np.uint8 or np.issubdtype(rgb3.dtype, np.integer)
-                or (rgb3.size and float(np.asarray(rgb3).max()) > 1.5)):
+                or _max_gt_1p5(rgb3)):
             rgb3 = rgb3.astype(np.float32) / 255.0
         if linear_chroma:
             rgb3 = srgb_to_linear(np.clip(rgb3, 0.0, 1.0))
@@ -104,6 +104,26 @@ def color_contrast(channel, radius):
     surround = gaussian_filter(channel, sigma=radius / 2.0, mode="reflect")
     return np.abs(channel - surround).astype(np.float32)
 
+def _max_gt_1p5(arr) -> bool:
+    """[A7/FF-22a] True when a float array's scale is 0..255, not [0, 1].
+
+    Empty arrays never need scaling; NaN pixels must not suppress it
+    (``float(arr.max())`` is NaN -> False, leaving a 0..255 frame
+    unscaled), so the max is taken with nanmax.  An all-NaN array
+    reads False (nothing to scale)."""
+    a = np.asarray(arr)
+    if a.size == 0:
+        return False
+    import warnings as _w
+    with _w.catch_warnings():
+        _w.simplefilter("ignore")
+        try:
+            m = float(np.nanmax(a))
+        except (ValueError, TypeError):
+            return False
+    return bool(m > 1.5)
+
+
 def _rgb01(rgb) -> np.ndarray:
     """[Build F3] ONE input-scale normalisation for the illuminant helpers.
 
@@ -118,7 +138,7 @@ def _rgb01(rgb) -> np.ndarray:
     if np.issubdtype(arr.dtype, np.integer):
         return arr.astype(np.float64) / 255.0
     arr = arr.astype(np.float64)
-    if arr.size and float(np.max(arr)) > 1.5:
+    if _max_gt_1p5(arr):
         arr = arr / 255.0
     return arr
 
@@ -221,7 +241,7 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
         a = a.astype(np.float64) / 255.0
     else:
         a = a.astype(np.float64)
-        if a.size and float(np.max(a)) > 1.5:
+        if _max_gt_1p5(a):
             a = a / 255.0
     a = np.clip(a, 0.0, 1.0)
     if a.ndim == 3 and a.shape[-1] >= 3:
@@ -261,7 +281,7 @@ def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0)
         _z = np.zeros(arr.shape[:2], dtype=np.float64)
         return {"lum_comp": _z, "rg_comp": _z.copy(), "by_comp": _z.copy(),
                 "sat_norm": _z.copy(), "hue": _z.copy()}
-    if arr.dtype == np.uint8 or np.issubdtype(arr.dtype, np.integer) or float(arr.max()) > 1.5:
+    if arr.dtype == np.uint8 or np.issubdtype(arr.dtype, np.integer) or _max_gt_1p5(arr):
         rgb_float = arr.astype(np.float64) / 255.0
     else:
         rgb_float = arr.astype(np.float64)
@@ -439,9 +459,14 @@ def _conv2d(img, kernel):
     non-comparable at the border. Pad manually first so both paths
     reflect-pad identically. Mirrors contour_field._convolve_same (FIX 3).
     """
-    if kernel.shape[0] <= P.FFT_KERNEL_THRESHOLD:
+    # [A7/FF-22a] BOTH dims gate the FFT path and pad independently:
+    # a non-square kernel took its padding from shape[0] alone and
+    # thresholded on rows only, misaligning the valid-mode output.
+    if (kernel.shape[0] <= P.FFT_KERNEL_THRESHOLD
+            and kernel.shape[1] <= P.FFT_KERNEL_THRESHOLD):
         return nd_convolve(img, kernel, mode="reflect").astype(np.float32)
-    ph = pw = int(kernel.shape[0]) // 2
+    ph = int(kernel.shape[0]) // 2
+    pw = int(kernel.shape[1]) // 2
     padded = np.pad(img, ((ph, ph), (pw, pw)), mode="symmetric")
     return fftconvolve(padded, kernel, mode="valid").astype(np.float32)
 

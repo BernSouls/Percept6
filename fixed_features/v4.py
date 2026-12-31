@@ -822,6 +822,16 @@ class SurfaceLens(HigherLens):
         _pooled: Optional[Dict[str, Optional[float]]] = None
         if interior is not None and pool_planes is not None:
             _pos = (anchor_positions or {}).get(anchor)
+            # [A7/FF-22a] non-finite anchor position: no pooling
+            # (the pooled-material helper would NaN every plane).
+            if _pos is not None and len(_pos) >= 2:
+                try:
+                    _pos_ok = (math.isfinite(float(_pos[0]))
+                               and math.isfinite(float(_pos[1])))
+                except (TypeError, ValueError):
+                    _pos_ok = False
+                if not _pos_ok:
+                    _pos = None
             if _pos is not None and len(_pos) >= 2:
                 _radius = float(P.INTERIOR_PROBE_PX)
                 if flank is not None and flank.get("offset_px"):
@@ -1057,7 +1067,15 @@ class IllusoryContourLens(HigherLens):
             if p is None and isinstance(d.alpha, tuple) and len(d.alpha) >= 2:
                 p = d.alpha
             if p is not None and len(p) >= 2:
-                grid[(int(p[0] // max_gap), int(p[1] // max_gap))].append((d, p))
+                # [A7/FF-22a] int(nan // gap) raises; a non-finite
+                # terminator position just never enters the grid.
+                try:
+                    _gx, _gy = float(p[0]), float(p[1])
+                except (TypeError, ValueError):
+                    continue
+                if not (math.isfinite(_gx) and math.isfinite(_gy)):
+                    continue
+                grid[(int(_gx // max_gap), int(_gy // max_gap))].append((d, p))
 
         seen_pairs = set()
         for (cx, cy), cell in grid.items():
@@ -1707,6 +1725,13 @@ class RegionShapeLens(HigherLens):
         emitted = []
         for u, (poly, closed) in polys.items():
             if not poly or len(poly) < 3:
+                continue
+            # [A7/FF-22a] a NaN vertex abstains this fragment's shape
+            # instead of NaN-ing the descriptor bins.
+            try:
+                if not np.all(np.isfinite(np.asarray(poly, dtype=float))):
+                    continue
+            except (TypeError, ValueError):
                 continue
             (hist_bins, area_bin, elong_bin,
              sym_bin, axis_bin, fold_bin, _seq) = polyline_shape_descriptor(

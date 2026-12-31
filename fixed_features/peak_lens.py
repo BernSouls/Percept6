@@ -17,15 +17,26 @@ from contours_ownership.contour_peak import peaks_to_contour_peak_detections
 from fixed_features.derived_base import HigherLens
 
 
-def _field_key(lum: np.ndarray) -> Tuple:
+def _field_key(lum: np.ndarray, v1_triple: Any = None) -> Tuple:
     """(shape, content hash, parameter fingerprint) for the field cache.
 
     [BUG-03 / A6] The observation-attached cache must not hand a grayscale run
     the field built from a colour run (or vice versa), so the key folds in the
     exact input luminance, not just observation identity.
+    [A7/FF-22a] the V1 triple joins the key (identity + shapes): the
+    field keeps the triple's chromatic max-combine, so a cache built
+    from a luminance-only triple must not serve a chromatic-triple
+    caller (or vice versa) on the same luminance bytes.
     """
     h = hashlib.blake2b(np.ascontiguousarray(lum).tobytes(), digest_size=16).digest()
-    return (lum.shape, h, field_fingerprint())
+    _tfp = None
+    if v1_triple is not None:
+        try:
+            _tfp = (id(v1_triple),
+                    tuple(np.asarray(_t).shape for _t in v1_triple))
+        except Exception:
+            _tfp = (id(v1_triple), None)
+    return (lum.shape, h, field_fingerprint(), _tfp)
 
 
 def sfs_for_observation(observation: Any,
@@ -72,12 +83,20 @@ def field_for_observation(observation: Any, luminance: Any = None) -> Optional[D
     lum = None
     if luminance is not None:
         arr = np.asarray(luminance)
+        # [A7/FF-22a] uint8 frames scale to [0, 1] HERE, once: the
+        # 2-D path below used to astype(float32) the raw 0..255
+        # values (a differently-scaled field), and float [0, 1]
+        # arrays are NOT touched (no max-based guessing).
+        if arr.dtype == np.uint8:
+            arr = arr.astype(np.float32) / 255.0
         if arr.ndim == 3:
             from fixed_features.filters import luminance_adapt, opponent_channels
             arr = luminance_adapt(opponent_channels(arr.astype(np.float32))[..., 0])
         if arr.ndim == 2:
             lum = arr.astype(np.float32, copy=False)
-    key = _field_key(lum) if lum is not None else None
+    _triple_pre = getattr(observation, "_v1_triple", None) \
+        if observation is not None else None
+    key = _field_key(lum, _triple_pre) if lum is not None else None
     if cached is not None:
         cached_key = getattr(observation, "_contour_field_cache_key", None)
         # No key available (no luminance): trust the observation-scoped cache.

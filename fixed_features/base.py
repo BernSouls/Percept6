@@ -1262,13 +1262,32 @@ class LensExecutor:
             if opp is None or len(opp) < 5:
                 continue
             lum_comp, rg_comp, by_comp, sat_norm, hue = opp
+            # [A7/FF-22a] per-anchor finite guards: a None/NaN opponent
+            # value (e.g. abstained hue stored as None, or a NaN plane
+            # pixel) must skip THIS anchor, not crash the lens or
+            # saturate a bin via _q_linear_safe's NaN clamp.
+            try:
+                lum_comp = float(lum_comp); rg_comp = float(rg_comp)
+                by_comp = float(by_comp); sat_norm = float(sat_norm)
+            except (TypeError, ValueError):
+                continue
+            if not (math.isfinite(lum_comp) and math.isfinite(rg_comp)
+                    and math.isfinite(by_comp) and math.isfinite(sat_norm)):
+                continue
+            try:
+                _hue_f = float(hue) if hue is not None else None
+            except (TypeError, ValueError):
+                _hue_f = None
+            if _hue_f is not None and not math.isfinite(_hue_f):
+                _hue_f = None
             lum_bin = _q_linear_safe(float(lum_comp), P.COLOR_LUM_BINS, -1.0, 1.0)
             rg_bin = _q_linear_safe(float(rg_comp), P.COLOR_RG_BINS, -1.0, 1.0)
             by_bin = _q_linear_safe(float(by_comp), P.COLOR_BY_BINS, -1.0, 1.0)
             sat_bin = _q_linear_safe(float(sat_norm), P.COLOR_SAT_BINS, 0.0, 1.0)
-            _achromatic = float(sat_norm) < _hue_sat_floor
+            _achromatic = (_hue_f is None
+                             or float(sat_norm) < _hue_sat_floor)
             hue_bin = (float(ABSENT) if _achromatic
-                       else _q_linear_safe(float(hue), P.COLOR_HUE_BINS, 0.0, 2 * math.pi))
+                       else _q_linear_safe(float(_hue_f), P.COLOR_HUE_BINS, 0.0, 2 * math.pi))
 
             color_bins.append((lum_bin, rg_bin, by_bin, sat_bin, hue_bin))
             # Continuous values feed the graded colour population: sub-bin
@@ -1277,7 +1296,7 @@ class LensExecutor:
             # achromatic hue abstains as None (see above).
             color_cont.append(
                 (float(lum_comp), float(rg_comp), float(by_comp),
-                 float(sat_norm), None if _achromatic else float(hue))
+                 float(sat_norm), None if _achromatic else float(_hue_f))
             )
             presence = max(self._presence_ema.get(u, 0.0), EPSILON)
             responses.append(presence * (1.0 + float(sat_norm)))
