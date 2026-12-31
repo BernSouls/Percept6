@@ -46,7 +46,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-import mechanisms.contracts._text as P
+import contracts._text as P
 
 
 # --------------------------------------------------------------------------- 2.3a
@@ -87,7 +87,7 @@ def test_curvature_chord_none_when_same_point():
 def test_derived_circular_slot_bin_count_metadata():
     """2R.3d: a bin-count circular range (CONTOUR_PEAK.theta, CR=6.0 -> 12 bins)
     is labeled "bin" [0.0, 12.0], NOT "radians [0.0, 12.0]"."""
-    from mechanisms.contracts.registries import POPULATION_SLOTS
+    from contracts.registries import POPULATION_SLOTS
     s = POPULATION_SLOTS["CONTOUR_PEAK"][0]
     assert s.unit == "bin", \
         "CONTOUR_PEAK.theta unit is %r, expected 'bin'" % s.unit
@@ -99,7 +99,7 @@ def test_derived_circular_slot_bin_count_metadata():
 def test_derived_circular_radian_range_keeps_radians():
     """2R.3d: a true radian circular range (full span != cycle length) keeps
     the "radians" unit and the 2*CR span."""
-    from mechanisms.contracts.registries import POPULATION_SLOTS, CONSTITUTIONAL_RANGES, CIRCULAR_CYCLE_LENGTHS
+    from contracts.registries import POPULATION_SLOTS, CONSTITUTIONAL_RANGES, CIRCULAR_CYCLE_LENGTHS
     # Find a derived class with a circular slot whose 2*CR != cycle length.
     found = False
     for cls in POPULATION_SLOTS:
@@ -123,8 +123,8 @@ def test_derived_circular_radian_range_keeps_radians():
 def test_derived_slots_registered_from_constitutional_ranges():
     """The 30 formerly-unregistered classes now have POPULATION_SLOTS entries
     derived from CONSTITUTIONAL_RANGES (zero fabricated ranges)."""
-    from mechanisms.contracts.registries import POPULATION_SLOTS, CONSTITUTIONAL_RANGES
-    from mechanisms.contracts.slots import SLOT_NAMES
+    from contracts.registries import POPULATION_SLOTS, CONSTITUTIONAL_RANGES
+    from contracts.slots import SLOT_NAMES
     missing = [c for c in SLOT_NAMES if c not in POPULATION_SLOTS]
     # ORIENTATION_RICH / TEXTURE_RICH are the only legitimate survivors: no CR.
     assert set(missing) == {"ORIENTATION_RICH", "TEXTURE_RICH"}, \
@@ -138,7 +138,7 @@ def test_derived_slots_registered_from_constitutional_ranges():
 
 def test_derived_slots_quantise_correctly():
     """Derived slots produce finite, in-range bin indices (not fabricated)."""
-    from mechanisms.contracts.registries import POPULATION_SLOTS, quantise
+    from contracts.registries import POPULATION_SLOTS, quantise
     for cls in ("CONTOUR_PEAK", "EDGE_PROXIMITY", "MOTION", "POSITION",
                 "COLOR_CONTENT", "SIZE", "RELATIVE_POSITION"):
         spec = POPULATION_SLOTS[cls]
@@ -153,7 +153,7 @@ def test_derived_slots_quantise_correctly():
 
 def test_orientation_texture_rich_left_unregistered():
     """ORIENTATION_RICH / TEXTURE_RICH stay unregistered (no CR -> no guess)."""
-    from mechanisms.contracts.registries import POPULATION_SLOTS, CONSTITUTIONAL_RANGES
+    from contracts.registries import POPULATION_SLOTS, CONSTITUTIONAL_RANGES
     assert "ORIENTATION_RICH" not in POPULATION_SLOTS
     assert "TEXTURE_RICH" not in POPULATION_SLOTS
     assert "ORIENTATION_RICH" not in CONSTITUTIONAL_RANGES
@@ -167,7 +167,7 @@ def test_curve_complex_absent_members_excluded():
     Reproduce the selection logic with an ABSENT member and a measured member:
     the measured member must win, never the ABSENT one.
     """
-    from mechanisms.contracts.registries import ABSENT
+    from contracts.registries import ABSENT
     # Simulate the fixed selection: a measured member (curv=4, i.e. straight)
     # and an ABSENT member at the same position.
     _member_curv = [
@@ -184,7 +184,7 @@ def test_curve_complex_absent_members_excluded():
 
 def test_curve_complex_all_absent_position_abstains():
     """When every member is ABSENT at a position, the selection abstains."""
-    from mechanisms.contracts.registries import ABSENT
+    from contracts.registries import ABSENT
     _member_curv = [
         (0.0, [ABSENT, ABSENT]),
         (0.0, [ABSENT, ABSENT]),
@@ -200,7 +200,7 @@ def test_curve_complex_all_absent_position_abstains():
 
 def test_curve_complex_source_excludes_absent_in_max():
     """The source of lenses/v4.py filters ABSENT before the max() selection."""
-    import mechanisms.fixed_features.v4 as v4
+    import fixed_features.v4 as v4
     src = inspect.getsource(v4)
     # The fixed block filters _measured (ABSENT-excluded) before max(...).
     # Search for the filter line directly rather than a window off the init.

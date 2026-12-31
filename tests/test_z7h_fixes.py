@@ -16,12 +16,12 @@ from scipy.ndimage import uniform_filter as _uf
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-import mechanisms.figure.figure as FIG
-from mechanisms.consensus.consensus import compute_boundary_layers
-from mechanisms.figure.figure import TemporalFigurePersistence, build_figure, seeds_from_points
-from mechanisms.enclosure.enclosure import _diffuse_enclosure
-from mechanisms.attention_memory.memory_attention import PlaceSnapshot, _colour_prototype
-from mechanisms.orchestrator.runner import Stage1Runner
+import figure.figure as FIG
+from consensus.consensus import compute_boundary_layers
+from figure.figure import TemporalFigurePersistence, build_figure, seeds_from_points
+from enclosure.enclosure import _diffuse_enclosure
+from attention_memory.memory_attention import PlaceSnapshot, _colour_prototype
+from orchestrator.runner import Stage1Runner
 
 H, W = 96, 128
 _YY, _XX = np.mgrid[0:H, 0:W]

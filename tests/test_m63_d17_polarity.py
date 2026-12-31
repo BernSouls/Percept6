@@ -20,8 +20,8 @@ sys.path.insert(0, str(ROOT))
 
 
 import numpy as np
-import mechanisms.contracts._text as P
-from mechanisms.fixed_features.base import PolarityLens
+import contracts._text as P
+from fixed_features.base import PolarityLens
 
 
 def test_no_duplicate_anchor_polarity_call():

@@ -27,10 +27,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.contracts.contracts as C
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_v2_precompute import _border_illuminant_gains, colour_fields
+import contracts.contracts as C
+import similarity_scoring.correspondence as COR
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_v2_precompute import _border_illuminant_gains, colour_fields
 
 
 # ------------------------------------------------------------------ helpers
@@ -71,7 +71,7 @@ def _vals(b=0.1, c=10.0, s=0.2, st=0.05):
 def test_border_illuminant_applies_no_post_gain_clip():
     """Bright pixels past linear 1.0 after gains stay unclipped (Build H):
     Lab equals the manual unclipped computation, not the saturated one."""
-    from mechanisms.fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
+    from fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
     img = np.zeros((32, 32, 3), dtype=np.float64)
     img[:] = (30.0, 40.0, 120.0)          # dark blue backdrop -> big R gain
     img[12:20, 12:20] = (255.0, 200.0, 180.0)
@@ -142,7 +142,7 @@ def test_query_weighting_prevents_corrupted_channel_dilution():
 def _orbit_pair():
     """A grid with a depth ramp; B = same places under a 90-deg azimuth
     turn (bundle3d camera model), identical readouts per mate."""
-    import mechanisms.geometry_3d.bundle3d as B3D
+    import geometry_3d.bundle3d as B3D
     anchors_a, vals_a, anchors_b = [], [], []
     R = B3D._camera("000-090") @ B3D._camera("000-000").T
     k = 0
@@ -173,7 +173,7 @@ def _orbit_pair():
 
 
 def test_pose_known_restricts_candidates_upstream():
-    import mechanisms.geometry_3d.bundle3d as B3D
+    import geometry_3d.bundle3d as B3D
     pm_a, pm_b = _orbit_pair()
     allowed = B3D.filter_candidates(pm_a, pm_b, "000-000", "000-090",
                                     width_extent_frac=0.05)
@@ -197,7 +197,7 @@ def test_pose_known_invalid_views_fail_loudly_and_off_by_default():
     with pytest.raises(ValueError):
         COR.match_pair(pm_a, pm_b, pose_known_views=("000-000",))
     with pytest.raises(ValueError):
-        import mechanisms.geometry_3d.bundle3d as B3D
+        import geometry_3d.bundle3d as B3D
         B3D.filter_candidates(pm_a, pm_b, "nope", "000-090")
     res = COR.match_pair(pm_a, pm_b)
     assert "pose_known" not in res
@@ -222,9 +222,9 @@ def _fake_det(cls, q, alpha):
 
 
 def test_junction_grid_matches_bruteforce_including_borders():
-    import mechanisms.contracts._text as P
-    from mechanisms.fixed_features.v2 import JunctionLens, serialize_value
-    from mechanisms.contracts.slots import orientation_theta_radians
+    import contracts._text as P
+    from fixed_features.v2 import JunctionLens, serialize_value
+    from contracts.slots import orientation_theta_radians
 
     scale = 4.0
     tau = float(P.ORIENTATION_ANGLE_RELATION_KAPPA) * scale

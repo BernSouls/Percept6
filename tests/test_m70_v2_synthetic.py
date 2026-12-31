@@ -20,21 +20,21 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.contracts._text as P
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.contracts.contracts as C
-import mechanisms.channels_placemap.continuity as CT
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.contracts.m70_digests as D
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.similarity_scoring.retrieval as RT
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.similarity_scoring.correspondence_proposals import REFINE_ROUNDS, _global_scale, _vote_conflict
-from mechanisms.similarity_scoring.correspondence_refine import _affine_within_bounds, _refine, _robust_affine
-from mechanisms.similarity_scoring.correspondence_score import _edge_agreement, _score
-from mechanisms.channels_placemap.placemap_frame import object_frame
-from mechanisms.channels_placemap.placemap_readouts import _graph_flags, _readouts_for
+import contracts._text as P
+from contracts.contracts import CHANNELS
+import similarity_scoring.calibration as CAL
+import contracts.contracts as C
+import channels_placemap.continuity as CT
+import similarity_scoring.correspondence as COR
+import contracts.m70_digests as D
+import channels_placemap.placemap as PM
+import similarity_scoring.retrieval as RT
+import similarity_scoring.variable_similarity as VS
+from similarity_scoring.correspondence_proposals import REFINE_ROUNDS, _global_scale, _vote_conflict
+from similarity_scoring.correspondence_refine import _affine_within_bounds, _refine, _robust_affine
+from similarity_scoring.correspondence_score import _edge_agreement, _score
+from channels_placemap.placemap_frame import object_frame
+from channels_placemap.placemap_readouts import _graph_flags, _readouts_for
 
 
 # ------------------------------------------------------------------ helpers
@@ -135,7 +135,7 @@ def test_channel_similarity_and_modulation_are_bounded_and_monotone():
     p = VS.default_params()
     a = [0.0] * C.READOUT_DIMS["COLOUR"]
     #: default model matches the fixed temperature kernel exactly
-    from mechanisms.contracts.contracts import READOUT_TEMPERATURE
+    from contracts.contracts import READOUT_TEMPERATURE
     b = [0.7] * len(a)
     fixed = math.exp(-(0.7 ** 2) / READOUT_TEMPERATURE["COLOUR"])
     assert VS.channel_similarity(a, b, p, "COLOUR") == pytest.approx(fixed)
@@ -457,7 +457,7 @@ def test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact():
     #: separately as ``vsim_node``.  Build F: per-channel repetition and
     #: figure weights are isolated per channel, so expected pair weighting
     #: uses the COLOUR-only repetition weights.
-    import mechanisms.similarity_scoring.query_weighting as QW
+    import similarity_scoring.query_weighting as QW
     rep_a_d = QW.repetition_weights_by_channel(pm_a)["COLOUR"]
     rep_b_d = QW.repetition_weights_by_channel(pm_b)["COLOUR"]
     rep_a = np.asarray([rep_a_d[p.place_id] for p in pm_a.places])

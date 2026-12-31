@@ -12,8 +12,8 @@ re-export kept).  Pins:
 import numpy as np
 import pytest
 
-from mechanisms.motion_ego_rigidity.fg_split import split_bg_fg
-from mechanisms.motion_ego_rigidity.fg_split import split_bg_fg as _mod_fn
+from motion_ego_rigidity.fg_split import split_bg_fg
+from motion_ego_rigidity.fg_split import split_bg_fg as _mod_fn
 
 
 def _grid(n, lo=10.0, hi=118.0, seed=0):

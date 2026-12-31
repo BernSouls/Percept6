@@ -1,22 +1,22 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: c149511c8863c607efe988f14752681112862099  (commit date 2026-12-30)
+HEAD: d1e9d8f72f6e064057ee7c19a835ab11d581992b  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
-- `mechanisms/motion_ego_rigidity/__init__.py` (0 lines)
-- `mechanisms/motion_ego_rigidity/accumulate.py` (57 lines)
-- `mechanisms/motion_ego_rigidity/deform.py` (397 lines)
-- `mechanisms/motion_ego_rigidity/dorsal.py` (1521 lines)
-- `mechanisms/motion_ego_rigidity/ego.py` (275 lines)
-- `mechanisms/motion_ego_rigidity/ego_cohort.py` (83 lines)
-- `mechanisms/motion_ego_rigidity/fg_split.py` (182 lines)
-- `mechanisms/motion_ego_rigidity/keyframe.py` (269 lines)
-- `mechanisms/motion_ego_rigidity/projectors.py` (112 lines)
-- `mechanisms/motion_ego_rigidity/rigidity.py` (337 lines)
-- `mechanisms/motion_ego_rigidity/stage0b.py` (54 lines)
-- `mechanisms/motion_ego_rigidity/tracking_view.py` (428 lines)
-- `mechanisms/motion_ego_rigidity/views.py` (107 lines)
+- `motion_ego_rigidity/__init__.py` (0 lines)
+- `motion_ego_rigidity/accumulate.py` (57 lines)
+- `motion_ego_rigidity/deform.py` (397 lines)
+- `motion_ego_rigidity/dorsal.py` (1521 lines)
+- `motion_ego_rigidity/ego.py` (275 lines)
+- `motion_ego_rigidity/ego_cohort.py` (83 lines)
+- `motion_ego_rigidity/fg_split.py` (182 lines)
+- `motion_ego_rigidity/keyframe.py` (269 lines)
+- `motion_ego_rigidity/projectors.py` (112 lines)
+- `motion_ego_rigidity/rigidity.py` (337 lines)
+- `motion_ego_rigidity/stage0b.py` (54 lines)
+- `motion_ego_rigidity/tracking_view.py` (428 lines)
+- `motion_ego_rigidity/views.py` (107 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -24,34 +24,34 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:mechanisms/motion_ego_rigidity/__init__.py`
-- block 3: `owned:mechanisms/motion_ego_rigidity/accumulate.py`
-- block 4: `owned:mechanisms/motion_ego_rigidity/deform.py`
-- block 5: `owned:mechanisms/motion_ego_rigidity/dorsal.py`
-- block 6: `owned:mechanisms/motion_ego_rigidity/ego.py`
-- block 7: `owned:mechanisms/motion_ego_rigidity/ego_cohort.py`
-- block 8: `owned:mechanisms/motion_ego_rigidity/fg_split.py`
-- block 9: `owned:mechanisms/motion_ego_rigidity/keyframe.py`
-- block 10: `owned:mechanisms/motion_ego_rigidity/projectors.py`
-- block 11: `owned:mechanisms/motion_ego_rigidity/rigidity.py`
-- block 12: `owned:mechanisms/motion_ego_rigidity/stage0b.py`
-- block 13: `owned:mechanisms/motion_ego_rigidity/tracking_view.py`
-- block 14: `owned:mechanisms/motion_ego_rigidity/views.py`
-- block 15: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:PLACE_MIN`
-- block 16: `ext:mechanisms/contracts/contracts.py:CHANNELS`
-- block 17: `ext:mechanisms/contracts/contracts.py:GeometryEdge`
-- block 18: `ext:mechanisms/contracts/contracts.py:Place`
-- block 19: `ext:mechanisms/contracts/contracts.py:PlaceMap`
-- block 20: `ext:mechanisms/contracts/contracts.py:PlaceReadouts`
-- block 21: `ext:mechanisms/contracts/contracts.py:SharedAlignment`
-- block 22: `ext:mechanisms/contracts/geometry_ops.py:size_ratio`
-- block 23: `ext:mechanisms/fixed_features/local_difference.py:DenseField`
-- block 24: `ext:mechanisms/geometry_3d/camera_adapter.py:CameraPose`
-- block 25: `ext:mechanisms/geometry_3d/camera_adapter.py:validate_rotation`
-- block 26: `ext:mechanisms/similarity_scoring/salience.py:CommonFateSocket`
-- block 27: `caller:mechanisms/orchestrator/runner.py:1`
-- block 28: `caller:mechanisms/orchestrator/runner.py:20`
-- block 29: `caller:mechanisms/orchestrator/runner.py:83`
+- block 2: `owned:motion_ego_rigidity/__init__.py`
+- block 3: `owned:motion_ego_rigidity/accumulate.py`
+- block 4: `owned:motion_ego_rigidity/deform.py`
+- block 5: `owned:motion_ego_rigidity/dorsal.py`
+- block 6: `owned:motion_ego_rigidity/ego.py`
+- block 7: `owned:motion_ego_rigidity/ego_cohort.py`
+- block 8: `owned:motion_ego_rigidity/fg_split.py`
+- block 9: `owned:motion_ego_rigidity/keyframe.py`
+- block 10: `owned:motion_ego_rigidity/projectors.py`
+- block 11: `owned:motion_ego_rigidity/rigidity.py`
+- block 12: `owned:motion_ego_rigidity/stage0b.py`
+- block 13: `owned:motion_ego_rigidity/tracking_view.py`
+- block 14: `owned:motion_ego_rigidity/views.py`
+- block 15: `ext:channels_placemap/placemap_v2_precompute.py:PLACE_MIN`
+- block 16: `ext:contracts/contracts.py:CHANNELS`
+- block 17: `ext:contracts/contracts.py:GeometryEdge`
+- block 18: `ext:contracts/contracts.py:Place`
+- block 19: `ext:contracts/contracts.py:PlaceMap`
+- block 20: `ext:contracts/contracts.py:PlaceReadouts`
+- block 21: `ext:contracts/contracts.py:SharedAlignment`
+- block 22: `ext:contracts/geometry_ops.py:size_ratio`
+- block 23: `ext:fixed_features/local_difference.py:DenseField`
+- block 24: `ext:geometry_3d/camera_adapter.py:CameraPose`
+- block 25: `ext:geometry_3d/camera_adapter.py:validate_rotation`
+- block 26: `ext:similarity_scoring/salience.py:CommonFateSocket`
+- block 27: `caller:orchestrator/runner.py:1`
+- block 28: `caller:orchestrator/runner.py:20`
+- block 29: `caller:orchestrator/runner.py:83`
 - block 30: `caller:scripts/inspect_channels.py:147`
 - block 31: `caller:scripts/inspect_memory.py:1`
 - block 32: `caller:scripts/inspect_memory.py:50`
@@ -71,23 +71,23 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 46: `caller:scripts/pc_eval_video.py:1`
 - block 47: `caller:scripts/pc_eval_video.py:45`
 - block 48: `caller:scripts/pc_eval_video.py:246`
-- block 49: `caller:mechanisms/attention_memory/adapters.py:1`
-- block 50: `caller:mechanisms/attention_memory/adapters.py:23`
-- block 51: `caller:mechanisms/attention_memory/attention_wiring.py:134`
-- block 52: `caller:mechanisms/attention_memory/attention_wiring.py:194`
-- block 53: `caller:mechanisms/similarity_scoring/correspondence.py:1`
-- block 54: `caller:mechanisms/similarity_scoring/correspondence.py:19`
-- block 55: `caller:mechanisms/similarity_scoring/correspondence.py:121`
-- block 56: `caller:mechanisms/similarity_scoring/pipeline.py:391`
+- block 49: `caller:attention_memory/adapters.py:1`
+- block 50: `caller:attention_memory/adapters.py:23`
+- block 51: `caller:attention_memory/attention_wiring.py:134`
+- block 52: `caller:attention_memory/attention_wiring.py:194`
+- block 53: `caller:similarity_scoring/correspondence.py:1`
+- block 54: `caller:similarity_scoring/correspondence.py:19`
+- block 55: `caller:similarity_scoring/correspondence.py:121`
+- block 56: `caller:similarity_scoring/pipeline.py:391`
 - block 57: `__PINS__`
 
-### `mechanisms/motion_ego_rigidity/__init__.py:1-0`
+### `motion_ego_rigidity/__init__.py:1-0`
 
 ```python
 
 ```
 
-### `mechanisms/motion_ego_rigidity/accumulate.py:1-57`
+### `motion_ego_rigidity/accumulate.py:1-57`
 
 ```python
 import numpy as np
@@ -150,7 +150,7 @@ class Evidence:
 
 ```
 
-### `mechanisms/motion_ego_rigidity/deform.py:1-397`
+### `motion_ego_rigidity/deform.py:1-397`
 
 ```python
 """L2: Phase A similarity; Phase B sparse control-node embedded deformation (M << N)."""
@@ -552,7 +552,7 @@ class DeformGraph:
                                       prior_driven_frac=float((support < 3).mean()))
 ```
 
-### `mechanisms/motion_ego_rigidity/dorsal.py:1-1521`
+### `motion_ego_rigidity/dorsal.py:1-1521`
 
 ```python
 """Stateless dorsal perception. Image x right, y down; time in frames."""
@@ -577,9 +577,9 @@ def _clip(c):
 
 
 try:
-    from mechanisms.contracts.contracts import CHANNELS, GeometryEdge, Place, PlaceMap, PlaceReadouts, SharedAlignment
+    from contracts.contracts import CHANNELS, GeometryEdge, Place, PlaceMap, PlaceReadouts, SharedAlignment
     if not hasattr(GeometryEdge, 'schema'):
-        import mechanisms.contracts.contracts as _contracts
+        import contracts.contracts as _contracts
         GeometryEdge.schema = _contracts.SCHEMA_EDGE
 except ModuleNotFoundError as exc:
     if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
@@ -1133,8 +1133,8 @@ def _view(view):
     #: only via CameraPose); tag/tuple path below is verbatim legacy.
     if not isinstance(view, str):
         try:
-            from mechanisms.geometry_3d.camera_adapter import CameraPose as _CP
-            from mechanisms.geometry_3d.camera_adapter import validate_rotation
+            from geometry_3d.camera_adapter import CameraPose as _CP
+            from geometry_3d.camera_adapter import validate_rotation
         except Exception:
             _CP = None
         if _CP is not None and isinstance(view, _CP):
@@ -1848,7 +1848,7 @@ def motion_parallax_order(pm, field, global_motion, ego_regime, *, fg_weights=No
 def looming_scale_cue(pm, scene, *, prev_extent=None, ego_regime=None,
                       min_rate=0.015, k_sigma=2.0) -> CueResult:
     """Approach/recession rate. Emits no ordinal edges: looming does not order places."""
-    from mechanisms.contracts.geometry_ops import size_ratio
+    from contracts.geometry_ops import size_ratio
 
     name, regime = "looming", _cue_regime(ego_regime)
 
@@ -1984,7 +1984,7 @@ def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
                            field_builder=None):
     """Returns (CueResult, Scene | None, CommonFateSocket | None).
     ego_transform=None means identity; only pass None for a static camera."""
-    from mechanisms.similarity_scoring.salience import CommonFateSocket
+    from similarity_scoring.salience import CommonFateSocket
 
     name, held = "common_fate", dict(prev_fg_weights or {})
     s, R, t = ego_transform or (1.0, np.eye(2), np.zeros(2))
@@ -2079,12 +2079,12 @@ def resolve_depth_order_edges(cue_results, *, ablate_cues=frozenset(),
 
 ```
 
-### `mechanisms/motion_ego_rigidity/ego.py:1-275`
+### `motion_ego_rigidity/ego.py:1-275`
 
 ```python
 """L0: camera-free background motion. Never fits a transform to noise."""
 import numpy as np
-from mechanisms.motion_ego_rigidity.deform import fit_similarity_2d
+from motion_ego_rigidity.deform import fit_similarity_2d
 
 
 def _spread(p, wh, grid=3, cells=4):
@@ -2360,7 +2360,7 @@ def filter_tracks_by_mask(prev_xy, cur_xy, bg_mask, tracked_ids, fg_mask, *,
 
 ```
 
-### `mechanisms/motion_ego_rigidity/ego_cohort.py:1-83`
+### `motion_ego_rigidity/ego_cohort.py:1-83`
 
 ```python
 """Ego similarity + founding cohort (extracted from runner).
@@ -2372,7 +2372,7 @@ Zero behaviour change.
 """
 import numpy as np
 
-from mechanisms.motion_ego_rigidity.deform import fit_similarity_2d
+from motion_ego_rigidity.deform import fit_similarity_2d
 
 
 def _ego_similarity_2d(prev_xy, cur_xy, bg_mask):
@@ -2449,7 +2449,7 @@ def _founding_cohort(tids, epochs, founded_at, min_n=8):
 
 ```
 
-### `mechanisms/motion_ego_rigidity/fg_split.py:1-182`
+### `motion_ego_rigidity/fg_split.py:1-182`
 
 ```python
 """[Build Z9 Part 2] Foreground/background track split.
@@ -2507,7 +2507,7 @@ the no-RANSAC-consensus paths.
 """
 import numpy as np
 
-from mechanisms.motion_ego_rigidity.deform import fit_similarity_2d
+from motion_ego_rigidity.deform import fit_similarity_2d
 
 
 def _spread_cells(pts, wh, grid=3):

@@ -34,7 +34,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.contracts._text as P
+import contracts._text as P
 
 
 # ---------------------------------------------------------------- 1. existence

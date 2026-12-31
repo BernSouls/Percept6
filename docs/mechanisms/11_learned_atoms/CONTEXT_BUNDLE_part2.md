@@ -1,4 +1,4 @@
-### `mechanisms/learned_atoms/v3_basis.py:1-915`
+### `learned_atoms/v3_basis.py:1-915`
 
 ```python
 """Percept6 Learned Atoms - patch basis (spec v11.0; BASIS_VERSION below).
@@ -405,7 +405,7 @@ def _colour_block(patch: _Patch):
     below V2_SNR_ABSTAIN (or valid fraction below V2_VALID_FRAC_MIN)
     invalidates every dim instead of emitting dark-noise chroma.
     """
-    from mechanisms.channels_placemap.placemap_v2_precompute import V2_SHADOW_CONF, V2_SNR_ABSTAIN, V2_VALID_FRAC_MIN
+    from channels_placemap.placemap_v2_precompute import V2_SHADOW_CONF, V2_SNR_ABSTAIN, V2_VALID_FRAC_MIN
     valid_col = patch.plane("valid_col")
     a_s = patch.plane("a_s").astype(np.float64)
     b_s = patch.plane("b_s").astype(np.float64)
@@ -871,7 +871,7 @@ class MultiScaleV3:
     def precompute(self, radius) -> dict:
         key = float(radius)
         if key not in self._cache:
-            from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
+            from channels_placemap.placemap_v2_precompute import _view_precompute
             self._cache[key] = _view_precompute(self.grey, self.rgb, key)
         return self._cache[key]
 
@@ -919,25 +919,25 @@ class MultiScaleV3:
 
 ```
 
-### `mechanisms/channels_placemap/placemap_v2_precompute.py:169-169` — const `V2_SHADOW_CONF`
+### `channels_placemap/placemap_v2_precompute.py:169-169` — const `V2_SHADOW_CONF`
 
 ```python
 V2_SHADOW_CONF = 0.01          # SNR confidence half-saturation luminance
 ```
 
-### `mechanisms/channels_placemap/placemap_v2_precompute.py:170-170` — const `V2_SNR_ABSTAIN`
+### `channels_placemap/placemap_v2_precompute.py:170-170` — const `V2_SNR_ABSTAIN`
 
 ```python
 V2_SNR_ABSTAIN = 0.20          # confidence below this abstains chroma
 ```
 
-### `mechanisms/channels_placemap/placemap_v2_precompute.py:171-171` — const `V2_VALID_FRAC_MIN`
+### `channels_placemap/placemap_v2_precompute.py:171-171` — const `V2_VALID_FRAC_MIN`
 
 ```python
 V2_VALID_FRAC_MIN = 0.50       # usable-pixel fraction below this abstains
 ```
 
-### `mechanisms/channels_placemap/placemap_v2_precompute.py:391-544` — def `_view_precompute`
+### `channels_placemap/placemap_v2_precompute.py:391-544` — def `_view_precompute`
 
 ```python
 def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
@@ -1096,7 +1096,7 @@ def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
     }
 ```
 
-### `mechanisms/similarity_scoring/calibration.py:119-244` — class `LLRCurve`
+### `similarity_scoring/calibration.py:119-244` — class `LLRCurve`
 
 ```python
 class LLRCurve:
@@ -1227,7 +1227,7 @@ class LLRCurve:
                    provenance=dict(d.get("provenance") or {}))  # type: ignore
 ```
 
-### `mechanisms/similarity_scoring/calibration.py:251-382` — def `fit_evidence`
+### `similarity_scoring/calibration.py:251-382` — def `fit_evidence`
 
 ```python
 def fit_evidence(values: Sequence[float], labels: Sequence[bool],
@@ -1575,7 +1575,7 @@ sys.path.insert(0, _HERE)
 
 import numpy as np
 import build_atoms_fit as BAF
-import mechanisms.learned_atoms.fit_artifacts as FA
+import learned_atoms.fit_artifacts as FA
 ```
 
 ### caller `scripts/diag_atoms_curves.py:25-53` (references `select_form`)
@@ -1650,7 +1650,7 @@ def _fit_variant(form, d_pos, o_pos, d_neg, o_neg, xf):
 
 ```python
 spec.loader.exec_module(BAF)
-import mechanisms.learned_atoms.fit_artifacts as FA
+import learned_atoms.fit_artifacts as FA
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402

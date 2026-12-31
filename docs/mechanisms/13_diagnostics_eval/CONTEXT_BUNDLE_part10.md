@@ -1,4 +1,4 @@
-### `mechanisms/figure/figure.py:866-1754` — def `build_figure`
+### `figure/figure.py:866-1754` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -892,7 +892,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `mechanisms/figure/figure.py:398-697` — def `filter_seed_points`
+### `figure/figure.py:398-697` — def `filter_seed_points`
 
 ```python
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
@@ -1197,7 +1197,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     return out.astype(np.float64), info
 ```
 
-### `mechanisms/figure/figure.py:1771-1777` — def `mask_bbox`
+### `figure/figure.py:1771-1777` — def `mask_bbox`
 
 ```python
 def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
@@ -1209,7 +1209,7 @@ def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
     return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
 ```
 
-### `mechanisms/figure/figure.py:1757-1768` — def `place_capture_rate`
+### `figure/figure.py:1757-1768` — def `place_capture_rate`
 
 ```python
 def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
@@ -1226,7 +1226,7 @@ def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
     return float(np.mean(m[ys, xs]))
 ```
 
-### `mechanisms/figure/figure.py:2012-2090` — def `rasterize_depth_order`
+### `figure/figure.py:2012-2090` — def `rasterize_depth_order`
 
 ```python
 def rasterize_depth_order(cue, places, shape,
@@ -1310,7 +1310,7 @@ def rasterize_depth_order(cue, places, shape,
     return np.clip(out, -1.0, 1.0).astype(np.float32)
 ```
 
-### `mechanisms/figure/figure.py:274-286` — def `seeds_from_points`
+### `figure/figure.py:274-286` — def `seeds_from_points`
 
 ```python
 def seeds_from_points(points: Sequence[Tuple[float, float]],
@@ -1328,7 +1328,7 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
     return mask
 ```
 
-### `mechanisms/fixed_features/filters.py:208-241` — def `linear_grey`
+### `fixed_features/filters.py:208-241` — def `linear_grey`
 
 ```python
 def linear_grey(rgb: np.ndarray) -> np.ndarray:
@@ -1357,7 +1357,7 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
             #: reading.  "lstar" is the perceptual (CIE L*, on the 0..1 scale) reading, declared
             #: here so arm D of the read is one flag and not a second copy of this function.
             #: Nothing runs it before step 7: the pinned scores are measured under "linear".
-            import mechanisms.contracts._text as _P
+            import contracts._text as _P
             if str(getattr(_P, "GREY_FORM", "linear")).lower() in ("lstar", "l*"):
                 y = np.where(y > 216.0 / 24389.0,
                              116.0 * np.cbrt(y) - 16.0,
@@ -1367,7 +1367,7 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
     return srgb_to_linear(a).astype(np.float32)
 ```
 
-### `mechanisms/geometry_3d/camera_adapter.py:139-353` — class `CameraTable`
+### `geometry_3d/camera_adapter.py:139-353` — class `CameraTable`
 
 ```python
 class CameraTable:
@@ -1587,7 +1587,7 @@ class CameraTable:
         return cls(poses)
 ```
 
-### `mechanisms/geometry_3d/camera_adapter.py:482-541` — def `build_frame_graph`
+### `geometry_3d/camera_adapter.py:482-541` — def `build_frame_graph`
 
 ```python
 def build_frame_graph(table: CameraTable, *, sin_min: float = 0.2,
@@ -1652,7 +1652,7 @@ def build_frame_graph(table: CameraTable, *, sin_min: float = 0.2,
     return graph
 ```
 
-### `mechanisms/geometry_3d/camera_adapter.py:439-479` — def `normalize_scale`
+### `geometry_3d/camera_adapter.py:439-479` — def `normalize_scale`
 
 ```python
 def normalize_scale(table: CameraTable, *, pin_depths=None
@@ -1698,7 +1698,7 @@ def normalize_scale(table: CameraTable, *, pin_depths=None
     return CameraTable(out), scale
 ```
 
-### `mechanisms/motion_ego_rigidity/accumulate.py:4-57` — class `Evidence`
+### `motion_ego_rigidity/accumulate.py:4-57` — class `Evidence`
 
 ```python
 class Evidence:
@@ -1757,7 +1757,7 @@ class Evidence:
         self.archive.clear()
 ```
 
-### `mechanisms/motion_ego_rigidity/deform.py:108-397` — class `DeformGraph`
+### `motion_ego_rigidity/deform.py:108-397` — class `DeformGraph`
 
 ```python
 class DeformGraph:
@@ -2052,7 +2052,7 @@ class DeformGraph:
                                       prior_driven_frac=float((support < 3).mean()))
 ```
 
-### `mechanisms/motion_ego_rigidity/deform.py:82-105` — def `fit_similarity_2d`
+### `motion_ego_rigidity/deform.py:82-105` — def `fit_similarity_2d`
 
 ```python
 def fit_similarity_2d(src, dst, w=None):
@@ -2081,7 +2081,7 @@ def fit_similarity_2d(src, dst, w=None):
     return s, R, b - s * R @ a
 ```
 
-### `mechanisms/motion_ego_rigidity/dorsal.py:219-264` — class `Flow`
+### `motion_ego_rigidity/dorsal.py:219-264` — class `Flow`
 
 ```python
 class Flow:
@@ -2132,7 +2132,7 @@ class Flow:
         return cls(**d)
 ```
 
-### `mechanisms/motion_ego_rigidity/dorsal.py:415-448` — class `GlobalMotion`
+### `motion_ego_rigidity/dorsal.py:415-448` — class `GlobalMotion`
 
 ```python
 class GlobalMotion:
@@ -2171,7 +2171,7 @@ class GlobalMotion:
         return 1/rate if self.confidence and rate > .001 else None
 ```
 
-### `mechanisms/motion_ego_rigidity/dorsal.py:268-280` — class `MotionField`
+### `motion_ego_rigidity/dorsal.py:268-280` — class `MotionField`
 
 ```python
 class MotionField:
@@ -2189,7 +2189,7 @@ class MotionField:
         return cls(tuple(map(Flow.from_dict, d['samples'])))
 ```
 
-### `mechanisms/motion_ego_rigidity/dorsal.py:1174-1288` — def `motion_parallax_order`
+### `motion_ego_rigidity/dorsal.py:1174-1288` — def `motion_parallax_order`
 
 ```python
 def motion_parallax_order(pm, field, global_motion, ego_regime, *, fg_weights=None,
@@ -2309,7 +2309,7 @@ def motion_parallax_order(pm, field, global_motion, ego_regime, *, fg_weights=No
                      ordinal_edges=tuple(edges))
 ```
 
-### `mechanisms/motion_ego_rigidity/dorsal.py:288-325` — def `tracked`
+### `motion_ego_rigidity/dorsal.py:288-325` — def `tracked`
 
 ```python
 def tracked(pm, source, alignment=None, *, confidence=None):
@@ -2352,7 +2352,7 @@ def tracked(pm, source, alignment=None, *, confidence=None):
     return MotionField(tuple(read(i, p) for i, p in enumerate(pm.places)))
 ```
 
-### `mechanisms/motion_ego_rigidity/ego.py:56-60` — class `EgoRegime`
+### `motion_ego_rigidity/ego.py:56-60` — class `EgoRegime`
 
 ```python
 class EgoRegime(Enum):

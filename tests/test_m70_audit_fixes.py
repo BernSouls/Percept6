@@ -8,18 +8,18 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import mechanisms.contracts._text as P
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.geometry_3d.bundle3d as bundle3d
-import mechanisms.similarity_scoring.calibration as calibration
-import mechanisms.contracts.m70_digests as digests
-import mechanisms.motion_ego_rigidity.dorsal as dorsal
-import mechanisms.similarity_scoring.query_weighting as query_weighting
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.contracts.contracts import Place
-from mechanisms.similarity_scoring.correspondence_refine import _refine
-from mechanisms.similarity_scoring.correspondence_score import _extra_agreement, _score
-from mechanisms.channels_placemap.placemap_readouts import _graph_flags, _oriented_energy_hist
+import contracts._text as P
+from contracts.contracts import CHANNELS
+import geometry_3d.bundle3d as bundle3d
+import similarity_scoring.calibration as calibration
+import contracts.m70_digests as digests
+import motion_ego_rigidity.dorsal as dorsal
+import similarity_scoring.query_weighting as query_weighting
+import similarity_scoring.variable_similarity as VS
+from contracts.contracts import Place
+from similarity_scoring.correspondence_refine import _refine
+from similarity_scoring.correspondence_score import _extra_agreement, _score
+from channels_placemap.placemap_readouts import _graph_flags, _oriented_energy_hist
 
 
 def test_calibration_profile_load_refuses_missing_stale_and_tampered_provenance(
@@ -121,7 +121,7 @@ def test_place_bool_and_observable_depth_contract():
 
 
 def _map_with_depth(z=0.0, sigma=0.0, observable=False):
-    from mechanisms.contracts.contracts import PlaceMap, PlaceReadouts, READOUT_DIMS
+    from contracts.contracts import PlaceMap, PlaceReadouts, READOUT_DIMS
     p = Place("pin", "view-A", "object", "sample", (1., 2.), (1., 2.),
               10., 0., 0., 0., 0., 1, 1, z=z, sigma_z=sigma,
               observable_z=observable)
@@ -132,7 +132,7 @@ def _map_with_depth(z=0.0, sigma=0.0, observable=False):
 
 def test_place_bundles_falls_back_to_lifted_place_depth_and_rejects_conflicts():
     from dataclasses import replace
-    from mechanisms.attention_memory.attention_wiring import place_bundles
+    from attention_memory.attention_wiring import place_bundles
     pm = _map_with_depth()
     lifted, _ = dorsal._lift(pm, (dorsal.Depth(
         "pin", z=4., sigma_z=.5, observable=True, reason="ok",
@@ -151,8 +151,8 @@ def test_place_bundles_falls_back_to_lifted_place_depth_and_rejects_conflicts():
 
 
 def test_dense_field_cache_invalidates_same_path_rewrite(tmp_path, monkeypatch):
-    import mechanisms.fixed_features.frontend as frontend
-    import mechanisms.fixed_features.local_difference as local_difference
+    import fixed_features.frontend as frontend
+    import fixed_features.local_difference as local_difference
     from PIL import Image
     import os
 
@@ -172,8 +172,8 @@ def test_dense_field_cache_invalidates_same_path_rewrite(tmp_path, monkeypatch):
 
 
 def test_refine_stable_ties_and_edge_denominators():
-    import mechanisms.similarity_scoring.correspondence as COR
-    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, ChannelGeometry, GeometryEdge
+    import similarity_scoring.correspondence as COR
+    from contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, ChannelGeometry, GeometryEdge
 
     # Tied distances determinism in _refine
     n = 4
@@ -223,7 +223,7 @@ def test_refine_stable_ties_and_edge_denominators():
 
 
 def test_batch3_boundary_upgrades():
-    import mechanisms.channels_placemap.placemap as PM
+    import channels_placemap.placemap as PM
     # 1. Fourier vs hist8
     gx = np.ones((20, 20), dtype=float)
     gy = np.zeros((20, 20), dtype=float)
@@ -258,7 +258,7 @@ def test_batch3_boundary_upgrades():
 
 
 def test_batch3_retrieval_and_pooling():
-    import mechanisms.similarity_scoring.retrieval as RT
+    import similarity_scoring.retrieval as RT
     vals = [1.0, 2.0, 3.0]
     assert RT.soft_pool(vals, mode="max") == 3.0
     assert RT.soft_pool(vals, mode="sum_llr") == 6.0
@@ -267,9 +267,9 @@ def test_batch3_retrieval_and_pooling():
 
 
 def test_batch3_continuity_and_correspondence_hooks():
-    import mechanisms.similarity_scoring.correspondence as COR
-    import mechanisms.similarity_scoring.variable_similarity as VS
-    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, ChannelGeometry, GeometryEdge
+    import similarity_scoring.correspondence as COR
+    import similarity_scoring.variable_similarity as VS
+    from contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, ChannelGeometry, GeometryEdge
 
     n = 6
     places_a = tuple(Place(f"a{i}", "va", "obj", "sample", (float(i % 3 * 10), float(i // 3 * 10)),
@@ -304,10 +304,10 @@ def test_batch3_continuity_and_correspondence_hooks():
 
 
 def test_batch3_continuity_knn_and_missing_edges(tmp_path, monkeypatch):
-    import mechanisms.channels_placemap.continuity as CONT
-    import mechanisms.similarity_scoring.correspondence as COR
-    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, ChannelGeometry, GeometryEdge
-    import mechanisms.fixed_features.local_difference as local_difference
+    import channels_placemap.continuity as CONT
+    import similarity_scoring.correspondence as COR
+    from contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, ChannelGeometry, GeometryEdge
+    import fixed_features.local_difference as local_difference
 
     dummy_file = tmp_path / "dummy.png"
     dummy_file.write_bytes(b"dummy")
@@ -324,7 +324,7 @@ def test_batch3_continuity_knn_and_missing_edges(tmp_path, monkeypatch):
     # Supply synthetic fields; channel geometry needs no graph.
     import types
     fake_img = np.zeros((30, 30, 3), dtype=np.uint8)
-    import mechanisms.fixed_features.frontend as frontend
+    import fixed_features.frontend as frontend
     fields = frontend.ViewFields(fake_img, types.SimpleNamespace(nodes=(), maps={}))
     monkeypatch.setattr(frontend, "load_fields", lambda path: fields)
 
@@ -356,8 +356,8 @@ def test_batch3_continuity_knn_and_missing_edges(tmp_path, monkeypatch):
 
 
 def test_batch3_bag_channel_weights():
-    import mechanisms.similarity_scoring.retrieval as RT
-    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS
+    import similarity_scoring.retrieval as RT
+    from contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS
 
     p = Place("p0", "v", "obj", "sample", (0.0, 0.0), (0.0, 0.0), 10.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
     r = PlaceReadouts("p0", *(tuple([0.2] * READOUT_DIMS[ch]) for ch in CHANNELS))
@@ -370,8 +370,8 @@ def test_batch3_bag_channel_weights():
 
 
 def test_item2_hungarian_c_out_validation_and_no_drop():
-    import mechanisms.similarity_scoring.correspondence as COR
-    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS
+    import similarity_scoring.correspondence as COR
+    from contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS
 
     n = 6
     places_a = tuple(Place(f"a{i}", "va", "obj", "sample", (float(i % 3 * 10), float(i // 3 * 10)),
@@ -409,8 +409,8 @@ def test_item2_hungarian_c_out_validation_and_no_drop():
 
 
 def test_item2_rel_holdout_guard():
-    import mechanisms.similarity_scoring.correspondence as COR
-    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, ChannelGeometry
+    import similarity_scoring.correspondence as COR
+    from contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, ChannelGeometry
 
     # Test with fewer than 6 pairs -> rel must be 0.0
     places = tuple(Place(f"p{i}", "v", "obj", "sample", (float(i * 5), float(i * 2)),
@@ -450,9 +450,9 @@ def test_item2_rel_holdout_guard():
 
 
 def test_item4_continuity_knn_duplicate_anchors_zero_self_loops(tmp_path, monkeypatch):
-    import mechanisms.channels_placemap.continuity as CONT
-    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS
-    import mechanisms.fixed_features.local_difference as local_difference
+    import channels_placemap.continuity as CONT
+    from contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS
+    import fixed_features.local_difference as local_difference
     import types
 
     dummy_file = tmp_path / "dummy.png"
@@ -469,7 +469,7 @@ def test_item4_continuity_knn_duplicate_anchors_zero_self_loops(tmp_path, monkey
     pm = PlaceMap("v", "obj", (15.0, 15.0), 30.0, 5.0, places, reads)
 
     fake_img = np.zeros((40, 40, 3), dtype=np.uint8)
-    import mechanisms.fixed_features.frontend as frontend
+    import fixed_features.frontend as frontend
     fields = frontend.ViewFields(fake_img, types.SimpleNamespace(nodes=(), maps={}))
     monkeypatch.setattr(frontend, "load_fields", lambda path: fields)
 
@@ -480,8 +480,8 @@ def test_item4_continuity_knn_duplicate_anchors_zero_self_loops(tmp_path, monkey
 
 
 def test_item6_surface_lum_only_dark_background_guard(tmp_path, monkeypatch):
-    import mechanisms.channels_placemap.placemap as PM
-    import mechanisms.fixed_features.local_difference as local_difference
+    import channels_placemap.placemap as PM
+    import fixed_features.local_difference as local_difference
     import types
 
     fake_file = tmp_path / "dark_img.png"
@@ -499,7 +499,7 @@ def test_item6_surface_lum_only_dark_background_guard(tmp_path, monkeypatch):
                                       scale_index=0, chroma=(0.0, 0.0))
     fake_field = types.SimpleNamespace(nodes=(fake_node,), maps={})
 
-    import mechanisms.fixed_features.frontend as frontend
+    import fixed_features.frontend as frontend
     view = frontend.ViewInput(frontend.ViewFields(fake_img, fake_field), fake_graph)
     monkeypatch.setattr(frontend, "load_view", lambda path: view)
 
@@ -514,8 +514,8 @@ def test_item6_surface_lum_only_dark_background_guard(tmp_path, monkeypatch):
 
 
 def test_batch3_build_place_map_hooks(tmp_path, monkeypatch):
-    import mechanisms.channels_placemap.placemap as PM
-    import mechanisms.fixed_features.local_difference as local_difference
+    import channels_placemap.placemap as PM
+    import fixed_features.local_difference as local_difference
     import types
 
     fake_file = tmp_path / "img.png"
@@ -533,7 +533,7 @@ def test_batch3_build_place_map_hooks(tmp_path, monkeypatch):
                                       scale_index=0, chroma=(0.0, 0.0))
     fake_field = types.SimpleNamespace(nodes=(fake_node,), maps={})
 
-    import mechanisms.fixed_features.frontend as frontend
+    import fixed_features.frontend as frontend
     view = frontend.ViewInput(frontend.ViewFields(fake_img, fake_field), fake_graph)
     monkeypatch.setattr(frontend, "load_view", lambda path: view)
 
@@ -561,7 +561,7 @@ def test_batch3_build_place_map_hooks(tmp_path, monkeypatch):
 
 def _audit_pm(vid, offs, dims, val=0.2, colour_meta=None):
     """Tiny PlaceMap (audit-test helper) with constant readouts."""
-    from mechanisms.contracts.contracts import PlaceMap, PlaceReadouts
+    from contracts.contracts import PlaceMap, PlaceReadouts
     places, reads = [], []
     for k, (x, y) in enumerate(offs):
         pid = "%s:p%02d" % (vid, k)
@@ -580,8 +580,8 @@ def _audit_pm(vid, offs, dims, val=0.2, colour_meta=None):
 
 def test_place_channel_scores_and_discrimination_run():
     """Item 2: place_channel_scores used CT without importing it."""
-    import mechanisms.channels_placemap.continuity as CTY
-    from mechanisms.contracts.contracts import READOUT_DIMS
+    import channels_placemap.continuity as CTY
+    from contracts.contracts import READOUT_DIMS
     offs = [(0, 0), (5, 0), (0, 5), (5, 5)]
     pma = _audit_pm("va", offs, READOUT_DIMS)
     pmb = _audit_pm("vb", offs, READOUT_DIMS)
@@ -594,7 +594,7 @@ def test_place_channel_scores_and_discrimination_run():
 
 def test_estimate_orthographic_pose_tilted_planar_regression():
     """Item 3: subset-local SVD sign must not flip the refined pose."""
-    import mechanisms.geometry_3d.verify3d as V3
+    import geometry_3d.verify3d as V3
 
     def _Rx(a):
         return np.array([[1.0, 0.0, 0.0],
@@ -623,7 +623,7 @@ def test_estimate_orthographic_pose_tilted_planar_regression():
 
 def test_structure_mirror_sector_reflection_mapping():
     """Item 4: sector bins are centred at s*45deg -> s -> (8-s)%8."""
-    import mechanisms.channels_placemap.continuity as CTY
+    import channels_placemap.continuity as CTY
     perm = (-np.arange(8)) % 8
     assert [int(v) for v in perm[[1, 2, 3, 0, 4]]] == [7, 6, 5, 0, 4]
     # Behavioural: partner = (8-s)%8 mirror of centre -> bilateral fires
@@ -644,8 +644,8 @@ def test_structure_mirror_sector_reflection_mapping():
 
 def test_score_zero_agreement_edge_counts_evaluated():
     """Item 6b: all-zero-agreement candidate edges still count evaluated."""
-    import mechanisms.similarity_scoring.correspondence as COR
-    from mechanisms.contracts.contracts import ChannelGeometry, GeometryEdge, READOUT_DIMS
+    import similarity_scoring.correspondence as COR
+    from contracts.contracts import ChannelGeometry, GeometryEdge, READOUT_DIMS
     offs = [(0, 0), (5, 0), (0, 5), (5, 5)]
     pma = _audit_pm("va", offs, READOUT_DIMS)
     pmb = _audit_pm("vb", offs, READOUT_DIMS)
@@ -672,7 +672,7 @@ def test_score_zero_agreement_edge_counts_evaluated():
 
 def test_extra_agreement_dtheta_wrap_and_signed_border_own():
     """Item 6c: d_theta wraps circularly; border_own_i/j are signed keys."""
-    import mechanisms.similarity_scoring.correspondence as COR
+    import similarity_scoring.correspondence as COR
     wrapped = _extra_agreement((("d_theta", -math.pi + 0.1),),
                                    (("d_theta", math.pi - 0.1),))
     assert wrapped == pytest.approx(math.exp(-((0.2) / (math.pi / 4)) ** 2))
@@ -687,8 +687,8 @@ def test_extra_agreement_dtheta_wrap_and_signed_border_own():
 
 def test_extract_motifs_frame_aligned_bearings():
     """Item 7: reverse bearings re-expressed in the target place's frame."""
-    import mechanisms.similarity_scoring.motifs as MO
-    from mechanisms.contracts.contracts import ChannelGeometry, GeometryEdge, PlaceMap, PlaceReadouts, READOUT_DIMS
+    import similarity_scoring.motifs as MO
+    from contracts.contracts import ChannelGeometry, GeometryEdge, PlaceMap, PlaceReadouts, READOUT_DIMS
 
     def _pl(pid, lm, frame):
         return Place(pid, "v", "o", lm, (0.0, 0.0), (0.0, 0.0), 10.0,
@@ -733,9 +733,9 @@ def test_epipolar_band_width_scales_to_map_b_pixels():
 
 def test_parallax_parallel_flow_admits_near_zero_negative_rho():
     """Item 10: parallel-flow inliers allow rho within noise of zero."""
-    from mechanisms.contracts.contracts import PlaceMap, PlaceReadouts, READOUT_DIMS
-    from mechanisms.motion_ego_rigidity.dorsal import Flow, GlobalMotion, MotionField, motion_parallax_order
-    from mechanisms.motion_ego_rigidity.ego import EgoRegime
+    from contracts.contracts import PlaceMap, PlaceReadouts, READOUT_DIMS
+    from motion_ego_rigidity.dorsal import Flow, GlobalMotion, MotionField, motion_parallax_order
+    from motion_ego_rigidity.ego import EgoRegime
     rng = np.random.default_rng(0)
     anchors = rng.uniform(10, 118, (30, 2))
     places, reads = [], []
@@ -788,7 +788,7 @@ def test_estimate_orthographic_pose_vertical_plane_regression():
     R[:2, 2]) is zero (identity) or orthogonal to R[:2] @ n_ref
     (Rx tilt), so both twins canonicalised to +1.  Using the projected
     normal R_i[:2] @ n_ref separates the twins by construction."""
-    import mechanisms.geometry_3d.verify3d as V3
+    import geometry_3d.verify3d as V3
 
     def _Rx(a):
         return np.array([[1.0, 0.0, 0.0],
@@ -823,8 +823,8 @@ def test_score_colour_query_weights_sliced_to_features():
     died with the v2 descriptor.)"""
     from types import SimpleNamespace
 
-    import mechanisms.contracts.contracts as CT
-    import mechanisms.similarity_scoring.correspondence as COR
+    import contracts.contracts as CT
+    import similarity_scoring.correspondence as COR
 
     offs = [(0, 0), (5, 0), (0, 5)]
     dims = CT.READOUT_DIMS_V1
@@ -872,7 +872,7 @@ def test_border_ownership_edge_emits_opposite_signs_only():
     # OPPOSITE sides of a border -- the convention dorsal's
     # bo_sign=+1 consumer assumes (oa >= thresh, ob <= -thresh).
     # Same-sign emission starved that consumer of every edge.
-    import mechanisms.channels_placemap.continuity as CT
+    import channels_placemap.continuity as CT
 
     def emit(bo):
         out = []
@@ -897,7 +897,7 @@ def test_border_ownership_edge_emits_opposite_signs_only():
 def test_aniso_params_rejects_bool_components():
     # [Audit] bool is an int subclass: float(True) == 1.0 passed
     # the finite/variance guards as a degenerate angle of 1.
-    from mechanisms.similarity_scoring.correspondence_refine import _aniso_params
+    from similarity_scoring.correspondence_refine import _aniso_params
     assert _aniso_params((True, 1.0, 1.0, 2)) is None
     assert _aniso_params((0.0, True, 1.0, 2)) is None
     assert _aniso_params((0.0, 1.0, False, 2)) is None

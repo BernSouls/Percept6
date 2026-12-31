@@ -27,7 +27,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import mechanisms.contracts._text as P
+import contracts._text as P
 
 LADDER_TOL = 1.35      # a sigma may sit anywhere in one octave of the reference's relative scale
 COUNT_TOL = 0.35       # the termination count may drift 35% (a discrete peak map is not exact)
@@ -47,12 +47,12 @@ def _object(size: int) -> np.ndarray:
 
 
 def _fe_scale(size: int) -> float:
-    from perception.contour_field import front_end_scale
+    from contours_ownership.contour_field import front_end_scale
     return float(front_end_scale(size, size))
 
 
 def test_the_sigma_ladder_is_the_same_ladder_in_object_units_at_every_size():
-    import mechanisms.fixed_features.keypoints as K
+    import fixed_features.keypoints as K
     for size in (128, 256, 512):
         fe = _fe_scale(size)
         # the ladder `detect` actually uses when it is not told otherwise
@@ -65,7 +65,7 @@ def test_the_sigma_ladder_is_the_same_ladder_in_object_units_at_every_size():
 
 def test_a_keypoint_is_found_at_the_same_relative_scale_at_every_size():
     """The DETECTED scale, in units of the object, does not change with the pixel size."""
-    import mechanisms.fixed_features.keypoints as K
+    import fixed_features.keypoints as K
     ref = None
     for size in (128, 256, 512):
         pts = K.detect(_object(size))
@@ -102,7 +102,7 @@ def test_the_endstopped_flank_length_scales_with_the_frame():
     in the range: there the FIELD's peak extraction, which this lens does not own, cannot resolve
     the object's own nearby terminations at all, and a count there measures that step.)
     """
-    from lenses.derived_base import EndStoppedLens
+    from fixed_features.derived_base import EndStoppedLens
     counts = {}
     for size in (256, 384, 512):
         obs = _Observation(_object(size))
@@ -123,7 +123,7 @@ class _Observation:
     """The minimum `EndStoppedLens` reads: the front end's own Gabor bank on the image."""
 
     def __init__(self, img):
-        from perception.contour_field import field_from_luminance
+        from contours_ownership.contour_field import field_from_luminance
         f = field_from_luminance(np.asarray(img, dtype=np.float32))
         self._gabor_complex = f["complex"]
         # the field's own convention: `theta_i = i * pi / n_theta` (derived_fields.py)

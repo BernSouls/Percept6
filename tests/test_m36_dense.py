@@ -7,9 +7,9 @@ import numpy as np
 
 
 def test_d3_class_is_registered_everywhere():
-    import mechanisms.contracts.registries as R
-    from mechanisms.contracts.slots import SLOT_NAMES
-    from mechanisms.contracts.types import _UNDIRECTED_EDGE_TYPES_BASE
+    import contracts.registries as R
+    from contracts.slots import SLOT_NAMES
+    from contracts.types import _UNDIRECTED_EDGE_TYPES_BASE
     cls = "DENSE_FIELD"
     assert cls in R.POPULATION_SLOTS
     assert cls in R.POPULATION_AXES
@@ -26,7 +26,7 @@ def test_d3_class_is_registered_everywhere():
 
 def _digest_of_one(path: str) -> str:
     import hashlib
-    import mechanisms.fixed_features.local_difference as LD
+    import fixed_features.local_difference as LD
     from PIL import Image
     rgb = np.asarray(Image.open(path).convert("RGB"), dtype=np.uint8)
     f = LD.dense_field(rgb)
@@ -60,7 +60,7 @@ def test_d5_determinism_at_1_2_4_workers(tmp_path):
 
 # ------------------------------------------------------------------------------ B4 / B5
 def test_b4_content_driven_on_fixtures():
-    import mechanisms.fixed_features.local_difference as LD
+    import fixed_features.local_difference as LD
     fixtures = LD.selftest_contrast()
     assert fixtures["uniform"]["n_nodes"] == 0
     assert fixtures["noise"]["n_nodes"] > 100
@@ -69,7 +69,7 @@ def test_b4_content_driven_on_fixtures():
 
 
 def test_textured_region_beats_smooth_in_one_image():
-    from mechanisms.fixed_features.local_difference import dense_field
+    from fixed_features.local_difference import dense_field
 
     rng = np.random.default_rng(12)
     grey = np.full((96, 96), 128, dtype=np.uint8)

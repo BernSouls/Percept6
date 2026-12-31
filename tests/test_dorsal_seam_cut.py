@@ -23,9 +23,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.contracts.contracts as C
-import mechanisms.motion_ego_rigidity.dorsal as D
-from mechanisms.motion_ego_rigidity.dorsal import Component, Flow, MotionField
+import contracts.contracts as C
+import motion_ego_rigidity.dorsal as D
+from motion_ego_rigidity.dorsal import Component, Flow, MotionField
 
 
 def _placemap(view, anchors, *, centroid=(72.0, 48.0), extent=120.0):

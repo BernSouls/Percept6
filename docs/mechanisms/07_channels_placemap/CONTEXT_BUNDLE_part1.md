@@ -1,15 +1,15 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: c149511c8863c607efe988f14752681112862099  (commit date 2026-12-30)
+HEAD: d1e9d8f72f6e064057ee7c19a835ab11d581992b  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
-- `mechanisms/channels_placemap/__init__.py` (0 lines)
-- `mechanisms/channels_placemap/continuity.py` (1650 lines)
-- `mechanisms/channels_placemap/placemap.py` (714 lines)
-- `mechanisms/channels_placemap/placemap_frame.py` (371 lines)
-- `mechanisms/channels_placemap/placemap_readouts.py` (1231 lines)
-- `mechanisms/channels_placemap/placemap_v2_precompute.py` (546 lines)
+- `channels_placemap/__init__.py` (0 lines)
+- `channels_placemap/continuity.py` (1650 lines)
+- `channels_placemap/placemap.py` (714 lines)
+- `channels_placemap/placemap_frame.py` (371 lines)
+- `channels_placemap/placemap_readouts.py` (1231 lines)
+- `channels_placemap/placemap_v2_precompute.py` (546 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -17,33 +17,33 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:mechanisms/channels_placemap/__init__.py`
-- block 3: `owned:mechanisms/channels_placemap/continuity.py`
-- block 4: `owned:mechanisms/channels_placemap/placemap.py`
-- block 5: `owned:mechanisms/channels_placemap/placemap_frame.py`
-- block 6: `owned:mechanisms/channels_placemap/placemap_readouts.py`
-- block 7: `owned:mechanisms/channels_placemap/placemap_v2_precompute.py`
-- block 8: `ext:mechanisms/contracts/contracts.py:CHANNELS`
-- block 9: `ext:mechanisms/contracts/contracts.py:COLOUR_CONSTANCY_MODES`
-- block 10: `ext:mechanisms/contracts/contracts.py:ChannelGeometry`
-- block 11: `ext:mechanisms/contracts/contracts.py:GeometryEdge`
-- block 12: `ext:mechanisms/contracts/contracts.py:KERNEL_MODE`
-- block 13: `ext:mechanisms/contracts/contracts.py:KERNEL_MODES`
-- block 14: `ext:mechanisms/contracts/contracts.py:Place`
-- block 15: `ext:mechanisms/contracts/contracts.py:PlaceMap`
-- block 16: `ext:mechanisms/contracts/contracts.py:PlaceReadouts`
-- block 17: `ext:mechanisms/contracts/contracts.py:READOUT_DIMS`
-- block 18: `ext:mechanisms/contracts/contracts.py:READOUT_SCALES`
-- block 19: `ext:mechanisms/contracts/contracts.py:READOUT_TEMPERATURE`
-- block 20: `ext:mechanisms/fixed_features/filters.py:BT709_Y`
-- block 21: `ext:mechanisms/fixed_features/filters.py:M_srgb_to_xyz`
-- block 22: `ext:mechanisms/fixed_features/filters.py:compute_opponent_retinex`
-- block 23: `ext:mechanisms/fixed_features/filters.py:linear_grey`
-- block 24: `ext:mechanisms/fixed_features/filters.py:srgb_to_linear`
-- block 25: `ext:mechanisms/fixed_features/frontend.py:load_view`
-- block 26: `caller:mechanisms/orchestrator/runner.py:12`
-- block 27: `caller:mechanisms/orchestrator/runner.py:155`
-- block 28: `caller:mechanisms/orchestrator/runner.py:194`
+- block 2: `owned:channels_placemap/__init__.py`
+- block 3: `owned:channels_placemap/continuity.py`
+- block 4: `owned:channels_placemap/placemap.py`
+- block 5: `owned:channels_placemap/placemap_frame.py`
+- block 6: `owned:channels_placemap/placemap_readouts.py`
+- block 7: `owned:channels_placemap/placemap_v2_precompute.py`
+- block 8: `ext:contracts/contracts.py:CHANNELS`
+- block 9: `ext:contracts/contracts.py:COLOUR_CONSTANCY_MODES`
+- block 10: `ext:contracts/contracts.py:ChannelGeometry`
+- block 11: `ext:contracts/contracts.py:GeometryEdge`
+- block 12: `ext:contracts/contracts.py:KERNEL_MODE`
+- block 13: `ext:contracts/contracts.py:KERNEL_MODES`
+- block 14: `ext:contracts/contracts.py:Place`
+- block 15: `ext:contracts/contracts.py:PlaceMap`
+- block 16: `ext:contracts/contracts.py:PlaceReadouts`
+- block 17: `ext:contracts/contracts.py:READOUT_DIMS`
+- block 18: `ext:contracts/contracts.py:READOUT_SCALES`
+- block 19: `ext:contracts/contracts.py:READOUT_TEMPERATURE`
+- block 20: `ext:fixed_features/filters.py:BT709_Y`
+- block 21: `ext:fixed_features/filters.py:M_srgb_to_xyz`
+- block 22: `ext:fixed_features/filters.py:compute_opponent_retinex`
+- block 23: `ext:fixed_features/filters.py:linear_grey`
+- block 24: `ext:fixed_features/filters.py:srgb_to_linear`
+- block 25: `ext:fixed_features/frontend.py:load_view`
+- block 26: `caller:orchestrator/runner.py:12`
+- block 27: `caller:orchestrator/runner.py:155`
+- block 28: `caller:orchestrator/runner.py:194`
 - block 29: `caller:scripts/inspect_channels.py:1`
 - block 30: `caller:scripts/inspect_channels.py:250`
 - block 31: `caller:scripts/inspect_channels.py:589`
@@ -64,44 +64,44 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 46: `caller:scripts/pc_eval_video.py:41`
 - block 47: `caller:scripts/pc_eval_video.py:375`
 - block 48: `caller:scripts/pc_eval_video.py:525`
-- block 49: `caller:mechanisms/consensus/consensus.py:9`
-- block 50: `caller:mechanisms/consensus/consensus.py:68`
-- block 51: `caller:mechanisms/consensus/consensus.py:661`
-- block 52: `caller:mechanisms/diagnostics_eval/evaluation.py:22`
-- block 53: `caller:mechanisms/diagnostics_eval/evaluation.py:425`
-- block 54: `caller:mechanisms/figure/figure.py:90`
-- block 55: `caller:mechanisms/figure/figure.py:818`
-- block 56: `caller:mechanisms/figure/figure.py:886`
-- block 57: `caller:mechanisms/learned_atoms/v3_basis.py:1`
-- block 58: `caller:mechanisms/learned_atoms/v3_basis.py:387`
-- block 59: `caller:mechanisms/learned_atoms/v3_basis.py:417`
-- block 60: `caller:mechanisms/motion_ego_rigidity/tracking_view.py:99`
-- block 61: `caller:mechanisms/motion_ego_rigidity/tracking_view.py:276`
-- block 62: `caller:mechanisms/similarity_scoring/correspondence.py:15`
-- block 63: `caller:mechanisms/similarity_scoring/correspondence.py:274`
-- block 64: `caller:mechanisms/similarity_scoring/correspondence.py:557`
-- block 65: `caller:mechanisms/similarity_scoring/correspondence_assign.py:7`
-- block 66: `caller:mechanisms/similarity_scoring/correspondence_proposals.py:7`
-- block 67: `caller:mechanisms/similarity_scoring/correspondence_proposals.py:211`
-- block 68: `caller:mechanisms/similarity_scoring/correspondence_refine.py:6`
-- block 69: `caller:mechanisms/similarity_scoring/correspondence_refine.py:368`
-- block 70: `caller:mechanisms/similarity_scoring/correspondence_score.py:6`
-- block 71: `caller:mechanisms/similarity_scoring/correspondence_score.py:106`
-- block 72: `caller:mechanisms/similarity_scoring/correspondence_score.py:211`
-- block 73: `caller:mechanisms/similarity_scoring/recognition.py:1`
-- block 74: `caller:mechanisms/similarity_scoring/recognition.py:41`
-- block 75: `caller:mechanisms/similarity_scoring/retrieval.py:19`
-- block 76: `caller:mechanisms/similarity_scoring/retrieval.py:99`
-- block 77: `caller:mechanisms/similarity_scoring/retrieval.py:302`
+- block 49: `caller:consensus/consensus.py:9`
+- block 50: `caller:consensus/consensus.py:68`
+- block 51: `caller:consensus/consensus.py:661`
+- block 52: `caller:diagnostics_eval/evaluation.py:22`
+- block 53: `caller:diagnostics_eval/evaluation.py:425`
+- block 54: `caller:figure/figure.py:90`
+- block 55: `caller:figure/figure.py:818`
+- block 56: `caller:figure/figure.py:886`
+- block 57: `caller:learned_atoms/v3_basis.py:1`
+- block 58: `caller:learned_atoms/v3_basis.py:387`
+- block 59: `caller:learned_atoms/v3_basis.py:417`
+- block 60: `caller:motion_ego_rigidity/tracking_view.py:99`
+- block 61: `caller:motion_ego_rigidity/tracking_view.py:276`
+- block 62: `caller:similarity_scoring/correspondence.py:15`
+- block 63: `caller:similarity_scoring/correspondence.py:274`
+- block 64: `caller:similarity_scoring/correspondence.py:557`
+- block 65: `caller:similarity_scoring/correspondence_assign.py:7`
+- block 66: `caller:similarity_scoring/correspondence_proposals.py:7`
+- block 67: `caller:similarity_scoring/correspondence_proposals.py:211`
+- block 68: `caller:similarity_scoring/correspondence_refine.py:6`
+- block 69: `caller:similarity_scoring/correspondence_refine.py:368`
+- block 70: `caller:similarity_scoring/correspondence_score.py:6`
+- block 71: `caller:similarity_scoring/correspondence_score.py:106`
+- block 72: `caller:similarity_scoring/correspondence_score.py:211`
+- block 73: `caller:similarity_scoring/recognition.py:1`
+- block 74: `caller:similarity_scoring/recognition.py:41`
+- block 75: `caller:similarity_scoring/retrieval.py:19`
+- block 76: `caller:similarity_scoring/retrieval.py:99`
+- block 77: `caller:similarity_scoring/retrieval.py:302`
 - block 78: `__PINS__`
 
-### `mechanisms/channels_placemap/__init__.py:1-0`
+### `channels_placemap/__init__.py:1-0`
 
 ```python
 
 ```
 
-### `mechanisms/channels_placemap/continuity.py:1-1650`
+### `channels_placemap/continuity.py:1-1650`
 
 ```python
 """[M70 / Item 3] Four channel continuity graphs over identical Place IDs.
@@ -136,8 +136,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.fixed_features.frontend as frontend
-from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, PlaceReadouts
+import fixed_features.frontend as frontend
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, PlaceReadouts
 
 TWO_PI = 2.0 * math.pi
 
@@ -325,7 +325,7 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str,
     [Build F] descriptor version is detected from the readout dims; v1 and
     v2 have separate FIT-only scale tables (never shared across versions).
     """
-    import mechanisms.contracts.contracts as CT
+    import contracts.contracts as CT
     version = (descriptor_version if descriptor_version is not None
                else CT.descriptor_version_of_readouts(readouts))
     mat = np.asarray([getattr(r, channel.lower()) for r in readouts],
@@ -374,7 +374,7 @@ def _slice_feature_rows(z):
     a = np.asarray(z, dtype=np.float64)
     if a.ndim != 2 or a.shape[0] == 0:
         return a
-    import mechanisms.contracts.contracts as CT
+    import contracts.contracts as CT
     _w = int(a.shape[1])
     for _ch, _d in CT.READOUT_DIMS_V1.items():
         if int(_d) == _w:
@@ -430,8 +430,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
-    from mechanisms.channels_placemap.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
-    from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute, colour_fields
+    from channels_placemap.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
+    from channels_placemap.placemap_v2_precompute import _view_precompute, colour_fields
 
     fields = frontend.load_fields(path) if view_fields is None else view_fields
     img, field = fields.image, fields.dense
@@ -530,7 +530,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             near_th[i] = float(_pol_i) % math.pi
         near_coh[i] = float(_coh_i)
 
-    import mechanisms.contracts.contracts as CT
+    import contracts.contracts as CT
     descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
     #: [Part 3] v1-only: descriptor_version is validated by
     #: descriptor_version_of_readouts (v2 readouts now raise there).
@@ -1269,7 +1269,7 @@ def _sample_lab(L_map, A_map, B_map, x, y,
     pixel value is returned (the caller then sees a clipped read and
     the step logic treats it as before).
     """
-    from mechanisms.channels_placemap.placemap_readouts import _box_mean
+    from channels_placemap.placemap_readouts import _box_mean
     h, w = L_map.shape[:2]
     ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
     iy = int(round(np.clip(float(y), 0.0, h - 1.0)))
@@ -1542,7 +1542,7 @@ def place_channel_scores(pm_a: PlaceMap, i: int, pm_b: PlaceMap, j: int,
     """
     # [Audit] CT was used below without any import in this function
     # (NameError on every call); mirror the local imports at _normed.
-    import mechanisms.contracts.contracts as CT
+    import contracts.contracts as CT
     version = CT.descriptor_version_of_readouts(pm_a.readouts)
     if CT.descriptor_version_of_readouts(pm_b.readouts) != version:
         raise ValueError("descriptor version mismatch between views")

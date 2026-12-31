@@ -16,8 +16,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.orchestrator.runner as R
-from mechanisms.motion_ego_rigidity.rigidity import Persist
+import orchestrator.runner as R
+from motion_ego_rigidity.rigidity import Persist
 
 
 def test_founding_cohort_fold_cap():

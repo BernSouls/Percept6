@@ -46,19 +46,19 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.channels_placemap.continuity as CON
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.diagnostics_eval.diagnostics as DIAG
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.motifs as MO
-import mechanisms.contracts.m70_digests as DG
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
-from mechanisms.similarity_scoring.recognition import ViewGraph
+from contracts.contracts import CHANNELS
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import channels_placemap.continuity as CON
+import similarity_scoring.correspondence as COR
+import diagnostics_eval.diagnostics as DIAG
+import diagnostics_eval.evaluation as EV
+import fixed_features.frontend as frontend
+import similarity_scoring.motifs as MO
+import contracts.m70_digests as DG
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
+from similarity_scoring.recognition import ViewGraph
 
 FIT_FOLDER = "1"
 CONFIRM_FOLDERS = ("2", "3", "4", "5", "6", "7", "8", "9", "10")

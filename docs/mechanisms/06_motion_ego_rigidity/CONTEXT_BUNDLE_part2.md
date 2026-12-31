@@ -1,4 +1,4 @@
-### `mechanisms/motion_ego_rigidity/keyframe.py:1-269`
+### `motion_ego_rigidity/keyframe.py:1-269`
 
 ```python
 from dataclasses import dataclass, field
@@ -6,7 +6,7 @@ from enum import Enum
 from typing import Any, Callable, Dict, Optional, Tuple
 import numpy as np
 
-from mechanisms.motion_ego_rigidity.views import ViewBins, PatchMap, NoveltyLedger
+from motion_ego_rigidity.views import ViewBins, PatchMap, NoveltyLedger
 
 
 class Birth(Enum):
@@ -272,7 +272,7 @@ class KeyframeController:
         return why
 ```
 
-### `mechanisms/motion_ego_rigidity/projectors.py:1-112`
+### `motion_ego_rigidity/projectors.py:1-112`
 
 ```python
 """Projectors and covariance-weighted pose fit. Points are camera frame, x right, y down, z forward."""
@@ -389,7 +389,7 @@ def fit_pose(X, cov, uv, proj, sigma, R, t, iters=50):
     return R, t, float(r @ r), int((sv > 1e-7 * sv[0]).sum())
 ```
 
-### `mechanisms/motion_ego_rigidity/rigidity.py:1-337`
+### `motion_ego_rigidity/rigidity.py:1-337`
 
 ```python
 from dataclasses import dataclass
@@ -399,7 +399,7 @@ from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 from scipy.stats import chi2
 
-from mechanisms.motion_ego_rigidity.projectors import fit_pose, whitener
+from motion_ego_rigidity.projectors import fit_pose, whitener
 
 
 def reference_cov(X_ref, f, baseline, sigma_px):
@@ -732,11 +732,11 @@ def rigidity_2d_test(part_id, xy_ref, xy_cur, track_ids, persist, *, sigma_px=2.
 
 ```
 
-### `mechanisms/motion_ego_rigidity/stage0b.py:1-54`
+### `motion_ego_rigidity/stage0b.py:1-54`
 
 ```python
 import numpy as np
-from mechanisms.motion_ego_rigidity.projectors import fit_pose
+from motion_ego_rigidity.projectors import fit_pose
 
 
 def two_predictions(X_ref, uv, ortho, persp, R0, t0_ortho, t0_persp, sigma=1.0):
@@ -791,7 +791,7 @@ def projection_test(cluster, pair, center, obs, ortho, persp, x_sigma=None,
                 identifiable_fraction=sxx / raw, sse_change=T[:, 3].sum())
 ```
 
-### `mechanisms/motion_ego_rigidity/tracking_view.py:1-428`
+### `motion_ego_rigidity/tracking_view.py:1-428`
 
 ```python
 """Tracked-view construction (extracted from runner).
@@ -810,8 +810,8 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from mechanisms.fixed_features.local_difference import DenseField
-import mechanisms.fixed_features.frontend as frontend
+from fixed_features.local_difference import DenseField
+import fixed_features.frontend as frontend
 
 
 def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
@@ -1083,7 +1083,7 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     if live_ids is not None and anchors is not None:
         _live = set(live_ids)
         _n_keep = sum(1 for _n in anchors if _n in _live)
-        from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN as _PLACE_MIN
+        from channels_placemap.placemap_v2_precompute import PLACE_MIN as _PLACE_MIN
         if _n_keep >= int(_PLACE_MIN):
             _anchored = set(anchors)
             _dead = [n for n in anchors if n not in _live]
@@ -1225,7 +1225,7 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
 
 ```
 
-### `mechanisms/motion_ego_rigidity/views.py:1-107`
+### `motion_ego_rigidity/views.py:1-107`
 
 ```python
 import numpy as np
@@ -1337,19 +1337,19 @@ class NoveltyLedger:
         self._F.clear()
 ```
 
-### `mechanisms/channels_placemap/placemap_v2_precompute.py:23-23` — const `PLACE_MIN`
+### `channels_placemap/placemap_v2_precompute.py:23-23` — const `PLACE_MIN`
 
 ```python
 PLACE_MIN: int = 100
 ```
 
-### `mechanisms/contracts/contracts.py:26-26` — const `CHANNELS`
+### `contracts/contracts.py:26-26` — const `CHANNELS`
 
 ```python
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `mechanisms/contracts/contracts.py:502-552` — class `GeometryEdge`
+### `contracts/contracts.py:502-552` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -1405,7 +1405,7 @@ class GeometryEdge:
                    extra=tuple(tuple(p) for p in d.get("extra", ())))
 ```
 
-### `mechanisms/contracts/contracts.py:328-447` — class `Place`
+### `contracts/contracts.py:328-447` — class `Place`
 
 ```python
 class Place:
@@ -1530,7 +1530,7 @@ class Place:
                                     (d.get("edge_flags") or ())))
 ```
 
-### `mechanisms/contracts/contracts.py:770-856` — class `PlaceMap`
+### `contracts/contracts.py:770-856` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1622,7 +1622,7 @@ class PlaceMap:
                    colour_constancy=d.get("colour_constancy", "none"))
 ```
 
-### `mechanisms/contracts/contracts.py:451-498` — class `PlaceReadouts`
+### `contracts/contracts.py:451-498` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -1675,7 +1675,7 @@ class PlaceReadouts:
         return out
 ```
 
-### `mechanisms/contracts/contracts.py:627-711` — class `SharedAlignment`
+### `contracts/contracts.py:627-711` — class `SharedAlignment`
 
 ```python
 class SharedAlignment:
@@ -1765,7 +1765,7 @@ class SharedAlignment:
                    channel_scores=tuple(tuple(s) for s in d.get("channel_scores", ())))
 ```
 
-### `mechanisms/contracts/geometry_ops.py:24-44` — def `size_ratio`
+### `contracts/geometry_ops.py:24-44` — def `size_ratio`
 
 ```python
 def size_ratio(parent_scale: float, child_scale: float,
@@ -1791,7 +1791,7 @@ def size_ratio(parent_scale: float, child_scale: float,
     return None
 ```
 
-### `mechanisms/fixed_features/local_difference.py:170-177` — class `DenseField`
+### `fixed_features/local_difference.py:170-177` — class `DenseField`
 
 ```python
 class DenseField:
@@ -1804,7 +1804,7 @@ class DenseField:
     stats: Dict[str, Any] = field(default_factory=dict)
 ```
 
-### `mechanisms/geometry_3d/camera_adapter.py:75-114` — class `CameraPose`
+### `geometry_3d/camera_adapter.py:75-114` — class `CameraPose`
 
 ```python
 class CameraPose:
@@ -1849,7 +1849,7 @@ class CameraPose:
         return tuple(float(x) for x in t)
 ```
 
-### `mechanisms/geometry_3d/camera_adapter.py:44-64` — def `validate_rotation`
+### `geometry_3d/camera_adapter.py:44-64` — def `validate_rotation`
 
 ```python
 def validate_rotation(R, *, tol: float = _ROT_TOL) -> np.ndarray:
@@ -1875,7 +1875,7 @@ def validate_rotation(R, *, tol: float = _ROT_TOL) -> np.ndarray:
     return A
 ```
 
-### `mechanisms/similarity_scoring/salience.py:275-293` — class `CommonFateSocket`
+### `similarity_scoring/salience.py:275-293` — class `CommonFateSocket`
 
 ```python
 class CommonFateSocket:
@@ -1899,7 +1899,7 @@ class CommonFateSocket:
                    tuple(sorted(hinges)), 'ok' if valid else 'unobservable_flow')
 ```
 
-### caller `mechanisms/orchestrator/runner.py:1-16` (references `tracked`)
+### caller `orchestrator/runner.py:1-16` (references `tracked`)
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live
@@ -1920,41 +1920,41 @@ import math
 from collections import deque
 ```
 
-### caller `mechanisms/orchestrator/runner.py:20-48` (references `Evidence`)
+### caller `orchestrator/runner.py:20-48` (references `Evidence`)
 
 ```python
 
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.geometry_3d.camera_adapter import validate_rotation
-import mechanisms.geometry_3d.bundle3d as _bundle3d
-import mechanisms.motion_ego_rigidity.dorsal as _dorsal
-from mechanisms.channels_placemap.continuity import build_channel_geometries, extract_form_cues
-from mechanisms.contracts.contracts import CHANNELS, PlaceMap
-from mechanisms.similarity_scoring.correspondence import NoCorrespondence, match_pair
-from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
-from mechanisms.channels_placemap.placemap import build_place_map
-from mechanisms.geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
-from mechanisms.fixed_features.local_difference import DenseField
+import fixed_features.frontend as frontend
+import similarity_scoring.query_weighting as QW
+from geometry_3d.camera_adapter import validate_rotation
+import geometry_3d.bundle3d as _bundle3d
+import motion_ego_rigidity.dorsal as _dorsal
+from channels_placemap.continuity import build_channel_geometries, extract_form_cues
+from contracts.contracts import CHANNELS, PlaceMap
+from similarity_scoring.correspondence import NoCorrespondence, match_pair
+from similarity_scoring.correspondence_score import _unified_channel_sum
+from channels_placemap.placemap import build_place_map
+from geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
+from fixed_features.local_difference import DenseField
 
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-from mechanisms.attention_memory.adapters import require_frame, verify_anchor
-from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
-from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
-from mechanisms.motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
-from mechanisms.motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
-import mechanisms.attention_memory.partgraph as _partgraph
-from mechanisms.attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
-from mechanisms.attention_memory.attention_cfg import get_attn
-from mechanisms.motion_ego_rigidity.ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
-from mechanisms.attention_memory.freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
-from mechanisms.attention_memory.provisional_seeds import provisional_seed_points
-from mechanisms.motion_ego_rigidity.tracking_view import tracked_view_input
+from motion_ego_rigidity.accumulate import Evidence
+from attention_memory.adapters import require_frame, verify_anchor
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
+from motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
+from motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
+from motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
+import attention_memory.partgraph as _partgraph
+from attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
+from attention_memory.attention_cfg import get_attn
+from motion_ego_rigidity.ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
+from attention_memory.freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
+from attention_memory.provisional_seeds import provisional_seed_points
+from motion_ego_rigidity.tracking_view import tracked_view_input
 
 ```
 
-### caller `mechanisms/orchestrator/runner.py:83-111` (references `Lifecycle`)
+### caller `orchestrator/runner.py:83-111` (references `Lifecycle`)
 
 ```python
     except Exception:
@@ -2005,8 +2005,8 @@ class TrackIDMap:
 def run_capture(tag, frames, targets, tmp_root, z5=False):
     """Z4 closed-loop run; lightweight capture every frame, rich at targets."""
     import pc_eval_video as PEV
-    from mechanisms.motion_ego_rigidity.accumulate import Evidence
-    from mechanisms.orchestrator.runner import Stage1Runner
+    from motion_ego_rigidity.accumulate import Evidence
+    from orchestrator.runner import Stage1Runner
     _enr = {}
     if z5:
         _enr = dict(coverage_fill=True)  # [Part 4] typed/additive/colour sole path
@@ -2065,8 +2065,8 @@ from matplotlib.collections import LineCollection  # noqa: E402
 from matplotlib.patches import FancyArrowPatch, Polygon, Rectangle  # noqa: E402
 
 import pc_eval_video as PEV  # noqa: E402
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-from mechanisms.orchestrator.runner import Stage1Runner
+from motion_ego_rigidity.accumulate import Evidence
+from orchestrator.runner import Stage1Runner
 
 try:
     from scipy.spatial import ConvexHull
@@ -2235,8 +2235,8 @@ import cv2; cv2.setNumThreads(1)
 import numpy as np
 from inspect_channels import load_frames
 import pc_eval_video as PEV
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-import mechanisms.orchestrator.runner as R
+from motion_ego_rigidity.accumulate import Evidence
+import orchestrator.runner as R
 
 T = {'t': -1}
 SNAPS = {}
@@ -2262,7 +2262,7 @@ def run(tag):
     tmax = min(WINDOWS[tag], len(frames))
     tmp = tempfile.mkdtemp(prefix=f'z8af_trace_{tag}_')
     stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
-    from mechanisms.orchestrator.runner import Stage1Runner
+    from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
                      allow_ordinal_depth_edges=True,
@@ -2303,14 +2303,14 @@ cv2.setNumThreads(1)
 import numpy as np  # noqa: E402
 from inspect_channels import load_frames  # noqa: E402
 import pc_eval_video as PEV  # noqa: E402
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-import mechanisms.orchestrator.runner as R
+from motion_ego_rigidity.accumulate import Evidence
+import orchestrator.runner as R
 
 MODE = os.environ.get('Z95_MODE', 'unp')
 ABLATE = os.environ.get('ABLATE', '')
 
 if MODE == 'boff':
-    import mechanisms.figure.figure as _fig
+    import figure.figure as _fig
     _fig.border_appearance_modes = lambda *a, **k: None
 
 if ABLATE == 'F1':
@@ -2332,7 +2332,7 @@ def run(tag):
     gt_ts = sorted(gt)
     tmp = tempfile.mkdtemp(prefix=f'z95_trace_{MODE}_{tag}_')
     stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
-    from mechanisms.orchestrator.runner import Stage1Runner
+    from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
                      allow_ordinal_depth_edges=True,
@@ -2379,10 +2379,10 @@ def render_parallax_strip():
     (c) convergent radial two-plane flow -> observable sign-
     correct WITHOUT any gyro witness (FOE branch);
     (d) pure yaw -> ego PLANAR_2D, dorsal abstains (0 false edges)."""
-    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts
-    from mechanisms.motion_ego_rigidity.dorsal import MotionField, Flow, GlobalMotion, motion_parallax_order, tracked
-    from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime
-    from mechanisms.figure.figure import build_figure, rasterize_depth_order, seeds_from_points
+    from contracts.contracts import Place, PlaceMap, PlaceReadouts
+    from motion_ego_rigidity.dorsal import MotionField, Flow, GlobalMotion, motion_parallax_order, tracked
+    from motion_ego_rigidity.ego import EgoRegime, classify_ego_regime
+    from figure.figure import build_figure, rasterize_depth_order, seeds_from_points
     rng = np.random.default_rng(7)
     near = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
     far = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
@@ -2459,12 +2459,12 @@ import argparse
 ### caller `scripts/pc_eval_build_i.py:54-82` (references `orbit_depth`)
 
 ```python
-import mechanisms.motion_ego_rigidity.dorsal as D
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.geometry_3d.verify3d as V
-from mechanisms.similarity_scoring.query_weighting import query_weights
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+import motion_ego_rigidity.dorsal as D
+import diagnostics_eval.evaluation as EV
+import channels_placemap.placemap as PM
+import geometry_3d.verify3d as V
+from similarity_scoring.query_weighting import query_weights
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 RING_VIEWS = ["090-%03d" % a for a in
@@ -2557,23 +2557,23 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.fixed_features.frontend as frontend
-from mechanisms.channels_placemap.placemap import build_place_map
-from mechanisms.similarity_scoring.pipeline import StoredObject
-from mechanisms.similarity_scoring.recognition import ViewGraph
-from mechanisms.channels_placemap.continuity import build_channel_geometries
-from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from mechanisms.motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
-import mechanisms.orchestrator.runner as R
-from mechanisms.orchestrator.runner import Stage1Runner
+import similarity_scoring.calibration as CAL
+import fixed_features.frontend as frontend
+from channels_placemap.placemap import build_place_map
+from similarity_scoring.pipeline import StoredObject
+from similarity_scoring.recognition import ViewGraph
+from channels_placemap.continuity import build_channel_geometries
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
+import orchestrator.runner as R
+from orchestrator.runner import Stage1Runner
 from dataclasses import replace as _dc_replace  # noqa: E402
 from types import SimpleNamespace as _NS  # noqa: E402
-import mechanisms.motion_ego_rigidity.dorsal as _DOR
-import mechanisms.geometry_3d.bundle3d as _B3D
-import mechanisms.geometry_3d.camera_adapter as _CA
-from mechanisms.similarity_scoring.correspondence import match_pair as _match_pair
-from mechanisms.similarity_scoring.correspondence import NoCorrespondence as _NoCorr
+import motion_ego_rigidity.dorsal as _DOR
+import geometry_3d.bundle3d as _B3D
+import geometry_3d.camera_adapter as _CA
+from similarity_scoring.correspondence import match_pair as _match_pair
+from similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 
 
 def harness_profile():
@@ -2614,13 +2614,13 @@ def _rq_from_P(P):
     """P (3x4) -> (K, R_wc, C) with K upper-triangular, det(R)=+1."""
 ```
 
-### caller `mechanisms/attention_memory/adapters.py:1-17` (references `AnchorResult`)
+### caller `attention_memory/adapters.py:1-17` (references `AnchorResult`)
 
 ```python
 """Glue to your repo. Functions are injected, so nothing here imports it."""
 import numpy as np
-from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, Status
-from mechanisms.motion_ego_rigidity.projectors import Ortho
+from motion_ego_rigidity.keyframe import AnchorResult, Status
+from motion_ego_rigidity.projectors import Ortho
 
 
 def ortho_from_pose(pose, sample_points):
@@ -2634,4 +2634,38 @@ def ortho_from_pose(pose, sample_points):
     return proj, R, t
 
 
+```
+
+### caller `attention_memory/adapters.py:23-51` (references `AnchorResult`)
+
+```python
+
+
+def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
+                  min_correspondences=4, **verify_kwargs):
+    """build_inputs(obs, reasons, allow_3d) -> None, or
+    (cloud, correspondences, depth_order_edges, inlier_ids(result)).
+    Edges must be in the target view's frame."""
+    def anchor(obs, reasons, allow_3d):
+        #: [Build Q guard] allow_3d is enforced HERE, not delegated:
+        #: with allow_3d=False the 3D verification never runs (no
+        #: cloud build, no verify_cloud) -- fall back to the 2D
+        #: refresh on drift, else abstain.
+        if not allow_3d:
+            if refresh_2d and "drift" in reasons and refresh_2d(obs):
+                return AnchorResult(Status.REFRESHED_2D)
+            return AnchorResult(Status.ABSTAINED)
+        inputs = build_inputs(obs, reasons, allow_3d)
+        if inputs is None:
+            if refresh_2d and "drift" in reasons and refresh_2d(obs):
+                return AnchorResult(Status.REFRESHED_2D)
+            return AnchorResult(Status.ABSTAINED)
+        cloud, corr, edges, inlier_ids = inputs
+        r = verify_cloud(cloud, corr, depth_order_edges=edges,
+                         min_correspondences=min_correspondences, **verify_kwargs)
+        if r.n_correspondences < min_correspondences:
+            return AnchorResult(Status.ABSTAINED)
+        if not r.accepted:
+            return AnchorResult(Status.REJECTED)
+        return AnchorResult(Status.ACCEPTED, tuple(inlier_ids(r)))
 ```

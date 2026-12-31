@@ -1,12 +1,12 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: c149511c8863c607efe988f14752681112862099  (commit date 2026-12-30)
+HEAD: d1e9d8f72f6e064057ee7c19a835ab11d581992b  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
-- `mechanisms/diagnostics_eval/__init__.py` (0 lines)
-- `mechanisms/diagnostics_eval/diagnostics.py` (168 lines)
-- `mechanisms/diagnostics_eval/evaluation.py` (664 lines)
+- `diagnostics_eval/__init__.py` (0 lines)
+- `diagnostics_eval/diagnostics.py` (168 lines)
+- `diagnostics_eval/evaluation.py` (664 lines)
 - `scripts/analyze_2_5b_phaseE.py` (374 lines)
 - `scripts/build_atoms_fit.py` (740 lines)
 - `scripts/build_wiring_bundles.py` (537 lines)
@@ -35,9 +35,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:mechanisms/diagnostics_eval/__init__.py`
-- block 3: `owned:mechanisms/diagnostics_eval/diagnostics.py`
-- block 4: `owned:mechanisms/diagnostics_eval/evaluation.py`
+- block 2: `owned:diagnostics_eval/__init__.py`
+- block 3: `owned:diagnostics_eval/diagnostics.py`
+- block 4: `owned:diagnostics_eval/evaluation.py`
 - block 5: `owned:scripts/analyze_2_5b_phaseE.py`
 - block 6: `owned:scripts/build_atoms_fit.py`
 - block 7: `owned:scripts/build_wiring_bundles.py`
@@ -59,76 +59,76 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 23: `owned:scripts/pc_eval_build_k.py`
 - block 24: `owned:scripts/pc_eval_build_m.py`
 - block 25: `owned:scripts/pc_eval_video.py`
-- block 26: `ext:mechanisms/attention_memory/memory_attention.py:AttentionConfig`
-- block 27: `ext:mechanisms/attention_memory/memory_attention.py:MemoryAttention`
-- block 28: `ext:mechanisms/channels_placemap/continuity.py:build_channel_geometries`
-- block 29: `ext:mechanisms/channels_placemap/placemap.py:build_place_map`
-- block 30: `ext:mechanisms/channels_placemap/placemap_readouts.py:_sig_family`
-- block 31: `ext:mechanisms/channels_placemap/placemap_readouts.py:smoothed_grey_grad`
-- block 32: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:OBJECT_CORE_FRAC`
-- block 33: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:PLACE_MIN`
-- block 34: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:_rgb_to_lab`
-- block 35: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:_view_precompute`
-- block 36: `ext:mechanisms/consensus/consensus.py:CAUSE_COLOUR_ONLY`
-- block 37: `ext:mechanisms/consensus/consensus.py:CAUSE_LUMINANCE_ONLY`
-- block 38: `ext:mechanisms/consensus/consensus.py:CAUSE_MOTION_ONLY`
-- block 39: `ext:mechanisms/consensus/consensus.py:CAUSE_MULTI`
-- block 40: `ext:mechanisms/consensus/consensus.py:CAUSE_TEXTURE_ONLY`
-- block 41: `ext:mechanisms/consensus/consensus.py:cause_summary`
-- block 42: `ext:mechanisms/consensus/consensus.py:compute_boundary_layers`
-- block 43: `ext:mechanisms/contracts/contracts.py:CHANNELS`
-- block 44: `ext:mechanisms/contracts/contracts.py:Place`
-- block 45: `ext:mechanisms/contracts/contracts.py:PlaceMap`
-- block 46: `ext:mechanisms/contracts/contracts.py:PlaceReadouts`
-- block 47: `ext:mechanisms/contracts/contracts.py:READOUT_DIMS_V1`
-- block 48: `ext:mechanisms/enclosure/enclosure.py:_diffuse_enclosure`
-- block 49: `ext:mechanisms/enclosure/enclosure.py:_enclosure_map`
-- block 50: `ext:mechanisms/figure/figure.py:FigureConfig`
-- block 51: `ext:mechanisms/figure/figure.py:SeedFilterConfig`
-- block 52: `ext:mechanisms/figure/figure.py:TemporalFigurePersistence`
-- block 53: `ext:mechanisms/figure/figure.py:border_appearance_modes`
-- block 54: `ext:mechanisms/figure/figure.py:build_figure`
-- block 55: `ext:mechanisms/figure/figure.py:filter_seed_points`
-- block 56: `ext:mechanisms/figure/figure.py:mask_bbox`
-- block 57: `ext:mechanisms/figure/figure.py:place_capture_rate`
-- block 58: `ext:mechanisms/figure/figure.py:rasterize_depth_order`
-- block 59: `ext:mechanisms/figure/figure.py:seeds_from_points`
-- block 60: `ext:mechanisms/fixed_features/filters.py:linear_grey`
-- block 61: `ext:mechanisms/geometry_3d/camera_adapter.py:CameraTable`
-- block 62: `ext:mechanisms/geometry_3d/camera_adapter.py:build_frame_graph`
-- block 63: `ext:mechanisms/geometry_3d/camera_adapter.py:normalize_scale`
-- block 64: `ext:mechanisms/motion_ego_rigidity/accumulate.py:Evidence`
-- block 65: `ext:mechanisms/motion_ego_rigidity/deform.py:DeformGraph`
-- block 66: `ext:mechanisms/motion_ego_rigidity/deform.py:fit_similarity_2d`
-- block 67: `ext:mechanisms/motion_ego_rigidity/dorsal.py:Flow`
-- block 68: `ext:mechanisms/motion_ego_rigidity/dorsal.py:GlobalMotion`
-- block 69: `ext:mechanisms/motion_ego_rigidity/dorsal.py:MotionField`
-- block 70: `ext:mechanisms/motion_ego_rigidity/dorsal.py:motion_parallax_order`
-- block 71: `ext:mechanisms/motion_ego_rigidity/dorsal.py:tracked`
-- block 72: `ext:mechanisms/motion_ego_rigidity/ego.py:EgoRegime`
-- block 73: `ext:mechanisms/motion_ego_rigidity/ego.py:classify_ego_regime`
-- block 74: `ext:mechanisms/motion_ego_rigidity/fg_split.py:_spread_cells`
-- block 75: `ext:mechanisms/motion_ego_rigidity/fg_split.py:split_bg_fg`
-- block 76: `ext:mechanisms/orchestrator/runner.py:Stage1Runner`
-- block 77: `ext:mechanisms/orchestrator/runner.py:build_tracked_map`
-- block 78: `ext:mechanisms/similarity_scoring/calibration.py:fit_evidence`
-- block 79: `ext:mechanisms/similarity_scoring/correspondence.py:NoCorrespondence`
-- block 80: `ext:mechanisms/similarity_scoring/correspondence.py:match_pair`
-- block 81: `ext:mechanisms/similarity_scoring/pipeline.py:StoredObject`
-- block 82: `ext:mechanisms/similarity_scoring/query_weighting.py:query_weights`
-- block 83: `ext:mechanisms/similarity_scoring/recognition.py:ViewGraph`
-- block 84: `ext:mechanisms/similarity_scoring/retrieval.py:STAGE1_CUTOFF`
-- block 85: `caller:mechanisms/attention_memory/attention_wiring.py:31`
-- block 86: `caller:mechanisms/attention_memory/attention_wiring.py:81`
+- block 26: `ext:attention_memory/memory_attention.py:AttentionConfig`
+- block 27: `ext:attention_memory/memory_attention.py:MemoryAttention`
+- block 28: `ext:channels_placemap/continuity.py:build_channel_geometries`
+- block 29: `ext:channels_placemap/placemap.py:build_place_map`
+- block 30: `ext:channels_placemap/placemap_readouts.py:_sig_family`
+- block 31: `ext:channels_placemap/placemap_readouts.py:smoothed_grey_grad`
+- block 32: `ext:channels_placemap/placemap_v2_precompute.py:OBJECT_CORE_FRAC`
+- block 33: `ext:channels_placemap/placemap_v2_precompute.py:PLACE_MIN`
+- block 34: `ext:channels_placemap/placemap_v2_precompute.py:_rgb_to_lab`
+- block 35: `ext:channels_placemap/placemap_v2_precompute.py:_view_precompute`
+- block 36: `ext:consensus/consensus.py:CAUSE_COLOUR_ONLY`
+- block 37: `ext:consensus/consensus.py:CAUSE_LUMINANCE_ONLY`
+- block 38: `ext:consensus/consensus.py:CAUSE_MOTION_ONLY`
+- block 39: `ext:consensus/consensus.py:CAUSE_MULTI`
+- block 40: `ext:consensus/consensus.py:CAUSE_TEXTURE_ONLY`
+- block 41: `ext:consensus/consensus.py:cause_summary`
+- block 42: `ext:consensus/consensus.py:compute_boundary_layers`
+- block 43: `ext:contracts/contracts.py:CHANNELS`
+- block 44: `ext:contracts/contracts.py:Place`
+- block 45: `ext:contracts/contracts.py:PlaceMap`
+- block 46: `ext:contracts/contracts.py:PlaceReadouts`
+- block 47: `ext:contracts/contracts.py:READOUT_DIMS_V1`
+- block 48: `ext:enclosure/enclosure.py:_diffuse_enclosure`
+- block 49: `ext:enclosure/enclosure.py:_enclosure_map`
+- block 50: `ext:figure/figure.py:FigureConfig`
+- block 51: `ext:figure/figure.py:SeedFilterConfig`
+- block 52: `ext:figure/figure.py:TemporalFigurePersistence`
+- block 53: `ext:figure/figure.py:border_appearance_modes`
+- block 54: `ext:figure/figure.py:build_figure`
+- block 55: `ext:figure/figure.py:filter_seed_points`
+- block 56: `ext:figure/figure.py:mask_bbox`
+- block 57: `ext:figure/figure.py:place_capture_rate`
+- block 58: `ext:figure/figure.py:rasterize_depth_order`
+- block 59: `ext:figure/figure.py:seeds_from_points`
+- block 60: `ext:fixed_features/filters.py:linear_grey`
+- block 61: `ext:geometry_3d/camera_adapter.py:CameraTable`
+- block 62: `ext:geometry_3d/camera_adapter.py:build_frame_graph`
+- block 63: `ext:geometry_3d/camera_adapter.py:normalize_scale`
+- block 64: `ext:motion_ego_rigidity/accumulate.py:Evidence`
+- block 65: `ext:motion_ego_rigidity/deform.py:DeformGraph`
+- block 66: `ext:motion_ego_rigidity/deform.py:fit_similarity_2d`
+- block 67: `ext:motion_ego_rigidity/dorsal.py:Flow`
+- block 68: `ext:motion_ego_rigidity/dorsal.py:GlobalMotion`
+- block 69: `ext:motion_ego_rigidity/dorsal.py:MotionField`
+- block 70: `ext:motion_ego_rigidity/dorsal.py:motion_parallax_order`
+- block 71: `ext:motion_ego_rigidity/dorsal.py:tracked`
+- block 72: `ext:motion_ego_rigidity/ego.py:EgoRegime`
+- block 73: `ext:motion_ego_rigidity/ego.py:classify_ego_regime`
+- block 74: `ext:motion_ego_rigidity/fg_split.py:_spread_cells`
+- block 75: `ext:motion_ego_rigidity/fg_split.py:split_bg_fg`
+- block 76: `ext:orchestrator/runner.py:Stage1Runner`
+- block 77: `ext:orchestrator/runner.py:build_tracked_map`
+- block 78: `ext:similarity_scoring/calibration.py:fit_evidence`
+- block 79: `ext:similarity_scoring/correspondence.py:NoCorrespondence`
+- block 80: `ext:similarity_scoring/correspondence.py:match_pair`
+- block 81: `ext:similarity_scoring/pipeline.py:StoredObject`
+- block 82: `ext:similarity_scoring/query_weighting.py:query_weights`
+- block 83: `ext:similarity_scoring/recognition.py:ViewGraph`
+- block 84: `ext:similarity_scoring/retrieval.py:STAGE1_CUTOFF`
+- block 85: `caller:attention_memory/attention_wiring.py:31`
+- block 86: `caller:attention_memory/attention_wiring.py:81`
 - block 87: `__PINS__`
 
-### `mechanisms/diagnostics_eval/__init__.py:1-0`
+### `diagnostics_eval/__init__.py:1-0`
 
 ```python
 
 ```
 
-### `mechanisms/diagnostics_eval/diagnostics.py:1-168`
+### `diagnostics_eval/diagnostics.py:1-168`
 
 ```python
 """Measurement-only diagnostics for Percept6 / M70.
@@ -142,7 +142,7 @@ from math import cos, sin
 
 import numpy as np
 
-from mechanisms.similarity_scoring.retrieval import STAGE1_CUTOFF
+from similarity_scoring.retrieval import STAGE1_CUTOFF
 
 
 def _cosine_z_order(q, c):
@@ -302,7 +302,7 @@ def post_affine_residual_report(pm_a, pm_b, alignment, *, a_matrix=None,
 
 ```
 
-### `mechanisms/diagnostics_eval/evaluation.py:1-664`
+### `diagnostics_eval/evaluation.py:1-664`
 
 ```python
 """Build B3: clean evaluation runner + plain patch-matching BAG baseline.
@@ -331,16 +331,16 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as CT
-import mechanisms.channels_placemap.continuity as CON
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.motifs as MO
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.similarity_scoring.retrieval as RT
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+from contracts.contracts import CHANNELS
+import contracts.contracts as CT
+import channels_placemap.continuity as CON
+import similarity_scoring.correspondence as COR
+import fixed_features.frontend as frontend
+import similarity_scoring.motifs as MO
+import channels_placemap.placemap as PM
+import similarity_scoring.retrieval as RT
+import similarity_scoring.variable_similarity as VS
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
 
 SIZE = 128
 FIT_OBJECTS = ("fit_ellipse", "fit_oval", "fit_square", "fit_triangle",
@@ -739,7 +739,7 @@ def format_table(result: dict) -> str:
 def _cached_view(root, label, vname, shape, pixels, target, edge_mode,
                  colour_constancy, surface_lum_only=True,
                  descriptor_version="v1"):
-    from mechanisms.similarity_scoring.recognition import ViewGraph
+    from similarity_scoring.recognition import ViewGraph
     path = root / f"{label}_{vname}.png"
     Image.fromarray(np.frombuffer(pixels, dtype=np.uint8).reshape(shape)).save(path)
     view = frontend.load_view(path)
@@ -1029,8 +1029,8 @@ spec = importlib.util.spec_from_file_location(
     "build_atoms_fit", ROOT / "scripts" / "build_atoms_fit.py")
 BAF = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(BAF)
-import mechanisms.learned_atoms.fit_artifacts as FA
-import mechanisms.learned_atoms.v3_basis as V3
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.v3_basis as V3
 
 # [Phase 3.3] endpoint-cache compat: /tmp/atoms_endpoints_cache
 # pickles predate the Phase-2 cutover and name the V3 block class
@@ -1408,13 +1408,13 @@ cv2.setNumThreads(1)
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 
-import mechanisms.learned_atoms.fit_artifacts as FA
-import mechanisms.learned_atoms.tracks as tracks
-import mechanisms.learned_atoms.v3_basis as V3
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_readouts import smoothed_grey_grad
-from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
-from mechanisms.similarity_scoring.calibration import fit_evidence
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.tracks as tracks
+import learned_atoms.v3_basis as V3
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_readouts import smoothed_grey_grad
+from channels_placemap.placemap_v2_precompute import _view_precompute
+from similarity_scoring.calibration import fit_evidence
 #: [Part 3] Arm A (placemap v2 readouts + READOUT_SCALES_V2/
 #: READOUT_TEMPERATURE_V2 agreement) deleted with the v2
 #: descriptor; this script fits/evaluates the atoms v3
@@ -1855,7 +1855,7 @@ def _fit_variant_curve(form, d_pos, o_pos, d_neg, o_neg, xf):
     FA.fit_form_curve guards); None when a class is below
     MIN_PAIRS_PER_CURVE or the calibrator returns neutral."""
     import math as _math
-    from mechanisms.similarity_scoring.calibration import fit_evidence as _fe
+    from similarity_scoring.calibration import fit_evidence as _fe
     vp = [(xf(d), o) for d, o in zip(d_pos, o_pos)
           if d is not None and _math.isfinite(float(d))]
     vn = [(xf(d), o) for d, o in zip(d_neg, o_neg)
@@ -2301,7 +2301,7 @@ def referenced_external_symbols(repo, manifest, folder, owned_rels):
         # names mentioned anywhere in owned source (for _text pull-in)
         text_refs.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", sf.text))
     # transitive: parameters/_text.py constants referenced by name
-    trel = "mechanisms/contracts/_text.py"
+    trel = "contracts/_text.py"
     if trel in repo.files and trel not in owned_set:
         tsf = repo.files[trel]
         for nm, rng in tsf.symbols.items():
@@ -2321,7 +2321,7 @@ def caller_snippets(repo, manifest, folder, owned_rels, owned_set):
     for rel in owned_rels:
         importers.update(repo.importers_of(rel))
     importers -= owned_set
-    prio = lambda r: (0 if r == "mechanisms/orchestrator/runner.py" else
+    prio = lambda r: (0 if r == "orchestrator/runner.py" else
                       1 if r.startswith("scripts/inspect") else
                       2 if r.startswith("scripts/") else 3)
     for rel in sorted(importers, key=lambda r: (prio(r), r)):

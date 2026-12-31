@@ -28,10 +28,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as C
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.motion_ego_rigidity.dorsal as dorsal
+from contracts.contracts import CHANNELS
+import contracts.contracts as C
+import similarity_scoring.correspondence as COR
+import motion_ego_rigidity.dorsal as dorsal
 
 
 # ------------------------------------------------------------------ helpers
@@ -103,8 +103,8 @@ def test_binder_module_is_deleted_and_unimported():
     except (ModuleNotFoundError, ValueError):
         found = None
     assert found is None
-    for rel in ("mechanisms/fixed_features/build.py", "mechanisms/fixed_features/cache.py", "mechanisms/fixed_features/v2.py",
-                "mechanisms/similarity_scoring/correspondence.py", "mechanisms/motion_ego_rigidity/dorsal.py"):
+    for rel in ("fixed_features/build.py", "fixed_features/cache.py", "fixed_features/v2.py",
+                "similarity_scoring/correspondence.py", "motion_ego_rigidity/dorsal.py"):
         tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -112,12 +112,12 @@ def test_binder_module_is_deleted_and_unimported():
             elif isinstance(node, ast.ImportFrom):
                 assert node.module is None or "binder" not in node.module, rel
     # frontend provenance still computes with the file gone from the list
-    from mechanisms.fixed_features.cache import frontend_source_digest
+    from fixed_features.cache import frontend_source_digest
     assert frontend_source_digest()
 
 
 def test_build_graph_mints_without_binder_edges():
-    import mechanisms.fixed_features.build as GB
+    import fixed_features.build as GB
     g = GB.build_graph(np.zeros((24, 24, 3), dtype=np.uint8), name="tiny")
     assert g.subgraph.edges == frozenset()
     assert isinstance(g.sigs, dict) and isinstance(g.node_positions, dict)
@@ -229,8 +229,8 @@ def test_folded_attribute_never_claims_a_position(monkeypatch):
     to whichever anchor sorted first.  Behavioral version against the
     live function with a recording ConceptGraph stand-in.
     """
-    import mechanisms.contracts._text as P
-    from mechanisms.fixed_features.build import _remember_position
+    import contracts._text as P
+    from fixed_features.build import _remember_position
 
     class _CG:
         def __init__(self):

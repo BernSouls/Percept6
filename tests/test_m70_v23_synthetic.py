@@ -14,15 +14,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.contracts._text as P
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as C
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.similarity_scoring.correspondence_proposals import _pose_bins_agree, _vote_conflict
-from mechanisms.similarity_scoring.correspondence_refine import _refine
-from mechanisms.similarity_scoring.correspondence_score import _score
+import contracts._text as P
+from contracts.contracts import CHANNELS
+import contracts.contracts as C
+import similarity_scoring.calibration as CAL
+import similarity_scoring.correspondence as COR
+import similarity_scoring.variable_similarity as VS
+from similarity_scoring.correspondence_proposals import _pose_bins_agree, _vote_conflict
+from similarity_scoring.correspondence_refine import _refine
+from similarity_scoring.correspondence_score import _score
 
 
 # ---------------------------------------------------------------- helpers

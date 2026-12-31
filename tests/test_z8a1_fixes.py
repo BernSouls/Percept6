@@ -15,14 +15,14 @@
 import numpy as np
 import pytest
 
-import mechanisms.motion_ego_rigidity.dorsal as dorsal
-from mechanisms.contracts.contracts import CHANNELS, Place, PlaceMap, PlaceReadouts
-from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
-from mechanisms.similarity_scoring.calibration import LLRCurve
-from mechanisms.motion_ego_rigidity.dorsal import Flow, GlobalMotion, MotionField, motion_parallax_order
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.motion_ego_rigidity.ego import EgoObs, EgoRegime
-import mechanisms.orchestrator.runner as _runner_mod
+import motion_ego_rigidity.dorsal as dorsal
+from contracts.contracts import CHANNELS, Place, PlaceMap, PlaceReadouts
+from similarity_scoring.correspondence_score import _unified_channel_sum
+from similarity_scoring.calibration import LLRCurve
+from motion_ego_rigidity.dorsal import Flow, GlobalMotion, MotionField, motion_parallax_order
+import similarity_scoring.query_weighting as QW
+from motion_ego_rigidity.ego import EgoObs, EgoRegime
+import orchestrator.runner as _runner_mod
 
 
 # ------------------------------------------------------------------ #1
@@ -169,7 +169,7 @@ def test_z8a1_3_place_matching_uses_cur_xy():
 
 # ------------------------------------------------------------------ #6
 
-from mechanisms.figure.figure import filter_seed_points
+from figure.figure import filter_seed_points
 
 
 def _border_scene(n_subj=3, n_bord=6):

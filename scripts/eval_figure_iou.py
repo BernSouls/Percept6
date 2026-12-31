@@ -63,10 +63,10 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
-from mechanisms.consensus.consensus import compute_boundary_layers
-from mechanisms.figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
-from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
-from mechanisms.enclosure.enclosure import _enclosure_map
+from consensus.consensus import compute_boundary_layers
+from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
+from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from enclosure.enclosure import _enclosure_map
 
 
 # ----------------------------------------------------------------------
@@ -151,7 +151,7 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
         _bmodes = None
         if image.ndim == 3:
             try:
-                from mechanisms.figure.figure import border_appearance_modes
+                from figure.figure import border_appearance_modes
                 _bmodes = border_appearance_modes(
                     lab_img, shape,
                     SeedFilterConfig(enc_min=float(enc_min)))
@@ -182,7 +182,7 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     # (no parallax/depth-order maps, no static_matched pool --
     # both need live runner state) are documented in the module
     # docstring.
-    from mechanisms.figure.figure import FigureConfig as _FigureConfig
+    from figure.figure import FigureConfig as _FigureConfig
     region = build_figure(
         image, layers, seeds, seed_info=finfo,
         cfg=_FigureConfig(step_l_gate=15.0, shade_l_gate=35.0,
@@ -369,7 +369,7 @@ def seed_oracle_gt(t, ctx):
 def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
     """--trace protocol factory: cold matched-anchor pairs from the
     recorded snapshots (honest regime flags) + temporal persistence."""
-    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
+    from attention_memory.memory_attention import AttentionConfig, MemoryAttention
 
     def seed_trace(t, ctx):
         persist = ctx["persist"]

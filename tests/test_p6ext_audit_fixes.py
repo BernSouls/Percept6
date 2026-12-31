@@ -11,12 +11,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import numpy as np
 
-import mechanisms.orchestrator.runner as Rmod
-from mechanisms.consensus.consensus import compute_boundary_layers
-from mechanisms.figure.figure import TemporalFigurePersistence, _norm01_lum, build_figure
-from mechanisms.enclosure.enclosure import _enclosure_map
-from mechanisms.orchestrator.runner import Stage1Runner
-from mechanisms.motion_ego_rigidity.tracking_view import tracked_view_input
+import orchestrator.runner as Rmod
+from consensus.consensus import compute_boundary_layers
+from figure.figure import TemporalFigurePersistence, _norm01_lum, build_figure
+from enclosure.enclosure import _enclosure_map
+from orchestrator.runner import Stage1Runner
+from motion_ego_rigidity.tracking_view import tracked_view_input
 
 IMG = np.zeros((128, 128, 3), np.uint8)
 
@@ -71,12 +71,12 @@ def test_scale_helpers_dark_uint8_and_float01_agree():
 
 
 def test_enclosure_colour_fallback_is_2d(monkeypatch):
-    import mechanisms.figure.figure as F
+    import figure.figure as F
     rgb = np.zeros((20, 20, 3), np.float64)
     rgb[:, 10:] = 0.8
     layers = compute_boundary_layers(
         (rgb * 255).astype(np.uint8))
-    import mechanisms.enclosure.enclosure as _enc_mod
+    import enclosure.enclosure as _enc_mod
     monkeypatch.setattr(_enc_mod, "planes_from_rgb", lambda *a, **k: None)
     interior, signed = _enclosure_map(rgb, True, layers)
     assert interior.shape == (20, 20)
@@ -180,7 +180,7 @@ def test_step_frame_nan_bg_row():
 
 # ------------------------------------------------- 4 under-cued slot 0
 def _pairscore(cues, median):
-    from mechanisms.attention_memory.memory_attention import ALL_CUES, PairScore
+    from attention_memory.memory_attention import ALL_CUES, PairScore
     cs = {c: None for c in ALL_CUES}
     cs.update(cues)
     avail = [v for v in cs.values() if v is not None]
@@ -191,7 +191,7 @@ def _pairscore(cues, median):
 
 
 def test_verify_undercued_slot0_cannot_veto():
-    from mechanisms.attention_memory.memory_attention import ALL_CUES, AttentionConfig, MemoryAttention
+    from attention_memory.memory_attention import ALL_CUES, AttentionConfig, MemoryAttention
     attn = MemoryAttention(AttentionConfig())
     snap = NS(gated=True)
     attn._bank = [snap, snap]
@@ -330,7 +330,7 @@ def test_greedy_assignment_nan_row_cannot_steal_place():
     # A NaN distance compares False against every radius, so a
     # non-finite pred row entered the competition and could claim
     # a place ahead of the finite row that should win it.
-    from mechanisms.orchestrator.runner import greedy_place_assignment
+    from orchestrator.runner import greedy_place_assignment
     pred = np.array([[np.nan, np.nan], [10.0, 10.0]])
     anchors = [np.array([10.0, 10.0]), np.array([50.0, 50.0])]
     assert greedy_place_assignment(pred, anchors, radius=30.0) == {1: 0}

@@ -1,4 +1,4 @@
-### caller `mechanisms/motion_ego_rigidity/dorsal.py:601-629` (references `CameraPose`)
+### caller `motion_ego_rigidity/dorsal.py:601-629` (references `CameraPose`)
 
 ```python
     if not (isfinite(e) and isfinite(a)):
@@ -32,7 +32,7 @@ def orbit_depth(map_a, map_b, alignment, view_a, view_b, *, sigma_px=.5,
     if not (all(map(isfinite, (sigma_px, min_sin_angle, max_rigidity_px))) and
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence.py:135-163` (references `filter_candidates`)
+### caller `similarity_scoring/correspondence.py:135-163` (references `filter_candidates`)
 
 ```python
     collapsed channel cannot veto proposals), ``"linear"`` (plain channel
@@ -66,7 +66,7 @@ def orbit_depth(map_a, map_b, alignment, view_a, view_b, *, sigma_px=.5,
       multiplied into the similarity.
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence.py:227-255` (references `filter_candidates`)
+### caller `similarity_scoring/correspondence.py:227-255` (references `filter_candidates`)
 
 ```python
     if channel_fuse_mode not in ("tukey", "linear"):
@@ -94,13 +94,13 @@ def orbit_depth(map_a, map_b, alignment, view_a, view_b, *, sigma_px=.5,
         _pw = float(pose_band_width_extent_frac)
         if not (math.isfinite(_pw) and _pw >= 0.0):
             raise ValueError("pose_band_width_extent_frac must be finite >= 0")
-        import mechanisms.geometry_3d.bundle3d as _B3D
+        import geometry_3d.bundle3d as _B3D
         #: [Build M] validate via the resolver: elev-azim tags take the
         #: verbatim legacy path; CameraPose / raw SO(3) matrices are
         #: accepted directly (opaque IDs only via CameraPose).
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence.py:400-428` (references `filter_candidates`)
+### caller `similarity_scoring/correspondence.py:400-428` (references `filter_candidates`)
 
 ```python
     #: [Part 3] v2 COLOUR abstention masks deleted with v2: v1 has no

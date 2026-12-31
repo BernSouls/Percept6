@@ -5,17 +5,17 @@ import pytest
 
 
 def _snapshot():
-    import mechanisms.contracts._text as P
-    import mechanisms.contracts.keypoint_classes as KPC
+    import contracts._text as P
+    import contracts.keypoint_classes as KPC
 
-    import mechanisms.fixed_features.recipe as recipe
+    import fixed_features.recipe as recipe
 
     return dict(vars(P)), dict(KPC.REGISTRATIONS), recipe._RECIPE_COOKED
 
 
 def _restore(saved, saved_regs, recipe_cooked):
-    import mechanisms.contracts._text as P
-    import mechanisms.contracts.keypoint_classes as KPC
+    import contracts._text as P
+    import contracts.keypoint_classes as KPC
 
     for k in [k for k in vars(P) if k not in saved]:
         try:
@@ -26,7 +26,7 @@ def _restore(saved, saved_regs, recipe_cooked):
         setattr(P, k, v)
     KPC.REGISTRATIONS.clear()
     KPC.REGISTRATIONS.update(saved_regs)
-    import mechanisms.fixed_features.recipe as recipe
+    import fixed_features.recipe as recipe
 
     recipe._RECIPE_COOKED = recipe_cooked
 

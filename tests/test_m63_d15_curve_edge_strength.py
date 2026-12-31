@@ -16,10 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-import mechanisms.contracts._text as P
-from mechanisms.contracts.types import Detection, TypedSignature, EdgeType
-from mechanisms.contracts.concept_graph import ConceptGraph
-import mechanisms.fixed_features.v4 as V4
+import contracts._text as P
+from contracts.types import Detection, TypedSignature, EdgeType
+from contracts.concept_graph import ConceptGraph
+import fixed_features.v4 as V4
 
 
 def _contour_det(k, alpha):
@@ -40,8 +40,8 @@ def test_fresh_edge_with_pending_signal_links_the_chain():
     a_det = _contour_det("cA", "anchorA")
     b_det = _contour_det("cB", "anchorB")
     #: use the EXACT hash the step computes, so the edge lands on the nodes the step walks
-    from mechanisms.contracts.hashing import _node_signature_hash
-    from mechanisms.contracts.place_key import salted_sig_hash
+    from contracts.hashing import _node_signature_hash
+    from contracts.place_key import salted_sig_hash
     na = cg.get_or_create_pattern_node(
         a_det.k, salted_sig_hash(a_det.k, _node_signature_hash(a_det.sigma), a_det.alpha),
         signature=a_det.sigma)

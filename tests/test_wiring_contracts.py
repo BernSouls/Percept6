@@ -5,8 +5,8 @@ Pins the docs/mechanisms/ layout produced by Stage 1:
     ATTACH_LIST.txt and CONTEXT_BUNDLE* files;
   * every live .py outside tests/ has exactly one primary owner
     in docs/mechanisms/manifest.json (package-marker allowlist);
-  * former matching/ packages (now under mechanisms/, incl.
-    mechanisms/learned_atoms/) stay cv2-free;
+  * former matching/ packages (now flat top-level packages,
+    incl. learned_atoms/) stay cv2-free;
   * a frozen reverse-import baseline: passes today, fails when a
     NEW forbidden cross-folder import appears;
   * scripts/build_wiring_bundles.py --check exits 0.
@@ -114,24 +114,10 @@ KNOWN_BACK_EDGES_TO_FIX = {
 FORBIDDEN_BASELINE = ALLOWED_LAYER_EDGES | KNOWN_BACK_EDGES_TO_FIX
 
 
-ALLOWLIST = {
-    # Phase-2 cutover: package marker + minimum shims serving the 9
-    # untouched foreign legacy files (see docs/mechanisms manifest).
-    "mechanisms/__init__.py",
-    "parameters/__init__.py",
-    "parameters/_text.py",
-    "core/__init__.py",
-    "core/hashing.py",
-    "core/registries.py",
-    "core/types.py",
-    "core/quantize.py",
-    "core/population.py",
-    "lenses/base.py",
-    "lenses/derived_common.py",
-    "perception/chain_polylines.py",
-    "perception/filters.py",
-    "perception/noise_floor.py",
-}
+ALLOWLIST = set()
+# Final flatten: every live .py is manifest-owned; the 13 Phase-2
+# forwarding shims and the mechanisms/ wrapper are gone, so the
+# allowlist is empty.  Package __init__.py files are owned entries.
 
 
 def _manifest():
@@ -216,13 +202,13 @@ def test_every_live_py_owned_exactly_once():
         f"owned but not live: {sorted(set(owner) - live)}"
 
 
-# Phase-2 cutover: every package that received former matching/ files
-# (incl. mechanisms/learned_atoms/, ex matching/atoms/) stays cv2-free.
-CV2_BAN_DIRS = ("mechanisms/learned_atoms", "mechanisms/contracts",
-                "mechanisms/fixed_features", "mechanisms/motion_ego_rigidity",
-                "mechanisms/channels_placemap", "mechanisms/similarity_scoring",
-                "mechanisms/attention_memory", "mechanisms/geometry_3d",
-                "mechanisms/diagnostics_eval")
+# Every package that received former matching/ files
+# (incl. learned_atoms/, ex matching/atoms/) stays cv2-free.
+CV2_BAN_DIRS = ("learned_atoms", "contracts",
+                "fixed_features", "motion_ego_rigidity",
+                "channels_placemap", "similarity_scoring",
+                "attention_memory", "geometry_3d",
+                "diagnostics_eval")
 
 
 def test_matching_has_zero_cv2_imports():

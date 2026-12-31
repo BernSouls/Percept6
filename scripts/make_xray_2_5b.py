@@ -23,7 +23,7 @@ spec = importlib.util.spec_from_file_location(
     "build_atoms_fit", ROOT / "scripts" / "build_atoms_fit.py")
 BAF = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(BAF)
-import mechanisms.learned_atoms.fit_artifacts as FA
+import learned_atoms.fit_artifacts as FA
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402

@@ -19,7 +19,7 @@ import math
 import numpy as np
 import pytest
 
-from mechanisms.contracts.registries import CIRCULAR_CYCLE_LENGTHS, CONSTITUTIONAL_RANGES, POPULATION_AXES, POPULATION_SLOTS, population_from_values
+from contracts.registries import CIRCULAR_CYCLE_LENGTHS, CONSTITUTIONAL_RANGES, POPULATION_AXES, POPULATION_SLOTS, population_from_values
 
 
 def _ramp(h=64, w=64, level=0.5, contrast=0.2, horizontal=False):

@@ -34,11 +34,11 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT]
 
-import mechanisms.contracts._text as P
-import mechanisms.contracts.registries as R
-from mechanisms.contracts.population import validate_population
-from mechanisms.contracts.types import TypedSignature
-from mechanisms.contracts.types import TypedSignature as _TS
+import contracts._text as P
+import contracts.registries as R
+from contracts.population import validate_population
+from contracts.types import TypedSignature
+from contracts.types import TypedSignature as _TS
 
 
 @pytest.fixture(autouse=True)
@@ -96,7 +96,7 @@ def test_the_orientation_axis_is_the_registered_cycle():
 
 
 def test_the_log_slot_names_the_emitters_own_bin():
-    from mechanisms.fixed_features.base import _q_log_unsigned
+    from fixed_features.base import _q_log_unsigned
     spec = R.POPULATION_SLOTS["TEXTURE"][0]
     assert spec.quantiser == "log_floor"
     bad = [(v, R.quantise(spec, v), _q_log_unsigned(v, max_bins=spec.n_bins))

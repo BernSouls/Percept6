@@ -14,9 +14,9 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mechanisms.attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, PlaceSnapshot, snapshot_richness
-from mechanisms.orchestrator.runner import Stage1Runner, greedy_place_assignment
-from mechanisms.motion_ego_rigidity.tracking_view import tracked_view_input
+from attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, PlaceSnapshot, snapshot_richness
+from orchestrator.runner import Stage1Runner, greedy_place_assignment
+from motion_ego_rigidity.tracking_view import tracked_view_input
 
 
 # ------------------------------------------------------------------- F1
@@ -161,10 +161,10 @@ def test_f11_all_abstained_colour_term_zero():
 # --------------------------------------------------------------- F7 + F14
 def _scene_runner(**flags):
     from test_z9_phase3 import _disc_scene, _harness_profile
-    import mechanisms.channels_placemap.placemap as PM
-    from mechanisms.channels_placemap.continuity import build_channel_geometries
-    from mechanisms.similarity_scoring.recognition import ViewGraph
-    from mechanisms.similarity_scoring.pipeline import StoredObject
+    import channels_placemap.placemap as PM
+    from channels_placemap.continuity import build_channel_geometries
+    from similarity_scoring.recognition import ViewGraph
+    from similarity_scoring.pipeline import StoredObject
     img, fv = _disc_scene()
     pm_s = PM.build_place_map("unused", view_id="stored:0",
                               object_id="obj1", view_input=fv,

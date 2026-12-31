@@ -8,24 +8,24 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import mechanisms.contracts._text as P
-from mechanisms.contracts.population import PopAxis, _wrapped_bin_distance, soft_bump_bins
-from mechanisms.contracts.population_distance import AxisUnit, _is_uniform, population_distance
-from mechanisms.contracts.quantize import carrier_to_tangent
-from mechanisms.contracts.registries import ABSENT, POPULATION_SLOTS, get_population_axes, population_from_values
-from mechanisms.contracts.schema import U30_EDGE_UNIT_TABLE, UNKNOWN
-from mechanisms.contracts.types import Detection, EdgeType, TypedSignature
-from mechanisms.fixed_features.v2 import JunctionLens
-from mechanisms.fixed_features.v4 import CurveComplexLens
-from mechanisms.contours_ownership.chain_polylines import signed_curvature_sequence
-from perception.contour_peak import (
+import contracts._text as P
+from contracts.population import PopAxis, _wrapped_bin_distance, soft_bump_bins
+from contracts.population_distance import AxisUnit, _is_uniform, population_distance
+from contracts.quantize import carrier_to_tangent
+from contracts.registries import ABSENT, POPULATION_SLOTS, get_population_axes, population_from_values
+from contracts.schema import U30_EDGE_UNIT_TABLE, UNKNOWN
+from contracts.types import Detection, EdgeType, TypedSignature
+from fixed_features.v2 import JunctionLens
+from fixed_features.v4 import CurveComplexLens
+from contours_ownership.chain_polylines import signed_curvature_sequence
+from contours_ownership.contour_peak import (
     BEND_CLIP,
     CURV_CLIP,
     build_peak_population,
     _signed_center,
     _unsigned_center,
 )
-from mechanisms.fixed_features.rich import compute_texture_rich
+from fixed_features.rich import compute_texture_rich
 
 
 def test_unknown_sentinel_does_not_collide_with_edge_containment_side_keys():
@@ -180,7 +180,7 @@ def test_curve_complex_template_hits_skip_absent_sequence_slots():
 
 
 def test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize():
-    from mechanisms.fixed_features.keypoints import Keypoint, _front_end_scale_px, detect, signature_of
+    from fixed_features.keypoints import Keypoint, _front_end_scale_px, detect, signature_of
     fe_small = _front_end_scale_px(128, 128)
     fe_big = _front_end_scale_px(256, 256)
     assert fe_big == pytest.approx(2.0 * fe_small, rel=1e-6)
@@ -203,7 +203,7 @@ def test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize():
 
 
 def test_carrier_to_tangent_matches_gabor_bar_axis():
-    from mechanisms.fixed_features.filters import _gabor_kernel
+    from fixed_features.filters import _gabor_kernel
     size = 45
     yy, xx = np.mgrid[-(size // 2):size // 2 + 1,
                       -(size // 2):size // 2 + 1]
@@ -230,7 +230,7 @@ def test_build_graph_mints_nodes_without_binder_edges():
     """Build G: build_graph runs with NO binder -- pattern nodes and
     signatures are minted, subgraph.edges is empty (the binder's typed
     edges were never consumed by matching/m70)."""
-    import mechanisms.fixed_features.build as GB
+    import fixed_features.build as GB
 
     img = np.zeros((24, 24, 3), dtype=np.uint8)
     g = GB.build_graph(img, name="tiny", record_co_located=False, n_steps=1)

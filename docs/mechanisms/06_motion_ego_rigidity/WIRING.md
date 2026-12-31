@@ -7,18 +7,18 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `mechanisms/motion_ego_rigidity/dorsal.py` | 1430 | `analyze(pm, field)` :885, `common_fate_fg_weights` :1333, `occlusion_order_cue` :1245, `motion_parallax_order` :1083, `looming_scale_cue` :1200, `_rigidity_split` :749 |
-| `mechanisms/motion_ego_rigidity/ego.py` | 299 | `estimate_ego` :11 (L0 background motion), `classify_ego_regime` :153, `EgoRegime` :56 |
-| `mechanisms/motion_ego_rigidity/deform.py` | 397 | `fit_similarity_2d` :82 (THE similarity fitter, used everywhere), `DeformGraph` :108 |
-| `mechanisms/motion_ego_rigidity/fg_split.py` | 183 | `split_bg_fg` :100 — **canonical** bg/fg track splitter |
-| `mechanisms/motion_ego_rigidity/rigidity.py` | 337 | `rigidity_2d_test` :248, `rigidity_test` :61, `seam_test` :102, `reference_cov` :11 |
-| `mechanisms/motion_ego_rigidity/accumulate.py` | 57 | `Evidence` :4 (epoch evidence accumulation) |
-| `mechanisms/motion_ego_rigidity/keyframe.py` | 269 | `KeyframeController` :175, `Lifecycle` :22, `TopDownBelief` :146 |
-| `mechanisms/motion_ego_rigidity/projectors.py` | 112 | `Pinhole` :6, `Ortho` :23, `fit_pose` :57 (x-ref from 10_geometry_3d) |
-| `mechanisms/motion_ego_rigidity/stage0b.py` | 54 | `two_predictions` :5, `projection_test` :15 |
-| `mechanisms/motion_ego_rigidity/views.py` | 107 | `ViewBins` :12, `PatchMap` :60, `NoveltyLedger` :82 |
-| `mechanisms/motion_ego_rigidity/tracking_view.py` (Step 2) | 428 | `tracked_view_input` :59-428 + `_restrict_mechanisms.fixed_features_nodes` :21 — B1 capped borrowing/ego/stale-sidecar propagation, B2 colour-continuity proposals (`mechanisms.fixed_features.b2_proposers`) |
-| `mechanisms/motion_ego_rigidity/ego_cohort.py` (Step 2) | 83 | `_ego_similarity_2d` :13-27 (≥3 finite pairs else None), `_epoch_order` :30, `_founding_cohort` :41-83 |
+| `motion_ego_rigidity/dorsal.py` | 1430 | `analyze(pm, field)` :885, `common_fate_fg_weights` :1333, `occlusion_order_cue` :1245, `motion_parallax_order` :1083, `looming_scale_cue` :1200, `_rigidity_split` :749 |
+| `motion_ego_rigidity/ego.py` | 299 | `estimate_ego` :11 (L0 background motion), `classify_ego_regime` :153, `EgoRegime` :56 |
+| `motion_ego_rigidity/deform.py` | 397 | `fit_similarity_2d` :82 (THE similarity fitter, used everywhere), `DeformGraph` :108 |
+| `motion_ego_rigidity/fg_split.py` | 183 | `split_bg_fg` :100 — **canonical** bg/fg track splitter |
+| `motion_ego_rigidity/rigidity.py` | 337 | `rigidity_2d_test` :248, `rigidity_test` :61, `seam_test` :102, `reference_cov` :11 |
+| `motion_ego_rigidity/accumulate.py` | 57 | `Evidence` :4 (epoch evidence accumulation) |
+| `motion_ego_rigidity/keyframe.py` | 269 | `KeyframeController` :175, `Lifecycle` :22, `TopDownBelief` :146 |
+| `motion_ego_rigidity/projectors.py` | 112 | `Pinhole` :6, `Ortho` :23, `fit_pose` :57 (x-ref from 10_geometry_3d) |
+| `motion_ego_rigidity/stage0b.py` | 54 | `two_predictions` :5, `projection_test` :15 |
+| `motion_ego_rigidity/views.py` | 107 | `ViewBins` :12, `PatchMap` :60, `NoveltyLedger` :82 |
+| `motion_ego_rigidity/tracking_view.py` (Step 2) | 428 | `tracked_view_input` :59-428 + `_restrict_fixed_features_nodes` :21 — B1 capped borrowing/ego/stale-sidecar propagation, B2 colour-continuity proposals (`fixed_features.b2_proposers`) |
+| `motion_ego_rigidity/ego_cohort.py` (Step 2) | 83 | `_ego_similarity_2d` :13-27 (≥3 finite pairs else None), `_epoch_order` :30, `_founding_cohort` :41-83 |
 | (runner re-exports `_ego_similarity_2d`/`_founding_cohort`/`tracked_view_input` — import paths unchanged) | | |
 
 ## Purpose & 3-State Semantics

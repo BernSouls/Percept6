@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def test_the_class_is_registered_with_the_kernel_it_will_be_compared_by():
-    from mechanisms.contracts.registries import POPULATION_SLOTS, POPULATION_AXES, CONSTITUTIONAL_RANGES, CIRCULAR_CYCLE_LENGTHS, DENSE_FIELD_CHROMA_CLASS
+    from contracts.registries import POPULATION_SLOTS, POPULATION_AXES, CONSTITUTIONAL_RANGES, CIRCULAR_CYCLE_LENGTHS, DENSE_FIELD_CHROMA_CLASS
     assert len(POPULATION_SLOTS[DENSE_FIELD_CHROMA_CLASS]) == 2
     assert len(POPULATION_AXES[DENSE_FIELD_CHROMA_CLASS]) == 2
     assert DENSE_FIELD_CHROMA_CLASS in CONSTITUTIONAL_RANGES

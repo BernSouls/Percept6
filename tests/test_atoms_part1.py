@@ -17,12 +17,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import pytest
 
-from mechanisms.learned_atoms import learned_atoms
-import mechanisms.learned_atoms.v3_basis as V3
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_readouts import smoothed_grey_grad
-from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
-from mechanisms.contracts.contracts import Place
+from learned_atoms import learned_atoms
+import learned_atoms.v3_basis as V3
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_readouts import smoothed_grey_grad
+from channels_placemap.placemap_v2_precompute import _view_precompute
+from contracts.contracts import Place
 
 FIXTURE = Path(__file__).parent / "fixtures" / "v2_golden.json"
 SR = 6.0
@@ -333,9 +333,9 @@ def _forms_of(grey, rgb, anchor, radius):
 
 # ------------------------------------------------------- 8 no cv2 here
 def test_zero_cv2_in_atoms_package():
-    atoms_dir = Path(__file__).parent.parent / "mechanisms" / "learned_atoms"
+    atoms_dir = Path(__file__).parent.parent / "learned_atoms"
     mouths = sorted(atoms_dir.glob("*.py"))
-    assert mouths, "mechanisms/learned_atoms must contain the v3 basis module"
+    assert mouths, "learned_atoms must contain the v3 basis module"
     for p in mouths:
         assert "cv2" not in p.read_text(), \
             f"{p.name} must not reference cv2 (scripts-only)"

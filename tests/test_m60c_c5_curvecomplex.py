@@ -30,8 +30,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.contracts._text as P
-from mechanisms.fixed_features.v4 import _member_anchor
+import contracts._text as P
+from fixed_features.v4 import _member_anchor
 
 
 def test_the_anchor_is_unwrapped_from_the_role_tuple():

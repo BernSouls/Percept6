@@ -16,9 +16,9 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-import mechanisms.geometry_3d.bundle3d as B3D
-import mechanisms.contracts.contracts as C
-from mechanisms.geometry_3d.camera_adapter import CameraPose, CameraTable, build_frame_graph, normalize_scale, quaternion_to_R, validate_rotation
+import geometry_3d.bundle3d as B3D
+import contracts.contracts as C
+from geometry_3d.camera_adapter import CameraPose, CameraTable, build_frame_graph, normalize_scale, quaternion_to_R, validate_rotation
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -113,7 +113,7 @@ def _orbit_pair(k_star=10, offset_px=6.0):
 
 
 def _synthetic_llr_profile():
-    from mechanisms.similarity_scoring.calibration import COVERAGE_CHANNEL, COVERAGE_RELATION, DUSTBIN_CHANNEL, DUSTBIN_RELATION, LLRCurve
+    from similarity_scoring.calibration import COVERAGE_CHANNEL, COVERAGE_RELATION, DUSTBIN_CHANNEL, DUSTBIN_RELATION, LLRCurve
     edges = (0.0, 0.15, 0.30, 0.45, 0.60, 1.0)
     support = (50,) * 5
     return {
@@ -179,7 +179,7 @@ def test_filter_candidates_equivalence():
 
 
 def test_orbit_depth_equivalence_and_arbitrary_pose():
-    import mechanisms.motion_ego_rigidity.dorsal as DOR
+    import motion_ego_rigidity.dorsal as DOR
     rng = np.random.default_rng(4)
     X = np.column_stack([rng.uniform(-30, 30, 14),
                          rng.uniform(-25, 25, 14),
@@ -228,7 +228,7 @@ def test_orbit_depth_equivalence_and_arbitrary_pose():
 
 
 def test_match_pair_pose_known_camera_pose_gate():
-    import mechanisms.similarity_scoring.correspondence as COR
+    import similarity_scoring.correspondence as COR
     pm_a, pm_b, distractor_pid, _R = _orbit_pair()
     prof = _synthetic_llr_profile()
     r_tag = COR.match_pair(pm_a, pm_b, llr_profile=prof,
@@ -429,8 +429,8 @@ def test_frame_graph_band_and_determinism():
 
 # ------------------------------------------------------------------- e2e
 def test_end_to_end_synthetic_scene():
-    import mechanisms.motion_ego_rigidity.dorsal as DOR
-    import mechanisms.geometry_3d.verify3d as V3
+    import motion_ego_rigidity.dorsal as DOR
+    import geometry_3d.verify3d as V3
     rng = np.random.default_rng(9)
     X = np.column_stack([rng.uniform(-28, 28, 16),
                          rng.uniform(-24, 24, 16),
@@ -561,7 +561,7 @@ def test_hygiene_invariants():
     #: [Part 3] v1 temps only (V2 table deleted); V2 name absent.
     assert C.READOUT_TEMPERATURE["STRUCTURE"] == 0.3593578805181601
     assert not hasattr(C, "READOUT_TEMPERATURE_V2")
-    v3d = (ROOT / "mechanisms" / "geometry_3d" / "verify3d.py").read_text()
+    v3d = (ROOT / "geometry_3d" / "verify3d.py").read_text()
     assert "camera_adapter" not in v3d
     assert "_degrees" not in v3d
     assert "CameraTable" not in v3d

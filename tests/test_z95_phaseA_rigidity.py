@@ -18,7 +18,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from mechanisms.motion_ego_rigidity.rigidity import Persist, _affine_cost, rigidity_2d_test
+from motion_ego_rigidity.rigidity import Persist, _affine_cost, rigidity_2d_test
 
 SIGMA = 2.0
 

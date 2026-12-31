@@ -1,11 +1,11 @@
 # ATTACH_LIST for 07_channels_placemap — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
-mechanisms/channels_placemap/__init__.py
-mechanisms/channels_placemap/continuity.py
-mechanisms/channels_placemap/placemap.py
-mechanisms/channels_placemap/placemap_frame.py
-mechanisms/channels_placemap/placemap_readouts.py
-mechanisms/channels_placemap/placemap_v2_precompute.py
+channels_placemap/__init__.py
+channels_placemap/continuity.py
+channels_placemap/placemap.py
+channels_placemap/placemap_frame.py
+channels_placemap/placemap_readouts.py
+channels_placemap/placemap_v2_precompute.py
 tests/dense_harness.py
 tests/test_atoms_part1.py
 tests/test_atoms_part2.py
@@ -37,6 +37,7 @@ tests/test_extended_representations.py
 tests/test_l11_l13_l15a_flags.py
 tests/test_l7_l8_l9_l15b_flags.py
 tests/test_lenses_audit_fixes.py
+tests/test_m37_mission.py
 tests/test_m57_endstop_strength.py
 tests/test_m57_polarity_split.py
 tests/test_m57_scale_invariance.py
@@ -46,6 +47,7 @@ tests/test_m63_d14_elongation_arm.py
 tests/test_m63_d15_curve_edge_strength.py
 tests/test_m63_p0_chroma_wiring.py
 tests/test_m64_phase2_2_chroma_polarity.py
+tests/test_m64c_c5_mask_isolation.py
 tests/test_m70_audit_fixes.py
 tests/test_m70_continuity.py
 tests/test_m70_contracts.py

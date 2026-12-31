@@ -8,9 +8,9 @@ sys.path.insert(0, str(ROOT))
 
 
 import numpy as np
-import mechanisms.contracts._text as P
-from mechanisms.contracts.registries import ABSENT
-from mechanisms.fixed_features.base import LensExecutor
+import contracts._text as P
+from contracts.registries import ABSENT
+from fixed_features.base import LensExecutor
 
 
 class _MockS:

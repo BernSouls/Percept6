@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-from mechanisms.contracts.schema import edge_params, edge_quantise
-from mechanisms.contracts.schema import UNKNOWN
+from contracts.schema import edge_params, edge_quantise
+from contracts.schema import UNKNOWN
 
 
 def test_unmeasured_texture_diff_is_unknown_not_zero():

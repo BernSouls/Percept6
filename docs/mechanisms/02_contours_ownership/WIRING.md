@@ -6,16 +6,16 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `perception/contour_field.py` | 1926 | continuous V1/V2/V4 contour field: `field_from_luminance` :1608, `integration_field` :838, `extract_peaks` :1244; replaces shock-mechanisms.fixed_features `contours.py` |
-| `perception/contour_peak.py` | 409 | `peaks_to_contour_peak_detections` :198 (`K_PEAK='CONTOUR_PEAK'` :35) |
-| `perception/contour_structure.py` | 729 | tracing/structure moved verbatim from old `contours.py` (shim re-export) |
-| `mechanisms/contours_ownership/chain_formation.py` | 2708 | `form_chains` :2541 sole public entry; bridges `_find_bridges` :2386, junction split `_apply_junction_split` :1902 |
-| `mechanisms/contours_ownership/chain_flanks.py` | 595 | per-member flank fields: `chain_flank_fields` :407, `planes_from_rgb` :107 |
-| `mechanisms/contours_ownership/chain_polylines.py` | 611 | ordered polylines from PEAK_CHAINs: `chain_polyline_for_detection` :498 |
-| `mechanisms/contours_ownership/complex_links.py` | 203 | CurveComplex link rule: `group` :101, `link_evidence` :88 |
-| `mechanisms/contours_ownership/ownership.py` | ~260 | signed ownership decode: `ownership_signed` :67, `ownership_strength` :187, deadzone :184 |
-| `mechanisms/contours_ownership/fragment_ownership.py` | ~700 | fragment-level log-odds ownership (BO weights/calibration) |
-| `perception/depth.py` | — | depth cues feeding ownership/3D consumers |
+| `contours_ownership/contour_field.py` | 1926 | continuous V1/V2/V4 contour field: `field_from_luminance` :1608, `integration_field` :838, `extract_peaks` :1244; replaces shock-fixed_features `contours.py` |
+| `contours_ownership/contour_peak.py` | 409 | `peaks_to_contour_peak_detections` :198 (`K_PEAK='CONTOUR_PEAK'` :35) |
+| `contours_ownership/contour_structure.py` | 729 | tracing/structure moved verbatim from old `contours.py` (shim re-export) |
+| `contours_ownership/chain_formation.py` | 2708 | `form_chains` :2541 sole public entry; bridges `_find_bridges` :2386, junction split `_apply_junction_split` :1902 |
+| `contours_ownership/chain_flanks.py` | 595 | per-member flank fields: `chain_flank_fields` :407, `planes_from_rgb` :107 |
+| `contours_ownership/chain_polylines.py` | 611 | ordered polylines from PEAK_CHAINs: `chain_polyline_for_detection` :498 |
+| `contours_ownership/complex_links.py` | 203 | CurveComplex link rule: `group` :101, `link_evidence` :88 |
+| `contours_ownership/ownership.py` | ~260 | signed ownership decode: `ownership_signed` :67, `ownership_strength` :187, deadzone :184 |
+| `contours_ownership/fragment_ownership.py` | ~700 | fragment-level log-odds ownership (BO weights/calibration) |
+| `contours_ownership/depth.py` | — | depth cues feeding ownership/3D consumers |
 
 ## Purpose & 3-State Semantics
 
@@ -24,7 +24,7 @@ Turns the integration field into **contours, chains, and side-ownership claims**
 - **YES**: peak above integration floor; chain linked; ownership side claimed with |strength| > deadzone.
 - **NO**: measured absence — sub-floor peak (no detection), end-stopped link rejected, ownership *negative* evidence.
 - **CAN'T-TELL**: the ownership deadzone is explicit and load-bearing: `SIGNED_DEADZONE = 1.0/BO_BINS` = 0.125 (`ownership.py:184`), and the decode is deliberately offset so "true 0.0 decodes to +1/BO_BINS, so 'no claim' is not readable as exactly zero" (:181,:239). **Testing `== 0.0` here is a known trap.**
-- ⚠ **Abstain collapses**: `contour_peak._num(value, default)` :91 substitutes defaults for missing peak fields — a missing curvature reads as the default bin, indistinguishable downstream from a measured one. `complex_links.group` replaces the old temporal-EMA weight (0.0 on first presentation → every complex a singleton; with weight available → one complex swallowed the mechanisms.fixed_features) with one-step geometry (:1-7 docstring) — correct, but means link quality is now presentation-1 geometry only.
+- ⚠ **Abstain collapses**: `contour_peak._num(value, default)` :91 substitutes defaults for missing peak fields — a missing curvature reads as the default bin, indistinguishable downstream from a measured one. `complex_links.group` replaces the old temporal-EMA weight (0.0 on first presentation → every complex a singleton; with weight available → one complex swallowed the fixed_features) with one-step geometry (:1-7 docstring) — correct, but means link quality is now presentation-1 geometry only.
 
 ## Input Signals
 
@@ -62,10 +62,10 @@ No veto/write-back out of this folder. The end-stop claim map inside `form_chain
 
 ## Known Bugs, Legacy & Compromises
 
-- **Shock-mechanisms.fixed_features legacy**: `contour_structure.py` is verbatim-moved `contours.py` content kept import-compatible via shim; `contour_field.py` replaces it for peaks. Two contour world-models coexist — know which one your consumer reads.
+- **Shock-fixed_features legacy**: `contour_structure.py` is verbatim-moved `contours.py` content kept import-compatible via shim; `contour_field.py` replaces it for peaks. Two contour world-models coexist — know which one your consumer reads.
 - **Border blind band**: `_PEAK_BORDER_MARGIN_PX=16` (`contour_field.py:332`) — contours near frame edges structurally absent.
 - **Segmenter-path emptiness** (`chain_flanks.py` docstring): the old region-anchor pathway "is empty on this tree (`entity_indices` is 0 on every image)" — flank fields replaced it; any surviving region-anchor consumer reads zeros.
-- **EMA link rule retired** (`complex_links.py`): temporal weight caused singleton→swallow-mechanisms.fixed_features extremes; geometry-only now.
+- **EMA link rule retired** (`complex_links.py`): temporal weight caused singleton→swallow-fixed_features extremes; geometry-only now.
 - `_num` default substitution (`contour_peak.py:91`) masks missing peak fields as measured values.
 
 ## Pin Tests & Standalone Audit Checklist

@@ -52,8 +52,8 @@ spec = importlib.util.spec_from_file_location(
     "build_atoms_fit", ROOT / "scripts" / "build_atoms_fit.py")
 BAF = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(BAF)
-import mechanisms.learned_atoms.fit_artifacts as FA
-import mechanisms.learned_atoms.v3_basis as V3
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.v3_basis as V3
 
 # [Phase 3.3] endpoint-cache compat: /tmp/atoms_endpoints_cache
 # pickles predate the Phase-2 cutover and name the V3 block class

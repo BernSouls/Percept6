@@ -1,4 +1,4 @@
-### `perception/contour_field.py:1-1926`
+### `contours_ownership/contour_field.py:1-1926`
 
 ```python
 """perception/contour_field.py — Continuous V1/V2/V4 contour field.
@@ -70,8 +70,8 @@ from scipy.ndimage import convolve as nd_convolve
 from scipy.ndimage import maximum_filter
 from scipy.signal import fftconvolve
 
-import parameters as P
-from perception.filters import GaborBank
+import contracts._text as P
+from fixed_features.filters import GaborBank
 
 
 # =============================================================================
@@ -1452,7 +1452,7 @@ def extract_peaks(
     if raw_energy is not None:
         _raw = np.asarray(raw_energy, dtype=np.float32)
         if _raw.ndim == 4 and _raw.shape == integration.shape:
-            from perception.noise_floor import measured_floor
+            from fixed_features.noise_floor import measured_floor
             raw_f = _raw
             energy_floor = np.empty((n_theta, n_sf), dtype=np.float64)
             for _it in range(n_theta):
@@ -1930,7 +1930,7 @@ if __name__ == "__main__":
 
 ```
 
-### `perception/contour_peak.py:1-409`
+### `contours_ownership/contour_peak.py:1-409`
 
 ```python
 """perception/contour_peak.py -- CONTOUR_PEAK detections from field peaks.
@@ -1963,9 +1963,9 @@ from __future__ import annotations
 import math
 from typing import Any, Callable, Dict, List, Tuple
 
-import parameters as P
-from core.registries import CONTOUR_PEAK_STRENGTH_Z_SCALE
-from core.types import Detection, TypedSignature
+import contracts._text as P
+from contracts.registries import CONTOUR_PEAK_STRENGTH_Z_SCALE
+from contracts.types import Detection, TypedSignature
 
 K_PEAK = "CONTOUR_PEAK"
 CLASS_PEAK = "CONTOUR_PEAK"
@@ -2100,8 +2100,8 @@ def build_peak_population(pk: Dict) -> Tuple[Tuple[float, ...], ...]:
       strength   the integration strength (over the MEASURED span);
       coherence  the coherence (over the MEASURED span).
     """
-    from core.population import soft_bump_bins
-    from core.registries import population_axis
+    from contracts.population import soft_bump_bins
+    from contracts.registries import population_axis
     # [U22] Every axis is fetched BY NAME.  This class' layout carries one
     # axis the writer does not fill (the end-stop magnitude), so a positional
     # read (`axes[i]`) is not merely fragile: it silently pairs each

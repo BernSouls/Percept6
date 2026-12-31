@@ -1,72 +1,368 @@
-### caller `mechanisms/contours_ownership/chain_polylines.py:174-202` (references `PEAK_ANCHOR_BASE`)
+### caller `contours_ownership/contour_field.py:39-67` (references `PEAK_MIN_INTEGRATION_ABS`)
 
 ```python
-    if not closed or len(pts) < 3:
-        return (cx, cy, 0.0)
-    acc = 0.0
-    for i in range(len(pts) - 1):
-        acc += pts[i][0] * pts[i + 1][1] - pts[i + 1][0] * pts[i][1]
-    return (cx, cy, abs(acc) / 2.0)
+   blend at neighbouring channels would over-count collinear support.
+2. Cocircular support (plan: circle through two orientations with
+   radius in [5, 200], tangent error < 0.15) is approximated here by a
+   single wide isotropic Gaussian of the summed complex field. The
+   full pair computation is O(N^2) over orientation pairs and is not
+   implemented.
+3. V4 curvature in this module is the directional derivative of the
+   dominant-orientation field along its perpendicular. Menger
+   curvature on the ridge polyline (A1) is the definitive measure and
+   is computed at peak positions after ridge extraction.
+4. Peak descriptor `phase_bin` is 4-bin (plan: 4 bins). Ridge peak
+   spacing is 1.0 * median_wavelength (plan: 1.0).
+5. Peak gating is relative-AND-absolute. The relative term keeps the
+   top of the field on real images; the absolute term
+   (PEAK_MIN_INTEGRATION_ABS) exists because a relative threshold
+   alone normalises noise against itself and lets a structure-free
+   frame through.
+"""
 
+from __future__ import annotations
 
-def member_entries(det: Any,
-                   anchor_positions: Optional[Dict[Any, Any]]
-                   ) -> List[Tuple[int, Tuple[float, float]]]:
-    """(peak_index, (x, y)) per member, in the chain's own rho order.
+import hashlib
+import math
+from concurrent.futures import ThreadPoolExecutor
+from typing import Dict, List, Optional, Sequence, Tuple
 
-    `peak_index` is the peak's index in the FIELD's peak list, recovered
-    from the anchor as `anchor - PEAK_ANCHOR_BASE`. That distinction
-    matters: the chain's rho order can arrive permuted, so positional index
-    in this list is arbitrary and must not be used for any tie-break. The
-    field peak index is the stable identity.
-    """
-    if det is None or anchor_positions is None:
-        return []
-    out: List[Tuple[int, Tuple[float, float]]] = []
-    base = int(P.PEAK_ANCHOR_BASE)
-    for role in getattr(det, "rho", ()) or ():
-        if len(role) < 2 or role[0] != "member":
-            continue
-        pos = anchor_positions.get(role[1])
-        if pos is None:
-            continue
+import numpy as np
+from scipy.ndimage import convolve as nd_convolve
+from scipy.ndimage import maximum_filter
 ```
 
-### caller `mechanisms/contours_ownership/chain_polylines.py:487-515` (references `CHAIN_MIN_POLYLINE`)
+### caller `contours_ownership/contour_field.py:68-96` (references `FRONT_END_REF_DIAGONAL_PX`)
 
 ```python
-        a = pts[order[(i - 1) % n]]
-        b = pts[order[i]]
-        c = pts[order[(i + 1) % n]]
-        v1x, v1y = b[0] - a[0], b[1] - a[1]
-        v2x, v2y = c[0] - b[0], c[1] - b[1]
-        total += math.atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y)
-    if abs(abs(total) - 2.0 * math.pi) > 0.5 * math.pi:
+from scipy.signal import fftconvolve
+
+import contracts._text as P
+from fixed_features.filters import GaborBank
+
+
+# =============================================================================
+# Parameters
+# =============================================================================
+
+def _p(name: str, default):
+    return getattr(P, name, default)
+
+
+_FRONT_END_REF_DIAGONAL_PX = _p("FRONT_END_REF_DIAGONAL_PX",
+                                362.0386719678744)
+
+# [A5#6] The bank parameters are captured ONCE, here, and used by both the
+# field fingerprint and the bank check. Reading four of them live through
+# `getattr(P, ...)` in the fingerprint while building the sfs ladder from
+# import-time constants made the fingerprint internally inconsistent.
+_GABOR_SIGMA_X_FRAC = float(_p("GABOR_SIGMA_X_FRAC", 0.0))
+_GABOR_ASPECT = float(_p("GABOR_ASPECT", 0.0))
+_GABOR_KERNEL_SIZE_FROM_MAX_SIGMA = bool(
+    _p("GABOR_KERNEL_SIZE_FROM_MAX_SIGMA", False))
+_GABOR_KERNEL_MAX = int(_p("GABOR_KERNEL_MAX", 0))
+_GABOR_N_THETA = int(_p("GABOR_N_THETA", 12))
+_GABOR_N_SF = int(_p("GABOR_N_SF", 5))
+_GABOR_SF_MIN = float(_p("GABOR_SF_MIN", 0.06))
+```
+
+### caller `contours_ownership/contour_peak.py:1-21` (references `Detection`)
+
+```python
+"""perception/contour_peak.py -- CONTOUR_PEAK detections from field peaks.
+
+Stage A2 of the front-end replacement. Stage A0/A1 built
+`perception.contour_field` and validated it (deterministic, blank-safe,
+persistence-passing). This module turns that field's peak list — peaks of the
+continuous V1/V2 integration field, NOT discrete shock segments — into
+`Detection` objects that downstream consumers will eventually read.
+
+Additive: nothing here mutates the old front end, the old lenses, or the
+pipeline, and nothing consumes CONTOUR_PEAK yet. A4 migrates consumers; this
+stage only makes the detections exist.
+
+WHAT THIS DOES NOT PROVE
+------------------------
+* That downstream lenses can read CONTOUR_PEAK. That is A4 work.
+* That these signatures are discriminative. That is A3 (the bake-off).
+* That the anchor scheme is final. It is caller-supplied; A4 reconciles it.
+
+The anchor interface is deliberately pass-through: the caller owns the allocator
+and the anchor_positions dict, because anchor identity is a pipeline-wide
+decision (Position detections, border ownership and the spatial binders must
+```
+
+### caller `contours_ownership/contour_peak.py:27-55` (references `CONTOUR_PEAK_STRENGTH_CLIP`)
+
+```python
+
+import math
+from typing import Any, Callable, Dict, List, Tuple
+
+import contracts._text as P
+from contracts.registries import CONTOUR_PEAK_STRENGTH_Z_SCALE
+from contracts.types import Detection, TypedSignature
+
+K_PEAK = "CONTOUR_PEAK"
+CLASS_PEAK = "CONTOUR_PEAK"
+RELATION_PEAK = "CONTOUR_PROFILE"
+
+# --- slot bin definitions (fixed, documented, tunable) --------------------
+# The spans are MEASURED, not tuned: see the constants and their provenance
+# in src/parameters/_text.py (CONTOUR_PEAK_STRENGTH_CLIP /
+# CONTOUR_PEAK_COHERENCE_CLIP) and the measurement script
+# diagnostics/_p0_peak_distributions.py (4200 field peaks over 16 real
+# ETH-80 frames, canon 256, the production luminance).
+#
+# The old numbers (STRENGTH_CLIP = 20 with a claimed p50 of 17.0, and
+# COHERENCE_CLIP = 0.15 with a claimed max of 0.147) came from a stale
+# measurement (5 images, an older field formula). The measured COHERENCE
+# distribution has p50 = 0.1527, so the old clip put 72 % of the peaks in
+# the TOP bin: the slot carried one level for most of the population and
+# the graded population bump sat on the axis' edge.
+#
+# The measured distributions (16 frames, 4200 peaks):
+#   signed_curvature      min -0.523  p50 -0.001  max 0.521   (2643 distinct)
+#   bend_angle            min  0.000  p50  0.189  max 7.218
+```
+
+### caller `contours_ownership/contour_peak.py:57-85` (references `CONTOUR_PEAK_COHERENCE_CLIP`)
+
+```python
+#   coherence             min  0.096  p50  0.153  max  0.492
+# Bin edges are chosen from these observed ranges; anything outside the range
+# is clipped to the nearest edge, which keeps the signature total.
+N_CURV_BINS = 8
+CURV_CLIP = 0.6          # |signed_curvature| observed max 0.521; clip at 0.6
+N_BEND_BINS = 8
+BEND_CLIP = 1.5          # observed p99 1.182; clip at 1.5 rather than the
+                         # outlier max 7.2, so a single wild bend does not
+                         # collapse the top bin's meaning
+N_STRENGTH_BINS = 8
+# [P1-6] the MEASURED span of the strength slot (see _text.py).
+STRENGTH_CLIP = float(P.CONTOUR_PEAK_STRENGTH_CLIP)
+N_COHERENCE_BINS = 8
+# [P1-6] the MEASURED span of the coherence slot (see _text.py).
+COHERENCE_CLIP = float(P.CONTOUR_PEAK_COHERENCE_CLIP)
+
+Z_CLAMP_LO, Z_CLAMP_HI = 0.0, 1.0
+
+
+def _clip_bin(value, clip, n_bins):
+    """Map a float to a bin index in [0, n_bins-1] by clipping to a range."""
+    if not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+        return 0
+    v = float(value)
+    if v < 0.0:
+        v = 0.0
+    if v > clip:
+        v = clip
+    q = int(math.floor(v / (clip / float(n_bins))))
+```
+
+### caller `contours_ownership/contour_structure.py:4-32` (references `clamp`)
+
+```python
+shim so every existing import path keeps working. Importers per
+diagnostics/_item4_symbol_audit.md.
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from typing import Any, Dict, List, Set, Tuple
+
+import numpy as np
+from scipy.ndimage import maximum_filter
+
+import contracts._text as P
+from contracts.hashing import (  # noqa: F401
+    clamp,
+)
+from contours_ownership.polar import (  # noqa: F401
+    _angle_diff,
+    _axial_angle_diff,
+    _axial_wrap_sf,
+    signed_menger,
+)
+
+
+def _local_edge_at(lum, cy, cx):
+    """(contrast, polarity, sharpness, orientation) at one pixel."""
+    h, w = lum.shape
+
+    def at(y, x):
+```
+
+### caller `contours_ownership/contour_structure.py:175-203` (references `T_JUNCTION_MIN_FOREIGN_ARC`)
+
+```python
+        poly_stem = r_stem.get("boundary_polyline", [])
+        if not poly_stem or len(poly_stem) < 2:
+            continue
+        for is_start in (True, False):
+            pt = poly_stem[0] if is_start else poly_stem[-1]
+            tan_stem_in = _tangent_at(poly_stem, at_start=is_start)
+            tan_stem_out = (tan_stem_in + math.pi) % (2.0 * math.pi)
+            for j, r_top in enumerate(regions):
+                if i == j:
+                    continue
+                poly_top = r_top.get("boundary_polyline", [])
+                if not poly_top or len(poly_top) < 2:
+                    continue
+                top_arc = _polyline_arc_length(poly_top)
+                if top_arc < P.T_JUNCTION_MIN_FOREIGN_ARC:
+                    continue
+                best_d = float("inf")
+                best_idx = -1
+                for k, q in enumerate(poly_top):
+                    dd = math.sqrt(
+                        (pt[0] - q[0]) ** 2 + (pt[1] - q[1]) ** 2
+                    )
+                    if dd < best_d:
+                        best_d = dd
+                        best_idx = k
+                if best_d > P.T_JUNCTION_MAX_GAP:
+                    continue
+                lo = max(0, best_idx - 3)
+                hi = min(len(poly_top) - 1, best_idx + 3)
+```
+
+### caller `contours_ownership/contour_structure.py:204-232` (references `T_JUNCTION_MIN_FOREIGN_ARC`)
+
+```python
+                if hi - lo < 1:
+                    continue
+                p_lo, p_hi = poly_top[lo], poly_top[hi]
+                tan_top = math.atan2(
+                    p_hi[1] - p_lo[1], p_hi[0] - p_lo[0]
+                )
+                ang = abs(_angle_diff(tan_stem_out, tan_top))
+                ang = min(ang, math.pi - ang)
+                perp_dev = abs(ang - math.pi / 2.0)
+                if perp_dev > P.T_JUNCTION_MAX_PERP_DEV:
+                    continue
+                gap_conf = 1.0 - best_d / P.T_JUNCTION_MAX_GAP
+                perp_conf = 1.0 - perp_dev / P.T_JUNCTION_MAX_PERP_DEV
+                len_conf = min(
+                    1.0, top_arc / (2.0 * P.T_JUNCTION_MIN_FOREIGN_ARC)
+                )
+                confidence = gap_conf * perp_conf * len_conf
+                if confidence < P.OCCLUSION_MIN_CONFIDENCE:
+                    continue
+                contact_pt = (
+                    (pt[0] + poly_top[best_idx][0]) / 2.0,
+                    (pt[1] + poly_top[best_idx][1]) / 2.0,
+                )
+                tjs.append((i, j, contact_pt, confidence))
+    return tjs
+
+def _detect_vertex_junctions(
+    regions: List[Dict[str, Any]], *, scale: float = 1.0
+) -> List[Tuple[str, Tuple[float, float], float]]:
+```
+
+### caller `contours_ownership/depth.py:1-27` (references `serialize_value`)
+
+```python
+"""perception/depth.py -- depth DAG helpers (Tarjan, constraint
+resolution, spatial clustering).
+
+MOVE ONLY from higher_lens_helpers.py (whole file, one concern).
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+import heapq
+from typing import Any, Dict, List, Optional, Set, Tuple
+from contracts.hashing import (  # noqa: F401
+    serialize_value,
+)
+from contracts.types import (  # noqa: F401
+    Detection,
+)
+
+
+# The Binder and higher lenses share one interpretation of Detection.rho.
+# Ignore malformed roles and use explicit ordinals, with canonical bytes as
+# a tie-break, so results do not depend on extraction or set iteration order.
+def _extract_member_anchors(det: Detection) -> List[Any]:
+    """Observation anchors of a higher-tier detection's members, in rho
+    ordinal order."""
+    pairs: List[Tuple[int, bytes, Any]] = []
+    for role in det.rho:
+```
+
+### caller `contours_ownership/depth.py:49-77` (references `Detection`)
+
+```python
+        # `role_name` is skipped instead of raising IndexError.
+        if not role or role[0] != role_name or len(role) < 3:
+            continue
+        v = role[1]
+        if not (isinstance(v, tuple) and len(v) == 1 and isinstance(v[0], int)):
+            continue
+        if not isinstance(role[2], int):
+            continue
+        pairs.append((role[2], v[0]))
+    # ORDER-INDEPENDENT: ties on the ordinal are broken on the node id, not
+    # left to rho order (a stable sort on the ordinal alone kept rho order).
+    pairs.sort()
+    return [n for _, n in pairs]
+
+def _extract_member_node_ids(det: Detection) -> List[int]:
+    """Pattern-node ids of members (B.6/B.7/B.8 role "member_node")."""
+    return _extract_node_ids_for_role(det, "member_node")
+
+def _extract_cc_node_ids(det: Detection) -> List[int]:
+    """CurveComplex node ids of a Part (role "curveComplex")."""
+    return _extract_node_ids_for_role(det, "curveComplex")
+
+def _extract_content_node_ids(det: Detection) -> List[int]:
+    """Content node ids of a Part (role "content_node")."""
+    return _extract_node_ids_for_role(det, "content_node")
+
+def _extract_part_node_ids(det: Detection) -> List[int]:
+    """Part node ids of an ObjectShape (role "part_node")."""
+    return _extract_node_ids_for_role(det, "part_node")
+```
+
+### caller `contours_ownership/depth.py:103-131` (references `Detection`)
+
+```python
+def _pos_dist(a: Tuple[float, ...], b: Tuple[float, ...]) -> float:
+    """Euclidean distance over at most 3 dims (workspace is 2D/3D)."""
+    dims = min(len(a), len(b), 3)
+    return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(dims)))
+
+def _anchor_pos(
+    anchor: Any,
+    anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
+) -> Optional[Tuple[float, ...]]:
+    if not anchor_positions:
         return None
-    return order
+    return anchor_positions.get(anchor)
 
+def spatial_clustering(
+    dets: List[Detection],
+    anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
+    radius: float,
+    unpositioned: str = "drop",
+) -> List[List[Detection]]:
+    """Connected components by spatial proximity.
 
-def chain_polyline_for_detection(
-    det: Any,
-    anchor_positions: Optional[Dict[Any, Any]],
-    min_points: int = CHAIN_MIN_POLYLINE,
-) -> Optional[Dict[str, Any]]:
-    """Everything the Shape lenses need, computed once per chain.
-
-    Returns a dict (or None when the chain is unusable) with:
-      points      ordered polyline
-      closed      ring flag (closure_bin on the PEAK_CHAIN signature)
-      curvatures  signed curvature sequence
-      curvature_hist  2*n_bins graded histogram
-      turns       raw turn angles
-      area        shoelace area (0 when open)
-      centroid    (cx, cy)
-      length      total Euclidean path length
-
-    Computing this once keeps the five Shape lenses from recomputing the
+    A detection whose anchor has no position cannot be placed in any
+    component.  ``unpositioned="drop"`` (the historical behaviour) omits it
+    from the output; ``"singleton"`` returns it as its own one-member
+    component so the caller can see it was not clustered.  Either way the
+    choice is now explicit instead of an unlogged ``continue``.
+    """
+    if unpositioned not in ("drop", "singleton"):
+        raise ValueError("unpositioned must be 'drop' or 'singleton'")
 ```
 
-### caller `mechanisms/contours_ownership/fragment_ownership.py:54-82` (references `_detection_sort_key`)
+### caller `contours_ownership/fragment_ownership.py:54-82` (references `_detection_sort_key`)
 
 ```python
 linking/descriptor property (perception/chain_flanks.py), not a side vote.
@@ -81,12 +377,12 @@ import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
-import mechanisms.contracts._text as P
+import contracts._text as P
 
-from mechanisms.contracts.hashing import serialize_value, _detection_sort_key
-from mechanisms.contours_ownership.chain_flanks import ChannelSampler, PERPENDICULAR_SCALE
-from mechanisms.contours_ownership.chain_polylines import chain_is_closed, order_ring_positions
-from mechanisms.contours_ownership.ownership import combine_ownership_logodds, ownership_logodds, ownership_probability
+from contracts.hashing import serialize_value, _detection_sort_key
+from contours_ownership.chain_flanks import ChannelSampler, PERPENDICULAR_SCALE
+from contours_ownership.chain_polylines import chain_is_closed, order_ring_positions
+from contours_ownership.ownership import combine_ownership_logodds, ownership_logodds, ownership_probability
 
 __all__ = [
     "fragment_ownership_records",
@@ -100,7 +396,7 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "convexity": 1.0,
 ```
 
-### caller `mechanisms/contours_ownership/fragment_ownership.py:86-114` (references `BO_LOGODDS_WEIGHTS`)
+### caller `contours_ownership/fragment_ownership.py:86-114` (references `BO_LOGODDS_WEIGHTS`)
 
 ```python
 
@@ -134,7 +430,7 @@ def _weights() -> Dict[str, float]:
                 data = json.load(fh)
 ```
 
-### caller `mechanisms/contours_ownership/fragment_ownership.py:143-171` (references `BO_CALIBRATION_SLOPE`)
+### caller `contours_ownership/fragment_ownership.py:143-171` (references `BO_CALIBRATION_SLOPE`)
 
 ```python
         import json
@@ -168,7 +464,7 @@ def _travel_members(det: Any, anchor_positions: Dict[Any, Any]):
     the ring is reordered along the contour when a simple cycle is found; if it
 ```
 
-### caller `mechanisms/diagnostics_eval/evaluation.py:13-41` (references `CHANNELS`)
+### caller `diagnostics_eval/evaluation.py:13-41` (references `CHANNELS`)
 
 ```python
 from __future__ import annotations
@@ -185,16 +481,16 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as CT
-import mechanisms.channels_placemap.continuity as CON
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.motifs as MO
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.similarity_scoring.retrieval as RT
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+from contracts.contracts import CHANNELS
+import contracts.contracts as CT
+import channels_placemap.continuity as CON
+import similarity_scoring.correspondence as COR
+import fixed_features.frontend as frontend
+import similarity_scoring.motifs as MO
+import channels_placemap.placemap as PM
+import similarity_scoring.retrieval as RT
+import similarity_scoring.variable_similarity as VS
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
 
 SIZE = 128
 FIT_OBJECTS = ("fit_ellipse", "fit_oval", "fit_square", "fit_triangle",
@@ -202,7 +498,7 @@ FIT_OBJECTS = ("fit_ellipse", "fit_oval", "fit_square", "fit_triangle",
 CONFIRM_OBJECTS = ("confirm_triangle", "confirm_cross")
 ```
 
-### caller `mechanisms/diagnostics_eval/evaluation.py:167-195` (references `PlaceMap`)
+### caller `diagnostics_eval/evaluation.py:167-195` (references `PlaceMap`)
 
 ```python
             masks[split][oid] = {}
@@ -236,7 +532,7 @@ def bag_score(query_pm: PM.PlaceMap, cand_pm: PM.PlaceMap,
     for ch in CHANNELS:
 ```
 
-### caller `mechanisms/diagnostics_eval/evaluation.py:213-241` (references `descriptor_version_for_dims`)
+### caller `diagnostics_eval/evaluation.py:213-241` (references `descriptor_version_for_dims`)
 
 ```python
         m = np.where(fin, part, 0.0).sum(axis=2) / np.maximum(cnt, 1)
@@ -270,7 +566,7 @@ def _edge_row(scores: dict) -> np.ndarray:
     if isinstance(et, dict):
 ```
 
-### caller `mechanisms/enclosure/interior_field.py:1-29` (references `INTERIOR_EDGE_PENALTY`)
+### caller `enclosure/interior_field.py:1-29` (references `INTERIOR_EDGE_PENALTY`)
 
 ```python
 """perception/interior_field.py -- bounded-diffusion interior/exterior field.
@@ -304,7 +600,7 @@ WHY A BOUNDED DIFFUSION, NOT A HARMONIC SOLVE. The enclosure signal lives in the
 FINITE-TIME spread of the frame value; the steady state of `div(g grad u)=0` with
 ```
 
-### caller `mechanisms/enclosure/interior_field.py:44-72` (references `INTERIOR_EDGE_PENALTY`)
+### caller `enclosure/interior_field.py:44-72` (references `INTERIOR_EDGE_PENALTY`)
 
 ```python
 
@@ -314,7 +610,7 @@ import zlib
 from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
-import mechanisms.contracts._text as P
+import contracts._text as P
 
 _INF = 1.0e18
 
@@ -338,7 +634,7 @@ def interior_fingerprint() -> str:
              #: identity: a cached field built without them must never be served under them.
 ```
 
-### caller `mechanisms/enclosure/interior_field.py:75-103` (references `INTERIOR_EDGE_NOISE_K`)
+### caller `enclosure/interior_field.py:75-103` (references `INTERIOR_EDGE_NOISE_K`)
 
 ```python
              #: [Build Z7f audit fix] the texture barrier changes the
@@ -372,7 +668,7 @@ def _normalise_magnitude(mag: np.ndarray) -> np.ndarray:
         return np.zeros_like(mag)
 ```
 
-### caller `mechanisms/fixed_features/_anchors.py:1-25` (references `PEAK_ANCHOR_BASE`)
+### caller `fixed_features/_anchors.py:1-25` (references `PEAK_ANCHOR_BASE`)
 
 ```python
 """[M36/AUDIT-C2] ONE ANCHOR NAMESPACE PER LOOKUP.
@@ -402,7 +698,7 @@ peaks, so a chain anchor (1e9 + 100000 + k) can NEVER equal a peak anchor
 * `ContourLens` used an ORIENTATION anchor (a region id) for `bo_by_anchor`,
 ```
 
-### caller `mechanisms/fixed_features/_anchors.py:33-61` (references `PEAK_ANCHOR_BASE`)
+### caller `fixed_features/_anchors.py:33-61` (references `PEAK_ANCHOR_BASE`)
 
 ```python
 silent.
@@ -413,7 +709,7 @@ import math
 from collections import defaultdict
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-import mechanisms.contracts._text as P
+import contracts._text as P
 
 #: hits/misses per consumer, for a test or a report to read.
 ANCHOR_RESOLUTION: Dict[str, Dict[str, int]] = defaultdict(
@@ -436,7 +732,7 @@ def peak_band(anchor: Any) -> bool:
 
 ```
 
-### caller `mechanisms/fixed_features/base.py:1-23` (references `clamp`)
+### caller `fixed_features/base.py:1-23` (references `clamp`)
 
 ```python
 """Image lens execution, homeostasis, and polarity measurements."""
@@ -447,24 +743,24 @@ import math
 from collections import defaultdict
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
-from mechanisms.contracts.hashing import clamp, hash_64, hash_64_signed, serialize_bytes, serialize_float, serialize_int, serialize_set, serialize_tuple, serialize_value
-from mechanisms.contracts.registries import ABSENT, CONSTITUTIONAL_RANGES, population_from_values, population_values_in_span
-from mechanisms.contracts.slots import slot_value
-from mechanisms.contracts.slots import slot_names, slot_slice, slot_value
-from mechanisms.contracts.schema import UNKNOWN
-from mechanisms.contracts.quantize import _MAX_BINS, _q_linear_safe, _q_signed, _q_unsigned, q_linear
+from contracts.hashing import clamp, hash_64, hash_64_signed, serialize_bytes, serialize_float, serialize_int, serialize_set, serialize_tuple, serialize_value
+from contracts.registries import ABSENT, CONSTITUTIONAL_RANGES, population_from_values, population_values_in_span
+from contracts.slots import slot_value
+from contracts.slots import slot_names, slot_slice, slot_value
+from contracts.schema import UNKNOWN
+from contracts.quantize import _MAX_BINS, _q_linear_safe, _q_signed, _q_unsigned, q_linear
 import numpy as np
-import mechanisms.contracts._text as P
+import contracts._text as P
 
-from mechanisms.contracts.types import TypedSignature, Detection
-from perception.polar import polar_boundary_fragments
+from contracts.types import TypedSignature, Detection
+from contours_ownership.polar import polar_boundary_fragments
 from scipy.ndimage import gaussian_filter
 
 
 def _second_peak(e: np.ndarray, min_sep: int = 2) -> Tuple[int, int, float]:
 ```
 
-### caller `mechanisms/fixed_features/base.py:41-69` (references `EPSILON`)
+### caller `fixed_features/base.py:41-69` (references `EPSILON`)
 
 ```python
     It: np.ndarray,
@@ -498,7 +794,7 @@ _LENS_NAMES: Tuple[str, ...] = (
 # The 64-default is a global emission cap with no neural analog. V1
 ```
 
-### caller `mechanisms/fixed_features/base.py:90-118` (references `PRESENCE_EMA_BETA`)
+### caller `fixed_features/base.py:90-118` (references `PRESENCE_EMA_BETA`)
 
 ```python
 
@@ -532,7 +828,7 @@ def _init_lens_state() -> Dict[str, Any]:
         "r_bar": 0.0,
 ```
 
-### caller `mechanisms/fixed_features/build.py:14-42` (references `Subgraph`)
+### caller `fixed_features/build.py:14-42` (references `Subgraph`)
 
 ```python
 anchors, positions and signatures are unchanged) and simply never builds
@@ -549,7 +845,7 @@ from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Sequence
 import numpy as np
 
 if TYPE_CHECKING:
-    from mechanisms.contracts.graph_types import Subgraph
+    from contracts.graph_types import Subgraph
 
 
 @dataclass
@@ -566,7 +862,7 @@ class ImageGraph:
     #: [v2.2] node id -> (x, y) position recorded for EVERY graph node
 ```
 
-### caller `mechanisms/fixed_features/build.py:102-130` (references `ConceptGraph`)
+### caller `fixed_features/build.py:102-130` (references `ConceptGraph`)
 
 ```python
             out.append((subtype, x, y, conf))
@@ -589,7 +885,7 @@ def _remember_position(cg: Any, nid: int, det: Any,
     if p is None:
         if positions is None:
             return
-        from mechanisms.contracts.place_key import is_place_lens, place_layer_on
+        from contracts.place_key import is_place_lens, place_layer_on
         k = str(getattr(det, "k", "") or "")
         if k and not (place_layer_on() and is_place_lens(k)):
             return
@@ -600,7 +896,7 @@ def _remember_position(cg: Any, nid: int, det: Any,
 
 ```
 
-### caller `mechanisms/fixed_features/build.py:141-169` (references `ConceptGraph`)
+### caller `fixed_features/build.py:141-169` (references `ConceptGraph`)
 
 ```python
     written, kept so the multi-step contract is unchanged).  The graph read
@@ -616,15 +912,15 @@ def _remember_position(cg: Any, nid: int, det: Any,
     the CO_LOCATED edge writer it instrumented was deleted with the binder;
     ``co_located_raw`` is no longer produced.
     """
-    import mechanisms.contracts._text as P
-    from mechanisms.contracts.concept_graph import ConceptGraph
-    from mechanisms.contracts.hashing import _detection_sort_key
-    from mechanisms.contracts.place_key import sig_hash_of
-    from dynamics.settle import SettleLoop
-    from mechanisms.fixed_features.higher import HigherLensTier, _HIGHER_LENS_OUTPUT_SORTED
-    from mechanisms.fixed_features.observation import derive_anchor_positions, derive_extraction_scale, make_signature_provider, observed_subgraph, surround_suppress
-    from mechanisms.fixed_features.derived_common import LENS_DECLARATION_BY_NAME, declared_lens_order, junction_alias, missing_inputs_runs_empty
-    from mechanisms.fixed_features.observation_2d import Observation2D
+    import contracts._text as P
+    from contracts.concept_graph import ConceptGraph
+    from contracts.hashing import _detection_sort_key
+    from contracts.place_key import sig_hash_of
+    from fixed_features.settle import SettleLoop
+    from fixed_features.higher import HigherLensTier, _HIGHER_LENS_OUTPUT_SORTED
+    from fixed_features.observation import derive_anchor_positions, derive_extraction_scale, make_signature_provider, observed_subgraph, surround_suppress
+    from fixed_features.derived_common import LENS_DECLARATION_BY_NAME, declared_lens_order, junction_alias, missing_inputs_runs_empty
+    from fixed_features.observation_2d import Observation2D
 
     t_start = time.time()
     n_steps = max(1, int(n_steps))
@@ -634,7 +930,7 @@ def _remember_position(cg: Any, nid: int, det: Any,
 
 ```
 
-### caller `mechanisms/fixed_features/cache.py:1-27` (references `settings_digest`)
+### caller `fixed_features/cache.py:1-27` (references `settings_digest`)
 
 ```python
 """Local graph cache keyed by image content, settings, and writer sources."""
@@ -649,9 +945,9 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 
-from mechanisms.contracts.digests import settings_digest, source_digest
-from mechanisms.fixed_features.build import ImageGraph, build_graph
-from mechanisms.fixed_features.recipe import ensure_recipe
+from contracts.digests import settings_digest, source_digest
+from fixed_features.build import ImageGraph, build_graph
+from fixed_features.recipe import ensure_recipe
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_DIR = Path(os.environ.get("PERCEPT_GRAPH_CACHE", ROOT / ".cache" / "graphcache"))
@@ -666,7 +962,7 @@ def frontend_source_digest(root: Path = ROOT) -> str:
         sources.extend(p.relative_to(root).as_posix() for p in (root / folder).glob("*.py"))
 ```
 
-### caller `mechanisms/fixed_features/cache.py:29-57` (references `settings_digest`)
+### caller `fixed_features/cache.py:29-57` (references `settings_digest`)
 
 ```python
 
@@ -698,239 +994,6 @@ def _read_or_build(cache_dir: Path, key: str, shape: tuple[int, ...],
         if isinstance(graph, ImageGraph):
             return graph
     except (FileNotFoundError, EOFError, pickle.UnpicklingError, ImportError, AttributeError):
-```
-
-### caller `mechanisms/fixed_features/chain_lens.py:5-33` (references `PEAK_ANCHOR_BASE`)
-
-```python
-per chain, with rho roles linking it to its member CONTOUR_PEAKs.
-
-Why this exists
----------------
-`form_chains` returns (indices, is_ring) tuples. A bare tuple is not visible
-to the graph: this lens emits a canonical chain detection with explicit
-membership roles. PeakLens owns member peak detections; the Binder resolves
-those roles into containment edges (container -> member).
-
-Anchor scheme
--------------
-Peak and chain anchors are computed from their index in the field output, so
-any lens can reference one without a lookup table:
-
-    peak  i            -> PEAK_ANCHOR_BASE + i
-    chain ordinal k    -> PEAK_ANCHOR_BASE + CHAIN_ANCHOR_OFFSET + k
-
-PEAK_ANCHOR_BASE is far above any pipeline-internal anchor counter, so the
-field's anchors cannot collide with region anchors or binder synthesised
-anchors.
-
-Signature (arity 6, registered in core/registries.py)
-----------------------------------------------------
-    0 n_peaks_bin          graded  0..15   min(15, len(members))
-    1 mean_theta_bin       circular 12     circular mean of member thetas
-    2 theta_var_bin        graded  0..7    1 - |R_bar| bounded circular spread
-    3 closure_bin          binary          from form_chains' ring flag
-    4 curvature_summary_bin graded 0..7    mean |signed_curvature|
-    5 length_bin           graded  0..7    total length / (8 * median_wavelength)
-```
-
-### caller `mechanisms/fixed_features/chain_lens.py:108-136` (references `PEAK_ANCHOR_BASE`)
-
-```python
-              hi: float = 1.0) -> int:
-    """Clip a float into [lo, hi] and bin it into n_bins slots."""
-    # [Audit-2] bool is an int subclass (True would bin as 1.0) and a
-    # degenerate span has no bins to land in: both read as 0, matching
-    # corner_lens._clip_bin.
-    if isinstance(value, bool) or not isinstance(value, (int, float)) \
-            or hi <= lo or not math.isfinite(float(value)):
-        return 0
-    v = min(hi, max(lo, float(value)))
-    q = int(math.floor((v - lo) / ((hi - lo) / float(n_bins))))
-    return min(n_bins - 1, max(0, q))
-
-
-def _peak_anchor(index: int) -> int:
-    return int(P.PEAK_ANCHOR_BASE) + int(index)
-
-
-def _chain_anchor(ordinal: int) -> int:
-    return int(P.PEAK_ANCHOR_BASE) + int(P.CHAIN_ANCHOR_OFFSET) + int(ordinal)
-
-
-class ChainLens(HigherLens):
-    """[A5] Field peak chains. Emits PEAK_CHAIN detections.
-
-    Reads the continuous contour field (peaks + end-stop), groups its peaks
-    into chains with perception.chain_formation.form_chains, and emits one
-    PEAK_CHAIN per chain with member roles pointing at the member peaks'
-    computed anchors. Members are consumed by the Binder's
-    `_run_peak_chain_orientation`, which turns them into CONTOUR_ORIENTATION
-```
-
-### caller `mechanisms/fixed_features/chain_lens.py:177-205` (references `Detection`)
-
-```python
-        wavelengths = 1.0 / np.maximum(arr, 1e-6)
-        wl = float(np.median(wavelengths))
-        if not math.isfinite(wl) or wl <= 0.0:
-            return None
-        return wl
-
-    # -- HigherLens API ---------------------------------------------------
-    def step(
-        self,
-        t: int,
-        concept_graph: Any,
-        sig_provider: Any,
-        anchor_positions: Dict[Any, Tuple[float, ...]],
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
-        current_detections: Dict[str, List[Detection]],
-        extraction_scale: float = 0.0,
-        envelope_mask: Optional[
-            Tuple[Tuple[float, float, float, float], ...]
-        ] = None,
-        observation: Optional[Any] = None,
-        luminance: Optional[Any] = None,
-        **kwargs: Any,
-    ) -> List[Detection]:
-        if observation is None and luminance is None:
-            # Nothing to extract from: neither an observation to inspect
-            # nor an image plane. Explicit luminance is sufficient on its
-            # own so callers on the region-construction path (which discard
-            # the image) can still drive the lens.
-            return []
-```
-
-### caller `mechanisms/fixed_features/derived_common.py:1-24` (references `carrier_to_tangent`)
-
-```python
-"""lenses/derived_common.py -- shared constants and helpers for the derived lenses (Move 3.5, part 2)."""
-from __future__ import annotations
-
-import numpy as np
-import math
-from collections import defaultdict
-from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Set, Tuple, Sequence
-import mechanisms.contracts._text as P
-from mechanisms.contracts.quantize import carrier_to_tangent
-from mechanisms.contracts.slots import orientation_theta_radians
-from mechanisms.contracts.registries import CONSTITUTIONAL_RANGES
-from mechanisms.contracts.types import Detection, EdgeType
-from mechanisms.contracts.spatial import _pos_dist
-from perception.depth import (  # noqa: F401
-    _extract_member_anchors,
-)
-from mechanisms.fixed_features.filters import _TINY
-
-
-EPSILON = 1e-9
-
-# =============================================================================
-# [P0-1] THE LENS INPUT CONTRACT -- ONE PLACE, READ BY THE PIPELINE
-```
-
-### caller `mechanisms/fixed_features/derived_common.py:54-82` (references `JUNCTION_FAMILY_EXTENSIONS`)
-
-```python
-# reproduces the shipped behaviour instead of replacing it.
-
-
-# [U20 LEAD 3] THE JUNCTION FAMILIES.
-#
-# A junction is not one feature: what a Corner, a T and a Y SHARE is only the
-# word "junction"; their presence conditions, content and adjacency patterns
-# are different features, so they are separate node kinds.  The generic
-# "Junction" kind survives as the RESIDUAL class (two-arm continuations,
-# four-arm crossings, five-plus stars, and the reflex three-arm figure) and as
-# the compatibility ALIAS in the shared detection dict: every reader that asks
-# for `current_detections["Junction"]` gets the union of the families plus the
-# residual, so no consumer silently loses junctions.
-JUNCTION_FAMILY_KINDS: Tuple[str, ...] = ("Corner", "T", "Y")
-from mechanisms.contracts.junction_families import JUNCTION_FAMILY_EXTENSIONS
-
-#: The residual, non-family junction kind (kept; never removed).
-JUNCTION_RESIDUAL_KIND = "Junction"
-
-#: Every kind the JunctionLens can emit.
-JUNCTION_EMITTED_KINDS: Tuple[str, ...] = (
-    JUNCTION_RESIDUAL_KIND,
-) + JUNCTION_FAMILY_KINDS + JUNCTION_FAMILY_EXTENSIONS
-
-
-_AREA_FROM_SHAPE = bool(getattr(__import__("parameters"), "LENS_AREA_FROM_SHAPE", False))
-
-
-def _image_area(observation) -> float:
-```
-
-### caller `mechanisms/fixed_features/derived_common.py:256-284` (references `JUNCTION_FAMILY_EXTENSIONS`)
-
-```python
-        # required alone -- the lens runs when EITHER is present -- because a
-        # modality may offer only one.
-        reads=("Orientation", "OrientationPol", "BorderOwnership",
-               "PEAK_CHAIN"),
-        required=(("Orientation", "OrientationPol"),),
-    ),
-    # Tier 2 -- 1D structural event (junction families + residual).
-    LensInputDeclaration(
-        name="Junction",
-        attribute="junction_lens",
-        # `produces="Junction"` is the ALIAS (families + residual).  The
-        # families are emitted under their own kinds and are listed so the
-        # contract test can see that the alias is not a lie.
-        produces="Junction",
-        also_produces=JUNCTION_FAMILY_KINDS + JUNCTION_FAMILY_EXTENSIONS,
-        # [U21 LEAD 1] the polarised family too: its pattern edges
-        # (ORIENTATION_BEND / ORIENTATION_JUNCTION) are laid over it.
-        reads=("Orientation", "OrientationPol"),
-        required=(("Orientation", "OrientationPol"),),
-    ),
-    # Tier 2 -- 1D structural event.
-    LensInputDeclaration(
-        name="Corner",
-        attribute="corner_lens",
-        produces="Corner",
-        reads=("PEAK_CHAIN",),
-        required=(("PEAK_CHAIN",),),
-    ),
-    # Tier 2 -- 1D structural event: a terminated ridge.
-```
-
-### caller `mechanisms/fixed_features/filters.py:4-32` (references `RETINAL_CENTER_SIGMA`)
-
-```python
-import numpy as np
-from scipy.ndimage import gaussian_filter
-from scipy.signal import fftconvolve as fftconvolve
-from scipy.ndimage import convolve as nd_convolve
-from scipy.fft import next_fast_len
-import math
-from dataclasses import dataclass
-from typing import Any
-import mechanisms.contracts._text as P
-
-def center_surround(lum, center_sigma=None, surround_sigma=None):
-    """Difference-of-Gaussians retinal receptive field. Zero-mean by
-    construction, so a uniform field produces no response."""
-    if center_sigma is None:
-        center_sigma = float(P.RETINAL_CENTER_SIGMA)
-    if surround_sigma is None:
-        surround_sigma = float(P.RETINAL_SURROUND_MULT) * center_sigma
-    c = gaussian_filter(lum.astype(np.float32),
-                        sigma=center_sigma, mode="reflect")
-    s = gaussian_filter(lum.astype(np.float32),
-                        sigma=surround_sigma, mode="reflect")
-    return (c - s).astype(np.float32)
-
-def split_on_off(lum, center_sigma=None):
-    """Split luminance into non-negative retinal ON and OFF channels."""
-    dog = center_surround(lum, center_sigma=center_sigma)
-    on = np.maximum(dog, 0.0).astype(np.float32)
-    off = np.maximum(-dog, 0.0).astype(np.float32)
-    return on, off
 ```
 
 ## Pin tests (index only — bodies live in tests/)

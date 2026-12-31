@@ -2,192 +2,191 @@
  "folders": {
   "00_contracts": {
    "files": [
-    "mechanisms/contracts/concept_graph.py",
-    "mechanisms/contracts/__init__.py",
-    "mechanisms/contracts/digests.py",
-    "mechanisms/contracts/graded_features.py",
-    "mechanisms/contracts/graph_types.py",
-    "mechanisms/contracts/hashing.py",
-    "mechanisms/contracts/junction_families.py",
-    "mechanisms/contracts/keypoint_classes.py",
-    "mechanisms/contracts/place_key.py",
-    "mechanisms/contracts/population.py",
-    "mechanisms/contracts/population_distance.py",
-    "mechanisms/contracts/quantize.py",
-    "mechanisms/contracts/registries.py",
-    "mechanisms/contracts/schema.py",
-    "mechanisms/contracts/slots.py",
-    "mechanisms/contracts/spatial.py",
-    "mechanisms/contracts/types.py",
-    "mechanisms/contracts/contracts.py",
-    "mechanisms/contracts/m70_digests.py",
-    "mechanisms/contracts/geometry_ops.py",
-    "mechanisms/contracts/graph_keys.py",
-    "mechanisms/contracts/_text.py"
+    "contracts/concept_graph.py",
+    "contracts/__init__.py",
+    "contracts/digests.py",
+    "contracts/graded_features.py",
+    "contracts/graph_types.py",
+    "contracts/hashing.py",
+    "contracts/junction_families.py",
+    "contracts/keypoint_classes.py",
+    "contracts/place_key.py",
+    "contracts/population.py",
+    "contracts/population_distance.py",
+    "contracts/quantize.py",
+    "contracts/registries.py",
+    "contracts/schema.py",
+    "contracts/slots.py",
+    "contracts/spatial.py",
+    "contracts/types.py",
+    "contracts/contracts.py",
+    "contracts/m70_digests.py",
+    "contracts/geometry_ops.py",
+    "contracts/graph_keys.py",
+    "contracts/_text.py"
    ],
    "slices": []
   },
   "01_fixed_features": {
    "files": [
-    "dynamics/settle.py",
-    "mechanisms/fixed_features/__init__.py",
-    "mechanisms/fixed_features/build.py",
-    "mechanisms/fixed_features/cache.py",
-    "mechanisms/fixed_features/higher.py",
-    "mechanisms/fixed_features/observation.py",
-    "mechanisms/fixed_features/recipe.py",
-    "lenses/__init__.py",
-    "mechanisms/fixed_features/_anchors.py",
-    "mechanisms/fixed_features/base.py",
-    "mechanisms/fixed_features/chain_lens.py",
-    "lenses/corner_lens.py",
-    "lenses/derived_base.py",
-    "mechanisms/fixed_features/derived_common.py",
-    "mechanisms/fixed_features/keypoints.py",
-    "mechanisms/fixed_features/peak_lens.py",
-    "mechanisms/fixed_features/v2.py",
-    "mechanisms/fixed_features/v4.py",
-    "mechanisms/fixed_features/frontend.py",
-    "mechanisms/fixed_features/filters.py",
-    "mechanisms/fixed_features/local_difference.py",
-    "mechanisms/fixed_features/noise_floor.py",
-    "mechanisms/fixed_features/observation_2d.py",
-    "perception/polar.py",
-    "mechanisms/fixed_features/rich.py"
+    "fixed_features/settle.py",
+    "fixed_features/__init__.py",
+    "fixed_features/build.py",
+    "fixed_features/cache.py",
+    "fixed_features/higher.py",
+    "fixed_features/observation.py",
+    "fixed_features/recipe.py",
+    "fixed_features/_anchors.py",
+    "fixed_features/base.py",
+    "fixed_features/chain_lens.py",
+    "fixed_features/corner_lens.py",
+    "fixed_features/derived_base.py",
+    "fixed_features/derived_common.py",
+    "fixed_features/keypoints.py",
+    "fixed_features/peak_lens.py",
+    "fixed_features/v2.py",
+    "fixed_features/v4.py",
+    "fixed_features/frontend.py",
+    "fixed_features/filters.py",
+    "fixed_features/local_difference.py",
+    "fixed_features/noise_floor.py",
+    "fixed_features/observation_2d.py",
+    "contours_ownership/polar.py",
+    "fixed_features/rich.py"
    ],
    "slices": []
   },
   "02_contours_ownership": {
    "files": [
-    "mechanisms/contours_ownership/chain_flanks.py",
-    "mechanisms/contours_ownership/chain_formation.py",
-    "mechanisms/contours_ownership/chain_polylines.py",
-    "mechanisms/contours_ownership/complex_links.py",
-    "perception/contour_field.py",
-    "perception/contour_peak.py",
-    "perception/contour_structure.py",
-    "perception/depth.py",
-    "mechanisms/contours_ownership/fragment_ownership.py",
-    "mechanisms/contours_ownership/ownership.py",
-    "mechanisms/contours_ownership/__init__.py"
+    "contours_ownership/chain_flanks.py",
+    "contours_ownership/chain_formation.py",
+    "contours_ownership/chain_polylines.py",
+    "contours_ownership/complex_links.py",
+    "contours_ownership/contour_field.py",
+    "contours_ownership/contour_peak.py",
+    "contours_ownership/contour_structure.py",
+    "contours_ownership/depth.py",
+    "contours_ownership/fragment_ownership.py",
+    "contours_ownership/ownership.py",
+    "contours_ownership/__init__.py"
    ],
    "slices": []
   },
   "03_consensus": {
    "files": [
-    "mechanisms/consensus/consensus.py",
-    "mechanisms/consensus/__init__.py"
+    "consensus/consensus.py",
+    "consensus/__init__.py"
    ],
    "slices": []
   },
   "04_enclosure": {
    "files": [
-    "mechanisms/enclosure/interior_field.py",
-    "mechanisms/enclosure/enclosure.py",
-    "mechanisms/enclosure/__init__.py"
+    "enclosure/interior_field.py",
+    "enclosure/enclosure.py",
+    "enclosure/__init__.py"
    ],
    "slices": []
   },
   "05_figure": {
    "files": [
-    "mechanisms/figure/figure.py",
-    "mechanisms/figure/__init__.py"
+    "figure/figure.py",
+    "figure/__init__.py"
    ],
    "slices": []
   },
   "06_motion_ego_rigidity": {
    "files": [
-    "mechanisms/motion_ego_rigidity/dorsal.py",
-    "mechanisms/motion_ego_rigidity/accumulate.py",
-    "mechanisms/motion_ego_rigidity/deform.py",
-    "mechanisms/motion_ego_rigidity/ego.py",
-    "mechanisms/motion_ego_rigidity/fg_split.py",
-    "mechanisms/motion_ego_rigidity/keyframe.py",
-    "mechanisms/motion_ego_rigidity/projectors.py",
-    "mechanisms/motion_ego_rigidity/rigidity.py",
-    "mechanisms/motion_ego_rigidity/stage0b.py",
-    "mechanisms/motion_ego_rigidity/views.py",
-    "mechanisms/motion_ego_rigidity/tracking_view.py",
-    "mechanisms/motion_ego_rigidity/ego_cohort.py",
-    "mechanisms/motion_ego_rigidity/__init__.py"
+    "motion_ego_rigidity/dorsal.py",
+    "motion_ego_rigidity/accumulate.py",
+    "motion_ego_rigidity/deform.py",
+    "motion_ego_rigidity/ego.py",
+    "motion_ego_rigidity/fg_split.py",
+    "motion_ego_rigidity/keyframe.py",
+    "motion_ego_rigidity/projectors.py",
+    "motion_ego_rigidity/rigidity.py",
+    "motion_ego_rigidity/stage0b.py",
+    "motion_ego_rigidity/views.py",
+    "motion_ego_rigidity/tracking_view.py",
+    "motion_ego_rigidity/ego_cohort.py",
+    "motion_ego_rigidity/__init__.py"
    ],
    "slices": []
   },
   "07_channels_placemap": {
    "files": [
-    "mechanisms/channels_placemap/continuity.py",
-    "mechanisms/channels_placemap/placemap.py",
-    "mechanisms/channels_placemap/placemap_frame.py",
-    "mechanisms/channels_placemap/placemap_v2_precompute.py",
-    "mechanisms/channels_placemap/placemap_readouts.py",
-    "mechanisms/channels_placemap/__init__.py"
+    "channels_placemap/continuity.py",
+    "channels_placemap/placemap.py",
+    "channels_placemap/placemap_frame.py",
+    "channels_placemap/placemap_v2_precompute.py",
+    "channels_placemap/placemap_readouts.py",
+    "channels_placemap/__init__.py"
    ],
    "slices": []
   },
   "08_similarity_scoring": {
    "files": [
-    "mechanisms/similarity_scoring/bounded_knobs.py",
-    "mechanisms/similarity_scoring/calibration.py",
-    "mechanisms/similarity_scoring/correspondence.py",
-    "mechanisms/similarity_scoring/motifs.py",
-    "mechanisms/similarity_scoring/pipeline.py",
-    "mechanisms/similarity_scoring/query_weighting.py",
-    "mechanisms/similarity_scoring/recognition.py",
-    "mechanisms/similarity_scoring/retrieval.py",
-    "mechanisms/similarity_scoring/salience.py",
-    "mechanisms/similarity_scoring/variable_similarity.py",
-    "mechanisms/similarity_scoring/correspondence_proposals.py",
-    "mechanisms/similarity_scoring/correspondence_assign.py",
-    "mechanisms/similarity_scoring/correspondence_score.py",
-    "mechanisms/similarity_scoring/correspondence_refine.py",
-    "mechanisms/similarity_scoring/__init__.py"
+    "similarity_scoring/bounded_knobs.py",
+    "similarity_scoring/calibration.py",
+    "similarity_scoring/correspondence.py",
+    "similarity_scoring/motifs.py",
+    "similarity_scoring/pipeline.py",
+    "similarity_scoring/query_weighting.py",
+    "similarity_scoring/recognition.py",
+    "similarity_scoring/retrieval.py",
+    "similarity_scoring/salience.py",
+    "similarity_scoring/variable_similarity.py",
+    "similarity_scoring/correspondence_proposals.py",
+    "similarity_scoring/correspondence_assign.py",
+    "similarity_scoring/correspondence_score.py",
+    "similarity_scoring/correspondence_refine.py",
+    "similarity_scoring/__init__.py"
    ],
    "slices": []
   },
   "09_attention_memory": {
    "files": [
-    "mechanisms/attention_memory/attention_wiring.py",
-    "mechanisms/attention_memory/adapters.py",
-    "mechanisms/attention_memory/memory_attention.py",
-    "mechanisms/attention_memory/partgraph.py",
-    "mechanisms/attention_memory/freeze_witnesses.py",
-    "mechanisms/attention_memory/provisional_seeds.py",
-    "mechanisms/attention_memory/attention_cfg.py",
-    "mechanisms/attention_memory/__init__.py"
+    "attention_memory/attention_wiring.py",
+    "attention_memory/adapters.py",
+    "attention_memory/memory_attention.py",
+    "attention_memory/partgraph.py",
+    "attention_memory/freeze_witnesses.py",
+    "attention_memory/provisional_seeds.py",
+    "attention_memory/attention_cfg.py",
+    "attention_memory/__init__.py"
    ],
    "slices": []
   },
   "10_geometry_3d": {
    "files": [
-    "mechanisms/geometry_3d/bundle3d.py",
-    "mechanisms/geometry_3d/camera_adapter.py",
-    "mechanisms/geometry_3d/verify3d.py",
-    "mechanisms/geometry_3d/__init__.py"
+    "geometry_3d/bundle3d.py",
+    "geometry_3d/camera_adapter.py",
+    "geometry_3d/verify3d.py",
+    "geometry_3d/__init__.py"
    ],
    "slices": []
   },
   "11_learned_atoms": {
    "files": [
-    "mechanisms/learned_atoms/__init__.py",
-    "mechanisms/learned_atoms/detector.py",
-    "mechanisms/learned_atoms/fit_artifacts.py",
-    "mechanisms/learned_atoms/tracks.py",
-    "mechanisms/learned_atoms/v3_basis.py"
+    "learned_atoms/__init__.py",
+    "learned_atoms/detector.py",
+    "learned_atoms/fit_artifacts.py",
+    "learned_atoms/tracks.py",
+    "learned_atoms/v3_basis.py"
    ],
    "slices": []
   },
   "12_orchestrator": {
    "files": [
-    "mechanisms/orchestrator/runner.py",
-    "mechanisms/orchestrator/__init__.py"
+    "orchestrator/runner.py",
+    "orchestrator/__init__.py"
    ],
    "slices": []
   },
   "13_diagnostics_eval": {
    "files": [
-    "mechanisms/diagnostics_eval/__init__.py",
-    "mechanisms/diagnostics_eval/diagnostics.py",
-    "mechanisms/diagnostics_eval/evaluation.py",
+    "diagnostics_eval/__init__.py",
+    "diagnostics_eval/diagnostics.py",
+    "diagnostics_eval/evaluation.py",
     "scripts/analyze_2_5b_phaseE.py",
     "scripts/build_atoms_fit.py",
     "scripts/build_wiring_bundles.py",
@@ -213,20 +212,5 @@
    "slices": []
   }
  },
- "allowlist": {
-  "mechanisms/__init__.py": "package marker (no logic)",
-  "core/__init__.py": "Phase-2 shim package init (foreign-file legacy imports)",
-  "core/hashing.py": "Phase-2 shim for untouched foreign files",
-  "core/registries.py": "Phase-2 shim for untouched foreign files",
-  "core/types.py": "Phase-2 shim for untouched foreign files",
-  "core/quantize.py": "Phase-2 shim for untouched foreign files",
-  "core/population.py": "Phase-2 shim for untouched foreign files",
-  "parameters/__init__.py": "Phase-2 shim package init (star re-export of shim _text)",
-  "parameters/_text.py": "Phase-2 shim for untouched foreign files",
-  "lenses/base.py": "Phase-2 shim for untouched foreign files",
-  "lenses/derived_common.py": "Phase-2 shim for untouched foreign files",
-  "perception/chain_polylines.py": "Phase-2 shim for untouched foreign files",
-  "perception/filters.py": "Phase-2 shim for untouched foreign files",
-  "perception/noise_floor.py": "Phase-2 shim for untouched foreign files"
- }
+ "allowlist": {}
 }

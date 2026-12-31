@@ -21,8 +21,8 @@ def _isoluminant_red_green_disc(size: int = 64) -> np.ndarray:
 
 
 def test_a2_isoluminant_probe_chroma_vs_no_chroma():
-    from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
-    from mechanisms.enclosure.interior_field import interior_field, interior_field_for
+    from fixed_features.filters import luminance_adapt, opponent_channels
+    from enclosure.interior_field import interior_field, interior_field_for
 
     rgb = _isoluminant_red_green_disc(64)
     # With chroma (D1 fix: interior_field_for preserves opponent chroma from RGB)
@@ -42,7 +42,7 @@ def test_a2_isoluminant_probe_chroma_vs_no_chroma():
 
 
 def test_a4_surface_population_abstains_when_unmeasured():
-    from mechanisms.fixed_features.v4 import _surface_population
+    from fixed_features.v4 import _surface_population
 
     # Final else branch (no measurement at all) -> flat lum, sat, hue (never bin 0)
     pop = _surface_population(shape_c=0.5, color_pop=(), flank=None, has_color=False,
@@ -63,8 +63,8 @@ def test_a4_surface_population_abstains_when_unmeasured():
 
 
 def test_c3_texture_barrier_separates_orthogonal_gratings():
-    import mechanisms.contracts._text as P
-    from mechanisms.enclosure.interior_field import interior_field
+    import contracts._text as P
+    from enclosure.interior_field import interior_field
 
     size = 64
     yy, xx = np.mgrid[:size, :size].astype(np.float64)

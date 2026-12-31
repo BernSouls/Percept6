@@ -1,4 +1,4 @@
-### `mechanisms/similarity_scoring/salience.py:1-293`
+### `similarity_scoring/salience.py:1-293`
 
 ```python
 """Spatial scheduling only. Accepts duck-typed PlaceMap and dorsal.Scene."""
@@ -297,7 +297,7 @@ class CommonFateSocket:
 
 ```
 
-### `mechanisms/similarity_scoring/variable_similarity.py:1-855`
+### `similarity_scoring/variable_similarity.py:1-855`
 
 ```python
 """[M70 v2 / Requirements 5 & 6] Per-feature variable similarity.
@@ -332,9 +332,9 @@ from typing import Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as CT
-from mechanisms.contracts.contracts import READOUT_DIMS, READOUT_TEMPERATURE
+from contracts.contracts import CHANNELS
+import contracts.contracts as CT
+from contracts.contracts import READOUT_DIMS, READOUT_TEMPERATURE
 
 #: [Build F2] Fitted vsim profiles are versioned: a profile fitted on v1
 #: dims must never silently read across versions.
@@ -1158,7 +1158,7 @@ VALID = validity_mask
 
 ```
 
-### `mechanisms/channels_placemap/continuity.py:91-104` — const `KIND_FAMILY`
+### `channels_placemap/continuity.py:91-104` — const `KIND_FAMILY`
 
 ```python
 KIND_FAMILY: Dict[str, str] = {
@@ -1177,13 +1177,13 @@ KIND_FAMILY: Dict[str, str] = {
 }
 ```
 
-### `mechanisms/channels_placemap/continuity.py:136-136` — const `W_MIN`
+### `channels_placemap/continuity.py:136-136` — const `W_MIN`
 
 ```python
 W_MIN: float = 0.05
 ```
 
-### `mechanisms/channels_placemap/continuity.py:210-232` — def `_normed`
+### `channels_placemap/continuity.py:210-232` — def `_normed`
 
 ```python
 def _normed(readouts: Sequence[PlaceReadouts], channel: str,
@@ -1198,7 +1198,7 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str,
     [Build F] descriptor version is detected from the readout dims; v1 and
     v2 have separate FIT-only scale tables (never shared across versions).
     """
-    import mechanisms.contracts.contracts as CT
+    import contracts.contracts as CT
     version = (descriptor_version if descriptor_version is not None
                else CT.descriptor_version_of_readouts(readouts))
     mat = np.asarray([getattr(r, channel.lower()) for r in readouts],
@@ -1211,14 +1211,14 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str,
                             dtype=np.float64)
 ```
 
-### `mechanisms/channels_placemap/continuity.py:150-151` — def `_wrap`
+### `channels_placemap/continuity.py:150-151` — def `_wrap`
 
 ```python
 def _wrap(a: float) -> float:
     return a % TWO_PI
 ```
 
-### `mechanisms/channels_placemap/continuity.py:160-162` — def `_wrap_signed_pi`
+### `channels_placemap/continuity.py:160-162` — def `_wrap_signed_pi`
 
 ```python
 def _wrap_signed_pi(a: float, b: float) -> float:
@@ -1226,7 +1226,7 @@ def _wrap_signed_pi(a: float, b: float) -> float:
     return (b - a + math.pi) % TWO_PI - math.pi
 ```
 
-### `mechanisms/channels_placemap/continuity.py:299-780` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:299-780` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1257,8 +1257,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
-    from mechanisms.channels_placemap.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
-    from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute, colour_fields
+    from channels_placemap.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
+    from channels_placemap.placemap_v2_precompute import _view_precompute, colour_fields
 
     fields = frontend.load_fields(path) if view_fields is None else view_fields
     img, field = fields.image, fields.dense
@@ -1357,7 +1357,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             near_th[i] = float(_pol_i) % math.pi
         near_coh[i] = float(_coh_i)
 
-    import mechanisms.contracts.contracts as CT
+    import contracts.contracts as CT
     descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
     #: [Part 3] v1-only: descriptor_version is validated by
     #: descriptor_version_of_readouts (v2 readouts now raise there).
@@ -1713,7 +1713,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `mechanisms/channels_placemap/continuity.py:282-296` — def `dim_agreement`
+### `channels_placemap/continuity.py:282-296` — def `dim_agreement`
 
 ```python
 def dim_agreement(a, b, temp: float = 1.0,
@@ -1733,7 +1733,7 @@ def dim_agreement(a, b, temp: float = 1.0,
     return float(np.mean(np.exp(-d2 / t)))
 ```
 
-### `mechanisms/channels_placemap/continuity.py:885-930` — def `geometry_only_weight`
+### `channels_placemap/continuity.py:885-930` — def `geometry_only_weight`
 
 ```python
 def geometry_only_weight(edge: GeometryEdge) -> float:
@@ -1784,7 +1784,7 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
     return float(max(0.0, min(1.0, decay * out)))
 ```
 
-### `mechanisms/channels_placemap/continuity.py:121-131` — def `kind_affinity`
+### `channels_placemap/continuity.py:121-131` — def `kind_affinity`
 
 ```python
 def kind_affinity(kind_a: str, kind_b: str) -> float:

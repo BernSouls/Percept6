@@ -16,13 +16,13 @@ import types as _types
 import numpy as np
 import pytest
 
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.fixed_features.frontend as FE
-import mechanisms.similarity_scoring.calibration as CAL
-from mechanisms.channels_placemap.continuity import build_channel_geometries
-from mechanisms.similarity_scoring.recognition import ViewGraph
-from mechanisms.similarity_scoring.pipeline import StoredObject
-from mechanisms.orchestrator.runner import Stage1Runner, fg_mask_from_box
+import channels_placemap.placemap as PM
+import fixed_features.frontend as FE
+import similarity_scoring.calibration as CAL
+from channels_placemap.continuity import build_channel_geometries
+from similarity_scoring.recognition import ViewGraph
+from similarity_scoring.pipeline import StoredObject
+from orchestrator.runner import Stage1Runner, fg_mask_from_box
 
 
 # --------------------------------------------------------------- gate unit

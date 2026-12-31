@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.registries import ABSENT
+from contracts.registries import ABSENT
 import numpy as np
 
 
@@ -23,8 +23,8 @@ import numpy as np
 # ---------------------------------------------------------------------------------------------
 def test_canonical_curvature_empty_returns_absent():
     """An empty contour (no turns) must abstain on every curvature slot, not claim flat."""
-    from mechanisms.fixed_features.derived_common import _canonical_curvature_measurements
-    from mechanisms.contracts._text import CONTOUR_N_SEQ
+    from fixed_features.derived_common import _canonical_curvature_measurements
+    from contracts._text import CONTOUR_N_SEQ
     # empty mags/turns -> the "no measurement" branch
     levels, total, cont = _canonical_curvature_measurements([], [], [], periodic=False)
     assert len(levels) == CONTOUR_N_SEQ
@@ -34,8 +34,8 @@ def test_canonical_curvature_empty_returns_absent():
 
 def test_canonical_curvature_allzero_splats_absent():
     """A contour whose turns splat to exactly 0 (no turn anywhere) abstains per slot."""
-    from mechanisms.fixed_features.derived_common import _canonical_curvature_measurements
-    from mechanisms.contracts._text import CONTOUR_N_SEQ
+    from fixed_features.derived_common import _canonical_curvature_measurements
+    from contracts._text import CONTOUR_N_SEQ
     # one turn of magnitude 0 at position 0.5 -> splat 0 into the two neighbouring slots
     levels, _total, _cont = _canonical_curvature_measurements(
         [1], [0.0], [0.5], periodic=False)
@@ -46,8 +46,8 @@ def test_canonical_curvature_allzero_splats_absent():
 
 def test_canonical_curvature_measured_slot_is_not_absent():
     """A real turn is NOT absent -- guards against over-abstaining."""
-    from mechanisms.fixed_features.derived_common import _canonical_curvature_measurements
-    from mechanisms.contracts._text import CONTOUR_N_SEQ
+    from fixed_features.derived_common import _canonical_curvature_measurements
+    from contracts._text import CONTOUR_N_SEQ
     # a turn of ~1.0 rad at position 0.5 splats into two slots -> measured there
     levels, _total, _cont = _canonical_curvature_measurements(
         [1], [1.0], [0.5], periodic=False)

@@ -1,3 +1,1050 @@
+### `fixed_features/filters.py:73-97` — def `opponent_channels`
+
+```python
+def opponent_channels(rgb, *, linear_chroma: bool = True):
+    """Retinal/LGN colour transform.
+
+    Hurvich & Jameson 1957; De Valois 1960; Zeki 1980; Buchsbaum 1980.
+    """
+    arr = np.asarray(rgb)
+    # Luminance is always linear BT.709 before any configured output transfer.
+    # The old encoded-chroma readout stays available for frozen experiments.
+    lum = linear_grey(arr)
+    if arr.ndim == 3 and arr.shape[-1] >= 3:
+        rgb3 = arr[..., :3]
+        if (rgb3.dtype == np.uint8 or np.issubdtype(rgb3.dtype, np.integer)
+                or (rgb3.size and float(np.asarray(rgb3).max()) > 1.5)):
+            rgb3 = rgb3.astype(np.float32) / 255.0
+        if linear_chroma:
+            rgb3 = srgb_to_linear(np.clip(rgb3, 0.0, 1.0))
+        r, g, b = rgb3[..., 0], rgb3[..., 1], rgb3[..., 2]
+        rg, by = r - g, b - 0.5 * (r + g)
+    else:
+        # Grayscale (2D or <3 channels): there is no chroma to measure.
+        rg = np.zeros_like(lum, dtype=np.float32)
+        by = np.zeros_like(lum, dtype=np.float32)
+    return np.stack(
+        [lum, rg, by], axis=-1
+    ).astype(np.float32)
+```
+
+### `fixed_features/noise_floor.py:35-47` — def `measured_floor`
+
+```python
+def measured_floor(x: np.ndarray, k: float) -> Tuple[float, float, float]:
+    """Return (med, mad, floor) for the finite values in `x`.
+
+    floor = med + k * mad.  All three are 0.0 for empty / all-NaN /
+    degenerate input.
+    """
+    a = np.asarray(x, dtype=np.float64).ravel()
+    a = a[np.isfinite(a)]
+    if a.size == 0:
+        return 0.0, 0.0, 0.0
+    med = float(np.median(a))
+    mad = float(np.median(np.abs(a - med)))
+    return med, mad, med + float(k) * mad
+```
+
+### caller `consensus/consensus.py:3-31` (references `planes_from_rgb`)
+
+```python
+A pure, read-only layer *above* extraction: it consumes dense
+per-pixel measurements and types every strong physical discontinuity
+by the independent physical cause(s) that produced it.  It never
+feeds back into extraction (zero circular poisoning) and it never
+biases the 150-place coverage sample, which deliberately protects
+low-texture interiors for STRUCTURE annulus sectors.
+
+Measurement reuse (verified in code): Z7a used raw ``sigma=1.0`` Lab
+gradients and typified ``colour_only`` at only 0.7–1.7% of pixels.
+Build Z7b instead wires the front end's own multi-scale
+centre-surround contrast maps from ``perception.local_difference``
+— ``activity_col_2/4`` (signed opponent-plane DoG ratios: isoluminant
+sign flips fire, luminance-only blanket stripes stay dark) and
+``activity_lum_2/4`` (pooled Gabor-energy DoG ratios) — replicating
+their exact formulas (same planes via ``planes_from_rgb``, same
+pool/centre/surround fractions, same local-Weber denominators; the
+colour replica is bit-comparable to the enrollment maps, max diff
+~2e-7 = float32 rounding).  The Gabor bank is built once per frame
+scale and cached; responses cost ~0.15 s on a 128×228 frame, and the
+colour cue needs no bank at all.  Lab (placemap's single
+``_rgb_to_lab``) still supplies the L* plane for the texture cue.
+
+Typed physical causes (per pixel, inspectable thresholds in
+:class:`ConsensusConfig`; cue values are centre-surround *ratios*,
+so the defaults reuse the front end's own ``DENSE_TAU`` convention):
+
+* ``luminance_only`` — luminance-energy contrast without chroma/
+  texture change: shadow / specular / luminance-stripe candidate.
+  Tagged separately and *weaker* than a multi-cue outline (no
+```
+
+### caller `consensus/consensus.py:69-97` (references `planes_from_rgb`)
+
+```python
+Honest abstention: the motion cue is ``None`` when no flow is given;
+the colour cue is ``None`` for single-channel (greyscale) input.
+Invalid inputs raise typed ``TypeError``/``ValueError`` — no bare
+``except`` anywhere in this module.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, Optional, Tuple
+
+import numpy as np
+from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
+
+from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from contours_ownership.chain_flanks import planes_from_rgb
+from fixed_features.filters import GaborBank, compute_responses, opponent_channels
+from fixed_features.local_difference import CENTRE_FRAC, DENOM_FLOOR_FRAC, POOL_FRAC, SURROUND_FRAC, bank_sigma
+
+CAUSE_NONE = 0
+CAUSE_LUMINANCE_ONLY = 1
+CAUSE_COLOUR_ONLY = 2
+CAUSE_TEXTURE_ONLY = 3
+CAUSE_MOTION_ONLY = 4
+CAUSE_MULTI = 5
+
+CAUSE_NAMES: Dict[int, str] = {
+    CAUSE_NONE: "none",
+    CAUSE_LUMINANCE_ONLY: "luminance_only",
+    CAUSE_COLOUR_ONLY: "colour_only",
+```
+
+### caller `consensus/consensus.py:232-260` (references `planes_from_rgb`)
+
+```python
+    arr = np.asarray(image)
+    if arr.ndim == 2:
+        is_colour = False
+    elif arr.ndim == 3 and arr.shape[2] == 3:
+        is_colour = True
+    else:
+        raise ValueError(
+            f"expected (H,W) grey or (H,W,3) RGB, got shape {arr.shape}")
+    if arr.shape[0] < 3 or arr.shape[1] < 3:
+        raise ValueError(f"image too small for gradients: {arr.shape}")
+    # [Build Z9.5 F10] honour the perception/filters 8-bit contract
+    # explicitly: uint8 inputs are scaled to [0,1] BEFORE the float
+    # cast, so a dark uint8 frame (max value 1 of 255) can never be
+    # misread as ~1.0 white by the >1.5 range heuristics downstream
+    # (_lum01 / planes_from_rgb already accept [0,1] floats as-is).
+    _is_u8 = arr.dtype == np.uint8
+    arr = arr.astype(np.float64)
+    if _is_u8:
+        arr = arr / 255.0
+    if not np.isfinite(arr).all():
+        raise ValueError("image contains non-finite values")
+    return arr, is_colour
+
+
+def _validate_flow(flow, shape: Tuple[int, int]) -> np.ndarray:
+    arr = np.asarray(flow, dtype=np.float64)
+    if arr.shape != (shape[0], shape[1], 2):
+        raise ValueError(
+            f"flow must have shape (H,W,2)={shape + (2,)}, got {arr.shape}")
+```
+
+### caller `enclosure/enclosure.py:9-37` (references `planes_from_rgb`)
+
+```python
+
+The B5 border-abstain encoding lives in ``_diffuse_enclosure``
+(``enc[_vf_full >= 0.9] = 0.5``) and moves with it.
+"""
+from __future__ import annotations
+
+import warnings
+from typing import TYPE_CHECKING, Dict, Tuple
+
+import numpy as np
+from scipy.ndimage import maximum_filter
+from scipy.sparse import csc_matrix
+from scipy.sparse.linalg import MatrixRankWarning, spsolve
+
+from contours_ownership.chain_flanks import planes_from_rgb
+from enclosure.interior_field import _downsample, _edge_magnitude, _normalise_magnitude, _upsample
+
+if TYPE_CHECKING:
+    from consensus.consensus import BoundaryLayers
+
+
+# [Build Z7h] screened-Poisson enclosure constants, dedicated to
+# this solver -- deliberately NOT perception.interior_field's
+# INTERIOR_EDGE_PENALTY / INTERIOR_ENCLOSURE_SCALE, whose chamfer
+# cost/scale semantics they do not share (interior_field itself is
+# untouched).  Calibration (synthetics only, probe table in
+# docs/verification/xray_z7h/findings.md): at kappa=60, k_lam=36 --
+# empty max 0; single-bar behind-region p95 0.000; closed rings
+# r6/r15/r28 interior means 0.69/0.83/0.86 with p95-p5 plateau
+```
+
+### caller `enclosure/enclosure.py:253-281` (references `planes_from_rgb`)
+
+```python
+    retained — never collapsed to a scalar here; see
+    :func:`_diffuse_enclosure` for why the diffusion is driven
+    directly).  Returns (interior [0,1], signed [-1,1]).
+
+    Barrier = max(luminance edge, chroma edge), each normalised to
+    [0,1] against the frame's own noise floor + p90 scale:
+    ``_edge_magnitude(lum)`` for luminance, and — colour frames —
+    ``_normalise_magnitude`` over the *pre-dilation* ``act_col`` map
+    (``layers.colour_pre``; pooled ``layers.colour`` only as a
+    pre-Z7d fallback).  The Z7c version fed the pooled act_col map
+    clipped to [0,1], bypassing all normalisation: cost flooded and
+    the enclosure clipped to 1.0 across ~95% of real frames.
+    Greyscale frames have no chroma barrier: luminance edge only."""
+    if is_colour:
+        pl = planes_from_rgb(arr, linear_chroma=True)
+        if pl is not None and "lum" in pl:
+            lum = np.asarray(pl["lum"], float)
+        else:
+            # [p6ext audit] fallback: reduce RGB to 2D luminance
+            # (_edge_magnitude takes 2D) and scale by dtype BEFORE
+            # dividing -- unconditional /255 crushed [0, 1] floats.
+            _fb = np.asarray(arr, float)
+            if _fb.ndim == 3:
+                _fb = _fb.mean(axis=-1)
+            if np.asarray(arr).dtype == np.uint8 or \
+                    (_fb.size and float(_fb.max()) > 1.5):
+                _fb = _fb / 255.0
+            lum = _fb
+        lum = np.asarray(lum, float)
+```
+
+### caller `fixed_features/chain_lens.py:1-18` (references `form_chains`)
+
+```python
+"""lenses/chain_lens.py -- [A5] ChainLens.
+
+Groups the continuous contour field's peaks into chains via
+`perception.chain_formation.form_chains` and emits one PEAK_CHAIN detection
+per chain, with rho roles linking it to its member CONTOUR_PEAKs.
+
+Why this exists
+---------------
+`form_chains` returns (indices, is_ring) tuples. A bare tuple is not visible
+to the graph: this lens emits a canonical chain detection with explicit
+membership roles. PeakLens owns member peak detections; the Binder resolves
+those roles into containment edges (container -> member).
+
+Anchor scheme
+-------------
+Peak and chain anchors are computed from their index in the field output, so
+any lens can reference one without a lookup table:
+
+```
+
+### caller `fixed_features/chain_lens.py:33-61` (references `form_chains`)
+
+```python
+    5 length_bin           graded  0..7    total length / (8 * median_wavelength)
+
+Slot 1 is circular: CONTOUR_PEAK's theta axis is pi-periodic, so the mean is
+computed on doubled angles and folded back, and the bin is taken modulo 12 to
+satisfy the registry's N/2 range convention (range 6.0 over cycle 12).
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import contracts._text as P
+from contracts.types import Detection, TypedSignature
+from contours_ownership.chain_formation import form_chains
+from fixed_features.peak_lens import field_for_observation
+from fixed_features.derived_base import (  # noqa: F401
+    HigherLens,
+)
+
+K_CHAIN = "PEAK_CHAIN"
+CLASS_CHAIN = "PEAK_CHAIN"
+RELATION_CHAIN = "CHAIN_PROFILE"
+
+# arity-6 slot bin counts
+N_PEAKS_BINS = 16        # slot 0 max, clipped to 15
+N_THETA_BINS = 12        # slot 1: circular bins over [0, pi)
+N_VAR_BINS = 8           # slot 2 max, clipped to 7
+N_CURV_BINS = 8          # slot 4 max, clipped to 7
+```
+
+### caller `fixed_features/chain_lens.py:119-147` (references `form_chains`)
+
+```python
+
+
+def _peak_anchor(index: int) -> int:
+    return int(P.PEAK_ANCHOR_BASE) + int(index)
+
+
+def _chain_anchor(ordinal: int) -> int:
+    return int(P.PEAK_ANCHOR_BASE) + int(P.CHAIN_ANCHOR_OFFSET) + int(ordinal)
+
+
+class ChainLens(HigherLens):
+    """[A5] Field peak chains. Emits PEAK_CHAIN detections.
+
+    Reads the continuous contour field (peaks + end-stop), groups its peaks
+    into chains with perception.chain_formation.form_chains, and emits one
+    PEAK_CHAIN per chain with member roles pointing at the member peaks'
+    computed anchors. Members are consumed by the Binder's
+    `_run_peak_chain_orientation`, which turns them into CONTOUR_ORIENTATION
+    containment edges.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._candidates_evaluated = 0
+        self._field_rebuilt = 0
+        self._no_luminance = 0
+        self._field_missing = 0
+
+    def get_diagnostics(self) -> Dict[str, int]:
+```
+
+### caller `fixed_features/corner_lens.py:25-53` (references `chain_polylines`)
+
+```python
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional, Tuple
+
+import contracts._text as P
+from contracts.hashing import _detection_sort_key, clamp
+from contracts.registries import population_from_values
+from contracts.types import (  # noqa: F401
+    Detection,
+    TypedSignature,
+)
+from fixed_features.derived_base import HigherLens
+from contours_ownership.chain_polylines import (
+    chain_is_closed,
+    order_ring_positions,
+)
+
+K_CORNER = "Corner"
+CLASS_CORNER = "CORNER"
+RELATION_CORNER = "CORNER_PROFILE"
+
+#: slot 1 is a circular orientation axis with a 12-bin cycle over [0, pi).
+N_ORIENT_BINS = 12
+#: graded slot bin count (slots 0, 2, 3).
+N_GRADED_BINS = 8
+#: Arm length that fills the top scale bin, in wavelengths.
+CORNER_FULL_ARM_WAVELENGTHS = 8.0
+```
+
+### caller `fixed_features/corner_lens.py:135-163` (references `chain_is_closed`)
+
+```python
+                       if len(r) >= 2 and r[0] == "member"]
+            pts: List[Tuple[float, float]] = []
+            ok = True
+            for m in members:
+                p = anchor_positions.get(m)
+                if p is None or len(p) < 2:
+                    ok = False
+                    break
+                pts.append((float(p[0]), float(p[1])))
+            if not ok or len(pts) < 3:
+                continue
+            self._candidates_evaluated += 1
+
+            q = getattr(getattr(det, "sigma", None), "quantized", None) or ()
+            closed = chain_is_closed(det)
+            n = len(pts)
+            if closed:
+                # [F5] A closed chain's members arrive in INDEX order -- a
+                # zig-zag through the ring -- so every turn computed on
+                # them described the member numbering, not the contour.
+                # The traversal order is recovered from the geometry.
+                order = order_ring_positions(pts, list(range(n)),
+                                      link_order=list(range(n)))
+                if order:
+                    pts = [pts[i] for i in order]
+                    members = [members[i] for i in order]
+            if closed:
+                idx_range = range(n)          # every member, wrapping
+            else:
+```
+
+### caller `fixed_features/derived_base.py:127-155` (references `front_end_scale`)
+
+```python
+        # the BANK's kernel, and the bank is built at `_front_end_scale(h, w)` -- so the FLANK
+        # already tracks the frame and multiplying kappa by that scale again would make the
+        # receptive field shrink as the image grows.
+        #
+        # The NMS WINDOW and the rim are the pixel quantities: `L_px = kappa * 3` is a constant
+        # 4.5 px whatever the frame, so at 128 px the window suppressed a 3x3 region of an object
+        # that occupies half the image, while at 512 it was a 4.5 px speck on an object ten times
+        # larger and every ripple of the response survived.  Measured on one synthetic object at
+        # 128/256/512 px, terminations per object: constant window 43 / 218 / 410 (2.0x more at
+        # 512 than at 128); window scaled with the frame 266 / 218 / 146 (1.8x the other way);
+        # window scaled and rim NOT scaled (the rim is a border guard, a pixel safety margin, not
+        # a property of the object) 154 / 218 / 155.  That last one is the fix.
+        _fe_scale = 1.0
+        try:
+            from contours_ownership.contour_field import front_end_scale as _fes
+            _h, _w = int(Eg.shape[-2]), int(Eg.shape[-1])
+            _fe_scale = float(_fes(_h, _w))
+        except Exception:                                        # pragma: no cover - defensive
+            _fe_scale = 1.0
+        # THE NMS WINDOW AND THE RIM ARE DIFFERENT KINDS OF QUANTITY.  The window is how
+        # far apart on the OBJECT two terminations must be, so it is the flank length times
+        # the frame scale; the rim is a BORDER GUARD -- a safety margin from the pad band,
+        # a pure pixel count -- so it is the flank length alone, unscaled.  Scaling both was
+        # measured (one synthetic object at 128/256/512 px): 0.67 / 1.00 / 3.11 relative
+        # terminations, i.e. it moved the problem instead of fixing it; the window alone
+        # gives 1.22 / 1.00 / 0.67, and the two effects are what the combined 2.04 / 1.00 /
+        # 1.41 was.  What remains is the discrete peak map (a 3 px window on a 512 px frame
+        # cannot resolve the object's own 4-px-apart ripples), which this lens does not own:
+        # the FIELD's peak extraction decides it.
+```
+
+### caller `fixed_features/derived_common.py:1-28` (references `_pos_dist`)
+
+```python
+"""lenses/derived_common.py -- shared constants and helpers for the derived lenses (Move 3.5, part 2)."""
+from __future__ import annotations
+
+import numpy as np
+import math
+from collections import defaultdict
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Set, Tuple, Sequence
+import contracts._text as P
+from contracts.quantize import carrier_to_tangent
+from contracts.slots import orientation_theta_radians
+from contracts.registries import CONSTITUTIONAL_RANGES
+from contracts.types import Detection, EdgeType
+from contracts.spatial import _pos_dist
+from contours_ownership.depth import (  # noqa: F401
+    _extract_member_anchors,
+)
+from fixed_features.filters import _TINY
+
+
+EPSILON = 1e-9
+
+# =============================================================================
+# [P0-1] THE LENS INPUT CONTRACT -- ONE PLACE, READ BY THE PIPELINE
+# =============================================================================
+#
+# The higher tier used to be a hand-written sequence in the Pipeline: the
+# order in which the lenses ran, and the order in which their outputs were
+```
+
+### caller `fixed_features/derived_common.py:863-891` (references `_pos_dist`)
+
+```python
+                for j in grid.get(neighbor_cell, []):
+                    for i in indices:
+                        if i >= j:
+                            continue
+                        nid_i = det_to_nid.get(i)
+                        nid_j = det_to_nid.get(j)
+                        if nid_i is None or nid_j is None:
+                            continue
+                        if (nid_i, nid_j) not in pattern_continuity:
+                            continue
+                        pos_i = anchor_positions.get(orient_dets[i].alpha)
+                        pos_j = anchor_positions.get(orient_dets[j].alpha)
+                        if not pos_i or not pos_j or len(pos_i) < 2 or len(pos_j) < 2:
+                            continue
+                        if _pos_dist(pos_i, pos_j) <= junction_radius:
+                            continuity_nbr[i].add(j)
+                            continuity_nbr[j].add(i)
+    return continuity_nbr
+
+def _envelope_cov(env: np.ndarray) -> np.ndarray:
+    kh, kw = env.shape
+    yy, xx = np.mgrid[0:kh, 0:kw].astype(np.float64)
+    w = env / (env.sum() + 1e-12)
+    dy, dx = yy - (w * yy).sum(), xx - (w * xx).sum()
+    return np.array([[(w * dy * dy).sum(), (w * dy * dx).sum()],
+                     [(w * dx * dy).sum(), (w * dx * dx).sum()]], dtype=np.float64)
+
+def compute_endstopped_map(
+    Eg: np.ndarray,
+```
+
+### caller `fixed_features/derived_common.py:1025-1053` (references `_extract_member_anchors`)
+
+```python
+    ("corner_n",     [ 0.0,  0.0,  1.0,  0.0,  0.0]),
+    ("corner_e",     [ 1.0,  0.7,  0.0,  0.0,  0.0]),
+    ("corner_s",     [ 0.0,  0.0, -1.0,  0.0,  0.0]),
+    ("corner_w",     [ 0.0,  0.0,  0.0,  0.7,  1.0]),
+    ("t_shape",      [ 0.5,  0.5,  1.0,  0.5,  0.5]),
+    ("y_shape",      [-0.5, -0.5, -1.0, -0.5, -0.5]),
+]
+
+def sample_curvature_profile(contour_det, anchor_positions, n=5):
+    """Sample a signed, max-normalized curvature profile along a contour.
+
+    Anchors come from the contour detection's member roles; the profile is
+    arc-length resampled to n points (menger curvature at interior points).
+    """
+    anchors = _extract_member_anchors(contour_det)
+    pts = [anchor_positions[a] for a in anchors if a in anchor_positions]
+    if len(pts) < 3:
+        return np.zeros(n, dtype=np.float32)
+    cum = [0.0]
+    for i in range(1, len(pts)):
+        cum.append(
+            cum[-1]
+            + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+        )
+    total = cum[-1]
+    if total < 1e-6:
+        return np.zeros(n, dtype=np.float32)
+    sample_arcs = np.linspace(0, total, n)
+    sampled = []
+```
+
+### caller `fixed_features/keypoints.py:50-78` (references `front_end_scale`)
+
+```python
+#: both survive.
+MIN_SEPARATION_PX: float = 2.0
+SCALE_OCTAVES: float = 0.6          # 2 ** 0.6 = 1.52x
+
+DEFAULT_SIGMAS: Tuple[float, ...] = (1.0, 1.6, 2.5, 4.0)
+
+
+def _front_end_scale_px(h: int, w: int) -> float:
+    """[M57 / 3.2] The front end's own frame scale (1.0 at the 256x256 reference).
+
+    Read through the same function the Gabor bank and every pixel-denominated threshold use, so
+    the keypoint ladder cannot drift from the filters it describes.
+    """
+    try:
+        from contours_ownership.contour_field import front_end_scale
+        s = float(front_end_scale(int(h), int(w)))
+        import math as _math
+        return s if (_math.isfinite(s) and s > 0.0) else 1.0
+    except Exception:                                            # pragma: no cover - defensive
+        return 1.0
+
+#: [M38 / F6] THE FRAME-ALIGNED VARIANCES SHIP.  The M36 fix (`across, along = vx, vy`) was
+#: written behind `KP_ANISOTROPY_RATIO`, which M40 declared with its DEFAULT OFF, so the shipped
+#: path ran the CONSTANT branch: `along = min(1, across + 4)` with `across <= 1` is 1.0 for every
+#: edge keypoint (0 of 2,218 below 1, measured in M36).  The flag's default is now ON, and the
+#: pair it emits is un-saturated and rotated into the keypoint's own frame (`_var_of`).
+_KP_RATIO = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "KP_ANISOTROPY_RATIO", True))
+
+#: [M38 / F6] THE NOISE FLOOR.  A per-image percentile always keeps the top (100 - q) % of a
+```
+
+### caller `fixed_features/keypoints.py:688-716` (references `_p`)
+
+```python
+    The position map is the part that makes the writer real: the binder looks a
+    node's position up by its anchor, so every keypoint hands it its own
+    sub-pixel (x, y) with z = 0.
+    """
+    from contracts.types import Detection
+    pts = detect(image, **kw)
+    dets: List[Any] = []
+    pos: Dict[Any, Tuple[float, float, float]] = {}
+    # [M38 / F6] z IS A SALIENCE, SO IT MUST BE ON ONE SCALE.  `z = p.resp` handed the binder a
+    # Harris response (order 1e-2), a LoG magnitude (order 1e1) and a gradient magnitude (order
+    # 1e-1) as if they were the same quantity: a blob outranked every corner by three orders of
+    # magnitude for no reason but its units.  Each kind is divided by its own maximum, so z is the
+    # detection's strength RELATIVE TO ITS OWN KIND and a cross-kind comparison is meaningful.
+    _zmax: Dict[str, float] = {}
+    for _p in pts:
+        _zmax[_p.kind] = max(_zmax.get(_p.kind, 0.0), abs(float(_p.resp)))
+    for i, p in enumerate(pts):
+        a = anchor_of(p, i)
+        pos[a] = (float(p.x), float(p.y), 0.0)
+        _m = _zmax.get(p.kind, 0.0)
+        _z = (abs(float(p.resp)) / _m) if _m > 0.0 else 0.0
+        d = Detection(k=LENS_OF_KIND.get(p.kind, "Keypoint"),
+                      source_layer=0, scale=0, sigma=signature_of(p),
+                      alpha=a, z=float(_z), t=int(t), rho=())
+        # The detection's own measured place, so the writer fix carries it even
+        # if the map lookup is bypassed by a caller.
+        object.__setattr__(d, "_place_pos", (float(p.x), float(p.y)))
+        # [L11] the anisotropy side-car (not identity: see
+        # core/types.py `_kp_aniso`), for opt-in anisotropic consumers.
+```
+
+### caller `fixed_features/local_difference.py:169-197` (references `planes_from_rgb`)
+
+```python
+@dataclass
+class DenseField:
+    """The field of one image: its nodes plus the maps they were read from."""
+
+    nodes: Tuple[DenseNode, ...]
+    #: per-scale (activity, energy, coherence) maps, for the measurements in
+    #: `coverage`/`stability` and for a test that wants to look at the field.
+    maps: Dict[str, Any] = field(default_factory=dict)
+    stats: Dict[str, Any] = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+def _planes(rgb: Any, *, linear_chroma: bool = True) -> Dict[str, np.ndarray]:
+    """The front end's own planes: lum, rg, by (one luminance path, as the chains use)."""
+    from contours_ownership.chain_flanks import planes_from_rgb
+    pl = planes_from_rgb(np.asarray(rgb), linear_chroma=linear_chroma)
+    if pl is not None and all(k in pl for k in ("lum", "rg", "by")):
+        return {k: np.asarray(pl[k], dtype=np.float32) for k in ("lum", "rg", "by")}
+    from fixed_features.filters import opponent_channels
+    opp = opponent_channels(np.asarray(rgb), linear_chroma=linear_chroma)
+    return {"lum": np.asarray(opp[:, :, 0], dtype=np.float32),
+            "rg": np.asarray(opp[:, :, 1], dtype=np.float32),
+            "by": np.asarray(opp[:, :, 2], dtype=np.float32)}
+
+
+def _front_end_scale(h: int, w: int) -> float:
+    """The bank's scale for a frame: 1.0 at the 256-px reference (the tree's convention)."""
+    return max(float(min(h, w)) / 256.0, 1e-6)
+
+```
+
+### caller `fixed_features/local_difference.py:464-492` (references `planes_from_rgb`)
+
+```python
+        stats["scales"].append({
+            "scale_index": isf, "sigma_px": round(float(sigma), 3),
+            "n_nodes": int(mask.sum()),
+            "activity_mean": round(float(activity.mean()), 6),
+            "activity_max": round(float(activity.max()), 6),
+            "mask_frac": round(float(mask.mean()), 6),
+        })
+
+    nodes.sort(key=lambda n: (int(n.scale_index), float(n.y), float(n.x)))
+    stats["n_nodes"] = len(nodes)
+    return DenseField(nodes=tuple(nodes), maps=maps, stats=stats)
+
+
+def _norm_planes_lum(lum: Any) -> np.ndarray:
+    """Luminance onto [0, 1]: `planes_from_rgb` already adapts, but a caller's plane
+    may be 0..255.  The bank is scale-free, yet the Weber denominator is not: one
+    convention keeps `_WEBER_EPS` meaningful."""
+    a = np.asarray(lum, dtype=np.float32)
+    if float(a.max()) > 1.5:
+        a = a / 255.0
+    return np.clip(a, 0.0, 1.0).astype(np.float32)
+
+
+def bank_sigma(bank: Any, isf: int) -> float:
+    """The sigma, in px, of the bank's filters at one scale index."""
+    import contracts._text as P
+    sf = float(np.asarray(bank.sf, dtype=float)[int(isf)])
+    return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
+
+```
+
+### caller `fixed_features/observation_2d.py:9-37` (references `_detect_t_junctions`)
+
+```python
+from typing import Any, Dict, List, Optional, Tuple, FrozenSet
+import contracts._text as P
+
+logger = logging.getLogger(__name__)
+from contracts.hashing import clamp
+from contracts.registries import b1_class_name, b4_class_name
+from contracts.spatial import SpatialHash
+from contracts.types import TypedSignature
+from contours_ownership.polar import (  # noqa: F401
+    _angle_diff,
+    _axial_angle_diff,
+)
+from fixed_features.rich import _compute_coarseness, compute_texture_rich, texture_rich_population
+from contours_ownership.contour_structure import (  # noqa: F401
+    _detect_t_junctions,
+    _detect_vertex_junctions,
+    _extract_association_field_contours,
+    _front_end_scale,
+    _local_edge_at,
+)
+from fixed_features.filters import GaborBank, _conv2d, color_constancy, color_contrast, compute_opponent_retinex, compute_responses, luminance_adapt, opponent_channels, split_on_off
+from fixed_features.rich import _B1_SLOT_WEIGHTS_BY_CLASS, b1_region_signature, b1_register, b4_register, compute_responses_b1
+
+def _window_mean(arr: Any, y0: int, y1: int, x0: int, x1: int) -> Optional[float]:
+    """Mean of `arr` over a window, or None when the window is empty.
+
+    [O3] A per-region material quantity is a statistic of the region's own
+    window, not the value of the single pixel nearest its centroid: one pixel
+    is a sample of noise (a texture, a highlight, an anti-aliasing step), and
+```
+
+### caller `fixed_features/observation_2d.py:245-273` (references `front_end_scale`)
+
+```python
+    window that is EITHER a constant (8 px) OR the region's own radius clipped at 32 px, on EVERY
+    anchor -- and every anchor was a lattice cell, so the whole population was measured on a
+    32-px box at grid centres.  A material does not have one size: a keypoint's texture is the
+    material under that keypoint, a contour flank's is the material beside that flank, and a
+    large smooth region's is not the material of the 32-px box at its centre.
+
+    This returns (y0, y1, x0, x1) -- a square window anchored at the sub-pixel (x, y) whose half
+    width is the MULTI-SCALE ENERGY RADIUS of the content at that point:
+
+        * the front-end's own complex energy (the V1 bank the observer already computed) is
+          summed over (theta, sf) around the point;
+        * the radius is the distance at which that summed energy falls to
+          `CONTENT_WINDOW_ENERGY_FRAC` of its value at the point -- a measured extent, not a
+          constant;
+        * it is clamped to `[TEXTURE_MIN_WINDOW, CONTENT_WINDOW_MAX_PX * front_end_scale]`, so a
+          flat region still gets a window and a smear of edge does not swallow the frame;
+        * a boundary anchor's floor is its own flank length (`radius_px`), because the material of
+          a chain is beside the chain, not on it.
+
+    The window is CLIPPED to the frame, so a node near the border is measured on what exists.
+    """
+    h, w = int(np.asarray(image).shape[0]), int(np.asarray(image).shape[1])
+    fe = _front_end_scale(h, w)
+    lo = max(2.0, float(getattr(P, "TEXTURE_MIN_WINDOW", 8)) * fe)
+    hi = max(lo, float(getattr(P, "CONTENT_WINDOW_MAX_PX", 48)) * fe)
+    want = max(lo, float(radius_px) if is_boundary else lo)
+    # [Audit] callers that already hold the summed energy map pass it in,
+    # so a frame of N windows costs ONE V1 bank, not N (the radius probe
+    # used to recompute v1_responses per node).
+```
+
+### caller `fixed_features/observation_2d.py:304-332` (references `_front_end_scale`)
+
+```python
+                         chain by the chain's own flank offset.  The material beside a boundary
+                         is the material the boundary separates, and the point ON the boundary is
+                         a mixture by construction.
+      * `dense_cell`  -- the multi-scale energy peak of each cell of a coarse content partition
+                         (only where the cell HAS energy).  This is the DENSE tier: it is what
+                         keeps smooth interiors from being unrepresented, and unlike the lattice
+                         it may be EMPTY (a cell with no energy yields no node), so the points
+                         follow the content rather than the frame.
+
+    Every point carries its own measurement radius from `content_window_at`, so nothing below
+    re-uses a global window.  Returns a list of dicts: kind, xy (sub-pixel), radius_px, scale
+    (for keypoints), theta, plus `window` (y0, y1, x0, x1).
+    """
+    h, w = int(np.asarray(image).shape[0]), int(np.asarray(image).shape[1])
+    fe = _front_end_scale(h, w)
+    pts: List[Dict[str, Any]] = []
+
+    # ---- 1. keypoints -------------------------------------------------------
+    # Thinned to the MATERIAL scale: the detector's own NMS is 2 px, which is right for corners
+    # and wrong for a texture measurement -- a dozen corner points down one edge all describe the
+    # same material.  The greedy pass keeps the strongest point within `CONTENT_KEYPOINT_SEP_PX`
+    # front-end pixels, so what remains is one sample per material patch.
+    try:
+        from fixed_features.keypoints import detect as _kp_detect
+        _sep = float(getattr(P, "CONTENT_KEYPOINT_SEP_PX", 8.0)) * fe
+        _cap = int(getattr(P, "CONTENT_NODE_MAX_PER_KIND", 120))
+        _kept: List[Tuple[float, float]] = []
+        for kp in sorted(_kp_detect(image), key=lambda q: -float(q.resp)):
+            if any(abs(float(kp.x) - a) <= _sep and abs(float(kp.y) - b) <= _sep
+```
+
+### caller `fixed_features/peak_lens.py:1-29` (references `field_fingerprint`)
+
+```python
+"""V1 peak lens. Owns the contour-field cache and emits CONTOUR_PEAK only.
+
+Peak i in the field's original order has anchor PEAK_ANCHOR_BASE + i. The
+field's order is never re-sorted when allocating anchors: chain membership
+indexes that same list. Position is stored outside the arity-8 signature.
+"""
+from __future__ import annotations
+
+import hashlib
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import contracts._text as P
+from contracts.types import Detection
+from contours_ownership.contour_field import field_from_luminance, field_fingerprint
+from contours_ownership.contour_peak import peaks_to_contour_peak_detections
+from fixed_features.derived_base import HigherLens
+
+
+def _field_key(lum: np.ndarray) -> Tuple:
+    """(shape, content hash, parameter fingerprint) for the field cache.
+
+    [BUG-03 / A6] The observation-attached cache must not hand a grayscale run
+    the field built from a colour run (or vice versa), so the key folds in the
+    exact input luminance, not just observation identity.
+    """
+    h = hashlib.blake2b(np.ascontiguousarray(lum).tobytes(), digest_size=16).digest()
+    return (lum.shape, h, field_fingerprint())
+
+```
+
+### caller `fixed_features/peak_lens.py:48-76` (references `field_from_luminance`)
+
+```python
+        if arr.ndim == 2:
+            lum = arr.astype(np.float32, copy=False)
+    key = _field_key(lum) if lum is not None else None
+    if cached is not None:
+        cached_key = getattr(observation, "_contour_field_cache_key", None)
+        # No key available (no luminance): trust the observation-scoped cache.
+        if key is None or cached_key == key:
+            return cached
+    if lum is None:
+        return None
+    # [M60 / AUDIT A1] Pass the observation's own V1 triple so the field keeps the
+    # chromatic max-combine instead of recomputing luminance-only after the
+    # one-entry cache was evicted by the settle loop's coarse pass.
+    _triple = getattr(observation, "_v1_triple", None) if observation is not None else None
+    field = field_from_luminance(lum, v1_triple=_triple)
+    if observation is not None:
+        try:
+            observation._contour_field_cache = field
+            if key is not None:
+                observation._contour_field_cache_key = key
+        except (AttributeError, TypeError):
+            pass
+    return field
+
+
+class PeakLens(HigherLens):
+    """First-stage peak detections; chain formation belongs exclusively to V2."""
+
+    def step(
+```
+
+### caller `fixed_features/peak_lens.py:80-99` (references `peaks_to_contour_peak_detections`)
+
+```python
+        current_detections: Dict[str, List[Detection]],
+        extraction_scale: float = 0.0, envelope_mask: Any = None,
+        observation: Any = None, luminance: Any = None, **kwargs: Any,
+    ) -> List[Detection]:
+        field = field_for_observation(observation, luminance)
+        if field is None:
+            return []
+        peaks = field.get("peaks") or []
+        if len(peaks) >= int(P.CHAIN_ANCHOR_OFFSET):
+            raise ValueError("peak count collides with chain anchor range")
+        # The adapter uses the field's exact list order when index-addressing.
+        next_index = iter(range(len(peaks)))
+        def allocate(y: int, x: int) -> int:
+            return int(P.PEAK_ANCHOR_BASE) + next(next_index)
+        out = peaks_to_contour_peak_detections(
+            peaks, allocate, anchor_positions, extraction_scale,
+            preserve_input_order=True, t=t,
+        )
+        self._emitted_total += len(out)
+        return out
+```
+
+### caller `fixed_features/v2.py:2-30` (references `ownership_signed`)
+
+```python
+(Move 3.5).
+
+MOVE ONLY: whole top-level statements, verbatim.
+"""
+from __future__ import annotations
+
+import numpy as np
+import math
+from collections import defaultdict
+from typing import Any, Dict, List, Optional, Set, Tuple
+import contracts._text as P
+
+import fixed_features._anchors as _anchors
+_LENS_ANCHOR_RES = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "LENS_ANCHOR_RESOLUTION", False))
+from contours_ownership.ownership import ownership_signed
+from contracts.place_key import salted_sig_hash
+from contracts.hashing import _detection_sort_key, _node_signature_hash, clamp, serialize_tuple, serialize_value
+from contracts.slots import orientation_theta, orientation_theta_radians
+from contracts.quantize import _q_signed, _q_unsigned, q_linear
+from contracts.quantize import _aang, carrier_to_tangent
+from contracts.registries import ABSENT, is_absent, POPULATION_SLOTS, population_from_values, population_values_in_span, quantise, slot_spec
+from contracts.types import Detection, EdgeType, TypedSignature
+from contracts.spatial import _pos_dist
+from fixed_features.derived_common import JUNCTION_FAMILY_KINDS, JUNCTION_RESIDUAL_KIND, _JUNCTION_CANONICAL_BINS, _arm_tangent_stats, _collect_continuity_neighbours, _contour_measurements, _contour_slots_from_measurements, qi
+from fixed_features.derived_base import (  # noqa: F401
+    HigherLens,
+)
+
+# [UNIT TABLE] The unit table of the classes this module emits, looked up BY
+```
+
+### caller `fixed_features/v2.py:115-143` (references `chain_is_closed`)
+
+```python
+                # must not crash the gate.
+                continue
+            a = role[1]
+            p = (anchor_positions or {}).get(a)
+            if p is None or len(p) < 2:
+                continue
+            ordinals.append(o)
+            anchors_m.append(a)
+            pts_m.append((float(p[0]), float(p[1])))
+        if not pts_m or not any(a == src for a in anchors_m):
+            continue
+        if len(pts_m) < 2:
+            continue
+        try:
+            from contours_ownership.chain_polylines import chain_is_closed
+            _closed = bool(chain_is_closed(chain))
+        except Exception:
+            _closed = False
+        anchors = list(anchors_m)
+        pts = list(pts_m)
+        if _closed and len(pts) >= 3:
+            # [Audit-2] a ring's rho order need not be its travel order.
+            # Reorder EXACTLY as fragment_ownership._travel_members does
+            # (the producer of `signed`): peak indices from the anchor
+            # band, link order = rho order; _travel_members then keeps
+            # it only if it is a valid ring walk.  Mirroring the call
+            # guarantees this tangent uses the same travel direction
+            # that produced the ownership sign this gate tests against.
+            _base = int(P.PEAK_ANCHOR_BASE)
+```
+
+### caller `fixed_features/v2.py:150-178` (references `_p`)
+
+```python
+            _order = None
+            try:
+                from contours_ownership.chain_polylines import order_ring_positions
+                _order = order_ring_positions(
+                    list(pts), list(_idxs),
+                    link_order=list(range(len(pts))))
+            except Exception:
+                _order = None
+            if _order is not None and len(_order) == len(pts):
+                anchors = [anchors[_i] for _i in _order]
+                pts = [pts[_i] for _i in _order]
+        else:
+            _paired = sorted(zip(ordinals, anchors, pts),
+                             key=lambda _t: _t[0])
+            anchors = [_a for _o, _a, _p in _paired]
+            pts = [_p for _o, _a, _p in _paired]
+        _idx = next(_i for _i, _a in enumerate(anchors) if _a == src)
+        _n = len(pts)
+        if _closed and _n >= 3:
+            _prev = pts[(_idx - 1) % _n]
+            _next = pts[(_idx + 1) % _n]
+        elif _idx == 0:
+            _prev, _next = pts[0], pts[1]
+        elif _idx == _n - 1:
+            _prev, _next = pts[_n - 2], pts[_n - 1]
+        else:
+            _prev, _next = pts[_idx - 1], pts[_idx + 1]
+        tx = _next[0] - _prev[0]
+        ty = _next[1] - _prev[1]
+```
+
+### caller `fixed_features/v4.py:11-39` (references `field_from_luminance`)
+
+```python
+from collections import defaultdict
+from typing import Any, Dict, List, Optional, Set, Tuple
+import contracts._text as P
+
+import fixed_features._anchors as _anchors
+from fixed_features.v2 import edge_association_strength
+_LENS_ANCHOR_RES = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "LENS_ANCHOR_RESOLUTION", False))
+from contracts.place_key import salted_sig_hash
+from contracts.hashing import _detection_sort_key, _node_signature_hash, clamp, hash_64, serialize_int, serialize_tuple, serialize_value
+from contracts.quantize import _aang, _opens_toward, carrier_to_tangent
+from contracts.types import Detection, EdgeType, TypedSignature
+from contracts.registries import ABSENT, is_absent, POPULATION_SLOTS, get_population_axes, population_axis, population_for_bins, population_for_slot_value, population_from_named_vectors, population_from_values, population_slot_vector, quantise, slot_axes
+from contracts.population import soft_bump_from_value
+from contracts.slots import slot_slice, slot_value
+from contours_ownership.contour_field import field_from_luminance  # noqa: F401
+from contours_ownership.chain_flanks import planes_from_rgb
+from enclosure.interior_field import interior_field_for, interior_weighted_sample
+from fixed_features.rich import texture_richness
+from contours_ownership.depth import (  # noqa: F401
+    _extract_member_anchors,
+    spatial_clustering,
+)
+from fixed_features.derived_common import CURVATURE_TEMPLATES, _canonical_curvature_sequence, _chamfer, _resample_closed, polyline_shape_descriptor, contour_self_symmetry, match_templates, qi, qi_circ, sample_curvature_profile
+from fixed_features.derived_base import (  # noqa: F401
+    HigherLens,
+)
+
+# [UNIT TABLE] The unit tables of the classes this module emits, looked up BY
+# NAME, so the bins path and the graded population read the SAME declaration
+```
+
+### caller `fixed_features/v4.py:490-518` (references `_p`)
+
+```python
+    try:
+        sm = np.asarray(shadow_map, float)
+    except (TypeError, ValueError):
+        return None
+    if sm.ndim != 2 or sm.size == 0:
+        return None
+    h, w = sm.shape
+    if points_xy is None:
+        return None
+    try:
+        _plist = list(points_xy)
+    except TypeError:
+        return None
+    vals = []
+    for _p in _plist:
+        try:
+            _px, _py = float(_p[0]), float(_p[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if not (math.isfinite(_px) and math.isfinite(_py)):
+            continue
+        _ix, _iy = int(round(_px)), int(round(_py))
+        if 0 <= _ix < w and 0 <= _iy < h:
+            _v = float(sm[_iy, _ix])
+            if math.isfinite(_v):
+                vals.append(_v)
+    if not vals:
+        return None
+    _m = float(np.mean(vals))
+```
+
+### caller `fixed_features/v4.py:551-579` (references `group`)
+
+```python
+        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]] = None,
+        current_detections: Optional[Dict[str, List[Detection]]] = None,
+        extraction_scale: float = 0.0,
+        observation: Optional[Any] = None,
+        luminance: Optional[Any] = None,
+        **kwargs,
+    ) -> List[Detection]:
+        if not current_detections:
+            return []
+        color_by = {d.alpha: d for d in current_detections.get("Color", [])}
+        tex_by = {d.alpha: d for d in current_detections.get("Texture", [])}
+        bo_by: Dict[Any, List[Any]] = defaultdict(list)
+        for d in current_detections.get("BorderOwnership", []):
+            bo_by[d.alpha].append(d)
+        _bo_list = [d for group in bo_by.values() for d in group]
+        _color_list = list(current_detections.get("Color", []))
+        _tex_list = list(current_detections.get("Texture", []))
+
+        # The FRAGMENT source: one surface per PEAK_CHAIN (a contour
+        # fragment). There is no region and no entity any more -- the
+        # material of a fragment is measured on its two flanks, with the
+        # continuous interior field deciding which side is figure and which
+        # is ground.
+        chain_dets = list((current_detections or {}).get("PEAK_CHAIN", []))
+        emitted = []
+        if chain_dets:
+            # Field entities: iterate anchors in the source's own order. Each
+            # member of the chain contributes its flank contrast, so a chain
+            # emits ONE detection per chain (not per member) whose slots are
+```
+
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/dense_harness.py`: (helpers)
@@ -30,6 +1077,7 @@
 - `tests/test_l7_l8_l9_l15b_flags.py`: `test_all_new_flags_default_off`, `test_l15b_region_shape_shadow_attenuation`, `test_l15b_shadow_mean_accepts_array_points`, `test_l15b_surface_member_vertices_sampled`, `test_l15b_surface_shadow_attenuation`, `test_l7_age_once_per_call_and_permanence`, `test_l7_border_frac_veto_and_boundary`, `test_l7_enc_motion_or_rescue`, `test_l7_fg_motion_ego_compensation`, `test_l7_freeze_garbage_kwargs_never_raise`, `test_l7_frozen_guards_flagoff_freezes`, `test_l7_guard_parsers_reject_bool_and_inf`, `test_l7_hold_resets_veto_streak`, `test_l7_note_inert_when_flag_off`, `test_l7_periodic_reg_veto`, `test_l7_provisional_revocation_three_vetoes`, `test_l7_runner_freeze_helpers`, `test_l7_runner_tick_revokes_and_clears_z4_region`, `test_l7_static_tracks_do_not_rescue_low_enclosure`, `test_l7_step_frame_freeze_frame_not_aged`, `test_l8_build_place_map_descriptors_invariant`, `test_l8_interior_map_helper_contract`, `test_l8_nonfinite_interior_abstains`, `test_l8_place_figure_weight_cluttered`, `test_l8_reslice_child_passes_interior`, `test_l8_runner_info_floor`, `test_l8_step_frame_primary_build_passes_interior`, `test_l9_parts2d_live_resolution_in_motion_gate`, `test_l9_static_candidates_when_all_fg_lapsed`, `test_l9_static_readmit_blocked_unless_hold`, `test_l9_static_readmit_hold_admits_without_cold_effects`
 - `tests/test_lenses_audit_fixes.py`: `test_anchor_polarity_clamps_to_declared_span`, `test_anchor_polarity_non_finite_split_abstains`, `test_chain_clip_bin_rejects_bool_and_degenerate_span`, `test_contour_tangent_hairpin_one_sided_fallback`, `test_contour_tangent_is_local_and_ring_aware`, `test_contour_tangent_malformed_ordinal_skipped`, `test_contour_tangent_ring_matches_travel_members`, `test_contourlens_fg_gate_drops_u_contradicted_edge`, `test_contourlens_fg_gate_drops_v_only_contradicted_edge`, `test_contourlens_fg_gate_measures_from_bo_anchor_position`, `test_endstopped_argmax_ignores_low_energy_channels`, `test_endstopped_flat_plateau_emits_nothing`, `test_illusory_strength_is_clamped_before_bin_and_population`, `test_junction_lens_rejects_two_slot_rows`, `test_keypoint_nms_matches_reference_algorithm`, `test_keypoint_nms_non_positive_scales_do_not_produce_nan`, `test_open_polyline_endpoints_do_not_pollute_curvature_histogram`, `test_ownership_contradiction_helper`, `test_region_shape_fold_population_uses_bin_centre`, `test_surface_degraded_fallback_abstains_flat_on_absent_slots`, `test_surface_flank_none_hue_abstains_on_both_paths`, `test_surface_full_pooled_unpopulated_colour_still_governs`, `test_surface_partial_pooled_falls_back_per_axis_to_colour`, `test_surface_partial_pooled_unpopulated_colour_agrees_with_bins`, `test_surface_pooled_material_overrides_colour_in_bins`
 - `tests/test_m36_audit_fixes.py`: `test_anchor_bands_are_disjoint_and_the_lookups_missed`, `test_anchor_bytes_numpy_scalar_is_the_same_bytes`, `test_chain_and_region_anchors_resolve_through_their_producer`, `test_circularity_moves_with_shape`, `test_endstopped_claims_mask_low_energy_channels`, `test_filters_handle_grayscale_and_rgba_shapes`, `test_identical_population_scores_one`, `test_image_area_comes_from_the_frame_shape`, `test_keypoint_variances_are_the_two_axes`, `test_observation_and_dense_field_accept_grayscale`, `test_regularity_is_periodicity_not_brightness_or_smoothness`, `test_roughness_is_normalised_entropy_not_var_times_100`, `test_texture_contrast_is_not_a_two_valued_slot`, `test_texture_richness_guards_absent_and_nonfinite_slots`
+- `tests/test_m37_mission.py`: `test_b7b_colour_activity_sees_an_isoluminant_edge`, `test_d6_no_shipped_module_imports_the_harness`
 - `tests/test_m57_divisive_selective.py`: `test_an_orthogonal_orientation_barely_suppresses_an_isotropic_pool_suppresses_it_fully`, `test_the_divisor_at_a_channel_depends_on_where_the_activity_sits`, `test_the_scaling_of_the_response_depends_on_the_pool`, `test_the_two_arms_are_different_fields`, `test_the_two_arms_respond_differently_to_a_contrast_range`
 - `tests/test_m57_endstop_strength.py`: `test_the_graded_strength_axis_separates_two_terminations_in_the_same_bin`, `test_the_strength_the_lens_reports_is_continuous`, `test_two_sharpnesses_give_different_endstopped_signatures`
 - `tests/test_m57_no_lattice.py`: `test_no_node_sits_on_the_lattice_at_any_frame_size`, `test_the_content_nodes_still_carry_colour_texture_and_boundary`, `test_the_lattice_and_its_constants_are_gone`, `test_the_node_count_follows_the_content_not_the_frame`
@@ -42,7 +1090,9 @@
 - `tests/test_m63_d14_elongation_arm.py`: `test_unmeasured_elongation_preserves_peak_with_absent_slot`
 - `tests/test_m63_p0_chroma_wiring.py`: `test_chroma_credit_combined_with_luminance`
 - `tests/test_m64_phase2_2_chroma_polarity.py`: `test_polarity_uses_rich_summary_before_field`
+- `tests/test_m64c_c5_mask_isolation.py`: `test_no_production_module_reads_masks`
 - `tests/test_m70_audit_fixes.py`: `test_aniso_params_rejects_bool_components`, `test_batch3_bag_channel_weights`, `test_batch3_boundary_upgrades`, `test_batch3_build_place_map_hooks`, `test_batch3_continuity_and_correspondence_hooks`, `test_batch3_continuity_knn_and_missing_edges`, `test_batch3_retrieval_and_pooling`, `test_border_ownership_edge_emits_opposite_signs_only`, `test_calibration_profile_load_refuses_missing_stale_and_tampered_provenance`, `test_dense_field_cache_invalidates_same_path_rewrite`, `test_depth_frame_roundtrip_and_mixed_frame_rejection`, `test_epipolar_band_width_scales_to_map_b_pixels`, `test_estimate_orthographic_pose_tilted_planar_regression`, `test_estimate_orthographic_pose_vertical_plane_regression`, `test_extra_agreement_dtheta_wrap_and_signed_border_own`, `test_extract_motifs_frame_aligned_bearings`, `test_fit_evidence_drops_nonfinite_rows`, `test_item2_hungarian_c_out_validation_and_no_drop`, `test_item2_rel_holdout_guard`, `test_item4_continuity_knn_duplicate_anchors_zero_self_loops`, `test_item6_surface_lum_only_dark_background_guard`, `test_modulation_rejects_nonfinite_confidence`, `test_parallax_parallel_flow_admits_near_zero_negative_rho`, `test_place_bool_and_observable_depth_contract`, `test_place_bundles_falls_back_to_lifted_place_depth_and_rejects_conflicts`, `test_place_channel_scores_and_discrimination_run`, `test_refine_stable_ties_and_edge_denominators`, `test_reliability_rejects_nonfinite_auc`, `test_reliability_requires_every_channel`, `test_score_colour_query_weights_sliced_to_features`, `test_score_zero_agreement_edge_counts_evaluated`, `test_structure_mirror_sector_reflection_mapping`, `test_veto_weights_preserve_mean_and_all_veto_abstains`
+- `tests/test_m70_hygiene.py`: `test_agreement_matrices_match_scalar_kernel_both_modes`, `test_canonical_keys_are_pure_and_order_independent`, `test_m70_hot_path_never_imports_binder`, `test_median_nn_distance_and_effective_radius`, `test_relational_term_vectorized_matches_scalar_formula`, `test_size_ratio_absent_rules`, `test_symmetric_knn_filter_union_distance_and_identity`, `test_vote_conflict_is_none_for_non_per_channel_source_contract`
 - `tests/test_m70_pack1.py`: `test_abstentions`, `test_affine_report_roundtrip_edge`, `test_affine_shear`, `test_affine_twist`, `test_bundle`, `test_capped_weights`, `test_contours`, `test_contracts`, `test_depths`, `test_distinct_objects`, `test_dorsal_fixes`, `test_ior_firewall_and_local_geometry`, `test_knob`, `test_projection`, `test_proposals_and_fallback`, `test_small_gallery`, `test_socket`, `test_stage1_metric`
 - `tests/test_m70_pack1_upgrades.py`: `test_conf_bit_identical_under_recomputed_readout_weights`, `test_conf_independent_of_edge_weight_mode`, `test_conf_neutral_without_edges`, `test_lift_sets_observable_z_only_when_measured`, `test_match_pair_conf_geometry_is_readout_independent_on_fixed_correspondence`, `test_match_pair_exports_raw_affine_and_uniqueness_margin`, `test_match_pair_rejects_bad_rel_knob_values`, `test_orbit_depth_alignment_scale_is_informational_only`, `test_orbit_depth_planar_foreshortening_adds_no_false_error`, `test_orbit_depth_rigidity_drift_widens_sigma_z`, `test_orbit_depth_sigma_z_uses_hypot_over_s_not_s_squared`, `test_place_observable_z_default_and_backward_roundtrip`, `test_query_weights_same_scheme_reliabilities_accepted`, `test_query_weights_uniform_reliability_isolates_spread`, `test_query_weights_veto_below_chance_is_experimental`, `test_relational_term_default_uses_full_pair_set`, `test_relational_term_pools_mean_trimmed_median`, `test_relational_term_use_warp_toggle`, `test_struct_floor_toggle`
 - `tests/test_m70_stress_clutter.py`: `test_bundle_fixed_summary_and_frames`, `test_bundle_freshness_and_views`, `test_centroid_shift_miss_rate`, `test_common_fate_socket_cases`, `test_diagnostics_affine_differential`, `test_diagnostics_pre_gate_differential`, `test_extreme_aspect_ratio`, `test_heavy_clutter_centroid`, `test_illumination_gradient_and_occlusion`, `test_ior_distractor_loop_and_firewall`, `test_knob_adversarial_and_stack_guard`, `test_metrics_summary`, `test_outlier_depth_sensitivity_and_guard`, `test_query_cohort_scaling`, `test_query_view_imbalance_and_extremes`, `test_query_weight_fuzz_1000`, `test_robustness_determinism_and_speed`, `test_salience_targeted_fixes`, `test_speckle_does_not_steal_slots`

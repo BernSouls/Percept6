@@ -55,15 +55,15 @@ spec_i.loader.exec_module(I)
 
 import numpy as np  # noqa: E402
 
-import mechanisms.similarity_scoring.bounded_knobs as BK
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.similarity_scoring.pipeline as PL
-import mechanisms.similarity_scoring.query_weighting as QW
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.geometry_3d.verify3d as V3
-from mechanisms.similarity_scoring.recognition import ViewGraph
+import similarity_scoring.bounded_knobs as BK
+import similarity_scoring.calibration as CAL
+import similarity_scoring.correspondence as COR
+import diagnostics_eval.evaluation as EV
+import similarity_scoring.pipeline as PL
+import similarity_scoring.query_weighting as QW
+import similarity_scoring.variable_similarity as VS
+import geometry_3d.verify3d as V3
+from similarity_scoring.recognition import ViewGraph
 
 CHANNELS = H.CHANNELS
 SIZE = 128

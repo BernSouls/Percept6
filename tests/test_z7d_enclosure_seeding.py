@@ -13,10 +13,10 @@ Covers the Z7c defects measured on xray_z7c sheets:
 import numpy as np
 import pytest
 
-from mechanisms.contours_ownership.ownership import ownership_logodds, ownership_probability
-from mechanisms.consensus.consensus import compute_boundary_layers
-from mechanisms.figure.figure import _fuse_gain, build_figure, filter_seed_points, seeds_from_points
-from mechanisms.enclosure.enclosure import _enclosure_map
+from contours_ownership.ownership import ownership_logodds, ownership_probability
+from consensus.consensus import compute_boundary_layers
+from figure.figure import _fuse_gain, build_figure, filter_seed_points, seeds_from_points
+from enclosure.enclosure import _enclosure_map
 
 
 # ----------------------------------------------------------------------

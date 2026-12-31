@@ -33,7 +33,7 @@ def _seeds(h=40, w=40):
 # ------------------------------------------------------------ Feature B
 
 def test_fb_occlusion_mask_consistent_flow_zero():
-    from mechanisms.figure.figure import fb_occlusion_mask
+    from figure.figure import fb_occlusion_mask
     h, w = 30, 30
     # Identity forward/backward pair: fwd(p) = +1x everywhere,
     # bwd(q) moves q back by the same 1px -> FB error exactly 0.
@@ -50,7 +50,7 @@ def test_fb_occlusion_mask_consistent_flow_zero():
 
 
 def test_fb_occlusion_mask_inconsistent_flow_barrier():
-    from mechanisms.figure.figure import fb_occlusion_mask
+    from figure.figure import fb_occlusion_mask
     h = w = 30
     fwd = np.zeros((h, w, 2), np.float32)        # prev says "static"
     bwd = np.zeros((h, w, 2), np.float32)
@@ -72,7 +72,7 @@ def test_fb_occlusion_mask_inconsistent_flow_barrier():
 
 
 def test_fb_occlusion_mask_abstains_on_bad_input():
-    from mechanisms.figure.figure import fb_occlusion_mask
+    from figure.figure import fb_occlusion_mask
     z = np.zeros((10, 10, 2), np.float32)
     assert fb_occlusion_mask(None, z) is None
     assert fb_occlusion_mask(z, None) is None
@@ -86,7 +86,7 @@ def test_fb_occlusion_mask_abstains_on_bad_input():
 # ------------------------------------------------------------ Feature A
 
 def test_random_walker_splits_at_step():
-    from mechanisms.figure.figure import random_walker_figure
+    from figure.figure import random_walker_figure
     img = _step_image()
     fg, bg = _seeds()
     p = random_walker_figure(img, fg, bg)
@@ -101,7 +101,7 @@ def test_random_walker_splits_at_step():
 
 
 def test_random_walker_abstains():
-    from mechanisms.figure.figure import random_walker_figure
+    from figure.figure import random_walker_figure
     img = _step_image()
     fg, bg = _seeds()
     # Either seed set empty.
@@ -121,7 +121,7 @@ def test_random_walker_abstains():
 
 
 def test_random_walker_partial_overlap_pixels_are_free():
-    from mechanisms.figure.figure import random_walker_figure
+    from figure.figure import random_walker_figure
     img = _step_image()
     fg, bg = _seeds()
     # Overlap strip straddling the appearance step, seeded as BOTH
@@ -145,7 +145,7 @@ def test_random_walker_partial_overlap_pixels_are_free():
 
 
 def test_random_walker_region_crop_zero_outside():
-    from mechanisms.figure.figure import random_walker_figure
+    from figure.figure import random_walker_figure
     img = _step_image()
     fg, _bg_all = _seeds()
     # Mid-height bg strip so a row crop contains both seed sets.
@@ -165,7 +165,7 @@ def test_random_walker_region_crop_zero_outside():
 
 
 def test_random_walker_fb_barrier_attenuates():
-    from mechanisms.figure.figure import random_walker_figure
+    from figure.figure import random_walker_figure
     img = _step_image()
     fg, bg = _seeds()
     p = random_walker_figure(img, fg, bg)
@@ -189,11 +189,11 @@ def test_random_walker_fb_barrier_attenuates():
 
 
 def test_random_walker_col_pre_and_grey():
-    from mechanisms.figure.figure import random_walker_figure
+    from figure.figure import random_walker_figure
     img = _step_image()
     fg, bg = _seeds()
     # Explicit col_pre (HxWx3): Lab itself round-trips.
-    from mechanisms.figure.figure import _lab_of
+    from figure.figure import _lab_of
     p1 = random_walker_figure(img, fg, bg)
     p2 = random_walker_figure(img, fg, bg, col_pre=_lab_of(img))
     assert p1 is not None and p2 is not None
@@ -213,7 +213,7 @@ def test_random_walker_col_pre_and_grey():
 # ------------------------------------------------------------ Feature C
 
 def test_log_ratio_surface_basic_and_decay():
-    from mechanisms.figure.figure import update_log_ratio_surface
+    from figure.figure import update_log_ratio_surface
     h = w = 30
     prev = np.full((h, w), 100.0)                # uint8 scale
     cur = np.full((h, w), 100.0)
@@ -237,7 +237,7 @@ def test_log_ratio_surface_basic_and_decay():
 
 
 def test_log_ratio_surface_gain_norm_and_abstain():
-    from mechanisms.figure.figure import update_log_ratio_surface
+    from figure.figure import update_log_ratio_surface
     h = w = 30
     prev = np.full((h, w), 0.4)
     cur = np.full((h, w), 0.6)                   # global gain change
@@ -268,7 +268,7 @@ def test_log_ratio_surface_gain_norm_and_abstain():
 
 
 def test_log_ratio_surface_warp_uses_backward_flow():
-    from mechanisms.figure.figure import update_log_ratio_surface
+    from figure.figure import update_log_ratio_surface
     h, w = 30, 40
     prev = np.full((h, w), 0.4)
     prev[:, 30:] = 0.8                           # bright right half
@@ -288,7 +288,7 @@ def test_log_ratio_surface_warp_uses_backward_flow():
 # --------------------------------------------------------- runner wiring
 
 def test_runner_flags_default_off_and_state():
-    from mechanisms.orchestrator.runner import Stage1Runner
+    from orchestrator.runner import Stage1Runner
     init = inspect.signature(Stage1Runner.__init__).parameters
     for name in ("enable_random_walker_figure",
                  "enable_fb_occlusion_barrier",
@@ -314,7 +314,7 @@ def _update_figure_gain_silent(r):
 
 
 def _runner_with_flags(**kw):
-    from mechanisms.orchestrator.runner import Stage1Runner
+    from orchestrator.runner import Stage1Runner
     return Stage1Runner([], **kw)
 
 
@@ -389,7 +389,7 @@ def test_rw_prob_ownership_preserved_under_temporal_trim():
     # [Audit fix] when RW refined the region and the temporal-
     # validation trim then runs, prob/ownership must stay the
     # (trimmed) RW result -- not be overwritten by _fuse_gain.
-    from mechanisms.figure.figure import TemporalFigurePersistence
+    from figure.figure import TemporalFigurePersistence
     r = _runner_with_flags()
     img = np.full((96, 96, 3), (200, 200, 200), np.uint8)
     img[24:73, 24:73] = (50, 50, 50)

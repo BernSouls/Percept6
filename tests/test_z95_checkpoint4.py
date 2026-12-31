@@ -29,7 +29,7 @@ cv2.setNumThreads(1)
 
 # ---------------------------------------------------------- F15 winsorize
 def test_f15_winsorize_preserves_hinge_power():
-    from mechanisms.motion_ego_rigidity.rigidity import Persist, rigidity_2d_test
+    from motion_ego_rigidity.rigidity import Persist, rigidity_2d_test
     rng = np.random.default_rng(0)
     x = np.r_[np.linspace(-50, -3, 15), np.linspace(3, 50, 15)]
     base = np.c_[x, rng.uniform(-20, 20, 30)] + 64.0
@@ -51,7 +51,7 @@ def test_f15_winsorize_preserves_hinge_power():
 
 
 def test_f15_winsorize_bounds_gross_outliers():
-    from mechanisms.motion_ego_rigidity.rigidity import _affine_cost
+    from motion_ego_rigidity.rigidity import _affine_cost
     rng = np.random.default_rng(0)
     ref = rng.uniform(0, 100, (30, 2))
     cur = ref + rng.normal(0, 0.3, ref.shape)
@@ -76,7 +76,7 @@ def test_f15_winsorize_bounds_gross_outliers():
 
 # ------------------------------------------------- founding cohort helper
 def test_founding_cohort_restriction():
-    from mechanisms.motion_ego_rigidity.ego_cohort import _founding_cohort
+    from motion_ego_rigidity.ego_cohort import _founding_cohort
     tids = [f"t{i}" for i in range(12)] + [f"u{i}" for i in range(10)]
     ep = {**{f"t{i}": 1 for i in range(12)},
           **{f"u{i}": 20 for i in range(10)}}
@@ -103,8 +103,8 @@ def test_founding_cohort_restriction():
 # ------------------------------------------- _stage2_test_part cohort+sigma
 def _fake_runner_with_part(n_found=10, n_late=10):
     from types import SimpleNamespace as NS
-    from mechanisms.orchestrator.runner import Stage1Runner
-    from mechanisms.motion_ego_rigidity.rigidity import Persist
+    from orchestrator.runner import Stage1Runner
+    from motion_ego_rigidity.rigidity import Persist
     r = Stage1Runner([], enable_stage2=True)
     r.controller.step = lambda obs_list: "t"
     r.focal_px = 110.0
@@ -147,7 +147,7 @@ def test_stage2_test_part_uses_founding_cohort_and_sigma_floor():
 
 def test_stage2_enroll_records_epoch():
     from types import SimpleNamespace as NS
-    from mechanisms.orchestrator.runner import Stage1Runner
+    from orchestrator.runner import Stage1Runner
     r = Stage1Runner([], enable_stage2=True)
     r.controller.step = lambda obs_list: "t"
     r._image = np.zeros((128, 128, 3), np.uint8)

@@ -1,7 +1,7 @@
 # ATTACH_LIST for 03_consensus — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
-mechanisms/consensus/__init__.py
-mechanisms/consensus/consensus.py
+consensus/__init__.py
+consensus/consensus.py
 tests/test_atoms_part2.py
 tests/test_build_a1_contracts.py
 tests/test_build_g_warp_orbit.py
@@ -12,6 +12,7 @@ tests/test_dorsal_seam_cut.py
 tests/test_l11_l13_l15a_flags.py
 tests/test_l7_l8_l9_l15b_flags.py
 tests/test_lenses_audit_fixes.py
+tests/test_m37_mission.py
 tests/test_m57_endstop_strength.py
 tests/test_m57_polarity_split.py
 tests/test_m57_scale_invariance.py
@@ -20,6 +21,8 @@ tests/test_m57_texture_colour_roles.py
 tests/test_m63_d14_elongation_arm.py
 tests/test_m63_p0_chroma_wiring.py
 tests/test_m64_phase2_2_chroma_polarity.py
+tests/test_m64c_c5_mask_isolation.py
+tests/test_m70_hygiene.py
 tests/test_p6ext_audit_fixes.py
 tests/test_periodic_wall_separation.py
 tests/test_phaseB_figure.py

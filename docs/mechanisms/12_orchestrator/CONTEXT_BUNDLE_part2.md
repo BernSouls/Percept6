@@ -1,4 +1,4 @@
-### `mechanisms/orchestrator/runner.py:1-5427`
+### `orchestrator/runner.py:1-5427`
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live
@@ -21,33 +21,33 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.geometry_3d.camera_adapter import validate_rotation
-import mechanisms.geometry_3d.bundle3d as _bundle3d
-import mechanisms.motion_ego_rigidity.dorsal as _dorsal
-from mechanisms.channels_placemap.continuity import build_channel_geometries, extract_form_cues
-from mechanisms.contracts.contracts import CHANNELS, PlaceMap
-from mechanisms.similarity_scoring.correspondence import NoCorrespondence, match_pair
-from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
-from mechanisms.channels_placemap.placemap import build_place_map
-from mechanisms.geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
-from mechanisms.fixed_features.local_difference import DenseField
+import fixed_features.frontend as frontend
+import similarity_scoring.query_weighting as QW
+from geometry_3d.camera_adapter import validate_rotation
+import geometry_3d.bundle3d as _bundle3d
+import motion_ego_rigidity.dorsal as _dorsal
+from channels_placemap.continuity import build_channel_geometries, extract_form_cues
+from contracts.contracts import CHANNELS, PlaceMap
+from similarity_scoring.correspondence import NoCorrespondence, match_pair
+from similarity_scoring.correspondence_score import _unified_channel_sum
+from channels_placemap.placemap import build_place_map
+from geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
+from fixed_features.local_difference import DenseField
 
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-from mechanisms.attention_memory.adapters import require_frame, verify_anchor
-from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
-from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
-from mechanisms.motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
-from mechanisms.motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
-import mechanisms.attention_memory.partgraph as _partgraph
-from mechanisms.attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
-from mechanisms.attention_memory.attention_cfg import get_attn
-from mechanisms.motion_ego_rigidity.ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
-from mechanisms.attention_memory.freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
-from mechanisms.attention_memory.provisional_seeds import provisional_seed_points
-from mechanisms.motion_ego_rigidity.tracking_view import tracked_view_input
+from motion_ego_rigidity.accumulate import Evidence
+from attention_memory.adapters import require_frame, verify_anchor
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
+from motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
+from motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
+from motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
+import attention_memory.partgraph as _partgraph
+from attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
+from attention_memory.attention_cfg import get_attn
+from motion_ego_rigidity.ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
+from attention_memory.freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
+from attention_memory.provisional_seeds import provisional_seed_points
+from motion_ego_rigidity.tracking_view import tracked_view_input
 
 #: [Phase A3c] THE frozen sigma convention (px) shared by every
 #: enrollment/reference-uncertainty consumer: the scalar-baseline
@@ -2263,3 +2263,10 @@ class Stage1Runner:
                        else str(getattr(self, "_cur_part_id", "part"))),
             confidence=float(np.clip(conf, 0.0, 1.0)),
             expected_fg_points=pts if active else (),
+            expected_fg_bbox=bbox if active else None,
+            part_labels=labels,
+            suppress_from_ego=tuple(fg_tids) if active else ())
+        self._td_stale = 0
+
+    # --------------------------------------- [Build Z3] internal video depth
+    def _video_depth_build(self):

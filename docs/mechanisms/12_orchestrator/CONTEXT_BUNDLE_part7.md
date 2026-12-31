@@ -1,4 +1,4 @@
-### `mechanisms/motion_ego_rigidity/keyframe.py:146-162` — class `TopDownBelief`
+### `motion_ego_rigidity/keyframe.py:146-162` — class `TopDownBelief`
 
 ```python
 class TopDownBelief:
@@ -20,7 +20,7 @@ class TopDownBelief:
     suppress_from_ego: Tuple[Any, ...] = ()                     # object tids
 ```
 
-### `mechanisms/motion_ego_rigidity/projectors.py:23-35` — class `Ortho`
+### `motion_ego_rigidity/projectors.py:23-35` — class `Ortho`
 
 ```python
 class Ortho:
@@ -38,7 +38,7 @@ class Ortho:
         return J
 ```
 
-### `mechanisms/motion_ego_rigidity/projectors.py:6-20` — class `Pinhole`
+### `motion_ego_rigidity/projectors.py:6-20` — class `Pinhole`
 
 ```python
 class Pinhole:
@@ -58,7 +58,7 @@ class Pinhole:
         return J
 ```
 
-### `mechanisms/motion_ego_rigidity/projectors.py:57-112` — def `fit_pose`
+### `motion_ego_rigidity/projectors.py:57-112` — def `fit_pose`
 
 ```python
 def fit_pose(X, cov, uv, proj, sigma, R, t, iters=50):
@@ -119,7 +119,7 @@ def fit_pose(X, cov, uv, proj, sigma, R, t, iters=50):
     return R, t, float(r @ r), int((sv > 1e-7 * sv[0]).sum())
 ```
 
-### `mechanisms/motion_ego_rigidity/rigidity.py:78-90` — class `Persist`
+### `motion_ego_rigidity/rigidity.py:78-90` — class `Persist`
 
 ```python
 class Persist:
@@ -137,7 +137,7 @@ class Persist:
         return self.state
 ```
 
-### `mechanisms/motion_ego_rigidity/rigidity.py:36-58` — def `perspective_relief_px`
+### `motion_ego_rigidity/rigidity.py:36-58` — def `perspective_relief_px`
 
 ```python
 def perspective_relief_px(xy_px, centre_px, z, Z_mean):
@@ -165,7 +165,7 @@ def perspective_relief_px(xy_px, centre_px, z, Z_mean):
     return float(np.percentile(vals, 90)) if len(vals) else 0.0
 ```
 
-### `mechanisms/motion_ego_rigidity/rigidity.py:11-33` — def `reference_cov`
+### `motion_ego_rigidity/rigidity.py:11-33` — def `reference_cov`
 
 ```python
 def reference_cov(X_ref, f, baseline, sigma_px):
@@ -193,7 +193,7 @@ def reference_cov(X_ref, f, baseline, sigma_px):
     return C
 ```
 
-### `mechanisms/motion_ego_rigidity/rigidity.py:248-337` — def `rigidity_2d_test`
+### `motion_ego_rigidity/rigidity.py:248-337` — def `rigidity_2d_test`
 
 ```python
 def rigidity_2d_test(part_id, xy_ref, xy_cur, track_ids, persist, *, sigma_px=2.0,
@@ -288,7 +288,7 @@ def rigidity_2d_test(part_id, xy_ref, xy_cur, track_ids, persist, *, sigma_px=2.
                             labels=labels)
 ```
 
-### `mechanisms/motion_ego_rigidity/rigidity.py:61-75` — def `rigidity_test`
+### `motion_ego_rigidity/rigidity.py:61-75` — def `rigidity_test`
 
 ```python
 def rigidity_test(X_ref, cov, uv, visible, proj, sigma, R0, t0, observable_z,
@@ -308,7 +308,7 @@ def rigidity_test(X_ref, cov, uv, visible, proj, sigma, R0, t0, observable_z,
     return "non_rigid" if chi2.sf(c, 2 * m.sum() - rank) < alpha else "rigid"
 ```
 
-### `mechanisms/motion_ego_rigidity/rigidity.py:102-166` — def `seam_test`
+### `motion_ego_rigidity/rigidity.py:102-166` — def `seam_test`
 
 ```python
 def seam_test(X, cov, uv, s, proj, sigma, R0, t0, widths=(0.15, 0.35),
@@ -378,7 +378,7 @@ def seam_test(X, cov, uv, s, proj, sigma, R0, t0, widths=(0.15, 0.35),
     return SeamResult(name, *best[name][1:])
 ```
 
-### `mechanisms/motion_ego_rigidity/tracking_view.py:59-428` — def `tracked_view_input`
+### `motion_ego_rigidity/tracking_view.py:59-428` — def `tracked_view_input`
 
 ```python
 def tracked_view_input(prev_graph: Any, image: np.ndarray,
@@ -612,7 +612,7 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     if live_ids is not None and anchors is not None:
         _live = set(live_ids)
         _n_keep = sum(1 for _n in anchors if _n in _live)
-        from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN as _PLACE_MIN
+        from channels_placemap.placemap_v2_precompute import PLACE_MIN as _PLACE_MIN
         if _n_keep >= int(_PLACE_MIN):
             _anchored = set(anchors)
             _dead = [n for n in anchors if n not in _live]
@@ -753,14 +753,14 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
         frontend.ViewFields(np.asarray(image), empty_dense), graph)
 ```
 
-### `mechanisms/similarity_scoring/correspondence.py:44-45` — class `NoCorrespondence`
+### `similarity_scoring/correspondence.py:44-45` — class `NoCorrespondence`
 
 ```python
 class NoCorrespondence(ValueError):
     """No supported shared pose/assignment; no score is available."""
 ```
 
-### `mechanisms/similarity_scoring/correspondence.py:74-844` — def `match_pair`
+### `similarity_scoring/correspondence.py:74-844` — def `match_pair`
 
 ```python
 def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
@@ -941,7 +941,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         _pw = float(pose_band_width_extent_frac)
         if not (math.isfinite(_pw) and _pw >= 0.0):
             raise ValueError("pose_band_width_extent_frac must be finite >= 0")
-        import mechanisms.geometry_3d.bundle3d as _B3D
+        import geometry_3d.bundle3d as _B3D
         #: [Build M] validate via the resolver: elev-azim tags take the
         #: verbatim legacy path; CameraPose / raw SO(3) matrices are
         #: accepted directly (opaque IDs only via CameraPose).
@@ -1049,7 +1049,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     if set(included) != set(CHANNELS):
         motif_model = None
     if motif_model is not None and geoms_a is not None and geoms_b is not None:
-        import mechanisms.similarity_scoring.motifs as MOT
+        import similarity_scoring.motifs as MOT
         query_motifs = MOT.extract_motifs(pm_a, geoms_a,
                                           max_edges_per_center=motif_max_edges)
         cand_motifs = MOT.extract_motifs(pm_b, geoms_b,
@@ -1453,7 +1453,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         _extra_result["pose_known"] = dict(_pose_known_diag)
     if orbit_views is not None:
         try:
-            import mechanisms.motion_ego_rigidity.dorsal as _dorsal
+            import motion_ego_rigidity.dorsal as _dorsal
             _lifted, _depths, _meta = _dorsal.orbit_depth(
                 pm_a, pm_b, alignment, orbit_views[0], orbit_views[1])
             _obs = [bool(d.observable) for d in _depths]
@@ -1536,7 +1536,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     }
 ```
 
-### `mechanisms/similarity_scoring/correspondence_score.py:240-291` — def `_unified_channel_sum`
+### `similarity_scoring/correspondence_score.py:240-291` — def `_unified_channel_sum`
 
 ```python
 def _unified_channel_sum(by_channel, fuse_channels, channel_curves,
@@ -1634,8 +1634,8 @@ import argparse
 def run_capture(tag, frames, targets, tmp_root, z5=False):
     """Z4 closed-loop run; lightweight capture every frame, rich at targets."""
     import pc_eval_video as PEV
-    from mechanisms.motion_ego_rigidity.accumulate import Evidence
-    from mechanisms.orchestrator.runner import Stage1Runner
+    from motion_ego_rigidity.accumulate import Evidence
+    from orchestrator.runner import Stage1Runner
     _enr = {}
     if z5:
         _enr = dict(coverage_fill=True)  # [Part 4] typed/additive/colour sole path
@@ -1669,7 +1669,7 @@ def _tracked_short():
 
 
 def legacy_tracked(cap, tag, t):
-    from mechanisms.orchestrator.runner import build_tracked_map
+    from orchestrator.runner import build_tracked_map
     _kw = {}
     if _Z5_FLAG:
         _kw = dict(coverage_fill=True)  # [Part 4] sole path
@@ -1702,8 +1702,8 @@ from matplotlib.collections import LineCollection  # noqa: E402
 from matplotlib.patches import FancyArrowPatch, Polygon, Rectangle  # noqa: E402
 
 import pc_eval_video as PEV  # noqa: E402
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-from mechanisms.orchestrator.runner import Stage1Runner
+from motion_ego_rigidity.accumulate import Evidence
+from orchestrator.runner import Stage1Runner
 
 try:
     from scipy.spatial import ConvexHull
@@ -1771,7 +1771,7 @@ def run(tag):
     tmax = min(WINDOWS[tag], len(frames))
     tmp = tempfile.mkdtemp(prefix=f'z8af_trace_{tag}_')
     stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
-    from mechanisms.orchestrator.runner import Stage1Runner
+    from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
                      allow_ordinal_depth_edges=True,
@@ -1872,7 +1872,7 @@ def run(tag):
     gt_ts = sorted(gt)
     tmp = tempfile.mkdtemp(prefix=f'z95_trace_{MODE}_{tag}_')
     stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
-    from mechanisms.orchestrator.runner import Stage1Runner
+    from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
                      allow_ordinal_depth_edges=True,
@@ -1917,23 +1917,23 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.fixed_features.frontend as frontend
-from mechanisms.channels_placemap.placemap import build_place_map
-from mechanisms.similarity_scoring.pipeline import StoredObject
-from mechanisms.similarity_scoring.recognition import ViewGraph
-from mechanisms.channels_placemap.continuity import build_channel_geometries
-from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from mechanisms.motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
-import mechanisms.orchestrator.runner as R
-from mechanisms.orchestrator.runner import Stage1Runner
+import similarity_scoring.calibration as CAL
+import fixed_features.frontend as frontend
+from channels_placemap.placemap import build_place_map
+from similarity_scoring.pipeline import StoredObject
+from similarity_scoring.recognition import ViewGraph
+from channels_placemap.continuity import build_channel_geometries
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
+import orchestrator.runner as R
+from orchestrator.runner import Stage1Runner
 from dataclasses import replace as _dc_replace  # noqa: E402
 from types import SimpleNamespace as _NS  # noqa: E402
-import mechanisms.motion_ego_rigidity.dorsal as _DOR
-import mechanisms.geometry_3d.bundle3d as _B3D
-import mechanisms.geometry_3d.camera_adapter as _CA
-from mechanisms.similarity_scoring.correspondence import match_pair as _match_pair
-from mechanisms.similarity_scoring.correspondence import NoCorrespondence as _NoCorr
+import motion_ego_rigidity.dorsal as _DOR
+import geometry_3d.bundle3d as _B3D
+import geometry_3d.camera_adapter as _CA
+from similarity_scoring.correspondence import match_pair as _match_pair
+from similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 
 
 def harness_profile():

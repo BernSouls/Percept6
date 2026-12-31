@@ -1,4 +1,4 @@
-### `mechanisms/figure/figure.py:866-1754` — def `build_figure`
+### `figure/figure.py:866-1754` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -892,7 +892,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `mechanisms/figure/figure.py:1811-1849` — def `corroboration_ok`
+### `figure/figure.py:1811-1849` — def `corroboration_ok`
 
 ```python
 def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
@@ -936,7 +936,7 @@ def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
     return True
 ```
 
-### `mechanisms/figure/figure.py:398-697` — def `filter_seed_points`
+### `figure/figure.py:398-697` — def `filter_seed_points`
 
 ```python
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
@@ -1241,7 +1241,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     return out.astype(np.float64), info
 ```
 
-### `mechanisms/figure/figure.py:2012-2090` — def `rasterize_depth_order`
+### `figure/figure.py:2012-2090` — def `rasterize_depth_order`
 
 ```python
 def rasterize_depth_order(cue, places, shape,
@@ -1325,7 +1325,7 @@ def rasterize_depth_order(cue, places, shape,
     return np.clip(out, -1.0, 1.0).astype(np.float32)
 ```
 
-### `mechanisms/figure/figure.py:274-286` — def `seeds_from_points`
+### `figure/figure.py:274-286` — def `seeds_from_points`
 
 ```python
 def seeds_from_points(points: Sequence[Tuple[float, float]],
@@ -1343,7 +1343,7 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
     return mask
 ```
 
-### `mechanisms/fixed_features/keypoints.py:685-719` — def `as_detections`
+### `fixed_features/keypoints.py:685-719` — def `as_detections`
 
 ```python
 def as_detections(image: Any, t: int = 0, **kw: Any) -> Tuple[List[Any], Dict[Any, Tuple[float, float, float]]]:
@@ -1353,7 +1353,7 @@ def as_detections(image: Any, t: int = 0, **kw: Any) -> Tuple[List[Any], Dict[An
     node's position up by its anchor, so every keypoint hands it its own
     sub-pixel (x, y) with z = 0.
     """
-    from mechanisms.contracts.types import Detection
+    from contracts.types import Detection
     pts = detect(image, **kw)
     dets: List[Any] = []
     pos: Dict[Any, Tuple[float, float, float]] = {}
@@ -1383,7 +1383,7 @@ def as_detections(image: Any, t: int = 0, **kw: Any) -> Tuple[List[Any], Dict[An
     return dets, pos
 ```
 
-### `mechanisms/fixed_features/local_difference.py:170-177` — class `DenseField`
+### `fixed_features/local_difference.py:170-177` — class `DenseField`
 
 ```python
 class DenseField:
@@ -1396,7 +1396,7 @@ class DenseField:
     stats: Dict[str, Any] = field(default_factory=dict)
 ```
 
-### `mechanisms/geometry_3d/camera_adapter.py:44-64` — def `validate_rotation`
+### `geometry_3d/camera_adapter.py:44-64` — def `validate_rotation`
 
 ```python
 def validate_rotation(R, *, tol: float = _ROT_TOL) -> np.ndarray:
@@ -1422,7 +1422,7 @@ def validate_rotation(R, *, tol: float = _ROT_TOL) -> np.ndarray:
     return A
 ```
 
-### `mechanisms/geometry_3d/verify3d.py:581-614` — def `cloud_depth_order_edges`
+### `geometry_3d/verify3d.py:581-614` — def `cloud_depth_order_edges`
 
 ```python
 def cloud_depth_order_edges(points_by_id, pin_pairs, *, pose=None,
@@ -1461,7 +1461,7 @@ def cloud_depth_order_edges(points_by_id, pin_pairs, *, pose=None,
     return out
 ```
 
-### `mechanisms/geometry_3d/verify3d.py:617-629` — def `depth_order_agreement`
+### `geometry_3d/verify3d.py:617-629` — def `depth_order_agreement`
 
 ```python
 def depth_order_agreement(pose: OrthographicPose, points_by_id,
@@ -1479,7 +1479,7 @@ def depth_order_agreement(pose: OrthographicPose, points_by_id,
     return (int((np.asarray(z) < np.asarray(zf)).sum()), len(near))
 ```
 
-### `mechanisms/geometry_3d/verify3d.py:532-557` — def `planar_twin`
+### `geometry_3d/verify3d.py:532-557` — def `planar_twin`
 
 ```python
 def planar_twin(pose: OrthographicPose, points3d) -> OrthographicPose:
@@ -1510,7 +1510,7 @@ def planar_twin(pose: OrthographicPose, points3d) -> OrthographicPose:
     return out
 ```
 
-### `mechanisms/geometry_3d/verify3d.py:673-784` — def `verify_cloud`
+### `geometry_3d/verify3d.py:673-784` — def `verify_cloud`
 
 ```python
 def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
@@ -1627,7 +1627,7 @@ def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
         _reason)
 ```
 
-### `mechanisms/motion_ego_rigidity/accumulate.py:4-57` — class `Evidence`
+### `motion_ego_rigidity/accumulate.py:4-57` — class `Evidence`
 
 ```python
 class Evidence:
@@ -1686,7 +1686,7 @@ class Evidence:
         self.archive.clear()
 ```
 
-### `mechanisms/motion_ego_rigidity/deform.py:108-397` — class `DeformGraph`
+### `motion_ego_rigidity/deform.py:108-397` — class `DeformGraph`
 
 ```python
 class DeformGraph:
@@ -1981,7 +1981,7 @@ class DeformGraph:
                                       prior_driven_frac=float((support < 3).mean()))
 ```
 
-### `mechanisms/motion_ego_rigidity/deform.py:82-105` — def `fit_similarity_2d`
+### `motion_ego_rigidity/deform.py:82-105` — def `fit_similarity_2d`
 
 ```python
 def fit_similarity_2d(src, dst, w=None):
@@ -2010,7 +2010,7 @@ def fit_similarity_2d(src, dst, w=None):
     return s, R, b - s * R @ a
 ```
 
-### `mechanisms/motion_ego_rigidity/ego.py:56-60` — class `EgoRegime`
+### `motion_ego_rigidity/ego.py:56-60` — class `EgoRegime`
 
 ```python
 class EgoRegime(Enum):
@@ -2020,7 +2020,7 @@ class EgoRegime(Enum):
     UNOBSERVABLE = 4
 ```
 
-### `mechanisms/motion_ego_rigidity/ego.py:6-8` — def `_spread`
+### `motion_ego_rigidity/ego.py:6-8` — def `_spread`
 
 ```python
 def _spread(p, wh, grid=3, cells=4):
@@ -2028,7 +2028,7 @@ def _spread(p, wh, grid=3, cells=4):
     return len({tuple(x) for x in c}) >= cells
 ```
 
-### `mechanisms/motion_ego_rigidity/ego.py:153-223` — def `classify_ego_regime`
+### `motion_ego_rigidity/ego.py:153-223` — def `classify_ego_regime`
 
 ```python
 def classify_ego_regime(prev, cur, background, image_wh, *, noise_px=0.35, min_n=12,
@@ -2104,7 +2104,7 @@ def classify_ego_regime(prev, cur, background, image_wh, *, noise_px=0.35, min_n
                   confidence=float(f_in.mean() * score), foe_xy=foe)
 ```
 
-### `mechanisms/motion_ego_rigidity/ego.py:11-46` — def `estimate_ego`
+### `motion_ego_rigidity/ego.py:11-46` — def `estimate_ego`
 
 ```python
 def estimate_ego(prev, cur, background, image_wh, noise=0.35, min_n=12,
@@ -2145,7 +2145,7 @@ def estimate_ego(prev, cur, background, image_wh, noise=0.35, min_n=12,
     return "moving", T
 ```
 
-### `mechanisms/motion_ego_rigidity/ego_cohort.py:13-27` — def `_ego_similarity_2d`
+### `motion_ego_rigidity/ego_cohort.py:13-27` — def `_ego_similarity_2d`
 
 ```python
 def _ego_similarity_2d(prev_xy, cur_xy, bg_mask):
@@ -2165,7 +2165,7 @@ def _ego_similarity_2d(prev_xy, cur_xy, bg_mask):
         return None
 ```
 
-### `mechanisms/motion_ego_rigidity/ego_cohort.py:30-38` — def `_epoch_order`
+### `motion_ego_rigidity/ego_cohort.py:30-38` — def `_epoch_order`
 
 ```python
 def _epoch_order(e):
@@ -2179,7 +2179,7 @@ def _epoch_order(e):
         return (1, 0.0, str(e))
 ```
 
-### `mechanisms/motion_ego_rigidity/ego_cohort.py:41-83` — def `_founding_cohort`
+### `motion_ego_rigidity/ego_cohort.py:41-83` — def `_founding_cohort`
 
 ```python
 def _founding_cohort(tids, epochs, founded_at, min_n=8):
@@ -2227,7 +2227,7 @@ def _founding_cohort(tids, epochs, founded_at, min_n=8):
     return chosen or tids
 ```
 
-### `mechanisms/motion_ego_rigidity/keyframe.py:140-142` — class `AnchorResult`
+### `motion_ego_rigidity/keyframe.py:140-142` — class `AnchorResult`
 
 ```python
 class AnchorResult:
@@ -2235,7 +2235,7 @@ class AnchorResult:
     anchored_ids: tuple = ()
 ```
 
-### `mechanisms/motion_ego_rigidity/keyframe.py:175-269` — class `KeyframeController`
+### `motion_ego_rigidity/keyframe.py:175-269` — class `KeyframeController`
 
 ```python
 class KeyframeController:
@@ -2335,7 +2335,7 @@ class KeyframeController:
         return why
 ```
 
-### `mechanisms/motion_ego_rigidity/keyframe.py:122-136` — class `PartObs`
+### `motion_ego_rigidity/keyframe.py:122-136` — class `PartObs`
 
 ```python
 class PartObs:
@@ -2355,7 +2355,7 @@ class PartObs:
     drift_residual_px: Optional[Dict[str, np.ndarray]] = None
 ```
 
-### `mechanisms/motion_ego_rigidity/keyframe.py:166-172` — class `Ports`
+### `motion_ego_rigidity/keyframe.py:166-172` — class `Ports`
 
 ```python
 class Ports:
@@ -2367,7 +2367,7 @@ class Ports:
     accumulate_2d: Optional[Callable] = None
 ```
 
-### `mechanisms/motion_ego_rigidity/keyframe.py:15-19` — class `Status`
+### `motion_ego_rigidity/keyframe.py:15-19` — class `Status`
 
 ```python
 class Status(Enum):

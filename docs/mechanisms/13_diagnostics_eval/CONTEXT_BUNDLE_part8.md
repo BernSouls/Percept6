@@ -53,23 +53,23 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.fixed_features.frontend as frontend
-from mechanisms.channels_placemap.placemap import build_place_map
-from mechanisms.similarity_scoring.pipeline import StoredObject
-from mechanisms.similarity_scoring.recognition import ViewGraph
-from mechanisms.channels_placemap.continuity import build_channel_geometries
-from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from mechanisms.motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
-import mechanisms.orchestrator.runner as R
-from mechanisms.orchestrator.runner import Stage1Runner
+import similarity_scoring.calibration as CAL
+import fixed_features.frontend as frontend
+from channels_placemap.placemap import build_place_map
+from similarity_scoring.pipeline import StoredObject
+from similarity_scoring.recognition import ViewGraph
+from channels_placemap.continuity import build_channel_geometries
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
+import orchestrator.runner as R
+from orchestrator.runner import Stage1Runner
 from dataclasses import replace as _dc_replace  # noqa: E402
 from types import SimpleNamespace as _NS  # noqa: E402
-import mechanisms.motion_ego_rigidity.dorsal as _DOR
-import mechanisms.geometry_3d.bundle3d as _B3D
-import mechanisms.geometry_3d.camera_adapter as _CA
-from mechanisms.similarity_scoring.correspondence import match_pair as _match_pair
-from mechanisms.similarity_scoring.correspondence import NoCorrespondence as _NoCorr
+import motion_ego_rigidity.dorsal as _DOR
+import geometry_3d.bundle3d as _B3D
+import geometry_3d.camera_adapter as _CA
+from similarity_scoring.correspondence import match_pair as _match_pair
+from similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 
 
 def harness_profile():
@@ -1004,7 +1004,7 @@ if __name__ == "__main__":
 
 ```
 
-### `mechanisms/attention_memory/memory_attention.py:80-174` — class `AttentionConfig`
+### `attention_memory/memory_attention.py:80-174` — class `AttentionConfig`
 
 ```python
 class AttentionConfig:
@@ -1104,7 +1104,7 @@ class AttentionConfig:
     expand_pair_structure_min: float = 0.30
 ```
 
-### `mechanisms/attention_memory/memory_attention.py:720-1202` — class `MemoryAttention`
+### `attention_memory/memory_attention.py:720-1202` — class `MemoryAttention`
 
 ```python
 class MemoryAttention:
@@ -1592,7 +1592,7 @@ class MemoryAttention:
         return cand.anchors[ps.cand_idx[sel]], pair_cos[sel]
 ```
 
-### `mechanisms/channels_placemap/continuity.py:299-780` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:299-780` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1623,8 +1623,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
-    from mechanisms.channels_placemap.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
-    from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute, colour_fields
+    from channels_placemap.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
+    from channels_placemap.placemap_v2_precompute import _view_precompute, colour_fields
 
     fields = frontend.load_fields(path) if view_fields is None else view_fields
     img, field = fields.image, fields.dense
@@ -1723,7 +1723,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             near_th[i] = float(_pol_i) % math.pi
         near_coh[i] = float(_coh_i)
 
-    import mechanisms.contracts.contracts as CT
+    import contracts.contracts as CT
     descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
     #: [Part 3] v1-only: descriptor_version is validated by
     #: descriptor_version_of_readouts (v2 readouts now raise there).

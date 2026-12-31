@@ -25,16 +25,16 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.contracts._text as P
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as C
-import mechanisms.channels_placemap.continuity as CT
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.similarity_scoring.retrieval as RT
-from mechanisms.similarity_scoring.correspondence_proposals import _place_feature
-from mechanisms.similarity_scoring.correspondence_score import _extra_agreement
-from mechanisms.channels_placemap.placemap_readouts import _readouts_for, isophote_curvature
+import contracts._text as P
+from contracts.contracts import CHANNELS
+import contracts.contracts as C
+import channels_placemap.continuity as CT
+import similarity_scoring.correspondence as COR
+import channels_placemap.placemap as PM
+import similarity_scoring.retrieval as RT
+from similarity_scoring.correspondence_proposals import _place_feature
+from similarity_scoring.correspondence_score import _extra_agreement
+from channels_placemap.placemap_readouts import _readouts_for, isophote_curvature
 
 
 def _place(x=10.0, y=10.0, extent=100.0):

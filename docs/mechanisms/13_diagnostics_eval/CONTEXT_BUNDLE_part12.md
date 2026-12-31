@@ -1,4 +1,4 @@
-### `mechanisms/orchestrator/runner.py:411-5426` — class `Stage1Runner`
+### `orchestrator/runner.py:411-5426` — class `Stage1Runner`
 
 ```python
 class Stage1Runner:
@@ -2140,7 +2140,7 @@ class Stage1Runner:
             _kps = _cache[1]
         else:
             try:
-                from mechanisms.fixed_features.keypoints import as_detections as _kp_dets
+                from fixed_features.keypoints import as_detections as _kp_dets
                 _dets, _pos = _kp_dets(_img)
             except (TypeError, ValueError, ImportError,
                     AttributeError, IndexError):

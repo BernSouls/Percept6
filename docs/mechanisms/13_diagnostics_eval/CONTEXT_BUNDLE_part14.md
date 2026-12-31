@@ -1,5 +1,3 @@
-        sig = tuple(sorted((pid, len(part.get("canon", {}) or {}))
-                           for pid, part in self._parts.items()))
         if sig == self._stage3_sig:
             return
         self._stage3_sig = sig
@@ -680,7 +678,7 @@
             del lst[:-4]
 ```
 
-### `mechanisms/orchestrator/runner.py:180-223` — def `build_tracked_map`
+### `orchestrator/runner.py:180-223` — def `build_tracked_map`
 
 ```python
 def build_tracked_map(prev_graph: Any, image: np.ndarray,
@@ -729,7 +727,7 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
     return pm, geoms, False
 ```
 
-### `mechanisms/similarity_scoring/calibration.py:251-382` — def `fit_evidence`
+### `similarity_scoring/calibration.py:251-382` — def `fit_evidence`
 
 ```python
 def fit_evidence(values: Sequence[float], labels: Sequence[bool],
@@ -866,14 +864,14 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
                     chance=0.0)
 ```
 
-### `mechanisms/similarity_scoring/correspondence.py:44-45` — class `NoCorrespondence`
+### `similarity_scoring/correspondence.py:44-45` — class `NoCorrespondence`
 
 ```python
 class NoCorrespondence(ValueError):
     """No supported shared pose/assignment; no score is available."""
 ```
 
-### `mechanisms/similarity_scoring/correspondence.py:74-844` — def `match_pair`
+### `similarity_scoring/correspondence.py:74-844` — def `match_pair`
 
 ```python
 def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
@@ -1054,7 +1052,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         _pw = float(pose_band_width_extent_frac)
         if not (math.isfinite(_pw) and _pw >= 0.0):
             raise ValueError("pose_band_width_extent_frac must be finite >= 0")
-        import mechanisms.geometry_3d.bundle3d as _B3D
+        import geometry_3d.bundle3d as _B3D
         #: [Build M] validate via the resolver: elev-azim tags take the
         #: verbatim legacy path; CameraPose / raw SO(3) matrices are
         #: accepted directly (opaque IDs only via CameraPose).
@@ -1162,7 +1160,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     if set(included) != set(CHANNELS):
         motif_model = None
     if motif_model is not None and geoms_a is not None and geoms_b is not None:
-        import mechanisms.similarity_scoring.motifs as MOT
+        import similarity_scoring.motifs as MOT
         query_motifs = MOT.extract_motifs(pm_a, geoms_a,
                                           max_edges_per_center=motif_max_edges)
         cand_motifs = MOT.extract_motifs(pm_b, geoms_b,
@@ -1566,7 +1564,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         _extra_result["pose_known"] = dict(_pose_known_diag)
     if orbit_views is not None:
         try:
-            import mechanisms.motion_ego_rigidity.dorsal as _dorsal
+            import motion_ego_rigidity.dorsal as _dorsal
             _lifted, _depths, _meta = _dorsal.orbit_depth(
                 pm_a, pm_b, alignment, orbit_views[0], orbit_views[1])
             _obs = [bool(d.observable) for d in _depths]
@@ -1649,7 +1647,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     }
 ```
 
-### `mechanisms/similarity_scoring/pipeline.py:44-69` — class `StoredObject`
+### `similarity_scoring/pipeline.py:44-69` — class `StoredObject`
 
 ```python
 class StoredObject:
@@ -1680,7 +1678,7 @@ class StoredObject:
             object.__setattr__(self, "channel_weights", cw)
 ```
 
-### `mechanisms/similarity_scoring/query_weighting.py:91-213` — def `query_weights`
+### `similarity_scoring/query_weighting.py:91-213` — def `query_weights`
 
 ```python
 def query_weights(candidates, reliabilities, *, N_min=10, alpha=.5,
@@ -1808,7 +1806,7 @@ def query_weights(candidates, reliabilities, *, N_min=10, alpha=.5,
     return QueryWeights(dict(zip(CHANNELS, map(float, w))), n, spread, 'ok', False)
 ```
 
-### `mechanisms/similarity_scoring/recognition.py:46-48` — class `ViewGraph`
+### `similarity_scoring/recognition.py:46-48` — class `ViewGraph`
 
 ```python
 class ViewGraph:
@@ -1816,13 +1814,13 @@ class ViewGraph:
     channels: dict[str, ChannelGeometry]
 ```
 
-### `mechanisms/similarity_scoring/retrieval.py:68-68` — const `STAGE1_CUTOFF`
+### `similarity_scoring/retrieval.py:68-68` — const `STAGE1_CUTOFF`
 
 ```python
 STAGE1_CUTOFF: int = 64
 ```
 
-### caller `mechanisms/attention_memory/attention_wiring.py:31-59` (references `stage1_recall_report`)
+### caller `attention_memory/attention_wiring.py:31-59` (references `stage1_recall_report`)
 
 ```python
     return region
@@ -1856,7 +1854,7 @@ def stage1_with_report(query_pm, cand_pms, cand_objects=None, *, ks=(1, 3, 5, 10
         ks=ks, metric=metric)
 ```
 
-### caller `mechanisms/attention_memory/attention_wiring.py:81-109` (references `post_affine_residual_report`)
+### caller `attention_memory/attention_wiring.py:81-109` (references `post_affine_residual_report`)
 
 ```python
     alignment = result['alignment']

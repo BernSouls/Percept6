@@ -1,4 +1,4 @@
-### `mechanisms/motion_ego_rigidity/ego.py:153-223` — def `classify_ego_regime`
+### `motion_ego_rigidity/ego.py:153-223` — def `classify_ego_regime`
 
 ```python
 def classify_ego_regime(prev, cur, background, image_wh, *, noise_px=0.35, min_n=12,
@@ -74,7 +74,7 @@ def classify_ego_regime(prev, cur, background, image_wh, *, noise_px=0.35, min_n
                   confidence=float(f_in.mean() * score), foe_xy=foe)
 ```
 
-### `mechanisms/motion_ego_rigidity/fg_split.py:59-64` — def `_spread_cells`
+### `motion_ego_rigidity/fg_split.py:59-64` — def `_spread_cells`
 
 ```python
 def _spread_cells(pts, wh, grid=3):
@@ -85,7 +85,7 @@ def _spread_cells(pts, wh, grid=3):
     return len({tuple(x) for x in c})
 ```
 
-### `mechanisms/motion_ego_rigidity/fg_split.py:99-182` — def `split_bg_fg`
+### `motion_ego_rigidity/fg_split.py:99-182` — def `split_bg_fg`
 
 ```python
 def split_bg_fg(prev_xy, cur_xy, ages, wh, bg_disp_px=1.0, seed=0,

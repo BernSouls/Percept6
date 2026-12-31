@@ -1,12 +1,12 @@
 import numpy as np
 from scipy.spatial.transform import Rotation as Rot
-from mechanisms.motion_ego_rigidity.keyframe import *
-from mechanisms.motion_ego_rigidity.projectors import Pinhole, fit_pose
-from mechanisms.motion_ego_rigidity.rigidity import reference_cov, rigidity_test, seam_test
-from mechanisms.motion_ego_rigidity.deform import DeformGraph
-from mechanisms.motion_ego_rigidity.ego import estimate_ego
-from mechanisms.attention_memory.partgraph import build, match
-from mechanisms.motion_ego_rigidity.stage0b import projection_test
+from motion_ego_rigidity.keyframe import *
+from motion_ego_rigidity.projectors import Pinhole, fit_pose
+from motion_ego_rigidity.rigidity import reference_cov, rigidity_test, seam_test
+from motion_ego_rigidity.deform import DeformGraph
+from motion_ego_rigidity.ego import estimate_ego
+from attention_memory.partgraph import build, match
+from motion_ego_rigidity.stage0b import projection_test
 
 
 def test_pose_fit_recovers_rotation():

@@ -1,16 +1,16 @@
 # ATTACH_LIST for 02_contours_ownership — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
-mechanisms/contours_ownership/__init__.py
-mechanisms/contours_ownership/chain_flanks.py
-mechanisms/contours_ownership/chain_formation.py
-mechanisms/contours_ownership/chain_polylines.py
-mechanisms/contours_ownership/complex_links.py
-mechanisms/contours_ownership/fragment_ownership.py
-mechanisms/contours_ownership/ownership.py
-perception/contour_field.py
-perception/contour_peak.py
-perception/contour_structure.py
-perception/depth.py
+contours_ownership/__init__.py
+contours_ownership/chain_flanks.py
+contours_ownership/chain_formation.py
+contours_ownership/chain_polylines.py
+contours_ownership/complex_links.py
+contours_ownership/contour_field.py
+contours_ownership/contour_peak.py
+contours_ownership/contour_structure.py
+contours_ownership/depth.py
+contours_ownership/fragment_ownership.py
+contours_ownership/ownership.py
 tests/dense_harness.py
 tests/test_atoms_part2.py
 tests/test_build_a1_contracts.py
@@ -41,6 +41,7 @@ tests/test_l11_l13_l15a_flags.py
 tests/test_l7_l8_l9_l15b_flags.py
 tests/test_lenses_audit_fixes.py
 tests/test_m36_audit_fixes.py
+tests/test_m37_mission.py
 tests/test_m57_divisive_selective.py
 tests/test_m57_endstop_strength.py
 tests/test_m57_no_lattice.py
@@ -53,7 +54,9 @@ tests/test_m60c_c5_curvecomplex.py
 tests/test_m63_d14_elongation_arm.py
 tests/test_m63_p0_chroma_wiring.py
 tests/test_m64_phase2_2_chroma_polarity.py
+tests/test_m64c_c5_mask_isolation.py
 tests/test_m70_audit_fixes.py
+tests/test_m70_hygiene.py
 tests/test_m70_pack1.py
 tests/test_m70_pack1_upgrades.py
 tests/test_m70_stress_clutter.py

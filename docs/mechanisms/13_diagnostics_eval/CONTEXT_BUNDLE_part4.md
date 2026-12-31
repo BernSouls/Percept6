@@ -64,8 +64,8 @@ from matplotlib.collections import LineCollection  # noqa: E402
 from matplotlib.patches import FancyArrowPatch, Polygon, Rectangle  # noqa: E402
 
 import pc_eval_video as PEV  # noqa: E402
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-from mechanisms.orchestrator.runner import Stage1Runner
+from motion_ego_rigidity.accumulate import Evidence
+from orchestrator.runner import Stage1Runner
 
 try:
     from scipy.spatial import ConvexHull
@@ -1886,8 +1886,8 @@ import cv2; cv2.setNumThreads(1)
 import numpy as np
 from inspect_channels import load_frames
 import pc_eval_video as PEV
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-import mechanisms.orchestrator.runner as R
+from motion_ego_rigidity.accumulate import Evidence
+import orchestrator.runner as R
 
 T = {'t': -1}
 SNAPS = {}
@@ -1908,7 +1908,7 @@ def run(tag):
     tmax = min(WINDOWS[tag], len(frames))
     tmp = tempfile.mkdtemp(prefix=f'z8af_trace_{tag}_')
     stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
-    from mechanisms.orchestrator.runner import Stage1Runner
+    from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
                      allow_ordinal_depth_edges=True,
@@ -2029,14 +2029,14 @@ cv2.setNumThreads(1)
 import numpy as np  # noqa: E402
 from inspect_channels import load_frames  # noqa: E402
 import pc_eval_video as PEV  # noqa: E402
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-import mechanisms.orchestrator.runner as R
+from motion_ego_rigidity.accumulate import Evidence
+import orchestrator.runner as R
 
 MODE = os.environ.get('Z95_MODE', 'unp')
 ABLATE = os.environ.get('ABLATE', '')
 
 if MODE == 'boff':
-    import mechanisms.figure.figure as _fig
+    import figure.figure as _fig
     _fig.border_appearance_modes = lambda *a, **k: None
 
 if ABLATE == 'F1':
@@ -2102,7 +2102,7 @@ def run(tag):
     gt_ts = sorted(gt)
     tmp = tempfile.mkdtemp(prefix=f'z95_trace_{MODE}_{tag}_')
     stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
-    from mechanisms.orchestrator.runner import Stage1Runner
+    from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
                      allow_ordinal_depth_edges=True,
@@ -2221,7 +2221,7 @@ if __name__ == '__main__':
     assert MODE in ('unp', 'pro', 'boff'), MODE
     # re-apply mode patches that depend on argv (boff) in-process
     if MODE == 'boff':
-        import mechanisms.figure.figure as _fig
+        import figure.figure as _fig
         _fig.border_appearance_modes = lambda *a, **k: None
     for tag in sys.argv[2:]:
         run(tag)

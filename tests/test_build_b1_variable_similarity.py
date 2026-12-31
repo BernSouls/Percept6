@@ -18,13 +18,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as C
-import mechanisms.channels_placemap.continuity as CT
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.similarity_scoring.correspondence_score import _score
+from contracts.contracts import CHANNELS
+import contracts.contracts as C
+import channels_placemap.continuity as CT
+import similarity_scoring.correspondence as COR
+import fixed_features.frontend as frontend
+import similarity_scoring.variable_similarity as VS
+from similarity_scoring.correspondence_score import _score
 
 
 def _fit_features():

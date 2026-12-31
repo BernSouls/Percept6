@@ -50,23 +50,23 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.fixed_features.frontend as frontend
-from mechanisms.channels_placemap.placemap import build_place_map
-from mechanisms.similarity_scoring.pipeline import StoredObject
-from mechanisms.similarity_scoring.recognition import ViewGraph
-from mechanisms.channels_placemap.continuity import build_channel_geometries
-from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from mechanisms.motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
-import mechanisms.orchestrator.runner as R
-from mechanisms.orchestrator.runner import Stage1Runner
+import similarity_scoring.calibration as CAL
+import fixed_features.frontend as frontend
+from channels_placemap.placemap import build_place_map
+from similarity_scoring.pipeline import StoredObject
+from similarity_scoring.recognition import ViewGraph
+from channels_placemap.continuity import build_channel_geometries
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
+import orchestrator.runner as R
+from orchestrator.runner import Stage1Runner
 from dataclasses import replace as _dc_replace  # noqa: E402
 from types import SimpleNamespace as _NS  # noqa: E402
-import mechanisms.motion_ego_rigidity.dorsal as _DOR
-import mechanisms.geometry_3d.bundle3d as _B3D
-import mechanisms.geometry_3d.camera_adapter as _CA
-from mechanisms.similarity_scoring.correspondence import match_pair as _match_pair
-from mechanisms.similarity_scoring.correspondence import NoCorrespondence as _NoCorr
+import motion_ego_rigidity.dorsal as _DOR
+import geometry_3d.bundle3d as _B3D
+import geometry_3d.camera_adapter as _CA
+from similarity_scoring.correspondence import match_pair as _match_pair
+from similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 
 
 def harness_profile():

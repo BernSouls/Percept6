@@ -15,16 +15,16 @@ import numpy as np
 import pytest
 from scipy import ndimage
 
-import mechanisms.learned_atoms.fit_artifacts as FA
-import mechanisms.learned_atoms.tracks as tracks
-import mechanisms.learned_atoms.v3_basis as V3
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_readouts import smoothed_grey_grad
-from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab, _view_precompute
-from mechanisms.similarity_scoring.calibration import fit_evidence
-from mechanisms.contracts.contracts import Place
-from mechanisms.channels_placemap.continuity import dim_agreement
-from mechanisms.fixed_features.filters import linear_grey, srgb_to_linear
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.tracks as tracks
+import learned_atoms.v3_basis as V3
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_readouts import smoothed_grey_grad
+from channels_placemap.placemap_v2_precompute import _rgb_to_lab, _view_precompute
+from similarity_scoring.calibration import fit_evidence
+from contracts.contracts import Place
+from channels_placemap.continuity import dim_agreement
+from fixed_features.filters import linear_grey, srgb_to_linear
 
 R = 24.0
 SZ = 224

@@ -21,7 +21,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-import mechanisms.contracts.registries as R
+import contracts.registries as R
 
 
 def test_dense_field_arity_is_unchanged():

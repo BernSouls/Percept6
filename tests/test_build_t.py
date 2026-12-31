@@ -35,9 +35,9 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 import pc_eval_video as D  # noqa: E402
 
-import mechanisms.geometry_3d.verify3d as V3
-from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status
-from mechanisms.orchestrator.runner import Stage1Runner
+import geometry_3d.verify3d as V3
+from motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status
+from orchestrator.runner import Stage1Runner
 
 
 # ------------------------------------------------------------------ 1

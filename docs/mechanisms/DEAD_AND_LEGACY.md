@@ -222,3 +222,19 @@ provisional_seeds.py`, runner gate before persist); Phase-E real
 clustered bootstrap (Option B headline, Option A legacy, exact
 FP-budget diagnostic) in `scripts/analyze_2_5b_phaseE.py`.
 Full record: `docs/verification/cleanup-final-report.md`.
+
+Final-layout addendum (flatten commit; wrapper + legacy roots retired):
+the `mechanisms/` wrapper is flattened to the repository root (14
+flat packages: contracts/ fixed_features/ contours_ownership/
+consensus/ enclosure/ figure/ motion_ego_rigidity/
+channels_placemap/ similarity_scoring/ attention_memory/
+geometry_3d/ learned_atoms/ orchestrator/ diagnostics_eval/).
+The 9 formerly-foreign files are homed (content byte-identical to
+their pre-cutover blobs; CRLF normalized in d1e9d8f):
+fixed_features/{settle,corner_lens,derived_base}.py and
+contours_ownership/{contour_field,contour_peak,contour_structure,
+depth,polar}.py.  ALL 13 Phase-2 forwarding shims and the emptied
+legacy roots (core/ parameters/ dynamics/ lenses/ perception/)
+are deleted; imports rewritten AST-wide (incl. dynamic
+__import__("parameters") probes -> contracts._text).  Manifest +
+wiring contracts updated (allowlist now empty); bundles fresh.

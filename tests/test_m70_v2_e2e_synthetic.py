@@ -25,14 +25,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.contracts._text as P
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as C
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.channels_placemap.continuity as CT
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.similarity_scoring.variable_similarity as VS
+import contracts._text as P
+from contracts.contracts import CHANNELS
+import contracts.contracts as C
+import similarity_scoring.calibration as CAL
+import channels_placemap.continuity as CT
+import similarity_scoring.correspondence as COR
+import channels_placemap.placemap as PM
+import similarity_scoring.variable_similarity as VS
 
 
 def _syn_place(pid, x, y, view_id, object_id):

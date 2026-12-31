@@ -1,13 +1,13 @@
 # ATTACH_LIST for 09_attention_memory — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
-mechanisms/attention_memory/__init__.py
-mechanisms/attention_memory/adapters.py
-mechanisms/attention_memory/attention_cfg.py
-mechanisms/attention_memory/attention_wiring.py
-mechanisms/attention_memory/freeze_witnesses.py
-mechanisms/attention_memory/memory_attention.py
-mechanisms/attention_memory/partgraph.py
-mechanisms/attention_memory/provisional_seeds.py
+attention_memory/__init__.py
+attention_memory/adapters.py
+attention_memory/attention_cfg.py
+attention_memory/attention_wiring.py
+attention_memory/freeze_witnesses.py
+attention_memory/memory_attention.py
+attention_memory/partgraph.py
+attention_memory/provisional_seeds.py
 tests/test_atoms_part2.py
 tests/test_build_a1_contracts.py
 tests/test_build_g_warp_orbit.py

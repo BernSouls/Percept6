@@ -10,10 +10,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import numpy as np
 
-from mechanisms.contracts.contracts import ChannelGeometry, GeometryEdge, Place, PlaceMap, PlaceReadouts
-from mechanisms.motion_ego_rigidity.dorsal import common_fate_fg_weights, occlusion_order_cue
-from mechanisms.motion_ego_rigidity.keyframe import TopDownBelief
-from mechanisms.orchestrator.runner import Stage1Runner, _robust_fg_keep
+from contracts.contracts import ChannelGeometry, GeometryEdge, Place, PlaceMap, PlaceReadouts
+from motion_ego_rigidity.dorsal import common_fate_fg_weights, occlusion_order_cue
+from motion_ego_rigidity.keyframe import TopDownBelief
+from orchestrator.runner import Stage1Runner, _robust_fg_keep
 
 IMG = np.zeros((128, 128, 3), np.uint8)
 Z4_FLAGS = ("enable_cf_smoothing", "enable_robust_belief_bbox",

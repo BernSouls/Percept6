@@ -1,1712 +1,1659 @@
-### `mechanisms/fixed_features/observation_2d.py:1-1563`
+### `fixed_features/keypoints.py:1-719`
 
 ```python
-"""Image observation, receptive-field responses and measured anchors."""
-from __future__ import annotations
+"""MISSION 5 STAGE 3 -- the true-keypoint frame layer (DARK).
 
-import numpy as np
-from scipy.ndimage import gaussian_filter
-from scipy.ndimage import zoom
-import math
-import logging
-from typing import Any, Dict, List, Optional, Tuple, FrozenSet
-import mechanisms.contracts._text as P
+The front end's placement endpoints are region centroids and integer Gabor
+argmax points.  Neither is a feature a second view can be asked to reproduce:
+a centroid is the average of a tile, and an argmax is a pixel.  Measured
+node-to-node on 20 FIT scenes, localisation given the right node is 1.08-1.48 px
+median against a 0.50 px gate.
 
-logger = logging.getLogger(__name__)
-from mechanisms.contracts.hashing import clamp
-from mechanisms.contracts.registries import b1_class_name, b4_class_name
-from mechanisms.contracts.spatial import SpatialHash
-from mechanisms.contracts.types import TypedSignature
-from perception.polar import (  # noqa: F401
-    _angle_diff,
-    _axial_angle_diff,
-)
-from mechanisms.fixed_features.rich import _compute_coarseness, compute_texture_rich, texture_rich_population
-from perception.contour_structure import (  # noqa: F401
-    _detect_t_junctions,
-    _detect_vertex_junctions,
-    _extract_association_field_contours,
-    _front_end_scale,
-    _local_edge_at,
-)
-from mechanisms.fixed_features.filters import GaborBank, _conv2d, color_constancy, color_contrast, compute_opponent_retinex, compute_responses, luminance_adapt, opponent_channels, split_on_off
-from mechanisms.fixed_features.rich import _B1_SLOT_WEIGHTS_BY_CLASS, b1_region_signature, b1_register, b4_register, compute_responses_b1
+This module detects the things a view CAN reproduce, analytically and
+deterministically:
 
-def _window_mean(arr: Any, y0: int, y1: int, x0: int, x1: int) -> Optional[float]:
-    """Mean of `arr` over a window, or None when the window is empty.
+    corner  a Harris corner, sub-pixel by a quadratic fit of the response
+    blob    a multi-scale LoG extremum, with its scale
+    edge    a point on a boundary, sampled by ARC LENGTH and flagged 1-D --
+            its position is reliable ACROSS the boundary and undefined along it
 
-    [O3] A per-region material quantity is a statistic of the region's own
-    window, not the value of the single pixel nearest its centroid: one pixel
-    is a sample of noise (a texture, a highlight, an anti-aliasing step), and
-    two regions that look alike can land on opposite sides of it. None means
-    "no measurement", so a caller keeps its own fallback instead of reading a
-    fabricated zero.
-    """
-    a = np.asarray(arr)
-    win = a[y0:y1, x0:x1]
-    if win.size == 0:
-        return None
-    v = float(np.mean(win))
-    return v if math.isfinite(v) else None
+Every detection carries what a frame needs and what a tolerance needs:
 
+    theta      dominant orientation (structure tensor, sub-bin)
+    coherence  (l1 - l2) / (l1 + l2) of the structure tensor
+    scale      the sigma at which the response peaked
+    var_x/y    per-axis position variance from the fit curvature
+    dim        2 for a point, 1 for a boundary arc
 
-def _window_circular_mean(arr: Any, y0: int, y1: int, x0: int, x1: int,
-                          period: float = 2.0 * math.pi) -> Optional[float]:
-    """Circular mean of an angular `arr` over a window, or None.
+Nothing here reads truth: no masks, no depth, no tracks.  It takes pixels.
 
-    Averaging angles linearly is wrong (pi and -pi are neighbours, 0 and 2*pi
-    are the same angle). The mean is taken on the unit circle and returned in
-    [0, period). [O3] This is the window statistic the retinex hue and the
-    ON/OFF phase planes use instead of a single pixel's phase.
-    """
-    a = np.asarray(arr, dtype=np.float64)
-    win = a[y0:y1, x0:x1]
-    if win.size == 0:
-        return None
-    z = np.mean(np.exp(1j * (win * (2.0 * math.pi / period))))
-    if not np.isfinite(z.real) or not np.isfinite(z.imag) or abs(z) <= 1e-12:
-        return None
-    ang = math.atan2(z.imag, z.real) * (period / (2.0 * math.pi))
-    return float(ang % period)
+NMS is applied in (x, y, scale) and NEVER MOVES A POSITION: a suppressed
+detection is dropped, the survivor keeps the position it measured.
 
-
-def _window_circular_mean_channels(arr: Any, y0: int, y1: int, x0: int, x1: int,
-                                   period: float = 2.0 * math.pi) -> Any:
-    """Per-channel circular mean over a window for an (..., H, W) angle map.
-
-    Returns an array of the leading shape; channels whose resultant vanishes
-    are left at 0.0 (their phase is undefined, never a fabricated angle).
-    """
-    a = np.asarray(arr, dtype=np.float64)
-    if a.ndim < 2:
-        return np.zeros((), dtype=np.float32)
-    win = a[..., y0:y1, x0:x1]
-    if win.size == 0:
-        return np.zeros(a.shape[:-2], dtype=np.float32)
-    z = np.mean(np.exp(1j * (win * (2.0 * math.pi / period))),
-                axis=(-1, -2))
-    out = np.angle(z) * (period / (2.0 * math.pi))
-    out = np.where(np.abs(z) > 1e-12, out % period, 0.0)
-    return out.astype(np.float32)
-
-
-def _memo_conv2d(bank, simple, src_img):
-    """A `conv2d` for ``compute_responses_b1`` that REUSES an already
-    computed raw Gabor triple.
-
-    [SPEED / TRAP 5] ``perception.rich.compute_responses_b1`` convolves the
-    bank on a plane; ``perception.filters.compute_responses`` convolves the
-    SAME bank on the SAME plane, with the SAME convolution routine
-    (``perception.filters._conv2d``) and the SAME kernels, so the two
-    ``simple`` arrays are BIT-IDENTICAL.  Running the bank twice therefore
-    buys nothing: this closure returns the already-computed plane for each
-    kernel and removes one full bank pass (n_theta * n_sf * n_phase
-    convolutions) per image.
-
-    The memo is keyed by the kernel's own bytes, so a plane can only be
-    returned for the exact kernel it was computed from, and it is scoped to
-    one source image: if a different image is ever passed, the closure falls
-    back to the real convolution instead of returning the wrong plane.
-
-    This is value-preserving by construction: the returned plane is the very
-    array the bank produced, not a recomputation of it.
-    """
-    memo: Dict[bytes, Any] = {}
-    nt, nsf, nph = bank.kernels.shape[:3]
-    for it in range(nt):
-        for isf in range(nsf):
-            for ip in range(nph):
-                memo[bank.kernels[it, isf, ip].tobytes()] = simple[it, isf, ip]
-
-    def _conv(img, kernel):
-        if img is not src_img:
-            return _conv2d(img, kernel)
-        return memo[kernel.tobytes()]
-
-    return _conv
-
-
-def _polyline_shape_invariants(pts, is_closed: bool) -> Dict[str, float]:
-    """The shape invariants of one region, MEASURED from its own polyline.
-
-    [SHAPE HONESTY] These five used to be literal constants in the region
-    dict ("circularity 1.0 if closed else 0.2", "roughness 0.05",
-    "isotropy 0.2", "elongation 0.2 / 0.8", "area = length * 2") -- a
-    fabricated shape signal in a shape-perception system, and the boundary,
-    texture and region-shape lenses read them. They are computed here from
-    the polyline itself:
-
-      area        the shoelace area, in px^2
-      circularity the isoperimetric ratio 4*pi*A / L^2 (1 = a circle)
-      complexity  the total absolute turn in full turns (|T| / 2*pi)
-      roughness   the mean |turn| per vertex, over pi (0 = smooth)
-      isotropy    the directional isotropy of the segment directions
-                  (|mean of the doubled-angle unit vectors|; 1 = isotropic)
-      elongation  sqrt(lambda2 / lambda1) of the second-moment matrix
-                  (1 = round)
-    """
-    pts = list(pts)
-    if is_closed and len(pts) >= 4:
-        if math.hypot(float(pts[-1][0]) - float(pts[0][0]),
-                      float(pts[-1][1]) - float(pts[0][1])) < 1e-6:
-            pts = pts[:-1]
-    n = len(pts)
-    if n < 3:
-        return {"area": 0.0, "circularity": 0.0, "complexity": 0.0,
-                "roughness": 0.0, "isotropy": 0.0, "elongation": 1.0}
-    xs = [float(p[0]) for p in pts]
-    ys = [float(p[1]) for p in pts]
-    # The shoelace area and the perimeter.
-    area2 = 0.0
-    perim = 0.0
-    seg_dirs: List[float] = []
-    m = n if is_closed else n - 1
-    mx = sum(xs) / n
-    my = sum(ys) / n
-    for i in range(m):
-        j = (i + 1) % n
-        if is_closed:
-            area2 += (xs[i] - mx) * (ys[j] - my) - (xs[j] - mx) * (ys[i] - my)
-        dx = xs[j] - xs[i]
-        dy = ys[j] - ys[i]
-        d = math.hypot(dx, dy)
-        perim += d
-        if d > 1e-9:
-            seg_dirs.append(math.atan2(dy, dx))
-    area = abs(area2) * 0.5 if is_closed else 0.0
-    # The turning at each interior vertex (and the closing vertices, when the
-    # contour is closed).
-    turns: List[float] = []
-    turn_indices = range(n) if is_closed else range(1, n - 1)
-    for i in turn_indices:
-        ip = (i - 1) % n
-        in_ = (i + 1) % n
-        ax = xs[i] - xs[ip]
-        ay = ys[i] - ys[ip]
-        bx = xs[in_] - xs[i]
-        by = ys[in_] - ys[i]
-        la = math.hypot(ax, ay)
-        lb = math.hypot(bx, by)
-        if la < 1e-9 or lb < 1e-9:
-            continue
-        cross = ax * by - ay * bx
-        dot = ax * bx + ay * by
-        turns.append(abs(math.atan2(cross, dot)))
-    # The second-moment matrix of the boundary points (the inertia ellipse).
-    sxx = syy = sxy = 0.0
-    for x, y in zip(xs, ys):
-        dx = x - mx
-        dy = y - my
-        sxx += dx * dx
-        syy += dy * dy
-        sxy += dx * dy
-    sxx /= n
-    syy /= n
-    sxy /= n
-    tr = sxx + syy
-    det = sxx * syy - sxy * sxy
-    disc = max(0.0, tr * tr * 0.25 - det)
-    l1 = tr * 0.5 + math.sqrt(disc)
-    l2 = tr * 0.5 - math.sqrt(disc)
-    elong = math.sqrt(max(0.0, l2) / l1) if l1 > 1e-12 else 1.0
-    # The directional isotropy of the segment directions. The directions are
-    # AXIAL (a segment and its reverse are the same direction), so the
-    # doubled-angle resultant measures their AGREEMENT: 1 = every segment
-    # shares one direction, 0 = they are spread. Isotropy is its complement
-    # (1 = the directions are spread, i.e. the boundary has no preferred
-    # direction), which is the convention the symbolic observation uses
-    # (1 = isotropic).
-    iso = 0.0
-    if seg_dirs:
-        sx = sum(math.sin(2.0 * a) for a in seg_dirs)
-        sy = sum(math.cos(2.0 * a) for a in seg_dirs)
-        iso = 1.0 - math.hypot(sx, sy) / len(seg_dirs)
-    total_turn = sum(turns)
-    return {
-        "area": float(area),
-        "circularity": (float(4.0 * math.pi * area / (perim * perim))
-                         if perim > 1e-9 else 0.0),
-        "complexity": float(total_turn / (2.0 * math.pi)),
-        "roughness": float((total_turn / len(turns)) / math.pi
-                           if turns else 0.0),
-        "isotropy": float(iso),
-        "elongation": float(elong),
-    }
-
-
-def content_window_at(
-    image: Any,
-    x: float,
-    y: float,
-    radius_px: float,
-    is_boundary: bool = False,
-    energy_map: Optional[np.ndarray] = None,
-) -> Tuple[int, int, int, int]:
-    """[M57 / 3.10] THE WINDOW A POPULATION IS MEASURED ON, FROM THE CONTENT AT (x, y).
-
-    The rule it replaces was a fixed box: `min(max(TEXTURE_MIN_WINDOW, radius_px), 32)`, i.e. a
-    window that is EITHER a constant (8 px) OR the region's own radius clipped at 32 px, on EVERY
-    anchor -- and every anchor was a lattice cell, so the whole population was measured on a
-    32-px box at grid centres.  A material does not have one size: a keypoint's texture is the
-    material under that keypoint, a contour flank's is the material beside that flank, and a
-    large smooth region's is not the material of the 32-px box at its centre.
-
-    This returns (y0, y1, x0, x1) -- a square window anchored at the sub-pixel (x, y) whose half
-    width is the MULTI-SCALE ENERGY RADIUS of the content at that point:
-
-        * the front-end's own complex energy (the V1 bank the observer already computed) is
-          summed over (theta, sf) around the point;
-        * the radius is the distance at which that summed energy falls to
-          `CONTENT_WINDOW_ENERGY_FRAC` of its value at the point -- a measured extent, not a
-          constant;
-        * it is clamped to `[TEXTURE_MIN_WINDOW, CONTENT_WINDOW_MAX_PX * front_end_scale]`, so a
-          flat region still gets a window and a smear of edge does not swallow the frame;
-        * a boundary anchor's floor is its own flank length (`radius_px`), because the material of
-          a chain is beside the chain, not on it.
-
-    The window is CLIPPED to the frame, so a node near the border is measured on what exists.
-    """
-    h, w = int(np.asarray(image).shape[0]), int(np.asarray(image).shape[1])
-    fe = _front_end_scale(h, w)
-    lo = max(2.0, float(getattr(P, "TEXTURE_MIN_WINDOW", 8)) * fe)
-    hi = max(lo, float(getattr(P, "CONTENT_WINDOW_MAX_PX", 48)) * fe)
-    want = max(lo, float(radius_px) if is_boundary else lo)
-    # [Audit] callers that already hold the summed energy map pass it in,
-    # so a frame of N windows costs ONE V1 bank, not N (the radius probe
-    # used to recompute v1_responses per node).
-    r = float(_content_energy_radius(image, x, y, lo, hi,
-                                     energy_map=energy_map))
-    r = max(want, min(hi, r))
-    cx = float(np.clip(x, 0.0, w - 1.0))
-    cy = float(np.clip(y, 0.0, h - 1.0))
-    ri = max(1, int(round(r)))
-    x0 = max(0, int(round(cx)) - ri)
-    x1 = min(w, int(round(cx)) + ri + 1)
-    y0 = max(0, int(round(cy)) - ri)
-    y1 = min(h, int(round(cy)) + ri + 1)
-    return (y0, y1, x0, x1)
-
-
-def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]] = None
-                            ) -> List[Dict[str, Any]]:
-    """[M57 / 3.10] THE POINTS THE ON/OFF AND TEXTURE POPULATIONS ARE MEASURED AT.
-
-    Every population in this front end used to be measured on the V1 lattice: a square sheet of
-    boxes at fixed fractions of the frame, each carrying a texture and an ON/OFF distribution.
-    (The lattice and its density were REMOVED -- there is no such switch on this tree.)  A grid
-    cell is a place in the IMAGE, not a place on the OBJECT: 256 of the 293 regions of a 256x256
-    ETH-80 frame were lattice cells, so the texture content of a frame was a picture of the
-    frame's own geometry.
-
-    The points here are CONTENT, in three tiers:
-
-      * `keypoint`    -- the keypoint detector's own corners, blobs and boundary-arc points, at
-                         the sub-pixel position and the scale each was detected at.  A keypoint
-                         is where the image's own structure is, by construction.
-      * `chain_flank` -- a point on each contour chain's flank, OFFSET PERPENDICULARLY off the
-                         chain by the chain's own flank offset.  The material beside a boundary
-                         is the material the boundary separates, and the point ON the boundary is
-                         a mixture by construction.
-      * `dense_cell`  -- the multi-scale energy peak of each cell of a coarse content partition
-                         (only where the cell HAS energy).  This is the DENSE tier: it is what
-                         keeps smooth interiors from being unrepresented, and unlike the lattice
-                         it may be EMPTY (a cell with no energy yields no node), so the points
-                         follow the content rather than the frame.
-
-    Every point carries its own measurement radius from `content_window_at`, so nothing below
-    re-uses a global window.  Returns a list of dicts: kind, xy (sub-pixel), radius_px, scale
-    (for keypoints), theta, plus `window` (y0, y1, x0, x1).
-    """
-    h, w = int(np.asarray(image).shape[0]), int(np.asarray(image).shape[1])
-    fe = _front_end_scale(h, w)
-    pts: List[Dict[str, Any]] = []
-
-    # ---- 1. keypoints -------------------------------------------------------
-    # Thinned to the MATERIAL scale: the detector's own NMS is 2 px, which is right for corners
-    # and wrong for a texture measurement -- a dozen corner points down one edge all describe the
-    # same material.  The greedy pass keeps the strongest point within `CONTENT_KEYPOINT_SEP_PX`
-    # front-end pixels, so what remains is one sample per material patch.
-    try:
-        from mechanisms.fixed_features.keypoints import detect as _kp_detect
-        _sep = float(getattr(P, "CONTENT_KEYPOINT_SEP_PX", 8.0)) * fe
-        _cap = int(getattr(P, "CONTENT_NODE_MAX_PER_KIND", 120))
-        _kept: List[Tuple[float, float]] = []
-        for kp in sorted(_kp_detect(image), key=lambda q: -float(q.resp)):
-            if any(abs(float(kp.x) - a) <= _sep and abs(float(kp.y) - b) <= _sep
-                   for a, b in _kept):
-                continue
-            _kept.append((float(kp.x), float(kp.y)))
-            pts.append(dict(kind="keypoint", xy=(float(kp.x), float(kp.y)),
-                            scale=float(kp.scale), theta=float(kp.theta),
-                            radius_px=max(float(kp.scale) * 3.0,
-                                          float(P.TEXTURE_MIN_WINDOW) * fe)))
-            if len(_kept) >= _cap:
-                break
-    except Exception:
-        pass
-
-    # ---- 2. chain flanks ----------------------------------------------------
-    if contours:
-        for c_info in contours:
-            poly = c_info.get("polyline") or ()
-            if len(poly) < 3:
-                continue
-            # the flank offset is the chain's own offset (the same rule the flank sampler
-            # uses): PERPENDICULAR_SCALE * median wavelength of the chain
-            mid = len(poly) // 2
-            x1, y1 = float(poly[mid][0]), float(poly[mid][1])
-            x0_, y0_ = float(poly[max(0, mid - 1)][0]), float(poly[max(0, mid - 1)][1])
-            tx, ty = (x1 - x0_), (y1 - y0_)
-            norm = math.hypot(tx, ty)
-            if norm <= 1e-9:
-                continue
-            nx, ny = -ty / norm, tx / norm
-            rad = float(c_info.get("radius_px", 8.0) or 8.0)
-            off = max(float(P.TEXTURE_MIN_WINDOW) * fe,
-                      float(getattr(P, "PERPENDICULAR_SCALE", 1.0)) * rad * 0.25)
-            for sgn in (1.0, -1.0):
-                px = x1 + sgn * nx * off
-                py = y1 + sgn * ny * off
-                if not (1 <= px <= w - 2 and 1 <= py <= h - 2):
-                    continue
-                pts.append(dict(kind="chain_flank", xy=(px, py),
-                                scale=float(rad), theta=float(c_info.get(
-                                    "major_axis_angle", 0.0) or 0.0),
-                                radius_px=off))
-
-    # ---- 3. dense nodes: content-driven seeding, NO LATTICE ------------------
-    #
-    # [M58 / PART 2c, F6 + R2] WHAT THIS REPLACES.  A fixed `CONTENT_NODE_CELLS` x itself grid of
-    # the frame, each cell contributing at most one node at its own energy peak.  The energy gates
-    # below (a frame-relative threshold and an absolute floor) were real repairs and are kept, but
-    # the GRID was not a property of the content: it put a node's SEED where the 6x6 partition said
-    # to look, so a large object got one node per cell however much structure it had, a small one
-    # could get a node in a cell that was mostly background, and the count was capped at 36 by
-    # construction.  The owner's paradigm is "a node wherever content differs"; a fixed lattice
-    # violates it, and R2 says it goes even if a margin drops.
-    #
-    # WHAT REPLACES IT.  The seeds are the local maxima of the same multi-scale energy map, taken
-    # non-maximum-suppressed at the material scale (`CONTENT_KEYPOINT_SEP_PX`), which is
-    # content-driven in both DIRECTIONS: a busy material emits as many nodes as it has separated
-    # peaks, and an empty region emits none because there is no peak there.  Two bounds remain and
-    # both are safety, not structure: `CONTENT_NODE_MAX_PER_KIND` caps a frame, and
-    # `CONTENT_NODE_MIN_SEP_PX` keeps two seeds from being the same sample twice.
-    energy = _local_energy_map(image)
-    if energy is not None and energy.size:
-        frac = float(getattr(P, "CONTENT_CELL_ENERGY_FRAC", 0.30))
-        # "NO CONTENT" IS A PROPERTY OF THE FRAME'S OWN DISTRIBUTION, not of a global maximum --
-        # kept verbatim from the grid version, including its two measured reasons: a uniform frame
-        # HAS Gabor energy at its border, and the bank's float noise on a constant field has a
-        # +-40% "spread" that a purely relative threshold reads as content.
-        _m = max(4, int(round(0.08 * min(energy.shape))))
-        _inner = energy[_m:energy.shape[0] - _m, _m:energy.shape[1] - _m]
-        if _inner.size == 0:
-            _inner = energy
-        _med = float(np.median(_inner))
-        _span = float(np.percentile(_inner, 99.0)) - _med
-        _floor = float(getattr(P, "CONTENT_CELL_ENERGY_FLOOR", 0.01))
-        thr = ((_med + frac * _span) if _span > 1e-12 else float("inf"))
-        thr = max(thr, _floor)
-        from scipy.ndimage import maximum_filter
-        sep = max(1, int(round(float(getattr(P, "CONTENT_KEYPOINT_SEP_PX", 8.0)) * fe)))
-        cap = int(getattr(P, "CONTENT_NODE_MAX_PER_KIND", 120))
-        if np.isfinite(thr):
-            peak = (energy == maximum_filter(energy, size=sep, mode="nearest"))
-            cand = np.argwhere(peak & (energy >= thr))
-            if len(cand):
-                # strongest first, so the cap keeps the material and not the frame's corners
-                vals = energy[cand[:, 0], cand[:, 1]]
-                order = np.argsort(-vals)[:cap]
-                for k in order:
-                    cy_, cx_ = int(cand[k, 0]), int(cand[k, 1])
-                    pts.append(dict(kind="dense_cell",
-                                    xy=(float(cx_), float(cy_)),
-                                    scale=float(fe), theta=0.0,
-                                    radius_px=float(max(P.TEXTURE_MIN_WINDOW, sep))))
-
-    out: List[Dict[str, Any]] = []
-    for p in pts:
-        win = content_window_at(image, p["xy"][0], p["xy"][1], p["radius_px"],
-                                is_boundary=(p["kind"] == "chain_flank"),
-                                energy_map=energy)
-        p["window"] = win
-        out.append(p)
-    return out
-
-
-
-def _local_energy_map(image: Any) -> Optional[np.ndarray]:
-    """The V1 bank's complex energy, summed over (theta, sf), on the SAME luminance the
-    observer used.  `None` when there is nothing to measure."""
-    try:
-        arr = np.asarray(image)
-        if arr.ndim == 3:
-            if arr.dtype == np.uint8:
-                arr = arr.astype(np.float32) / 255.0
-            from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
-            lum = luminance_adapt(opponent_channels(arr.astype(np.float32))[..., 0])
-        elif arr.ndim == 2:
-            # [Audit] grayscale takes the SAME path as the 3D branch:
-            # integer frames are 0..255 (normalise) and the result is
-            # luminance-adapted -- the raw plane used to feed the bank
-            # unscaled, so a uint8 grey frame's energy was ~255^2x and
-            # its radius probe measured a different bank than 3D.
-            a2 = arr
-            if a2.dtype == np.uint8 or np.issubdtype(a2.dtype, np.integer):
-                a2 = a2.astype(np.float32) / 255.0
-            elif a2.size and float(a2.max()) > 1.5:
-                a2 = a2.astype(np.float32) / 255.0
-            from mechanisms.fixed_features.filters import luminance_adapt
-            lum = luminance_adapt(a2.astype(np.float32, copy=False))
-        else:
-            return None
-        from perception.contour_field import v1_responses
-        # [Audit] the bank runs at the frame's own front-end scale, like
-        # every other consumer; the default scale=1.0 measured a
-        # 256-px bank on 128/512-px frames.
-        _fe = _front_end_scale(int(arr.shape[0]), int(arr.shape[1]))
-        _s, cx, _p = v1_responses(np.asarray(lum, dtype=np.float32), scale=_fe)
-        return np.asarray(cx, dtype=np.float64).sum(axis=(0, 1))
-    except Exception:
-        return None
-
-
-def _content_energy_radius(image: Any, x: float, y: float,
-                           lo: float, hi: float,
-                           energy_map: Optional[np.ndarray] = None) -> float:
-    """The radius at which the local multi-scale energy has fallen to `FRAC` of its centre value.
-
-    Read off the SAME complex-energy map the observer's own V1 bank produced (`local_energy_map`),
-    summed over (theta, sf).  Falls back to `lo` when there is no energy to measure.
-    """
-    h, w = int(np.asarray(image).shape[0]), int(np.asarray(image).shape[1])
-    cx = int(np.clip(round(float(x)), 0, w - 1))
-    cy = int(np.clip(round(float(y)), 0, h - 1))
-    # [Audit] an already-computed summed energy map is reused as-is;
-    # the bank is only recomputed when the caller has none.
-    e = energy_map if energy_map is not None else _local_energy_map(image)
-    if e is None:
-        return lo
-    e = np.asarray(e, dtype=np.float64)
-    if e.ndim != 2 or e.size == 0:
-        return lo
-    hh, ww = e.shape
-    cy = int(np.clip(cy, 0, hh - 1))
-    cx = int(np.clip(cx, 0, ww - 1))
-    # a 3x3 seed: one pixel of a smooth field is not a measurement of its own scale
-    e0 = float(e[max(0, cy - 1):cy + 2, max(0, cx - 1):cx + 2].mean())
-    if not np.isfinite(e0) or e0 <= 1e-12:
-        return lo
-    # A FRACTION OF THE LOCAL VALUE, not of the frame mean.  Using the frame mean as the floor
-    # made the radius "the distance to the average pixel": on a frame whose material is
-    # everywhere brighter than average, the first ring fell below it and EVERY node got the
-    # floor window (measured: a 64-px-period grating and a 4-px-period one both returned the
-    # same 9-px window).
-    frac = float(getattr(P, "CONTENT_WINDOW_ENERGY_FRAC", 0.5))
-    target = frac * e0
-    rmax = int(min(hi, max(lo, 0.5 * min(hh, ww))))
-    yy, xx = np.mgrid[-rmax:rmax + 1, -rmax:rmax + 1]
-    rad = np.hypot(yy, xx)
-    ys = np.clip(cy + yy, 0, hh - 1)
-    xs = np.clip(cx + xx, 0, ww - 1)
-    vals = e[ys, xs]
-    for rr in range(int(max(lo, 1.0)), rmax + 1):
-        ring = (rad >= rr - 0.5) & (rad < rr + 0.5)
-        if not ring.any():
-            continue
-        if float(vals[ring].mean()) <= target:
-            return float(rr)
-    return float(rmax)
-
-
-class Observation2D:
-    """2D Image observation container supporting two-stream biological vision.
-
-    [M58 / PART 0d] THIS DOCSTRING DESCRIBED A TREE THAT NO LONGER EXISTS.  It said the front end
-    ran "dense retinotopic hypercolumns" on a "V1 lattice", and that `from_image` merged that
-    lattice's cells into `all_regions`.  The V1 lattice and its density switch (`RETINOTOPIC_
-    GRID_DENSITY`) were REMOVED: there is no lattice in this module, and a docstring that says
-    otherwise is how a reader comes to believe a representation is present that was deleted.
-
-    WHAT IT ACTUALLY RUNS.  `content_anchored_points` (the content tier) and the contour tracer:
-    populations are measured at CONTENT-ANCHORED points -- keypoints, chain flanks and, since
-    M58/PART 2c, the non-maximum-suppressed local maxima of the multiscale energy map -- each with
-    a window taken from the content at that point (`content_window_at`).  A place is a place on the
-    OBJECT, not a cell of the frame.
-    """
-
-    # [Stage 5] Optional dataset view metadata (e.g. ETH-80 azimuth /
-    # elevation / instance / label). Set by the data driver, e.g.
-    # ``obs.view_meta = parse_eth80_view(path)``. When set (and
-    # P.ASPECT_ENABLED), Pipeline.step feeds it to the AspectGraph.
-    view_meta: Optional[Dict[str, Any]] = None  # Class-level default
-
-    def __init__(
-        self,
-        regions: List[Dict[str, Any]],
-        image_shape: Tuple[int, int],
-        contours: Optional[List[Dict[str, Any]]] = None,
-    ):
-        self.view_meta = None  # [Stage 5] instance-level view metadata
-        self._regions = list(regions)
-        self._N = len(self._regions)
-        self._h, self._w = image_shape
-        # [O1] THE PIXEL CONSTANTS BELOW GO THROUGH THE FRONT-END SCALE.
-        # The region adjacency graph used bare pixel constants (2 px of
-        # hypercolumn overlap, 10 px of contour margin, 4 px of contour
-        # proximity) while the rest of the front end scales every pixel
-        # threshold by _front_end_scale(h, w).  At 512^2 those constants
-        # are half-size relative to the structure; at 128^2 they are
-        # double.  The 256-vs-512 contract therefore held for the contour
-        # extraction and NOT for the region graph.
-        self._fe_scale = _front_end_scale(self._h, self._w)
-        self._contours = list(contours) if contours is not None else []
-
-        # [Stage 1.2] Explicit two-stream categorization:
-        # structural = boundary contours/junctions, surface = hypercolumns.
-        self._structural_anchors: FrozenSet[int] = frozenset(
-            i for i, r in enumerate(self._regions) if r.get("is_boundary", False)
-        )
-        self._surface_anchors: FrozenSet[int] = frozenset(
-            i for i, r in enumerate(self._regions) if not r.get("is_boundary", False)
-        )
-
-        # [Stage 1.2] (contour_anchor, surface_anchor, signal) contacts used
-        # by Binder._run_stream_binding to emit cross-stream PART_CONTENT.
-        self._contour_surface_contacts: List[Tuple[int, int, float]] = []
-
-        if self._N > 0:
-            cents = np.array([r["centroid"] for r in self._regions], dtype=np.float64)
-            rads = np.array([r["radius_px"] for r in self._regions], dtype=np.float64)
-            is_bnd = np.array([bool(r.get("is_boundary", False)) for r in self._regions], dtype=bool)
-
-            hyper_idx = np.where(~is_bnd)[0]
-            bnd_idx = np.where(is_bnd)[0]
-
-            if len(bnd_idx) > 0:
-                # [Stage 1.2] Resolve polylines safely: primary path reads
-                # self._contours via the region's _contour_idx; falls back to
-                # the region's own boundary_polyline (region-built obs).
-                # NOTE: the draft gated this block on `and self._contours`,
-                # which would silently disable all contour adjacency for
-                # from_regions() observations lacking a contours list.
-                bnd_polys: List[Optional[np.ndarray]] = []
-                for orig_b in bnd_idx:
-                    r_b = self._regions[orig_b]
-                    ci = r_b.get("_contour_idx")
-                    poly_raw = None
-                    if ci is not None and 0 <= ci < len(self._contours):
-                        poly_raw = self._contours[ci].get("polyline")
-                    if not poly_raw:
-                        poly_raw = r_b.get("boundary_polyline")
-                    bnd_polys.append(
-                        np.array(poly_raw, dtype=np.float64)
-                        if poly_raw and len(poly_raw) >= 2 else None
-                    )
-
-                # Contour-to-hypercolumn contact + stream-binding contacts
-                for b_local, orig_b in enumerate(bnd_idx):
-                    poly = bnd_polys[b_local]
-                    if poly is None or len(poly) < 2:
-                        continue
-                    # [Audit] the bbox margin must admit every hypercolumn
-                    # whose own radius could reach this contour: a
-                    # content-window node carries radius_px up to
-                    # CONTENT_WINDOW_MAX_PX * _fe_scale (48), so the old
-                    # fixed 10*_fe_scale margin silently dropped
-                    # contacts the distance gate below would have kept.
-                    if len(hyper_idx):
-                        _margin = (float(max(float(rads[_hi])
-                                             for _hi in hyper_idx))
-                                   + 2.0 * self._fe_scale)
-                    else:
-                        _margin = 10.0 * self._fe_scale
-                    p_min = poly.min(axis=0) - _margin
-                    p_max = poly.max(axis=0) + _margin
-                    for orig_h in hyper_idx:
-                        hc = cents[orig_h]
-                        if not (p_min[0] <= hc[0] <= p_max[0] and p_min[1] <= hc[1] <= p_max[1]):
-                            continue
-                        d_vert = np.hypot(poly[:, 0] - hc[0], poly[:, 1] - hc[1])
-                        min_d = float(d_vert.min())
-                        hc_rad = float(rads[orig_h])
-                        if min_d <= (hc_rad + 2.0 * self._fe_scale):
-                            # [Stage 1.2] populate cross-stream contacts
-                            sig = 1.0 - clamp(min_d / (hc_rad + 1e-6), 0.0, 1.0)
-                            self._contour_surface_contacts.append(
-                                (orig_b, orig_h, sig)
-                            )
-
-        # [v9] T-junction detection on the final region list.
-        self._t_junctions = _detect_t_junctions(self._regions)
-        # [Build C1] 3D-vertex / corner junction subtypes (Y/L/ARROW) from the
-        # same observation-owned contour geometry.
-        self._vertex_junctions = _detect_vertex_junctions(
-            self._regions, scale=self._fe_scale)
-
-        # [U30] 2.5D ontology ruling: intermediate computation, not a node.
-        # Memoised observation-level cache of the SurfaceFragment field
-        # (content-hash keyed, like ``_contour_field_cache``).  Emitters read
-        # this slot instead of rebuilding the field per call; nodes stop
-        # carrying fragments as graph-identity detections.
-        self._surface_fragment_cache = None
-        self._surface_fragment_cache_key = None
-
-
-    def num_atoms(self) -> int:
-        return self._N
-
-
-
-
-
-
-
-    # --- Contour accessors ---
-    def get_luminance(self) -> Optional[Any]:
-        """The adapted luminance plane consumed by the front end, or None.
-
-        Prefers the plane the Gabor bank actually ran on (`_lum_adapted`,
-        i.e. after luminance_adapt); falls back to the raw image's first
-        channel for region-built observations that never adapted one.
-        """
-        lum = getattr(self, "_lum_adapted", None)
-        if lum is not None:
-            return lum
-        raw = getattr(self, "_raw_image", None)
-        if raw is not None and getattr(raw, "ndim", 0) >= 2:
-            return raw[..., 0]
-        return None
-
-    def get_contours(self) -> List[Dict[str, Any]]:
-        """Return the list of association-field contour dicts attached at
-        construction time. Each dict has keys: polyline, theta_profile,
-        strength_profile, length, is_closed."""
-        return list(self._contours)
-
-    def get_contour_polyline(self, contour_idx: int) -> Optional[List[Tuple[int, int]]]:
-        """Return the pixel polyline for contour ``contour_idx``, or None."""
-        if 0 <= contour_idx < len(self._contours):
-            return self._contours[contour_idx].get("polyline")
-        return None
-
-    def get_contour_count(self) -> int:
-        """Number of contours attached to this observation."""
-        return len(self._contours)
-
-    # --- [Stage 1.2] STREAM ACCESSORS ---
-    def get_structural_anchors(self) -> FrozenSet[int]:
-        """Boundary contour / junction anchors (structural stream)."""
-        return self._structural_anchors
-
-    def get_surface_anchors(self) -> FrozenSet[int]:
-        """Hypercolumn anchors (surface stream)."""
-        return self._surface_anchors
-
-    def get_contour_surface_contacts(self) -> List[Tuple[int, int, float]]:
-        """(contour_anchor, surface_anchor, signal) cross-stream contacts."""
-        return list(self._contour_surface_contacts)
-
-    # --- Micro-Lens Accessors queried by lenses.py ---
-    # [M60 / AUDIT A2] ABSTENTION OVER FABRICATION.
-    #
-    # These four fields used to fall back to a CONSTANT when a region had no real
-    # measurement (0.5 circularity, 0.1 complexity, 0.0 roughness, 1.0 isotropy).
-    # Because every non-boundary content region on `rich=False` carries the
-    # placeholder constants written by `hypercolumn_regions`, Boundary and Texture
-    # were emitting nodes built entirely from invented values -- thousands of them --
-    # and EDGE_TEXTURE_BOUNDARY then compared one fabrication against another. A
-    # cortex does not hallucinate a circularity; it abstains. These return None when
-    # the measurement is absent, and the lenses skip the anchor.
-    #
-    # A None is also what the region dict itself now stores, so `r.get(k)` and the
-    # accessor agree.
-    def get_circularity(self, u: int) -> Optional[float]:
-        if not 0 <= u < self._N:
-            return None
-        v = self._regions[u].get("circularity")
-        return None if v is None else float(v)
-
-    def get_complexity(self, u: int) -> Optional[float]:
-        if not 0 <= u < self._N:
-            return None
-        v = self._regions[u].get("complexity")
-        return None if v is None else float(v)
-
-    def get_roughness(self, u: int) -> Optional[float]:
-        if not 0 <= u < self._N:
-            return None
-        v = self._regions[u].get("roughness")
-        return None if v is None else float(v)
-
-    def get_isotropy(self, u: int) -> Optional[float]:
-        if not 0 <= u < self._N:
-            return None
-        v = self._regions[u].get("isotropy")
-        return None if v is None else float(v)
-
-    def get_elongation(self, u: int) -> Optional[float]:
-        if not 0 <= u < self._N:
-            return None
-        v = self._regions[u].get("elongation")
-        return None if v is None else float(v)
-
-    def get_radius(self, u: int) -> float:
-        return self._regions[u]["radius_norm"] if 0 <= u < self._N else 0.1
-
-    def get_extraction_scale(self) -> float:
-        """[PHASE B] Step 4. Median region radius in PIXELS — the same units
-        get_positions() returns (centroid pixel coordinates).
-
-        Deliberately reads `_regions[i]["radius_px"]` rather than going
-        through `get_radius()`, which returns `radius_norm` (a 0-1
-        normalized value). Using the normalized form here would put the
-        scale three orders of magnitude below the positions it has to be
-        commensurate with.
-        """
-        radii = []
-        for r in self._regions:
-            rp = r.get("radius_px")
-            if rp is None:
-                continue
-            try:
-                v = float(rp)
-            except (TypeError, ValueError):
-                continue
-            if math.isfinite(v) and v > 0.0:
-                radii.append(v)
-        if not radii:
-            return 0.0
-        radii.sort()
-        mid = len(radii) // 2
-        if len(radii) % 2 == 1:
-            return radii[mid]
-        return 0.5 * (radii[mid - 1] + radii[mid])
-
-    def get_anchor_rgb(self, u: int) -> Optional[Tuple[float, float, float]]:
-        # [M57 / 3.10] CONTENT NODES ARE NOT LATTICE CELLS, and the lattice measured every
-        # region's `mean_rgb` in its own feature pass.  A content node carries the colour of the
-        # surface it was measured on; a node with no measurement ABSTAINS (None), it does not
-        # raise, and nothing is invented for it.
-        if not (0 <= u < self._N):
-            return None
-        rgb = self._regions[u].get("mean_rgb")
-        if rgb is None:
-            return None
-        return tuple(float(c) for c in rgb)
-
-    def get_position(self, u: int) -> List[float]:
-        # Macro-envelope-normalized address (rel_x/rel_y in [0, 1] mapped
-        # back to [-1, 1]): view-stable spatial address per Patch 2.
-        if 0 <= u < self._N:
-            rx = self._regions[u].get("rel_x", 0.5)
-            ry = self._regions[u].get("rel_y", 0.5)
-            return [2.0 * rx - 1.0, 2.0 * ry - 1.0, 0.0]
-        return [0.0, 0.0, 0.0]
-
-    def get_positions(self) -> Dict[int, Tuple[float, float, float]]:
-        return {i: (self._regions[i]["centroid"][0], self._regions[i]["centroid"][1], 0.0) for i in range(self._N)}
-
-    def get_boundary_polyline(
-        self, u: int
-    ) -> Optional[List[Tuple[int, int]]]:
-        """[v9] Ordered boundary polyline for region u, or None if the
-        trace failed OR the polyline is below
-        ORIENTATION_SEGMENT_MIN_POLYLINE."""
-        if 0 <= u < self._N:
-            poly = self._regions[u].get("boundary_polyline")
-            if poly and len(poly) >= P.ORIENTATION_SEGMENT_MIN_POLYLINE:
-                return poly
-        return None
-
-    def get_chain_id(self, u: int) -> Optional[int]:
-        """[v9] Chain identity for region u. Always None under v10
-        (chaining removed)."""
-        if 0 <= u < self._N:
-            return self._regions[u].get("chain_id")
-        return None
-
-    def get_chain_bounds(self, u: int) -> Optional[Tuple[float, float]]:
-        """[v9] (chain_pos_start, chain_pos_end) for region u. Always
-        (0.0, 1.0) under v10 (singleton chains)."""
-        if 0 <= u < self._N:
-            r = self._regions[u]
-            return (
-                r.get("chain_pos_start", 0.0),
-                r.get("chain_pos_end", 1.0),
-            )
-        return None
-
-    def get_t_junctions(
-        self,
-    ) -> List[Tuple[int, int, Tuple[float, float], float]]:
-        """[v9] Precomputed T-junctions. Entries are
-        (stem_region_idx, top_region_idx, contact_point, confidence)."""
-        return list(getattr(self, "_t_junctions", []))
-
-    def get_vertex_junctions(
-        self,
-    ) -> List[Tuple[str, Tuple[float, float], float]]:
-        """[Build C1] Precomputed 3D-vertex / corner junctions from the
-        observation's own contour geometry. Entries are
-        (subtype, contact_point, confidence) with subtype in {"Y","L","ARROW"}."""
-        return list(getattr(self, "_vertex_junctions", []))
-
-    def get_orientation(self, u: int) -> Optional[Tuple[float, float]]:
-        """[v8] (angle, elongation) of the region's major axis.
-        angle ∈ [0, π), elongation ∈ [0, 1]. None if unavailable."""
-        if 0 <= u < self._N:
-            r = self._regions[u]
-            # [M60 / AUDIT A2] BOTH channels must be measured. `elongation` is now
-            # None where nothing was measured; `float(None)` used to be impossible
-            # only because a constant was there instead.
-            if (r.get("major_axis_angle") is not None
-                    and r.get("elongation") is not None):
-                return (float(r["major_axis_angle"]), float(r["elongation"]))
-        return None
-
-    def get_b4_sig(self, u: int) -> Optional[TypedSignature]:
-        """Return the V2 second-order texture signature for region u.
-        Bounds-checked: returns None for invalid index or missing signature."""
-        if not isinstance(u, int) or u < 0 or u >= self._N:
-            return None
-        r = self._regions[u]
-        sig = r.get("b4_sig")
-        if sig is None:
-            return None
-        if isinstance(sig, TypedSignature):
-            return sig
-        nt = getattr(P, "GABOR_N_THETA", 12)
-        nsf = getattr(P, "GABOR_N_SF", 5)
-        cls_name = r.get("b4_class", f"TEXTURE_RICH_{nt}_{nsf}")
-        return TypedSignature(
-            kind="CANONICAL",
-            class_=cls_name,
-            relation="SECOND_ORDER_STATS",
-            quantized=tuple(float(x) for x in sig),
-        )
-
-    def get_b1_sig(self, u: int) -> Optional[TypedSignature]:
-        """Return the V1 hypercolumn orientation signature for region u.
-        Bounds-checked: returns None for invalid index or missing signature."""
-        if not isinstance(u, int) or u < 0 or u >= self._N:
-            return None
-        r = self._regions[u]
-        sig = r.get("b1_sig")
-        pop = r.get("b1_population")
-        if sig is None:
-            return None
-        if isinstance(sig, TypedSignature):
-            return sig
-        nt = getattr(P, "GABOR_N_THETA", 12)
-        nsf = getattr(P, "GABOR_N_SF", 5)
-        cls_name = r.get("b1_class", f"ORIENTATION_RICH_{nt}_{nsf}")
-        return TypedSignature(
-            kind="CANONICAL",
-            class_=cls_name,
-            relation="HYPERCOLUMN_POPULATION",
-            quantized=tuple(float(x) for x in sig),
-            population=tuple(tuple(float(v) for v in axis) for axis in pop) if pop else (),
-        )
-
-    # ------------------------------------------------------------------
-    # [V9 Phase 4b / draft B.6] Pixel-to-graph entry point + front-end
-    # accessors. The region-primary constructor above is the live entry
-    # (unchanged, byte-for-byte); these add the raw-image path alongside
-    # it, per ruling (a). See the schema-delta report in the register:
-    # the draft's assumed region keys already exist here.
-    # ------------------------------------------------------------------
-
-    @classmethod
-    def from_image(cls, raw_image, *,
-                   contours=None, rich: bool = True):
-        """Pixel-to-graph bridge: run the two-stream front-end.
-
-        Stream 1 (content): the keypoints, the contour flanks and the dense content cells,
-        via `content_anchored_points`.
-        Stream 2 (Association field): extracts curvilinear contours via
-        _extract_association_field_contours().
-
-        The two region sets are merged into ``all_regions`` and passed to
-        the constructor as ``regions`` + ``contours``.
-
-        When ``contours`` is passed explicitly (e.g. from a pre-computed
-        cache), the contour region dicts are appended as boundary entities.
-
-        ``rich=False`` skips the per-region rich-signature machinery
-        (B1/B4 signatures, pooled Gabor, ON/OFF populations). Contours,
-        the shock skeleton, and the aspect descriptor are computed from the
-        SAME Gabor complex-energy map, so with rich=False the contours and
-        descriptors are bit-identical to rich=True -- only the per-region
-        response dicts are absent (get_gabor_responses returns None). The
-        gate/cache paths only read contours, so they use rich=False for a
-        ~3x speedup; ~73% of from_image's runtime was this machinery.
-
-        Region-built instances (via from_regions) carry no stored
-        responses: ``get_gabor_responses`` returns None for them.
-        """
-        h, w = raw_image.shape[:2]
-        # [U30 D5a] The contract, in its exact form: INTEGER/8-integer
-        # input images are normalised to float32 in [0, 1] exactly the way
-        # opponent_channels and illuminant_estimate do it (/255). Float
-        # inputs pass through UNTOUCHED — re-quantising a float64 image to
-        # float32 at this boundary changes the bytes the V1 cache keys on,
-        # silently breaking the byte-identical nature of the reuse pin
-        # (tests/perception/test_field_threads_and_cache.py). Everything
-        # below this line (opponent_channels, color_constancy, retinex,
-        # luminance) reads from the identity path for floats and from the
-        # pinned path for ints.
-        if raw_image.dtype == np.uint8 or np.issubdtype(raw_image.dtype, np.integer):
-            raw_image = raw_image.astype(np.float32) / 255.0
-        else:
-            raw_image = np.asarray(raw_image)
-
-        # --- Front-end: opponent colour + retinex ---
-        opponent = opponent_channels(raw_image)
-        corrected_rgb = color_constancy(raw_image, P.ILLUMINANT_TOP_FRAC)
-        corrected_opp = opponent_channels(corrected_rgb)
-        rg_contrast = color_contrast(
-            corrected_opp[..., 1], P.COLOR_CONTRAST_RADIUS
-        )
-        by_contrast = color_contrast(
-            corrected_opp[..., 2], P.COLOR_CONTRAST_RADIUS
-        )
-        retinex_res = compute_opponent_retinex(raw_image, extraction_scale=5.0)
-
-        lum_raw = opponent[..., 0]
-        lum = luminance_adapt(lum_raw)
-        # [Scale-relative front end] Pixel constants in the contour tracer and
-        # the Gabor cycles-per-pixel band are scaled to this frame's diagonal;
-        # 1.0 at the 256x256 reference, so reference-resolution behaviour is
-        # unchanged.
-        _fe_scale = _front_end_scale(h, w)
-        bank = GaborBank.build_default(_fe_scale)
-        _lum_resp = compute_responses(bank, lum)
-        simple = _lum_resp["simple"]
-        complex_ = _lum_resp["complex"]
-        phase = _lum_resp["phase"]
-        # [M60 / AUDIT A1] PURE LUMINANCE QUADRATURE, kept separate.
-        #
-        # `simple` below is max-combined with the chromatic simple responses so the
-        # contour tracer sees isoluminant boundaries. That is right for the TRACER
-        # and wrong for POLARITY: PolarityLens._field_quadrature_at reads simple to
-        # split ON from OFF, and a red/green or blue/yellow simple cell is a
-        # chromatic-opponency phase, not a luminance ON/OFF phase. Without this
-        # copy, fixing the V1 cache (below) would leak rg/by phase into the
-        # ON/OFF split and conflate colour opponency with contrast polarity.
-        simple_lum = simple
-        if bool(getattr(P, "CHROMATIC_ORIENTED_BANK", False)):
-            # The linear-light opponent planes already share the luminance
-            # bank's input scale; do not divide their responses by 255 again.
-            _opp = opponent
-            _rg_plane = np.asarray(_opp[..., 1], dtype=np.float32)
-            _by_plane = np.asarray(_opp[..., 2], dtype=np.float32)
-            _rg_r = compute_responses(bank, _rg_plane)
-            _by_r = compute_responses(bank, _by_plane)
-            _rg_c = _rg_r["complex"]
-            _by_c = _by_r["complex"]
-            _m_rg = _rg_c > complex_
-            complex_ = np.where(_m_rg, _rg_c, complex_)
-            phase = np.where(_m_rg, _rg_r["phase"], phase)
-            simple = np.where(_m_rg[:, :, None, :, :], _rg_r["simple"], simple)
-            _m_by = _by_c > complex_
-            complex_ = np.where(_m_by, _by_c, complex_)
-            phase = np.where(_m_by, _by_r["phase"], phase)
-            simple = np.where(_m_by[:, :, None, :, :], _by_r["simple"], simple)
-        # [M60 / AUDIT A1] AND ON THE OBSERVATION ITSELF.
-        #
-        # The module-level cache above is a ONE-ENTRY dict that clears itself on
-        # every write (perception/contour_field.py `v1_responses`). The settle loop
-        # builds a throwaway coarse observation with `obs.at_scale(...)` AFTER this
-        # full-resolution triple is cached, and that second from_image() evicts it.
-        # PeakLens then misses the cache and recomputes LUMINANCE-ONLY, so
-        # CONTOUR_PEAK / PEAK_CHAIN / BorderOwnership / Corner / RegionShape were
-        # chroma-blind on every view despite CHROMATIC_ORIENTED_BANK=True.
-        #
-        # Attaching the triple to the observation makes it survive any number of
-        # later from_image() calls, because it travels with the object that owns it.
-
-
-        # The remaining response populations feed ONLY the per-region rich
-        # signatures, never the contour tracer (which reads `complex_`), so
-        # they are skipped in contour-only mode.
-        if rich:
-            complex_pooled = gaussian_filter(
-                complex_,
-                sigma=(0, 0, P.DIVISIVE_POOL_SIGMA, P.DIVISIVE_POOL_SIGMA),
-                mode="reflect",
-            )
-
-            # [B.46 adoption] Retinal ON/OFF substrate
-            _on_img, _off_img = split_on_off(lum)
-            _on_resp = compute_responses(bank, _on_img)
-            _off_resp = compute_responses(bank, _off_img)
-
-            # Attach Gabor/colour/retinex responses to hypercolumn regions
-            _B1_AVAILABLE = all(name in globals() for name in (
-                'compute_responses_b1', 'b1_register', 'b1_region_signature',
-                'b1_class_name', '_B1_SLOT_WEIGHTS_BY_CLASS'))
-
-            _lum_resp_b1 = None
-            _on_resp_b1 = None
-            _off_resp_b1 = None
-
-            if _B1_AVAILABLE:
-                b1_register(bank)
-                # [SPEED / TRAP 5] The B1 populations convolve the SAME bank
-                # on the SAME planes that compute_responses just convolved,
-                # with the SAME convolution routine, so their raw `simple`
-                # arrays are bit-identical. Passing a memoising `conv2d`
-                # reuses the planes instead of running the bank a second
-                # time: three bank passes per image instead of six.
-                _lum_resp_b1 = compute_responses_b1(
-                    bank, lum, conv2d=_memo_conv2d(bank, _lum_resp["simple"],
-                                                   lum))
-                _on_resp_b1 = compute_responses_b1(
-                    bank, _on_img, conv2d=_memo_conv2d(bank, _on_resp["simple"],
-                                                       _on_img))
-                _off_resp_b1 = compute_responses_b1(
-                    bank, _off_img, conv2d=_memo_conv2d(bank,
-                                                         _off_resp["simple"],
-                                                         _off_img))
-
-                nt_b1, nsf_b1 = len(bank.theta), len(bank.sf)
-                assert _lum_resp_b1["complex_local"].shape[:2] == (nt_b1, nsf_b1), \
-                    "Bank shape mismatch"
-
-        # --- Stream 2: Association Field Contours (first: stream 1 now reads them) ---
-        if contours is None:
-            contours = _extract_association_field_contours(
-                complex_, bank.theta, bank.sf, h, w
-            )
-
-        # --- Stream 1: CONTENT-ANCHORED NODES ---
-        #
-        # [M57 / 3.10] THE STREAM USED TO BE A V1 RETINOTOPIC LATTICE, and every population the
-        # observations carry -- TEXTURE_RICH's (theta, sf) distribution, the ON/OFF histograms,
-        # the retinex/opponent samples -- was measured on its cells: `RETINOTOPIC_GRID_DENSITY^2`
-        # = 256 boxes at fixed fractions of the FRAME.  Measured on one 256^2 ETH-80 frame: 256
-        # of the 293 regions were lattice cells, so the texture content of an object was a
-        # picture of the frame's geometry, and the same object at another resolution or another
-        # crop was a different material.
-        #
-        # The stream is now the content: the keypoint detector's own points, the material beside
-        # each contour chain (offset perpendicularly off it), and the energy peak of each cell of
-        # a coarse content partition, WITH NO NODE WHERE THERE IS NO ENERGY.  Each node carries
-        # the window its own content measured (`content_window_at`), and the populations below
-        # are measured on that window and weighted toward the node's own sub-pixel position.
-        content_nodes = content_anchored_points(corrected_rgb, contours)
-        hypercolumn_regions: List[Dict[str, Any]] = []
-        for _p in content_nodes:
-            _y0, _y1, _x0, _x1 = _p["window"]
-            hypercolumn_regions.append({
-                "anchor_id": len(hypercolumn_regions),
-                "centroid": (float(_p["xy"][0]), float(_p["xy"][1])),
-                "radius_px": float(max(2.0, 0.5 * (_x1 - _x0))),
-                "radius_norm": float(max(2.0, 0.5 * (_x1 - _x0))
-                                     / (0.35 * math.sqrt(h * h + w * w) + 1e-6)),
-                "rel_position": (float((_p["xy"][0] / w) * 2.0 - 1.0),
-                                 float((_p["xy"][1] / h) * 2.0 - 1.0)),
-                "rel_x": float(_p["xy"][0] / w),
-                "rel_y": float(_p["xy"][1] / h),
-                # [M60 / AUDIT A2] ABSTAIN, DO NOT FABRICATE.
-                #
-                # These were constants (1.0, 0.1, 1.0, 0.0, 1.0) on every
-                # non-boundary content region, i.e. on most nodes in the graph.
-                # Boundary and Texture then emitted nodes from invented values and
-                # EDGE_TEXTURE_BOUNDARY compared fabrications against fabrications:
-                # a Texture node with roughness 0.0 and isotropy 1.0 differs from
-                # every real Surface node by construction, so the edge fired
-                # between nearly all pairs. None means "not measured", the lenses
-                # skip it, and `major_axis_angle` stays because it is a real
-                # measurement (the region's own theta), not a placeholder.
-                "circularity": None,
-                "complexity": None,
-                "elongation": None,
-                "major_axis_angle": float(_p.get("theta", 0.0)),
-                "roughness": None,
-                "isotropy": None,
-                "boundary_polyline": None,
-                "is_boundary": False,
-                #: [M57 / 3.10] where this node came from, and the window it was measured on
-                "content_kind": _p["kind"],
-                "content_scale": float(_p.get("scale", 0.0)),
-                "content_window": (_y0, _y1, _x0, _x1),
-            })
-        # the feature pass below used to read the lattice's radius for every contour window;
-        # the front end's own scale is what that quantity was standing in for
-        lattice_rad = float(P.TEXTURE_MIN_WINDOW) * _fe_scale
-        diag_ref = math.sqrt(h * h + w * w)
-
-        contour_regions: List[Dict[str, Any]] = []
-        for c_idx, c_info in enumerate(contours):
-            pts = c_info["polyline"]
-            if len(pts) < 3:
-                continue
-            pts_arr = np.array(pts, dtype=np.float64)
-            cy = float(np.mean(pts_arr[:, 1]))
-            cx = float(np.mean(pts_arr[:, 0]))
-
-            mid_idx = len(pts) // 2
-            sample_x, sample_y = pts[mid_idx]
-            c_int_x = max(0, min(w - 1, int(round(sample_x))))
-            c_int_y = max(0, min(h - 1, int(round(sample_y))))
-
-            dists = np.hypot(pts_arr[:, 0] - cx, pts_arr[:, 1] - cy)
-            rad_px = max(2.0, float(np.max(dists)))
-            _shape = _polyline_shape_invariants(pts, bool(c_info["is_closed"]))
-
-            contour_regions.append({
-                "anchor_id": len(hypercolumn_regions) + c_idx,
-                "centroid": (float(cx), float(cy)),
-                "radius_px": float(rad_px),
-                "radius_norm": float(rad_px / (0.35 * diag_ref + 1e-6)),
-                "rel_position": (float((cx / w) * 2.0 - 1.0), float((cy / h) * 2.0 - 1.0)),
-                "rel_x": float(cx / w),
-                "rel_y": float(cy / h),
-                # [SHAPE HONESTY] These five were LITERAL CONSTANTS
-                # ("circularity 1.0 if closed else 0.2", "roughness 0.05",
-                # "isotropy 0.2", "elongation 0.2/0.8", "area = length * 2"):
-                # fabricated shape in a shape-perception system, read by the
-                # boundary, texture and region-shape lenses. They are now
-                # MEASURED from the region's own polyline (see
-                # `_polyline_shape_invariants`).
-                "area": _shape["area"],
-                "circularity": _shape["circularity"],
-                "complexity": _shape["complexity"],
-                "roughness": _shape["roughness"],
-                "isotropy": _shape["isotropy"],
-                "elongation": _shape["elongation"],
-                "major_axis_angle": float(c_info["theta_profile"][0]) if c_info["theta_profile"] else 0.0,
-                "mean_rgb": tuple(float(x) for x in corrected_rgb[c_int_y, c_int_x][:3]),
-                "boundary_polyline": c_info["polyline"],
-                # [Stage 1.2] index into the contours list for robust
-                # polyline resolution in Observation2D.__init__
-                "_contour_idx": c_idx,
-                "is_boundary": True,
-                "sample_xy": (c_int_x, c_int_y),
-            })
-
-        all_regions = hypercolumn_regions + contour_regions
-
-        # 4. Gabor & Retinex sampling across all anchors
-        # Per-region response dictionaries (rich mode only). Contours, the
-        # shock skeleton and the aspect descriptor do not read these.
-        if rich:
-            # [Audit] the summed V1 energy map of the corrected frame is
-            # computed ONCE for the whole region loop (it is the same
-            # corrected_rgb every content_window_at below reads); the
-            # per-node radius probe reuses it instead of recomputing
-            # the bank per region.
-            _energy_corr = _local_energy_map(corrected_rgb)
-            for r in all_regions:
-                # [M57 / 3.10] THE WINDOW IS THE NODE'S OWN MEASUREMENT, NOT A CONSTANT BOX.
-                # A content node carries the window its own multi-scale energy measured
-                # (`content_window_at`); a contour carries one anchored at its sub-pixel sample
-                # point, with the content's own radius.  The old rule was
-                # `min(max(TEXTURE_MIN_WINDOW, radius_px), 32)` -- a box that was EITHER the
-                # 8-px constant OR the region's radius clipped at 32 px, on every anchor.
-                if r.get("is_boundary", False):
-                    cx = int(np.clip(round(float(r["centroid"][0])), 0, w - 1))
-                    cy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
-                    y0, y1, x0, x1 = content_window_at(
-                        corrected_rgb, float(r["centroid"][0]), float(r["centroid"][1]),
-                        float(r["radius_px"]), is_boundary=True,
-                        energy_map=_energy_corr)
-                elif r.get("content_window") is not None:
-                    y0, y1, x0, x1 = r["content_window"]
-                    cx = int(np.clip(round(float(r["centroid"][0])), 0, w - 1))
-                    cy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
-                else:
-                    cx = int(np.clip(round(float(r["centroid"][0])), 0, w - 1))
-                    cy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
-                    y0, y1, x0, x1 = content_window_at(
-                        corrected_rgb, float(r["centroid"][0]), float(r["centroid"][1]),
-                        float(r["radius_px"]), energy_map=_energy_corr)
-
-                window_slice = complex_[:, :, y0:y1, x0:x1]
-                r["interior_variance"] = float(np.var(window_slice)) if window_slice.size > 0 else 0.0
-                r["coarseness"] = _compute_coarseness(window_slice)
-                #: [Part 4] r["regularity"] deleted with
-                #: rich._regularity_periodicity (L5c).
-                r["gabor_complex"] = window_slice.mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros((len(bank.theta), len(bank.sf)), dtype=np.float32)
-
-                r["gabor_simple"] = simple[:, :, :, cy, cx].copy()
-                r["gabor_phase"] = phase[:, :, cy, cx].copy()
-                r["gabor_complex_pooled"] = complex_pooled[:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
-                r["gabor_complex_on"] = _on_resp["complex"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
-                r["gabor_complex_off"] = _off_resp["complex"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
-                # [O3] WINDOW STATISTICS, NOT ONE PIXEL PER REGION.
-                #
-                # These planes used to be read at the single pixel nearest the
-                # region's centroid. A pixel is a sample of noise -- a texture
-                # grain, a highlight, an anti-aliasing step -- so two regions
-                # with the SAME material could be described by opposite
-                # samples, and a region straddling a boundary by whichever
-                # side its centroid happened to land on. Every material plane
-                # is now the statistic of the region's OWN window. Phase and
-                # hue are circular, so they take a circular mean (a linear
-                # mean of angles is meaningless); the rest take a mean.
-                r["gabor_phase_on"] = _window_circular_mean_channels(
-                    _on_resp["phase"], y0, y1, x0, x1)
-                r["gabor_phase_off"] = _window_circular_mean_channels(
-                    _off_resp["phase"], y0, y1, x0, x1)
-                _opp_mean = [
-                    _window_mean(opponent[..., _k], y0, y1, x0, x1)
-                    for _k in range(3)]
-                r["opponent"] = np.asarray(
-                    [float(opponent[cy, cx, _k]) if _opp_mean[_k] is None
-                     else _opp_mean[_k] for _k in range(3)], dtype=np.float32)
-                _ret = [
-                    _window_mean(retinex_res["lum_comp"], y0, y1, x0, x1),
-                    _window_mean(retinex_res["rg_comp"], y0, y1, x0, x1),
-                    _window_mean(retinex_res["by_comp"], y0, y1, x0, x1),
-                    _window_mean(retinex_res["sat_norm"], y0, y1, x0, x1),
-                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1),
-                ]
-                _ret_point = (
-                    float(retinex_res["lum_comp"][cy, cx]),
-                    float(retinex_res["rg_comp"][cy, cx]),
-                    float(retinex_res["by_comp"][cy, cx]),
-                    float(retinex_res["sat_norm"][cy, cx]),
-                    float(retinex_res["hue"][cy, cx]),
-                )
-                r["opponent_retinex"] = tuple(
-                    _ret_point[_k] if _ret[_k] is None else float(_ret[_k])
-                    for _k in range(5))
-                _corr = [
-                    _window_mean(corrected_opp[..., _k], y0, y1, x0, x1)
-                    for _k in range(3)]
-                r["corrected_opponent"] = np.asarray(
-                    [float(corrected_opp[cy, cx, _k]) if _corr[_k] is None
-                     else _corr[_k] for _k in range(3)], dtype=np.float32)
-                _rgb_mean = [
-                    _window_mean(corrected_rgb[..., _k], y0, y1, x0, x1)
-                    for _k in range(3)]
-                r["corrected_rgb"] = np.asarray(
-                    [float(corrected_rgb[cy, cx, _k]) if _rgb_mean[_k] is None
-                     else _rgb_mean[_k] for _k in range(3)], dtype=np.float32)
-                _rgc = _window_mean(rg_contrast, y0, y1, x0, x1)
-                _byc = _window_mean(by_contrast, y0, y1, x0, x1)
-                r["rg_contrast"] = (float(rg_contrast[cy, cx])
-                                    if _rgc is None else float(_rgc))
-                r["by_contrast"] = (float(by_contrast[cy, cx])
-                                    if _byc is None else float(_byc))
-                r["local_edge"] = _local_edge_at(lum, cy, cx)
-
-                # Skip B1/B4 for thin contours
-                # [M57 / 3.10] THE GRID-ONLY GATE IS GONE.  B1/B4 were skipped for every
-                # boundary region (`not r.get("is_boundary")`), so the structure the contour
-                # tracer found carried NO texture and NO ON/OFF population at all -- and since
-                # every non-boundary region was a lattice cell, the populations were measured
-                # exclusively where the frame put a box.  A content node is measured wherever it
-                # is; a boundary region is measured on the window anchored at its own sample.
-                if _lum_resp_b1 is not None:
-                    _sig_b1, _pop_b1, _st_b1 = b1_region_signature(
-                        bank, _lum_resp_b1, _on_resp_b1, _off_resp_b1,
-                        y0, y1, x0, x1, lum, _on_img, _off_img,
-                        cy, cx, r["radius_px"]
-                    )
-                    r["b1_sig"] = _sig_b1
-                    r["b1_population"] = _pop_b1
-                    r["b1_class"] = b1_class_name(len(bank.theta), len(bank.sf))
-                    r["b1_stats"] = _st_b1
-
-                    b4_register(bank)
-                    _win_b4 = lum[y0:y1, x0:x1]
-                    _lum_mean_b4 = float(_win_b4.mean()) if _win_b4.size else 0.0
-                    _sig_b4 = compute_texture_rich(
-                        _lum_resp_b1["complex_local"],
-                        bank.theta, bank.sf,
-                        _lum_mean_b4,
-                        y0, y1, x0, x1,
-                    )
-                    _cls_b4 = b4_class_name(len(bank.theta), len(bank.sf))
-                    # [O3] The graded population is the window's own
-                    # DISTRIBUTION over (theta, sf); without it the class
-                    # compared only per-cell scalars measured on the window
-                    # mean, so two different materials with the same mean
-                    # were indistinguishable.  Empty when the window has no
-                    # energy (no fabricated uniform distribution).
-                    # [M57 / 3.10] weighted toward the node's own sub-pixel position: a window
-                    # that spans a boundary would otherwise report the mean of two materials as
-                    # one material
-                    _pop_b4 = texture_rich_population(
-                        _lum_resp_b1["complex_local"], y0, y1, x0, x1,
-                        centre=(float(r["centroid"][0]), float(r["centroid"][1])))
-                    r["b4_sig"] = TypedSignature(
-                        kind="CANONICAL",
-                        class_=_cls_b4,
-                        relation="SECOND_ORDER_STATS",
-                        quantized=_sig_b4,
-                        population=_pop_b4,
-                    )
-                    r["b4_class"] = _cls_b4
-        elif bool(getattr(P, "OBSERVATION_RETINEX_ON_SPARSE", False)):
-            # [M53 / C2, D7] Attach already-computed opponent retinex channels on rich=False
-            # so Color nodes emit real opponent populations instead of COLOR_LEGACY with population=().
-            for r in all_regions:
-                cx = int(round(clamp(r["centroid"][0], 0, w - 1)))
-                cy = int(round(clamp(r["centroid"][1], 0, h - 1)))
-                # [Audit] rich=False honours the node's own measured
-                # content window when it has one (content nodes carry
-                # it from content_anchored_points); the fixed win box
-                # is only the fallback for anchors that measured none.
-                _cw = r.get("content_window")
-                if _cw is not None:
-                    y0, y1, x0, x1 = (int(_cw[0]), int(_cw[1]),
-                                      int(_cw[2]), int(_cw[3]))
-                else:
-                    win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
-                    y0, y1 = max(0, cy - win), min(h, cy + win + 1)
-                    x0, x1 = max(0, cx - win), min(w, cx + win + 1)
-                _ret = [
-                    _window_mean(retinex_res["lum_comp"], y0, y1, x0, x1),
-                    _window_mean(retinex_res["rg_comp"], y0, y1, x0, x1),
-                    _window_mean(retinex_res["by_comp"], y0, y1, x0, x1),
-                    _window_mean(retinex_res["sat_norm"], y0, y1, x0, x1),
-                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1),
-                ]
-                _ret_point = (
-                    float(retinex_res["lum_comp"][cy, cx]),
-                    float(retinex_res["rg_comp"][cy, cx]),
-                    float(retinex_res["by_comp"][cy, cx]),
-                    float(retinex_res["sat_norm"][cy, cx]),
-                    float(retinex_res["hue"][cy, cx]),
-                )
-                r["opponent_retinex"] = tuple(
-                    _ret_point[_k] if _ret[_k] is None else float(_ret[_k])
-                    for _k in range(5))
-
-        # [M60 / AUDIT A2] LIGHTWEIGHT PER-ANCHOR QUADRATURE ON rich=False.
-        #
-        # `get_gabor_responses` returns None when a region has no "gabor_simple"
-        # key, and only the RICH path ever wrote one. So on the real (rich=False)
-        # pass the Orientation lens never entered its Gabor branch at all, fell
-        # back to the geometry path, and that path was gated on the placeholder
-        # constants this mission just removed -- emitting 0 Orientation nodes on 7
-        # of 8 DEV views. Orientation, OrientationPol, the contour tier and the
-        # junction tier starve from that one absence.
-        #
-        # The full-resolution quadrature is ALREADY COMPUTED above (`simple_lum`,
-        # `complex_`, `phase`); attaching a per-anchor sample of it costs a copy of
-        # one (n_theta, n_sf) slice per region and no convolution at all. This is
-        # a MEASUREMENT where there was previously an absence, not a fabrication.
-        if all_regions and simple_lum is not None and complex_ is not None:
-            # simple_lum is (n_theta, n_sf, 2, H, W); complex_/phase are
-            # (n_theta, n_sf, H, W).
-            _n_theta, _n_sf = complex_.shape[0], complex_.shape[1]
-            for r in all_regions:
-                if "gabor_simple" in r:
-                    continue
-                _cx = int(round(clamp(r["centroid"][0], 0, w - 1)))
-                _cy = int(round(clamp(r["centroid"][1], 0, h - 1)))
-                # [Audit] same honouring as the rich path: the node's
-                # own content window when present, fixed box otherwise.
-                _cw = r.get("content_window")
-                if _cw is not None:
-                    _y0, _y1, _x0, _x1 = (int(_cw[0]), int(_cw[1]),
-                                          int(_cw[2]), int(_cw[3]))
-                else:
-                    _win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
-                    _y0, _y1 = max(0, _cy - _win), min(h, _cy + _win + 1)
-                    _x0, _x1 = max(0, _cx - _win), min(w, _cx + _win + 1)
-                _slice = complex_[:, :, _y0:_y1, _x0:_x1]
-                r["gabor_simple"] = simple_lum[:, :, :, _cy, _cx].copy()
-                r["gabor_phase"] = phase[:, :, _cy, _cx].copy()
-                r["gabor_complex"] = (
-                    _slice.mean(axis=(2, 3)).astype(np.float32)
-                    if _slice.size > 0
-                    else np.zeros((_n_theta, _n_sf), dtype=np.float32))
-                # the sparse path has no divisively pooled variant; alias it so the
-                # key exists and no consumer distinguishes "absent" from "unpooled"
-                r["gabor_complex_pooled"] = r["gabor_complex"]
-
-        # Macro envelope normalization
-        if all_regions:
-            all_cx = [r["centroid"][0] for r in all_regions]
-            all_cy = [r["centroid"][1] for r in all_regions]
-            env_cx = (min(all_cx) + max(all_cx)) / 2.0
-            env_cy = (min(all_cy) + max(all_cy)) / 2.0
-            env_ext = max(max(all_cx) - min(all_cx), max(all_cy) - min(all_cy), 1.0)
-            for r in all_regions:
-                r["rel_x"] = clamp((r["centroid"][0] - env_cx) / env_ext + 0.5, 0.0, 1.0)
-                r["rel_y"] = clamp((r["centroid"][1] - env_cy) / env_ext + 0.5, 0.0, 1.0)
-
-        for r in all_regions:
-            r["chain_id"] = None
-            r["chain_pos_start"] = 0.0
-            r["chain_pos_end"] = 1.0
-
-        obj = cls(all_regions, (h, w), contours=contours)
-        obj._raw_image = raw_image
-        # [M60 / AUDIT A1] The V1 triple travels WITH the observation.
-        #
-        # The module-level `_V1_RESPONSE_CACHE` is a one-entry dict that clears
-        # itself on every write. The settle loop builds a throwaway coarse
-        # observation via `obs.at_scale(...)` after this full-resolution triple
-        # was cached, and that second from_image() evicts it -- so PeakLens missed
-        # the cache and recomputed LUMINANCE-ONLY, making CONTOUR_PEAK,
-        # PEAK_CHAIN, BorderOwnership, Corner and RegionShape chroma-blind on
-        # every view despite CHROMATIC_ORIENTED_BANK=True. An object attribute
-        # cannot be evicted by another object's constructor.
-        obj._v1_triple = (simple_lum, complex_, phase)
-        obj._v1_fe_scale = _fe_scale
-        # [M60 / AUDIT A1] so `downsample_observation` can keep the mode.
-        obj._rich_mode = bool(rich)
-        obj._lum_adapted = lum
-        obj._gabor_complex = complex_
-        obj._gabor_thetas = bank.theta
-        obj._gabor_sfs = bank.sf
-        return obj
-
-    def get_gabor_responses(self, u):
-        """Per-region Gabor summary, or None on the region path.
-
-        The data guard (not `hasattr`) is what tells the two paths apart:
-        every Observation2D now HAS this method, so the B.7 branch must
-        test the return value.
-        """
-        if 0 <= u < self._N:
-            r = self._regions[u]
-            if "gabor_simple" not in r:
-                return None
-            out = {"simple": r["gabor_simple"],
-                   "complex": r["gabor_complex"],
-                   "phase": r["gabor_phase"],
-                   "complex_pooled": r["gabor_complex_pooled"]}
-            for _pub, _src in (("complex_on", "gabor_complex_on"),
-                               ("complex_off", "gabor_complex_off"),
-                               ("phase_on", "gabor_phase_on"),
-                               ("phase_off", "gabor_phase_off")):
-                if _src in r:
-                    out[_pub] = r[_src]
-            return out
-        return None
-
-    def get_region_centroid_by_anchor(self, u):
-        if 0 <= u < self._N:
-            return (float(self._regions[u]["centroid"][0]),
-                    float(self._regions[u]["centroid"][1]))
-        return None
-
-    def get_anchors_within(self, pos, radius):
-        """Anchors within `radius` of `pos` (lazily built spatial hash)."""
-        sh = getattr(self, "_spatial_hash", None)
-        if sh is None:
-            sh = SpatialHash(
-                {i: (self._regions[i]["centroid"][0],
-                     self._regions[i]["centroid"][1])
-                 for i in range(self._N)},
-                cell_size=max(P.SPATIAL_CELL_MIN, 1.0),
-            )
-            self._spatial_hash = sh
-        return [a for a, _ in sh.neighbors(pos, radius)]
-
-    def get_local_edge(self, u):
-        if 0 <= u < self._N and "local_edge" in self._regions[u]:
-            return self._regions[u]["local_edge"]
-        return None
-
-    def get_coarseness(self, u):
-        if 0 <= u < self._N and "coarseness" in self._regions[u]:
-            return float(self._regions[u]["coarseness"])
-        return 0.0
-
-    def get_opponent_channels(self, u):
-        if 0 <= u < self._N:
-            r = self._regions[u]
-            if "opponent_retinex" in r:
-                return r["opponent_retinex"]
-            if "corrected_opponent" in r:
-                co = r["corrected_opponent"]
-                return (float(co[1]), float(co[2]), float(co[0]),
-                        float(max(r["rg_contrast"], r["by_contrast"])))
-        return None
-
-    def get_anchor_opponent(self, u):
-        return self.get_opponent_channels(u)
-
-    @property
-    def image_shape(self):
-        return (self._h, self._w)
-
-    def at_scale(self, level):
-        """Downsampled view of this observation (raw-image path only)."""
-        return downsample_observation(self, level)
-
-def downsample_observation(obs, level):
-    if not isinstance(obs, Observation2D):
-        return obs
-    if level == 0:
-        return obs
-    if getattr(obs, "_raw_image", None) is None:
-        return obs
-    factor = 2 ** level
-    h, w = obs.image_shape
-    nh = max(P.MIN_PYRAMID_DIM, h // factor)
-    nw = max(P.MIN_PYRAMID_DIM, w // factor)
-    small = _bilinear_resize(obs._raw_image, nh, nw)
-    return Observation2D.from_image(
-        small,
-        # [M60 / AUDIT A1] PROPAGATE THE MODE. This call used to default to
-        # rich=True, so the settle loop's throwaway coarse pass built a RICH
-        # observation (and therefore a whole expensive response set) that the run
-        # never used, and -- via the one-entry V1 cache -- evicted the real
-        # full-resolution triple on its way out. Carrying the parent's mode makes
-        # the coarse pass cheap AND stops it disturbing the full-res entry.
-        rich=bool(getattr(obs, "_rich_mode", True)),
-    )
-
-def _bilinear_resize(img, nh, nw):
-    from scipy.ndimage import zoom
-    if img.ndim == 3:
-        return zoom(img, (nh / img.shape[0], nw / img.shape[1], 1), order=1)
-    return zoom(img, (nh / img.shape[0], nw / img.shape[1]), order=1)
-
-
-```
-
-### `mechanisms/fixed_features/peak_lens.py:1-99`
-
-```python
-"""V1 peak lens. Owns the contour-field cache and emits CONTOUR_PEAK only.
-
-Peak i in the field's original order has anchor PEAK_ANCHOR_BASE + i. The
-field's order is never re-sorted when allocating anchors: chain membership
-indexes that same list. Position is stored outside the arity-8 signature.
+The graph recipe enables this layer and the graph cache keys that setting.
 """
 from __future__ import annotations
 
-import hashlib
-from typing import Any, Dict, List, Optional, Tuple
+import math
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
-import mechanisms.contracts._text as P
-from mechanisms.contracts.types import Detection
-from perception.contour_field import field_from_luminance, field_fingerprint
-from perception.contour_peak import peaks_to_contour_peak_detections
-from lenses.derived_base import HigherLens
+
+#: Graph lens type registered for each detection kind.
+LENS_OF_KIND: Dict[str, str] = {
+    "corner": "CornerPoint",
+    "blob": "Blob",
+    "edge": "BoundaryArc",
+}
+
+#: The minimum separation NMS enforces, in pixels (and in octaves of scale).
+#: Stated here because the mission requires it to be stated: two detections
+#: closer than this in space, AND within SCALE_OCTAVES of each other, cannot
+#: both survive.
+MIN_SEPARATION_PX: float = 2.0
+SCALE_OCTAVES: float = 0.6          # 2 ** 0.6 = 1.52x
+
+DEFAULT_SIGMAS: Tuple[float, ...] = (1.0, 1.6, 2.5, 4.0)
 
 
-def _field_key(lum: np.ndarray) -> Tuple:
-    """(shape, content hash, parameter fingerprint) for the field cache.
+def _front_end_scale_px(h: int, w: int) -> float:
+    """[M57 / 3.2] The front end's own frame scale (1.0 at the 256x256 reference).
 
-    [BUG-03 / A6] The observation-attached cache must not hand a grayscale run
-    the field built from a colour run (or vice versa), so the key folds in the
-    exact input luminance, not just observation identity.
+    Read through the same function the Gabor bank and every pixel-denominated threshold use, so
+    the keypoint ladder cannot drift from the filters it describes.
     """
-    h = hashlib.blake2b(np.ascontiguousarray(lum).tobytes(), digest_size=16).digest()
-    return (lum.shape, h, field_fingerprint())
+    try:
+        from contours_ownership.contour_field import front_end_scale
+        s = float(front_end_scale(int(h), int(w)))
+        import math as _math
+        return s if (_math.isfinite(s) and s > 0.0) else 1.0
+    except Exception:                                            # pragma: no cover - defensive
+        return 1.0
+
+#: [M38 / F6] THE FRAME-ALIGNED VARIANCES SHIP.  The M36 fix (`across, along = vx, vy`) was
+#: written behind `KP_ANISOTROPY_RATIO`, which M40 declared with its DEFAULT OFF, so the shipped
+#: path ran the CONSTANT branch: `along = min(1, across + 4)` with `across <= 1` is 1.0 for every
+#: edge keypoint (0 of 2,218 below 1, measured in M36).  The flag's default is now ON, and the
+#: pair it emits is un-saturated and rotated into the keypoint's own frame (`_var_of`).
+_KP_RATIO = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "KP_ANISOTROPY_RATIO", True))
+
+#: [M38 / F6] THE NOISE FLOOR.  A per-image percentile always keeps the top (100 - q) % of a
+#: response map, so a BLANK image -- where every response is the same noise -- still emitted its
+#: 1.5 % / 1.5 % / 3 % quota of "corners", "blobs" and "edge" points.  Measured on a uniform grey
+#: field plus additive noise: 0 detections at sigma = 0, then 98 / 91 / 101 / 103 at sigma = 0.5 /
+#: 1 / 2 / 5 of 8-bit levels -- i.e. the detector reported corners that were nothing but noise.
+#:
+#: A percentile cannot fix that (it is a quota by construction) and a _relative_ floor cannot
+#: either: `median + K * 1.4826 * MAD` needs K = 317 to empty the Harris map, because on a nearly
+#: flat image most pixels are *exactly* equal, so the MAD is ~0 while the handful of quantisation
+#: steps towers over it in relative terms and is absolutely nothing.  What is missing is an
+#: ABSOLUTE scale: how large would this response be if the image were *only* noise?  That is
+#: computable, because the response is a linear filter (or a product of two of them) of the
+#: image: `s` = the image's own noise level (Immerkaer's Laplacian-MAD estimator), `k` = the
+#: filter kernel, so the response of pure noise has standard deviation `s * ||k||`.  The floor is
+#: `KP_NOISE_FLOOR_K` times that: an absolute, kernel-aware, image-aware level below which a
+#: response cannot be distinguished from noise.  A real image's percentile still dominates (the
+#: floor is the MAX of the two), so structured content is unaffected.
+_KP_NOISE_K = float(getattr(__import__("contracts._text", fromlist=["_text"]), "KP_NOISE_FLOOR_K", 6.0))
+
+#: [M38 / F6] HOW FAR ABOVE THAT SD THE NOISE ALONE REACHES -- measured, per response type, because
+#: the three maps are not the same statistic.  On a 160x160 frame of pure noise, over the four
+#: scales and three seeds, the frame MAXIMUM sits at `3.28 / 0.85 / 1.14` times the standard
+#: deviation the formula predicts for the Harris / blob / edge map; the floor is set at
+#: `KP_NOISE_FLOOR_K` times that measured ratio, rounded up, so that a blank frame emits nothing
+#: with margin rather than by a hair.  These are not tuning knobs: on a real image the percentile
+#: is far above every one of them (measured on 8 ETH-80 views: identical counts at K = 0, 6, 20),
+#: so the factor only ever decides what a *flat* frame emits.
+_KP_NOISE_TAIL = {"corner": 4.0, "blob": 1.6, "edge": 1.0}
 
 
-def field_for_observation(observation: Any, luminance: Any = None) -> Optional[Dict]:
-    """Share one field per observation between V1 PeakLens and V2 ChainLens."""
-    cached = None
-    if observation is not None:
-        c = getattr(observation, "_contour_field_cache", None)
-        if isinstance(c, dict) and "peaks" in c and "endstop" in c:
-            cached = c
-    if luminance is None and observation is not None:
-        getter = getattr(observation, "get_luminance", None)
-        if callable(getter):
-            luminance = getter()
-    lum = None
-    if luminance is not None:
-        arr = np.asarray(luminance)
-        if arr.ndim == 3:
-            from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
-            arr = luminance_adapt(opponent_channels(arr.astype(np.float32))[..., 0])
-        if arr.ndim == 2:
-            lum = arr.astype(np.float32, copy=False)
-    key = _field_key(lum) if lum is not None else None
-    if cached is not None:
-        cached_key = getattr(observation, "_contour_field_cache_key", None)
-        # No key available (no luminance): trust the observation-scoped cache.
-        if key is None or cached_key == key:
-            return cached
-    if lum is None:
-        return None
-    # [M60 / AUDIT A1] Pass the observation's own V1 triple so the field keeps the
-    # chromatic max-combine instead of recomputing luminance-only after the
-    # one-entry cache was evicted by the settle loop's coarse pass.
-    _triple = getattr(observation, "_v1_triple", None) if observation is not None else None
-    field = field_from_luminance(lum, v1_triple=_triple)
-    if observation is not None:
-        try:
-            observation._contour_field_cache = field
-            if key is not None:
-                observation._contour_field_cache_key = key
-        except (AttributeError, TypeError):
-            pass
-    return field
+def _noise_sd(g: np.ndarray) -> float:
+    """Immerkaer's noise estimate: `median(|laplacian|) * sqrt(pi/2) / 6`.
+
+    The 3x3 Laplacian `[[1,-2,1],[-2,4,-2],[1,-2,1]]` has unit response to white noise of unit
+    variance, and the MAD-to-sigma factor for a zero-centred Gaussian is `sqrt(pi/2)`; the 6 is the
+    kernel's own `sqrt(sum(k^2))`.  Structure raises the median only where the structure covers the
+    whole frame, so an edge or a textured object does not inflate the estimate.
+    """
+    from scipy.ndimage import convolve
+    if g.size < 9:
+        return 0.0
+    k = np.array([[1.0, -2.0, 1.0], [-2.0, 4.0, -2.0], [1.0, -2.0, 1.0]])
+    r = convolve(g.astype(np.float64), k, mode="nearest")
+    return float(np.median(np.abs(r)) * np.sqrt(np.pi / 2.0) / 6.0)
 
 
-class PeakLens(HigherLens):
-    """First-stage peak detections; chain formation belongs exclusively to V2."""
+#: [M39B / item 6d] THE IMPULSE TERMS ARE A PROPERTY OF THE FILTER, NOT OF THE IMAGE.  They used
+#: to be recomputed for every detection call -- three kinds x four scales, twelve impulse
+#: convolutions on an n x n canvas at the image's own size, per image, for numbers that depend only
+#: on (kind, shape, sigma).  Cached here by exactly that key, bounded; the arithmetic that turns
+#: them into a floor is UNCHANGED, so the answer is bit-identical by construction.
+_IMPULSE_TERMS: Dict[Tuple[str, Tuple[int, int], float], float] = {}
+_IMPULSE_CAP = 512
 
-    def step(
-        self, t: int, concept_graph: Any, sig_provider: Any,
-        anchor_positions: Dict[Any, Tuple[float, ...]],
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
-        current_detections: Dict[str, List[Detection]],
-        extraction_scale: float = 0.0, envelope_mask: Any = None,
-        observation: Any = None, luminance: Any = None, **kwargs: Any,
-    ) -> List[Detection]:
-        field = field_for_observation(observation, luminance)
-        if field is None:
-            return []
-        peaks = field.get("peaks") or []
-        if len(peaks) >= int(P.CHAIN_ANCHOR_OFFSET):
-            raise ValueError("peak count collides with chain anchor range")
-        # The adapter uses the field's exact list order when index-addressing.
-        next_index = iter(range(len(peaks)))
-        def allocate(y: int, x: int) -> int:
-            return int(P.PEAK_ANCHOR_BASE) + next(next_index)
-        out = peaks_to_contour_peak_detections(
-            peaks, allocate, anchor_positions, extraction_scale,
-            preserve_input_order=True, t=t,
-        )
-        self._emitted_total += len(out)
-        return out
+
+def _impulse_terms(kind: str, shape: Tuple[int, int], sigma: float) -> float:
+    """`v` (edge) / `sum(k^2)` (blob) / `v^2 (1-4 kappa^2)` (corner) -- the noise-free part.
+
+    Returned for a NOISE_SD of 1; `_noise_response` applies the image's own power, exactly as the
+    one-expression version did, so every float is the float it was before.
+    """
+    from scipy.ndimage import gaussian_filter, gaussian_laplace
+    key = (str(kind), (int(shape[0]), int(shape[1])), round(float(sigma), 12))
+    got = _IMPULSE_TERMS.get(key)
+    if got is not None:
+        return got
+    h, w = shape
+    n = max(9, int(h), int(w))
+    imp = np.zeros((n, n))
+    imp[n // 2, n // 2] = 1.0
+    if kind == "blob":
+        k = -float(sigma) ** 2 * gaussian_laplace(imp, float(sigma), mode="nearest")
+        val = float(np.sum(k * k))
+    else:
+        bl = gaussian_filter(imp, float(sigma), mode="nearest")
+        v = float(np.sum(bl * bl)) / 2.0
+        val = v
+    if len(_IMPULSE_TERMS) > _IMPULSE_CAP:                    # pragma: no cover - bounded
+        _IMPULSE_TERMS.clear()
+    _IMPULSE_TERMS[key] = val
+    return val
+
+
+def _noise_response(kind: str, shape: Tuple[int, int], sigma: float,
+                    kappa: float, noise_sd: float) -> float:
+    """The standard deviation of the response map when the image is ONLY noise.
+
+    Everything here is the same filter the detector applies, run on an impulse to get its norm
+    `||k||_2`, scaled by the image's noise level `s` (a linear filter turns white noise of variance
+    `s^2` into output of variance `s^2 ||k||^2`).
+
+    corner -- `har = jxx*jyy - jxy^2 - kappa*(jxx+jyy)^2` is QUADRATIC in the gradient, so there
+    are two powers of `s`: with `a = blur(image)`, `Var(gx) = Var(a)/2 = s^2 ||blur||^2 / 2 =: v`
+    and `E[har] = v^2 (1 - 4 kappa^2)`;
+    blob -- `-sigma^2 * laplace(blur(image))`, linear, norm measured through BOTH filters;
+    edge -- `|grad(blur(image))|`, two independent components of standard deviation `s sqrt(v)`,
+    which is the scale of the Rayleigh magnitude they form.
+
+    [M39B / item 6d] the noise-free part is memoised (`_impulse_terms`); the expression below is
+    the shipped one, term for term.
+    """
+    s2 = float(noise_sd) * float(noise_sd)
+    unit = _impulse_terms(kind, shape, sigma)
+    if kind == "corner":
+        return float(s2 * s2 * unit * unit * (1.0 - 4.0 * float(kappa) ** 2))
+    if kind == "blob":
+        return float(np.sqrt(s2 * unit))
+    return float(np.sqrt(s2 * unit))
+
+
+#: [M39B / item 6d] THE NOISE ESTIMATE PER IMAGE, by the image's own hash.  `_noise_sd` is one
+#: convolution over the frame; keyed on the bytes, an image that is detected twice (two lenses, a
+#: re-detect, a pair scored twice) pays once.  Bounded, and the value is a pure function of the
+#: bytes, so a hit cannot answer differently from a miss.
+_NOISE_SD_CACHE: Dict[str, float] = {}
+_NOISE_SD_CAP = 256
+
+
+def _image_key(g: np.ndarray) -> str:
+    import hashlib
+    a = np.ascontiguousarray(g)
+    return hashlib.sha1(a.tobytes() + str(a.shape).encode() + str(a.dtype).encode()).hexdigest()
+
+
+def _noise_floor(resp: np.ndarray) -> float:
+    """Kept for callers that only have the map: its own robust spread (MAD units)."""
+    finite = resp[np.isfinite(resp)]
+    if finite.size == 0:
+        return float("inf")
+    med = float(np.median(finite))
+    mad = float(np.median(np.abs(finite - med)))
+    return med + _KP_NOISE_K * 1.4826 * mad
+
+
+def _threshold(resp: np.ndarray, quantile: float, floor: float = 0.0) -> float:
+    """The detection threshold: the percentile of the response, floored by the noise level.
+
+    [M38 / F6] `floor` is the ABSOLUTE noise-equivalent response (see `_kernel_norm`); `_noise_floor`
+    alone cannot separate a blank-with-noise image from a structured one, because its scale
+    collapses when most pixels are identical.
+    """
+    finite = resp[np.isfinite(resp)]
+    if finite.size == 0:
+        return float("inf")
+    return max(float(np.percentile(finite, quantile)),
+               _noise_floor(resp) if _KP_NOISE_K < 0 else float(floor))
+
+
+@dataclass(frozen=True)
+class Keypoint:
+    kind: str
+    x: float
+    y: float
+    scale: float
+    theta: float
+    coherence: float
+    resp: float
+    var_x: float
+    var_y: float
+    dim: int
+    #: [M32] the peak curvature the clip destroys: |den| is the second difference of the response
+    #: at the peak (``den = cm + cp - 2 c0``), i.e. HOW SHARP the corner/blob is, and
+    #: ``curv = |den| / |c0|`` is the same measurement made scale-tolerant by the response itself.
+    #: `var_x`/`var_y` are ``1/(2|den|)`` clipped to [1e-3, 1], which pins at the cap for every
+    #: place of a normalised response; these four carry the quantity the clip threw away.
+    sharp_x: Optional[float] = None
+    sharp_y: Optional[float] = None
+    curv_x: Optional[float] = None
+    curv_y: Optional[float] = None
+    #: front-end frame scale at detection (1.0 at the 256x256 reference), so
+    #: `scale / fe_scale` is the resolution-normalised sigma.
+    fe_scale: float = 1.0
+
+    @property
+    def lens(self) -> str:
+        return LENS_OF_KIND.get(self.kind, "Keypoint")
+
+    def as_row(self) -> Dict[str, Any]:
+        return {"kind": self.kind, "x": self.x, "y": self.y,
+                "scale": self.scale, "theta": self.theta,
+                "coherence": self.coherence, "resp": self.resp,
+                "var_x": self.var_x, "var_y": self.var_y, "dim": self.dim,
+                "sharp_x": self.sharp_x, "sharp_y": self.sharp_y,
+                "curv_x": self.curv_x, "curv_y": self.curv_y,
+                "lens": self.lens}
+
+
+def _gray(image: Any) -> np.ndarray:
+    """[M38 / F3] THE SHARED GREY: sRGB -> linear light -> BT.709 Y.
+
+    This used to be a plain `mean` of the three channels on gamma-encoded values, which is a
+    different luminance from `opponent_channels`' BT.601 luma and from the other two callers';
+    the three greys agree to 0.992 in value and disagree by a median of 7.66 degrees in GRADIENT
+    ORIENTATION, which is what every lens downstream reads.
+    """
+    from fixed_features.filters import linear_grey
+    return np.asarray(linear_grey(image), dtype=np.float32)
+
+
+def _blur(a: np.ndarray, sigma: float) -> np.ndarray:
+    from scipy.ndimage import gaussian_filter
+    return gaussian_filter(a, sigma, mode="nearest")
+
+
+def _parabola(c0: float, cm: float, cp: float) -> Tuple[float, float]:
+    """Sub-pixel offset and its variance from a 3-point parabola.
+
+    Returns (offset in [-0.5, 0.5], variance).  A flat or convex window has no
+    peak, and then the offset is 0 and the variance is the maximum -- an honest
+    statement that the fit says nothing, not a silent 0.5.
+    """
+    den = cm + cp - 2.0 * c0
+    if den >= -1e-12:
+        return 0.0, 1.0
+    off = 0.5 * (cm - cp) / den
+    off = max(-0.5, min(0.5, float(off)))
+    var = 1.0 / (2.0 * abs(den))
+    return off, float(max(1e-3, min(1.0, var)))
+
+
+def _rel(den: float, c0: float) -> float:
+    """``|den| / |c0|``: the relative curvature, tolerant to how large the response is."""
+    d = float(abs(den))
+    a = float(abs(c0))
+    return float(d / a) if a > 0.0 else 0.0
+
+
+def _var_of(sharp: float, c0: float) -> float:
+    """[M38 / F6] THE POSITION VARIANCE, UN-SATURATED.
+
+    `_parabola` returns `1 / (2|den|)` clipped to `[1e-3, 1]`, and on a normalised response `|den|`
+    is far below 0.5 everywhere, so the returned variance is the CAP for every place -- M31 measured
+    ONE distinct value over 46,059 places and M32 exposed the raw `|den|` beside it.  A capped
+    quantity cannot say "across the boundary is tight, along it is not": every keypoint carried the
+    same number (and, through `min(1, across + 4)`, `along` was literally 1.0).
+
+    The variance here is `1 / (1 + |den| / |c0|)`: monotone in the sharpness of the peak, bounded in
+    (0, 1], scale-tolerant (the same denominator `_rel` uses), and 1.0 exactly when the window is
+    flat -- "the fit says nothing" -- which is the semantics the docstring always claimed.
+    """
+    return float(1.0 / (1.0 + _rel(sharp, c0)))
+
+
+def _width_var(h: float, c0: float, sigma: float) -> float:
+    """[M39B / item 3] THE RIDGE WIDTH, IN PIXELS, AGAINST THE DETECTOR'S OWN LENGTH.
+
+    `_var_of` divides the curvature by the peak's HEIGHT: `1 / (1 + |h|/|c0|)`.  Both scale with
+    the edge contrast, and on the response the peak's shape is set by the DETECTOR's smoothing, so
+    the ratio is a constant of the filter, not a reading of the image.  Measured, 6 angles x 5 blur
+    widths: `across` covered 0.862-0.976 while the physical ridge width moved 2.50-6.35 px, and on
+    the tangent axis (a ridge has no maximum along itself) `|h| -> 0`, so `along` pinned at 1.000.
+
+    The width is the quantity that has the shape: a maximum `h < 0` with height `c0` has
+    `w^2 = c0 / |h|` (px^2), and the variance is `w^2 / (w^2 + L^2)` with `L = 1.5 sigma` -- the
+    scale at which this detector cannot resolve anything finer, and the scale of the structure
+    window it already uses.  Monotone in sharpness (a sharper edge is a narrower ridge -> a
+    smaller variance), bounded in (0, 1), and 1.0 exactly when the axis has NO maximum at all.
+
+    The `h < 0` test is also a fix: `_var_of(abs(h), c0)` reads the magnitude, so a TROUGH along
+    the axis was given the same tight variance as a peak.
+    """
+    try:
+        h = float(h)
+        c0 = float(c0)
+    except (TypeError, ValueError):
+        return 1.0
+    if not (h < 0.0) or not np.isfinite(h) or not (c0 > 0.0):
+        return 1.0
+    w2 = c0 / -h
+    if not np.isfinite(w2) or w2 <= 0.0:
+        return 1.0
+    L2 = (1.5 * float(sigma)) ** 2
+    return float(w2 / (w2 + L2))
+
+
+def _parabola_curv(c0: float, cm: float, cp: float) -> Tuple[float, float, float]:
+    """``(offset, clipped variance, |den|)`` -- the variance's own denominator, exposed (M32).
+
+    ``_parabola`` returns ``1 / (2|den|)`` clipped to [1e-3, 1]; on a normalised response ``|den|``
+    is far below 0.5 for every place, so the returned variance is the CAP for all of them and the
+    column is constant (M31 measured one distinct value over 46,059 places).  ``|den|`` is the
+    measurement the clip discarded; ``|den|/|c0|`` is the same thing made scale-tolerant.
+    """
+    off, var = _parabola(c0, cm, cp)
+    den = cm + cp - 2.0 * c0
+    return off, var, float(abs(den))
+
+
+def _local_maxima(resp: np.ndarray, thr: float, cap: int) -> List[Tuple[float, int, int]]:
+    """3x3 local maxima of `resp` above `thr`, strongest first, deterministic."""
+    from scipy.ndimage import maximum_filter
+    if resp.size == 0:
+        return []
+    m = maximum_filter(resp, size=3, mode="nearest")
+    ys, xs = np.nonzero((resp >= m) & (resp > thr) & np.isfinite(resp))
+    if ys.size == 0:
+        return []
+    vals = resp[ys, xs]
+    order = np.lexsort((xs, ys, -vals))
+    out: List[Tuple[float, int, int]] = []
+    for i in order[:cap]:
+        out.append((float(vals[i]), int(ys[i]), int(xs[i])))
+    return out
+
+
+def _orientation(jxx: float, jyy: float, jxy: float) -> Tuple[float, float]:
+    """(theta, coherence) of a 2x2 structure tensor."""
+    tr = jxx + jyy
+    det = jxx * jyy - jxy * jxy
+    disc = max(0.0, tr * tr / 4.0 - det)
+    root = float(np.sqrt(disc))
+    l1 = tr / 2.0 + root
+    l2 = tr / 2.0 - root
+    coh = (l1 - l2) / (l1 + l2) if (l1 + l2) > 1e-12 else 0.0
+    theta = 0.5 * float(np.arctan2(2.0 * jxy, jxx - jyy))
+    return theta, float(max(0.0, min(1.0, coh)))
+
+
+def _nms(points: List[Keypoint], min_sep: float) -> List[Keypoint]:
+    # [Audit/perf] log2(scale) once per keypoint (the sort order and
+    # clash test are unchanged; scale ratios on the detector ladder
+    # are powers of two, so the subtraction is exact there).
+    def _log2_scale(_s: float) -> float:
+        return math.log2(_s) if _s > 0.0 else float("-inf")
+
+    keep: List[Tuple[Keypoint, float]] = []
+    for p in sorted(points, key=lambda q: (-q.resp, q.kind, q.x, q.y, q.scale)):
+        _lp = _log2_scale(float(p.scale))
+        clash = False
+        for q, _lq in keep:
+            # [Audit-2] a non-positive scale reads -inf: two of those
+            # would compute -inf - -inf = NaN (never <= the octave
+            # gate, so no clash was ever reported).  Both -inf means
+            # the SAME (unmeasured) scale; exactly one means different
+            # scale regimes, which cannot clash on scale grounds.
+            if _lp == float("-inf") or _lq == float("-inf"):
+                _scale_ok = (_lp == _lq)
+            else:
+                _scale_ok = abs(_lp - _lq) <= SCALE_OCTAVES
+            if (abs(p.x - q.x) <= min_sep and abs(p.y - q.y) <= min_sep
+                    and _scale_ok):
+                clash = True
+                break
+        if not clash:
+            keep.append((p, _lp))
+    return [p for p, _l in keep]
+
+
+def detect(image: Any, sigmas: Sequence[float] = None,
+           harris_k: float = 0.05, min_sep: float = None,
+           max_per_kind: int = 220, corner_quantile: float = 98.5,
+           blob_quantile: float = 98.5, edge_quantile: float = 97.0
+           ) -> List[Keypoint]:
+    """Detect corners, blobs and boundary-arc points.  Deterministic.
+
+    [M57 / 3.2] THE SIGMA LADDER AND THE MINIMUM SEPARATION ARE PIXEL QUANTITIES, SO THEY
+    SCALE WITH THE FRAME.  The ladder (1.0, 1.6, 2.5, 4.0 px) and the NMS separation (2 px) were
+    constants, so the same object photographed at 128, 256 and 512 pixels was described by
+    DIFFERENT relative scales -- at 512 every keypoint was at the bottom of a ladder that only
+    covered the finest 3% of the object, at 128 the coarsest rung was a quarter of its size.
+    The front end's own `_front_end_scale(h, w)` (1.0 at the 256x256 reference) now multiplies
+    both, so one physical structure is detected at one relative scale at every size.
+    `sigmas=None` and `min_sep=None` mean "the ladder for this image"; passing either explicitly
+    keeps the caller's exact numbers (the harness and the tests rely on that).
+    """
+    g_probe = _gray(image)
+    if getattr(g_probe, "ndim", 0) == 2 and min(g_probe.shape) >= 5:
+        _fe = _front_end_scale_px(int(g_probe.shape[0]), int(g_probe.shape[1]))
+    else:
+        _fe = 1.0
+    if sigmas is None:
+        sigmas = tuple(float(s) * _fe for s in DEFAULT_SIGMAS)
+    if min_sep is None:
+        min_sep = float(MIN_SEPARATION_PX) * _fe
+    from scipy.ndimage import gaussian_laplace
+    g = _gray(image)
+    if g.ndim != 2 or min(g.shape) < 5:
+        return []
+    out: List[Keypoint] = []
+    #: [M38 / F6] the image's own noise level, estimated ONCE from the unblurred grey: every floor
+    #: below is this, pushed through the filter that produces the response.
+    if _KP_NOISE_K > 0.0:
+        #: [M39B / item 6d] per-image, by hash: the detector runs more than once per image in a
+        #: pair, and the estimate is a pure function of the bytes.
+        _ik = _image_key(g)
+        _s_noise = _NOISE_SD_CACHE.get(_ik)
+        if _s_noise is None:
+            _s_noise = _noise_sd(g)
+            if len(_NOISE_SD_CACHE) > _NOISE_SD_CAP:          # pragma: no cover - bounded
+                _NOISE_SD_CACHE.clear()
+            _NOISE_SD_CACHE[_ik] = _s_noise
+    else:
+        _s_noise = 0.0
+
+    for sigma in sigmas:
+        gs = _blur(g, sigma)
+        gy, gx = np.gradient(gs)
+        w = sigma * 1.5
+        jxx = _blur(gx * gx, w)
+        jyy = _blur(gy * gy, w)
+        jxy = _blur(gx * gy, w)
+
+        # --- corners: Harris, sub-pixel from the response itself
+        for scale_norm in (1.0,):
+            har = (jxx * jyy - jxy * jxy) - harris_k * (jxx + jyy) ** 2
+            har = scale_norm * har
+            finite = har[np.isfinite(har)]
+            if finite.size == 0:
+                continue
+            thr = _threshold(har, corner_quantile,
+                             _KP_NOISE_K * _KP_NOISE_TAIL["corner"] * _noise_response(
+                                 "corner", g.shape, sigma, harris_k, _s_noise))
+            if not np.isfinite(thr) or thr <= 0.0:
+                thr = float(np.max(finite)) * 0.5
+            for val, y, x in _local_maxima(har, thr, max_per_kind):
+                ox, vx, sx = _parabola_curv(float(har[y, x]), float(har[y, x - 1]),
+                                           float(har[y, x + 1])) if 0 < x < g.shape[1] - 1 \
+                    else (0.0, 1.0, 0.0)
+                oy, vy, sy = _parabola_curv(float(har[y, x]), float(har[y - 1, x]),
+                                           float(har[y + 1, x])) if 0 < y < g.shape[0] - 1 \
+                    else (0.0, 1.0, 0.0)
+                theta, coh = _orientation(float(jxx[y, x]), float(jyy[y, x]),
+                                          float(jxy[y, x]))
+                _vx, _vy = _var_of(sx, val), _var_of(sy, val)
+                out.append(Keypoint("corner", x + ox, y + oy, float(sigma),
+                                    theta, coh, float(val), _vx, _vy, 2,
+                                    sx, sy, _rel(sx, val), _rel(sy, val),
+                                    fe_scale=float(_fe)))
+
+        # --- blobs: LoG, sub-pixel from the LoG response
+        log = -float(sigma) ** 2 * gaussian_laplace(g, float(sigma),
+                                                    mode="nearest")
+        alog = np.abs(log)
+        finite = alog[np.isfinite(alog)]
+        if finite.size:
+            thr = _threshold(alog, blob_quantile,
+                             _KP_NOISE_K * _KP_NOISE_TAIL["blob"] * _noise_response(
+                                 "blob", g.shape, sigma, harris_k, _s_noise))
+            for val, y, x in _local_maxima(alog, thr, max_per_kind):
+                ox, vx, sx = _parabola_curv(float(alog[y, x]), float(alog[y, x - 1]),
+                                           float(alog[y, x + 1])) if 0 < x < g.shape[1] - 1 \
+                    else (0.0, 1.0, 0.0)
+                oy, vy, sy = _parabola_curv(float(alog[y, x]), float(alog[y - 1, x]),
+                                           float(alog[y + 1, x])) if 0 < y < g.shape[0] - 1 \
+                    else (0.0, 1.0, 0.0)
+                theta, coh = _orientation(float(jxx[y, x]), float(jyy[y, x]),
+                                          float(jxy[y, x]))
+                _vx, _vy = _var_of(sx, val), _var_of(sy, val)
+                out.append(Keypoint("blob", x + ox, y + oy, float(sigma),
+                                    theta, coh, float(val), _vx, _vy, 2,
+                                    sx, sy, _rel(sx, val), _rel(sy, val),
+                                    fe_scale=float(_fe)))
+
+        # --- boundary arc points: gradient-magnitude ridge, flagged 1-D
+        mag = np.hypot(gx, gy)
+        finite = mag[np.isfinite(mag)]
+        if finite.size:
+            thr = _threshold(mag, edge_quantile,
+                             _KP_NOISE_K * _KP_NOISE_TAIL["edge"] * _noise_response(
+                                 "edge", g.shape, sigma, harris_k, _s_noise))
+            for val, y, x in _local_maxima(mag, thr, max_per_kind):
+                if not (0 < x < g.shape[1] - 1 and 0 < y < g.shape[0] - 1):
+                    continue
+                ox, vx, sx = _parabola_curv(float(mag[y, x]), float(mag[y, x - 1]),
+                                            float(mag[y, x + 1]))
+                oy, vy, sy = _parabola_curv(float(mag[y, x]), float(mag[y - 1, x]),
+                                            float(mag[y + 1, x]))
+                theta, coh = _orientation(float(jxx[y, x]), float(jyy[y, x]),
+                                          float(jxy[y, x]))
+                # ACROSS the boundary is reliable, ALONG it is not: the
+                # variance is inflated along theta and tightened across it.
+                if _KP_RATIO:
+                    # [M36/AUDIT-B3] THE TWO VARIANCES ARE THE TWO AXES, AND [M38 / F6] THEY ARE
+                    # THE TWO AXES OF THE KEYPOINT'S OWN FRAME.  `0.5*(vx+vy)` with
+                    # `min(1.0, across + 4.0)` was a constant (`along` was 1.0 for every keypoint:
+                    # 0 of 2,218 values below 1).  M36 replaced it with the raw `vx, vy`, which is
+                    # right about the PAIR and wrong about the FRAME: `vx` is the curvature along
+                    # image x, and the boundary runs at `theta`, so on a 45-degree edge the
+                    # "across" and "along" labels were swapped.  The curvature pair is rotated
+                    # into the frame the keypoint declares:
+                    #     across = cos^2(theta) * vx + sin^2(theta) * vy   (normal to the edge)
+                    #     along  = sin^2(theta) * vx + cos^2(theta) * vy   (the edge's own tangent)
+                    # [M38 / F6] ... AND THE OFF-DIAGONAL TERM IS MEASURED, because a rotation of
+                    # the DIAGONAL alone cannot see a 45-degree edge: there cos^2 = sin^2 = 1/2, so
+                    # `across` and `along` collapse to the same average and the anisotropy is
+                    # unobservable (measured: share(across < along) = 0.18 on a 45-degree step,
+                    # against 1.00 at 0 and 90 degrees -- the 45-degree failure is the absence of
+                    # `h_xy`, not a property of the edge).  The full 2x2 second-derivative matrix
+                    # of the ridge response is measured: `h_xx`, `h_yy` from the two 1-D windows
+                    # already read, and `h_xy` from the diagonal window (the second difference
+                    # along (1,1) is `h_xx + 2 h_xy + h_yy`), so the pair is the true quadratic
+                    # form along the keypoint's own normal and tangent.
+                    _c, _s = float(np.cos(theta)), float(np.sin(theta))
+                    _d_xx = float(mag[y, x - 1]) + float(mag[y, x + 1]) - 2.0 * float(val)
+                    _d_yy = float(mag[y - 1, x]) + float(mag[y + 1, x]) - 2.0 * float(val)
+                    _d_pp = (float(mag[y + 1, x + 1]) + float(mag[y - 1, x - 1])
+                             - 2.0 * float(val))
+                    _h_xy = 0.5 * (_d_pp - _d_xx - _d_yy)
+                    _h_nn = (_c * _c * _d_xx + 2.0 * _c * _s * _h_xy + _s * _s * _d_yy)
+                    _h_tt = (_s * _s * _d_xx - 2.0 * _c * _s * _h_xy + _c * _c * _d_yy)
+                    #: [M39B / item 3] the width form: monotone in sharpness and honest about a
+                    #: ridge that has no maximum along its own tangent (`along` = 1.0 there is a
+                    #: measurement, not a saturation -- the tangent really is unlocalised).
+                    across = _width_var(_h_nn, float(val), float(sigma))
+                    along = _width_var(_h_tt, float(val), float(sigma))
+                else:
+                    _vx, _vy = _var_of(sx, val), _var_of(sy, val)
+                    across = 0.5 * (_vx + _vy)
+                    along = 0.5 * (_vx + _vy)
+                out.append(Keypoint("edge", x + ox, y + oy, float(sigma),
+                                    theta + np.pi / 2.0, coh, float(val),
+                                    across, along, 1,
+                                    sx, sy, _rel(sx, val), _rel(sy, val),
+                                    fe_scale=float(_fe)))
+
+    return _nms(out, float(min_sep))
+
+
+def detected(out: List[Keypoint]) -> Dict[str, int]:
+    """Counts by kind, for a caller that only wants to know what fired."""
+    c: Dict[str, int] = {}
+    for p in out:
+        c[p.kind] = c.get(p.kind, 0) + 1
+    return c
+
+
+# ---------------------------------------------------------------------------
+# [MISSION 6 / STEP 2] THE LAYER AS BINDER DETECTIONS
+# ---------------------------------------------------------------------------
+#: Orientation bins over pi (a direction has no sign) and the scale index.
+THETA_BINS: int = 12
+COHERENCE_BINS: int = 4
+KIND_INDEX: Dict[str, int] = {"corner": 0, "blob": 1, "edge": 2}
+
+
+def _q(v: float, lo: float, hi: float, n: int) -> int:
+    if hi <= lo:
+        return 0
+    x = (float(v) - lo) / (hi - lo)
+    return int(max(0, min(n - 1, int(x * n))))
+
+
+def signature_of(p: Keypoint) -> Any:
+    """The signature a keypoint node carries.
+
+    Quantised so that the SAME feature seen from another view lands in the same
+    bin: orientation to pi/12, coherence to quarters, scale to its sigma index,
+    kind to its own slot.  This is what `identity` reads, so it must be stable
+    under small pose change and MUST NOT carry position.
+
+    [M16] The bins are an INDEX, not a verdict.  This class name is not a key in
+    the registries (`core/registries.py:1540`), so with the flag off the graded
+    kernel is never reached and a keypoint pair scores 1.0 on bin equality and
+    0.0 on one bin of difference -- a 15 deg rotation is one bin.  Under
+    `KP_GRADED_SIMILARITY` the class gets a constitution
+    (`core/keypoint_classes.py`) and the same tuple is compared by the kernel
+    every other class uses; `KP_GRADED_VARIANT` selects the theta tuning width.
+    """
+    from contracts.types import TypedSignature
+    import contracts.keypoint_classes as _KPC
+    _KPC.maybe_register()
+    th = float(p.theta) % np.pi
+    return TypedSignature(
+        kind="CANONICAL",
+        class_=LENS_OF_KIND.get(p.kind, "Keypoint"),
+        quantized=(float(_q(th, 0.0, np.pi, THETA_BINS)),
+                   float(_q(p.coherence, 0.0, 1.0, COHERENCE_BINS)),
+                   float(round(float(p.scale) / max(float(getattr(p, "fe_scale", 1.0)), 1e-9), 3)),
+                   float(KIND_INDEX.get(p.kind, 3)),
+                   float(p.dim)),
+        population=_KPC.population_of(p),
+    )
+
+
+def aniso_meta_of(p: Keypoint) -> Tuple[float, float, float, int]:
+    """[L11] The anisotropy side-car of one keypoint, as
+    ``(theta_normal, var_across, var_along, dim)`` -- the tuple shape
+    every opt-in anisotropic consumer takes.  ``theta_normal`` is the
+    angle of the ACROSS (normal) axis: ``n = (cos, sin)``,
+    ``t = (-sin, cos)`` along the boundary/point frame.
+
+    Edge keypoints store ``theta + pi/2`` (the tangent), so their
+    normal is recovered by subtracting pi/2 and their ``var_x/var_y``
+    already ARE the (across, along) pair.  Corner/blob keypoints
+    store the dominant gradient direction and per-image-axis
+    variances; theirs are rotated into the (normal, tangent) pair
+    (diagonal approximation -- no off-diagonal term is measured for
+    dim 2).  The variances are the detector's dimensionless (0, 1]
+    quantities, carried verbatim; consumers apply their own floors.
+    """
+    theta = float(p.theta)
+    dim = int(p.dim)
+    vx, vy = float(p.var_x), float(p.var_y)
+    if dim == 1:
+        return (theta - float(np.pi) / 2.0, vx, vy, dim)
+    tn = theta
+    c, s = float(np.cos(tn)), float(np.sin(tn))
+    across = c * c * vx + s * s * vy
+    along = s * s * vx + c * c * vy
+    return (tn, float(across), float(along), dim)
+
+
+def anchor_of(p: Keypoint, idx: int) -> Tuple[Any, ...]:
+    """A unique, hashable anchor key for a keypoint (never an int region id)."""
+    return ("kp", str(p.kind), int(idx))
+
+
+def as_detections(image: Any, t: int = 0, **kw: Any) -> Tuple[List[Any], Dict[Any, Tuple[float, float, float]]]:
+    """(detections, anchor -> position) for one image.
+
+    The position map is the part that makes the writer real: the binder looks a
+    node's position up by its anchor, so every keypoint hands it its own
+    sub-pixel (x, y) with z = 0.
+    """
+    from contracts.types import Detection
+    pts = detect(image, **kw)
+    dets: List[Any] = []
+    pos: Dict[Any, Tuple[float, float, float]] = {}
+    # [M38 / F6] z IS A SALIENCE, SO IT MUST BE ON ONE SCALE.  `z = p.resp` handed the binder a
+    # Harris response (order 1e-2), a LoG magnitude (order 1e1) and a gradient magnitude (order
+    # 1e-1) as if they were the same quantity: a blob outranked every corner by three orders of
+    # magnitude for no reason but its units.  Each kind is divided by its own maximum, so z is the
+    # detection's strength RELATIVE TO ITS OWN KIND and a cross-kind comparison is meaningful.
+    _zmax: Dict[str, float] = {}
+    for _p in pts:
+        _zmax[_p.kind] = max(_zmax.get(_p.kind, 0.0), abs(float(_p.resp)))
+    for i, p in enumerate(pts):
+        a = anchor_of(p, i)
+        pos[a] = (float(p.x), float(p.y), 0.0)
+        _m = _zmax.get(p.kind, 0.0)
+        _z = (abs(float(p.resp)) / _m) if _m > 0.0 else 0.0
+        d = Detection(k=LENS_OF_KIND.get(p.kind, "Keypoint"),
+                      source_layer=0, scale=0, sigma=signature_of(p),
+                      alpha=a, z=float(_z), t=int(t), rho=())
+        # The detection's own measured place, so the writer fix carries it even
+        # if the map lookup is bypassed by a caller.
+        object.__setattr__(d, "_place_pos", (float(p.x), float(p.y)))
+        # [L11] the anisotropy side-car (not identity: see
+        # core/types.py `_kp_aniso`), for opt-in anisotropic consumers.
+        object.__setattr__(d, "_kp_aniso", aniso_meta_of(p))
+        dets.append(d)
+    return dets, pos
 
 ```
 
-### `mechanisms/fixed_features/recipe.py:1-33`
+### `fixed_features/local_difference.py:1-665`
 
 ```python
-"""Default switches for the graph writer, shared across image entry points."""
+"""[MISSION 36 / PART B] THE DENSE LOCAL-DIFFERENCE FIELD.
 
-GRAPH_RECIPE = {
-    "FE_KEYPOINTS": True,
-    "FE_PLACE_LAYER": True,
-    "FE_SUBPIXEL_PEAK_POS": True,
-    "FE_SUBPIXEL_GABOR_ANCHOR": True,
-    "KP_GRADED_SIMILARITY": True,
-}
-RECIPE_EXTRA = {"KP_GRADED_POPULATION": True}
-RECIPE_KEYPOINT_CLASS = "wide"
+WHAT THIS IS.  A node wherever the LOCAL CONTENT DIFFERS from its neighbourhood,
+at several scales, at every location the difference clears a threshold -- not on a
+lattice, and with no segmenter anywhere.  A uniform region produces nothing; a
+shading gradient, a colour edge, a texture boundary and a contour all produce
+nodes.
 
-_RECIPE_COOKED = False
+THE OPERATION, and why each part of it is the right one:
+
+  * CENTRE-SURROUND.  The difference is measured as a difference of Gaussians of
+    the local energy, exactly the retinal operation (`perception.filters.
+    center_surround`): a zero-mean kernel, so a uniform field gives exactly 0
+    (Kuffler 1953).  Dividing by the local mean (Weber) is what keeps the
+    response to the SAME surface stable under a change of illumination (Turner et
+    al. 2018): the node exists for a ratio, not for a brightness.
+  * THE RADII ARE THE FILTER'S OWN.  Every radius below is a multiple of the
+    Gabor filter's sigma at that scale (`GABOR_SIGMA_X_FRAC / sf`), never a fixed
+    pixel count, so the same physical structure is measured the same way at any
+    image size.
+  * QUADRATURE ENERGY, POOLED (B2).  The measurement at a scale is the quadrature
+    pair's squared sum over the bank and a Gaussian pool (`POOL_FRAC * sigma`),
+    so a response survives a small shift without an interest point: a complex
+    cell answers its orientation ANYWHERE in a small region (Adelson & Bergen
+    1985).
+  * OVERCOMPLETE.  Three scales, all orientations, both colour opponents; a node
+    is minted per local maximum per scale, so supports overlap and the field
+    covers the surface rather than sampling points on it (Olshausen & Field 1997;
+    Nauhaus 2016).
+  * ACTIVITY IS SPARSE, COVERAGE IS NOT.  Only positions where the difference
+    clears the threshold are nodes (Tang et al. 2018: few units active), and the
+    count is a property of the IMAGE, not of a grid -- `nodes_per_image` on a
+    uniform patch is 0 and on a textured one is large (see `selftest_contrast`).
+
+WHAT IT IS NOT.  No region growing, no patch boundary decision, no merging, no
+clustering: a threshold on a local difference measurement, then a local maximum.
+Nothing here decides what an object is.
+
+WHAT IT CARRIES.  One `DENSE_FIELD` signature per node, holding the local content:
+the dominant orientation, the orientation coherence, the Weber contrast that
+minted it, the local opponent colour and luminance, and the scale.  The class is
+registered in `core.registries` (`POPULATION_SLOTS`, `POPULATION_AXES`,
+`CONSTITUTIONAL_RANGES`, `CIRCULAR_CYCLE_LENGTHS`), so the tree's own kernel
+compares it (`core.types._similarity_gaussian`); an unregistered class scores 0.0.
+
+POSITION IS NOT CLAIMED TO BE STABLE.  A dense node is carried by the place it
+attaches to (`matching/placement_join.py`), which is why nothing downstream treats
+its coordinates as an identity.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+#: The class name every dense node's signature carries.
+DENSE_CLASS = "DENSE_FIELD"
+
+#: Scales used, as INDICES into the Gabor bank's sf axis.  The bank's sf band is
+#: geometric, so these are roughly one octave apart; the sigma of each is
+#: `GABOR_SIGMA_X_FRAC / sf` (9.3 / 3.9 / 1.6 px at the 256-px reference).
+DENSE_SCALES: Tuple[int, ...] = (0, 2, 4)
+
+#: The pool radius, as a fraction of the scale's own sigma (B2).
+POOL_FRAC: float = 0.5
+#: Centre and surround radii, as fractions of the scale's own sigma (B1).
+CENTRE_FRAC: float = 0.5
+SURROUND_FRAC: float = 1.5
+#: A node is minted where the normalised difference reaches this.  A FIXED
+#: constant, not a quantile: a per-image quantile would mint the same number of
+#: nodes on every image, which is exactly the lattice defect B4 tests for.
+DENSE_TAU: float = 0.25
+#: The local maximum footprint, as a fraction of the scale's sigma.  Two nodes of
+#: one scale are at least this far apart; nodes of DIFFERENT scales may coincide
+#: (their supports differ, which is the overcomplete part).
+PEAK_FRAC: float = 0.75
+
+#: [M36/B1] THE SAMPLING RULE THAT MAKES COVERAGE DENSE.  A local maximum alone is
+#: a SPARSITY device: on 256x256 it produced ~514 nodes against the cell's 518
+#: places -- one dense node per place, so the second level added nothing to the
+#: first.  The mission's distinction is sparse CODING vs sparse SAMPLING: the
+#: sampling must be dense.  So the node set is the greedy packing of the
+#: ABOVE-THRESHOLD sites, taking the strongest first and rejecting any site closer
+#: than MIN_SPACING_FRAC * sigma to a site already taken at that scale.  That is
+#: still one threshold on a local difference measurement plus a spacing rule --
+#: no region, no merge, no boundary decision -- and it guarantees that no content
+#: region wider than the scale is left without a node.
+#: PRE-REGISTERED at 1.5 (a node every one-and-a-half sigmas), not tuned.
+MIN_SPACING_FRAC: float = 1.5
+
+#: The pre-fix control: peaks only, no packing (kept so the report can name both).
+DENSE_PEAK_ONLY: bool = False
+#: Floor on the Weber denominator, in the same units as the pooled energy.
+_WEBER_EPS: float = 1e-3
+#: [M36/B1 FIX] THE DENOMINATOR'S FLOOR, as a fraction of the frame's MEDIAN
+#: surround energy at that scale.  Without it the Weber ratio divides by a
+#: surround that can be ~0 in a smooth area, and sensor noise is amplified into
+#: "content": measured on cup1-035-045, the SMOOTHEST decile of 32x32 patches
+#: inside the object yielded 25.6 nodes per patch while the MOST TEXTURED decile
+#: yielded 8.3 -- the field read the absence of content as content.  With the
+#: floor the ratio cannot exceed the frame's own typical energy scale, so a
+#: smooth area stays quiet and a textured one does not.
+#: PRE-REGISTERED at 0.5 (half the frame's median energy) -- not tuned.
+DENOM_FLOOR_FRAC: float = 0.5
+#: HOW THE DIFFERENCE IS NORMALISED (see `normaliser_choice`):
+#:   "local"  -- divide by the local surround mean (Weber).  Invariant to a local
+#:               illumination change; normalises away an image's global contrast,
+#:               which is why a globally busier frame can give FEWER peaks.
+#:   "global" -- divide by the frame's median surround (one number per scale).
+#:               Invariant to an overall gain change and keeps the image-to-image
+#:               contrast ordering.
+#:   "none"   -- no normalisation (the control: a gain change moves the count).
+#: The default is set by `DENSE_NORMALISER` in parameters; `normaliser_choice`
+#: documents the measurement that chose it.
+DENSE_NORMALISER: str = "local"
 
 
-def apply_recipe() -> None:
-    """Set and register perception defaults, without setting matcher flags."""
-    import mechanisms.contracts._text as P
-    import mechanisms.contracts.keypoint_classes as KPC
+@dataclass(frozen=True)
+class DenseNode:
+    """One dense node: where it is, at what scale, and what it holds."""
 
-    global _RECIPE_COOKED
-    for name, value in (GRAPH_RECIPE | RECIPE_EXTRA).items():
-        setattr(P, name, value)
-    KPC.unregister()
-    KPC.register(RECIPE_KEYPOINT_CLASS)
-    KPC.register_population()
-    _RECIPE_COOKED = True
+    x: float
+    y: float
+    scale_index: int
+    sigma_px: float
+    support_px: float
+    #: the local difference that minted it, in [0, inf) -- Weber-normalised
+    activity: float
+    #: the registered slot values, IN SLOT ORDER (core.slots.SLOT_NAMES[DENSE_CLASS])
+    slots: Tuple[float, ...]
+    #: the same measurements BEFORE quantisation (the population's centres)
+    values: Tuple[float, ...]
+    #: [M58 / PART 2b, F4] (theta_c, coh_c): the node's own CHROMATIC orientation and coherence,
+    #: measured on the oriented chromatic tensor exactly as `theta`/`coh` are on the luminance one.
+    #: `None` when the chromatic bank is off, which is the pre-fix behaviour exactly.  Not part of
+    #: `values`: the slot vector's arity is a contract, and a stored field's seven columns must
+    #: keep meaning what they meant.
+    chroma: Optional[Tuple[float, float]] = None
+
+    def anchor(self) -> Tuple[float, float, float]:
+        """The node's anchor tuple: position plus the scale it was measured at."""
+        return (float(self.x), float(self.y), float(self.scale_index))
+
+    # --- the named slots, read in ONE place rather than by index at the call sites ---
+    @property
+    def theta(self) -> float:
+        """Dominant local orientation, AXIAL, in [0, pi)."""
+        return float(self.values[0])
+
+    @property
+    def coh(self) -> float:
+        """Orientation coherence: the vector strength of the node's orientation marginal."""
+        return float(self.values[1])
+
+    @property
+    def energy(self) -> float:
+        """The Weber-normalised local difference that minted the node."""
+        return float(self.values[2])
+
+    def slot(self, name: str) -> float:
+        """One slot by NAME (the layout's order is the registry's business, not a caller's)."""
+        from contracts.registries import POPULATION_SLOTS
+        names = [s.name for s in POPULATION_SLOTS[DENSE_CLASS]]
+        return float(self.values[names.index(str(name))])
 
 
-def ensure_recipe() -> None:
-    """Initialize once; do not overwrite a harness's subsequent overrides."""
-    if not _RECIPE_COOKED:
-        apply_recipe()
+@dataclass
+class DenseField:
+    """The field of one image: its nodes plus the maps they were read from."""
+
+    nodes: Tuple[DenseNode, ...]
+    #: per-scale (activity, energy, coherence) maps, for the measurements in
+    #: `coverage`/`stability` and for a test that wants to look at the field.
+    maps: Dict[str, Any] = field(default_factory=dict)
+    stats: Dict[str, Any] = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+def _planes(rgb: Any, *, linear_chroma: bool = True) -> Dict[str, np.ndarray]:
+    """The front end's own planes: lum, rg, by (one luminance path, as the chains use)."""
+    from contours_ownership.chain_flanks import planes_from_rgb
+    pl = planes_from_rgb(np.asarray(rgb), linear_chroma=linear_chroma)
+    if pl is not None and all(k in pl for k in ("lum", "rg", "by")):
+        return {k: np.asarray(pl[k], dtype=np.float32) for k in ("lum", "rg", "by")}
+    from fixed_features.filters import opponent_channels
+    opp = opponent_channels(np.asarray(rgb), linear_chroma=linear_chroma)
+    return {"lum": np.asarray(opp[:, :, 0], dtype=np.float32),
+            "rg": np.asarray(opp[:, :, 1], dtype=np.float32),
+            "by": np.asarray(opp[:, :, 2], dtype=np.float32)}
+
+
+def _front_end_scale(h: int, w: int) -> float:
+    """The bank's scale for a frame: 1.0 at the 256-px reference (the tree's convention)."""
+    return max(float(min(h, w)) / 256.0, 1e-6)
+
+
+def _normaliser() -> str:
+    """The normaliser in force: the parameter if declared, else the module default."""
+    try:
+        import contracts._text as P
+        v = str(getattr(P, "DENSE_NORMALISER", "") or DENSE_NORMALISER)
+    except Exception:  # pragma: no cover
+        v = DENSE_NORMALISER
+    return v if v in ("local", "local_none", "global", "none") else DENSE_NORMALISER
+
+
+def _norm01(v: float) -> float:
+    return float(min(1.0, max(0.0, v)))
+
+
+def _local_maxima(activity: np.ndarray, sigma: float, border_mode: str) -> np.ndarray:
+    """A boolean mask of local maxima, one footprint per scale (content-driven spacing)."""
+    from scipy.ndimage import maximum_filter
+    size = int(max(3, 2 * int(math.ceil(PEAK_FRAC * float(sigma))) + 1))
+    return (activity >= maximum_filter(activity, size=size, mode=border_mode)) & \
+           (activity >= DENSE_TAU)
+
+
+def _pack(activity: np.ndarray, sigma: float, tau: float,
+          spacing_frac: Optional[float] = None, peak_only: Optional[bool] = None,
+          *, border_mode: str = "reflect") -> np.ndarray:
+    """The node mask at one scale: greedy packing of the above-threshold sites.
+
+    Order is by activity, descending, so a local maximum always wins its own
+    neighbourhood; a site is rejected when a site already taken is closer than
+    ``spacing_frac * sigma`` in EUCLIDEAN distance.  Deterministic: ties in
+    activity are broken by (y, x), and the grid test is a fixed integer radius.
+    """
+    sf = MIN_SPACING_FRAC if spacing_frac is None else float(spacing_frac)
+    if bool(DENSE_PEAK_ONLY if peak_only is None else peak_only) or sf <= 0.0:
+        return _local_maxima(activity, sigma, border_mode)
+    cand = np.asarray(activity, dtype=np.float64) >= float(tau)
+    if not cand.any():
+        return np.zeros(activity.shape, dtype=bool)
+    ys, xs = np.nonzero(cand)
+    vals = activity[ys, xs].astype(np.float64)
+    order = np.lexsort((xs, ys, -vals))
+    r = float(sf) * float(sigma)
+    r2 = r * r
+    taken = np.zeros(activity.shape, dtype=bool)
+    rad = int(math.ceil(r))
+    if rad <= 0:
+        return cand
+    h, w = activity.shape
+    for i in order.tolist():
+        y = int(ys[i]); x = int(xs[i])
+        if taken[y, x]:
+            continue
+        y0, y1 = max(0, y - rad), min(h, y + rad + 1)
+        x0, x1 = max(0, x - rad), min(w, x + rad + 1)
+        win = taken[y0:y1, x0:x1]
+        if win.any():
+            wy, wx = np.nonzero(win)
+            dy = (wy + y0) - y
+            dx = (wx + x0) - x
+            if (dy * dy + dx * dx).min() <= r2:
+                continue
+        taken[y, x] = True
+    return taken
+
+
+def dense_settings_key() -> tuple:
+    """Runtime inputs to the RGB dense field, not graph or matcher settings."""
+    import contracts._text as P
+
+    return (_normaliser(), bool(P.CHROMATIC_ORIENTED_BANK), P.GREY_FORM,
+            P.LUM_ADAPT_FRAC, P.LUM_ADAPT_L0, P.LUM_ADAPT_A,
+            P.GABOR_N_THETA, P.GABOR_SF_MIN, P.GABOR_SF_MAX, P.GABOR_N_SF,
+            P.GABOR_SIGMA_X_FRAC, P.GABOR_ASPECT, P.GABOR_KERNEL_SIZE_FROM_MAX_SIGMA,
+            P.GABOR_KERNEL_MAX, P.FFT_KERNEL_THRESHOLD)
+
+
+def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
+                tau: Optional[float] = None, border_mode: str = "reflect",
+                linear_chroma: bool = True) -> DenseField:
+    """The dense local-difference field of one image.
+
+    Returns the nodes (canonically ordered by scale, then y, then x) and the maps
+    they were read from.  Pure function of the pixels and the parameters.
+    """
+    from scipy.ndimage import gaussian_filter
+    from fixed_features.filters import GaborBank, compute_responses
+
+    img = np.asarray(rgb)
+    if img.ndim == 3:
+        h, w = int(img.shape[0]), int(img.shape[1])
+    else:  # pragma: no cover - a single-channel frame still has a field
+        h, w = int(img.shape[0]), int(img.shape[1])
+    if border_mode not in ("nearest", "reflect"):
+        raise ValueError(f"unsupported dense field border mode: {border_mode!r}")
+    planes = _planes(img, linear_chroma=linear_chroma)
+    lum = _norm_planes_lum(planes["lum"])
+    scale_fe = _front_end_scale(h, w)
+    bank = GaborBank.build_default(scale_fe)
+    resp = compute_responses(bank, lum)
+    energy_all = np.asarray(resp["complex"], dtype=np.float32)     # (nt, nsf, H, W)
+    import contracts._text as _P
+    #: [M58 / PART 2b, F4] THE ORIENTED CHROMATIC ENERGY IS KEPT AS ITS OWN TENSOR, not only
+    #: folded into the mask through `max()`.  Measured on apple1/000-000: a chromatic plane is the
+    #: maximum in 46.4% of (theta, band, y, x) cells, so the energy is there -- but every node's
+    #: OWN angle, coherence and energy slots were read from `theta_marg` built on the LUMINANCE
+    #: tensor, so a node that exists only because of an isoluminant colour edge reported the
+    #: luminance orientation of its neighbourhood (typically no oriented luminance structure at
+    #: all).  `energy_chroma` is the same (theta, band, H, W) shape so the two can be compared
+    #: per node, and it is None when the bank is off, so the off path is bit-identical.
+    energy_chroma = None
+    if bool(getattr(_P, "CHROMATIC_ORIENTED_BANK", False)) and img.ndim == 3:
+        # [M54 / CLOSE-4, C1, D8] Chromatic oriented quadrature energy on opponent planes.
+        _rg_c = np.asarray(compute_responses(bank, np.asarray(planes["rg"], dtype=np.float32))["complex"], dtype=np.float32)
+        _by_c = np.asarray(compute_responses(bank, np.asarray(planes["by"], dtype=np.float32))["complex"], dtype=np.float32)
+        energy_chroma = np.maximum(_rg_c, _by_c)
+        #: [Build F3 / #5 DECOUPLING] `energy_chroma` is NEVER folded into
+        #: `energy_all` any more: `energy_all` here is the purely
+        #: luminance tensor driving `DenseNode.theta` / `DenseNode.coh`
+        #: and the luminance activity term.  Chromatic
+        #: orientation/coherence live strictly on `DenseNode.chroma`,
+        #: read from `energy_chroma` via `theta_marg_c`.  Previously the
+        #: max() meant an isoluminant chromatic edge overwrote the
+        #: luminance orientation marginal, leaking colour into every
+        #: downstream SURFACE orientation read from `node.theta`.
+        #: Chromatic energy still contributes to node PLACEMENT through
+        #: the separate `act_col` term (exposed per-scale as
+        #: `activity_col_<isf>`), so isoluminant edges still mint nodes
+        #: that carry a real `.chroma` measurement.
+    nt = int(energy_all.shape[0])
+
+    thr = float(DENSE_TAU if tau is None else tau)
+    nodes: List[DenseNode] = []
+    maps: Dict[str, Any] = {}
+    stats: Dict[str, Any] = {"scales": [], "tau": thr, "n_theta": nt}
+
+    for isf in scales:
+        isf = int(isf)
+        if isf < 0 or isf >= energy_all.shape[1]:
+            continue
+        sigma = float(bank_sigma(bank, isf))
+        energy = np.asarray(energy_all[:, isf], dtype=np.float32)   # (nt, H, W)
+        summed = energy.sum(axis=0)
+        pool = float(max(0.8, POOL_FRAC * sigma))
+        pooled = gaussian_filter(summed, sigma=pool, mode=border_mode)
+        centre = gaussian_filter(pooled, sigma=max(0.6, CENTRE_FRAC * sigma), mode=border_mode)
+        surround = gaussian_filter(pooled, sigma=max(1.2, SURROUND_FRAC * sigma), mode=border_mode)
+        _med = float(np.median(surround))
+        if _normaliser() == "global":
+            web_den = np.full_like(surround, max(_med, _WEBER_EPS))
+        elif _normaliser() == "none":
+            web_den = np.ones_like(surround)
+        elif _normaliser() == "local_none":
+            # the pre-fix control: no floor at all
+            web_den = np.maximum(surround, _WEBER_EPS)
+        else:
+            web_den = np.maximum(surround, max(_WEBER_EPS, DENOM_FLOOR_FRAC * _med))
+        act_lum = np.abs(centre - surround) / web_den
+
+        # colour: the same centre-surround on each opponent plane, normalised by
+        # its own local magnitude (a ratio, so illumination drops out).
+        #
+        # [M37/B7b] THE SIGN IS THE MEASUREMENT.  The numerator used to be the DoG of
+        # |channel|, which is blind to an isoluminant SIGN FLIP of equal magnitude: measured
+        # on a 128x128 frame whose two halves have identical luminance (0.3897 / 0.3888) and
+        # rg = +0.300 / -0.303, |rg| is 0.300 on both sides, so the difference is ~0 and the
+        # frame minted **16 nodes** against **494** for a luminance edge of the same strength.
+        # The numerator is now the DoG of the SIGNED channel (a sign flip gives a difference
+        # of 0.6, an edge of the same sign a difference of its own step), while the
+        # DENOMINATOR still measures the local amount of colour present (|channel|), so a
+        # colourless area cannot be amplified by the ratio.
+        act_col = np.zeros_like(act_lum)
+        for key in ("rg", "by"):
+            signed = np.asarray(planes[key], dtype=np.float32)
+            psigned = gaussian_filter(signed, sigma=pool, mode=border_mode)
+            centre_s = gaussian_filter(psigned, sigma=max(0.6, CENTRE_FRAC * sigma), mode=border_mode)
+            surround_s = gaussian_filter(psigned, sigma=max(1.2, SURROUND_FRAC * sigma),
+                                         mode=border_mode)
+            # the DENOMINATOR is the local AMOUNT of colour present (|channel|, pooled and
+            # surrounded), so a colourless area cannot be amplified by the ratio -- a signed
+            # surround would cancel to ~0 there and the ratio would explode.
+            mag = gaussian_filter(np.abs(signed), sigma=pool, mode=border_mode)
+            den_mag = gaussian_filter(mag, sigma=max(1.2, SURROUND_FRAC * sigma), mode=border_mode)
+            _gc = float(np.median(den_mag))
+            if _normaliser() == "global":
+                cden = np.full_like(den_mag, max(_gc, _WEBER_EPS))
+            elif _normaliser() == "none":
+                cden = np.ones_like(den_mag)
+            elif _normaliser() == "local_none":
+                cden = np.maximum(den_mag, _WEBER_EPS)
+            else:
+                cden = np.maximum(den_mag, max(_WEBER_EPS, DENOM_FLOOR_FRAC * _gc))
+            act_col = np.maximum(act_col, np.abs(centre_s - surround_s) / cden)
+
+        #: [Build F3 / #5] placement activity may combine luminance and
+        #: chromatic local difference (an isoluminant edge should still
+        #: mint a node), but the two terms stay SEPARATE measurements:
+        #: `act_lum` (from the luminance tensor only) is the luminance
+        #: node activity, `act_col` is stored on its own map below and
+        #: never feeds `theta`/`coh`.
+        activity = np.maximum(act_lum, act_col).astype(np.float32)
+        mask = _pack(activity, sigma, float(thr), border_mode=border_mode)
+
+        # local colour/luminance read through the same pool, so a node's content
+        # is the surface it covers and not a single pixel.
+        lum_s = gaussian_filter(lum, sigma=pool, mode=border_mode)
+        rg_s = gaussian_filter(np.asarray(planes["rg"], dtype=np.float32), sigma=pool, mode=border_mode)
+        by_s = gaussian_filter(np.asarray(planes["by"], dtype=np.float32), sigma=pool, mode=border_mode)
+        # the orientation marginal, pooled per channel so a single noisy cell
+        # cannot decide the node's orientation
+        theta_marg = np.stack([gaussian_filter(energy[it], sigma=pool, mode=border_mode)
+                               for it in range(nt)], axis=0)
+        #: [M58 / PART 2b] the chromatic marginal, same pooling and same axis order
+        theta_marg_c = (np.stack([gaussian_filter(energy_chroma[:, isf][it], sigma=pool,
+                                                 mode=border_mode) for it in range(nt)], axis=0)
+                        if energy_chroma is not None else None)
+        theta_bank = np.asarray(bank.theta, dtype=np.float64)
+
+        ys, xs = np.nonzero(mask)
+        for y, x in zip(ys.tolist(), xs.tolist()):
+            p = np.maximum(theta_marg[:, y, x].astype(np.float64), 0.0)
+            tot = float(p.sum())
+            if tot <= 1e-12:
+                coh = 0.0
+                theta_c = 0.0
+            else:
+                p = p / tot
+                c = float((p * np.cos(2.0 * theta_bank)).sum())
+                s = float((p * np.sin(2.0 * theta_bank)).sum())
+                coh = float(min(1.0, math.hypot(c, s)))
+                theta_c = float(0.5 * math.atan2(s, c)) % math.pi
+            #: [M58 / PART 2b, F4] the node's own CHROMATIC orientation and coherence, read
+            #: exactly as the luminance ones but from the chromatic tensor at the same cell.
+            coh_c, theta_c_c = 0.0, 0.0
+            if energy_chroma is not None:
+                q_c = np.maximum(theta_marg_c[:, y, x].astype(np.float64), 0.0)
+                tot_c = float(q_c.sum())
+                if tot_c > 1e-12:
+                    q_c = q_c / tot_c
+                    cc = float((q_c * np.cos(2.0 * theta_bank)).sum())
+                    ss = float((q_c * np.sin(2.0 * theta_bank)).sum())
+                    coh_c = float(min(1.0, math.hypot(cc, ss)))
+                    theta_c_c = float(0.5 * math.atan2(ss, cc)) % math.pi
+            vals = (
+                float(theta_c),                                  # theta        (rad, axial)
+                float(coh),                                      # coh          (0..1)
+                _norm01(float(activity[y, x])),                  # energy       (Weber contrast)
+                _norm01(float(lum_s[y, x])),                     # lum          (0..1)
+                float(np.clip(rg_s[y, x], -1.0, 1.0)),           # rg           (-1..1)
+                float(np.clip(by_s[y, x], -1.0, 1.0)),           # by           (-1..1)
+                _norm01(float(np.log2(max(sigma, 1e-3)) / 5.0)),  # sigma        (log2 px over 2^5)
+            )
+            nodes.append(DenseNode(
+                x=float(x), y=float(y), scale_index=isf, sigma_px=float(sigma),
+                support_px=float(max(1.5, 1.5 * sigma)),
+                activity=float(activity[y, x]),
+                slots=_quantise_slots(vals), values=vals,
+                #: NO MEASUREMENT is `None`, not a zero: with the chromatic bank off there is no
+                #: chromatic orientation to report, and (0.0, 0.0) would claim there is one at
+                #: angle zero with no coherence -- an unmeasured slot pretending to be a value.
+                chroma=((float(theta_c_c), float(coh_c))
+                        if energy_chroma is not None else None)))
+        maps[f"activity_{isf}"] = activity
+        maps[f"activity_lum_{isf}"] = act_lum.astype(np.float32)
+        maps[f"activity_col_{isf}"] = act_col.astype(np.float32)
+        maps[f"mask_{isf}"] = mask
+        stats["scales"].append({
+            "scale_index": isf, "sigma_px": round(float(sigma), 3),
+            "n_nodes": int(mask.sum()),
+            "activity_mean": round(float(activity.mean()), 6),
+            "activity_max": round(float(activity.max()), 6),
+            "mask_frac": round(float(mask.mean()), 6),
+        })
+
+    nodes.sort(key=lambda n: (int(n.scale_index), float(n.y), float(n.x)))
+    stats["n_nodes"] = len(nodes)
+    return DenseField(nodes=tuple(nodes), maps=maps, stats=stats)
+
+
+def _norm_planes_lum(lum: Any) -> np.ndarray:
+    """Luminance onto [0, 1]: `planes_from_rgb` already adapts, but a caller's plane
+    may be 0..255.  The bank is scale-free, yet the Weber denominator is not: one
+    convention keeps `_WEBER_EPS` meaningful."""
+    a = np.asarray(lum, dtype=np.float32)
+    if float(a.max()) > 1.5:
+        a = a / 255.0
+    return np.clip(a, 0.0, 1.0).astype(np.float32)
+
+
+def bank_sigma(bank: Any, isf: int) -> float:
+    """The sigma, in px, of the bank's filters at one scale index."""
+    import contracts._text as P
+    sf = float(np.asarray(bank.sf, dtype=float)[int(isf)])
+    return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
+
+
+def _quantise_slots(values: Sequence[float]) -> Tuple[float, ...]:
+    """The bins path: each value through its slot's own quantiser, by NAME."""
+    import contracts.registries as R
+    spec = R.POPULATION_SLOTS.get(DENSE_CLASS, ())
+    if len(spec) != len(values):
+        raise ValueError("DENSE_FIELD slot layout disagrees with the emitter "
+                         "(%d slots registered, %d measured)" % (len(spec), len(values)))
+    return tuple(float(R.quantise(s, float(v))) for s, v in zip(spec, values))
+
+
+# ---------------------------------------------------------------------------
+# MEASUREMENTS (B4, B5) -- in the module, not in a harness, so a test can hold them
+# ---------------------------------------------------------------------------
+def coverage(field_: DenseField, shape: Tuple[int, int],
+             support_of: Optional[Any] = None) -> float:
+    """The share of the frame inside SOME node's support.
+
+    A support is a disc of radius `support_px` around the node; the union is
+    computed on the pixel grid.  Reported over the whole frame, which is the
+    conservative denominator (the object does not fill it).
+    """
+    h, w = int(shape[0]), int(shape[1])
+    cover = np.zeros((h, w), dtype=bool)
+    yy, xx = np.mgrid[0:h, 0:w]
+    for n in field_.nodes:
+        r = float(n.support_px if support_of is None else support_of(n))
+        cover |= ((yy - n.y) ** 2 + (xx - n.x) ** 2) <= r * r
+    return float(cover.mean())
+
+
+def object_mask(rgb: Any, tol: float = 18.0) -> np.ndarray:
+    """A BACKGROUND mask for the coverage measurement -- not a segmenter.
+
+    ETH-80's objects sit on a near-uniform background, so "object" for a COVERAGE
+    REPORT is "pixel differs from the frame's border colour by more than `tol`".
+    Nothing mints a node from this mask: the field is a threshold on the local
+    difference, independent of what an object is.  It exists because B4 asks for
+    the share of OBJECT pixels covered, and that question needs a denominator.
+    """
+    img = np.asarray(rgb, dtype=np.float32)
+    if img.ndim == 2:
+        img = np.stack([img] * 3, axis=-1)
+    border = np.concatenate([img[0, :, :3], img[-1, :, :3],
+                             img[:, 0, :3], img[:, -1, :3]], axis=0)
+    bg = np.median(border, axis=0)
+    d = np.abs(img[..., :3] - bg[None, None, :]).max(axis=-1)
+    m = d > float(tol)
+    if m.mean() < 0.02:                      # a frame whose border is not background
+        m = d > float(np.percentile(d, 75.0))
+    return m
+
+
+def object_coverage(field_: DenseField, rgb: Any) -> float:
+    """The share of OBJECT pixels inside some node's support (B4)."""
+    img = np.asarray(rgb)
+    h, w = int(img.shape[0]), int(img.shape[1])
+    mask = object_mask(img)
+    if not mask.any():
+        return float("nan")
+    cover = np.zeros((h, w), dtype=bool)
+    yy, xx = np.mgrid[0:h, 0:w]
+    for n in field_.nodes:
+        cover |= ((yy - n.y) ** 2 + (xx - n.x) ** 2) <= float(n.support_px) ** 2
+    return float((cover & mask).sum()) / float(mask.sum())
+
+
+def content_variation(rgb: Any) -> float:
+    """A measure of the IMAGE's own content variation, for B4's correlation.
+
+    The mean absolute Laplacian of the luminance, in [0, 1]: a uniform frame is 0,
+    a textured one is large.  Computed from the pixels, independent of the field,
+    so it is a genuine external regressor rather than a restatement of the node
+    count.
+    """
+    from scipy.ndimage import laplace
+    lum = _norm_planes_lum(_planes(rgb)["lum"])
+    return float(np.abs(laplace(lum, mode="reflect")).mean())
+
+
+def content_matrix(field_: DenseField) -> np.ndarray:
+    """The nodes' measured (pre-quantisation) content, one row per node."""
+    if not field_.nodes:
+        return np.zeros((0, 0), dtype=float)
+    return np.asarray([n.values for n in field_.nodes], dtype=float)
+
+
+def _axial_features(M: np.ndarray, idx: np.ndarray) -> np.ndarray:
+    """The measured content of the matched rows, with the axial angle as its two components.
+
+    [M40 / item 6] THE COHERENCE COLUMN IS KEPT.  The node's content is, in slot order,
+    `(theta, coh, energy, lum, rg, by, sigma)`; the function replaced theta with its two axial
+    components and then took `X[:, 2:]`, which silently DROPPED `coh` -- the one column that says
+    how well-defined the orientation is, i.e. exactly the column an axial comparison depends on.
+    The content vector is now `(cos 2theta, sin 2theta, coh, energy, lum, rg, by, sigma)`.
+    """
+    X = np.asarray(M[idx], dtype=float).copy()
+    th = X[:, 0]
+    return np.concatenate([np.stack([np.cos(2.0 * th), np.sin(2.0 * th)], axis=1),
+                           X[:, 1:]], axis=1)
+
+
+def stability(fa: DenseField, fb: DenseField,
+              radius_px: float = 6.0) -> Dict[str, float]:
+    """B5: how stable is a dense node's CONTENT across two views, position aside?
+
+    For every node of `fa`, the nearest node of `fb` is found within `radius_px`
+    (a POSITIONAL match; no identity is claimed).  Content stability is the
+    Pearson correlation, over the matched pairs, of the two views' standardised
+    content vectors -- each column z-scored over the pairs so no slot dominates,
+    the axial angle carried as cos/sin(2*theta).  Positional stability is the mean
+    match distance in px.  Position instability with content stability is the
+    EXPECTED result: a dense node is carried by its place, not by its coordinates.
+    """
+    if not fa.nodes or not fb.nodes:
+        return {"n_pairs": 0, "content_r": float("nan"), "mean_dist_px": float("nan")}
+    A = content_matrix(fa)
+    B = content_matrix(fb)
+    posB = np.asarray([(n.x, n.y) for n in fb.nodes], dtype=float)
+    pairs: List[Tuple[int, int, float]] = []
+    for i, n in enumerate(fa.nodes):
+        d = np.hypot(posB[:, 0] - n.x, posB[:, 1] - n.y)
+        j = int(np.argmin(d))
+        if float(d[j]) <= float(radius_px):
+            pairs.append((i, j, float(d[j])))
+    if len(pairs) < 3:
+        return {"n_pairs": len(pairs), "content_r": float("nan"),
+                "mean_dist_px": float(np.mean([p[2] for p in pairs]) if pairs else float("nan"))}
+    ia = np.asarray([p[0] for p in pairs], dtype=int)
+    ib = np.asarray([p[1] for p in pairs], dtype=int)
+    Xa = _axial_features(A, ia)
+    Xb = _axial_features(B, ib)
+    mu_a, sd_a = Xa.mean(axis=0), Xa.std(axis=0)
+    mu_b, sd_b = Xb.mean(axis=0), Xb.std(axis=0)
+    sd_a = np.where(sd_a < 1e-9, 1.0, sd_a)
+    sd_b = np.where(sd_b < 1e-9, 1.0, sd_b)
+    Za = ((Xa - mu_a) / sd_a).ravel()
+    Zb = ((Xb - mu_b) / sd_b).ravel()
+    r = float(np.corrcoef(Za, Zb)[0, 1]) if Za.std() > 1e-12 and Zb.std() > 1e-12 else float("nan")
+    return {"n_pairs": len(pairs), "content_r": r,
+            "mean_dist_px": float(np.mean([p[2] for p in pairs]))}
+
+
+def selftest_contrast() -> Dict[str, Any]:
+    """B4's own fixture: a uniform patch must produce (almost) nothing, texture must.
+
+    Returns the node counts on four synthetic 128x128 frames so a test can assert
+    the field is content-driven rather than a lattice.
+    """
+    rng = np.random.default_rng(20261118)
+    h = w = 128
+    yy, xx = np.mgrid[0:h, 0:w]
+    out: Dict[str, Any] = {}
+    uniform = np.full((h, w, 3), 128.0, dtype=np.float32)
+    gradient = np.clip(60.0 + 120.0 * (xx / float(w)), 0, 255)[..., None] * np.ones(3)
+    noise = np.clip(128.0 + rng.normal(0, 40, (h, w, 3)), 0, 255)
+    grating = (128.0 + 60.0 * np.sin(2 * np.pi * xx / 6.0))[..., None] * np.ones(3)
+    for name, im in (("uniform", uniform), ("gradient", gradient),
+                     ("noise", noise), ("grating", grating)):
+        f = dense_field(im.astype(np.uint8))
+        out[name] = {"n_nodes": len(f.nodes), "coverage": round(coverage(f, (h, w)), 4)}
+    return out
+
+
+if __name__ == "__main__":  # pragma: no cover - a manual probe
+    import json
+    import sys
+    from PIL import Image
+    p = sys.argv[1] if len(sys.argv) > 1 else "data/ETH-80-master/1/1/apple1-035-045.png"
+    rgb = np.asarray(Image.open(p).convert("RGB"), dtype=np.uint8)
+    f = dense_field(rgb)
+    print(json.dumps({"nodes": len(f.nodes), "stats": f.stats,
+                      "coverage": coverage(f, rgb.shape[:2])}, indent=1))
+
+```
+
+### `fixed_features/noise_floor.py:1-47`
+
+```python
+"""perception/noise_floor.py -- the ONE robust noise-floor statistic.
+
+[U30 R-D3] Every energy gate in the front end must answer the question
+"is this reading distinguishable from this channel's own background, this
+frame?" with the SAME statistic, measured on this frame, instead of a
+global constant.
+
+    med   = median(x)              (the channel's own central level)
+    MAD   = median(|x - med|)      (raw median absolute deviation)
+    floor = med + k * MAD          (a reading is evidence only above this)
+
+`k` is recorded by the caller in parameters (k=3 for the endstop
+energy gate; k_emit for the per-channel emission gates) — it is never a
+free constant inside a gate.
+
+`mad` is the RAW median absolute deviation, deliberately not the
+1.4826*sigma-consistent normalisation: the statistic is a floor for
+gating, not an estimator of sigma, and multiplying by a constant that
+assumes Gaussianity would pretend the frame's noise is Gaussian when it
+is measured, not assumed.
+
+The function is total: empty / all-NaN / degenerate inputs return
+(0.0, 0.0, 0.0) so a caller that has not inspected the return can still
+clamp harmlessly — but callers SHOULD short-circuit on empty input.
+Non-finite values are excluded from the statistics; if any finite value
+remains, it is used.
+"""
+from __future__ import annotations
+
+from typing import Tuple
+
+import numpy as np
+
+
+def measured_floor(x: np.ndarray, k: float) -> Tuple[float, float, float]:
+    """Return (med, mad, floor) for the finite values in `x`.
+
+    floor = med + k * mad.  All three are 0.0 for empty / all-NaN /
+    degenerate input.
+    """
+    a = np.asarray(x, dtype=np.float64).ravel()
+    a = a[np.isfinite(a)]
+    if a.size == 0:
+        return 0.0, 0.0, 0.0
+    med = float(np.median(a))
+    mad = float(np.median(np.abs(a - med)))
+    return med, mad, med + float(k) * mad
+
+```
+
+### `fixed_features/observation.py:1-205`
+
+```python
+"""Observation geometry, V1 suppression, and bound graph readout."""
+from __future__ import annotations
+
+import itertools
+import math
+from collections import defaultdict
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Set, Tuple
+
+import contracts._text as P
+from contracts.graph_types import Subgraph, anchor_positions_for, edge_params_for
+from contracts.hashing import _detection_sort_key, hash_64
+from contracts.place_key import sig_hash_of
+from contracts.spatial import _pos_dist
+from contracts.types import Detection, EdgeType, TypedSignature, serialize_detection
+
+
+# =============================================================================
+# [PHASE B] B.4 SURROUND SUPPRESSION
+# =============================================================================
+
+
+
+
+def _anchor_pos(
+    anchor: Any,
+    anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
+) -> Optional[Tuple[float, ...]]:
+    if not anchor_positions:
+        return None
+    return anchor_positions.get(anchor)
+
+
+
+
+def surround_suppress(
+    dets: FrozenSet[Detection],
+    anchor_positions: Dict[Any, Tuple[float, ...]],
+    extraction_scale: float,
+) -> FrozenSet[Detection]:
+    """B.4 non-max suppression of near-duplicate V1 detections.
+
+    Within one lens type, a detection is dropped when a strictly higher
+    scoring detection sits within KAPPA_SURROUND_SUPPRESS * extraction_scale
+    and is at least as similar (THETA_SURROUND_SUPPRESS).
+
+    [PHASE B] Step 4. The neighbourhood radius is a multiple of the
+    extraction quantum, NOT an absolute length: the draft's absolute 1.5
+    was in grid-cell units while anchor_positions is in pixels/meters, so
+    on the Phase-A grid (min anchor separation 32px) it suppressed nothing
+    at all. A non-positive extraction_scale means the observation exposes
+    no region radii, so there is no metric neighbourhood to work in and
+    the set passes through untouched.
+    """
+    if not anchor_positions:
+        return dets
+    if extraction_scale <= 0.0:
+        return dets
+    sample_pos = next(iter(anchor_positions.values()), None)
+    if sample_pos is None:
+        return dets
+    dims = min(3, len(sample_pos))
+    if any(len(p) < dims for p in anchor_positions.values()):
+        return dets
+    radius = P.KAPPA_SURROUND_SUPPRESS * extraction_scale
+    by_k: Dict[str, List[Detection]] = defaultdict(list)
+    for d in sorted(dets, key=_detection_sort_key):
+        by_k[d.k].append(d)
+    kept: Set[Detection] = set()
+    for k, group in sorted(by_k.items()):
+        group_sorted = sorted(
+            group, key=lambda d: (-d.z, hash_64(serialize_detection(d)))
+        )
+        grid: Dict[
+            Tuple[int, ...],
+            List[Tuple[TypedSignature, Tuple[float, ...]]],
+        ] = defaultdict(list)
+        cell_size = radius
+        for d in group_sorted:
+            pos = _anchor_pos(d.alpha, anchor_positions)
+            if pos is None:
+                kept.add(d)
+                continue
+            cell = tuple(
+                int(math.floor(pos[i] / cell_size)) for i in range(dims)
+            )
+            suppressed = False
+            for off in itertools.product((-1, 0, 1), repeat=dims):
+                nc = tuple(cell[i] + off[i] for i in range(dims))
+                for (other_sig, other_pos) in grid.get(nc, ()):
+                    if _pos_dist(pos, other_pos) < radius:
+                        if (
+                            d.sigma.similarity(other_sig)
+                            >= P.THETA_SURROUND_SUPPRESS
+                        ):
+                            suppressed = True
+                            break
+                if suppressed:
+                    break
+            if not suppressed:
+                kept.add(d)
+                grid[cell].append((d.sigma, pos))
+    return frozenset(kept)
+
+
+def derive_anchor_positions(observation):
+    """Image anchor coordinates, including subpixel Gabor positions."""
+    anchor_positions = observation.get_positions()
+    # [MISSION 6] THE WRITER FIX.
+    #
+    # Everything above is the observation's own map: region index ->
+    # region CENTROID.  That map is what the binder reads, so every
+    # tiling lens bound its node to a centroid no matter what its cell
+    # had measured.  Under the dark flag the Gabor place of each region
+    # replaces the centroid it was standing in for; regions the front end
+    # can place keep their entry exactly, so flag-off is bit-identical.
+    if bool(getattr(P, "FE_SUBPIXEL_GABOR_ANCHOR", False)):
+        try:
+            from fixed_features.base import gabor_place_positions
+            anchor_positions.update(
+                gabor_place_positions(observation, anchor_positions))
+        except Exception:
+            pass
+    return anchor_positions
+
+def derive_extraction_scale(observation) -> float:
+    """Extraction quantum (median region radius), 0.0 if unavailable."""
+    extraction_scale = 0.0
+    _es_getter = getattr(observation, "get_extraction_scale", None)
+    if callable(_es_getter):
+        try:
+            extraction_scale = float(_es_getter() or 0.0)
+        except (TypeError, ValueError):
+            extraction_scale = 0.0
+    return extraction_scale
+
+def make_signature_provider(
+    concept_graph: Any,
+) -> Callable[[int], Optional[Tuple[str, Any]]]:
+    """Return a callable `(nid) -> Optional[(lens_type, TypedSignature)]`.
+
+    Reads from the D1 pattern-node signature store. Returns None for
+    unknown or signature-less nodes.
+
+    The returned tuple's second element is the raw TypedSignature object
+    from the graph's store — it is not copied. Callers must not mutate it;
+    TypedSignature is a frozen dataclass, so mutability is already
+    prevented by construction.
+    """
+
+    def _provider(nid: int) -> Optional[Tuple[str, Any]]:
+        key = concept_graph.get_pattern_node_signature(nid)
+        if key is None:
+            return None
+        sig = concept_graph.get_pattern_node_full_signature(nid)
+        if sig is None:
+            return None
+        return (key[0], sig)
+
+    return _provider
+
+
+def observed_subgraph(cg: Any, detections: Set[Detection]) -> Subgraph:
+    """Read the induced graph of the detections bound on this presentation."""
+    nodes: Set[int] = set()
+    lookup = getattr(cg, "get_pattern_node_id", None)
+    for d in detections:
+        if callable(lookup):
+            nid = lookup(d.k, sig_hash_of(d))
+        else:
+            # Consolidated fallback: ConceptGraph's key→id index.
+            # Flagged for concept_graph.py to expose the public
+            # accessor (module-boundary rule §1.10.3).
+            nid = cg._pattern_node_id_by_key.get(  # noqa: SLF001
+                (d.k, sig_hash_of(d))
+            )
+        if nid is not None:
+            nodes.add(nid)
+
+    edges: Set[Tuple[int, int, EdgeType]] = set()
+    for nid in nodes:
+        for edge in cg.get_outgoing_edges(nid):
+            if edge.child in nodes:
+                edges.add((edge.parent, edge.child, edge.edge_type))
+        for edge in cg.get_incoming_edges(nid):
+            if edge.parent in nodes:
+                edges.add((edge.parent, edge.child, edge.edge_type))
+
+    return Subgraph(
+        nodes=frozenset(nodes),
+        edges=frozenset(edges),
+        # Preserve current writer signal for downstream family selection,
+        # including newly observed edges whose EMA has not yet committed.
+        weights={e: max(float(cg.edges[e].weight),
+                        float(cg.edges[e].pending_signal))
+                 for e in edges if e in cg.edges},
+        # [Pass 24] Populate edge_params from the concept graph's edge
+        # store. Without this, _mcs_accumulate's graded edge matching
+        # never fires: qp/cp are both None and param_sim falls through
+        # to the ungraded default for every edge, so the graded path is
+        # silently inert rather than raising.
+        edge_params=edge_params_for(cg, edges),
+        anchor_of_node=anchor_positions_for(
+            nodes, cg.pattern_node_position
+        ),
+    )
 
 ```

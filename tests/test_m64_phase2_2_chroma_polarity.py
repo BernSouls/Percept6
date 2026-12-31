@@ -24,7 +24,7 @@ def _field_simple(h=8, w=8):
 def test_polarity_uses_rich_summary_before_field():
     """The rich path (get_gabor_responses) is called even when the
     field is available."""
-    from mechanisms.fixed_features.base import PolarityLens
+    from fixed_features.base import PolarityLens
     obs = _MockObs(_field_simple())
     lens = PolarityLens()
     anchors = {0: (3.0, 3.0)}

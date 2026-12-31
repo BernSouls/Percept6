@@ -224,17 +224,17 @@ import numpy as np
 from PIL import Image
 from dataclasses import replace as _replace
 
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.similarity_scoring.calibration as CAL
-from mechanisms.channels_placemap.continuity import build_channel_geometries
-from mechanisms.motion_ego_rigidity.dorsal import Depth
-from mechanisms.similarity_scoring.pipeline import StoredObject
-from mechanisms.similarity_scoring.recognition import ViewGraph
-import mechanisms.geometry_3d.verify3d as V3
-from mechanisms.similarity_scoring.correspondence import match_pair, NoCorrespondence
-from mechanisms.orchestrator.runner import Stage1Runner
-from mechanisms.motion_ego_rigidity.deform import fit_similarity_2d
+import fixed_features.frontend as frontend
+import channels_placemap.placemap as PM
+import similarity_scoring.calibration as CAL
+from channels_placemap.continuity import build_channel_geometries
+from motion_ego_rigidity.dorsal import Depth
+from similarity_scoring.pipeline import StoredObject
+from similarity_scoring.recognition import ViewGraph
+import geometry_3d.verify3d as V3
+from similarity_scoring.correspondence import match_pair, NoCorrespondence
+from orchestrator.runner import Stage1Runner
+from motion_ego_rigidity.deform import fit_similarity_2d
 
 
 def profile():

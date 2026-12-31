@@ -1,4 +1,4 @@
-### `mechanisms/channels_placemap/placemap_readouts.py:1-1231`
+### `channels_placemap/placemap_readouts.py:1-1231`
 
 ```python
 """Per-place channel readouts for the place map (extracted Step 3).
@@ -14,11 +14,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.contracts.contracts as CT
-from mechanisms.contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
-from mechanisms.channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from mechanisms.channels_placemap.placemap_v2_precompute import V2_LOG_EPS, _snr_valid_mask
+import fixed_features.frontend as frontend
+import contracts.contracts as CT
+from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
+from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
+from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, _snr_valid_mask
 
 def _family(class_name: str) -> str:
     return _FAMILY_BY_CLASS.get(str(class_name).upper(), "sample")
@@ -84,7 +84,7 @@ def smoothed_grey_grad(img, support_r):
     Returns ``(grey, log_sm, gx, gy, grad_mag)``.
     """
     from scipy.ndimage import gaussian_filter
-    from mechanisms.fixed_features.filters import linear_grey
+    from fixed_features.filters import linear_grey
     grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
     sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
     log_g = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
@@ -1235,7 +1235,7 @@ def _pooled_chroma_orientation(chroma_grad, xs, ys, valid_col=None
 
 ```
 
-### `mechanisms/channels_placemap/placemap_v2_precompute.py:1-546`
+### `channels_placemap/placemap_v2_precompute.py:1-546`
 
 ```python
 """v2 precompute planes for the place map (extracted Step 3).
@@ -1252,9 +1252,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.contracts.contracts as CT
-from mechanisms.contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
+import fixed_features.frontend as frontend
+import contracts.contracts as CT
+from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
 
 TWO_PI = 2.0 * math.pi
 
@@ -1415,7 +1415,7 @@ def _snr_valid_mask(grey, rgb=None):
     black / clipped highlights / noisy ultra-dark pixels abstain."""
     g = np.asarray(grey, dtype=np.float64)
     if rgb is not None:
-        from mechanisms.fixed_features.filters import srgb_to_linear
+        from fixed_features.filters import srgb_to_linear
         arr = np.asarray(rgb, dtype=np.float64)
         if arr.ndim == 3 and arr.shape[-1] >= 3:
             a = arr[..., :3]
@@ -1505,7 +1505,7 @@ def _lab_from_linear(lin: np.ndarray
     already linearized (`colour_fields`, `_view_precompute`) do not
     re-linearize (and re-estimate gains) on the border-illuminant
     path."""
-    from mechanisms.fixed_features.filters import M_srgb_to_xyz
+    from fixed_features.filters import M_srgb_to_xyz
     xyz = lin @ M_srgb_to_xyz.T
     wp = np.array([0.95047, 1.0, 1.08883])
     t = xyz / wp
@@ -1528,7 +1528,7 @@ def _illuminant_valid_mask(lin: np.ndarray) -> np.ndarray:
     former max-channel-only `_gvalid`, which admitted saturated
     dark pixels (one bright channel, luminance below the shadow
     floor) into the illuminant estimate."""
-    from mechanisms.fixed_features.filters import BT709_Y
+    from fixed_features.filters import BT709_Y
     grey_lin = lin @ np.asarray(BT709_Y, dtype=np.float64)
     return ((grey_lin > V2_SHADOW_MIN)
             & (lin.max(axis=-1) < V2_CLIP_MAX))
@@ -1555,7 +1555,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
     """
     a = _rgb01(rgb)
-    from mechanisms.fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
+    from fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
 
     lin = srgb_to_linear(a)
     if grey_world:
@@ -1597,7 +1597,7 @@ def colour_fields(rgb: np.ndarray, mode: str) -> Tuple[np.ndarray, np.ndarray, n
         #: linearization shared by gate Lab, gain estimation and the
         #: gained conversion (formerly `_rgb_to_lab` ran twice and
         #: re-estimated gains under its own max-channel-only mask).
-        from mechanisms.fixed_features.filters import srgb_to_linear as _s2l
+        from fixed_features.filters import srgb_to_linear as _s2l
         _lin = _s2l(_rgb01(arr))
         _valid = _illuminant_valid_mask(_lin)
         L0, A0, B0 = _lab_from_linear(_lin)
@@ -1610,7 +1610,7 @@ def colour_fields(rgb: np.ndarray, mode: str) -> Tuple[np.ndarray, np.ndarray, n
     if mode in ("none", "grey_world"):
         return _rgb_to_lab(rgb, grey_world=(mode == "grey_world"))
     if mode == "retinex":
-        from mechanisms.fixed_features.filters import compute_opponent_retinex
+        from fixed_features.filters import compute_opponent_retinex
 
         ret = compute_opponent_retinex(rgb)
         return ((np.asarray(ret["lum_comp"], dtype=np.float64) + 1.0) * 50.0,
@@ -1787,19 +1787,19 @@ def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
 
 ```
 
-### `mechanisms/contracts/contracts.py:26-26` — const `CHANNELS`
+### `contracts/contracts.py:26-26` — const `CHANNELS`
 
 ```python
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `mechanisms/contracts/contracts.py:38-38` — const `COLOUR_CONSTANCY_MODES`
+### `contracts/contracts.py:38-38` — const `COLOUR_CONSTANCY_MODES`
 
 ```python
 COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
 ```
 
-### `mechanisms/contracts/contracts.py:556-602` — class `ChannelGeometry`
+### `contracts/contracts.py:556-602` — class `ChannelGeometry`
 
 ```python
 class ChannelGeometry:
@@ -1851,7 +1851,7 @@ class ChannelGeometry:
                    edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
 ```
 
-### `mechanisms/contracts/contracts.py:502-552` — class `GeometryEdge`
+### `contracts/contracts.py:502-552` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -1907,19 +1907,19 @@ class GeometryEdge:
                    extra=tuple(tuple(p) for p in d.get("extra", ())))
 ```
 
-### `mechanisms/contracts/contracts.py:46-46` — const `KERNEL_MODE`
+### `contracts/contracts.py:46-46` — const `KERNEL_MODE`
 
 ```python
 KERNEL_MODE: str = "per_dim"
 ```
 
-### `mechanisms/contracts/contracts.py:45-45` — const `KERNEL_MODES`
+### `contracts/contracts.py:45-45` — const `KERNEL_MODES`
 
 ```python
 KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
 ```
 
-### `mechanisms/contracts/contracts.py:328-447` — class `Place`
+### `contracts/contracts.py:328-447` — class `Place`
 
 ```python
 class Place:
@@ -2044,7 +2044,7 @@ class Place:
                                     (d.get("edge_flags") or ())))
 ```
 
-### `mechanisms/contracts/contracts.py:770-856` — class `PlaceMap`
+### `contracts/contracts.py:770-856` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -2136,7 +2136,7 @@ class PlaceMap:
                    colour_constancy=d.get("colour_constancy", "none"))
 ```
 
-### `mechanisms/contracts/contracts.py:451-498` — class `PlaceReadouts`
+### `contracts/contracts.py:451-498` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -2189,13 +2189,13 @@ class PlaceReadouts:
         return out
 ```
 
-### `mechanisms/contracts/contracts.py:86-86` — const `READOUT_DIMS`
+### `contracts/contracts.py:86-86` — const `READOUT_DIMS`
 
 ```python
 READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
 ```
 
-### `mechanisms/contracts/contracts.py:138-158` — const `READOUT_SCALES`
+### `contracts/contracts.py:138-158` — const `READOUT_SCALES`
 
 ```python
 READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
@@ -2221,7 +2221,7 @@ READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
 }
 ```
 
-### `mechanisms/contracts/contracts.py:232-234` — const `READOUT_TEMPERATURE`
+### `contracts/contracts.py:232-234` — const `READOUT_TEMPERATURE`
 
 ```python
 READOUT_TEMPERATURE: Dict[str, float] = {
@@ -2229,13 +2229,13 @@ READOUT_TEMPERATURE: Dict[str, float] = {
 }
 ```
 
-### `mechanisms/fixed_features/filters.py:205-205` — const `BT709_Y`
+### `fixed_features/filters.py:205-205` — const `BT709_Y`
 
 ```python
 BT709_Y = np.array([0.2126, 0.7152, 0.0722], dtype=np.float64)
 ```
 
-### `mechanisms/fixed_features/filters.py:181-185` — const `M_srgb_to_xyz`
+### `fixed_features/filters.py:181-185` — const `M_srgb_to_xyz`
 
 ```python
 M_srgb_to_xyz = np.array([
@@ -2245,7 +2245,7 @@ M_srgb_to_xyz = np.array([
 ], dtype=np.float64)
 ```
 
-### `mechanisms/fixed_features/filters.py:244-319` — def `compute_opponent_retinex`
+### `fixed_features/filters.py:244-319` — def `compute_opponent_retinex`
 
 ```python
 def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0) -> dict:
@@ -2326,7 +2326,7 @@ def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0)
     }
 ```
 
-### `mechanisms/fixed_features/filters.py:208-241` — def `linear_grey`
+### `fixed_features/filters.py:208-241` — def `linear_grey`
 
 ```python
 def linear_grey(rgb: np.ndarray) -> np.ndarray:
@@ -2355,7 +2355,7 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
             #: reading.  "lstar" is the perceptual (CIE L*, on the 0..1 scale) reading, declared
             #: here so arm D of the read is one flag and not a second copy of this function.
             #: Nothing runs it before step 7: the pinned scores are measured under "linear".
-            import mechanisms.contracts._text as _P
+            import contracts._text as _P
             if str(getattr(_P, "GREY_FORM", "linear")).lower() in ("lstar", "l*"):
                 y = np.where(y > 216.0 / 24389.0,
                              116.0 * np.cbrt(y) - 16.0,
@@ -2365,10 +2365,26 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
     return srgb_to_linear(a).astype(np.float32)
 ```
 
-### `mechanisms/fixed_features/filters.py:193-195` — def `srgb_to_linear`
+### `fixed_features/filters.py:193-195` — def `srgb_to_linear`
 
 ```python
 def srgb_to_linear(c: np.ndarray) -> np.ndarray:
     """Gamma-decode sRGB to linear RGB."""
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+```
+
+### `fixed_features/frontend.py:75-85` — def `load_view`
+
+```python
+def load_view(path: str | Path, size: int | None = None) -> ViewInput:
+    """Read graph evidence and dense measurements from the same RGB input.
+
+    [Build P] `size` forwards to `load_fields` (see there); the
+    image graph is built from the same (possibly resized) pixels,
+    so graph anchors share the fields' frame."""
+    fields = load_fields(path, size=size)
+    graph = get_or_build(fields.image)
+    if P.VIEWGRAPH_DROP_CLASSES:
+        graph = without_classes(graph, P.VIEWGRAPH_DROP_CLASSES)
+    return ViewInput(fields, graph)
 ```

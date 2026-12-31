@@ -21,16 +21,16 @@ import types
 import numpy as np
 import pytest
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as C
-import mechanisms.channels_placemap.continuity as CT
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.similarity_scoring.motifs as MO
-from mechanisms.similarity_scoring.correspondence_proposals import _proposal_matrix, _vote_conflict
-from mechanisms.similarity_scoring.correspondence_score import _extra_agreement
-from mechanisms.channels_placemap.placemap_readouts import surface_activity_map
-from mechanisms.channels_placemap.placemap_v2_precompute import _border_illuminant_gains, _rgb_to_lab, _view_precompute
+from contracts.contracts import CHANNELS
+import contracts.contracts as C
+import channels_placemap.continuity as CT
+import similarity_scoring.correspondence as COR
+import channels_placemap.placemap as PM
+import similarity_scoring.motifs as MO
+from similarity_scoring.correspondence_proposals import _proposal_matrix, _vote_conflict
+from similarity_scoring.correspondence_score import _extra_agreement
+from channels_placemap.placemap_readouts import surface_activity_map
+from channels_placemap.placemap_v2_precompute import _border_illuminant_gains, _rgb_to_lab, _view_precompute
 
 
 # ------------------------------------------------------------------ #1
@@ -109,7 +109,7 @@ def test_bent_beam_arc_not_beaten_by_s_bend():
     Measured values (wl=8, R=119.8): arc 18.8865 > S-bend 18.8739 at
     authoring time; if the offset sign were flipped the S-bend would win
     and this pin would catch it."""
-    from perception import contour_field as CF
+    from contours_ownership import contour_field as CF
 
     def make_channels(pts, H, W, n_theta=12):
         ch = np.zeros((n_theta, H, W), dtype=np.float32)
@@ -168,7 +168,7 @@ def test_bent_beam_arc_not_beaten_by_s_bend():
 
 # ------------------------------------------------------------------ #5
 def test_dense_field_luminance_orientation_is_chroma_free():
-    import mechanisms.fixed_features.local_difference as LD
+    import fixed_features.local_difference as LD
     h = w = 40
     # isoluminant red/green vertical stripes: luminance ~flat, chroma step
     img = np.zeros((h, w, 3), dtype=np.uint8)
@@ -308,7 +308,7 @@ def test_pc_eval_motif_llr_symmetric_pairing():
 # ------------------------------------------------------------------ #10
 def test_w_cross_has_no_w_th_factor():
     import inspect
-    from perception import contour_field as CF
+    from contours_ownership import contour_field as CF
     src = inspect.getsource(CF.divisive_normalize)
     assert "w_th * (1.0 - w_co)" not in src
     assert "(1.0 - w_co)" in src
@@ -316,14 +316,14 @@ def test_w_cross_has_no_w_th_factor():
 
 def test_field_cache_key_uses_all_triple_components():
     import inspect
-    from perception import contour_field as CF
+    from contours_ownership import contour_field as CF
     src = inspect.getsource(CF.field_from_luminance)
     assert "for comp in v1_triple" in src
 
 
 # ------------------------------------------------------------------ #11
 def test_color_constancy_linear_light_and_scale_unified():
-    import mechanisms.fixed_features.filters as F
+    import fixed_features.filters as F
     # identical content as uint8, float255, float01 -> identical output
     rgb = np.array([[[200, 80, 60], [120, 90, 70]],
                     [[60, 50, 200], [240, 230, 220]]], dtype=np.uint8)
@@ -361,7 +361,7 @@ def test_motif_similarity_v1_and_fails_loud_on_mixed():
         MO.motif_similarity(m1, m3)
 
 def test_bundle3d_accepts_v1_rejects_v2():
-    from mechanisms.geometry_3d.bundle3d import PlaceBundle3D
+    from geometry_3d.bundle3d import PlaceBundle3D
 
     def mk(version):
         dims = C.readout_dims_for(version)
@@ -380,7 +380,7 @@ def test_bundle3d_accepts_v1_rejects_v2():
 
 # ------------------------------------------------------------------ #14
 def test_selective_clip_thresholds_are_linear():
-    from mechanisms.fixed_features.filters import srgb_to_linear
+    from fixed_features.filters import srgb_to_linear
     lo = float(srgb_to_linear(np.array([248.0 / 255.0]))[0])
     hi = float(srgb_to_linear(np.array([1.0]))[0])
     assert lo == pytest.approx(0.9393, abs=0.002)
@@ -390,7 +390,7 @@ def test_selective_clip_thresholds_are_linear():
 
 # ------------------------------------------------------------------ #16
 def test_texture_barrier_absolute_floor():
-    import mechanisms.enclosure.interior_field as IF
+    import enclosure.interior_field as IF
     # flat frame: gradients are float noise far below INTERIOR_EDGE_ABS_MIN
     arr = np.full((16, 16, 3), 0.5)
     out = IF._texture_orientation_barrier(arr)

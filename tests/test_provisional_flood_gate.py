@@ -26,7 +26,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from mechanisms.attention_memory.provisional_seeds import (  # noqa: E402
+from attention_memory.provisional_seeds import (  # noqa: E402
     PROVISIONAL_MASK_FRAC_MAX,
     provisional_pop_is_flood,
 )

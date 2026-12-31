@@ -31,15 +31,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.registries import ABSENT, is_absent
-from mechanisms.fixed_features.derived_common import _canonical_curvature_measurements, _signed_log_level
+from contracts.registries import ABSENT, is_absent
+from fixed_features.derived_common import _canonical_curvature_measurements, _signed_log_level
 
 X = [0.2, 0.5, 0.8]
 
 
 def test_an_empty_turn_is_absent_not_the_median_level():
     """The core assertion: no turn -> ABSENT, not level levels//2."""
-    import mechanisms.contracts._text as P
+    import contracts._text as P
     median = P.CONTOUR_SEQ_LEVELS // 2
     # pre-C4 this exact input produced a sequence of 4s
     assert _signed_log_level(0.0, P.CONTOUR_SEQ_LEVELS,
@@ -64,7 +64,7 @@ def test_a_real_turn_is_still_measured():
 
 def test_the_slot_count_is_unchanged():
     """No slot may be deleted: the arity is a contract with the registries."""
-    import mechanisms.contracts._text as P
+    import contracts._text as P
     seq, _t, _c = _canonical_curvature_measurements(
         [0, 0, 0], [0.0, 0.0, 0.0], X, True)
     assert len(seq) == P.CONTOUR_N_SEQ, (

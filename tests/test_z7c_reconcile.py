@@ -15,10 +15,10 @@ import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter as gf
 
-from mechanisms.enclosure.interior_field import interior_field
-from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MULTI, CAUSE_NONE, compute_boundary_layers
-from mechanisms.figure.figure import build_figure, seeds_from_points
-from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention, PlaceSnapshot
+from enclosure.interior_field import interior_field
+from consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MULTI, CAUSE_NONE, compute_boundary_layers
+from figure.figure import build_figure, seeds_from_points
+from attention_memory.memory_attention import AttentionConfig, MemoryAttention, PlaceSnapshot
 
 H, W = 48, 64
 

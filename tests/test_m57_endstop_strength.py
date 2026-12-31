@@ -21,7 +21,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import mechanisms.contracts._text as P
+import contracts._text as P
 
 
 def _image(size: int = 128, soft: float = 0.0) -> np.ndarray:
@@ -37,7 +37,7 @@ def _image(size: int = 128, soft: float = 0.0) -> np.ndarray:
 
 class _Observation:
     def __init__(self, img):
-        from perception.contour_field import field_from_luminance
+        from contours_ownership.contour_field import field_from_luminance
         f = field_from_luminance(np.asarray(img, dtype=np.float32))
         self._gabor_complex = f["complex"]
         self._gabor_thetas = [i * np.pi / int(f["complex"].shape[0])
@@ -47,7 +47,7 @@ class _Observation:
 
 
 def _emit(img):
-    from lenses.derived_base import EndStoppedLens
+    from fixed_features.derived_base import EndStoppedLens
     lens = EndStoppedLens()
     pos: dict = {}
     out = lens.step(0, concept_graph=None, sig_provider=None, anchor_positions=pos,
@@ -84,8 +84,8 @@ def test_two_sharpnesses_give_different_endstopped_signatures():
 # ------------------------------------------------------------------ 2. the signature
 def test_the_graded_strength_axis_separates_two_terminations_in_the_same_bin():
     """Same BIN (the lookup key), different graded strength: two placements must differ."""
-    from mechanisms.contracts.registries import population_from_values
-    from mechanisms.contracts.types import TypedSignature
+    from contracts.registries import population_from_values
+    from contracts.types import TypedSignature
     common = dict(kind="CANONICAL", class_="ENDSTOPPED", relation="LINE_TERMINATION",
                   quantized=(4.0, 2.0, 1.0, 7.0))
     a = TypedSignature(population=population_from_values(

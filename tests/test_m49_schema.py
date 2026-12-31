@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-import mechanisms.contracts.registries as R
+import contracts.registries as R
 
 #: measured at M49 / 0b, before any fix: 10 structural disagreements, all legacy content classes
 #: [M50 / PART A] EIGHT of the ten were a missing axis set for classes whose slots ARE declared:

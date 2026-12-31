@@ -11,14 +11,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as C
-import mechanisms.channels_placemap.continuity as CT
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.similarity_scoring.motifs as MOT
-import mechanisms.similarity_scoring.query_weighting as QW
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.similarity_scoring.correspondence_score import _score
+from contracts.contracts import CHANNELS
+import contracts.contracts as C
+import channels_placemap.continuity as CT
+import similarity_scoring.correspondence as COR
+import similarity_scoring.motifs as MOT
+import similarity_scoring.query_weighting as QW
+import similarity_scoring.variable_similarity as VS
+from similarity_scoring.correspondence_score import _score
 
 
 def _reads(pid, seed=None, value=0.5, fw=1.0):

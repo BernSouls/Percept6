@@ -14,12 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 #: production source trees that must NEVER read masks
 PRODUCTION_DIRS = [
-    "mechanisms",
-    "perception",
-    "lenses",
-    "core",
-    "dynamics",
-    "parameters",
+    "contracts", "fixed_features", "contours_ownership", "consensus",
+    "enclosure", "figure", "motion_ego_rigidity",
+    "channels_placemap", "similarity_scoring",
+    "attention_memory", "geometry_3d", "learned_atoms",
+    "orchestrator", "diagnostics_eval"
 ]
 
 MASK_SUFFIXES = ("-map.png", "/maps/", "maps/")

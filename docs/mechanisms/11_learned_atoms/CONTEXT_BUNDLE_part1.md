@@ -1,14 +1,14 @@
 # CONTEXT BUNDLE — 11_learned_atoms
 
-HEAD: c149511c8863c607efe988f14752681112862099  (commit date 2026-12-30)
+HEAD: d1e9d8f72f6e064057ee7c19a835ab11d581992b  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
-- `mechanisms/learned_atoms/__init__.py` (11 lines)
-- `mechanisms/learned_atoms/detector.py` (165 lines)
-- `mechanisms/learned_atoms/fit_artifacts.py` (559 lines)
-- `mechanisms/learned_atoms/tracks.py` (1050 lines)
-- `mechanisms/learned_atoms/v3_basis.py` (915 lines)
+- `learned_atoms/__init__.py` (11 lines)
+- `learned_atoms/detector.py` (165 lines)
+- `learned_atoms/fit_artifacts.py` (559 lines)
+- `learned_atoms/tracks.py` (1050 lines)
+- `learned_atoms/v3_basis.py` (915 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -16,17 +16,17 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:mechanisms/learned_atoms/__init__.py`
-- block 3: `owned:mechanisms/learned_atoms/detector.py`
-- block 4: `owned:mechanisms/learned_atoms/fit_artifacts.py`
-- block 5: `owned:mechanisms/learned_atoms/tracks.py`
-- block 6: `owned:mechanisms/learned_atoms/v3_basis.py`
-- block 7: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:V2_SHADOW_CONF`
-- block 8: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:V2_SNR_ABSTAIN`
-- block 9: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:V2_VALID_FRAC_MIN`
-- block 10: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:_view_precompute`
-- block 11: `ext:mechanisms/similarity_scoring/calibration.py:LLRCurve`
-- block 12: `ext:mechanisms/similarity_scoring/calibration.py:fit_evidence`
+- block 2: `owned:learned_atoms/__init__.py`
+- block 3: `owned:learned_atoms/detector.py`
+- block 4: `owned:learned_atoms/fit_artifacts.py`
+- block 5: `owned:learned_atoms/tracks.py`
+- block 6: `owned:learned_atoms/v3_basis.py`
+- block 7: `ext:channels_placemap/placemap_v2_precompute.py:V2_SHADOW_CONF`
+- block 8: `ext:channels_placemap/placemap_v2_precompute.py:V2_SNR_ABSTAIN`
+- block 9: `ext:channels_placemap/placemap_v2_precompute.py:V2_VALID_FRAC_MIN`
+- block 10: `ext:channels_placemap/placemap_v2_precompute.py:_view_precompute`
+- block 11: `ext:similarity_scoring/calibration.py:LLRCurve`
+- block 12: `ext:similarity_scoring/calibration.py:fit_evidence`
 - block 13: `caller:scripts/analyze_2_5b_phaseE.py:1`
 - block 14: `caller:scripts/analyze_2_5b_phaseE.py:80`
 - block 15: `caller:scripts/analyze_2_5b_phaseE.py:118`
@@ -44,7 +44,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 27: `caller:scripts/mine_atom_tracks.py:225`
 - block 28: `__PINS__`
 
-### `mechanisms/learned_atoms/__init__.py:1-11`
+### `learned_atoms/__init__.py:1-11`
 
 ```python
 """Percept6 Learned Atoms (spec v11.0).
@@ -61,7 +61,7 @@ __all__ = ["learned_atoms"]
 
 ```
 
-### `mechanisms/learned_atoms/detector.py:1-165`
+### `learned_atoms/detector.py:1-165`
 
 ```python
 """Percept6 Learned Atoms - multi-scale detector (Part 2, spec v11.0).
@@ -85,7 +85,7 @@ from scipy.ndimage import gaussian_filter as _gf
 from scipy.ndimage import maximum_filter as _mf
 from scipy.spatial import cKDTree
 
-from mechanisms.learned_atoms.v3_basis import radii_for_shape
+from learned_atoms.v3_basis import radii_for_shape
 
 RESP_ABS_MIN = 1e-6        # log-gradient^2 floor for lam_min
 GRID_DEDUPE_FRAC = 0.45    # drop grid pts this close (x r) to a corner
@@ -232,7 +232,7 @@ def detect(grey, radii: Optional[Sequence[float]] = None,
 
 ```
 
-### `mechanisms/learned_atoms/fit_artifacts.py:1-559`
+### `learned_atoms/fit_artifacts.py:1-559`
 
 ```python
 """Percept6 Learned Atoms - FIT artifacts + raw-distance calibration
@@ -280,8 +280,8 @@ from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.learned_atoms.v3_basis as V3
-from mechanisms.similarity_scoring.calibration import LLRCurve, fit_evidence
+import learned_atoms.v3_basis as V3
+from similarity_scoring.calibration import LLRCurve, fit_evidence
 
 FORMS: Tuple[str, ...] = ("BOUNDARY-full", "BOUNDARY-collapsed",
                           "COLOUR", "SURFACE", "LAYOUT-pol", "LAYOUT-ax")
@@ -797,7 +797,7 @@ class AtomsFit:
 
 ```
 
-### `mechanisms/learned_atoms/tracks.py:1-1050`
+### `learned_atoms/tracks.py:1-1050`
 
 ```python
 """Percept6 Learned Atoms - track schema + positive-pair rules (Part 2).

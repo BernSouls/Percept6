@@ -41,13 +41,13 @@ from scipy.ndimage import binary_erosion
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from mechanisms.consensus.consensus import (  # noqa: E402
+from consensus.consensus import (  # noqa: E402
     CAUSE_COLOUR_ONLY,
     CAUSE_MULTI,
     ConsensusConfig,
     compute_boundary_layers,
 )
-from mechanisms.figure.figure import FigureConfig, build_figure  # noqa: E402
+from figure.figure import FigureConfig, build_figure  # noqa: E402
 
 OFF = ConsensusConfig(periodic_strength=0.0)
 ON = ConsensusConfig(periodic_strength=0.85)

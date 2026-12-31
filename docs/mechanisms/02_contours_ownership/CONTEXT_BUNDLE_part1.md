@@ -1,20 +1,20 @@
 # CONTEXT BUNDLE — 02_contours_ownership
 
-HEAD: c149511c8863c607efe988f14752681112862099  (commit date 2026-12-30)
+HEAD: d1e9d8f72f6e064057ee7c19a835ab11d581992b  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
-- `mechanisms/contours_ownership/__init__.py` (0 lines)
-- `mechanisms/contours_ownership/chain_flanks.py` (595 lines)
-- `mechanisms/contours_ownership/chain_formation.py` (2708 lines)
-- `mechanisms/contours_ownership/chain_polylines.py` (611 lines)
-- `mechanisms/contours_ownership/complex_links.py` (203 lines)
-- `mechanisms/contours_ownership/fragment_ownership.py` (710 lines)
-- `mechanisms/contours_ownership/ownership.py` (255 lines)
-- `perception/contour_field.py` (1926 lines)
-- `perception/contour_peak.py` (409 lines)
-- `perception/contour_structure.py` (729 lines)
-- `perception/depth.py` (339 lines)
+- `contours_ownership/__init__.py` (0 lines)
+- `contours_ownership/chain_flanks.py` (595 lines)
+- `contours_ownership/chain_formation.py` (2708 lines)
+- `contours_ownership/chain_polylines.py` (611 lines)
+- `contours_ownership/complex_links.py` (203 lines)
+- `contours_ownership/contour_field.py` (1926 lines)
+- `contours_ownership/contour_peak.py` (409 lines)
+- `contours_ownership/contour_structure.py` (729 lines)
+- `contours_ownership/depth.py` (339 lines)
+- `contours_ownership/fragment_ownership.py` (710 lines)
+- `contours_ownership/ownership.py` (255 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -22,132 +22,140 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:mechanisms/contours_ownership/__init__.py`
-- block 3: `owned:mechanisms/contours_ownership/chain_flanks.py`
-- block 4: `owned:mechanisms/contours_ownership/chain_formation.py`
-- block 5: `owned:mechanisms/contours_ownership/chain_polylines.py`
-- block 6: `owned:mechanisms/contours_ownership/complex_links.py`
-- block 7: `owned:mechanisms/contours_ownership/fragment_ownership.py`
-- block 8: `owned:mechanisms/contours_ownership/ownership.py`
-- block 9: `owned:perception/contour_field.py`
-- block 10: `owned:perception/contour_peak.py`
-- block 11: `owned:perception/contour_structure.py`
-- block 12: `owned:perception/depth.py`
-- block 13: `ext:mechanisms/contracts/_text.py:AF_GAIN`
-- block 14: `ext:mechanisms/contracts/_text.py:AF_LONGITUDINAL_MULT`
-- block 15: `ext:mechanisms/contracts/_text.py:AF_MAX_DELTA_THETA`
-- block 16: `ext:mechanisms/contracts/_text.py:AF_PERP_FRAC`
-- block 17: `ext:mechanisms/contracts/_text.py:AF_SIGMA_THETA`
-- block 18: `ext:mechanisms/contracts/_text.py:BOUNDARY_CIRCULARITY_RADIAL`
-- block 19: `ext:mechanisms/contracts/_text.py:BO_CALIBRATION_INTERCEPT`
-- block 20: `ext:mechanisms/contracts/_text.py:BO_CALIBRATION_SLOPE`
-- block 21: `ext:mechanisms/contracts/_text.py:BO_CONSENSUS_WINDOW_FRAC`
-- block 22: `ext:mechanisms/contracts/_text.py:BO_CORNER_FLIP_MIN_TURN`
-- block 23: `ext:mechanisms/contracts/_text.py:BO_LOGODDS_WEIGHTS`
-- block 24: `ext:mechanisms/contracts/_text.py:BO_PARTNER_EXCLUDE_NEIGHBOURS`
-- block 25: `ext:mechanisms/contracts/_text.py:BO_PARTNER_RADIUS_SCALE`
-- block 26: `ext:mechanisms/contracts/_text.py:BO_SURROUND_PROBES`
-- block 27: `ext:mechanisms/contracts/_text.py:CHAIN_MIN_POLYLINE`
-- block 28: `ext:mechanisms/contracts/_text.py:COCIRCULAR_WEIGHT`
-- block 29: `ext:mechanisms/contracts/_text.py:COCIRCULAR_WIDE_SIGMA_FRAC`
-- block 30: `ext:mechanisms/contracts/_text.py:CONTOUR_COS_POWER`
-- block 31: `ext:mechanisms/contracts/_text.py:CONTOUR_INTERIOR_PERCENTILE`
-- block 32: `ext:mechanisms/contracts/_text.py:CONTOUR_MAX_SEEDS`
-- block 33: `ext:mechanisms/contracts/_text.py:CONTOUR_MAX_TRACING_STEPS`
-- block 34: `ext:mechanisms/contracts/_text.py:CONTOUR_MIN_ABS_STRENGTH`
-- block 35: `ext:mechanisms/contracts/_text.py:CONTOUR_MIN_LENGTH`
-- block 36: `ext:mechanisms/contracts/_text.py:CONTOUR_PEAK_COHERENCE_CLIP`
-- block 37: `ext:mechanisms/contracts/_text.py:CONTOUR_PEAK_STRENGTH_CLIP`
-- block 38: `ext:mechanisms/contracts/_text.py:CONTOUR_SIGMA_DIST`
-- block 39: `ext:mechanisms/contracts/_text.py:CONTOUR_SIGMA_THETA`
-- block 40: `ext:mechanisms/contracts/_text.py:CONTOUR_STRENGTH_THRESHOLD`
-- block 41: `ext:mechanisms/contracts/_text.py:CURVATURE_MAX_RADIUS_FRAC`
-- block 42: `ext:mechanisms/contracts/_text.py:DIVISIVE_ANISO_POOL_RADIUS`
-- block 43: `ext:mechanisms/contracts/_text.py:DIVISIVE_POOL_SIGMA`
-- block 44: `ext:mechanisms/contracts/_text.py:DIVISIVE_SIGMA`
-- block 45: `ext:mechanisms/contracts/_text.py:DIVISIVE_SIGMA_SF`
-- block 46: `ext:mechanisms/contracts/_text.py:DIVISIVE_SIGMA_THETA`
-- block 47: `ext:mechanisms/contracts/_text.py:DIVISIVE_W_CROSS`
-- block 48: `ext:mechanisms/contracts/_text.py:DIVISIVE_W_SPATIAL`
-- block 49: `ext:mechanisms/contracts/_text.py:ENDSTOP_ENERGY_FRAC`
-- block 50: `ext:mechanisms/contracts/_text.py:ENDSTOP_ENERGY_K`
-- block 51: `ext:mechanisms/contracts/_text.py:ENDSTOP_EPS_Q`
-- block 52: `ext:mechanisms/contracts/_text.py:ENDSTOP_FLANK_KAPPA`
-- block 53: `ext:mechanisms/contracts/_text.py:ENDSTOP_MAX_RADIUS_FRAC`
-- block 54: `ext:mechanisms/contracts/_text.py:ENDSTOP_NMS_MULT`
-- block 55: `ext:mechanisms/contracts/_text.py:ENDSTOP_RIM_FRAC`
-- block 56: `ext:mechanisms/contracts/_text.py:FE_SUBPIXEL_PEAK_POS`
-- block 57: `ext:mechanisms/contracts/_text.py:FFT_KERNEL_THRESHOLD`
-- block 58: `ext:mechanisms/contracts/_text.py:FIELD_DIVISIVE_THETA_SELECTIVE`
-- block 59: `ext:mechanisms/contracts/_text.py:FIELD_THREADS`
-- block 60: `ext:mechanisms/contracts/_text.py:FRONT_END_REF_DIAGONAL_PX`
-- block 61: `ext:mechanisms/contracts/_text.py:GABOR_ASPECT`
-- block 62: `ext:mechanisms/contracts/_text.py:GABOR_KERNEL_MAX`
-- block 63: `ext:mechanisms/contracts/_text.py:GABOR_KERNEL_SIZE_FROM_MAX_SIGMA`
-- block 64: `ext:mechanisms/contracts/_text.py:GABOR_N_SF`
-- block 65: `ext:mechanisms/contracts/_text.py:GABOR_N_THETA`
-- block 66: `ext:mechanisms/contracts/_text.py:GABOR_SF_MAX`
-- block 67: `ext:mechanisms/contracts/_text.py:GABOR_SF_MIN`
-- block 68: `ext:mechanisms/contracts/_text.py:GABOR_SIGMA_X_FRAC`
-- block 69: `ext:mechanisms/contracts/_text.py:INTERIOR_PROBE_PX`
-- block 70: `ext:mechanisms/contracts/_text.py:OCCLUSION_MIN_CONFIDENCE`
-- block 71: `ext:mechanisms/contracts/_text.py:PEAK_ANCHOR_BASE`
-- block 72: `ext:mechanisms/contracts/_text.py:PEAK_MIN_INTEGRATION_ABS`
-- block 73: `ext:mechanisms/contracts/_text.py:PEAK_MIN_INTEGRATION_FRAC`
-- block 74: `ext:mechanisms/contracts/_text.py:PEAK_RIDGE_SPACING_FRAC`
-- block 75: `ext:mechanisms/contracts/_text.py:T_JUNCTION_MAX_GAP`
-- block 76: `ext:mechanisms/contracts/_text.py:T_JUNCTION_MAX_PERP_DEV`
-- block 77: `ext:mechanisms/contracts/_text.py:T_JUNCTION_MIN_FOREIGN_ARC`
-- block 78: `ext:mechanisms/contracts/hashing.py:_detection_sort_key`
-- block 79: `ext:mechanisms/contracts/hashing.py:serialize_value`
-- block 80: `ext:mechanisms/enclosure/interior_field.py:interior_field_for`
-- block 81: `ext:mechanisms/enclosure/interior_field.py:ownership_from_enclosure`
-- block 82: `ext:mechanisms/fixed_features/filters.py:GaborBank`
-- block 83: `ext:mechanisms/fixed_features/filters.py:compute_responses`
-- block 84: `ext:mechanisms/fixed_features/filters.py:luminance_adapt`
-- block 85: `ext:mechanisms/fixed_features/filters.py:opponent_channels`
-- block 86: `ext:perception/polar.py:_angle_diff`
-- block 87: `ext:perception/polar.py:_axial_angle_diff`
-- block 88: `ext:perception/polar.py:_axial_wrap_sf`
-- block 89: `ext:perception/polar.py:signed_menger`
-- block 90: `caller:lenses/derived_base.py:127`
-- block 91: `caller:mechanisms/consensus/consensus.py:3`
-- block 92: `caller:mechanisms/consensus/consensus.py:69`
-- block 93: `caller:mechanisms/consensus/consensus.py:232`
-- block 94: `caller:mechanisms/enclosure/enclosure.py:9`
-- block 95: `caller:mechanisms/enclosure/enclosure.py:253`
-- block 96: `caller:mechanisms/fixed_features/chain_lens.py:1`
-- block 97: `caller:mechanisms/fixed_features/chain_lens.py:33`
-- block 98: `caller:mechanisms/fixed_features/chain_lens.py:119`
-- block 99: `caller:mechanisms/fixed_features/derived_common.py:1`
-- block 100: `caller:mechanisms/fixed_features/derived_common.py:863`
-- block 101: `caller:mechanisms/fixed_features/derived_common.py:1025`
-- block 102: `caller:mechanisms/fixed_features/keypoints.py:50`
-- block 103: `caller:mechanisms/fixed_features/keypoints.py:688`
-- block 104: `caller:mechanisms/fixed_features/local_difference.py:169`
-- block 105: `caller:mechanisms/fixed_features/local_difference.py:464`
-- block 106: `caller:mechanisms/fixed_features/observation_2d.py:9`
-- block 107: `caller:mechanisms/fixed_features/observation_2d.py:245`
-- block 108: `caller:mechanisms/fixed_features/observation_2d.py:304`
-- block 109: `caller:mechanisms/fixed_features/peak_lens.py:1`
-- block 110: `caller:mechanisms/fixed_features/peak_lens.py:48`
-- block 111: `caller:mechanisms/fixed_features/peak_lens.py:80`
-- block 112: `caller:mechanisms/fixed_features/v2.py:2`
-- block 113: `caller:mechanisms/fixed_features/v2.py:115`
-- block 114: `caller:mechanisms/fixed_features/v2.py:150`
-- block 115: `caller:mechanisms/fixed_features/v4.py:11`
-- block 116: `caller:mechanisms/fixed_features/v4.py:490`
-- block 117: `caller:mechanisms/fixed_features/v4.py:551`
-- block 118: `caller:perception/chain_polylines.py:1`
-- block 119: `__PINS__`
+- block 2: `owned:contours_ownership/__init__.py`
+- block 3: `owned:contours_ownership/chain_flanks.py`
+- block 4: `owned:contours_ownership/chain_formation.py`
+- block 5: `owned:contours_ownership/chain_polylines.py`
+- block 6: `owned:contours_ownership/complex_links.py`
+- block 7: `owned:contours_ownership/contour_field.py`
+- block 8: `owned:contours_ownership/contour_peak.py`
+- block 9: `owned:contours_ownership/contour_structure.py`
+- block 10: `owned:contours_ownership/depth.py`
+- block 11: `owned:contours_ownership/fragment_ownership.py`
+- block 12: `owned:contours_ownership/ownership.py`
+- block 13: `ext:contours_ownership/polar.py:_angle_diff`
+- block 14: `ext:contours_ownership/polar.py:_axial_angle_diff`
+- block 15: `ext:contours_ownership/polar.py:_axial_wrap_sf`
+- block 16: `ext:contours_ownership/polar.py:signed_menger`
+- block 17: `ext:contracts/_text.py:AF_GAIN`
+- block 18: `ext:contracts/_text.py:AF_LONGITUDINAL_MULT`
+- block 19: `ext:contracts/_text.py:AF_MAX_DELTA_THETA`
+- block 20: `ext:contracts/_text.py:AF_PERP_FRAC`
+- block 21: `ext:contracts/_text.py:AF_SIGMA_THETA`
+- block 22: `ext:contracts/_text.py:BOUNDARY_CIRCULARITY_RADIAL`
+- block 23: `ext:contracts/_text.py:BO_CALIBRATION_INTERCEPT`
+- block 24: `ext:contracts/_text.py:BO_CALIBRATION_SLOPE`
+- block 25: `ext:contracts/_text.py:BO_CONSENSUS_WINDOW_FRAC`
+- block 26: `ext:contracts/_text.py:BO_CORNER_FLIP_MIN_TURN`
+- block 27: `ext:contracts/_text.py:BO_LOGODDS_WEIGHTS`
+- block 28: `ext:contracts/_text.py:BO_PARTNER_EXCLUDE_NEIGHBOURS`
+- block 29: `ext:contracts/_text.py:BO_PARTNER_RADIUS_SCALE`
+- block 30: `ext:contracts/_text.py:BO_SURROUND_PROBES`
+- block 31: `ext:contracts/_text.py:CHAIN_MIN_POLYLINE`
+- block 32: `ext:contracts/_text.py:COCIRCULAR_WEIGHT`
+- block 33: `ext:contracts/_text.py:COCIRCULAR_WIDE_SIGMA_FRAC`
+- block 34: `ext:contracts/_text.py:CONTOUR_COS_POWER`
+- block 35: `ext:contracts/_text.py:CONTOUR_INTERIOR_PERCENTILE`
+- block 36: `ext:contracts/_text.py:CONTOUR_MAX_SEEDS`
+- block 37: `ext:contracts/_text.py:CONTOUR_MAX_TRACING_STEPS`
+- block 38: `ext:contracts/_text.py:CONTOUR_MIN_ABS_STRENGTH`
+- block 39: `ext:contracts/_text.py:CONTOUR_MIN_LENGTH`
+- block 40: `ext:contracts/_text.py:CONTOUR_PEAK_COHERENCE_CLIP`
+- block 41: `ext:contracts/_text.py:CONTOUR_PEAK_STRENGTH_CLIP`
+- block 42: `ext:contracts/_text.py:CONTOUR_SIGMA_DIST`
+- block 43: `ext:contracts/_text.py:CONTOUR_SIGMA_THETA`
+- block 44: `ext:contracts/_text.py:CONTOUR_STRENGTH_THRESHOLD`
+- block 45: `ext:contracts/_text.py:CURVATURE_MAX_RADIUS_FRAC`
+- block 46: `ext:contracts/_text.py:DIVISIVE_ANISO_POOL_RADIUS`
+- block 47: `ext:contracts/_text.py:DIVISIVE_POOL_SIGMA`
+- block 48: `ext:contracts/_text.py:DIVISIVE_SIGMA`
+- block 49: `ext:contracts/_text.py:DIVISIVE_SIGMA_SF`
+- block 50: `ext:contracts/_text.py:DIVISIVE_SIGMA_THETA`
+- block 51: `ext:contracts/_text.py:DIVISIVE_W_CROSS`
+- block 52: `ext:contracts/_text.py:DIVISIVE_W_SPATIAL`
+- block 53: `ext:contracts/_text.py:ENDSTOP_ENERGY_FRAC`
+- block 54: `ext:contracts/_text.py:ENDSTOP_ENERGY_K`
+- block 55: `ext:contracts/_text.py:ENDSTOP_EPS_Q`
+- block 56: `ext:contracts/_text.py:ENDSTOP_FLANK_KAPPA`
+- block 57: `ext:contracts/_text.py:ENDSTOP_MAX_RADIUS_FRAC`
+- block 58: `ext:contracts/_text.py:ENDSTOP_NMS_MULT`
+- block 59: `ext:contracts/_text.py:ENDSTOP_RIM_FRAC`
+- block 60: `ext:contracts/_text.py:FE_SUBPIXEL_PEAK_POS`
+- block 61: `ext:contracts/_text.py:FFT_KERNEL_THRESHOLD`
+- block 62: `ext:contracts/_text.py:FIELD_DIVISIVE_THETA_SELECTIVE`
+- block 63: `ext:contracts/_text.py:FIELD_THREADS`
+- block 64: `ext:contracts/_text.py:FRONT_END_REF_DIAGONAL_PX`
+- block 65: `ext:contracts/_text.py:GABOR_ASPECT`
+- block 66: `ext:contracts/_text.py:GABOR_KERNEL_MAX`
+- block 67: `ext:contracts/_text.py:GABOR_KERNEL_SIZE_FROM_MAX_SIGMA`
+- block 68: `ext:contracts/_text.py:GABOR_N_SF`
+- block 69: `ext:contracts/_text.py:GABOR_N_THETA`
+- block 70: `ext:contracts/_text.py:GABOR_SF_MAX`
+- block 71: `ext:contracts/_text.py:GABOR_SF_MIN`
+- block 72: `ext:contracts/_text.py:GABOR_SIGMA_X_FRAC`
+- block 73: `ext:contracts/_text.py:INTERIOR_PROBE_PX`
+- block 74: `ext:contracts/_text.py:OCCLUSION_MIN_CONFIDENCE`
+- block 75: `ext:contracts/_text.py:PEAK_ANCHOR_BASE`
+- block 76: `ext:contracts/_text.py:PEAK_MIN_INTEGRATION_ABS`
+- block 77: `ext:contracts/_text.py:PEAK_MIN_INTEGRATION_FRAC`
+- block 78: `ext:contracts/_text.py:PEAK_RIDGE_SPACING_FRAC`
+- block 79: `ext:contracts/_text.py:T_JUNCTION_MAX_GAP`
+- block 80: `ext:contracts/_text.py:T_JUNCTION_MAX_PERP_DEV`
+- block 81: `ext:contracts/_text.py:T_JUNCTION_MIN_FOREIGN_ARC`
+- block 82: `ext:contracts/hashing.py:_detection_sort_key`
+- block 83: `ext:contracts/hashing.py:clamp`
+- block 84: `ext:contracts/hashing.py:serialize_value`
+- block 85: `ext:contracts/population.py:soft_bump_bins`
+- block 86: `ext:contracts/registries.py:CONTOUR_PEAK_STRENGTH_Z_SCALE`
+- block 87: `ext:contracts/registries.py:population_axis`
+- block 88: `ext:contracts/types.py:Detection`
+- block 89: `ext:contracts/types.py:TypedSignature`
+- block 90: `ext:enclosure/interior_field.py:interior_field_for`
+- block 91: `ext:enclosure/interior_field.py:ownership_from_enclosure`
+- block 92: `ext:fixed_features/filters.py:GaborBank`
+- block 93: `ext:fixed_features/filters.py:compute_responses`
+- block 94: `ext:fixed_features/filters.py:luminance_adapt`
+- block 95: `ext:fixed_features/filters.py:opponent_channels`
+- block 96: `ext:fixed_features/noise_floor.py:measured_floor`
+- block 97: `caller:consensus/consensus.py:3`
+- block 98: `caller:consensus/consensus.py:69`
+- block 99: `caller:consensus/consensus.py:232`
+- block 100: `caller:enclosure/enclosure.py:9`
+- block 101: `caller:enclosure/enclosure.py:253`
+- block 102: `caller:fixed_features/chain_lens.py:1`
+- block 103: `caller:fixed_features/chain_lens.py:33`
+- block 104: `caller:fixed_features/chain_lens.py:119`
+- block 105: `caller:fixed_features/corner_lens.py:25`
+- block 106: `caller:fixed_features/corner_lens.py:135`
+- block 107: `caller:fixed_features/derived_base.py:127`
+- block 108: `caller:fixed_features/derived_common.py:1`
+- block 109: `caller:fixed_features/derived_common.py:863`
+- block 110: `caller:fixed_features/derived_common.py:1025`
+- block 111: `caller:fixed_features/keypoints.py:50`
+- block 112: `caller:fixed_features/keypoints.py:688`
+- block 113: `caller:fixed_features/local_difference.py:169`
+- block 114: `caller:fixed_features/local_difference.py:464`
+- block 115: `caller:fixed_features/observation_2d.py:9`
+- block 116: `caller:fixed_features/observation_2d.py:245`
+- block 117: `caller:fixed_features/observation_2d.py:304`
+- block 118: `caller:fixed_features/peak_lens.py:1`
+- block 119: `caller:fixed_features/peak_lens.py:48`
+- block 120: `caller:fixed_features/peak_lens.py:80`
+- block 121: `caller:fixed_features/v2.py:2`
+- block 122: `caller:fixed_features/v2.py:115`
+- block 123: `caller:fixed_features/v2.py:150`
+- block 124: `caller:fixed_features/v4.py:11`
+- block 125: `caller:fixed_features/v4.py:490`
+- block 126: `caller:fixed_features/v4.py:551`
+- block 127: `__PINS__`
 
-### `mechanisms/contours_ownership/__init__.py:1-0`
+### `contours_ownership/__init__.py:1-0`
 
 ```python
 
 ```
 
-### `mechanisms/contours_ownership/chain_flanks.py:1-595`
+### `contours_ownership/chain_flanks.py:1-595`
 
 ```python
 """perception/chain_flanks.py -- [Slice 2] Per-member flank fields on chains.
@@ -203,7 +211,7 @@ import math
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
-import mechanisms.contracts._text as P
+import contracts._text as P
 
 # perpendicular offset as a multiple of the median wavelength. Using the
 # wavelength keeps the flank separation matched to the contour's own scale
@@ -288,7 +296,7 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
         return None
     if a.dtype == np.uint8:
         a = a.astype(np.float32) / 255.0
-    from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
+    from fixed_features.filters import luminance_adapt, opponent_channels
     opp = opponent_channels(a.astype(np.float32), linear_chroma=linear_chroma)
     lum = luminance_adapt(opp[..., 0])
     if np.asarray(lum).ndim != 2 or np.asarray(lum).size == 0:
@@ -393,8 +401,8 @@ def _tb_bank(image_shape: Tuple[int, int], wavelength_px: float):
     give the side's scale a measured spread instead of a constant.  Returned with the whole
     bank's geometry so every caller reads the same `theta` and `sf` vectors.
     """
-    from mechanisms.fixed_features.filters import GaborBank
-    from mechanisms.fixed_features.observation_2d import _front_end_scale
+    from fixed_features.filters import GaborBank
+    from fixed_features.observation_2d import _front_end_scale
     import numpy as _np
     h, w = int(image_shape[0]), int(image_shape[1])
     full = GaborBank.build_default(_front_end_scale(h, w))
@@ -410,7 +418,7 @@ def _tb_orient_energy(lum_plane: np.ndarray, image_shape: Tuple[int, int],
                       wavelength_px: float):
     """((n_theta, n_sf, H, W) quadrature energy, theta axis, sf axis) in the boundary's band."""
     import numpy as _np
-    from mechanisms.fixed_features.filters import compute_responses, GaborBank
+    from fixed_features.filters import compute_responses, GaborBank
     try:
         full, lo, hi = _tb_bank(image_shape, wavelength_px)
         bank = GaborBank(kernels=full.kernels[:, lo:hi], theta=full.theta,
@@ -466,7 +474,7 @@ def texture_flank_evidence(det: Any,
     if lum.ndim != 2 or lum.size == 0 or not np.all(np.isfinite(lum)):
         return None
     shape = (int(image_shape[0]), int(image_shape[1])) if image_shape else lum.shape
-    from mechanisms.contours_ownership.chain_polylines import chain_polyline_for_detection
+    from contours_ownership.chain_polylines import chain_polyline_for_detection
     g = chain_polyline_for_detection(det, anchor_positions, min_points=2)
     if g is None or not g.get("points"):
         return None
@@ -576,7 +584,7 @@ def chain_flank_fields(
         return None
     if median_wavelength is None or median_wavelength <= 0.0:
         return None
-    from mechanisms.contours_ownership.chain_polylines import chain_polyline_for_detection
+    from contours_ownership.chain_polylines import chain_polyline_for_detection
     g = chain_polyline_for_detection(det, anchor_positions, min_points=2)
     if g is None:
         return None
@@ -730,7 +738,7 @@ if __name__ == '__main__':
     # x=0 (dark) and x=20 (bright) -- the edge lies BETWEEN them
     ch = {'lum': np.zeros((64, 64)) + 0.2}
     ch['lum'][:, 10:] = 0.8
-    from mechanisms.contours_ownership.chain_polylines import chain_polyline_for_detection
+    from contours_ownership.chain_polylines import chain_polyline_for_detection
 
     class _D:
         alpha = 1

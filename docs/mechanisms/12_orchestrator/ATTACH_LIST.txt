@@ -1,7 +1,7 @@
 # ATTACH_LIST for 12_orchestrator — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
-mechanisms/orchestrator/__init__.py
-mechanisms/orchestrator/runner.py
+orchestrator/__init__.py
+orchestrator/runner.py
 tests/dense_harness.py
 tests/test_atoms_part2.py
 tests/test_build_a1_contracts.py

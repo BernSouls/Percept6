@@ -1,4 +1,4 @@
-### `mechanisms/channels_placemap/placemap.py:73-676` — def `build_place_map`
+### `channels_placemap/placemap.py:73-676` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -416,7 +416,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: BEFORE comparing against it (the old raw comparison treated
     #: 248/255 = 0.9725 as a linear value, starting the ramp at sRGB
     #: ~251 instead of 248 and compressing the blend window).
-    from mechanisms.fixed_features.filters import srgb_to_linear
+    from fixed_features.filters import srgb_to_linear
     _clip_lo = float(srgb_to_linear(np.array([248.0 / 255.0]))[0])
     _clip_hi = float(srgb_to_linear(np.array([255.0 / 255.0]))[0])
     high = np.clip((grey - _clip_lo) / max(_clip_hi - _clip_lo, 1e-9),
@@ -607,7 +607,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     colour_constancy=effective_constancy)
 ```
 
-### `mechanisms/channels_placemap/placemap_frame.py:211-228` — def `_in_region`
+### `channels_placemap/placemap_frame.py:211-228` — def `_in_region`
 
 ```python
 def _in_region(pts: np.ndarray, region: Optional[Sequence[float]]) -> np.ndarray:
@@ -630,19 +630,19 @@ def _in_region(pts: np.ndarray, region: Optional[Sequence[float]]) -> np.ndarray
     return np.hypot(arr[:, 0] - cx, arr[:, 1] - cy) <= 0.5 * ext
 ```
 
-### `mechanisms/contracts/contracts.py:26-26` — const `CHANNELS`
+### `contracts/contracts.py:26-26` — const `CHANNELS`
 
 ```python
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `mechanisms/contracts/contracts.py:38-38` — const `COLOUR_CONSTANCY_MODES`
+### `contracts/contracts.py:38-38` — const `COLOUR_CONSTANCY_MODES`
 
 ```python
 COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
 ```
 
-### `mechanisms/contracts/contracts.py:556-602` — class `ChannelGeometry`
+### `contracts/contracts.py:556-602` — class `ChannelGeometry`
 
 ```python
 class ChannelGeometry:
@@ -694,7 +694,7 @@ class ChannelGeometry:
                    edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
 ```
 
-### `mechanisms/contracts/contracts.py:502-552` — class `GeometryEdge`
+### `contracts/contracts.py:502-552` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -750,19 +750,19 @@ class GeometryEdge:
                    extra=tuple(tuple(p) for p in d.get("extra", ())))
 ```
 
-### `mechanisms/contracts/contracts.py:46-46` — const `KERNEL_MODE`
+### `contracts/contracts.py:46-46` — const `KERNEL_MODE`
 
 ```python
 KERNEL_MODE: str = "per_dim"
 ```
 
-### `mechanisms/contracts/contracts.py:45-45` — const `KERNEL_MODES`
+### `contracts/contracts.py:45-45` — const `KERNEL_MODES`
 
 ```python
 KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
 ```
 
-### `mechanisms/contracts/contracts.py:770-856` — class `PlaceMap`
+### `contracts/contracts.py:770-856` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -854,13 +854,13 @@ class PlaceMap:
                    colour_constancy=d.get("colour_constancy", "none"))
 ```
 
-### `mechanisms/contracts/contracts.py:86-86` — const `READOUT_DIMS`
+### `contracts/contracts.py:86-86` — const `READOUT_DIMS`
 
 ```python
 READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
 ```
 
-### `mechanisms/contracts/contracts.py:138-158` — const `READOUT_SCALES`
+### `contracts/contracts.py:138-158` — const `READOUT_SCALES`
 
 ```python
 READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
@@ -886,7 +886,7 @@ READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
 }
 ```
 
-### `mechanisms/contracts/contracts.py:232-234` — const `READOUT_TEMPERATURE`
+### `contracts/contracts.py:232-234` — const `READOUT_TEMPERATURE`
 
 ```python
 READOUT_TEMPERATURE: Dict[str, float] = {
@@ -894,7 +894,7 @@ READOUT_TEMPERATURE: Dict[str, float] = {
 }
 ```
 
-### `mechanisms/contracts/contracts.py:627-711` — class `SharedAlignment`
+### `contracts/contracts.py:627-711` — class `SharedAlignment`
 
 ```python
 class SharedAlignment:
@@ -984,7 +984,7 @@ class SharedAlignment:
                    channel_scores=tuple(tuple(s) for s in d.get("channel_scores", ())))
 ```
 
-### caller `mechanisms/orchestrator/runner.py:14-42` (references `NoCorrespondence`)
+### caller `orchestrator/runner.py:14-42` (references `NoCorrespondence`)
 
 ```python
 import copy
@@ -994,31 +994,31 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.geometry_3d.camera_adapter import validate_rotation
-import mechanisms.geometry_3d.bundle3d as _bundle3d
-import mechanisms.motion_ego_rigidity.dorsal as _dorsal
-from mechanisms.channels_placemap.continuity import build_channel_geometries, extract_form_cues
-from mechanisms.contracts.contracts import CHANNELS, PlaceMap
-from mechanisms.similarity_scoring.correspondence import NoCorrespondence, match_pair
-from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
-from mechanisms.channels_placemap.placemap import build_place_map
-from mechanisms.geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
-from mechanisms.fixed_features.local_difference import DenseField
+import fixed_features.frontend as frontend
+import similarity_scoring.query_weighting as QW
+from geometry_3d.camera_adapter import validate_rotation
+import geometry_3d.bundle3d as _bundle3d
+import motion_ego_rigidity.dorsal as _dorsal
+from channels_placemap.continuity import build_channel_geometries, extract_form_cues
+from contracts.contracts import CHANNELS, PlaceMap
+from similarity_scoring.correspondence import NoCorrespondence, match_pair
+from similarity_scoring.correspondence_score import _unified_channel_sum
+from channels_placemap.placemap import build_place_map
+from geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
+from fixed_features.local_difference import DenseField
 
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-from mechanisms.attention_memory.adapters import require_frame, verify_anchor
-from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
-from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
-from mechanisms.motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
-from mechanisms.motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
-import mechanisms.attention_memory.partgraph as _partgraph
-from mechanisms.attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
+from motion_ego_rigidity.accumulate import Evidence
+from attention_memory.adapters import require_frame, verify_anchor
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
+from motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
+from motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
+from motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
+import attention_memory.partgraph as _partgraph
+from attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
 ```
 
-### caller `mechanisms/orchestrator/runner.py:111-139` (references `match_pair`)
+### caller `orchestrator/runner.py:111-139` (references `match_pair`)
 
 ```python
         if prev is not None and prev != place_id:
@@ -1052,7 +1052,7 @@ from mechanisms.attention_memory.memory_attention import AttentionConfig, Attent
     def reset(self) -> None:
 ```
 
-### caller `mechanisms/orchestrator/runner.py:411-439` (references `condition_confidence`)
+### caller `orchestrator/runner.py:411-439` (references `condition_confidence`)
 
 ```python
 class Stage1Runner:
@@ -1097,13 +1097,13 @@ cv2.setNumThreads(1)
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 
-import mechanisms.learned_atoms.fit_artifacts as FA
-import mechanisms.learned_atoms.tracks as tracks
-import mechanisms.learned_atoms.v3_basis as V3
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_readouts import smoothed_grey_grad
-from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
-from mechanisms.similarity_scoring.calibration import fit_evidence
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.tracks as tracks
+import learned_atoms.v3_basis as V3
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_readouts import smoothed_grey_grad
+from channels_placemap.placemap_v2_precompute import _view_precompute
+from similarity_scoring.calibration import fit_evidence
 #: [Part 3] Arm A (placemap v2 readouts + READOUT_SCALES_V2/
 #: READOUT_TEMPERATURE_V2 agreement) deleted with the v2
 #: descriptor; this script fits/evaluates the atoms v3
@@ -1141,7 +1141,7 @@ def _fit_variant_curve(form, d_pos, o_pos, d_neg, o_neg, xf):
     FA.fit_form_curve guards); None when a class is below
     MIN_PAIRS_PER_CURVE or the calibrator returns neutral."""
     import math as _math
-    from mechanisms.similarity_scoring.calibration import fit_evidence as _fe
+    from similarity_scoring.calibration import fit_evidence as _fe
     vp = [(xf(d), o) for d, o in zip(d_pos, o_pos)
           if d is not None and _math.isfinite(float(d))]
     vn = [(xf(d), o) for d, o in zip(d_neg, o_neg)
@@ -1198,14 +1198,14 @@ spec.loader.exec_module(H)
 
 import numpy as np  # noqa: E402
 
-import mechanisms.geometry_3d.bundle3d as B3D
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.motion_ego_rigidity.dorsal as DOR
-import mechanisms.geometry_3d.verify3d as V3
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.geometry_3d.camera_adapter import CameraTable, build_frame_graph, normalize_scale
-from mechanisms.similarity_scoring.recognition import ViewGraph
+import geometry_3d.bundle3d as B3D
+import similarity_scoring.correspondence as COR
+import motion_ego_rigidity.dorsal as DOR
+import geometry_3d.verify3d as V3
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+from geometry_3d.camera_adapter import CameraTable, build_frame_graph, normalize_scale
+from similarity_scoring.recognition import ViewGraph
 
 
 def _log(msg):
@@ -1304,10 +1304,10 @@ sys.path.insert(0, _HERE)
 
 import numpy as np
 import build_atoms_fit as BAF
-import mechanisms.learned_atoms.fit_artifacts as FA
-import mechanisms.learned_atoms.tracks as TR
-import mechanisms.learned_atoms.v3_basis as V3
-from mechanisms.similarity_scoring.calibration import fit_evidence
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.tracks as TR
+import learned_atoms.v3_basis as V3
+from similarity_scoring.calibration import fit_evidence
 
 
 def _collect(stems, sessions, negs, split_map, split, spread):
@@ -1395,19 +1395,19 @@ Example (from the repository root):
 ```python
     sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.channels_placemap.continuity as CON
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.diagnostics_eval.diagnostics as DIAG
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.motifs as MO
-import mechanisms.contracts.m70_digests as DG
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
-from mechanisms.similarity_scoring.recognition import ViewGraph
+from contracts.contracts import CHANNELS
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import channels_placemap.continuity as CON
+import similarity_scoring.correspondence as COR
+import diagnostics_eval.diagnostics as DIAG
+import diagnostics_eval.evaluation as EV
+import fixed_features.frontend as frontend
+import similarity_scoring.motifs as MO
+import contracts.m70_digests as DG
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
+from similarity_scoring.recognition import ViewGraph
 
 FIT_FOLDER = "1"
 CONFIRM_FOLDERS = ("2", "3", "4", "5", "6", "7", "8", "9", "10")
@@ -1463,19 +1463,19 @@ def load_or_build_view(cache_dir: Path, path: Path, label: str,
 ```python
     sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.channels_placemap.continuity as CON
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.diagnostics_eval.diagnostics as DIAG
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.motifs as MO
-import mechanisms.contracts.m70_digests as DG
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
-from mechanisms.similarity_scoring.recognition import ViewGraph
+from contracts.contracts import CHANNELS
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import channels_placemap.continuity as CON
+import similarity_scoring.correspondence as COR
+import diagnostics_eval.diagnostics as DIAG
+import diagnostics_eval.evaluation as EV
+import fixed_features.frontend as frontend
+import similarity_scoring.motifs as MO
+import contracts.m70_digests as DG
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
+from similarity_scoring.recognition import ViewGraph
 
 # [Build G] strictly disjoint multi-object split: FIT objects 1-3,
 # CONFIRM objects 4-6 (per-category count still caps CONFIRM),
@@ -1605,14 +1605,14 @@ H = importlib.util.module_from_spec(_spec)
 sys.modules["pc_eval_build_h"] = H   # so fork-pool pickling finds _score_one
 _spec.loader.exec_module(H)
 
-import mechanisms.geometry_3d.bundle3d as B3D
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.motion_ego_rigidity.dorsal as D
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.geometry_3d.verify3d as V
-from mechanisms.similarity_scoring.query_weighting import query_weights
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+import geometry_3d.bundle3d as B3D
+import similarity_scoring.correspondence as COR
+import motion_ego_rigidity.dorsal as D
+import diagnostics_eval.evaluation as EV
+import channels_placemap.placemap as PM
+import geometry_3d.verify3d as V
+from similarity_scoring.query_weighting import query_weights
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 RING_VIEWS = ["090-%03d" % a for a in
@@ -1632,7 +1632,7 @@ GALLERY_TAGS = ["000-000", "022-000", "045-000", "068-000", "090-000",
 
 ```python
         Image.fromarray(arr2).save(perm_path)
-        import mechanisms.fixed_features.frontend as FE
+        import fixed_features.frontend as FE
         view = FE.load_view(str(perm_path))
         pm_img = PM.build_place_map(
             str(perm_path), view_id="%s:patchperm" % label,
@@ -1671,15 +1671,15 @@ spec_i.loader.exec_module(I)
 
 import numpy as np  # noqa: E402
 
-import mechanisms.similarity_scoring.bounded_knobs as BK
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.similarity_scoring.pipeline as PL
-import mechanisms.similarity_scoring.query_weighting as QW
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.geometry_3d.verify3d as V3
-from mechanisms.similarity_scoring.recognition import ViewGraph
+import similarity_scoring.bounded_knobs as BK
+import similarity_scoring.calibration as CAL
+import similarity_scoring.correspondence as COR
+import diagnostics_eval.evaluation as EV
+import similarity_scoring.pipeline as PL
+import similarity_scoring.query_weighting as QW
+import similarity_scoring.variable_similarity as VS
+import geometry_3d.verify3d as V3
+from similarity_scoring.recognition import ViewGraph
 
 CHANNELS = H.CHANNELS
 SIZE = 128
@@ -1773,15 +1773,15 @@ spec_i.loader.exec_module(I)
 
 import numpy as np  # noqa: E402
 
-import mechanisms.similarity_scoring.bounded_knobs as BK
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.similarity_scoring.pipeline as PL
-import mechanisms.similarity_scoring.query_weighting as QW
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.geometry_3d.verify3d as V3
-from mechanisms.similarity_scoring.recognition import ViewGraph
+import similarity_scoring.bounded_knobs as BK
+import similarity_scoring.calibration as CAL
+import similarity_scoring.correspondence as COR
+import diagnostics_eval.evaluation as EV
+import similarity_scoring.pipeline as PL
+import similarity_scoring.query_weighting as QW
+import similarity_scoring.variable_similarity as VS
+import geometry_3d.verify3d as V3
+from similarity_scoring.recognition import ViewGraph
 
 CHANNELS = H.CHANNELS
 SIZE = 128
@@ -1903,23 +1903,23 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.fixed_features.frontend as frontend
-from mechanisms.channels_placemap.placemap import build_place_map
-from mechanisms.similarity_scoring.pipeline import StoredObject
-from mechanisms.similarity_scoring.recognition import ViewGraph
-from mechanisms.channels_placemap.continuity import build_channel_geometries
-from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from mechanisms.motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
-import mechanisms.orchestrator.runner as R
-from mechanisms.orchestrator.runner import Stage1Runner
+import similarity_scoring.calibration as CAL
+import fixed_features.frontend as frontend
+from channels_placemap.placemap import build_place_map
+from similarity_scoring.pipeline import StoredObject
+from similarity_scoring.recognition import ViewGraph
+from channels_placemap.continuity import build_channel_geometries
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
+import orchestrator.runner as R
+from orchestrator.runner import Stage1Runner
 from dataclasses import replace as _dc_replace  # noqa: E402
 from types import SimpleNamespace as _NS  # noqa: E402
-import mechanisms.motion_ego_rigidity.dorsal as _DOR
-import mechanisms.geometry_3d.bundle3d as _B3D
-import mechanisms.geometry_3d.camera_adapter as _CA
-from mechanisms.similarity_scoring.correspondence import match_pair as _match_pair
-from mechanisms.similarity_scoring.correspondence import NoCorrespondence as _NoCorr
+import motion_ego_rigidity.dorsal as _DOR
+import geometry_3d.bundle3d as _B3D
+import geometry_3d.camera_adapter as _CA
+from similarity_scoring.correspondence import match_pair as _match_pair
+from similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 
 ```
 
@@ -1957,12 +1957,12 @@ def _rq_from_P(P):
     M = np.asarray(P, float)[:, :3]
 ```
 
-### caller `mechanisms/attention_memory/attention_wiring.py:21-49` (references `PRE_GATE_TOP_M`)
+### caller `attention_memory/attention_wiring.py:21-49` (references `PRE_GATE_TOP_M`)
 
 ```python
-import mechanisms.similarity_scoring.correspondence as correspondence
-import mechanisms.similarity_scoring.retrieval as retrieval
-import mechanisms.similarity_scoring.variable_similarity as vsim
+import similarity_scoring.correspondence as correspondence
+import similarity_scoring.retrieval as retrieval
+import similarity_scoring.variable_similarity as vsim
 
 
 def circle_region(circle):
@@ -1991,7 +1991,7 @@ def stage1_with_report(query_pm, cand_pms, cand_objects=None, *, ks=(1, 3, 5, 10
             if len(cand_pms) else np.zeros((0, q_sum.size))
 ```
 
-### caller `mechanisms/attention_memory/attention_wiring.py:50-78` (references `match_pair`)
+### caller `attention_memory/attention_wiring.py:50-78` (references `match_pair`)
 
 ```python
     else:
@@ -2025,7 +2025,7 @@ def match_with_residual(pm_a, pm_b, *, circle=None, region=None, **match_kwargs)
     #: places and relied on the degenerate-region fallback.
 ```
 
-### caller `mechanisms/attention_memory/attention_wiring.py:88-116` (references `query_weights`)
+### caller `attention_memory/attention_wiring.py:88-116` (references `query_weights`)
 
 ```python
         cx, cy, extent = (float(v) for v in region)
@@ -2059,7 +2059,7 @@ def _channel_mask(value):
     return flags
 ```
 
-### caller `mechanisms/diagnostics_eval/diagnostics.py:1-26` (references `STAGE1_CUTOFF`)
+### caller `diagnostics_eval/diagnostics.py:1-26` (references `STAGE1_CUTOFF`)
 
 ```python
 """Measurement-only diagnostics for Percept6 / M70.
@@ -2073,7 +2073,7 @@ from math import cos, sin
 
 import numpy as np
 
-from mechanisms.similarity_scoring.retrieval import STAGE1_CUTOFF
+from similarity_scoring.retrieval import STAGE1_CUTOFF
 
 
 def _cosine_z_order(q, c):
@@ -2090,7 +2090,7 @@ def _cosine_z_order(q, c):
     qz = np.clip((q - mu) / sd, -4.0, 4.0)
 ```
 
-### caller `mechanisms/diagnostics_eval/diagnostics.py:44-72` (references `STAGE1_CUTOFF`)
+### caller `diagnostics_eval/diagnostics.py:44-72` (references `STAGE1_CUTOFF`)
 
 ```python
     Also report any-hit at a budget of K views. Macro-average over
@@ -2124,7 +2124,7 @@ def _cosine_z_order(q, c):
         if q.shape[1] != c.shape[1]:
 ```
 
-### caller `mechanisms/diagnostics_eval/evaluation.py:173-201` (references `place_features`)
+### caller `diagnostics_eval/evaluation.py:173-201` (references `place_features`)
 
 ```python
                     continue
@@ -2158,7 +2158,7 @@ def bag_score(query_pm: PM.PlaceMap, cand_pm: PM.PlaceMap,
         return 0.0
 ```
 
-### caller `mechanisms/diagnostics_eval/evaluation.py:232-260` (references `EDGE_TERMS`)
+### caller `diagnostics_eval/evaluation.py:232-260` (references `EDGE_TERMS`)
 
 ```python
     for ch in CHANNELS:
@@ -2192,7 +2192,7 @@ def fit_profile(fit_views: dict,
                 ) -> Tuple[VS.VariableSimilarity, MO.MotifModel, dict]:
 ```
 
-### caller `mechanisms/diagnostics_eval/evaluation.py:266-294` (references `match_pair`)
+### caller `diagnostics_eval/evaluation.py:266-294` (references `match_pair`)
 
 ```python
                       "rot90" if "rot90" in v else "base"))
@@ -2226,7 +2226,7 @@ def fit_profile(fit_views: dict,
         min_support=3, mode=VS.ACTIVE_VSIM_MODE)
 ```
 
-### caller `mechanisms/learned_atoms/fit_artifacts.py:5-33` (references `fit_evidence`)
+### caller `learned_atoms/fit_artifacts.py:5-33` (references `fit_evidence`)
 
 ```python
 ``assert_split_hygiene``; instance_group isolation is a split-level
@@ -2260,7 +2260,7 @@ agreement = e^-1, v2 convention).  The invariance similarity is
 only the calibration input).  Zero masks: any ``*mask*`` keyword to
 ```
 
-### caller `mechanisms/learned_atoms/fit_artifacts.py:58-86` (references `SCHEMA`)
+### caller `learned_atoms/fit_artifacts.py:58-86` (references `SCHEMA`)
 
 ```python
     "BOUNDARY": V3.BOUNDARY_FORMS, "COLOUR": ("COLOUR",),
@@ -2294,7 +2294,7 @@ def compute_globals(blocks_by_form: Mapping[str, Iterable[V3.V3Block]],
                                    Dict[str, Tuple[float, ...]]]:
 ```
 
-### caller `mechanisms/learned_atoms/fit_artifacts.py:273-301` (references `LLRCurve`)
+### caller `learned_atoms/fit_artifacts.py:273-301` (references `LLRCurve`)
 
 ```python
     for _ in range(200):
@@ -2328,7 +2328,7 @@ def fit_form_curve(form: str, d_pos: Sequence[Optional[float]],
         raise ValueError("temperature must be finite > 0, got %r" % (t,))
 ```
 
-### caller `mechanisms/motion_ego_rigidity/dorsal.py:1414-1442` (references `CommonFateSocket`)
+### caller `motion_ego_rigidity/dorsal.py:1414-1442` (references `CommonFateSocket`)
 
 ```python
 
@@ -2347,7 +2347,7 @@ def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
                            field_builder=None):
     """Returns (CueResult, Scene | None, CommonFateSocket | None).
     ego_transform=None means identity; only pass None for a static camera."""
-    from mechanisms.similarity_scoring.salience import CommonFateSocket
+    from similarity_scoring.salience import CommonFateSocket
 
     name, held = "common_fate", dict(prev_fg_weights or {})
     s, R, t = ego_transform or (1.0, np.eye(2), np.zeros(2))
@@ -2362,7 +2362,7 @@ def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
     if len(disp) < 4:
 ```
 
-### caller `mechanisms/motion_ego_rigidity/dorsal.py:1459-1487` (references `CommonFateSocket`)
+### caller `motion_ego_rigidity/dorsal.py:1459-1487` (references `CommonFateSocket`)
 
 ```python
     disp = _sm

@@ -1,31 +1,31 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: c149511c8863c607efe988f14752681112862099  (commit date 2026-12-30)
+HEAD: d1e9d8f72f6e064057ee7c19a835ab11d581992b  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
-- `mechanisms/contracts/__init__.py` (0 lines)
-- `mechanisms/contracts/_text.py` (800 lines)
-- `mechanisms/contracts/concept_graph.py` (269 lines)
-- `mechanisms/contracts/contracts.py` (856 lines)
-- `mechanisms/contracts/digests.py` (27 lines)
-- `mechanisms/contracts/geometry_ops.py` (44 lines)
-- `mechanisms/contracts/graded_features.py` (90 lines)
-- `mechanisms/contracts/graph_keys.py` (174 lines)
-- `mechanisms/contracts/graph_types.py` (168 lines)
-- `mechanisms/contracts/hashing.py` (181 lines)
-- `mechanisms/contracts/junction_families.py` (2 lines)
-- `mechanisms/contracts/keypoint_classes.py` (262 lines)
-- `mechanisms/contracts/m70_digests.py` (50 lines)
-- `mechanisms/contracts/place_key.py` (127 lines)
-- `mechanisms/contracts/population.py` (508 lines)
-- `mechanisms/contracts/population_distance.py` (503 lines)
-- `mechanisms/contracts/quantize.py` (138 lines)
-- `mechanisms/contracts/registries.py` (2174 lines)
-- `mechanisms/contracts/schema.py` (2346 lines)
-- `mechanisms/contracts/slots.py` (363 lines)
-- `mechanisms/contracts/spatial.py` (107 lines)
-- `mechanisms/contracts/types.py` (903 lines)
+- `contracts/__init__.py` (0 lines)
+- `contracts/_text.py` (800 lines)
+- `contracts/concept_graph.py` (269 lines)
+- `contracts/contracts.py` (856 lines)
+- `contracts/digests.py` (27 lines)
+- `contracts/geometry_ops.py` (44 lines)
+- `contracts/graded_features.py` (90 lines)
+- `contracts/graph_keys.py` (174 lines)
+- `contracts/graph_types.py` (168 lines)
+- `contracts/hashing.py` (181 lines)
+- `contracts/junction_families.py` (2 lines)
+- `contracts/keypoint_classes.py` (262 lines)
+- `contracts/m70_digests.py` (50 lines)
+- `contracts/place_key.py` (127 lines)
+- `contracts/population.py` (508 lines)
+- `contracts/population_distance.py` (503 lines)
+- `contracts/quantize.py` (138 lines)
+- `contracts/registries.py` (2174 lines)
+- `contracts/schema.py` (2346 lines)
+- `contracts/slots.py` (363 lines)
+- `contracts/spatial.py` (107 lines)
+- `contracts/types.py` (903 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -33,34 +33,34 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:mechanisms/contracts/__init__.py`
-- block 3: `owned:mechanisms/contracts/_text.py`
-- block 4: `owned:mechanisms/contracts/concept_graph.py`
-- block 5: `owned:mechanisms/contracts/contracts.py`
-- block 6: `owned:mechanisms/contracts/digests.py`
-- block 7: `owned:mechanisms/contracts/geometry_ops.py`
-- block 8: `owned:mechanisms/contracts/graded_features.py`
-- block 9: `owned:mechanisms/contracts/graph_keys.py`
-- block 10: `owned:mechanisms/contracts/graph_types.py`
-- block 11: `owned:mechanisms/contracts/hashing.py`
-- block 12: `owned:mechanisms/contracts/junction_families.py`
-- block 13: `owned:mechanisms/contracts/keypoint_classes.py`
-- block 14: `owned:mechanisms/contracts/m70_digests.py`
-- block 15: `owned:mechanisms/contracts/place_key.py`
-- block 16: `owned:mechanisms/contracts/population.py`
-- block 17: `owned:mechanisms/contracts/population_distance.py`
-- block 18: `owned:mechanisms/contracts/quantize.py`
-- block 19: `owned:mechanisms/contracts/registries.py`
-- block 20: `owned:mechanisms/contracts/schema.py`
-- block 21: `owned:mechanisms/contracts/slots.py`
-- block 22: `owned:mechanisms/contracts/spatial.py`
-- block 23: `owned:mechanisms/contracts/types.py`
-- block 24: `ext:mechanisms/fixed_features/cache.py:ROOT`
-- block 25: `ext:mechanisms/fixed_features/cache.py:frontend_source_digest`
-- block 26: `ext:mechanisms/fixed_features/recipe.py:ensure_recipe`
-- block 27: `caller:mechanisms/orchestrator/runner.py:1`
-- block 28: `caller:mechanisms/orchestrator/runner.py:20`
-- block 29: `caller:mechanisms/orchestrator/runner.py:77`
+- block 2: `owned:contracts/__init__.py`
+- block 3: `owned:contracts/_text.py`
+- block 4: `owned:contracts/concept_graph.py`
+- block 5: `owned:contracts/contracts.py`
+- block 6: `owned:contracts/digests.py`
+- block 7: `owned:contracts/geometry_ops.py`
+- block 8: `owned:contracts/graded_features.py`
+- block 9: `owned:contracts/graph_keys.py`
+- block 10: `owned:contracts/graph_types.py`
+- block 11: `owned:contracts/hashing.py`
+- block 12: `owned:contracts/junction_families.py`
+- block 13: `owned:contracts/keypoint_classes.py`
+- block 14: `owned:contracts/m70_digests.py`
+- block 15: `owned:contracts/place_key.py`
+- block 16: `owned:contracts/population.py`
+- block 17: `owned:contracts/population_distance.py`
+- block 18: `owned:contracts/quantize.py`
+- block 19: `owned:contracts/registries.py`
+- block 20: `owned:contracts/schema.py`
+- block 21: `owned:contracts/slots.py`
+- block 22: `owned:contracts/spatial.py`
+- block 23: `owned:contracts/types.py`
+- block 24: `ext:fixed_features/cache.py:ROOT`
+- block 25: `ext:fixed_features/cache.py:frontend_source_digest`
+- block 26: `ext:fixed_features/recipe.py:ensure_recipe`
+- block 27: `caller:orchestrator/runner.py:1`
+- block 28: `caller:orchestrator/runner.py:20`
+- block 29: `caller:orchestrator/runner.py:77`
 - block 30: `caller:scripts/inspect_channels.py:28`
 - block 31: `caller:scripts/inspect_channels.py:99`
 - block 32: `caller:scripts/inspect_channels.py:131`
@@ -72,71 +72,71 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 38: `caller:scripts/pc_eval_build_h.py:32`
 - block 39: `caller:scripts/pc_eval_build_h.py:180`
 - block 40: `caller:scripts/pc_eval_build_h.py:219`
-- block 41: `caller:core/hashing.py:1`
-- block 42: `caller:core/population.py:1`
-- block 43: `caller:core/quantize.py:1`
-- block 44: `caller:core/registries.py:1`
-- block 45: `caller:core/types.py:1`
-- block 46: `caller:mechanisms/attention_memory/attention_wiring.py:5`
-- block 47: `caller:mechanisms/attention_memory/attention_wiring.py:53`
-- block 48: `caller:mechanisms/attention_memory/attention_wiring.py:98`
-- block 49: `caller:mechanisms/channels_placemap/continuity.py:1`
-- block 50: `caller:mechanisms/channels_placemap/continuity.py:20`
-- block 51: `caller:mechanisms/channels_placemap/continuity.py:137`
-- block 52: `caller:mechanisms/channels_placemap/placemap.py:1`
-- block 53: `caller:mechanisms/channels_placemap/placemap.py:16`
-- block 54: `caller:mechanisms/channels_placemap/placemap.py:51`
-- block 55: `caller:mechanisms/channels_placemap/placemap_frame.py:3`
-- block 56: `caller:mechanisms/channels_placemap/placemap_frame.py:126`
-- block 57: `caller:mechanisms/channels_placemap/placemap_frame.py:315`
-- block 58: `caller:mechanisms/channels_placemap/placemap_readouts.py:2`
-- block 59: `caller:mechanisms/channels_placemap/placemap_readouts.py:109`
-- block 60: `caller:mechanisms/channels_placemap/placemap_readouts.py:139`
-- block 61: `caller:mechanisms/channels_placemap/placemap_v2_precompute.py:3`
-- block 62: `caller:mechanisms/channels_placemap/placemap_v2_precompute.py:34`
-- block 63: `caller:mechanisms/channels_placemap/placemap_v2_precompute.py:66`
-- block 64: `caller:mechanisms/consensus/consensus.py:257`
-- block 65: `caller:mechanisms/contours_ownership/chain_formation.py:542`
-- block 66: `caller:mechanisms/contours_ownership/chain_formation.py:580`
-- block 67: `caller:mechanisms/contours_ownership/chain_formation.py:693`
-- block 68: `caller:mechanisms/contours_ownership/chain_polylines.py:26`
-- block 69: `caller:mechanisms/contours_ownership/chain_polylines.py:174`
-- block 70: `caller:mechanisms/contours_ownership/chain_polylines.py:487`
-- block 71: `caller:mechanisms/contours_ownership/fragment_ownership.py:54`
-- block 72: `caller:mechanisms/contours_ownership/fragment_ownership.py:86`
-- block 73: `caller:mechanisms/contours_ownership/fragment_ownership.py:143`
-- block 74: `caller:mechanisms/diagnostics_eval/evaluation.py:13`
-- block 75: `caller:mechanisms/diagnostics_eval/evaluation.py:167`
-- block 76: `caller:mechanisms/diagnostics_eval/evaluation.py:213`
-- block 77: `caller:mechanisms/enclosure/interior_field.py:1`
-- block 78: `caller:mechanisms/enclosure/interior_field.py:44`
-- block 79: `caller:mechanisms/enclosure/interior_field.py:75`
-- block 80: `caller:mechanisms/fixed_features/_anchors.py:1`
-- block 81: `caller:mechanisms/fixed_features/_anchors.py:33`
-- block 82: `caller:mechanisms/fixed_features/base.py:1`
-- block 83: `caller:mechanisms/fixed_features/base.py:41`
-- block 84: `caller:mechanisms/fixed_features/base.py:90`
-- block 85: `caller:mechanisms/fixed_features/build.py:14`
-- block 86: `caller:mechanisms/fixed_features/build.py:102`
-- block 87: `caller:mechanisms/fixed_features/build.py:141`
-- block 88: `caller:mechanisms/fixed_features/cache.py:1`
-- block 89: `caller:mechanisms/fixed_features/cache.py:29`
-- block 90: `caller:mechanisms/fixed_features/chain_lens.py:5`
-- block 91: `caller:mechanisms/fixed_features/chain_lens.py:108`
-- block 92: `caller:mechanisms/fixed_features/chain_lens.py:177`
-- block 93: `caller:mechanisms/fixed_features/derived_common.py:1`
-- block 94: `caller:mechanisms/fixed_features/derived_common.py:54`
-- block 95: `caller:mechanisms/fixed_features/derived_common.py:256`
-- block 96: `caller:mechanisms/fixed_features/filters.py:4`
+- block 41: `caller:attention_memory/attention_wiring.py:5`
+- block 42: `caller:attention_memory/attention_wiring.py:53`
+- block 43: `caller:attention_memory/attention_wiring.py:98`
+- block 44: `caller:channels_placemap/continuity.py:1`
+- block 45: `caller:channels_placemap/continuity.py:20`
+- block 46: `caller:channels_placemap/continuity.py:137`
+- block 47: `caller:channels_placemap/placemap.py:1`
+- block 48: `caller:channels_placemap/placemap.py:16`
+- block 49: `caller:channels_placemap/placemap.py:51`
+- block 50: `caller:channels_placemap/placemap_frame.py:3`
+- block 51: `caller:channels_placemap/placemap_frame.py:126`
+- block 52: `caller:channels_placemap/placemap_frame.py:315`
+- block 53: `caller:channels_placemap/placemap_readouts.py:2`
+- block 54: `caller:channels_placemap/placemap_readouts.py:109`
+- block 55: `caller:channels_placemap/placemap_readouts.py:139`
+- block 56: `caller:channels_placemap/placemap_v2_precompute.py:3`
+- block 57: `caller:channels_placemap/placemap_v2_precompute.py:34`
+- block 58: `caller:channels_placemap/placemap_v2_precompute.py:66`
+- block 59: `caller:consensus/consensus.py:257`
+- block 60: `caller:contours_ownership/chain_formation.py:542`
+- block 61: `caller:contours_ownership/chain_formation.py:580`
+- block 62: `caller:contours_ownership/chain_formation.py:693`
+- block 63: `caller:contours_ownership/chain_polylines.py:26`
+- block 64: `caller:contours_ownership/chain_polylines.py:174`
+- block 65: `caller:contours_ownership/chain_polylines.py:487`
+- block 66: `caller:contours_ownership/contour_field.py:8`
+- block 67: `caller:contours_ownership/contour_field.py:39`
+- block 68: `caller:contours_ownership/contour_field.py:68`
+- block 69: `caller:contours_ownership/contour_peak.py:1`
+- block 70: `caller:contours_ownership/contour_peak.py:27`
+- block 71: `caller:contours_ownership/contour_peak.py:57`
+- block 72: `caller:contours_ownership/contour_structure.py:4`
+- block 73: `caller:contours_ownership/contour_structure.py:175`
+- block 74: `caller:contours_ownership/contour_structure.py:204`
+- block 75: `caller:contours_ownership/depth.py:1`
+- block 76: `caller:contours_ownership/depth.py:49`
+- block 77: `caller:contours_ownership/depth.py:103`
+- block 78: `caller:contours_ownership/fragment_ownership.py:54`
+- block 79: `caller:contours_ownership/fragment_ownership.py:86`
+- block 80: `caller:contours_ownership/fragment_ownership.py:143`
+- block 81: `caller:diagnostics_eval/evaluation.py:13`
+- block 82: `caller:diagnostics_eval/evaluation.py:167`
+- block 83: `caller:diagnostics_eval/evaluation.py:213`
+- block 84: `caller:enclosure/interior_field.py:1`
+- block 85: `caller:enclosure/interior_field.py:44`
+- block 86: `caller:enclosure/interior_field.py:75`
+- block 87: `caller:fixed_features/_anchors.py:1`
+- block 88: `caller:fixed_features/_anchors.py:33`
+- block 89: `caller:fixed_features/base.py:1`
+- block 90: `caller:fixed_features/base.py:41`
+- block 91: `caller:fixed_features/base.py:90`
+- block 92: `caller:fixed_features/build.py:14`
+- block 93: `caller:fixed_features/build.py:102`
+- block 94: `caller:fixed_features/build.py:141`
+- block 95: `caller:fixed_features/cache.py:1`
+- block 96: `caller:fixed_features/cache.py:29`
 - block 97: `__PINS__`
 
-### `mechanisms/contracts/__init__.py:1-0`
+### `contracts/__init__.py:1-0`
 
 ```python
 
 ```
 
-### `mechanisms/contracts/_text.py:1-800`
+### `contracts/_text.py:1-800`
 
 ```python
 """Runtime defaults for perception, graph binding and structural matching."""
@@ -942,7 +942,7 @@ LENS_ANCHOR_RESOLUTION: bool = os.environ.get("LENS_ANCHOR_RESOLUTION", "1") != 
 
 ```
 
-### `mechanisms/contracts/concept_graph.py:1-269`
+### `contracts/concept_graph.py:1-269`
 
 ```python
 """Pattern nodes and typed edges recorded by the image graph writer."""
@@ -953,11 +953,11 @@ from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from typing import Any
 
-import mechanisms.contracts._text as P
-from mechanisms.contracts.population import merge_populations
-from mechanisms.contracts.registries import SELF_BINDER_TYPES, get_population_axes
-from mechanisms.contracts.schema import EdgeParams, EdgeParamsMixture
-from mechanisms.contracts.types import EdgeType, TypedSignature
+import contracts._text as P
+from contracts.population import merge_populations
+from contracts.registries import SELF_BINDER_TYPES, get_population_axes
+from contracts.schema import EdgeParams, EdgeParamsMixture
+from contracts.types import EdgeType, TypedSignature
 
 
 class ConceptFamily(Enum):
@@ -1217,7 +1217,7 @@ class ConceptGraph:
 
 ```
 
-### `mechanisms/contracts/contracts.py:1-856`
+### `contracts/contracts.py:1-856`
 
 ```python
 """[M70] Typed immutable contracts: Place, PlaceReadouts, GeometryEdge,
@@ -2079,7 +2079,7 @@ class PlaceMap:
 
 ```
 
-### `mechanisms/contracts/digests.py:1-27`
+### `contracts/digests.py:1-27`
 
 ```python
 """Content identities for runtime settings and local source files."""
@@ -2103,8 +2103,8 @@ def source_digest(root: Path, names: Iterable[str]) -> str:
 
 def settings_digest() -> str:
     """Hash the current values of the declared live production parameters."""
-    import mechanisms.contracts._text as P
-    import mechanisms.contracts._text as _text
+    import contracts._text as P
+    import contracts._text as _text
 
     names = sorted(name for name in vars(_text) if name.isupper() and not name.startswith("_"))
     values = tuple((name, getattr(P, name)) for name in names)
@@ -2112,7 +2112,7 @@ def settings_digest() -> str:
 
 ```
 
-### `mechanisms/contracts/geometry_ops.py:1-44`
+### `contracts/geometry_ops.py:1-44`
 
 ```python
 """Pure, stateless geometry helpers for matching/m70.
@@ -2162,7 +2162,7 @@ def size_ratio(parent_scale: float, child_scale: float,
 
 ```
 
-### `mechanisms/contracts/graded_features.py:1-90`
+### `contracts/graded_features.py:1-90`
 
 ```python
 """Lossless named attribute features on a physical FRAME signature.
@@ -2177,7 +2177,7 @@ from dataclasses import dataclass
 from typing import Tuple
 import math
 import struct
-from mechanisms.contracts.types import TypedSignature
+from contracts.types import TypedSignature
 
 
 def serialize_feature_payload(features) -> bytes:
@@ -2258,7 +2258,7 @@ def feature_similarity(a: TypedSignature, b: TypedSignature, base: float) -> flo
 
 ```
 
-### `mechanisms/contracts/graph_keys.py:1-174`
+### `contracts/graph_keys.py:1-174`
 
 ```python
 """Deterministic key and kNN helpers salvaged from orchestration/binder.py.
@@ -2438,7 +2438,7 @@ def symmetric_knn_filter(candidates: List[Tuple],
 
 ```
 
-### `mechanisms/contracts/graph_types.py:1-168`
+### `contracts/graph_types.py:1-168`
 
 ```python
 """core/graph_types.py -- the subgraph type shared by matching,
@@ -2454,8 +2454,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from dataclasses import dataclass, field
 from typing import Any, Dict, Tuple, FrozenSet
-from mechanisms.contracts.schema import EdgeParams
-from mechanisms.contracts.types import EdgeType
+from contracts.schema import EdgeParams
+from contracts.types import EdgeType
 
 @dataclass
 class Subgraph:
@@ -2604,7 +2604,7 @@ def _canonical_edge_key(src: int, dst: int, et) -> Tuple[int, int, Any]:
     memory/content.py, consolidator.py, mapper.py) returns the edge unchanged
     for the directed case; this one now does the same.
     """
-    from mechanisms.contracts.types import UNDIRECTED_EDGE_TYPES
+    from contracts.types import UNDIRECTED_EDGE_TYPES
 
     if et in UNDIRECTED_EDGE_TYPES:
         return (min(src, dst), max(src, dst), et)
@@ -2612,7 +2612,7 @@ def _canonical_edge_key(src: int, dst: int, et) -> Tuple[int, int, Any]:
 
 ```
 
-### `mechanisms/contracts/hashing.py:1-181`
+### `contracts/hashing.py:1-181`
 
 ```python
 """core/hashing.py -- pure serialization, hashing and numeric utilities.
@@ -2799,7 +2799,7 @@ def _node_signature_hash(sigma: TypedSignature) -> bytes:
 
 ```
 
-### `mechanisms/contracts/junction_families.py:1-2`
+### `contracts/junction_families.py:1-2`
 
 ```python
 """Additional physical junction kinds, separate from the historical U20 pin."""

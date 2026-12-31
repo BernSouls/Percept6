@@ -21,12 +21,12 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.continuity import build_channel_geometries, KIND_FAMILY
-from mechanisms.contracts.contracts import CHANNELS, READOUT_SCALES, READOUT_TEMPERATURE, GeometryEdge
-from mechanisms.similarity_scoring.correspondence import match_pair
-from mechanisms.similarity_scoring.correspondence_proposals import BEARING_TOL
-from mechanisms.similarity_scoring.correspondence_score import _bearing_agreement, _edge_agreement, _kinds_compatible, _score
+import channels_placemap.placemap as PM
+from channels_placemap.continuity import build_channel_geometries, KIND_FAMILY
+from contracts.contracts import CHANNELS, READOUT_SCALES, READOUT_TEMPERATURE, GeometryEdge
+from similarity_scoring.correspondence import match_pair
+from similarity_scoring.correspondence_proposals import BEARING_TOL
+from similarity_scoring.correspondence_score import _bearing_agreement, _edge_agreement, _kinds_compatible, _score
 
 GATE_OBJECTS = ("apple/3", "cup/3", "dog/3", "horse/3", "pear/4",
                 "tomato/3", "tomato/4")
@@ -48,7 +48,7 @@ def _match(maps, geoms, key_a, key_b):
 def test_typed_edge_agreement_rules():
     """[AUDIT 4] typed continuity geometry: kind families, bearing, ratio,
     weight, extras -- never an untyped neighbour-ID set."""
-    import mechanisms.similarity_scoring.correspondence as COR
+    import similarity_scoring.correspondence as COR
 
     base = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1)
     #: incompatible kinds (vocabularies are disjoint families)
@@ -89,7 +89,7 @@ def test_typed_edge_agreement_rules():
 def test_bearing_agreement_wraps_at_the_2pi_seam():
     """[AUDIT 4] bearings are mod-2pi: 0.1 and 6.18 rad are 0.2 rad apart,
     not 6.08."""
-    import mechanisms.similarity_scoring.correspondence as COR
+    import similarity_scoring.correspondence as COR
     seam = _bearing_agreement(0.1, 6.18)
     #: [Part 2C-GEO] BEARING_TOL tightened pi/3 -> 25deg: the true
     #: wrapped separation (0.203 rad) now scores ~0.81 instead of
@@ -107,7 +107,7 @@ def test_coverage_penalty_caps_lucky_pairs():
     """[AUDIT 4] 4 lucky pairs out of 150 Places cannot score like a full
     match: sqrt(cov_a * cov_b) multiplies every channel."""
     from types import SimpleNamespace
-    import mechanisms.similarity_scoring.correspondence as COR
+    import similarity_scoring.correspondence as COR
     n = 150
     ids = tuple("p%03d" % k for k in range(n))
     pm_a = SimpleNamespace(places=[object()] * n, place_ids=ids)
@@ -138,7 +138,7 @@ def test_absolute_colour_shift_preserves_ranking():
     kernels no longer share a temperature scale, so the inline legacy
     expression was testing a formula the matcher does not run.
     """
-    from mechanisms.channels_placemap.continuity import dim_agreement
+    from channels_placemap.continuity import dim_agreement
     sd = np.asarray(READOUT_SCALES["COLOUR"])
     temp = READOUT_TEMPERATURE["COLOUR"]
     dim = len(sd)                                      # 57 at v2.2 (+coarse colour)
@@ -164,8 +164,8 @@ def test_struct_floor_damps_the_collapse_but_not_a_mid_value():
     0.4 + 0.6 * s / 0.5; a mid value above the floor passes undamped.
     Synthetic boundary -- exact arithmetic, no dataset."""
     from types import SimpleNamespace
-    import mechanisms.similarity_scoring.correspondence as COR
-    from mechanisms.contracts.contracts import READOUT_TEMPERATURE
+    import similarity_scoring.correspondence as COR
+    from contracts.contracts import READOUT_TEMPERATURE
     n = 4
     pm_a = SimpleNamespace(places=[object()] * n,
                            place_ids=tuple("p%d" % k for k in range(n)))

@@ -19,14 +19,14 @@ from scipy.spatial import cKDTree
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_readouts import _graph_flags
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
-import mechanisms.fixed_features.observation_2d as OBS_MOD
-import mechanisms.fixed_features.rich as R
-from perception.contour_structure import _detect_vertex_junctions       # noqa: E402
+import diagnostics_eval.evaluation as EV
+import fixed_features.frontend as frontend
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_readouts import _graph_flags
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
+import fixed_features.observation_2d as OBS_MOD
+import fixed_features.rich as R
+from contours_ownership.contour_structure import _detect_vertex_junctions       # noqa: E402
 
 
 def _inverse_rot90(points, width: int):

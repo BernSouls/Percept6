@@ -1,4 +1,4 @@
-### `mechanisms/contracts/keypoint_classes.py:1-262`
+### `contracts/keypoint_classes.py:1-262`
 
 ```python
 """core/keypoint_classes.py -- the keypoint lens classes' CONSTITUTION (M16).
@@ -85,7 +85,7 @@ _TABLES = ("CONSTITUTIONAL_RANGES", "SLOT_WEIGHT_PRIORS", "CIRCULAR_CYCLE_LENGTH
 
 
 def _registries() -> Any:
-    import mechanisms.contracts.registries as R
+    import contracts.registries as R
     return R
 
 
@@ -169,7 +169,7 @@ POPULATION_AXIS_SPEC = POPULATION_SPECS["theta2-balanced"]
 
 def population_spec() -> Tuple[Tuple[str, int, bool, float, float], ...]:
     """The spec in force: the parameter's variant, refused loudly if unknown."""
-    import mechanisms.contracts._text as P
+    import contracts._text as P
     name = str(getattr(P, "KP_GRADED_POP_VARIANT", "theta2-balanced"))
     spec = POPULATION_SPECS.get(name)
     if spec is None:
@@ -180,7 +180,7 @@ def population_spec() -> Tuple[Tuple[str, int, bool, float, float], ...]:
 
 
 def population_axes() -> Tuple[Any, ...]:
-    from mechanisms.contracts.population import PopAxis
+    from contracts.population import PopAxis
     return tuple(PopAxis(name=n, n_bins=int(b), circular=bool(c),
                          sigma_bins=float(s), weight=float(w))
                  for (n, b, c, s, w) in population_spec())
@@ -205,10 +205,10 @@ def population_of(p: Any) -> Tuple[Tuple[float, ...], ...]:
                  (1.0 .. 4.0 -> 0 .. 2 octaves), so a scale step is one octave.
     """
     import math
-    import mechanisms.contracts._text as P
+    import contracts._text as P
     if not bool(getattr(P, "KP_GRADED_POPULATION", False)):
         return ()
-    from mechanisms.contracts.population import soft_bump_from_value
+    from contracts.population import soft_bump_from_value
     # NOTE (measured, not assumed): the axes come from the SPEC, not the registry, so
     # this always returns a vector when the flag is on.  What decides whether the
     # reader USES it is `get_population_axes(class_)` plus `POPULATION_CODING_ENABLED`
@@ -228,7 +228,7 @@ def population_of(p: Any) -> Tuple[Tuple[float, ...], ...]:
 
 
 def active() -> bool:
-    import mechanisms.contracts._text as P
+    import contracts._text as P
     return bool(getattr(P, "KP_GRADED_SIMILARITY", False))
 
 
@@ -239,7 +239,7 @@ def maybe_register(*, strict: bool = True) -> Dict[str, Any]:
     axes must be registered), so asking for it alone raises rather than quietly
     producing bins-only signatures.
     """
-    import mechanisms.contracts._text as P
+    import contracts._text as P
     if not active():
         if bool(getattr(P, "KP_GRADED_POPULATION", False)):
             REFUSALS["population_without_graded"] = (
@@ -266,7 +266,7 @@ def report() -> Dict[str, Any]:
 
 ```
 
-### `mechanisms/contracts/m70_digests.py:1-50`
+### `contracts/m70_digests.py:1-50`
 
 ```python
 """Source and settings provenance for M70 maps, geometries, and profiles."""
@@ -275,9 +275,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Mapping
 
-from mechanisms.contracts.digests import settings_digest, source_digest
-from mechanisms.fixed_features.cache import ROOT, frontend_source_digest
-from mechanisms.fixed_features.recipe import ensure_recipe
+from contracts.digests import settings_digest, source_digest
+from fixed_features.cache import ROOT, frontend_source_digest
+from fixed_features.recipe import ensure_recipe
 
 _PACKAGE = Path(__file__).resolve().parent
 _MAP_SOURCES = ("__init__.py", "contracts.py", "digests.py", "frontend.py", "placemap.py")
@@ -322,7 +322,7 @@ def verify(stored: Mapping[str, str], pkg_root: Path | None = None,
 
 ```
 
-### `mechanisms/contracts/place_key.py:1-127`
+### `contracts/place_key.py:1-127`
 
 ```python
 """The place key: one node per physical place, not one per signature class.
@@ -374,7 +374,7 @@ DEFAULT_PLACE_LENSES: Tuple[str, ...] = (
 def place_lenses() -> Tuple[str, ...]:
     """The place lenses, from the parameter if declared, else the default."""
     try:
-        import mechanisms.contracts._text as P
+        import contracts._text as P
     except ImportError:
         return DEFAULT_PLACE_LENSES
     v = getattr(P, "PLACE_LAYER_LENSES", None)
@@ -384,7 +384,7 @@ def place_lenses() -> Tuple[str, ...]:
 def place_layer_on() -> bool:
     """The dark flag."""
     try:
-        import mechanisms.contracts._text as P
+        import contracts._text as P
     except ImportError:
         return False
     return bool(getattr(P, "FE_PLACE_LAYER", False))
@@ -448,14 +448,14 @@ def sig_hash_of(det: Any) -> bytes:
     made the graph LOSE its Orientation/Texture/Color/Boundary nodes entirely
     (657 -> 496), because every downstream lookup was still unsalted.
     """
-    from mechanisms.contracts.hashing import _node_signature_hash
+    from contracts.hashing import _node_signature_hash
     lens = getattr(det, "k", "")
     return salted_sig_hash(lens, _node_signature_hash(getattr(det, "sigma", None)),
                            getattr(det, "alpha", None))
 
 ```
 
-### `mechanisms/contracts/population.py:1-508`
+### `contracts/population.py:1-508`
 
 ```python
 """core/population.py -- population coding primitives.
@@ -969,7 +969,7 @@ def population_overlap_matrix(pop_a: Sequence[Sequence[Sequence[float]]],
 
 ```
 
-### `mechanisms/contracts/population_distance.py:1-503`
+### `contracts/population_distance.py:1-503`
 
 ```python
 """core/population_distance.py -- graded population distance over edge axes.
@@ -1014,7 +1014,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Sequence, Tuple
 
-from mechanisms.contracts.schema import U30_EDGE_UNIT_TABLE, UNKNOWN
+from contracts.schema import U30_EDGE_UNIT_TABLE, UNKNOWN
 
 #: Gaussian width on the NORMALISED distance, matching the codebase's
 #: `range / 3` convention for graded metrics.  At d = 1/3 the similarity is
@@ -1394,7 +1394,7 @@ def edge_population_distance(
 # ---------------------------------------------------------------------------
 
 def _selftest() -> None:
-    from mechanisms.contracts.population import soft_bump_bins
+    from contracts.population import soft_bump_bins
 
     # Linear axis, 8 bins over [0, 8) (spacings).
     lin = AxisUnit("distance", 8, 0.0, 8.0, circular=False)
@@ -1469,7 +1469,7 @@ def _selftest() -> None:
 
 def _axis(unit: AxisUnit, n_bins: Optional[int] = None):
     """A PopAxis view of an AxisUnit, for soft_bump_bins in the self-test."""
-    from mechanisms.contracts.population import PopAxis
+    from contracts.population import PopAxis
     return PopAxis(unit.name, n_bins or unit.n_bins, circular=unit.circular)
 
 
@@ -1478,7 +1478,7 @@ if __name__ == "__main__":
 
 ```
 
-### `mechanisms/contracts/quantize.py:1-138`
+### `contracts/quantize.py:1-138`
 
 ```python
 """core/quantize.py -- pure bin/angle quantizers shared by the derived lenses.
@@ -1489,7 +1489,7 @@ by contract.
 """
 from __future__ import annotations
 
-from mechanisms.contracts.slots import slot_value
+from contracts.slots import slot_value
 import math
 
 

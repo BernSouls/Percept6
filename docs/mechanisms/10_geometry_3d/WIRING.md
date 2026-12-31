@@ -6,14 +6,14 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `mechanisms/geometry_3d/bundle3d.py` | 623 | `PlaceBundle3D` :93, `epipolar_search_band` :269, pin storage ("No modification of gallery views") |
-| `mechanisms/geometry_3d/verify3d.py` | 784 | `verify_cloud` :673, `VerificationResult` :633, coarse-to-fine 3D verification |
-| `mechanisms/geometry_3d/camera_adapter.py` | 541 | `CameraTable` :139, `CameraPose` :75 — CO3D/COLMAP ingest adapter |
-| x-ref `mechanisms/motion_ego_rigidity/projectors.py` (owned by 06) | 112 | `Pinhole`/`Ortho`/`fit_pose` — consumed here |
+| `geometry_3d/bundle3d.py` | 623 | `PlaceBundle3D` :93, `epipolar_search_band` :269, pin storage ("No modification of gallery views") |
+| `geometry_3d/verify3d.py` | 784 | `verify_cloud` :673, `VerificationResult` :633, coarse-to-fine 3D verification |
+| `geometry_3d/camera_adapter.py` | 541 | `CameraTable` :139, `CameraPose` :75 — CO3D/COLMAP ingest adapter |
+| x-ref `motion_ego_rigidity/projectors.py` (owned by 06) | 112 | `Pinhole`/`Ortho`/`fit_pose` — consumed here |
 
 ## Purpose & 3-State Semantics
 
-**3D lifting and geometric verification**: places → 3D pins with depth uncertainty; candidate clouds verified geometrically against a query view. Appearance NEVER blends into the geometric smechanisms.contracts (verify3d docstring).
+**3D lifting and geometric verification**: places → 3D pins with depth uncertainty; candidate clouds verified geometrically against a query view. Appearance NEVER blends into the geometric scontracts (verify3d docstring).
 
 - **YES**: pin predicted-visible and corresponding; depth observable (`observable_z=True` flips ONLY for measured depth — dorsal.py:539-543; unlifted sentinel is z=0.0/σ=0.0/`observable_z=False`).
 - **NO**: predicted-visible pin without correspondence (penalised).
@@ -33,7 +33,7 @@
 | Name | Consumer(s) | Shape/dtype | Invariants |
 |---|---|---|---|
 | `PlaceBundle3D` pins (summary_sig fresh-checked) | 08 pipeline (stored multi-view objects) | persistent bundles | gallery views never modified; `is_summary_fresh` :213 |
-| `VerificationResult` | 08/12 acceptance reporting | separate geometric smechanisms.contracts | reported separately from appearance/BAG in evaluation |
+| `VerificationResult` | 08/12 acceptance reporting | separate geometric scontracts | reported separately from appearance/BAG in evaluation |
 | depth-order edges (06→here) | fused in verification | OrdinalEdges | near≠figure (depth ≠ figure label) |
 
 ## Formulas, Thresholds & Constants
@@ -48,7 +48,7 @@
 | Direction | Peer | Signal | Mode | Provenance field? | 1-round? | Circular risk? |
 |---|---|---|---|---|---|---|
 | LATERAL (in) | 06 dorsal | lifted depths, ordinal edges | READ-ONLY | observable_z | n/a | none |
-| BOTTOM-UP | 08/12 | verification smechanisms.contractss (separate channel) | READ-ONLY | smechanisms.contracts provenance | n/a | none — geometry never blended into appearance |
+| BOTTOM-UP | 08/12 | verification scontractss (separate channel) | READ-ONLY | scontracts provenance | n/a | none — geometry never blended into appearance |
 | TOP-DOWN | 12 runner | camera table / poses | config | view tags | n/a | none |
 
 ## Known Bugs, Legacy & Compromises
@@ -67,7 +67,7 @@
 Check:
 1. `observable_z` checked before any z use?
 2. Occluded pins abstaining (not penalised)?
-3. Geometric smechanisms.contracts kept separate from appearance in reports?
+3. Geometric scontracts kept separate from appearance in reports?
 4. Camera source: tag-parsed vs table — appropriate for dataset?
 5. Bundle summary fresh?
 6. σz>0 wherever z is used in a distance?

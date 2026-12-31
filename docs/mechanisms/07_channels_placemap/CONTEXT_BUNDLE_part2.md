@@ -1,4 +1,4 @@
-### `mechanisms/channels_placemap/placemap.py:1-714`
+### `channels_placemap/placemap.py:1-714`
 
 ```python
 """[M70 / Item 2] The master Place map: one shared map per view.
@@ -55,9 +55,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.contracts.contracts as CT
-from mechanisms.contracts.contracts import COLOUR_CONSTANCY_MODES, Place, PlaceMap, PlaceReadouts
+import fixed_features.frontend as frontend
+import contracts.contracts as CT
+from contracts.contracts import COLOUR_CONSTANCY_MODES, Place, PlaceMap, PlaceReadouts
 
 
 # --- Stage 2 Step 3: implementation split behind this facade. ---
@@ -65,12 +65,12 @@ from mechanisms.contracts.contracts import COLOUR_CONSTANCY_MODES, Place, PlaceM
 # sibling); frame/anchor selection in placemap_frame; per-place
 # readouts in placemap_readouts.  All names re-exported here so
 # every existing `matching.m70.placemap.<name>` path is unchanged.
-from mechanisms.channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, _FAMILY_PRIORITY
-from mechanisms.channels_placemap.placemap_v2_precompute import _snr_valid_mask, _rgb_to_lab, colour_fields, _view_precompute
-from mechanisms.channels_placemap.placemap_frame import figure_weight_map, _pixel_figure_frame, _moment_seed, _weighted_object_frame, _place_figure_weight, _in_region, object_frame, coverage
-from mechanisms.channels_placemap.placemap_readouts import _sig_family, isophote_curvature, smoothed_grey_grad, _polarity_and_coherence, _directed_frame, _sample, surface_activity_map, _readouts_for, _near_mask, _sidecar_positions, _graph_flags
-from mechanisms.channels_placemap.placemap_v2_precompute import GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR
-from mechanisms.channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX
+from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, _FAMILY_PRIORITY
+from channels_placemap.placemap_v2_precompute import _snr_valid_mask, _rgb_to_lab, colour_fields, _view_precompute
+from channels_placemap.placemap_frame import figure_weight_map, _pixel_figure_frame, _moment_seed, _weighted_object_frame, _place_figure_weight, _in_region, object_frame, coverage
+from channels_placemap.placemap_readouts import _sig_family, isophote_curvature, smoothed_grey_grad, _polarity_and_coherence, _directed_frame, _sample, surface_activity_map, _readouts_for, _near_mask, _sidecar_positions, _graph_flags
+from channels_placemap.placemap_v2_precompute import GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR
+from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX
 
 
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -488,7 +488,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: BEFORE comparing against it (the old raw comparison treated
     #: 248/255 = 0.9725 as a linear value, starting the ramp at sRGB
     #: ~251 instead of 248 and compressing the blend window).
-    from mechanisms.fixed_features.filters import srgb_to_linear
+    from fixed_features.filters import srgb_to_linear
     _clip_lo = float(srgb_to_linear(np.array([248.0 / 255.0]))[0])
     _clip_hi = float(srgb_to_linear(np.array([255.0 / 255.0]))[0])
     high = np.clip((grey - _clip_lo) / max(_clip_hi - _clip_lo, 1e-9),
@@ -718,7 +718,7 @@ def build_foveated_place_map(path: str, *, view_id: str, object_id: str,
 
 ```
 
-### `mechanisms/channels_placemap/placemap_frame.py:1-371`
+### `channels_placemap/placemap_frame.py:1-371`
 
 ```python
 """Object frame + anchor selection for the place map (extracted Step 3).
@@ -735,12 +735,12 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.contracts.contracts as CT
-from mechanisms.contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
-from mechanisms.channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from mechanisms.channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _uniform_border_stats
-from mechanisms.channels_placemap.placemap_readouts import _sample
+import fixed_features.frontend as frontend
+import contracts.contracts as CT
+from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
+from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
+from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _uniform_border_stats
+from channels_placemap.placemap_readouts import _sample
 
 
 def figure_weight_map(img: np.ndarray
@@ -991,7 +991,7 @@ def active_anchors(path: str,
     ``region`` (fovea) filters the population exactly as ``build_place_map``
     does, so coverage at a ROI is measured only against in-ROI anchors.
     """
-    from mechanisms.fixed_features.frontend import load_view
+    from fixed_features.frontend import load_view
 
     view = load_view(path)
     g, field = view.graph, view.fields.dense

@@ -25,7 +25,7 @@ spec = importlib.util.spec_from_file_location(
 BAF = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(BAF)
 
-import mechanisms.learned_atoms.fit_artifacts as FA
+import learned_atoms.fit_artifacts as FA
 
 
 def _clip(path, seed):

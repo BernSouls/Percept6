@@ -1,9 +1,3 @@
-                    # test ran, e.g. an empty frame-0 anchor) so the
-                    # overlap refresh can always fire later.
-                    self._ref2d_age[_part] = \
-                        int(self._ref2d_age.get(_part, 0)) + 1
-        # [Build Z3] internal depth build (pending for next frame),
-        # 2.5D object model summary, top-down belief update -- all
         # flag-gated internally, no-ops when their flags are off.
         self._video_depth_build()
         self._build_object_model_2d()
@@ -1028,7 +1022,7 @@
 
 ```
 
-### `mechanisms/attention_memory/adapters.py:18-22` — def `require_frame`
+### `attention_memory/adapters.py:18-22` — def `require_frame`
 
 ```python
 def require_frame(depths, view_id):
@@ -1038,7 +1032,7 @@ def require_frame(depths, view_id):
     return [d for d in depths if d.observable]
 ```
 
-### `mechanisms/attention_memory/adapters.py:25-52` — def `verify_anchor`
+### `attention_memory/adapters.py:25-52` — def `verify_anchor`
 
 ```python
 def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
@@ -1071,7 +1065,7 @@ def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
     return anchor
 ```
 
-### `mechanisms/attention_memory/attention_cfg.py:9-32` — def `get_attn`
+### `attention_memory/attention_cfg.py:9-32` — def `get_attn`
 
 ```python
 def get_attn(runner):
@@ -1100,7 +1094,7 @@ def get_attn(runner):
     return attn
 ```
 
-### `mechanisms/attention_memory/freeze_witnesses.py:13-53` — def `freeze_enc_contrast`
+### `attention_memory/freeze_witnesses.py:13-53` — def `freeze_enc_contrast`
 
 ```python
 def freeze_enc_contrast(image, frame_enc_map, snap):
@@ -1146,7 +1140,7 @@ def freeze_enc_contrast(image, frame_enc_map, snap):
         return None
 ```
 
-### `mechanisms/attention_memory/freeze_witnesses.py:56-159` — def `freeze_fg_motion_frac`
+### `attention_memory/freeze_witnesses.py:56-159` — def `freeze_fg_motion_frac`
 
 ```python
 def freeze_fg_motion_frac(snap, prev_pos=None, cur_pos=None,
@@ -1255,7 +1249,7 @@ def freeze_fg_motion_frac(snap, prev_pos=None, cur_pos=None,
         return None
 ```
 
-### `mechanisms/attention_memory/memory_attention.py:80-174` — class `AttentionConfig`
+### `attention_memory/memory_attention.py:80-174` — class `AttentionConfig`
 
 ```python
 class AttentionConfig:
@@ -1355,7 +1349,7 @@ class AttentionConfig:
     expand_pair_structure_min: float = 0.30
 ```
 
-### `mechanisms/attention_memory/memory_attention.py:208-218` — class `AttentionVerdict`
+### `attention_memory/memory_attention.py:208-218` — class `AttentionVerdict`
 
 ```python
 class AttentionVerdict:
@@ -1371,7 +1365,7 @@ class AttentionVerdict:
     reason: str = ""
 ```
 
-### `mechanisms/attention_memory/memory_attention.py:720-1202` — class `MemoryAttention`
+### `attention_memory/memory_attention.py:720-1202` — class `MemoryAttention`
 
 ```python
 class MemoryAttention:
@@ -1859,7 +1853,7 @@ class MemoryAttention:
         return cand.anchors[ps.cand_idx[sel]], pair_cos[sel]
 ```
 
-### `mechanisms/attention_memory/memory_attention.py:257-265` — def `try_snapshot`
+### `attention_memory/memory_attention.py:257-265` — def `try_snapshot`
 
 ```python
 def try_snapshot(pm, gated: bool,
@@ -1873,7 +1867,7 @@ def try_snapshot(pm, gated: bool,
         return None
 ```
 
-### `mechanisms/attention_memory/provisional_seeds.py:27-58` — def `provisional_pop_is_flood`
+### `attention_memory/provisional_seeds.py:27-58` — def `provisional_pop_is_flood`
 
 ```python
 def provisional_pop_is_flood(mask, kept_pts, link_radius):
@@ -1910,7 +1904,7 @@ def provisional_pop_is_flood(mask, kept_pts, link_radius):
     return flood, info
 ```
 
-### `mechanisms/attention_memory/provisional_seeds.py:78-196` — def `provisional_seed_points`
+### `attention_memory/provisional_seeds.py:78-196` — def `provisional_seed_points`
 
 ```python
 def provisional_seed_points(bg_tracks, enc_map, w, h):

@@ -1,17 +1,17 @@
 # CONTEXT BUNDLE — 09_attention_memory
 
-HEAD: c149511c8863c607efe988f14752681112862099  (commit date 2026-12-30)
+HEAD: d1e9d8f72f6e064057ee7c19a835ab11d581992b  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
-- `mechanisms/attention_memory/__init__.py` (0 lines)
-- `mechanisms/attention_memory/adapters.py` (52 lines)
-- `mechanisms/attention_memory/attention_cfg.py` (32 lines)
-- `mechanisms/attention_memory/attention_wiring.py` (234 lines)
-- `mechanisms/attention_memory/freeze_witnesses.py` (159 lines)
-- `mechanisms/attention_memory/memory_attention.py` (1202 lines)
-- `mechanisms/attention_memory/partgraph.py` (160 lines)
-- `mechanisms/attention_memory/provisional_seeds.py` (196 lines)
+- `attention_memory/__init__.py` (0 lines)
+- `attention_memory/adapters.py` (52 lines)
+- `attention_memory/attention_cfg.py` (32 lines)
+- `attention_memory/attention_wiring.py` (234 lines)
+- `attention_memory/freeze_witnesses.py` (159 lines)
+- `attention_memory/memory_attention.py` (1202 lines)
+- `attention_memory/partgraph.py` (160 lines)
+- `attention_memory/provisional_seeds.py` (196 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -19,40 +19,40 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:mechanisms/attention_memory/__init__.py`
-- block 3: `owned:mechanisms/attention_memory/adapters.py`
-- block 4: `owned:mechanisms/attention_memory/attention_cfg.py`
-- block 5: `owned:mechanisms/attention_memory/attention_wiring.py`
-- block 6: `owned:mechanisms/attention_memory/freeze_witnesses.py`
-- block 7: `owned:mechanisms/attention_memory/memory_attention.py`
-- block 8: `owned:mechanisms/attention_memory/partgraph.py`
-- block 9: `owned:mechanisms/attention_memory/provisional_seeds.py`
-- block 10: `ext:mechanisms/contracts/contracts.py:CHANNELS`
-- block 11: `ext:mechanisms/motion_ego_rigidity/keyframe.py:AnchorResult`
-- block 12: `ext:mechanisms/motion_ego_rigidity/keyframe.py:Status`
-- block 13: `ext:mechanisms/motion_ego_rigidity/projectors.py:Ortho`
-- block 14: `caller:mechanisms/orchestrator/runner.py:21`
-- block 15: `caller:mechanisms/orchestrator/runner.py:303`
-- block 16: `caller:mechanisms/orchestrator/runner.py:406`
+- block 2: `owned:attention_memory/__init__.py`
+- block 3: `owned:attention_memory/adapters.py`
+- block 4: `owned:attention_memory/attention_cfg.py`
+- block 5: `owned:attention_memory/attention_wiring.py`
+- block 6: `owned:attention_memory/freeze_witnesses.py`
+- block 7: `owned:attention_memory/memory_attention.py`
+- block 8: `owned:attention_memory/partgraph.py`
+- block 9: `owned:attention_memory/provisional_seeds.py`
+- block 10: `ext:contracts/contracts.py:CHANNELS`
+- block 11: `ext:motion_ego_rigidity/keyframe.py:AnchorResult`
+- block 12: `ext:motion_ego_rigidity/keyframe.py:Status`
+- block 13: `ext:motion_ego_rigidity/projectors.py:Ortho`
+- block 14: `caller:orchestrator/runner.py:21`
+- block 15: `caller:orchestrator/runner.py:303`
+- block 16: `caller:orchestrator/runner.py:406`
 - block 17: `caller:scripts/eval_figure_iou.py:358`
-- block 18: `caller:mechanisms/similarity_scoring/pipeline.py:292`
-- block 19: `caller:mechanisms/similarity_scoring/pipeline.py:385`
-- block 20: `caller:mechanisms/similarity_scoring/pipeline.py:414`
+- block 18: `caller:similarity_scoring/pipeline.py:292`
+- block 19: `caller:similarity_scoring/pipeline.py:385`
+- block 20: `caller:similarity_scoring/pipeline.py:414`
 - block 21: `__PINS__`
 
-### `mechanisms/attention_memory/__init__.py:1-0`
+### `attention_memory/__init__.py:1-0`
 
 ```python
 
 ```
 
-### `mechanisms/attention_memory/adapters.py:1-52`
+### `attention_memory/adapters.py:1-52`
 
 ```python
 """Glue to your repo. Functions are injected, so nothing here imports it."""
 import numpy as np
-from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, Status
-from mechanisms.motion_ego_rigidity.projectors import Ortho
+from motion_ego_rigidity.keyframe import AnchorResult, Status
+from motion_ego_rigidity.projectors import Ortho
 
 
 def ortho_from_pose(pose, sample_points):
@@ -103,7 +103,7 @@ def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
     return anchor
 ```
 
-### `mechanisms/attention_memory/attention_cfg.py:1-32`
+### `attention_memory/attention_cfg.py:1-32`
 
 ```python
 """Runner attention-object construction (extracted from runner).
@@ -111,7 +111,7 @@ def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
 Stage-2 Step 2: verbatim move of ``Stage1Runner._get_attn``;
 ``runner._get_attn`` now delegates here.  Zero behaviour change.
 """
-from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
+from attention_memory.memory_attention import AttentionConfig, MemoryAttention
 
 
 def get_attn(runner):
@@ -141,7 +141,7 @@ def get_attn(runner):
 
 ```
 
-### `mechanisms/attention_memory/attention_wiring.py:1-234`
+### `attention_memory/attention_wiring.py:1-234`
 
 ```python
 """Stateless dry-run wiring between the Pack 1 modules and repo M70.
@@ -157,16 +157,16 @@ import math
 from math import hypot, isfinite
 import numpy as np
 
-import mechanisms.similarity_scoring.bounded_knobs as bounded_knobs
-import mechanisms.geometry_3d.bundle3d as bundle3d
-import mechanisms.similarity_scoring.query_weighting as query_weighting
-import mechanisms.diagnostics_eval.diagnostics as m70_diagnostics
+import similarity_scoring.bounded_knobs as bounded_knobs
+import geometry_3d.bundle3d as bundle3d
+import similarity_scoring.query_weighting as query_weighting
+import diagnostics_eval.diagnostics as m70_diagnostics
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as contracts
-import mechanisms.similarity_scoring.correspondence as correspondence
-import mechanisms.similarity_scoring.retrieval as retrieval
-import mechanisms.similarity_scoring.variable_similarity as vsim
+from contracts.contracts import CHANNELS
+import contracts.contracts as contracts
+import similarity_scoring.correspondence as correspondence
+import similarity_scoring.retrieval as retrieval
+import similarity_scoring.variable_similarity as vsim
 
 
 def circle_region(circle):
@@ -350,7 +350,7 @@ def fuse_depths(observations, **kwargs):
 
 def optional_orbit_depth(map_a, map_b, alignment, view_a, view_b, **kwargs):
     """Dorsal orbit depth (wired at matching.m70.dorsal since Pack 1 M2)."""
-    import mechanisms.motion_ego_rigidity.dorsal as dorsal
+    import motion_ego_rigidity.dorsal as dorsal
     return dorsal.orbit_depth(map_a, map_b, alignment, view_a, view_b, **kwargs)
 
 
@@ -381,7 +381,7 @@ def knob_from_vsim(confidence, params, *, modulated_channel, secondary_cue_chann
 
 ```
 
-### `mechanisms/attention_memory/freeze_witnesses.py:1-159`
+### `attention_memory/freeze_witnesses.py:1-159`
 
 ```python
 """Freeze witnesses for bank slot-0 (extracted from runner).
@@ -546,7 +546,7 @@ def freeze_fg_motion_frac(snap, prev_pos=None, cur_pos=None,
 
 ```
 
-### `mechanisms/attention_memory/memory_attention.py:1-1202`
+### `attention_memory/memory_attention.py:1-1202`
 
 ```python
 """[Build Z6] Memory-verified attention: multi-cue verification
@@ -1754,7 +1754,7 @@ class MemoryAttention:
 
 ```
 
-### `mechanisms/attention_memory/partgraph.py:1-160`
+### `attention_memory/partgraph.py:1-160`
 
 ```python
 from dataclasses import dataclass
@@ -1920,7 +1920,7 @@ def build_2d(clouds_2d, plane_ratio=0.2) -> Graph:
 
 ```
 
-### `mechanisms/attention_memory/provisional_seeds.py:1-196`
+### `attention_memory/provisional_seeds.py:1-196`
 
 ```python
 """Pre-bank provisional seed proposals (extracted from runner).
@@ -2122,13 +2122,13 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
 
 ```
 
-### `mechanisms/contracts/contracts.py:26-26` — const `CHANNELS`
+### `contracts/contracts.py:26-26` — const `CHANNELS`
 
 ```python
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `mechanisms/motion_ego_rigidity/keyframe.py:140-142` — class `AnchorResult`
+### `motion_ego_rigidity/keyframe.py:140-142` — class `AnchorResult`
 
 ```python
 class AnchorResult:
@@ -2136,7 +2136,7 @@ class AnchorResult:
     anchored_ids: tuple = ()
 ```
 
-### `mechanisms/motion_ego_rigidity/keyframe.py:15-19` — class `Status`
+### `motion_ego_rigidity/keyframe.py:15-19` — class `Status`
 
 ```python
 class Status(Enum):
@@ -2146,7 +2146,7 @@ class Status(Enum):
     REFRESHED_2D = 4    # 2D keyframe refresh; no L5
 ```
 
-### `mechanisms/motion_ego_rigidity/projectors.py:23-35` — class `Ortho`
+### `motion_ego_rigidity/projectors.py:23-35` — class `Ortho`
 
 ```python
 class Ortho:
@@ -2164,41 +2164,41 @@ class Ortho:
         return J
 ```
 
-### caller `mechanisms/orchestrator/runner.py:21-49` (references `require_frame`)
+### caller `orchestrator/runner.py:21-49` (references `require_frame`)
 
 ```python
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.geometry_3d.camera_adapter import validate_rotation
-import mechanisms.geometry_3d.bundle3d as _bundle3d
-import mechanisms.motion_ego_rigidity.dorsal as _dorsal
-from mechanisms.channels_placemap.continuity import build_channel_geometries, extract_form_cues
-from mechanisms.contracts.contracts import CHANNELS, PlaceMap
-from mechanisms.similarity_scoring.correspondence import NoCorrespondence, match_pair
-from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
-from mechanisms.channels_placemap.placemap import build_place_map
-from mechanisms.geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
-from mechanisms.fixed_features.local_difference import DenseField
+import fixed_features.frontend as frontend
+import similarity_scoring.query_weighting as QW
+from geometry_3d.camera_adapter import validate_rotation
+import geometry_3d.bundle3d as _bundle3d
+import motion_ego_rigidity.dorsal as _dorsal
+from channels_placemap.continuity import build_channel_geometries, extract_form_cues
+from contracts.contracts import CHANNELS, PlaceMap
+from similarity_scoring.correspondence import NoCorrespondence, match_pair
+from similarity_scoring.correspondence_score import _unified_channel_sum
+from channels_placemap.placemap import build_place_map
+from geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
+from fixed_features.local_difference import DenseField
 
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-from mechanisms.attention_memory.adapters import require_frame, verify_anchor
-from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
-from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
-from mechanisms.motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
-from mechanisms.motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
-import mechanisms.attention_memory.partgraph as _partgraph
-from mechanisms.attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
-from mechanisms.attention_memory.attention_cfg import get_attn
-from mechanisms.motion_ego_rigidity.ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
-from mechanisms.attention_memory.freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
-from mechanisms.attention_memory.provisional_seeds import provisional_seed_points
-from mechanisms.motion_ego_rigidity.tracking_view import tracked_view_input
+from motion_ego_rigidity.accumulate import Evidence
+from attention_memory.adapters import require_frame, verify_anchor
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
+from motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
+from motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
+from motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
+import attention_memory.partgraph as _partgraph
+from attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
+from attention_memory.attention_cfg import get_attn
+from motion_ego_rigidity.ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
+from attention_memory.freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
+from attention_memory.provisional_seeds import provisional_seed_points
+from motion_ego_rigidity.tracking_view import tracked_view_input
 
 #: [Phase A3c] THE frozen sigma convention (px) shared by every
 ```
 
-### caller `mechanisms/orchestrator/runner.py:303-331` (references `build_2d`)
+### caller `orchestrator/runner.py:303-331` (references `build_2d`)
 
 ```python
         return mask
@@ -2232,7 +2232,7 @@ def _origin_lut(pts, origin):
     row at the same rounded coordinate must never overwrite the
 ```
 
-### caller `mechanisms/orchestrator/runner.py:406-434` (references `require_frame`)
+### caller `orchestrator/runner.py:406-434` (references `require_frame`)
 
 ```python
         used_k.add(k)
@@ -2283,7 +2283,7 @@ def seed_oracle_gt(t, ctx):
 def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
     """--trace protocol factory: cold matched-anchor pairs from the
     recorded snapshots (honest regime flags) + temporal persistence."""
-    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
+    from attention_memory.memory_attention import AttentionConfig, MemoryAttention
 
     def seed_trace(t, ctx):
         persist = ctx["persist"]
@@ -2300,7 +2300,7 @@ def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
                 origins.append("cold")
 ```
 
-### caller `mechanisms/similarity_scoring/pipeline.py:292-320` (references `coarse_gate_with_circle`)
+### caller `similarity_scoring/pipeline.py:292-320` (references `coarse_gate_with_circle`)
 
 ```python
             cand_refs.append((obj, v))
@@ -2334,7 +2334,7 @@ def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
     #: v2 queries).
 ```
 
-### caller `mechanisms/similarity_scoring/pipeline.py:385-413` (references `place_bundles`)
+### caller `similarity_scoring/pipeline.py:385-413` (references `place_bundles`)
 
 ```python
     # ---- 3. 3D bundle for stored multi-view objects; dorsal video-only
@@ -2356,7 +2356,7 @@ def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
                 source_views=src_views))
     dorsal_state = {"used": False, "reason": "still_image_no_dorsal"}
     if config.video and config.motion_field is not None:
-        import mechanisms.motion_ego_rigidity.dorsal as dorsal
+        import motion_ego_rigidity.dorsal as dorsal
         scene = dorsal.analyze(query.places, config.motion_field)
         dorsal_state = {"used": True, "reason": "video_motion_path",
                         "scene": scene}
@@ -2368,7 +2368,7 @@ def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
                                           if len(o.views) >= 2],
 ```
 
-### caller `mechanisms/similarity_scoring/pipeline.py:414-442` (references `circle_region`)
+### caller `similarity_scoring/pipeline.py:414-442` (references `circle_region`)
 
 ```python
                    "dorsal": {k: v for k, v in dorsal_state.items()

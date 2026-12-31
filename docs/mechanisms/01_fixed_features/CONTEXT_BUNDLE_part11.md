@@ -1,3 +1,2009 @@
+### `contracts/registries.py:46-292` — const `CONSTITUTIONAL_RANGES`
+
+```python
+CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
+    # --- Lens classes (§2.2) ---
+    # Boundary, collapsed form: Ch 0 = circularity (10 bins), Ch 1 =
+    # boundary complexity (10 bins). Emitted by the Boundary lens when the
+    # observation exposes NO per-entity shape channels (symbolic envs), where
+    # same-shape entities deliberately share one pattern node.
+    "BOUNDARY": (10, 10),
+    # Boundary, anchored form: [Arm C / ANCHOR-IN-SIGNATURE FIX] Arity-3:
+    # (circularity_range, complexity_range, anchor_range). The anchor
+    # component is a CATEGORICAL discriminator; its range is 0.0. In the
+    # sum-form similarity (total_diff / sum(ranges)), a nonzero anchor
+    # difference saturates total_diff → clamps to 0.0 for cross-anchor pairs;
+    # same-anchor pairs contribute 0 on this slot, preserving graded shape
+    # similarity on slots 0/1 exactly as before. Emitted by the Boundary lens
+    # when the observation DOES expose shape channels (Observation2D/3D).
+    "BOUNDARY_ANCHORED": (10, 10, 0.0),
+    # B.8 Color: Opponent channels (Lum, RG, BY, Sat, Hue).
+    "COLOR": (8.0, 16.0, 12.0, 8.0, 8.0),
+    "COLOR_LEGACY": (12.0, 12.0, 12.0),
+    "COLOR_CONTENT": (8.0, 8.0),
+    "COLOR_LEGACY_CONTENT": (8.0, 8.0),
+    # Motion: speed (20 bins), 3D direction (8 bins/axis)
+    "MOTION": (20, 8, 8, 8),
+    # Onset: age-since-onset normalized (20 bins)
+    "ONSET": (20,),
+    # Polarity: single categorical slot, 3 classes (OFF/balanced/ON).
+    # Value is the draft's declared 3.0; no pair of classes can differ
+    # by 3.0 (max diff 2), noted for the first POLARITY matching
+    # calibration (register section 39).
+    "POLARITY": (3.0,),
+    # [Option (b)] Polarized orientation: the single-region ORIENTATION
+    # slots (theta bin, elongation bin, 4x4 position class) plus the
+    # 3-class polarity slot. Ranges mirror ORIENTATION_N_THETA = 24 and
+    # ORIENTATION_N_ELONG = 4. NOTE: the adjacent "ORIENTATION" entry
+    # still reads (12, 4, 0.0) and the same class also carries arity-6
+    # GABOR_RESPONSE signatures -- pre-existing, recorded, not changed.
+    "ORIENTATION_POL": (24, 4, 16.0, 3.0),
+    # Position: Object-centric relative dx, relative dy, elevation
+    # (16 bins per axis — fallback ladder refinement for layout resolution)
+    "POSITION": (16, 16, 16),
+    # RelativePosition: position relative to macro envelope centroid,
+    # normalized by envelope extent. 16 bins per axis (fallback ladder:
+    # 10 bins measured too coarse for layout discrimination). View-stable.
+    "RELATIVE_POSITION": (16, 16),
+    # Size: Ch 0 = radial scale (10 bins), Ch 1 = inertia aspect ratio / roundness (10 bins)
+    "SIZE": (10, 10),
+    # Texture: Ch 0 = surface roughness (10 bins), Ch 1 = directional isotropy (10 bins)
+    "TEXTURE": (10, 10),
+    # --- Binder classes (§2.3) ---
+    "TOPOLOGY": (4, 20, 20, 20, 20),
+    "DEGREE": (10,),
+    "EDGE": (10,),
+    "CONTACT": (10,),
+    "CO_MOTION": (10,),
+    "CONTRAST": (10,),
+    "PERIODICITY": (20, 20),
+    "PERSISTENCE": (10,),
+    # --- Structure binder classes ---
+    "STRUCTURE": (4, 4, 4, 4, 4, 4, 4, 4),
+    # --- Order-2 binder classes (§2.3) ---
+    "SEQUENCE": (20, 1, 1, 1, 1, 1, 1, 1, 1),
+    # [v8] ORIENTATION signature (arity 3).
+    # Slot 0 (angle): circular; range = N_theta / 2 = 12.
+    # Slot 1 (elongation): N_ELONG - 1 = 4.
+    # Slot 2 (anchor trunk): 0.0 categorical discriminator.
+    # NOTE: hard-coded to mirror parameters.ORIENTATION_N_THETA and
+    # parameters.ORIENTATION_N_ELONG; primitives.py does not import
+    # parameters.py for layering reasons.
+    "ORIENTATION": (12, 4, 0.0),
+    # [v9] ORIENTATION_SEGMENT signature (arity 4).
+    # Slot 0 (theta): circular; range = N_theta / 2 = 12.
+    # Slot 1 (arc_len): ORIENTATION_SEGMENT_N_ARC - 1 = 7.
+    # Slot 2 (chain_id): 0.0 categorical discriminator.
+    # Slot 3 (chain_pos): ORIENTATION_SEGMENT_N_POS - 1 = 7.
+    "ORIENTATION_SEGMENT": (12, 7, 0.0, 7),
+    # [v32 CONTENT TIER] Position-invariant content classes. Registered
+    # here (primitives) rather than parameters.py because parameters.py
+    # does not import these dicts — primitives does not import parameters
+    # for layering reasons, so the registries must live in primitives.
+    # Content signatures are the anchor-stripped forms produced by
+    # content.content_signature().
+    # BOUNDARY_CONTENT: quantized[:2] of BOUNDARY/BOUNDARY_ANCHORED.
+    "BOUNDARY_CONTENT": (10.0, 10.0),
+    # ORIENTATION_CONTENT: (theta, e_b). Slot 0 circular; slot 1 elongation.
+    "ORIENTATION_CONTENT": (12.0, 5.0),
+        # --- [PHASE B] higher-lens classes (futurework3.md B.5–B.10) ---
+    # Values mirror parameters.py for layering reasons (primitives does
+    # not import parameters): ORIENTATION_N_THETA = 24,
+    # COLOR_QUANT_BINS = 12.
+    #
+    # A CIRCULAR slot's range must be exactly N/2 (see the
+    # CIRCULAR_CYCLE_LENGTHS note below): the wrap-around formula
+    # min(d, N-d) caps that slot's contribution at N/2, so a larger
+    # range would under-penalize opposite angles.
+    #
+    # [B6 FIX v2 / ROUND 10 C] BorderOwnership: PER-FRAGMENT signed direction.
+    # Arity 4: (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin).
+    # Slot 1 is a SIGNED LINEAR scalar, NOT circular: + means the owner (figure)
+    # is on the LEFT of the fragment's TRAVEL direction, magnitude is the
+    # confidence, near zero is ambiguous. Slot 2 is signed linear too; no slot
+    # is circular. One detection is emitted per oriented edge fragment (a chain
+    # member), so a boundary is a field of fragments. The population axis for
+    # slot 1 is therefore linear (see POPULATION_AXES derivation below), and
+    # every reader uses the same signed convention.
+    "BORDER_OWNERSHIP": (8.0, 8.0, 8.0, 8.0),
+    # [Stage 3] ContourFragment: Pasupathy & Connor object-centred polar
+    # fragment. Arity 4: (kappa_bin 0..8, theta_bin 0..23 circular, r_bin 0..7,
+    # tangent_vs_radial_bin 0..7). Slot 1 is the polar angle on a 24-cycle, so
+    # its range is 24/2 = 12.0 under the N/2 convention (registered in
+    # CIRCULAR_CYCLE_LENGTHS below).
+    "CONTOUR_FRAGMENT": (9.0, 12.0, 8.0, 8.0),
+    # [B5] Contour: arity 27 (7 base slots + 20 curvature sequence).
+    #   0 length_bin, 1 mean_theta_bin (circular on 24 -> range 12),
+    #   2 circ_var_bin (dispersion), 3 closure_bin,
+    #   4 total_abs_turn_bin, 5 corner_count_bin,
+    #   6 chirality_bin (net signed turn / 2pi),
+    #   7..26 canonical signed curvature sequence (CONTOUR_N_SEQ = 20 bins, range 8.0).
+    "CONTOUR": (8.0, 12.0, 8.0, 2.0, 8.0, 8.0, 8.0) + (8.0,) * 20,
+    # [Stage A2] CONTOUR_PEAK: a peak of the continuous V1/V2 integration field
+    # (perception/contour_field.py), NOT a shock segment. Arity 8:
+    #   0 theta_bin              circular, 12 bins over [0, pi)
+    #   1 sf_bin                 graded, 5 bins
+    #   2 signed_curvature_bin   graded, 8 bins, clipped to +-0.6
+    #   3 bend_angle_bin         graded, 8 bins, clipped to 1.5
+    #   4 phase_bin              circular, 4 bins
+    #   5 end_stop_flag          binary
+    #   6 integration_strength_bin graded, 8 bins, clipped to 20
+    #   7 coherence_bin          graded, 8 bins, clipped to 0.15
+    # Bin edges are fixed in perception/contour_peak.py and documented there.
+    # Circular slots obey the N/2 convention: range[slot] == cycle/2, AND the
+    # cycle equals the emitter's bin count (contour_peak.py: theta_idx %12,
+    # phase_bin %4) so the wrap actually fires. A cycle larger than the bin
+    # count never wraps and makes adjacent bins maximally far apart.
+    #   slot 0: theta_bin, contour_peak.py theta_idx in [0,11] -> cycle 12, range 6
+    #   slot 4: phase_bin, contour_peak.py phase_bin in [0,3] -> cycle 4, range 2
+    "CONTOUR_PEAK": (6.0, 4.0, 7.0, 7.0, 2.0, 1.0, 7.0, 7.0),
+    # [A5] PEAK_CHAIN, arity 6. A chain of CONTOUR_PEAK detections grouped by
+    # perception/chain_formation.form_chains (proximity + axial orientation +
+    # end-stop clearance). Slots:
+    #   0 n_peaks_bin          graded, 0..15
+    #   1 mean_theta_bin       circular over 12 (see N/2 note below)
+    #   2 theta_var_bin        graded, 0..7
+    #   3 closure_bin          binary
+    #   4 curvature_summary_bin graded, 0..7
+    #   5 length_bin           graded, 0..7
+    # Bin edges are fixed in lenses/chain_lens.py.
+    "PEAK_CHAIN": (15.0, 6.0, 7.0, 1.0, 7.0, 7.0),
+    "CONTOUR_CONTENT": (8.0, 2.0, 8.0, 8.0, 8.0),
+    # B.7+B21 Junction, arity 19:
+    #   0-7 as B7 (degree, ref_theta, topo, spread, gap_0..3)
+    #   8  arm_support: mean #oriented segments per arm, capped (linear 8)
+    #   9  arm_sharp_mean, 10 arm_sharp_min: doubled-angle resultant of the arm's
+    #      segment tangents (8 bins). Only meaningful when arm_support > 1.
+    #   11-18 pairwise arm-angle counts over (0, pi], 8 bins of 22.5 deg, capped at 7.
+    "JUNCTION": (6.0, 12.0, 7.0, 8.0, 8.0, 8.0, 8.0, 8.0,
+                 8.0, 8.0, 8.0,
+                 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    # Content: rotation-invariant. degree, topo, spread, arm_sharp_mean,
+    # pair histogram. (arm_sharp_min and ref_theta are dropped: ref_theta is
+    # already 0 for symmetric topologies, and min is a duplicate of mean.)
+    "JUNCTION_CONTENT": (6.0, 7.0, 8.0, 8.0,
+                         8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    # B12 Surface: (shape, lum, hue, sat, tex, grad_mag, grad_side), arity 7.
+    # Slot 2 (hue) is circular on 16 -> range 8.0.
+    "SURFACE_PATCH": (8.0,) * 7,
+    "SURFACE_PATCH_CONTENT": (8.0,) * 6,
+    # B.8/B13 CurveComplex: arity 24.
+    # 0 n_contours, 1 n_junctions, 2 extent, 3 closure, 4-11 signed spatial bins,
+    # 12-23 V4 template population.
+    "CURVE_COMPLEX": (8.0,) * 44,
+    "CURVE_COMPLEX_CONTENT": (8.0,) * 42,
+    # B14+B22 RegionShape: arity 21 (was 18).
+    # 0-15 curvature histogram, 16 area, 17 elongation,
+    # 18 sym_score (8 bins), 19 sym_axis (circular 12 -> 6.0),
+    # 20 sym_fold (k-1, 0..5).
+    "REGION_SHAPE": (8.0,) * 18 + (8.0, 6.0, 6.0),
+    "REGION_SHAPE_CONTENT": (8.0,) * 18 + (6.0,),
+    # B.9/B15 Part: arity 23.
+    # 0 n_complexes, 1-8 spatial layout, 9-20 V4 templates (12), 21 hue (circ 16 -> 8.0), 22 sat.
+    # B.10/B16 ObjectShape: arity 33 (was 37/17).
+    # 0-7 boundary sym, 8-15 part sym, 16 n_parts, 17-24 ring presence, 25-32 ring template.
+    # B17 Illusory Contour: V2 modal completion. Arity 3.
+    # 0: orientation_bin (circular 24 -> 12.0)
+    # 1: length_bin (linear 8, gap distance normalized)
+    # 2: strength_bin (linear 8, completion confidence)
+    "ILLUSORY_CONTOUR": (12.0, 8.0, 8.0),
+    "ILLUSORY_CONTOUR_CONTENT": (12.0,),
+    # [D1] End-Stopped (Hypercomplex): line terminations and short bars/dots.
+    # (theta_bin, sf_bin, ends_bin, strength_bin).
+    "ENDSTOPPED": (12.0, 8.0, 3.0, 8.0),
+    "ENDSTOPPED_CONTENT": (12.0, 8.0),
+    # [FIGURE-GROUND / singular points] CORNER: a boundary vertex where the
+    # tangent turns sharply, derived from the CONTINUOUS FIELD's chain relations
+    # (lenses/corner_lens.py reads PEAK_CHAIN member order and the
+    # member peak positions), NOT from the dead shock graph. One typed node per
+    # local turn-angle extremum. Arity 4:
+    #   0 turn_mag_bin    graded, |signed turn| over [0, pi] -> 0..7
+    #   1 orient_bin      circular, corner-bisector orientation over [0, pi),
+    #                     cycle 12 -> range 6.0 (N/2 convention)
+    #   2 prom_bin        graded, local prominence (|turn| - max neighbour
+    #                     |turn|) over [0, pi/2] -> 0..7
+    #   3 scale_bin       graded, corner arm length / (8 * extraction_scale)
+    "CORNER": (8.0, 6.0, 8.0, 8.0),
+    "CORNER_CONTENT": (8.0, 6.0, 8.0),
+    # [B3a/b] ORIENTATION_GABOR: (theta, sf, phase, contrast, elong, simple_flag, asym)
+    # [Pass 17.2] phase slot (slot 2) holds a 0..23 bin (ORIENTATION_PHASE_BINS
+    # = 24): range must be N/2 = 12.0 under the circular convention, and slot 2
+    # must be listed in CIRCULAR_CYCLE_LENGTHS, or cross-image simple-cell
+    # similarity collapses to exp(-400) ~ 0.
+    "ORIENTATION_GABOR": (6.0, 4.0, 12.0, 15.0, 4.0, 1.0, 8.0),
+    "ORIENTATION_GABOR_CONTENT": (6.0, 4.0),
+    # [B11] Motion Population & Content. Arity 16, matching the emitter
+    # (lenses/base.py motion emitter). Slots: 0-7 dir_bins (8-way energy
+    # fraction, linear 8), 8 coherence, 9 speed, 10 transparency,
+    # 11 dir1 / 12 dir2 (circular 8 -> range 4.0), 13 div / 14 curl
+    # (signed 8), 15 shear (8). The registry previously carried only the
+    # first 13 slots, so every emitted 16-slot motion signature failed the
+    # arity length guard and silently scored 0.0.
+    "MOTION_POPULATION": (8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0,
+                          8.0, 4.0, 4.0, 8.0, 8.0, 8.0),
+    "MOTION_CONTENT": (4.0, 4.0, 8.0),
+    # [B20] Texture-Defined Boundary
+    "TEXTURE_BOUNDARY": (8.0, 12.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    "TEXTURE_BOUNDARY_CONTENT": (12.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    # [M57 / B3.3] THE COLOUR BOUNDARY, the sibling role the texture boundary used to
+    # absorb: the same eight-slot layout (arc, the circular direction of the colour step,
+    # the log scale ratio, the opponent-contrast drop, the opponent-vector distance, the
+    # luminance distance and the two flank concentrations), measured on the OPPONENT
+    # planes.  It exists so that a colour-only boundary has somewhere to be emitted that is
+    # not "a texture boundary with a colour measurement inside it".
+    "COLOR_BOUNDARY": (8.0, 12.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    "COLOR_BOUNDARY_CONTENT": (12.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    # [U30] The 8 canonical physical edge-categories (see _u30_inventory.md).
+    "EDGE_PROXIMITY": (6.0, 6.0, 4.0),
+    "EDGE_CONTINUITY": (4.0, 6.0, 3.0, 2.0),
+    "EDGE_CONTAINMENT": (5.0, 12.0, 4.0, 1.0, 2.0),
+    "EDGE_OCCLUSION": (4.0, 4.0, 1.0, 2.0),
+    "EDGE_JUNCTION": (math.pi / 2.0, 6.0, 5.0),
+    "EDGE_SURFACE": (math.pi, 1.0, math.pi / 2.0, 1.0),
+    "EDGE_SHAPE": (1.0, 4.0, 2.0),
+    "EDGE_MATERIAL": (1.0, 1.0, 1.0),
+    # [aIT Holistic Shape] Arity 6 — global boundary-shape summary emitted by
+    # HolisticShapeLens, from the same polyline_shape_descriptor as RegionShape:
+    # 0 area_bin (8.0), 1 elong_bin (8.0), 2 sym_score_bin (8.0),
+    # 3 sym_axis (circular 12 -> 6.0, 12 = undefined),
+    # 4 fold (0..5), 5 curvature-histogram summary bin (8.0).
+}
+```
+
+### `contracts/registries.py:1508-1508` — const `GABOR_NSF`
+
+```python
+GABOR_NSF: int = _GABOR_NSF
+```
+
+### `contracts/registries.py:1506-1506` — const `GABOR_NT`
+
+```python
+GABOR_NT: int = _GABOR_NT
+```
+
+### `contracts/registries.py:442-486` — const `POPULATION_AXES`
+
+```python
+POPULATION_AXES: Dict[str, Tuple[PopAxis, ...]] = {
+    # The CONTOUR_PEAK and PEAK_CHAIN layouts are declared BELOW, next to
+    # their comments: the end-stop magnitude and the closure axes are
+    # appended to them, and keeping each class' layout in one place is what
+    # makes the append visible.
+    # PEAK_CHAIN: an ensemble. The orientation axis holds the DISTRIBUTION of
+    # member orientations (a break-stable mixture), not the circular mean, so a
+    # chain is described by its spread of evidence and not one collapsed number.
+    "PEAK_CHAIN": (
+        PopAxis("theta_dist", 12, circular=True,
+                sigma_bins=float(P.POP_ORIENTATION_SIGMA_BINS)),
+        PopAxis("curvature", 8, circular=False),
+        PopAxis("length", 8, circular=False),
+        # [P2] THE CLOSURE, AS A 0/1 ACTIVITY.  Closure is TOPOLOGICAL, not
+        # a gradient: the chain either returns to its start or it does not,
+        # and there is no continuous quantity between the two answers (a
+        # "slightly open" chain is still open).  The axis therefore carries
+        # TWO levels -- closed and open -- and the activity is the bump on
+        # the level the chain actually has.  Two closed chains overlap at
+        # 1.0, a closed and an open chain at 0.0, which is the whole
+        # statement the relation makes.
+        #
+        # The axis is APPENDED, so the writer side's existing vectors keep
+        # their positions: until the writer fills this axis, the comparison
+        # SKIPS it (core.population.aligned_population_similarity), so the
+        # graded comparison of the class keeps working.
+        PopAxis("closure", 2, circular=False),
+    ),
+    # CONTOUR_PEAK: the field peak. The axes are in the WRITER's slot order
+    # (theta, sf, curvature, bend, phase, endstop, strength, coherence), the
+    # same order as the quantized bins. Slot 5's index is the end-stop FLAG;
+    # the graded axis on that position carries the continuous end-stop
+    # MAGNITUDE, whose flag is its lookup key.
+    "CONTOUR_PEAK": (
+        PopAxis("theta", 12, circular=True,
+                sigma_bins=float(P.POP_ORIENTATION_SIGMA_BINS)),
+        PopAxis("sf", 5, circular=False),
+        PopAxis("curvature", 8, circular=False),
+        PopAxis("bend", 8, circular=False),
+        PopAxis("phase", 4, circular=True),
+        PopAxis("endstop", 8, circular=False),
+        PopAxis("strength", 8, circular=False),
+        PopAxis("coherence", 8, circular=False),
+    ),
+}
+```
+
+### `contracts/registries.py:677-954` — const `POPULATION_SLOTS`
+
+```python
+POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
+    # CORNER (corner_lens.py): the turn magnitude, the bisector orientation
+    # (12 bins, axial), the turn prominence and the arm length fraction.
+    "CORNER": (
+        _slot("turn", "radians", 0.0, math.pi, 8),
+        _slot("orient", "radians", 0.0, math.pi, 12, circular=True),
+        _slot("prominence", "radians", 0.0, 0.5 * math.pi, 8),
+        _slot("arm", "fraction_of_full_arm", 0.0, 1.0, 8),
+    ),
+    # CONTOUR_FRAGMENT (perception/polar.py): the signed curvature (asinh
+    # compressed, 9 LEVELS with zero at the middle level), the polar angle
+    # (24, circular over 2pi), the normalised radius and the tangent-vs-
+    # radial angle.
+    "CONTOUR_FRAGMENT": (
+        _slot("kappa", "asinh_curvature", -1.0, 1.0, 9,
+              quantiser="signed_centered"),
+        _slot("theta", "radians", 0.0, 2.0 * math.pi, 24, circular=True,
+              quantiser="round"),
+        _slot("r", "radius_fraction", 0.0, 1.0, 8),
+        _slot("tangent_vs_radial", "radians", 0.0, 0.5 * math.pi, 8),
+    ),
+    # COLOR (lenses/base.py): the RETINEX-OPPONENT measurements -- the
+    # luminance component, the two opponent differences (r-g and b-y), the
+    # saturation and the hue.  [O1] The class had a graded layout
+    # (POPULATION_AXES) but NO unit table, so a reader could not ask for a
+    # slot by name and the Surface emitter read the colour's bins by
+    # position across a class boundary.  The spans and bin counts are the
+    # ones the emitter already used (parameters.COLOR_*_BINS).
+    "COLOR": (
+        _slot("lum", "retinex_luminance", -1.0, 1.0, 8),
+        _slot("rg", "red_green_opponent", -1.0, 1.0, 16),
+        _slot("by", "blue_yellow_opponent", -1.0, 1.0, 12),
+        _slot("sat", "saturation_level", 0.0, 1.0, 8),
+        _slot("hue", "radians", 0.0, 2.0 * math.pi, 16, circular=True),
+    ),
+    # POLARITY (lenses/base.py): the SIGNED polarity (the mean/rms of the
+    # even Gabor channel), continuous over [-1, 1]. The class' single slot is
+    # a 3-class categorical today; the graded code carries the signed value.
+    # The bin is the LOOKUP KEY (the class), the graded axis the measurement.
+    "POLARITY": (
+        _slot("signed", "signed_polarity", -1.0, 1.0, 8,
+              quantiser="lookup_key", keys=(0.0, 1.0, 2.0)),
+    ),
+    # ENDSTOPPED (lenses/derived_base.py): the terminator orientation (24,
+    # circular over pi), the scale index (the emitter bins the INDEX over
+    # [0, nsf - 1]; the graded axis carries the same fraction of the range),
+    # the OPEN-SIDE (signed: -1 open toward -a, +1 open toward +a, 0 no end;
+    # its bin is the 3-class LOOKUP KEY) and the end-stop strength.
+    "ENDSTOPPED": (
+        _slot("theta", "radians", 0.0, math.pi, 24, circular=True,
+              quantiser="round"),
+        _slot("sf", "scale_index_fraction", 0.0, 1.0, 8),
+        _slot("ends", "signed_open_side", -1.0, 1.0, 3,
+              quantiser="lookup_key", keys=(0.0, 1.0, 2.0)),
+        _slot("strength", "endstop_strength", 0.0, 1.0, 8),
+    ),
+    # BORDER_OWNERSHIP (lenses/v2.py, the fragment path): the arc position,
+    # the SIGNED ownership direction, the signed curvature and the strength.
+    "BORDER_OWNERSHIP": (
+        _slot("arc", "arc_fraction", 0.0, 1.0, 8),
+        _slot("signed_dir", "signed_direction", -1.0, 1.0, 8),
+        _slot("curvature", "signed_curvature", -1.0, 1.0, 8),
+        _slot("strength", "confidence", 0.0, 1.0, 8),
+    ),
+    # TEXTURE_BOUNDARY (lenses/v2.py, the FIELD arm -- the live one): the
+    # arc position, the AXIAL orientation difference (24, circular over pi),
+    # the log-scale-factor difference, the OPPONENT-CONTRAST DROP (the slot
+    # the old layout mislabelled "log2_energy" over a [0, 3] span, while the
+    # emitter measures a contrast drop in [0, 1]), the opponent-vector
+    # distance, the luminance distance and the two flank concentrations.
+    "TEXTURE_BOUNDARY": (
+        _slot("arc_pos", "arc_fraction", 0.0, 1.0, 8),
+        _slot("dtheta", "radians", 0.0, math.pi, 24, circular=True,
+              quantiser="round"),
+        _slot("dlogsf", "log2_scale_factor_ratio", -1.5, 1.5, 8),
+        _slot("d_contrast", "opponent_contrast_drop", 0.0, 1.0, 8),
+        _slot("d_ori", "opponent_vector_distance", 0.0, 1.0, 8),
+        _slot("lum_dist", "luminance_distance", 0.0, 0.5, 8),
+        _slot("conc_a", "opponent_concentration", 0.0, 1.0, 8),
+        _slot("conc_b", "opponent_concentration", 0.0, 1.0, 8),
+    ),
+    # COLOR_BOUNDARY (lenses/v2.py): the OPPONENT-COLOUR sibling of TEXTURE_BOUNDARY, with
+    # the same eight slots in the same units.  Every one of them is a colour measurement --
+    # the direction and size of the opponent step across the boundary, the contrast drop,
+    # the luminance distance and the two flanks' chromatic concentration -- so the class is
+    # "a boundary between two colours" and nothing else.
+    "COLOR_BOUNDARY": (
+        _slot("arc_pos", "arc_fraction", 0.0, 1.0, 8),
+        _slot("dtheta", "radians", 0.0, math.pi, 24, circular=True,
+              quantiser="round"),
+        _slot("dlogsf", "log2_scale_factor_ratio", -1.5, 1.5, 8),
+        _slot("d_contrast", "opponent_contrast_drop", 0.0, 1.0, 8),
+        _slot("d_ori", "opponent_vector_distance", 0.0, 1.0, 8),
+        _slot("lum_dist", "luminance_distance", 0.0, 0.5, 8),
+        _slot("conc_a", "opponent_concentration", 0.0, 1.0, 8),
+        _slot("conc_b", "opponent_concentration", 0.0, 1.0, 8),
+    ),
+    # SURFACE_PATCH (lenses/v4.py): the shape (the curvature-variance
+    # fraction), the luminance LEVEL, the hue (16, circular over 2pi), the
+    # saturation LEVEL, the texture richness, the gradient magnitude (the
+    # ownership field's strength) and the gradient side (its signed
+    # direction).  The lum/hue/sat slots carry the SOURCE detection's own
+    # level: their bin is that level's index and their graded axis is that
+    # level's axis, so the two readings name the same level.
+    "SURFACE_PATCH": (
+        _slot("shape", "curvature_variance_fraction", 0.0, 1.0, 8),
+        _slot("lum", "luminance_level", 0.0, 1.0, 8),
+        _slot("hue", "radians", 0.0, 2.0 * math.pi, 16, circular=True),
+        _slot("sat", "saturation_level", 0.0, 1.0, 8),
+        _slot("tex", "texture_richness", 0.0, 1.0, 8),
+        _slot("grad_mag", "ownership_strength", 0.0, 1.0, 8),
+        _slot("grad_side", "signed_direction", 0.0, 1.0, 8),
+    ),
+    # JUNCTION (lenses/v2.py): the degree (the arm count), the reference
+    # orientation, the topology class, the NORMALISED gap spread, the four
+    # arm gaps IN RADIANS, the arm support (the mean number of oriented
+    # segments per arm), the arm sharpness (mean and min, both a doubled-
+    # angle resultant in [0, 1]) and the eight pairwise arm-angle COUNTS.
+    "JUNCTION": (
+        _slot("degree", "arm_count", 0.0, 6.0, 6),
+        _slot("ref_theta", "radians", 0.0, 2.0 * math.pi, 24, circular=True),
+        _slot("topo", "topology_class", 0.0, 8.0, 8),
+        _slot("spread", "normalised_gap_spread", 0.0, 1.0, 8),
+        _slot("gap0", "radians", 0.0, 2.0 * math.pi, 8),
+        _slot("gap1", "radians", 0.0, 2.0 * math.pi, 8),
+        _slot("gap2", "radians", 0.0, 2.0 * math.pi, 8),
+        _slot("gap3", "radians", 0.0, 2.0 * math.pi, 8),
+        _slot("arm_support", "segments_per_arm", 0.0, 7.0, 8),
+        _slot("arm_sharp_mean", "fraction", 0.0, 1.0, 8),
+        _slot("arm_sharp_min", "fraction", 0.0, 1.0, 8),
+        _slot("arm_angle0", "pair_count", 0.0, 8.0, 8),
+        _slot("arm_angle1", "pair_count", 0.0, 8.0, 8),
+        _slot("arm_angle2", "pair_count", 0.0, 8.0, 8),
+        _slot("arm_angle3", "pair_count", 0.0, 8.0, 8),
+        _slot("arm_angle4", "pair_count", 0.0, 8.0, 8),
+        _slot("arm_angle5", "pair_count", 0.0, 8.0, 8),
+        _slot("arm_angle6", "pair_count", 0.0, 8.0, 8),
+        _slot("arm_angle7", "pair_count", 0.0, 8.0, 8),
+    ),
+    # CONTOUR (lenses/v2.py, derived_common._contour_slots): the arc length
+    # (in members), the mean AXIAL orientation (24, circular over pi), the
+    # circular variance, the closure flag, the total turn (log compressed),
+    # the corner count, the chirality (signed) and the 20-bin canonical
+    # signed curvature sequence (9 LEVELS -- the level count is the axis' bin
+    # count; the constitutional range of 8.0 is a RANGE, not a bin count,
+    # and deriving the axis from it aliased the top level).
+    "CONTOUR": (
+        _slot("length", "member_count", 0.0, 32.0, 8),
+        _slot("mean_theta", "radians", 0.0, math.pi, 24, circular=True),
+        _slot("circ_var", "fraction", 0.0, 1.0, 8),
+        _slot("closure", "flag", 0.0, 1.0, 2),
+        _slot("total_turn", "fraction", 0.0, 1.0, 8),
+        _slot("corner_count", "count", 0.0, 8.0, 8),
+        _slot("chirality", "signed_turn_over_2pi", -1.0, 1.0, 8),
+    ) + tuple(_slot(f"curv{i}", "signed_log_curvature", -1.0, 1.0, 9,
+                    quantiser="signed_log") for i in range(20)),
+    # ORIENTATION_POL (lenses/base.py): the polarised single-region
+    # orientation. Slot 0 is an AXIAL orientation, but the class' registered
+    # range (24) does NOT follow the N/2 circular convention and the class
+    # has no CIRCULAR_CYCLE_LENGTHS entry -- so the bins path reads it as a
+    # LINEAR quantity. A circular axis here would need a registry change
+    # (the range and the cycle), which is out of scope, so the graded axis
+    # is declared LINEAR: the same reading the bins path uses, with the
+    # sub-bin position the bin rounds off kept.
+    # Slot 1 is the elongation (5 levels, the emitter's own count), slot 2
+    # the 4x4 position class (16), and slot 3 the POLARITY: the 3-class
+    # categorical is the LOOKUP KEY, the SIGNED value is the measurement
+    # (the same contract as the POLARITY class).
+    "ORIENTATION_POL": (
+        _slot("theta", "radians", 0.0, math.pi, 24),
+        _slot("elong", "fraction", 0.0, 1.0, 5),
+        _slot("anchor", "position_class", 0.0, 16.0, 16),
+        _slot("polarity", "signed_polarity", -1.0, 1.0, 8,
+              quantiser="lookup_key", keys=(0.0, 1.0, 2.0)),
+    ),
+    # REGION_SHAPE (lenses/v4.py, B14 + B22): the 16 curvature-histogram
+    # slots (each the square-root of the normalised arc mass in that turn
+    # bin, quantised to 8 levels), the area (the log10 of the region's area
+    # as a fraction of the image), the elongation (the eigenvalue ratio,
+    # normalised), the symmetry score, the symmetry AXIS (the axis angle in
+    # radians over the 12 registered axes) and the fold count.
+    "REGION_SHAPE": (
+    ) + tuple(_slot(f"curv{i}", "sqrt_curvature_mass", 0.0, 1.0, 8)
+             for i in range(16)) + (
+        _slot("area", "log10_area_fraction", -6.0, 0.0, 8),
+        _slot("elong", "elongation_fraction", 0.0, 1.0, 8),
+        _slot("sym", "symmetry_score", 0.0, 1.0, 8),
+        _slot("axis", "radians", 0.0, math.pi, 12, circular=True,
+              quantiser="round"),
+        _slot("fold", "fold_count", 0.0, 6.0, 6),
+    ),
+    # CURVE_COMPLEX (lenses/v4.py, B.8): the contour count, the junction
+    # count, the spatial extent (the normalised span), the closure (the mean
+    # closure flag), the eight curvature-template ENERGIES (each normalised
+    # to [-1, 1] over the bundle's strongest template) and the twelve
+    # curvature-template POPULATIONS (the softmax weight of each template).
+    "CURVE_COMPLEX": (
+        _slot("n_contours", "count", 0.0, 8.0, 8),
+        _slot("n_junctions", "count", 0.0, 8.0, 8),
+        _slot("extent", "extent_fraction", 0.0, 1.0, 8),
+        _slot("closure", "closure_fraction", 0.0, 1.0, 8),
+    ) + tuple(_slot(f"template{i}", "template_energy", -1.0, 1.0, 8)
+             for i in range(8)) + tuple(
+        _slot(f"shape{i}", "template_population", 0.0, 1.0, 8)
+        for i in range(12)) + tuple(
+        # [PART 1 / BOUNDARY'S SPATIAL SIGNATURE] the boundary's curvature
+        # AS A FUNCTION OF ARC LENGTH, composed from the member Contours'
+        # own 20 signed_log_curvature levels: the per-slot extreme across
+        # the bundle's members (max by |curvature|), preserving arc order
+        # from arc start to arc end. The child stays OUT of the matcher;
+        # the part carries the child's spatial signature.
+        _slot(f"arc_curv{i}", "signed_log_curvature", -1.0, 1.0, 9,
+              quantiser="signed_log")
+        for i in range(20)),
+    # ILLUSORY_CONTOUR (lenses/v4.py, B17): the completed orientation (the
+    # axial angle in radians), the gap length as a FRACTION of the maximum
+    # illusory gap, and the completion strength.
+    "ILLUSORY_CONTOUR": (
+        _slot("theta", "radians", 0.0, math.pi, 24, circular=True),
+        _slot("length", "length_fraction", 0.0, 1.0, 8),
+        _slot("strength", "completion_strength", 0.0, 1.0, 8),
+    ),
+    # [U30] The 8 canonical physical edge-categories (see _u30_inventory.md).
+    # OCCLUSION relation: 0 = depth order, 1 = figural separation with no depth difference.
+    # MATERIAL carries only the two chromatic border members.
+    "EDGE_PROXIMITY": (
+        _slot("distance", "spacings", 0.0, 8.0, 8),
+        _slot("bearing", "radians_axial", 0.0, math.pi, 12, circular=True),
+        _slot("scale_ratio", "log2_ratio", -2.0, 2.0, 8),
+    ),
+    "EDGE_CONTINUITY": (
+        _slot("gap", "spacings", 0.0, 4.0, 8),
+        _slot("turn_angle", "radians", -0.5 * math.pi, 0.5 * math.pi, 12,
+              circular=True),
+        _slot("perp_offset", "spacings", 0.0, 3.0, 8),
+        _slot("curv_agree", "agreement", -1.0, 1.0, 8),
+    ),
+    "EDGE_CONTAINMENT": (
+        _slot("rel_dist", "wavelengths", 0.0, 5.0, 8),
+        _slot("polar_angle", "radians", 0.0, 2.0 * math.pi, 24, circular=True,
+              quantiser="round"),
+        _slot("scale_ratio", "log2_ratio", -2.0, 2.0, 8),
+        _slot("ownership_strength", "fraction_of_max", 0.0, 1.0, 8),
+        _slot("side", "sign", -1.0, 1.0, 2,
+              quantiser="lookup_key", keys=(-1.0, 1.0)),
+    ),
+    "EDGE_OCCLUSION": (
+        _slot("depth_diff", "rank_units", 0.0, 4.0, 8),
+        _slot("source_cue", "cue_id", 0.0, 3.0, 4,
+              quantiser="lookup_key", keys=(0.0, 1.0, 2.0, 3.0)),
+        _slot("strength", "fraction_of_max", 0.0, 1.0, 8),
+        _slot("relation", "kind", 0.0, 1.0, 2,
+              quantiser="lookup_key", keys=(0.0, 1.0)),
+    ),
+    "EDGE_JUNCTION": (
+        _slot("angle_delta", "radians_axial", 0.0, 0.5 * math.pi, 12),
+        _slot("topo_class", "junction_type", 0.0, 6.0, 7,
+              quantiser="lookup_key", keys=(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0)),
+        _slot("arm_count", "arms", 2.0, 7.0, 6),
+    ),
+    "EDGE_SURFACE": (
+        _slot("normal_angle", "radians", 0.0, math.pi, 12),
+        _slot("material_diff", "fraction_of_max", 0.0, 1.0, 8),
+        _slot("slant_diff", "radians_axial", 0.0, 0.5 * math.pi, 8),
+        _slot("motion_kin", "fraction_of_max", 0.0, 1.0, 8),
+    ),
+    "EDGE_SHAPE": (
+        _slot("sym_score", "fraction_of_max", 0.0, 1.0, 8),
+        _slot("radial_ratio", "log2_ratio", -2.0, 2.0, 8),
+        _slot("curvature", "asinh_curvature", -1.0, 1.0, 9,
+              quantiser="signed_centered"),
+    ),
+    "EDGE_MATERIAL": (
+        _slot("chrom_diff", "fraction_of_max", 0.0, 1.0, 8),
+        _slot("lum_diff", "fraction_of_max", 0.0, 1.0, 8),
+        _slot("tex_diff", "fraction_of_max", 0.0, 1.0, 8),
+    ),
+}
+```
+
+### `contracts/registries.py:1859-1859` — const `SLOT_WEIGHT_PRIORS`
+
+```python
+SLOT_WEIGHT_PRIORS: Dict[str, Tuple[float, ...]] = {}
+```
+
+### `contracts/registries.py:359-407` — def `_verify_circular_ranges`
+
+```python
+def _verify_circular_ranges(ranges: dict, cycles: dict, enforce_classes: set) -> None:
+    """Verifies the N/2 circular range convention.
+    Raises RuntimeError for classes in `enforce_classes`.
+    Issues a warning for other classes that violate the convention.
+    """
+    for _cls, _cycles in cycles.items():
+        _ranges = ranges.get(_cls)
+        if _ranges is None:
+            if _cls in enforce_classes:
+                raise RuntimeError(
+                    f"CIRCULAR_CYCLE_LENGTHS lists {_cls} but it is missing "
+                    f"from CONSTITUTIONAL_RANGES"
+                )
+            continue
+
+        for _slot_idx, _cycle_len in _cycles.items():
+            if _slot_idx >= len(_ranges):
+                if _cls in enforce_classes:
+                    raise RuntimeError(
+                        f"CIRCULAR_CYCLE_LENGTHS[{_cls}][{_slot_idx}] out of bounds "
+                        f"for arity {len(_ranges)}"
+                    )
+                continue
+
+            _actual_range = _ranges[_slot_idx]
+            if _is_radian_period_class(_cls):
+                # Radian-period convention: range spans one full period.
+                if _actual_range == _cycle_len:
+                    continue
+                msg = (
+                    f"Radian-period convention violated: {_cls} slot {_slot_idx} "
+                    f"has cycle {_cycle_len} but range {_actual_range}. "
+                    f"Expected cycle == range (one full period)."
+                )
+                if _cls in enforce_classes:
+                    raise RuntimeError(msg)
+                warnings.warn(f"{msg} (Legacy class, not enforced at boot)")
+                continue
+            _expected_range = _cycle_len / 2.0
+            if _actual_range != _expected_range:
+                msg = (
+                    f"Circular range convention violated: {_cls} slot {_slot_idx} "
+                    f"has cycle {_cycle_len} but range {_actual_range}. "
+                    f"Expected N/2 = {_expected_range}."
+                )
+                if _cls in enforce_classes:
+                    raise RuntimeError(msg)
+                else:
+                    warnings.warn(f"{msg} (Legacy class, not enforced at boot)")
+```
+
+### `contracts/registries.py:1341-1343` — def `b1_class_name`
+
+```python
+def b1_class_name(nt: int, nsf: int) -> str:
+    """Canonical identifier for B1 hypercolumn population schema."""
+    return f"ORIENTATION_RICH_{nt}_{nsf}"
+```
+
+### `contracts/registries.py:1414-1464` — def `b1_slot_layout`
+
+```python
+def b1_slot_layout(nt: int, nsf: int) -> Tuple[Tuple[str, float, float, Optional[float], str], ...]:
+    """The unit table of ORIENTATION_RICH_{nt}_{nsf}:
+    (name, lo, hi, period, weight_block).
+
+    The order IS the slot order.  The weight BLOCK names the group a slot
+    belongs to; perception/rich.py turns a block into a weight (the weights
+    are the writer's business, the layout is the registry's), so the two
+    cannot drift apart.
+    """
+    out: List[Tuple[str, float, float, Optional[float], str]] = [
+        (n, lo, hi, p, "base") for (n, lo, hi, p) in B1_BASE_SLOTS]
+    for prefix in ("hist", "on_hist", "off_hist"):
+        for k in range(nt * nsf):
+            out.append((f"{prefix}_{k}", 0.0, 1.0, None, "hist"))
+    out.append(("phase_R", 0.0, 1.0, None, "phase"))
+    out.append(("phase_skew", 0.0, 1.0, None, "phase"))
+    for n in B1_PHASE_DIFF_SLOTS:
+        out.append((n, -math.pi, math.pi, 2 * math.pi, "phase"))
+    for n in B1_PHASE_R_SLOTS:
+        out.append((n, 0.0, 1.0, None, "phase"))
+    for n in B1_ONOFF_PHASE_DIFF_SLOTS:
+        out.append((n, -math.pi, math.pi, 2 * math.pi, "phase"))
+    out.append(("surround_theta", 0.0, math.pi, math.pi, "surround"))
+    out.append(("surround_theta_conc", 0.0, 1.0, None, "surround"))
+    out.append(("surround_logsf_mean", -5.0, 0.0, None, "surround"))
+    out.append(("surround_logsf_std", 0.0, 2.0, None, "surround"))
+    out.append(("surround_on_mean", 0.0, 1.0, None, "surround"))
+    out.append(("surround_off_mean", 0.0, 1.0, None, "surround"))
+    for k in range(nt * 2):
+        out.append((f"surround_hist_{k}", 0.0, 1.0, None, "surround"))
+    for q in range(4):
+        for k in range(nt * 3):
+            out.append((f"sp_hist_{q}_{k}", 0.0, 1.0, None, "sp_hist"))
+        out.append((f"sp_theta_rel_{q}", -math.pi / 2, math.pi / 2, math.pi,
+                    "sp_nonhist"))
+        out.append((f"sp_nonempty_{q}", 0.0, 1.0, None, "sp_nonhist"))
+        out.append((f"sp_R_{q}", 0.0, 1.0, None, "sp_nonhist"))
+        out.append((f"sp_dtheta_{q}", -math.pi / 2, math.pi / 2, math.pi,
+                    "sp_nonhist"))
+        out.append((f"sp_dlogsf_{q}", -1.0, 1.0, None, "sp_nonhist"))
+    for n in ("sp_phase_diff_01", "sp_phase_diff_23",
+              "sp_phase_diff_02", "sp_phase_diff_13"):
+        out.append((n, -math.pi, math.pi, 2 * math.pi, "q_phase_diff"))
+    for n in ("sp_theta_diff_01", "sp_theta_diff_23"):
+        out.append((n, -math.pi / 2, math.pi / 2, math.pi, "q_theta_diff"))
+    out.append(("on_dtheta", -math.pi / 2, math.pi / 2, math.pi, "onoff_subbin"))
+    out.append(("on_dlogsf", -1.0, 1.0, None, "onoff_subbin"))
+    out.append(("off_dtheta", -math.pi / 2, math.pi / 2, math.pi, "onoff_subbin"))
+    out.append(("off_dlogsf", -1.0, 1.0, None, "onoff_subbin"))
+    out.append(("sf_curvature", -1.0, 1.0, None, "sf_curv"))
+    return tuple(out)
+```
+
+### `contracts/registries.py:1345-1347` — def `b4_class_name`
+
+```python
+def b4_class_name(nt: int, nsf: int) -> str:
+    """Canonical identifier for B4 second-order texture schema."""
+    return f"TEXTURE_RICH_{nt}_{nsf}"
+```
+
+### `contracts/registries.py:1311-1313` — def `get_population_axes`
+
+```python
+def get_population_axes(class_name: str) -> Optional[Tuple[PopAxis, ...]]:
+    """The declared population layout for a class, or None (bins only)."""
+    return POPULATION_AXES.get(class_name)
+```
+
+### `contracts/registries.py:38-43` — def `is_absent`
+
+```python
+def is_absent(value: Any) -> bool:
+    """True when a slot carries the ABSENT marker (no measurement)."""
+    try:
+        return float(value) == ABSENT
+    except (TypeError, ValueError):
+        return False
+```
+
+### `contracts/registries.py:1125-1130` — def `population_axis`
+
+```python
+def population_axis(class_name: str, axis_name: str) -> Optional[PopAxis]:
+    """ONE axis of a class, by NAME (None when the class declares none)."""
+    for ax in POPULATION_AXES.get(class_name) or ():
+        if ax.name == axis_name:
+            return ax
+    return None
+```
+
+### `contracts/registries.py:1069-1085` — def `population_for_bins`
+
+```python
+def population_for_bins(class_name: str,
+                        bins: Sequence[float]) -> Tuple[Tuple[float, ...], ...]:
+    """The graded population of one node from its quantized bins: one soft
+    tuning bump per registered axis, centred at the bin index. Returns () when
+    the class has no registered population or the arity disagrees, so the
+    signature falls back to the bins path in similarity (never a silent drop).
+
+    THIS IS THE FALLBACK, not the graded code: it can only echo the bin, so
+    it adds NO sub-bin information. A class that declares a layout in
+    POPULATION_SLOTS must build its population with
+    `population_from_values` instead, from the pre-quantisation value.
+    """
+    axes = POPULATION_AXES.get(class_name)
+    if axes is None or len(axes) != len(bins):
+        return ()
+    from contracts.population import soft_bump_bins
+    return tuple(soft_bump_bins(float(b), ax) for ax, b in zip(axes, bins))
+```
+
+### `contracts/registries.py:1133-1156` — def `population_for_slot_value`
+
+```python
+def population_for_slot_value(class_name: str,
+                              slot_name: str,
+                              value: Optional[float]
+                              ) -> Tuple[float, ...]:
+    """ONE slot's activity vector for one measured value, addressed BY NAME.
+
+    The graded companion of `quantise(slot_spec(cls, name), value)`: the same
+    unit-table entry, the same centre, so the vector and the bin name the
+    same measurement.  Returns () when the slot or its axis is undeclared, or
+    when the value is not finite.
+    """
+    spec = slot_spec(class_name, slot_name)
+    axis = population_axis(class_name, slot_name)
+    if spec is None or axis is None:
+        return ()
+    if value is None:
+        # NO MEASUREMENT: the uninformative (uniform) activity, never a
+        # fabricated value.
+        return tuple([1.0 / axis.n_bins] * axis.n_bins)
+    x = float(value)
+    if not math.isfinite(x):
+        return ()
+    from contracts.population import soft_bump_bins
+    return soft_bump_bins(population_centre(spec, x), axis)
+```
+
+### `contracts/registries.py:1159-1178` — def `population_from_named_vectors`
+
+```python
+def population_from_named_vectors(class_name: str,
+                                  vectors: Dict[str, Sequence[float]]
+                                  ) -> Tuple[Tuple[float, ...], ...]:
+    """A whole population from per-slot vectors addressed BY NAME.
+
+    The result is in the class' CURRENT slot order, so a reader can zip it
+    with `slot_axes(class_name)` safely.  Returns () on any missing vector or
+    a vector whose length is not its axis' bin count (never a mis-shaped
+    population).
+    """
+    pairs = slot_axes(class_name)
+    if not pairs:
+        return ()
+    out: List[Tuple[float, ...]] = []
+    for spec, axis in pairs:
+        vec = vectors.get(spec.name)
+        if vec is None or len(vec) != axis.n_bins:
+            return ()
+        out.append(tuple(vec))
+    return tuple(out)
+```
+
+### `contracts/registries.py:1212-1249` — def `population_from_values`
+
+```python
+def population_from_values(class_name: str,
+                           values: Sequence[float]
+                           ) -> Tuple[Tuple[float, ...], ...]:
+    """The graded population of one node from its PRE-QUANTISATION values.
+
+    Each axis' tuning bump is centred at the value's sub-bin position, so
+    the activity vector carries the information the bin throws away -- the
+    representation thesis: the full vector on the detection, the bin as a
+    lookup key only.
+
+    `values` are in the SAME ORDER and SPAN as the class' POPULATION_SLOTS
+    layout. Returns () when the class has no declared layout or the arity
+    disagrees (never a silent, mis-shaped population).
+
+    [U22] The slot and its axis are paired BY NAME (`slot_axes`), not by
+    position, so a reordered registry cannot move a measurement onto another
+    quantity.
+    """
+    pairs = slot_axes(class_name)
+    if not pairs or len(values) != len(pairs):
+        return ()
+    from contracts.population import soft_bump_bins
+    out = []
+    for v, (s, ax) in zip(values, pairs):
+        if v is None:
+            # NO MEASUREMENT for this slot: the axis carries the uniform
+            # (uninformative) activity, which the overlap reads as 0.0 --
+            # never a fabricated value.
+            out.append(tuple([1.0 / ax.n_bins] * ax.n_bins))
+            continue
+        x = float(v)
+        if not math.isfinite(x):
+            return ()
+        # The bump is centred on the UNIT TABLE's centre for this slot: the
+        # same number the bins path quantises, so the graded reading and the
+        # lookup index name the same measurement.
+        out.append(soft_bump_bins(population_centre(s, x), ax))
+    return tuple(out)
+```
+
+### `contracts/registries.py:1181-1209` — def `population_slot_vector`
+
+```python
+def population_slot_vector(population: Sequence[Sequence[float]],
+                           class_name: str,
+                           slot_name: str
+                           ) -> Tuple[float, ...]:
+    """ONE activity vector of a BUILT population, by the axis' NAME.
+
+    Used when a population is projected ACROSS classes (the surface patch's
+    material is the colour detection's own graded vector): addressing the
+    source vector by name, never by its position in the source tuple.
+
+    [U22b] A BUILT population is ordered by POPULATION_SLOTS, not by
+    POPULATION_AXES: `population_from_values` / `population_for_slot_value` /
+    `population_from_named_vectors` assemble in slot order.  Reading the
+    position from the AXIS table (the pre-U22b form) was name-based only while
+    the two tables happened to have the same order; a reversed axis table sent
+    this reader to the wrong vector.
+
+    `population_for_bins` is the exception: it returns one vector per AXIS in
+    axis order (its caller supplies anonymous bins).  Do not pass its result
+    here unless the two tables are known to share an order; use the bins
+    directly instead.
+    """
+    names = [s.name for s in (POPULATION_SLOTS.get(class_name) or ())]
+    if not population or slot_name not in names:
+        return ()
+    pos = names.index(slot_name)
+    if pos >= len(population):
+        return ()
+    return tuple(population[pos])
+```
+
+### `contracts/registries.py:1252-1291` — def `population_values_in_span`
+
+```python
+def population_values_in_span(class_name: str,
+                              values: Sequence[float]
+                              ) -> Tuple[float, ...]:
+    """The continuous values clamped into the class' declared spans.
+
+    A value outside its slot's span is SATURATED the way the emitter's
+    quantiser saturates it (the last bin of a linear slot) and WRAPS on a
+    circular slot, so the graded bump lands on the same bin the coarse
+    bin names: the two readings never disagree about the measurement.
+
+    A None entry means "NO MEASUREMENT for this slot" and is carried
+    through as such (the population then holds the uniform activity for
+    that axis).
+
+    Returns () when the class has no declared layout or the arity
+    disagrees (never a silent, mis-shaped population).
+    """
+    slots = POPULATION_SLOTS.get(class_name)
+    if not slots or len(slots) != len(values):
+        return ()
+    out: List[float] = []
+    for v, s in zip(values, slots):
+        if v is None:
+            # no measurement for this slot: carried through as such.
+            out.append(None)  # type: ignore[arg-type]
+            continue
+        x = float(v)
+        if not math.isfinite(x):
+            return ()
+        span = s.hi - s.lo
+        if span <= 0.0:
+            out.append(float(s.lo))
+            continue
+        if s.circular:
+            x = s.lo + ((x - s.lo) % span)
+        else:
+            # Saturate just below the top of the span: the last bin.
+            x = min(max(x, s.lo), s.hi - 1e-9 * max(1.0, abs(span)))
+        out.append(float(x))
+    return tuple(out)
+```
+
+### `contracts/registries.py:662-669` — def `quantise`
+
+```python
+def quantise(spec: SlotSpec, value: float) -> int:
+    """The BINS path for one slot: the bin index the emitter writes.
+
+    Defined as the quantiser applied to the population centre of the
+    measured value, so the lookup index and the graded bump can never name
+    different bins of the same measurement.
+    """
+    return bin_at_centre(spec, bin_centre(spec, value))
+```
+
+### `contracts/registries.py:1106-1122` — def `slot_axes`
+
+```python
+def slot_axes(class_name: str) -> Tuple[Tuple[SlotSpec, PopAxis], ...]:
+    """The class' (slot, axis) pairs, MATCHED BY SLOT NAME.
+
+    Both tables are keyed by name, so the pairing is independent of the order
+    either table was written in.  Returns () when a slot has no same-named
+    axis (a layout disagreement is never mixed into a population).
+    """
+    slots = POPULATION_SLOTS.get(class_name) or ()
+    axes = POPULATION_AXES.get(class_name) or ()
+    by_name = {a.name: a for a in axes}
+    pairs: List[Tuple[SlotSpec, PopAxis]] = []
+    for s in slots:
+        ax = by_name.get(s.name)
+        if ax is None:
+            return ()
+        pairs.append((s, ax))
+    return tuple(pairs)
+```
+
+### `contracts/registries.py:1299-1308` — def `slot_spec`
+
+```python
+def slot_spec(class_name: str, slot_name: str) -> Optional[SlotSpec]:
+    """The unit-table entry of ONE slot of one class, by name.
+
+    The lookup is by NAME, so it never depends on the order the table was
+    written in.
+    """
+    for s in POPULATION_SLOTS.get(class_name, ()):
+        if s.name == slot_name:
+            return s
+    return None
+```
+
+### `contracts/schema.py:119-119` — const `UNKNOWN`
+
+```python
+UNKNOWN: float = -999.0
+```
+
+### `contracts/slots.py:325-327` — def `orientation_theta`
+
+```python
+def orientation_theta(sig: Any, default: float = 0.0) -> float:
+    """The THETA slot of whichever orientation class a signature is."""
+    return slot_value(sig, orientation_class(sig), "theta", default=default)
+```
+
+### `contracts/slots.py:330-361` — def `orientation_theta_radians`
+
+```python
+def orientation_theta_radians(sig: Any, default: float = 0.0) -> float:
+    """The AXIAL orientation in RADIANS, for every orientation family.
+
+    The families do not share a convention, and reading one with another's
+    constant silently halves or doubles the angle:
+
+      * ORIENTATION / ORIENTATION_POL / ORIENTATION_SEGMENT: a BIN over
+        [0, pi) whose declared cycle length is 24, read at the bin CENTRE
+        ((q + 0.5) * pi / 24) -- the convention every geometry consumer in
+        this tree already uses.
+      * ORIENTATION_GABOR: a filter-BANK CHANNEL index, one channel of a
+        pi-wide bank of GABOR_NT channels, at the channel CENTRE
+        i * pi / GABOR_NT.  base.py records the historical bug of reading
+        this index with ORIENTATION_N_THETA (=24) instead of the bank's 12:
+        "measured in the read-back as a 90-degree pair scoring 45 degrees".
+
+    This is the reader the ORIENTATION SPINE uses, so both of its sides (the
+    binder that lays the continuity edges and the lens that chains them) read
+    the same angle from the same signature.
+    """
+    cls = getattr(sig, "class_", "") or ""
+    if cls in ("ORIENTATION_GABOR", "ORIENTATION_GABOR_CONTENT"):
+        idx = slot_value(sig, cls, "theta_idx", default=default)
+        return float(idx) * math.pi / GABOR_NT
+    if cls in ("ORIENTATION_CONTENT",):
+        q = slot_value(sig, "ORIENTATION_CONTENT", "theta", default=default)
+        return (float(q) + 0.5) * math.pi / 24.0
+    if cls in ORIENTATION_CLASSES:
+        q = slot_value(sig, cls, "theta", default=default)
+        n = CIRCULAR_CYCLE_LENGTHS.get(cls, {}).get(0, 24)
+        return (float(q) + 0.5) * math.pi / float(n)
+    return float(default)
+```
+
+### `contracts/slots.py:155-171` — def `slot_names`
+
+```python
+def slot_names(class_name: str) -> Tuple[str, ...]:
+    """The slot names of a class, in slot order.  Empty when the class has
+    no registered name table (the caller must then use positional access,
+    which the static contract test flags)."""
+    names = SLOT_NAMES.get(class_name)
+    if names is not None:
+        return names
+    # The two RICH classes are shape-dependent (ORIENTATION_RICH_12_5),
+    # but their layout is fixed by the layout function, so resolve the
+    # base name and rebuild it for the class' own bank shape.
+    base = _rich_base_name(class_name)
+    if base is not None:
+        nt, nsf = _rich_shape(class_name)
+        layout = (b1_slot_layout(nt, nsf) if base == "ORIENTATION_RICH"
+                  else b4_slot_layout(nt, nsf))
+        return tuple(n for (n, *_rest) in layout)
+    return ()
+```
+
+### `contracts/slots.py:236-243` — def `slot_slice`
+
+```python
+def slot_slice(sig: Any, class_name: str,
+               names: Sequence[str]) -> Tuple[float, ...]:
+    """The slots of a signature named `names`, IN THE SIGNATURE'S OWN SLOT
+    ORDER (not the order asked for).  Used by the content projections,
+    which slice a source class' tail or head."""
+    want = {slot_index(class_name, n) for n in names}
+    q = getattr(sig, "quantized", ())
+    return tuple(float(q[i]) for i in sorted(want) if i < len(q))
+```
+
+### `contracts/slots.py:210-227` — def `slot_value`
+
+```python
+def slot_value(sig: Any, class_name: str, name: str,
+               default: Optional[float] = None) -> float:
+    """Read one slot of a signature BY NAME.
+
+    `default` is returned when the signature is too short for the slot
+    (a stale arity), which is the only tolerated failure: a short
+    signature is a real possibility in a live graph and must not crash a
+    reader.  A MISSING NAME is always an error.
+    """
+    idx = slot_index(class_name, name)
+    q = getattr(sig, "quantized", ())
+    if idx >= len(q):
+        if default is None:
+            raise IndexError(
+                f"{class_name}.{name} is slot {idx} but the signature has "
+                f"{len(q)} slots")
+        return float(default)
+    return float(q[idx])
+```
+
+### `contracts/spatial.py:19-51` — class `SpatialHash`
+
+```python
+class SpatialHash:
+    """Uniform grid over 2D anchor positions.
+
+    Deterministic iteration; cells keyed by (int, int). Neighbors
+    queries return [(anchor_id, (x, y)), ...].
+    """
+    def __init__(self, positions, cell_size):
+        self.cell_size = max(float(cell_size), 1e-9)
+        self._cells = defaultdict(list)
+        for anchor, pos in positions.items():
+            if pos is None or len(pos) < 2:
+                continue
+            ci = int(pos[0] // self.cell_size)
+            cj = int(pos[1] // self.cell_size)
+            self._cells[(ci, cj)].append(
+                (anchor, (float(pos[0]), float(pos[1]))))
+        for key in self._cells:
+            self._cells[key].sort(key=lambda ap: serialize_value(ap[0]))
+
+    def neighbors(self, pos, radius):
+        r_cells = int(math.ceil(radius / self.cell_size)) + 1
+        ci = int(pos[0] // self.cell_size)
+        cj = int(pos[1] // self.cell_size)
+        r2 = radius * radius
+        out = []
+        for di in range(-r_cells, r_cells + 1):
+            for dj in range(-r_cells, r_cells + 1):
+                for anchor, p in self._cells.get((ci + di, cj + dj), ()):
+                    dx = p[0] - pos[0]
+                    dy = p[1] - pos[1]
+                    if dx * dx + dy * dy <= r2:
+                        out.append((anchor, p))
+        return out
+```
+
+### `contracts/spatial.py:104-107` — def `_pos_dist`
+
+```python
+def _pos_dist(a: Tuple[float, ...], b: Tuple[float, ...]) -> float:
+    """Euclidean distance over at most 3 dims (workspace is 2D/3D)."""
+    dims = min(len(a), len(b), 3)
+    return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(dims)))
+```
+
+### `contracts/types.py:680-810` — class `Detection`
+
+```python
+class Detection:
+    """Frozen value object for lens/binder-emitted detections.
+
+    Deliberately NOT a @dataclass. The dataclass decorator's interaction
+    with class-body __hash__ / __eq__ has produced a tp_hash desync on
+    Python 3.11.9 where hash(d) dispatches to a slot wrapper instead of
+    the class-dict __hash__, silently bypassing the cached serialized
+    hash. An explicit class with __slots__ guarantees the declared
+    methods are the ones actually invoked by hash() and ==.
+    """
+
+    __slots__ = (
+        "k",
+        "source_layer",
+        "scale",
+        "sigma",
+        "alpha",
+        "z",
+        "t",
+        "rho",
+        "substrate_hash",
+        "_hash_cache",
+        "_curv_profile",
+        # [STAGE 6 / R1] a ContourFragment's own midpoint and chord direction.
+        # Carried like `_curv_profile`: not part of the signature, the
+        # equality or the hash, so the node is the same node.  Read by
+        # perception/attachment.py.
+        "_frag_mid",
+        "_frag_tangent",
+        "_frag_host_arc",
+        # [MISSION 6] A detection's OWN measured place position, in pixels.
+        #
+        # The node position used to be looked up in the step map by
+        # `d.alpha`, and for the tiling lenses that key is the REGION index,
+        # so every node took the region CENTROID.  A lens that measures a
+        # better position (the Gabor pixel anchor, the keypoint layer) had
+        # nowhere to put it.  Carried like `_frag_mid`: not part of the
+        # signature, equality or hash, so the node is the same node and a
+        # dark flag cannot move a single default bit.
+        "_place_pos",
+        # [L11] A keypoint detection's OWN anisotropy side-car:
+        # (theta_normal, var_across, var_along, dim) in the keypoint's
+        # frame.  Carried like `_place_pos`: not part of the signature,
+        # the equality or the hash, so the node is the same node and a
+        # dark flag cannot move a single default bit.  Read only by
+        # opt-in anisotropic-kp consumers (deform / correspondence /
+        # memory attention) as a measurement side-car.
+        "_kp_aniso",
+        # [M60-C / C3] The ORDER-ALONG-CHAIN successor of a Contour landmark.
+        #
+        # A contour chain is the grouping BACKBONE; the identity lives in the
+        # curvature landmarks ON it, and their ORDER along the chain is the one
+        # relation that says "this landmark precedes that one". Without it the
+        # binder can only relate contour pairs by proximity -- which is what
+        # CURVATURE_SIGN_CONTINUITY turned out to be doing (see C3), because the
+        # chirality gate it rests on is constant on this corpus and the gate
+        # therefore passes for every pair within 2R.
+        #
+        # Held WITHOUT duplicate mass: the value is the tuple
+        #     (member_ordinal, arc_offset_wavelengths, turn_radians, closed)
+        # for the successor member, and the successor is derived from `rho`'s
+        # own ordinals, so it adds ORDER and no new node. Carried like
+        # `_curv_profile`: not part of the signature, equality or hash, so the
+        # contour node is the same node and a dark flag moves no default bit.
+        "_chain_successor",
+    )
+
+    def __init__(
+        self,
+        k: str,
+        source_layer: int,
+        scale: int,
+        sigma: TypedSignature,
+        alpha: Any,
+        z: float,
+        t: int,
+        rho: Tuple[Tuple, ...],
+        substrate_hash: int = 0,
+    ):
+        object.__setattr__(self, "k", k)
+        object.__setattr__(self, "source_layer", source_layer)
+        object.__setattr__(self, "scale", scale)
+        object.__setattr__(self, "sigma", sigma)
+        object.__setattr__(self, "alpha", alpha)
+        object.__setattr__(self, "z", z)
+        object.__setattr__(self, "t", t)
+        object.__setattr__(self, "rho", rho)
+        object.__setattr__(self, "substrate_hash", substrate_hash)
+        object.__setattr__(self, "_curv_profile", None)
+        object.__setattr__(self, "_frag_mid", None)
+        object.__setattr__(self, "_frag_tangent", None)
+        object.__setattr__(self, "_frag_host_arc", None)
+        object.__setattr__(self, "_place_pos", None)
+        object.__setattr__(self, "_kp_aniso", None)
+        object.__setattr__(self, "_chain_successor", None)
+        object.__setattr__(
+            self, "_hash_cache", hash_64_signed(serialize_detection(self))
+        )
+
+    def __setattr__(self, name, value):
+        raise AttributeError(f"Detection is immutable; cannot set attribute {name!r}")
+
+    def __delattr__(self, name):
+        raise AttributeError(
+            f"Detection is immutable; cannot delete attribute {name!r}"
+        )
+
+    def __hash__(self) -> int:
+        return self._hash_cache
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Detection):
+            return NotImplemented
+        return (
+            self.k == other.k
+            and self.source_layer == other.source_layer
+            and self.scale == other.scale
+            and self.sigma == other.sigma
+            and self.alpha == other.alpha
+            and serialize_float(self.z) == serialize_float(other.z)
+            and self.t == other.t
+            and self.rho == other.rho
+            and self.substrate_hash == other.substrate_hash
+        )
+
+    def __repr__(self) -> str:
+        return (
+            f"Detection(k={self.k!r}, source_layer={self.source_layer}, "
+            f"scale={self.scale}, z={self.z}, t={self.t}, "
+            f"substrate_hash={self.substrate_hash})"
+        )
+```
+
+### `contracts/types.py:48-127` — class `EdgeType`
+
+```python
+class EdgeType(Enum):
+    CO_ACTIVATION = 0
+    TRANSITION = 1
+    CO_MOTION = 2
+    CONTRAST = 3
+    PERIODICITY = 4
+    PERSISTENCE = 5
+    TOPOLOGY = 6
+    DEGREE = 7
+    CONTACT = 8
+    SEQUENCE = 9
+    SYNCHRONY = 13  # [P2-2] phase-locked onset synchrony (undirected)
+    ORIENTATION_CONTINUITY = 14  # [v8] collinear oriented edges
+    SURFACE_GROUPING = 15  # [v8] similar surface properties
+    CURVATURE = 16  # [v9] adjacent-segment bend
+    OCCLUSION = 17  # [v9] occlusion relation
+    # v32 cross-lens binders
+    CO_LOCATED = 18
+    ORIENTATION_BEND = 19
+    ORIENTATION_JUNCTION = 20
+    # [PHASE B] Higher-tier structure (futurework3.md B.11). Emitted by
+    # Binder.emit_pending_edges, partitioned by level: v2 = 21/22,
+    # v4 = 23, lo_pit = 24/25, ait = 26.
+    CONTOUR_CONTINUITY = 21
+    JUNCTION_CONTOUR = 22
+    CURVE_CONTAINMENT = 23
+    PART_CONTAINMENT = 24
+    REGION_CONTENT = 25
+    # [PHASE B] B.11 values 27/28: the V2 lenses' link back to the
+    # Orientation segments they summarize. Added in Step 3 (the final
+    # spec's B.11 lists eight types, not six).
+    CONTOUR_ORIENTATION = 27
+    JUNCTION_ORIENTATION = 28
+    # [V9 Track 2 - B.8] values 29-32. Additive registration: the
+    # emitters land later in Track 2/3, so nothing reads these yet.
+    PARALLEL = 31
+    # [Pass 12] Relational edge types E8–E11
+    SYMMETRY = 34
+    BORDER_OWNERSHIP_EDGE = 37
+    # [Pass 16] Relational edge types
+    CURVATURE_SIGN_CONTINUITY = 38
+    AMODAL_LINK = 39
+    COCIRCULAR = 40
+    SHARED_BOUNDARY = 41
+
+    # [Pass 23] V4 non-Cartesian + chromatic/motion/3D relational edges
+    CONCENTRICITY = 42
+    TEXTURE_BOUNDARY_EDGE = 43
+    SURFACE_FOLD = 44
+    RADIALITY = 45
+    SPIRALITY = 46
+    COLOR_OPPONENT_BORDER = 47
+    MOTION_OPPOSITION = 48
+    CROSS_SCALE_IDENTITY = 49
+    BINOCULAR_DISPARITY = 50
+    LINE_TERMINATION = 51
+    # [STAGE 6 / R1-R3] measured relations a correspondence can grow along
+    BOUNDARY_ATTACHMENT = 52    # host boundary -> a local feature on it
+    BOUNDARY_SUCCESSOR = 53     # consecutive member peaks of one chain
+    ILLUSORY_INDUCER = 54       # illusory contour -> each of its inducers
+    # [PLACEMENT] source -> target, carrying WHERE the target sits in the
+    # SOURCE's OWN frame.  Directed (the frame belongs to the source), and
+    # distinct from ORIENTATION_CONTINUITY so the shipped matcher's edge term
+    # (which is frozen this mission) never consumes it.
+    SOURCE_FRAME_PLACEMENT = 55
+
+    # [MISSION 36 / PART C] THE DENSE LAYER, JOINED TO THE SPARSE PLACES.
+    #
+    # `DENSE_IN_PLACE` is place -> dense node: the place OWNS the dense content it
+    # covers, and the payload is that dense node's position in the PLACE's own
+    # axial frame.  This is the edge that gives a place a degree: before the join
+    # every one of a cell's 518 places sat at degree 0 because the placement vector
+    # was written into the matcher payload only, never into the graph.
+    #
+    # `DENSE_PROXIMITY` is dense -> dense, between two dense nodes that share a
+    # place, carrying the TARGET's position in the SOURCE's own frame (the same
+    # convention as SOURCE_FRAME_PLACEMENT: the frame belongs to the source).
+    # Both are new values at the end of the enum so no shipped ordering changes.
+    DENSE_IN_PLACE = 56
+    DENSE_PROXIMITY = 57
+```
+
+### `contracts/types.py:335-397` — class `TypedSignature`
+
+```python
+class TypedSignature:
+    kind: str
+    type_tag: str = ""
+    hash_value: int = 0
+    class_: str = ""
+    relation: str = ""
+    quantized: Tuple[float, ...] = ()
+    # [POPULATION CODING] Graded activity vectors, one per declared axis (see
+    # core/registries.POPULATION_AXES). Deliberately EXCLUDED from the byte
+    # serialization / hash / equality: the quantized bins are the coarse INDEX
+    # (node identity, edge extraction), while the population is the graded
+    # truth the similarity reads. Empty => bins-only (all legacy signatures).
+    population: Tuple[Tuple[float, ...], ...] = ()
+
+    def __post_init__(self):
+        b = _typed_signature_bytes(self)
+        object.__setattr__(self, "_bytes_cache", b)
+        object.__setattr__(self, "_hash_cache", hash_64_signed(b))
+
+    @staticmethod
+    def opaque(type_tag: str, hash_value: int) -> "TypedSignature":
+        return TypedSignature(kind="OPAQUE", type_tag=type_tag, hash_value=hash_value)
+
+    def __hash__(self) -> int:
+        return self._hash_cache
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, TypedSignature):
+            return False
+        if self.kind != other.kind:
+            return False
+        if self.kind == "CANONICAL":
+            return (
+                self.class_ == other.class_
+                and self.relation == other.relation
+                and self.quantized == other.quantized
+            )
+        return self.type_tag == other.type_tag and self.hash_value == other.hash_value
+
+    def serialize(self) -> bytes:
+        return self._bytes_cache
+
+    def compatible(self, other) -> bool:
+        """Structural compatibility (§A.6): CANONICAL signatures match on
+        class, relation, and quantized arity regardless of values."""
+        if self.kind == "CANONICAL" and getattr(other, "kind", None) == "CANONICAL":
+            return (
+                self.class_ == other.class_
+                and self.relation == other.relation
+                and len(self.quantized) == len(other.quantized)
+            )
+        return False
+
+    def similarity(self, other, context: Any = None) -> float:
+        """Phase A dispatcher: Gaussian (default) or legacy linear L1.
+
+        SIMILARITY_MODE is snapshotted at import (see _SIM_MODE). Both
+        branches preserve the §2.21.5 contract (OPAQUE hash equality,
+        CANONICAL class/relation/arity gate, unregistered class → 0.0).
+        """
+        base = _SIMILARITY_IMPL(self, other, context=context)
+        from contracts.graded_features import feature_similarity
+        return feature_similarity(self, other, base)
+```
+
+### `contracts/types.py:665-678` — def `serialize_detection`
+
+```python
+def serialize_detection(det: "Detection") -> bytes:
+    return serialize_tuple(
+        [
+            serialize_bytes(det.k.encode()),
+            serialize_int(det.source_layer),
+            serialize_int(det.scale),
+            serialize_bytes(_typed_signature_bytes(det.sigma)),
+            _serialize_any(det.alpha),
+            serialize_float(det.z),
+            serialize_int(det.t),
+            _serialize_any(det.rho),
+            serialize_int(det.substrate_hash),
+        ]
+    )
+```
+
+### `enclosure/interior_field.py:466-535` — def `interior_field_for`
+
+```python
+def interior_field_for(observation: Any = None,
+                       luminance: Any = None,
+                       chroma: Any = None) -> Optional[Dict[str, np.ndarray]]:
+    """Share one interior field per observation, memoised by content hash +
+    fingerprint (module-level, bounded). Returns None when no luminance is
+    reachable."""
+    cached = None
+    if observation is not None:
+        c = getattr(observation, "_interior_field_cache", None)
+        if isinstance(c, dict) and "interior" in c:
+            cached = c
+    lum = luminance
+    if lum is None and observation is not None:
+        getter = getattr(observation, "get_luminance", None)
+        if callable(getter):
+            lum = getter()
+    if lum is None:
+        # [U30 D7] The observation's cached field is only handed back when
+        # the fingerprint it was computed under is still the current one.
+        # Without this check the observation cache silently outlived
+        # changes to any INTERIOR_* constant that moved enclosure — the
+        # cached field was handed back with no parameters verification at
+        # all.  Unverifiable -> abstain (the caller keeps its own
+        # default), never a stale field.
+        fp = getattr(observation, "_interior_field_fingerprint", None)
+        if (cached is not None
+                and fp is not None
+                and fp == interior_fingerprint()):
+            return cached
+        return None
+    arr = np.asarray(lum)
+    if arr.ndim == 3:
+        from fixed_features.filters import luminance_adapt, opponent_channels
+        opp = opponent_channels(arr.astype(np.float32))
+        if chroma is None:
+            # [M53 / D1] Preserve opponent chroma when an RGB image is passed directly.
+            chroma = np.stack([opp[..., 1], opp[..., 2]], axis=-1).astype(np.float32)
+        arr = luminance_adapt(opp[..., 0])
+    if arr.ndim != 2:
+        return cached
+    arr = arr.astype(np.float32, copy=False)
+    if chroma is None:
+        chroma = _chroma_planes(observation)
+    else:
+        chroma = np.asarray(chroma, dtype=np.float32)
+    key = _cache_key(arr)
+    if chroma is not None:
+        #: [M38 / F8] the field now depends on the colour as well as on the luminance, so the
+        #: content hash must too -- otherwise two frames with the same grey and different
+        #: colours share one cached field.
+        key = key + (":c" + str(zlib.crc32(np.ascontiguousarray(chroma).tobytes()) & 0xFFFFFFFF),)
+    if cached is not None and getattr(
+            observation, "_interior_field_cache_key", None) == key:
+        return cached
+    hit = _CACHE.get(key)
+    if hit is None:
+        hit = interior_field(arr, chroma=chroma)
+        size = int(P.INTERIOR_FIELD_CACHE_SIZE)
+        if size > 0:
+            if len(_CACHE) >= size:
+                _CACHE.pop(next(iter(_CACHE)))
+            _CACHE[key] = hit
+    if observation is not None:
+        try:
+            observation._interior_field_cache = hit
+            observation._interior_field_cache_key = key
+            observation._interior_field_fingerprint = interior_fingerprint()
+        except (AttributeError, TypeError):
+            pass
+    return hit
+```
+
+### `enclosure/interior_field.py:374-427` — def `interior_weighted_sample`
+
+```python
+def interior_weighted_sample(
+    plane: np.ndarray,
+    interior: np.ndarray,
+    x: float,
+    y: float,
+    radius: float,
+    sigma: Optional[float] = None,
+) -> Optional[float]:
+    """Soft interior-weighted mean of `plane` around (x, y).
+
+    The weight of each pixel is the product of the CONTINUOUS interior field
+    (an enclosure strength in [0, 1], never thresholded) and a Gaussian falloff
+    of radius `sigma` (default `radius`). No hard mask is ever formed: a pixel
+    on the exterior simply contributes proportionally less, so a surface sample
+    is pulled toward the enclosed material without a boundary cut. Returns None
+    when the window falls entirely outside the plane or the weights vanish, so
+    the caller can keep its own default rather than read a fabricated 0.
+    """
+    if plane is None or interior is None:
+        return None
+    p = np.asarray(plane, dtype=np.float64)
+    enc = np.asarray(interior, dtype=np.float64)
+    if p.ndim != 2 or enc.ndim != 2 or p.shape != enc.shape:
+        return None
+    h, w = p.shape
+    r = max(1, int(math.ceil(float(radius))))
+    s = float(sigma) if sigma and sigma > 0.0 else max(float(radius), 1e-6)
+    x0, x1 = int(math.floor(x - r)), int(math.ceil(x + r))
+    y0, y1 = int(math.floor(y - r)), int(math.ceil(y + r))
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(w - 1, x1), min(h - 1, y1)
+    if x1 < x0 or y1 < y0:
+        return None
+    num = 0.0
+    den = 0.0
+    for yy in range(y0, y1 + 1):
+        dy = (yy - y) / s
+        for xx in range(x0, x1 + 1):
+            dx = (xx - x) / s
+            gw = math.exp(-0.5 * (dx * dx + dy * dy))
+            iw = float(enc[yy, xx])
+            if not math.isfinite(iw):
+                continue
+            wgt = gw * iw
+            if wgt <= 0.0:
+                continue
+            v = float(p[yy, xx])
+            if not math.isfinite(v):
+                continue
+            num += wgt * v
+            den += wgt
+    if den <= 1e-12:
+        return None
+    return float(num / den)
+```
+
+### caller `orchestrator/runner.py:18-46` (references `DenseField`)
+
+```python
+
+import numpy as np
+
+import fixed_features.frontend as frontend
+import similarity_scoring.query_weighting as QW
+from geometry_3d.camera_adapter import validate_rotation
+import geometry_3d.bundle3d as _bundle3d
+import motion_ego_rigidity.dorsal as _dorsal
+from channels_placemap.continuity import build_channel_geometries, extract_form_cues
+from contracts.contracts import CHANNELS, PlaceMap
+from similarity_scoring.correspondence import NoCorrespondence, match_pair
+from similarity_scoring.correspondence_score import _unified_channel_sum
+from channels_placemap.placemap import build_place_map
+from geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
+from fixed_features.local_difference import DenseField
+
+from motion_ego_rigidity.accumulate import Evidence
+from attention_memory.adapters import require_frame, verify_anchor
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
+from motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
+from motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
+from motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
+import attention_memory.partgraph as _partgraph
+from attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
+from attention_memory.attention_cfg import get_attn
+from motion_ego_rigidity.ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
+from attention_memory.freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
+from attention_memory.provisional_seeds import provisional_seed_points
+```
+
+### caller `orchestrator/runner.py:183-211` (references `load_view`)
+
+```python
+                      descriptor_version: str = "v1",  # [Part 3] was "v2"
+                      prev_geoms: Optional[Mapping[str, Any]] = None,
+                      region: Optional[Sequence[float]] = None,
+                      support_radius: Optional[float] = None,
+                      live_ids: Any = None,
+                      coverage_fill: bool = True,  # [Part 4] sole path
+                      interior_map: Optional[np.ndarray] = None,
+                      ego_sim: Any = None,
+                      ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
+    """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
+
+    On the insufficient-candidates `ValueError` from
+    `build_place_map` (zero-Gabor population too small) returns
+    ``(None, prev_geoms, False)`` — an honest abstention the caller
+    must fall back from (e.g. a full `build_place_map`/`load_view`),
+    never a fabricated map.
+    """
+    view_input = tracked_view_input(prev_graph, image, positions,
+                                    live_ids=live_ids,
+                                    support_radius=support_radius,
+                                    ego_sim=ego_sim)
+    try:
+        #: [Part 3] fg_mask/gate_candidates_by_fg_mask were v2-only
+        #: placemap params, deleted with v2; candidate isolation is
+        #: now the tracked graph's job (tracked_view_input keep_ids).
+        pm = build_place_map(
+            "unused", view_id=view_id, object_id=object_id,
+            descriptor_version=descriptor_version,
+            view_input=view_input,
+```
+
+### caller `orchestrator/runner.py:528-556` (references `coverage`)
+
+```python
+        self.last_dorsal_scene = None
+        self.last_common_fate = None
+        self.ref2d_refreshes = 0
+        self._ref2d_age: Dict[str, int] = {}
+        self._cf_weights: Dict[str, float] = {}
+        self._track_age: Dict[Any, int] = {}
+        self._pred2d: Dict[Any, Tuple[float, float]] = {}
+        #: [Build Z3] loop-closing state (all opt-in, default OFF).
+        #: [Build Z4 opt-in] debug-loop fixes; ALL default False so
+        #: legacy behaviour is bit-identical.  cf spatial smoothing,
+        #: robust belief bbox, local-only ordinal edges, maintained
+        #  _ref2d population, motion-gated tracked places.
+        #: [Build Z5 opt-in] channel-geometry fixes (additive boundary
+        #: cues, typed STRUCTURE enumeration/selection, local COLOUR
+        #: step threshold, coverage-fill place pool).  Default OFF ->
+        #: legacy geometry emission bit-identical.
+        #: [Build Z7e] read-only F (figure) gain layer.  Default OFF:
+        #: Stage-1 behaviour above is bit-identical.  When ON, each
+        #: frame additionally computes B layers + a verified-seed F
+        #: region (cold matched anchors and/or verified-F temporal
+        #: persistence, both through figure.filter_seed_points) and
+        #: stores it on ``last_figure_region``.  F NEVER writes back
+        #: into the tracked map, evidence, or any raw channel map
+        #: (Roelfsema et al. 1998 gain-layer contract); depth order
+        #: from the real dorsal parallax cue modulates ownership
+        #: gain only (near != figure).
+        # [Build Z8d L10] cold-corroborated F_{t-1} exclusion from
+        # the ego background witness set (opt-in; default off =
+        # legacy bg_eff bit-for-bit).
+```
+
+### caller `scripts/inspect_channels.py:1-22` (references `load_view`)
+
+```python
+#!/usr/bin/env python3
+"""Build Z5 visual-layers audit (read-only): what the front-end lenses,
+nodes and the four segregated channels actually produce on cat1/cat5,
+and how zero-Gabor tracked rebuilds (t>0) differ from the full front-end
+(t=0) on the exact same frame.  Mirrors scripts/inspect_memory.py's
+runner setup exactly (enroll + Stage1Runner closed loop, strict 2D),
+with the five Z4 flags ON; additionally builds, per target frame, the
+FULL front-end place map (frontend.load_view + build_place_map) and a
+legacy ungated zero-Gabor tracked map for drift isolation.
+
+Outputs (docs/verification/xray_channels by default):
+  lenses_<tag>_t*.png        every DenseField map, large, with stats
+  nodes_<tag>_t*.png         dense/graph funnel + baseline-vs-Z4 places
+  channel_<ch>_<tag>_t*.png  per-channel reconstructions on the real image
+  t0_vs_tracked_<tag>_t*.png full vs zero-Gabor tracked, same frame
+  channel_stats.json         dead/flat/saturated + separation + drift
+  index.html
+Nothing here feeds back into production; no numbers are hidden.
+"""
+import argparse
+import datetime
+import json
+```
+
+### caller `scripts/inspect_channels.py:254-282` (references `load_view`)
+
+```python
+            cap["edges"], cap["kind_counts"] = geom_edges(
+                r.current_geoms, cap.get("idx_of", {}))
+        caps[t] = cap
+        print(f"[{tag}] capture t={t} fresh={cap['tracked_fresh']} "
+              f"belief={cap['belief']['active']}", flush=True)
+    return caps, view0, r
+
+
+def full_build(image, tag, t, tmpdir, z5=False):
+    import fixed_features.frontend as frontend
+    from channels_placemap.continuity import build_channel_geometries
+    from channels_placemap.placemap import build_place_map
+    pth = Path(tmpdir) / f"{tag}_full_{t}.png"
+    Image.fromarray(image).save(pth)
+    view = frontend.load_view(str(pth))
+    pm = build_place_map(str(pth), view_id=f"{tag}:full{t}", object_id=tag,
+                         descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
+                         coverage_fill=bool(z5))
+    #: [Part 4] sole path (z5 flag kept only for CLI compatibility).
+    geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields)
+    return view, pm, geoms
+
+
+_Z5_FLAG = False  # set by main() (--enable-z5); legacy_tracked honours it
+
+
+def _tracked_mode():
+    #: [Build Z7a] actual active tracked-build mode name for titles
+    #: (was a hardcoded "Z4 tracked map" even under --enable-z5).
+```
+
+### caller `scripts/make_xray_z8b.py:383-411` (references `linear_grey`)
+
+```python
+            "radial_observable": bool(cue_rad.observable),
+            "radial_abstain": cue_rad.abstain_reason,
+            "radial_n_edges": len(cue_rad.ordinal_edges),
+            "radial_sign_correct": ok_r, "radial_sign_total": tot_r,
+            "yaw_ego_regime": obs_y.regime.name, "yaw_dorsal_abstain": cue_y.abstain_reason,
+            "yaw_edges": len(cue_y.ordinal_edges)}
+
+def render_l3_strip():
+    """[Build Z8a L3] clipped-white readout: COLOUR blind at the paw
+    (COLOUR[7]=1) while luminance validity keeps BOUNDARY[16]>0.05
+    at the rim and STRUCTURE nonzero."""
+    import types as _t
+    import channels_placemap.placemap as PM
+    import fixed_features.frontend as FE
+    from fixed_features.filters import linear_grey
+    h, w = 192, 256
+    rng = np.random.default_rng(11)
+    img = np.full((h, w, 3), 128, dtype=np.uint8)
+    img = np.clip(img.astype(float) + rng.normal(0, 6, (h, w, 1)), 0, 255).astype(np.uint8)
+    yy, xx = np.mgrid[0:h, 0:w]
+    blob = (xx-128)**2 + (yy-96)**2 <= 30**2
+    img[blob] = (255, 255, 255)
+    anchors, sigs, nodes = {}, {}, []; u = 0
+    for y in range(8, h-4, 8):
+        for x in range(8, w-4, 8):
+            anchors[u] = (float(x), float(y)); cls = "Corner" if (x+y) % 2 == 0 else "Blob"
+            sigs[u] = (cls, _t.SimpleNamespace(class_=cls.upper()))
+            nodes.append(_t.SimpleNamespace(x=float(x), y=float(y), activity=0.5, theta=0.2, coh=0.7, scale_index=0, chroma=(0.0, 0.0))); u += 1
+    field = _t.SimpleNamespace(nodes=tuple(nodes), maps={})
+```
+
+### caller `scripts/pc_eval_build_f.py:200-228` (references `load_view`)
+
+```python
+                                    if code_digests is not None
+                                    else _code_digests())))
+
+
+def load_or_build_places(cache_dir: Path, path: Path, label: str,
+                         variant: str, *, size: int,
+                         colour_constancy: Optional[str] = None,
+                         surface_lum_only: bool = True,
+                         descriptor_version: str = "v1") -> PM.PlaceMap:
+    key = _places_cache_key(label, variant, size, colour_constancy,
+                            surface_lum_only, descriptor_version)
+    fp = cache_dir / "maps" / (key + ".json")
+    if fp.exists():
+        return CT.PlaceMap.from_dict(json.loads(fp.read_text("utf-8")))
+    view = frontend.load_view(str(path))
+    pm = PM.build_place_map(
+        str(path), view_id="%s:%s" % (label, variant),
+        object_id="obj/%s" % label, view_input=view,
+        target=PLACE_MIN, colour_constancy=colour_constancy,
+        surface_lum_only=surface_lum_only,
+        descriptor_version=descriptor_version)
+    _json_write(fp, pm.to_dict())
+    return pm
+
+
+def load_or_build_view(cache_dir: Path, path: Path, label: str,
+                       variant: str, *, size: int,
+                       colour_constancy: Optional[str] = None,
+                       surface_lum_only: bool = True,
+```
+
+### caller `scripts/pc_eval_build_f.py:239-267` (references `load_view`)
+
+```python
+    #: survived continuity/perception edits).
+    key = _sha1(dict(label=label, variant=variant, size=size,
+                     edge_graph_mode="hybrid",
+                     colour_constancy=colour_constancy,
+                     surface_lum_only=bool(surface_lum_only),
+                     descriptor_version=descriptor_version,
+                     scales=scales, temps=temps,
+                     code_digests=_code_digests()))
+    fp = cache_dir / "geoms" / (key + ".json")
+    if fp.exists():
+        raw = json.loads(fp.read_text("utf-8"))
+        geoms = {ch: CT.ChannelGeometry.from_dict(raw["channels"][ch])
+                 for ch in CHANNELS}
+        return ViewGraph(pm, geoms)
+    view = frontend.load_view(str(path))
+    geoms = CON.build_channel_geometries(
+        pm, str(path), edge_graph_mode="hybrid", view_fields=view.fields)
+    _json_write(fp, {"channels": {ch: geoms[ch].to_dict()
+                                  for ch in CHANNELS}})
+    return ViewGraph(pm, geoms)
+
+
+def _apply_fit(fit: Dict[str, Any]) -> CAL.CalibratedLLRProfile:
+    scales = fit.get("scales", fit.get("READOUT_SCALES"))
+    temps = fit.get("temps", fit.get("READOUT_TEMPERATURE"))
+    for ch in CHANNELS:
+        floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
+        vals = []
+        for k, raw in enumerate(scales[ch]):
+```
+
+### caller `scripts/pc_eval_build_h.py:220-248` (references `load_view`)
+
+```python
+    if load_size is not None:
+        #: [Build P] resized pixels are different evidence: the key
+        #: must distinguish them (omitted when None so historical
+        #: cache keys -- and ETH-80 behaviour -- are untouched).
+        _d["load_size"] = int(load_size)
+    return _sha1(_d)
+
+
+def load_or_build_places(cache_dir: Path, path: Path, label: str,
+                         variant: str, *, size: int,
+                         colour_constancy: Optional[str] = None,
+                         surface_lum_only: bool = True,
+                         descriptor_version: str = "v1",
+                         load_size: Optional[int] = None) -> PM.PlaceMap:
+    #: [Build P] `load_size` (opt-in): resize pixels at load_view
+    #: time.  Default None = historical native-res path, so ETH-80
+    #: eval callers stay bit-identical; the CO3D adapter passes
+    #: load_size=size to bound native-res memory.
+    key = _places_cache_key(label, variant, size, colour_constancy,
+                            surface_lum_only, descriptor_version,
+                            load_size=load_size)
+    fp = cache_dir / "maps" / (key + ".json")
+    if fp.exists():
+        return CT.PlaceMap.from_dict(json.loads(fp.read_text("utf-8")))
+    view = frontend.load_view(str(path), size=load_size)
+    pm = PM.build_place_map(
+        str(path), view_id="%s:%s" % (label, variant),
+        object_id="obj/%s" % label, view_input=view,
+        target=PLACE_MIN, colour_constancy=colour_constancy,
+```
+
+### caller `scripts/pc_eval_build_h.py:274-302` (references `load_view`)
+
+```python
+               colour_constancy=colour_constancy,
+               surface_lum_only=bool(surface_lum_only),
+               descriptor_version=descriptor_version,
+               scales=scales, temps=temps,
+               code_digests=_code_digests())
+    if load_size is not None:
+        _gd["load_size"] = int(load_size)
+    key = _sha1(_gd)
+    fp = cache_dir / "geoms" / (key + ".json")
+    if fp.exists():
+        raw = json.loads(fp.read_text("utf-8"))
+        geoms = {ch: CT.ChannelGeometry.from_dict(raw["channels"][ch])
+                 for ch in CHANNELS}
+        return ViewGraph(pm, geoms)
+    view = frontend.load_view(str(path), size=load_size)
+    geoms = CON.build_channel_geometries(
+        pm, str(path), edge_graph_mode="hybrid", view_fields=view.fields)
+    _json_write(fp, {"channels": {ch: geoms[ch].to_dict()
+                                  for ch in CHANNELS}})
+    return ViewGraph(pm, geoms)
+
+
+def _apply_fit(fit: Dict[str, Any]) -> CAL.CalibratedLLRProfile:
+    scales = fit.get("scales", fit.get("READOUT_SCALES"))
+    temps = fit.get("temps", fit.get("READOUT_TEMPERATURE"))
+    for ch in CHANNELS:
+        floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
+        vals = []
+        for k, raw in enumerate(scales[ch]):
+```
+
+### caller `scripts/pc_eval_build_i.py:557-585` (references `load_view`)
+
+```python
+        with Image.open(src_path) as im:
+            arr = np.asarray(im.convert("RGB"))
+        B = arr.shape[0] // 4
+        blocks = [arr[i * B:(i + 1) * B, j * B:(j + 1) * B].copy()
+                  for i in range(4) for j in range(4)]
+        perm16 = rng.permutation(16)
+        arr2 = np.zeros_like(arr)
+        for dst, src_i in enumerate(perm16):
+            dy, dx = divmod(int(dst), 4)
+            arr2[dy * B:(dy + 1) * B, dx * B:(dx + 1) * B] = blocks[src_i]
+        perm_path = cache_dir / "images" / (
+            "eth_%s_%s_patchperm_128x128.png" % (cat, folder.name))
+        Image.fromarray(arr2).save(perm_path)
+        import fixed_features.frontend as FE
+        view = FE.load_view(str(perm_path))
+        pm_img = PM.build_place_map(
+            str(perm_path), view_id="%s:patchperm" % label,
+            object_id="obj/%s" % label, view_input=view,
+            target=PLACE_MIN, descriptor_version="v1",  # [Part 3] was "v2"
+            surface_lum_only=True)
+        pm_base = H.load_or_build_places(cache_dir, src_path, label,
+                                         "base", size=128,
+                                         descriptor_version="v1")  # [Part 3] was "v2"
+        entry = dict(label=label,
+                     bag=float(EV.bag_score(pm_base, pm_img)))
+        try:
+            res = COR.match_pair(pm_base, pm_img)
+        except Exception as exc:
+            entry.update(verify_accepted=False,
+```
+
+### caller `scripts/pc_eval_video.py:374-402` (references `load_view`)
+
+```python
+    X = Vt[-1]
+    if abs(X[3]) < 1e-12:
+        return None
+    return X[:3] / X[3]
+
+
+def _raw_place_maps(frames_sub, tag, tmp_root):
+    """Full place maps for the enrollment subset (deterministic ids)."""
+    d = Path(tmp_root) / f"{tag}_raw"
+    d.mkdir(parents=True, exist_ok=True)
+    pms, views = [], []
+    for i, fr in enumerate(frames_sub):
+        pth = d / f"raw{i}.png"
+        Image.fromarray(fr).save(pth)
+        view = frontend.load_view(str(pth))
+        pm = build_place_map(str(pth), view_id=f"{tag}:raw{i}", object_id=tag,
+                             descriptor_version="v1", view_input=view)  # [Part 3] was "v2"
+        pms.append(pm); views.append(view)
+    return pms, views
+
+
+def enroll_lifted(frames_sub, tag, tmp_root, R_list, Ps_sub=None,
+                  ring_dist=None, ring_focal=None, bsign=1.0,
+                  sigma_px=1.0, min_sin=0.15):
+    """Enroll frame0 with REAL orbit_depth depths fused into frame0.
+
+    Observations: direct pairs (0,j) + sequential pairs (i,i+1)
+    reframed to frame0 (bundle3d.reframe_depth) with identity chained
+    via match_pair alignments, fused with fuse_chained_points.
+```
+
 ### caller `scripts/pc_eval_video.py:651-679` (references `load_view`)
 
 ```python
@@ -32,19 +2038,7 @@ def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
     diag = {"verify": [], "channels": [], "deform": []}
 ```
 
-### caller `lenses/base.py:1-1` (references `LensExecutor`)
-
-```python
-from mechanisms.fixed_features.base import LensExecutor  # noqa: F401  (Phase-2 cutover shim: untouched foreign files still import the legacy path)
-```
-
-### caller `lenses/derived_common.py:1-1` (references `compute_endstopped_map`)
-
-```python
-from mechanisms.fixed_features.derived_common import compute_endstopped_map  # noqa: F401  (Phase-2 cutover shim: untouched foreign files still import the legacy path)
-```
-
-### caller `mechanisms/channels_placemap/continuity.py:289-317` (references `ViewFields`)
+### caller `channels_placemap/continuity.py:289-317` (references `ViewFields`)
 
 ```python
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
@@ -78,7 +2072,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     params and legacy fallbacks were deleted): typed STRUCTURE
 ```
 
-### caller `mechanisms/channels_placemap/placemap.py:1-19` (references `load_view`)
+### caller `channels_placemap/placemap.py:1-19` (references `load_view`)
 
 ```python
 """[M70 / Item 2] The master Place map: one shared map per view.
@@ -102,7 +2096,7 @@ active anchor population (and therefore ``object_frame``) to a disk of
 radius ``extent / 2`` around ``(cx, cy)``. ``region=None`` uses the full view.
 ```
 
-### caller `mechanisms/channels_placemap/placemap.py:71-99` (references `ViewInput`)
+### caller `channels_placemap/placemap.py:71-99` (references `ViewInput`)
 
 ```python
 
@@ -136,7 +2130,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       "area" (true small box/disk area mean at each site, M5).
 ```
 
-### caller `mechanisms/channels_placemap/placemap.py:144-172` (references `load_view`)
+### caller `channels_placemap/placemap.py:144-172` (references `load_view`)
 
 ```python
     if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
@@ -170,7 +2164,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _sc_ids, _sc_pts = _sidecar_positions(g)
 ```
 
-### caller `mechanisms/channels_placemap/placemap_frame.py:257-285` (references `load_view`)
+### caller `channels_placemap/placemap_frame.py:257-285` (references `load_view`)
 
 ```python
     ax = np.asarray([a[0] for a in acc_xy])
@@ -187,7 +2181,7 @@ def active_anchors(path: str,
     ``region`` (fovea) filters the population exactly as ``build_place_map``
     does, so coverage at a ROI is measured only against in-ROI anchors.
     """
-    from mechanisms.fixed_features.frontend import load_view
+    from fixed_features.frontend import load_view
 
     view = load_view(path)
     g, field = view.graph, view.fields.dense
@@ -204,7 +2198,7 @@ def active_anchors(path: str,
         frame_pts2 = graph_pts
 ```
 
-### caller `mechanisms/channels_placemap/placemap_readouts.py:63-91` (references `linear_grey`)
+### caller `channels_placemap/placemap_readouts.py:63-91` (references `linear_grey`)
 
 ```python
     """
@@ -228,7 +2222,7 @@ def smoothed_grey_grad(img, support_r):
     Returns ``(grey, log_sm, gx, gy, grad_mag)``.
     """
     from scipy.ndimage import gaussian_filter
-    from mechanisms.fixed_features.filters import linear_grey
+    from fixed_features.filters import linear_grey
     grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
     sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
     log_g = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
@@ -238,7 +2232,7 @@ def smoothed_grey_grad(img, support_r):
     gx = np.where(valid, gx, 0.0)
 ```
 
-### caller `mechanisms/channels_placemap/placemap_v2_precompute.py:60-88` (references `linear_grey`)
+### caller `channels_placemap/placemap_v2_precompute.py:60-88` (references `linear_grey`)
 
 ```python
 #: directed-frame upgrade: below this object-centered radius the radial axis
@@ -272,7 +2266,7 @@ RGH_FLOOR: float = 0.05
 ISOTROPY_SHRINK: float = 3.0
 ```
 
-### caller `mechanisms/channels_placemap/placemap_v2_precompute.py:164-192` (references `srgb_to_linear`)
+### caller `channels_placemap/placemap_v2_precompute.py:164-192` (references `srgb_to_linear`)
 
 ```python
 
@@ -289,7 +2283,7 @@ def _snr_valid_mask(grey, rgb=None):
     black / clipped highlights / noisy ultra-dark pixels abstain."""
     g = np.asarray(grey, dtype=np.float64)
     if rgb is not None:
-        from mechanisms.fixed_features.filters import srgb_to_linear
+        from fixed_features.filters import srgb_to_linear
         arr = np.asarray(rgb, dtype=np.float64)
         if arr.ndim == 3 and arr.shape[-1] >= 3:
             a = arr[..., :3]
@@ -306,7 +2300,7 @@ def _snr_valid_mask(grey, rgb=None):
 
 ```
 
-### caller `mechanisms/channels_placemap/placemap_v2_precompute.py:254-282` (references `M_srgb_to_xyz`)
+### caller `channels_placemap/placemap_v2_precompute.py:254-282` (references `M_srgb_to_xyz`)
 
 ```python
     means = border.mean(axis=0)
@@ -323,7 +2317,7 @@ def _lab_from_linear(lin: np.ndarray
     already linearized (`colour_fields`, `_view_precompute`) do not
     re-linearize (and re-estimate gains) on the border-illuminant
     path."""
-    from mechanisms.fixed_features.filters import M_srgb_to_xyz
+    from fixed_features.filters import M_srgb_to_xyz
     xyz = lin @ M_srgb_to_xyz.T
     wp = np.array([0.95047, 1.0, 1.08883])
     t = xyz / wp
@@ -340,7 +2334,7 @@ def _illuminant_valid_mask(lin: np.ndarray) -> np.ndarray:
     """[S2.2-15] THE shared border-illuminant validity definition:
 ```
 
-### caller `mechanisms/consensus/consensus.py:1-21` (references `coverage`)
+### caller `consensus/consensus.py:1-21` (references `coverage`)
 
 ```python
 """[Build Z7a→Z7b] Dense typed cross-channel boundary layer ``B(x,y)``.
@@ -366,7 +2360,7 @@ colour replica is bit-comparable to the enrollment maps, max diff
 scale and cached; responses cost ~0.15 s on a 128×228 frame, and the
 ```
 
-### caller `mechanisms/consensus/consensus.py:70-98` (references `GaborBank`)
+### caller `consensus/consensus.py:70-98` (references `GaborBank`)
 
 ```python
 the colour cue is ``None`` for single-channel (greyscale) input.
@@ -381,10 +2375,10 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
 
-from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
-from mechanisms.contours_ownership.chain_flanks import planes_from_rgb
-from mechanisms.fixed_features.filters import GaborBank, compute_responses, opponent_channels
-from mechanisms.fixed_features.local_difference import CENTRE_FRAC, DENOM_FLOOR_FRAC, POOL_FRAC, SURROUND_FRAC, bank_sigma
+from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from contours_ownership.chain_flanks import planes_from_rgb
+from fixed_features.filters import GaborBank, compute_responses, opponent_channels
+from fixed_features.local_difference import CENTRE_FRAC, DENOM_FLOOR_FRAC, POOL_FRAC, SURROUND_FRAC, bank_sigma
 
 CAUSE_NONE = 0
 CAUSE_LUMINANCE_ONLY = 1
@@ -400,7 +2394,7 @@ CAUSE_NAMES: Dict[int, str] = {
     CAUSE_TEXTURE_ONLY: "texture_only",
 ```
 
-### caller `mechanisms/consensus/consensus.py:106-134` (references `GaborBank`)
+### caller `consensus/consensus.py:106-134` (references `GaborBank`)
 
 ```python
 # [-0.5, 0.5]); +-1 uint8 JPEG ripples on a neutral wall are
@@ -434,7 +2428,7 @@ class ConsensusConfig:
     lum_thr: float = 0.25         # activity_lum ratio (== DENSE_TAU)
 ```
 
-### caller `mechanisms/contours_ownership/chain_flanks.py:105-133` (references `luminance_adapt`)
+### caller `contours_ownership/chain_flanks.py:105-133` (references `luminance_adapt`)
 
 ```python
 
@@ -468,11 +2462,11 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
         return None
 ```
 
-### caller `mechanisms/contours_ownership/chain_flanks.py:138-166` (references `compute_opponent_retinex`)
+### caller `contours_ownership/chain_flanks.py:138-166` (references `compute_opponent_retinex`)
 
 ```python
         a = a.astype(np.float32) / 255.0
-    from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
+    from fixed_features.filters import luminance_adapt, opponent_channels
     opp = opponent_channels(a.astype(np.float32), linear_chroma=linear_chroma)
     lum = luminance_adapt(opp[..., 0])
     if np.asarray(lum).ndim != 2 or np.asarray(lum).size == 0:
@@ -502,7 +2496,7 @@ class ChannelSampler:
             # so an older caller still resolves.
 ```
 
-### caller `mechanisms/contours_ownership/chain_flanks.py:230-258` (references `GaborBank`)
+### caller `contours_ownership/chain_flanks.py:230-258` (references `GaborBank`)
 
 ```python
 # described by a direction (the energy-weighted axial mean of the two orientations that straddle
@@ -519,8 +2513,8 @@ def _tb_bank(image_shape: Tuple[int, int], wavelength_px: float):
     give the side's scale a measured spread instead of a constant.  Returned with the whole
     bank's geometry so every caller reads the same `theta` and `sf` vectors.
     """
-    from mechanisms.fixed_features.filters import GaborBank
-    from mechanisms.fixed_features.observation_2d import _front_end_scale
+    from fixed_features.filters import GaborBank
+    from fixed_features.observation_2d import _front_end_scale
     import numpy as _np
     h, w = int(image_shape[0]), int(image_shape[1])
     full = GaborBank.build_default(_front_end_scale(h, w))
@@ -535,546 +2529,3 @@ def _tb_bank(image_shape: Tuple[int, int], wavelength_px: float):
 def _tb_orient_energy(lum_plane: np.ndarray, image_shape: Tuple[int, int],
                       wavelength_px: float):
 ```
-
-### caller `mechanisms/contracts/m70_digests.py:1-22` (references `ROOT`)
-
-```python
-"""Source and settings provenance for M70 maps, geometries, and profiles."""
-from __future__ import annotations
-
-from pathlib import Path
-from typing import Mapping
-
-from mechanisms.contracts.digests import settings_digest, source_digest
-from mechanisms.fixed_features.cache import ROOT, frontend_source_digest
-from mechanisms.fixed_features.recipe import ensure_recipe
-
-_PACKAGE = Path(__file__).resolve().parent
-_MAP_SOURCES = ("__init__.py", "contracts.py", "digests.py", "frontend.py", "placemap.py")
-_GEOMS_SOURCES = _MAP_SOURCES + ("continuity.py", "graph_keys.py")
-
-
-def m70_code_digest(root: Path | None = None) -> str:
-    base = _PACKAGE if root is None else Path(root)
-    return source_digest(base, (p.name for p in base.glob("*.py")))
-
-
-def map_code_digest(root: Path | None = None) -> str:
-    return source_digest(_PACKAGE if root is None else Path(root), _MAP_SOURCES)
-```
-
-### caller `mechanisms/contracts/m70_digests.py:23-50` (references `ensure_recipe`)
-
-```python
-
-
-def geoms_code_digest(root: Path | None = None) -> str:
-    return source_digest(_PACKAGE if root is None else Path(root), _GEOMS_SOURCES)
-
-
-def provenance(pkg_root: Path | None = None, kind: str = "code", *,
-               repo_root: Path | None = None) -> dict[str, str]:
-    """Stamp the graph input, live settings, and only the requested artifact kind."""
-    key, digest = {
-        "map": ("map_code_digest", map_code_digest),
-        "geoms": ("geoms_code_digest", geoms_code_digest),
-        "code": ("m70_code_digest", m70_code_digest),
-    }[kind]
-    ensure_recipe()
-    return {"settings_digest": settings_digest(),
-            "frontend_digest": frontend_source_digest(ROOT if repo_root is None else Path(repo_root)),
-            key: digest(pkg_root)}
-
-
-def verify(stored: Mapping[str, str], pkg_root: Path | None = None,
-           kind: str = "code", *, repo_root: Path | None = None) -> None:
-    """Reject missing, stale, or wrong-kind provenance."""
-    expected = provenance(pkg_root, kind, repo_root=repo_root)
-    if stored != expected:
-        changed = sorted(key for key in stored.keys() | expected.keys()
-                         if stored.get(key) != expected.get(key))
-        raise ValueError(f"stale M70 {kind} provenance: {', '.join(changed)}")
-```
-
-### caller `mechanisms/diagnostics_eval/evaluation.py:424-452` (references `load_view`)
-
-```python
-            lines.append(f"{name:28s} {method:6s} {m['n_pos']:5d} {m['n_neg']:5d}"
-                         f"  {m['abstain_pos']:7d} {m['abstain_neg']:7d}"
-                         f"  {fmt(m['positive_mean'], '.4f'):>8s} {fmt(m['negative_mean'], '.4f'):>8s}"
-                         f"  {fmt(m['margin'], '+.4f'):>7s}  {m['top1_accuracy']:.3f}")
-    return "\n".join(lines)
-
-
-@lru_cache(maxsize=160)
-def _cached_view(root, label, vname, shape, pixels, target, edge_mode,
-                 colour_constancy, surface_lum_only=True,
-                 descriptor_version="v1"):
-    from mechanisms.similarity_scoring.recognition import ViewGraph
-    path = root / f"{label}_{vname}.png"
-    Image.fromarray(np.frombuffer(pixels, dtype=np.uint8).reshape(shape)).save(path)
-    view = frontend.load_view(path)
-    pm = PM.build_place_map(str(path), view_id=f"{label}:{vname}",
-                            object_id=f"obj/{label}", view_input=view, target=target,
-                            colour_constancy=colour_constancy,
-                            surface_lum_only=surface_lum_only,
-                            descriptor_version=descriptor_version)
-    return ViewGraph(pm, CON.build_channel_geometries(
-        pm, str(path), edge_graph_mode=edge_mode, view_fields=view.fields))
-
-
-def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
-              colour_constancy: Optional[str] = None,
-              surface_lum_only: bool = True,
-              descriptor_version: str = "v1") -> Any:
-    return _cached_view(root, label, vname, img.shape, img.tobytes(), PLACE_MIN,
-```
-
-### caller `mechanisms/enclosure/interior_field.py:443-471` (references `opponent_channels`)
-
-```python
-    `_raw_image` is what `get_luminance` falls back to; the same source gives the colour, and the
-    barrier needs it: an isoluminant boundary is invisible to luminance alone (measured: a
-    red-on-green disc at equal BT.709 luminance produces `edge.max() = 0.000` from luminance and
-    `1.000` once chroma is consulted).
-    """
-    if observation is None or not bool(getattr(P, "INTERIOR_CHROMA_BARRIER", True)):
-        return None
-    raw = getattr(observation, "_raw_image", None)
-    if raw is None:
-        return None
-    a = np.asarray(raw)
-    if a.ndim != 3 or a.shape[-1] < 3:
-        return None
-    try:
-        from mechanisms.fixed_features.filters import opponent_channels
-        opp = opponent_channels(a)
-    except Exception:
-        return None
-    if opp.ndim != 3 or opp.shape[-1] < 3:
-        return None
-    return np.stack([opp[..., 1], opp[..., 2]], axis=-1)
-
-
-def interior_field_for(observation: Any = None,
-                       luminance: Any = None,
-                       chroma: Any = None) -> Optional[Dict[str, np.ndarray]]:
-    """Share one interior field per observation, memoised by content hash +
-    fingerprint (module-level, bounded). Returns None when no luminance is
-    reachable."""
-```
-
-### caller `mechanisms/enclosure/interior_field.py:484-512` (references `luminance_adapt`)
-
-```python
-        # the fingerprint it was computed under is still the current one.
-        # Without this check the observation cache silently outlived
-        # changes to any INTERIOR_* constant that moved enclosure — the
-        # cached field was handed back with no parameters verification at
-        # all.  Unverifiable -> abstain (the caller keeps its own
-        # default), never a stale field.
-        fp = getattr(observation, "_interior_field_fingerprint", None)
-        if (cached is not None
-                and fp is not None
-                and fp == interior_fingerprint()):
-            return cached
-        return None
-    arr = np.asarray(lum)
-    if arr.ndim == 3:
-        from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
-        opp = opponent_channels(arr.astype(np.float32))
-        if chroma is None:
-            # [M53 / D1] Preserve opponent chroma when an RGB image is passed directly.
-            chroma = np.stack([opp[..., 1], opp[..., 2]], axis=-1).astype(np.float32)
-        arr = luminance_adapt(opp[..., 0])
-    if arr.ndim != 2:
-        return cached
-    arr = arr.astype(np.float32, copy=False)
-    if chroma is None:
-        chroma = _chroma_planes(observation)
-    else:
-        chroma = np.asarray(chroma, dtype=np.float32)
-    key = _cache_key(arr)
-    if chroma is not None:
-```
-
-### caller `mechanisms/motion_ego_rigidity/tracking_view.py:3-31` (references `DenseField`)
-
-```python
-Stage-2 Step 2: verbatim move of ``_restrict_graph_nodes`` and
-``tracked_view_input`` (incl. B1 capped borrowing/ego/stale-sidecar
-propagation and B2 colour-continuity proposals via
-``graph.b2_proposers``) out of ``p6ext.runner``; runner re-exports
-both names so every import path stays stable.  Zero behaviour
-change.
-"""
-from __future__ import annotations
-
-import copy
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
-
-import numpy as np
-
-from mechanisms.fixed_features.local_difference import DenseField
-import mechanisms.fixed_features.frontend as frontend
-
-
-def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
-    """Prune a (deep-copied) ImageGraph to ``keep_ids`` nodes.
-
-    [Build S] mirrors ``graph.build.without_classes``: the node set,
-    edge set and every per-node/per-edge side dict are restricted
-    together so no dangling edge or signature reference survives.
-    Id matching is type-tolerant (graph node ids are ints; runner
-    position maps may key them as str)."""
-    from dataclasses import replace as _dc_rep
-    keep = set(keep_ids) | {str(k) for k in keep_ids}
-
-```
-
-### caller `mechanisms/motion_ego_rigidity/tracking_view.py:51-79` (references `ViewInput`)
-
-```python
-                         anchor_of_node=restrict(sub.anchor_of_node, nodes),
-                         signature_overrides=restrict(
-                             sub.signature_overrides, nodes)),
-        sigs=restrict(graph.sigs, nodes),
-        node_anchor=restrict(graph.node_anchor, nodes),
-        node_positions=restrict(graph.node_positions, nodes))
-
-
-def tracked_view_input(prev_graph: Any, image: np.ndarray,
-                       positions: Mapping[Any, Sequence[float]],
-                       keep_ids: Any = None,
-                       live_ids: Any = None,
-                       support_radius: Any = None,
-                       ego_sim: Any = None
-                       ) -> frontend.ViewInput:
-    """Zero-Gabor tracked snapshot: previous graph, moved anchors.
-
-    The dense field is EMPTY (no Gabor bank is built); readouts are
-    re-pooled from ``image`` at the moved anchor positions by
-    `build_place_map`.  ``positions`` maps graph node id -> (x, y) in
-    the new frame; nodes absent from the map keep their old anchor
-    (the caller controls the tracked population).
-
-    [Phase B/Addendum-1] position validity: measured updates
-    landing out of frame are NEVER clipped -- the node is marked
-    stale and removed.  Sidecar displacement borrowing is capped
-    at 1 support radius (enrollment geometry); farther points
-    take the ego similarity ``ego_sim`` ((s, R, t) from
-    ``fit_similarity_2d`` on background tracks) instead of a
-```
-
-### caller `mechanisms/motion_ego_rigidity/tracking_view.py:412-428` (references `DenseField`)
-
-```python
-        _keep = set(keep_ids) if keep_ids is not None else set(_sub_nodes)
-        _stale_str = {str(_s) for _s in _stale}
-        _keep = {k for k in _keep
-                 if k not in _stale and str(k) not in _stale_str}
-        if _keep:
-            import dataclasses as _dc
-            if _dc.is_dataclass(graph):
-                graph = _restrict_graph_nodes(graph, _keep)
-            elif getattr(graph.subgraph, "nodes", None) is not None:
-                # plain-namespace graphs (unit-test fakes are not
-                # dataclasses): restrict the node set in place.
-                graph.subgraph.nodes = frozenset(
-                    n for n in graph.subgraph.nodes
-                    if n in _keep or str(n) in _keep)
-    empty_dense = DenseField(nodes=(), maps={}, stats={})
-    return frontend.ViewInput(
-        frontend.ViewFields(np.asarray(image), empty_dense), graph)
-```
-
-### caller `mechanisms/similarity_scoring/recognition.py:40-68` (references `load_view`)
-
-```python
-            raise ValueError(f"unknown colour_constancy {cc!r}")
-        if self.edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
-            raise ValueError(f"unknown edge_graph_mode {self.edge_graph_mode!r}")
-
-
-@dataclass(frozen=True)
-class ViewGraph:
-    places: PlaceMap
-    channels: dict[str, ChannelGeometry]
-
-
-def build_view(path: str, *, view_id: str, object_id: str,
-               config: ViewConfig = ViewConfig()) -> ViewGraph:
-    """Build shared Places and their four separate channel geometries."""
-    view = frontend.load_view(path)
-    places = build_place_map(path, view_id=view_id, object_id=object_id,
-                             colour_constancy=config.colour_constancy,
-                             surface_lum_only=config.surface_lum_only,
-                             descriptor_version=config.descriptor_version,
-                             view_input=view)
-    channels = build_channel_geometries(places, path,
-                                        edge_graph_mode=config.edge_graph_mode,
-                                        view_fields=view.fields)
-    return ViewGraph(places, channels)
-
-
-def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
-                motif_model=None, motif_weight: float = 0.25,
-                query_weighting: bool = False,
-```
-
-### caller `perception/contour_structure.py:7-35` (references `_angle_diff`)
-
-```python
-from __future__ import annotations
-
-import math
-from collections import defaultdict
-from typing import Any, Dict, List, Set, Tuple
-
-import numpy as np
-from scipy.ndimage import maximum_filter
-
-import parameters as P
-from core.hashing import (  # noqa: F401
-    clamp,
-)
-from perception.polar import (  # noqa: F401
-    _angle_diff,
-    _axial_angle_diff,
-    _axial_wrap_sf,
-    signed_menger,
-)
-
-
-def _local_edge_at(lum, cy, cx):
-    """(contrast, polarity, sharpness, orientation) at one pixel."""
-    h, w = lum.shape
-
-    def at(y, x):
-        return lum[max(0, min(h - 1, y)), max(0, min(w - 1, x))]
-
-    gx = (at(cy, cx + 1) - at(cy, cx - 1)) * 0.5
-```
-
-### caller `perception/contour_structure.py:196-224` (references `_angle_diff`)
-
-```python
-                    )
-                    if dd < best_d:
-                        best_d = dd
-                        best_idx = k
-                if best_d > P.T_JUNCTION_MAX_GAP:
-                    continue
-                lo = max(0, best_idx - 3)
-                hi = min(len(poly_top) - 1, best_idx + 3)
-                if hi - lo < 1:
-                    continue
-                p_lo, p_hi = poly_top[lo], poly_top[hi]
-                tan_top = math.atan2(
-                    p_hi[1] - p_lo[1], p_hi[0] - p_lo[0]
-                )
-                ang = abs(_angle_diff(tan_stem_out, tan_top))
-                ang = min(ang, math.pi - ang)
-                perp_dev = abs(ang - math.pi / 2.0)
-                if perp_dev > P.T_JUNCTION_MAX_PERP_DEV:
-                    continue
-                gap_conf = 1.0 - best_d / P.T_JUNCTION_MAX_GAP
-                perp_conf = 1.0 - perp_dev / P.T_JUNCTION_MAX_PERP_DEV
-                len_conf = min(
-                    1.0, top_arc / (2.0 * P.T_JUNCTION_MIN_FOREIGN_ARC)
-                )
-                confidence = gap_conf * perp_conf * len_conf
-                if confidence < P.OCCLUSION_MIN_CONFIDENCE:
-                    continue
-                contact_pt = (
-                    (pt[0] + poly_top[best_idx][0]) / 2.0,
-```
-
-### caller `perception/contour_structure.py:544-572` (references `_axial_angle_diff`)
-
-```python
-                    continue
-                if strength_norm[ny, nx] < (s_thresh * 0.4):
-                    continue
-
-                step_dist = math.hypot(dx, dy)
-                step_dir = math.atan2(dy, dx)
-
-                # Forward cone check: must step in forward hemisphere
-                d_head = abs((step_dir - curr_heading + math.pi) % (2.0 * math.pi) - math.pi)
-                if d_head > (math.pi / 2.0):
-                    continue
-
-                # Tangent agreement (axial mod pi)
-                n_tangent = tangent_rad[ny, nx]
-                d_theta = _axial_angle_diff(n_tangent, curr_heading)
-
-                # Association field equation
-                w_assoc = (
-                    math.exp(-(d_theta ** 2) / (s_theta ** 2))
-                    * math.exp(-(step_dist ** 2) / (s_dist ** 2))
-                    * (max(0.0, math.cos(d_head)) ** p_cos)
-                    * float(strength_norm[ny, nx])
-                )
-
-                if w_assoc > best_w:
-                    best_w = w_assoc
-                    best_next = (nx, ny)
-                    best_heading = step_dir
-
-```
-
-### caller `perception/filters.py:1-1` (references `GaborBank`)
-
-```python
-from mechanisms.fixed_features.filters import GaborBank  # noqa: F401  (Phase-2 cutover shim: untouched foreign files still import the legacy path)
-```
-
-### caller `perception/noise_floor.py:1-1` (references `measured_floor`)
-
-```python
-from mechanisms.fixed_features.noise_floor import measured_floor  # noqa: F401  (Phase-2 cutover shim: untouched foreign files still import the legacy path)
-```
-
-## Pin tests (index only — bodies live in tests/)
-
-- `tests/conftest.py`: (helpers)
-- `tests/dense_harness.py`: (helpers)
-- `tests/test_atoms_part1.py`: `test_axial_contrast_independent_of_polarity`, `test_boundary_aligned_to_patch_ang0_invariance`, `test_boundary_chroma_share_isoluminant`, `test_boundary_collapsed_raw_mag_nonconstant`, `test_colour_centre_surround_dims`, `test_empty_disk_no_fabrication`, `test_flat_colour_valid`, `test_form_contracts_and_radii`, `test_golden_precompute_bit_identity`, `test_isoluminant_boundary_valid`, `test_layout_ax_sector_centered_on_ridge`, `test_layout_logcontrast_and_polarity_dims`, `test_layout_separates_junctions`, `test_polar_smooth_cached_per_precompute`, `test_surface_band_ratios_present_and_gated`, `test_tier_agreement_blocks`, `test_two_sided_form_selection`, `test_valid_mask_partial_clipping`, `test_zero_cv2_in_atoms_package`
-- `tests/test_atoms_part2.py`: `test_assign_splits_group_isolation_and_smoke`, `test_assign_splits_stable_under_group_addition`, `test_builder_rejects_unknown_pid_and_frame_reuse`, `test_carried_chains_excluded_from_consensus_voting`, `test_carried_excluded_from_support_and_pairs`, `test_clean_local_deformation_fires_geometric`, `test_detector_flat_image_grid_only`, `test_detector_rejects_3d_grey`, `test_detector_tiers_structure_determinism`, `test_fail_closed_mask_rejection`, `test_fit_affine_ls_matches_lstsq`, `test_flat_grid_chain_retires_after_bad_streak`, `test_grid_cell_corner_endpoint_claims_node_no_duplicate`, `test_grid_chain_keeps_lk_endpoint_not_lattice_node`, `test_high_fb_chains_excluded_from_consensus_voting`, `test_independent_affine_compensation_rejects_drift`, `test_interior_grid_pairs_via_global_consensus`, `test_isolated_point_gets_no_local_consensus`, `test_kf_err_evaluated_at_emitted_point`, `test_nonrigid_deformation_is_geometric`, `test_pan_jitter_08px_no_geometric_pairs`, `test_photometric_positives_colour_surface_only`, `test_pooled_noise_sigma_ignores_deformed_fits`, `test_redetect_requires_matching_kind`, `test_same_radius_matching_only`, `test_trackrow_schema_fields_exact`, `test_translated_clip_consecutive_noncarried_grid_rows`, `test_unlabelled_session_isolation`, `test_yield_reporting`, `test_zero_pairs_identical_frames_50`, `test_zero_pairs_pure_pan`
-- `tests/test_atoms_part2_5a.py`: `test_artifact_roundtrip_and_guards`, `test_blob_layout_abstains_low_coherence`, `test_boundary_collapsed_survives_partial_occlusion`, `test_compute_globals_mean_spread_and_floor`, `test_fit_form_curve_gate_and_neutral_abstain`, `test_fit_kernel_temperature_bisection`, `test_fit_temperature_bisection`, `test_flat_patch_colour_pair_level_abstain`, `test_invariance_gate_exposure_and_rotation`, `test_old_artifact_schema_raises`, `test_raw_distance_mask_overlap_and_value`, `test_split_isolation_and_unlabelled_guards`, `test_textured_patch_layout_valid_small_radius`
-- `tests/test_atoms_part2_5b.py`: `test_endpoint_cache_equivalence`, `test_full_mode_hygiene_fail_closed`, `test_full_mode_report_structure`, `test_variant_transforms_monotone_and_bounded`
-- `tests/test_build_a1_contracts.py`: `test_absent_is_not_clamped_to_zero_in_texture_contrast`, `test_build_graph_mints_nodes_without_binder_edges`, `test_carrier_to_tangent_matches_gabor_bar_axis`, `test_contour_peak_slot_order_and_endpoint_clamping`, `test_curve_complex_template_hits_skip_absent_sequence_slots`, `test_junction_lens_absent_gaps_are_sentinel_and_none`, `test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize`, `test_population_distance_soft_bumps_are_not_uniform_for_small_axes`, `test_signed_curvature_sequence_on_circle_arc_recovers_one_over_radius`, `test_unknown_sentinel_does_not_collide_with_edge_containment_side_keys`, `test_wrapped_bin_distance_wraps_before_min`
-- `tests/test_build_a2_place.py`: `test_a2_canonical_frame_surface_and_colour_invariant_to_90deg`, `test_a2_cluttered_border_abstains_with_weight_one`, `test_a2_place_stability_under_rotation_and_brightness`, `test_a2_real_pipeline_place_stability`, `test_a2_uniform_border_soft_figure_weight_prefers_object`
-- `tests/test_build_a3_edges_correspondence.py`: `test_a3_amodal_link_surface_fold_border_ownership_symmetry`, `test_a3_arc_with_20deg_tangents_emits_cocircular`, `test_a3_border_ownership_does_not_swallow_vertex_or_amodal_cues`, `test_a3_collinear_corner_junction_and_graded_single_flag`, `test_a3_default_is_hungarian_dustbin_occlusion`, `test_a3_figure_weight_modulates_edges_and_pair_score`, `test_a3_fit_block_sign_contract`, `test_a3_geometry_only_conf_is_rotation_tolerant_and_feature_independent`, `test_a3_local_consistency_beats_single_global_affine_on_piecewise_depth`, `test_a3_parallel_lines_emit_parallel_not_cocircular`, `test_a3_r_geom_drops_on_noisy_alignment_and_conf_is_independent`, `test_a3_sparse_long_range_edges_and_decoupled_geom_photo_fields`, `test_a3_structure_survives_90_degree_rotation`, `test_a3_t_junction_and_vertex_reach_place_flags_and_family`, `test_a3_termination_is_capped_and_part_offset_has_no_agr_gate`
-- `tests/test_build_atoms_fit_smoke.py`: `test_build_atoms_fit_two_clip_smoke`, `test_make_negatives_restored_assignment`
-- `tests/test_build_b1_variable_similarity.py`: `test_b1_conf_and_r_geom_do_not_depend_on_readout_weights`, `test_b1_fit_feature_and_edge_kind_sign_and_bounds`, `test_b1_structure_modulation_both_directions_and_support_shrink`
-- `tests/test_build_b3_wiring_eval.py`: `test_b3_audit_checklist_typed_anchors_cache_and_narrow_excepts`, `test_b3_evaluation_is_explicit_disjoint_and_has_bag_baseline`, `test_b3_pipeline_wires_modules_in_order_and_gates_dorsal_for_stills`, `test_eth80_builder_split_and_view_cache`
-- `tests/test_build_c1_real_stability.py`: `test_graph_flags_reads_junction_sidecar_within_support`, `test_real_128_place_stability_and_scale_normalized_drift`, `test_real_scene_t_and_vertex_junction_signals`, `test_vertex_detector_emits_y_l_and_arrow_subtypes`
-- `tests/test_build_c2_structure.py`: `test_canonical_readout_quarter_turn`, `test_explicit_query_weights_change_fusion_not_channel_scores`, `test_motif_score_counts_distinct_query_centers`, `test_structure_relations_coexist_and_cover_middle_gap`
-- `tests/test_build_d_matching.py`: `test_evaluation_reports_abstentions_without_inventing_scores`, `test_motifs_require_the_correct_shared_pair`, `test_proposals_trim_one_channel_without_changing_evidence`
-- `tests/test_build_e0_evaluation.py`: `test_auc_and_means_omit_abstentions_and_give_ties_half_credit`, `test_expanded_eth80_excludes_maps_and_freezes_fit`
-- `tests/test_build_f2_v2_invariants.py`: `test_border_gate_is_one_shared_cielab_rule`, `test_border_illuminant_beats_grey_world_and_clutter_abstains`, `test_border_illuminant_does_not_rescale_global_peak`, `test_pava_coverage_and_dustbin_llr_hooks`, `test_pc_motif_llr_is_real_same_vs_diff_fit_evidence`, `test_vote_mode_default_per_channel_and_vote_conflict`
-- `tests/test_build_f3_audit_fixes.py`: `test_bent_beam_arc_not_beaten_by_s_bend`, `test_border_illuminant_abstains_on_black_border`, `test_bundle3d_accepts_v1_rejects_v2`, `test_color_constancy_linear_light_and_scale_unified`, `test_dense_field_luminance_orientation_is_chroma_free`, `test_extra_agreement_allowlist`, `test_f3b_proposal_matrix_ignores_masked_colour`, `test_f3b_vote_conflict_denominator_excludes_removed_colour`, `test_field_cache_key_uses_all_triple_components`, `test_motif_similarity_v1_and_fails_loud_on_mixed`, `test_pc_eval_motif_llr_symmetric_pairing`, `test_pc_eval_vote_conflict_raw_and_cache_keys`, `test_rgb_to_lab_scale_normalisation_is_unified`, `test_sample_lab_masks_invalid_pixels`, `test_selective_clip_thresholds_are_linear`, `test_surface_activity_is_pure_log_difference_no_floor`, `test_texture_barrier_absolute_floor`, `test_view_precompute_equivalence_and_speed`, `test_w_cross_has_no_w_th_factor`
-- `tests/test_build_f_channel_independence.py`: `test_active_channels_gates_proposals_and_feature`, `test_build_place_map_v1_dims_and_gates`, `test_channel_independence_for_readouts_edges_and_repetition`, `test_collapsed_channel_does_not_collapse_default_proposals`, `test_colour_constancy_is_clutter_gated`, `test_descriptor_no_nan_on_flat_empty_and_tiny_patches`, `test_isoluminant_colour_stripes_do_not_change_non_colour_readouts`, `test_linear_fusion_keeps_dissenting_channel`, `test_match_pair_smoke_v1`, `test_retrieval_and_bag_work_for_v1`, `test_struct_floor_does_not_damp_other_channels_by_default`
-- `tests/test_build_g_warp_orbit.py`: `test_binder_module_is_deleted_and_unimported`, `test_bounded_local_warp_deleted`, `test_build_graph_mints_without_binder_edges`, `test_folded_attribute_never_claims_a_position`, `test_match_pair_orbit_wiring_and_graceful_abstention`, `test_orbit_depth_abstains_on_degenerate_view_change`, `test_orbit_depth_abstains_on_rigidity_violation`, `test_orbit_depth_recovers_depth_on_v1`
-- `tests/test_build_h.py`: `test_border_illuminant_applies_no_post_gain_clip`, `test_junction_grid_matches_bruteforce_including_borders`, `test_pose_known_invalid_views_fail_loudly_and_off_by_default`, `test_pose_known_orbit_still_abstains_on_degenerate_views`, `test_pose_known_restricts_candidates_upstream`, `test_query_weighting_prevents_corrupted_channel_dilution`
-- `tests/test_build_i.py`: `test_bag_score_anchor_permutation_purity`, `test_canonical_frame_fusion_no_mixed_frames_overlap_inflation`, `test_chained_covariance_rotation_and_offdiagonals`, `test_depth_sign_resolved_by_depth_order_not_point_count`, `test_image_level_patch_permutation_bag_high_3d_rejects`, `test_orthographic_pose_det_plus_one_and_floors`, `test_place_bundle3d_separate_slots_and_summary`, `test_pose_known_llr_profile_no_out_of_band_leak`, `test_query_weights_agreement_scaled_all_collapse_abstains`, `test_query_weights_agreement_scaled_suppresses_babbling_channel`, `test_rigidity_split_hinged_two_part_splits`, `test_rigidity_split_rigid_object_no_split`, `test_verifier_rejects_descriptor_scrambled_correspondences`, `test_visibility_conditioned_dustbin_both_modes`
-- `tests/test_build_j.py`: `test_channel_llr_curves_fit_dead_channel_flat`, `test_cloud_depth_order_edges_live_and_pose_transported`, `test_combo_weights_do_not_double_count_correlated_duplicate`, `test_condition_confidence_signed_llr_suppression`, `test_decide_channel_scales_all_channels_and_guard`, `test_llr_profile_roundtrip_and_legacy_backcompat`, `test_lm_refine_never_increases_robust_cost`, `test_part1a_coverage_cliff_flip_and_ablation`, `test_pipeline_unified_wiring_bypasses_knob`, `test_pose_floors_unchanged`, `test_ransac_recovers_at_matcher_noise_floor`, `test_ransac_recovers_pose_with_gross_outliers`, `test_stored_object_weights_enrollment_only_and_shrunk`, `test_unified_sum_formula_and_nonstacking`, `test_verify_accepts_correspondences_from_nonref_view`, `test_vsim_bad_dims_fail_loud`, `test_vsim_v1_bit_identical_and_roundtrip`, `test_vsim_v1_fit_and_eval`
-- `tests/test_build_k.py`: `test_l3_mean_one_normalization_and_differentiation`, `test_l3_saturation_guard_and_counts_audit`, `test_l4_nonstacking_invariant_k3_modes`, `test_l4_reliability_only_and_smoothed_agreement`, `test_multiview_pool_parity_constants`, `test_smoothed_llr_monotone_bounded_and_ramped`, `test_smoothed_llr_zero_signal_neutral_and_legacy_default`
-- `tests/test_build_l.py`: `test_chain_formation_type_hints_resolve`, `test_condition_confidence_finite_guards`, `test_decide_channel_scales_finite_filter`, `test_fit_channel_weights_default_mean_normalized`, `test_fit_combo_weights_bounded_lbfgsb`, `test_pose_known_diag_out_finite_and_efficient`, `test_query_self_weights_colour_view_guard`, `test_ring_order_cache_keys_link_order`, `test_run_query_single_pass_unified`, `test_unified_skips_coverage_multiply_and_modifiers`, `test_verify3d_planar_z0_recovers_and_depth_disambiguates`, `test_verify3d_rejects_nonfinite_cloud`, `test_verify3d_tilted_arbitrary_plane_recovers`
-- `tests/test_build_m.py`: `test_camera_pose_validation`, `test_co3d_loader_dicts_and_gz`, `test_colmap_loader`, `test_end_to_end_synthetic_scene`, `test_filter_candidates_equivalence`, `test_frame_graph_band_and_determinism`, `test_fusion_gated_ranking_direction`, `test_fusion_helper_contract`, `test_hygiene_invariants`, `test_match_pair_pose_known_camera_pose_gate`, `test_normalize_scale_invariance`, `test_orbit_depth_equivalence_and_arbitrary_pose`, `test_resolve_camera_rejects_bad_inputs`, `test_tag_pose_equivalence_bundle3d`
-- `tests/test_build_n.py`: `test_binder_module_deleted`, `test_cli_help_shows_build_n_defaults`, `test_cli_nochain_px_thresholds_scale_with_size`, `test_cli_nochain_summary_defaults_and_counters`, `test_co3d_focal_pair_and_principal_point`, `test_co3d_ndarray_R_T_records`, `test_co3d_pytorch3d_convention_exact`, `test_co3d_rejects_bad_focal_length`, `test_co3d_rejects_bad_principal_point`, `test_co3d_scalar_focal_expands_to_pair`, `test_co3d_unknown_convention_rejected`, `test_frame_graph_dot_clause_isolated_at_90deg`, `test_frame_graph_keeps_20_and_35deg_neighbors`, `test_frame_graph_rejects_150deg_flip`, `test_frame_graph_rejects_duplicate_and_keys_every_view`, `test_frame_graph_rejects_opposite_hemisphere_axes`, `test_frame_graph_rejects_roll_only_pair`, `test_lift_edge_obs_asserts_parent_frame`, `test_lift_edge_obs_parent_frame_exact_pins`, `test_member_anchor_three_view_overlapping_place_ids`, `test_structure_temperature_pinned`, `test_verify3d_is_tag_free`
-- `tests/test_build_o.py`: `test_adapter_fit_view_pose_rotated_target`, `test_adapter_load_places_wires_geoms`, `test_chromatic_edge_opponent_signal_present`, `test_cohort_matrix_none_becomes_nan_rows_kept`, `test_colmap_txt_comments_blanks_nonmonotonic`, `test_colmap_txt_malformed_raises`, `test_fuse_chained_points_fallbacks`, `test_fuse_chained_points_information_form`, `test_mutual_feat_displacement_cap_rejects_far_identical`, `test_near_coherence_windowed_luminance`, `test_pooled_tensor_not_gated_by_flat_anchor_pixel`, `test_region_degenerate_fallback_keeps_matching_alive`, `test_region_mask_keeps_all_pairs_inside_disk`, `test_shading_continuity_abstains_on_zero_coherence`, `test_surface_edges_never_abstain`, `test_surface_step_floors_pinned_v1_only`, `test_tanh_enrollment_bounds_ordering_mean_one`, `test_tanh_enrollment_extreme_negative_gap_floored`, `test_verify3d_affine_tilt_candidates`, `test_verify3d_correct_and_empty_edges_never_reject`, `test_verify3d_gross_depth_inversion_rejected`, `test_view_precompute_surface_maps_masked_at_clipped_pixels`
-- `tests/test_build_p.py`: `test_fit_view_pose_hint_beyond_30deg`, `test_load_view_resize_contract`, `test_match_pair_region_side_scoping`, `test_mutcap_refine_unit_affine_residual`, `test_mutcap_system_pan_survival`, `test_pipeline_no_correspondence_abstains_not_crashes`, `test_radial_relief_null_on_noise_and_shuffle`, `test_radial_relief_recovers_inverse_depth`
-- `tests/test_build_q.py`: `test_deformgraph_all_edges_cut_and_add_after_tear`, `test_deformgraph_single_node_and_no_edges`, `test_eth80_sequential_residual_cached`, `test_fg_mask_kwarg_rejected`, `test_fit_pose_empty_input_safe`, `test_fit_pose_lam_clamp_terminates`, `test_fit_pose_rank_deficient_subset_safe`, `test_fit_pose_singular_whitener_safe`, `test_high_parallax_180_novel_bin_still_reaches_l5`, `test_ortho_from_pose_convention`, `test_partgraph_permutation_null_below_true`, `test_repeated_rejections_trigger_reinit_and_clear_evidence`, `test_require_frame_contract_direct`, `test_runner_depth_frame_mismatch_no_crash`, `test_runner_ego_unobservable_abstains`, `test_runner_reinit_archives_evidence_and_clears_tracks`, `test_runner_static_inplane_no_l5_spam`, `test_scorer_non_stacking`, `test_seam_test_rank_deficient_subsets_safe`, `test_synthetic_sequential_deform_residual`, `test_tracked_map_geom_reuse_guard`, `test_trackidmap_inherit_and_reset`, `test_verify_anchor_allow3d_enforced`, `test_viewbins_ref_dist_zero_is_not_missing`
-- `tests/test_build_r.py`: `test_abstention_observable_z_false`, `test_abstention_ortho_relief_exceeds_sigma`, `test_drop_part_observable_exactly_once`, `test_hinge_split_clean`, `test_part_hull_mask_lowers_structure_drift`, `test_residual_table_dense_vs_coarse`, `test_rigid_orbit_zero_false_splits`
-- `tests/test_build_s.py`: `test_affine_scale_none_tilted_plane`, `test_drift_uses_anchor_predicted_residuals`, `test_estimator_recovers_twin_depth_order`, `test_fuse_chained_points_drops_sentinel_and_validates`, `test_global_scale_regions_independent`, `test_keyframe_track_id_snapshot`, `test_partgraph_calibrate_permutation_null`, `test_partgraph_dustbin_4_vs_6`, `test_partgraph_legs_vs_spokes`, `test_partgraph_polarity_abstains_isotropic_top`, `test_planar_twin_proper_and_involution`, `test_ptp_per_axis_ortho_scale`, `test_reference_cov_frozen_baseline_and_z_guard`, `test_reinit_clears_all_stage2_state`, `test_require_frame_rejects_stale_despite_consistency`, `test_reslice_child_prunes_and_fallback`, `test_score_uses_child_place_map`, `test_seam_band_margin_classification`, `test_stage3_non_stacking_and_abstention`, `test_stage3_top_unambiguous_only`, `test_verify_staged_recovers_proper_pose`, `test_verify_staged_twin_branch_never_mirror`
-- `tests/test_build_t.py`: `test_lk_fb_filter_keeps_tracks_despite_patch_ssd`, `test_repeated_rejection_triggers_reinit`, `test_split_bg_moving_consensus_fallback`, `test_split_bg_static_consensus_preferred`, `test_stage3_scores_never_stack_into_evidence`, `test_track_gray_gain_invariance`, `test_verified_pose_det_positive`, `test_zero_crash_all_abstained_frames`
-- `tests/test_build_u.py`: `test_border_texture_metric_separates_gradient_from_noise`, `test_featureless_border_refuses_dominant_promotion`, `test_legacy_caller_keeps_static_consensus`, `test_phaseb_steps_receive_observations`, `test_ring_cameras_proper_and_chiral`, `test_rq_decomposition_proper_rotation`, `test_slow_rotator_excluded_from_strict_witnesses`, `test_static_turntable_parallax_from_caller_pose`, `test_textured_border_still_promotes_dominant`
-- `tests/test_build_v.py`: `test_articulated_hinge_stage3_end_to_end`, `test_causal_pair_selection`, `test_child_live_pose_and_per_part_parallax`, `test_deformgraph_metric_units_pairing`, `test_depth_order_dropped_past_80deg_nonplanar`, `test_enroll_stores_per_pin_covariance`, `test_epipolar_band_scale`, `test_grandchild_routing`, `test_meas_depth_uses_head_pid_vintage`, `test_mixed_baseline_pins_stay_rigid`, `test_perspective_relief_outlier_safe`, `test_phaseb_obs_lock_1to1`, `test_reslice_observable_places_nonempty`, `test_rotation_validation`, `test_score_never_stale_child_map`, `test_stage3_world_frame_unification`, `test_staged_accept_capped_with_outlier_pin`, `test_stale_map_guard_abstains`, `test_synth_map_b_centroid_unbiased`
-- `tests/test_build_w.py`: `test_evidence_survives_reinit_totals`, `test_no_double_count_recycled_part_id`, `test_reinit_zero_stale_geometry`, `test_split_keyframe_skip_and_masked_frame`, `test_verify_staged_gt80_finite_det_guards`
-- `tests/test_build_x.py`: `test_cov_ref_not_scaled_by_sigma`, `test_mask_place_map_helper_and_floor`, `test_phaseb_centered_depths_fall_back_to_ortho`, `test_refresh_2d_preserves_fg_mask_and_view_id`, `test_unobservable_hygiene_and_trust_bypass`
-- `tests/test_build_y.py`: `test_build_inputs_weak_perspective_feed`, `test_drift_abstention_honoured_in_assemble`
-- `tests/test_calibration_ties.py`: `test_assign_splits_size_balanced`, `test_atomsfit_un_curved_fallback_and_score2`, `test_llr_curve_score2_breaks_top_bin_ties`, `test_tpr_at_fpr_heavy_ties_fast_and_exact`, `test_tpr_at_fpr_lexicographic_tie_break`
-- `tests/test_closed_loop_z3.py`: `test_ablate_top_down_ego_only`, `test_internal_video_depth_build`, `test_ref2d_grace_hysteresis`, `test_split_2d_registers_parts_and_stage3`, `test_top_down_decay_within_3_frames`, `test_top_down_suppression_restores_ego`
-- `tests/test_dorsal_seam_cut.py`: `test_hinge_link_overrides_seam_cut_for_that_pair_only`, `test_legacy_none_parity`, `test_seam_cut_stops_blind_merge_and_tags_provenance`, `test_seam_cut_validation`, `test_seam_keep_vote_cannot_create_or_remove_links`, `test_singleton_fragment_preserved_only_when_opted_in`, `test_spatial_singleton_fragment_tagged_under_preserve`
-- `tests/test_extended_representations.py`: `test_append_only_old_slots_bit_identical`, `test_boundary_extended_coverage_abstention`, `test_boundary_extended_gabor_tied_to_support`, `test_boundary_extended_log_ratio_scale_invariant`, `test_boundary_extended_valid_col_gates_chroma_slots`, `test_boundary_log_ratio_matched_logopp_units`, `test_chroma_only_vs_lum_only_edge`, `test_chroma_share_material_vs_shadow`, `test_colour_axial_triple_fires_zero_gabor`, `test_colour_centre_surround_gated_by_valid_col`, `test_colour_dab_is_vector_norm_hue_rotation_counts`, `test_colour_edge_sided_contrast_slot60`, `test_colour_slot60_isoluminant_edge_fires`, `test_colour_slot60_lab_fallback_scaled`, `test_curvature_circle_vs_straight_edge`, `test_extended_slot_scale_floors`, `test_gabor_wavelengths_scale_below_r10`, `test_pooled_chroma_orientation_gates_invalid_sites`, `test_structure_annulus_valid_fraction_through_readouts_for`, `test_structure_extended_annulus_valid_fraction_counts_valid`, `test_structure_extended_histograms_sum_to_one`, `test_structure_extended_ring_landmark_floor`, `test_structure_extended_valid_col_gates_chroma_hists`, `test_structure_lum_hist_gates_by_valid`, `test_texture_phase_stripes_vs_ramp`
-- `tests/test_graph_cache.py`: `test_graph_cache_normalizes_strided_pixels`, `test_graph_cache_reuses_identical_pixels_and_invalidates_inputs`, `test_graph_source_identity_ignores_matching_code`
-- `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l13_amodal_metadata_only_and_gates`, `test_l13_flank_grade_dim0_is_luminance`, `test_l13_flank_tip_dim0_is_luminance_arithmetic_mean`, `test_l13_flank_tip_incoherent_values_do_not_abstain`, `test_l13_flank_tip_skipped_tip_member_keeps_all`, `test_l13_flank_tip_steps_back_one_member`, `test_l13_flat_flank_abstains_never_grade_one`, `test_l13_tangent_mismatch_rejects`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
-- `tests/test_l7_l8_l9_l15b_flags.py`: `test_all_new_flags_default_off`, `test_l15b_region_shape_shadow_attenuation`, `test_l15b_shadow_mean_accepts_array_points`, `test_l15b_surface_member_vertices_sampled`, `test_l15b_surface_shadow_attenuation`, `test_l7_age_once_per_call_and_permanence`, `test_l7_border_frac_veto_and_boundary`, `test_l7_enc_motion_or_rescue`, `test_l7_fg_motion_ego_compensation`, `test_l7_freeze_garbage_kwargs_never_raise`, `test_l7_frozen_guards_flagoff_freezes`, `test_l7_guard_parsers_reject_bool_and_inf`, `test_l7_hold_resets_veto_streak`, `test_l7_note_inert_when_flag_off`, `test_l7_periodic_reg_veto`, `test_l7_provisional_revocation_three_vetoes`, `test_l7_runner_freeze_helpers`, `test_l7_runner_tick_revokes_and_clears_z4_region`, `test_l7_static_tracks_do_not_rescue_low_enclosure`, `test_l7_step_frame_freeze_frame_not_aged`, `test_l8_build_place_map_descriptors_invariant`, `test_l8_interior_map_helper_contract`, `test_l8_nonfinite_interior_abstains`, `test_l8_place_figure_weight_cluttered`, `test_l8_reslice_child_passes_interior`, `test_l8_runner_info_floor`, `test_l8_step_frame_primary_build_passes_interior`, `test_l9_parts2d_live_resolution_in_motion_gate`, `test_l9_static_candidates_when_all_fg_lapsed`, `test_l9_static_readmit_blocked_unless_hold`, `test_l9_static_readmit_hold_admits_without_cold_effects`
-- `tests/test_lenses_audit_fixes.py`: `test_anchor_polarity_clamps_to_declared_span`, `test_anchor_polarity_non_finite_split_abstains`, `test_chain_clip_bin_rejects_bool_and_degenerate_span`, `test_contour_tangent_hairpin_one_sided_fallback`, `test_contour_tangent_is_local_and_ring_aware`, `test_contour_tangent_malformed_ordinal_skipped`, `test_contour_tangent_ring_matches_travel_members`, `test_contourlens_fg_gate_drops_u_contradicted_edge`, `test_contourlens_fg_gate_drops_v_only_contradicted_edge`, `test_contourlens_fg_gate_measures_from_bo_anchor_position`, `test_endstopped_argmax_ignores_low_energy_channels`, `test_endstopped_flat_plateau_emits_nothing`, `test_illusory_strength_is_clamped_before_bin_and_population`, `test_junction_lens_rejects_two_slot_rows`, `test_keypoint_nms_matches_reference_algorithm`, `test_keypoint_nms_non_positive_scales_do_not_produce_nan`, `test_open_polyline_endpoints_do_not_pollute_curvature_histogram`, `test_ownership_contradiction_helper`, `test_region_shape_fold_population_uses_bin_centre`, `test_surface_degraded_fallback_abstains_flat_on_absent_slots`, `test_surface_flank_none_hue_abstains_on_both_paths`, `test_surface_full_pooled_unpopulated_colour_still_governs`, `test_surface_partial_pooled_falls_back_per_axis_to_colour`, `test_surface_partial_pooled_unpopulated_colour_agrees_with_bins`, `test_surface_pooled_material_overrides_colour_in_bins`
-- `tests/test_m36_audit_fixes.py`: `test_anchor_bands_are_disjoint_and_the_lookups_missed`, `test_anchor_bytes_numpy_scalar_is_the_same_bytes`, `test_chain_and_region_anchors_resolve_through_their_producer`, `test_circularity_moves_with_shape`, `test_endstopped_claims_mask_low_energy_channels`, `test_filters_handle_grayscale_and_rgba_shapes`, `test_identical_population_scores_one`, `test_image_area_comes_from_the_frame_shape`, `test_keypoint_variances_are_the_two_axes`, `test_observation_and_dense_field_accept_grayscale`, `test_regularity_is_periodicity_not_brightness_or_smoothness`, `test_roughness_is_normalised_entropy_not_var_times_100`, `test_texture_contrast_is_not_a_two_valued_slot`, `test_texture_richness_guards_absent_and_nonfinite_slots`
-- `tests/test_m36_dense.py`: `test_b4_content_driven_on_fixtures`, `test_d3_class_is_registered_everywhere`, `test_d5_determinism_at_1_2_4_workers`, `test_textured_region_beats_smooth_in_one_image`
-- `tests/test_m37_mission.py`: `test_b7b_colour_activity_sees_an_isoluminant_edge`, `test_d6_no_shipped_module_imports_the_harness`
-- `tests/test_m37_populations.py`: `test_each_emitted_payload_satisfies_the_contract`, `test_each_layout_pairs_a_slot_with_an_axis_of_the_same_name`, `test_the_log_slot_names_the_emitters_own_bin`, `test_the_orientation_axis_is_the_registered_cycle`
-- `tests/test_m38_b_fixes.py`: `test_an_isoluminant_boundary_is_a_wall`, `test_an_unmeasured_hue_is_a_flat_axis_not_bin_zero`, `test_the_field_reads_the_observation_colour`, `test_the_grey_is_bt709_on_linear_light`
-- `tests/test_m38_f6_keypoints.py`: `test_a_blank_frame_emits_nothing`, `test_across_the_edge_is_tighter_than_along_it`, `test_the_floor_does_not_cost_a_real_image_a_keypoint`, `test_the_pair_is_two_numbers`, `test_the_variance_is_not_the_clip_and_has_more_than_one_value`
-- `tests/test_m39b_fixes.py`: `test_2_a_self_comparison_is_one_whenever_one_axis_is_informative`, `test_2_an_all_flat_population_is_undefined_not_zero_and_not_one`, `test_2_every_caller_handles_undefined`, `test_6a_the_blob_scale_is_the_detection_scale`, `test_6c_the_grey_switch_defaults_to_linear_and_is_not_run`
-- `tests/test_m40_fixes.py`: `test_6_axial_features_keeps_coherence`
-- `tests/test_m42_node_rule.py`: `test_the_rule_charges_the_candidate_through_its_weak_side`
-- `tests/test_m47_dense_vector.py`: `test_bin_index_average_would_have_said_the_opposite`
-- `tests/test_m47_pooling.py`: `test_place_pool_is_registered_in_all_four_tables`, `test_population_builds_and_is_round_trippable`, `test_unregistered_class_is_not_compared`
-- `tests/test_m48_illuminant.py`: `test_illuminant_selects_linear_light_not_encoded_luma`
-- `tests/test_m53_part_a.py`: `test_a2_isoluminant_probe_chroma_vs_no_chroma`, `test_a4_surface_population_abstains_when_unmeasured`, `test_c3_texture_barrier_separates_orthogonal_gratings`
-- `tests/test_m57_content_windows.py`: `test_the_dense_tier_emits_nothing_where_there_is_no_content`, `test_the_nodes_carry_their_own_windows_and_kinds`, `test_the_observation_has_no_lattice_nodes_and_no_unmeasured_boundary`, `test_the_texture_population_is_weighted_to_the_node`, `test_the_window_is_measured_from_the_content`
-- `tests/test_m57_divisive_selective.py`: `test_an_orthogonal_orientation_barely_suppresses_an_isotropic_pool_suppresses_it_fully`, `test_the_divisor_at_a_channel_depends_on_where_the_activity_sits`, `test_the_scaling_of_the_response_depends_on_the_pool`, `test_the_two_arms_are_different_fields`, `test_the_two_arms_respond_differently_to_a_contrast_range`
-- `tests/test_m57_endstop_strength.py`: `test_the_graded_strength_axis_separates_two_terminations_in_the_same_bin`, `test_the_strength_the_lens_reports_is_continuous`, `test_two_sharpnesses_give_different_endstopped_signatures`
-- `tests/test_m57_no_lattice.py`: `test_no_node_sits_on_the_lattice_at_any_frame_size`, `test_the_content_nodes_still_carry_colour_texture_and_boundary`, `test_the_lattice_and_its_constants_are_gone`, `test_the_node_count_follows_the_content_not_the_frame`
-- `tests/test_m57_polarity_split.py`: `test_the_on_and_off_halves_are_separated_and_reach_the_class`, `test_the_reading_is_taken_at_the_subpixel_position`, `test_the_two_sides_of_a_stripe_have_opposite_polarity`
-- `tests/test_m57_scale_invariance.py`: `test_a_keypoint_is_found_at_the_same_relative_scale_at_every_size`, `test_the_endstopped_flank_length_scales_with_the_frame`, `test_the_sigma_ladder_is_the_same_ladder_in_object_units_at_every_size`
-- `tests/test_m57_surface_hue.py`: `test_a_colour_step_and_a_luminance_step_of_the_same_contrast_are_different_hues`, `test_the_flank_reports_its_own_hue_and_the_hue_step`, `test_the_surface_hue_population_follows_the_measured_hue`
-- `tests/test_m57_texture_colour_roles.py`: `test_colour_only_boundary_fires_the_colour_role_and_not_the_texture_role`, `test_texture_only_boundary_fires_the_texture_role_and_not_the_colour_role`, `test_the_two_roles_carry_their_own_class_and_unit_table`
-- `tests/test_m58_chromatic_field.py`: `test_chroma_class_is_registered_separately`, `test_dense_field_arity_is_unchanged`
-- `tests/test_m58_dead_slots.py`: `test_dlogsf_slot_is_signed_on_paper`, `test_dtheta_is_written_in_its_registered_span`, `test_the_emitter_writes_the_sign_the_slot_admits`, `test_the_slot_helper_can_produce_a_negative_value`
-- `tests/test_m58_no_lattice.py`: `test_a_constant_frame_emits_no_dense_nodes`, `test_no_grid_arange_is_used_for_seeding`, `test_the_lattice_parameter_has_no_live_consumer`
-- `tests/test_m60_p7_chroma.py`: `test_the_class_is_registered_with_the_kernel_it_will_be_compared_by`
-- `tests/test_m60_part2b_orientation_family.py`: `test_a_lens_that_runs_and_emits_nothing_is_not_silently_healthy`, `test_a_segment_detection_yields_a_representative`, `test_representatives_are_one_per_anchor_and_prefer_the_polarised_family`, `test_segment_admission_is_not_a_blanket_acceptance`, `test_the_orientation_family_admits_every_class_the_lens_emits`, `test_the_ran_empty_record_names_the_kind_and_the_input_counts`
-- `tests/test_m60c_c4_abstain.py`: `test_a_real_turn_is_still_measured`, `test_an_empty_turn_is_absent_not_the_median_level`, `test_the_slot_count_is_unchanged`
-- `tests/test_m60c_c5_curvecomplex.py`: `test_the_anchor_is_unwrapped_from_the_role_tuple`
-- `tests/test_m60c_contour_units.py`: `test_a_half_cycle_jump_is_not_a_corner`, `test_a_sharp_corner_is_counted`, `test_a_straight_chain_records_no_corner`, `test_the_corner_count_varies_with_shape`, `test_the_threshold_is_a_fraction_of_pi_not_a_fraction_of_a_count`
-- `tests/test_m62_absent.py`: `test_canonical_curvature_allzero_splats_absent`, `test_canonical_curvature_empty_returns_absent`, `test_canonical_curvature_measured_slot_is_not_absent`, `test_null_reader_skips_absent_slots`
-- `tests/test_m62_r1g_reader.py`: `test_absent_slots_are_skipped`, `test_circular_wrap_reduces_distance`, `test_pair_null_handles_different_node_counts`, `test_range_normalisation_widens_tolerance`, `test_reader_matches_kernel_formula`
-- `tests/test_m63_audit_defects.py`: `test_m4_paired_ci_sign_convention`
-- `tests/test_m63_d14_elongation_arm.py`: `test_unmeasured_elongation_preserves_peak_with_absent_slot`
-- `tests/test_m63_d15_curve_edge_strength.py`: `test_fresh_edge_with_pending_signal_links_the_chain`
-- `tests/test_m63_d16_illusory_class.py`: `test_endstopped_and_illusory_theta_share_slot_index_today`, `test_illusory_pairing_reads_endstopped_class_for_input_theta`
-- `tests/test_m63_d17_polarity.py`: `test_mixed_type_anchor_keys_do_not_raise`, `test_no_duplicate_anchor_polarity_call`
-- `tests/test_m63_d1_paired_ci.py`: `test_paired_ci_is_mean_b_minus_a`, `test_rule1_place_effect_direction`, `test_rule2_clique_effect_positive_when_clique_wins`
-- `tests/test_m63_d21_chromatic_winner.py`: `test_symmetric_mask_selects_correct_winner`
-- `tests/test_m63_p0_chroma_wiring.py`: `test_chroma_credit_combined_with_luminance`
-- `tests/test_m64_phase2_2_chroma_polarity.py`: `test_polarity_uses_rich_summary_before_field`
-- `tests/test_m64_phase2_3_edge_slots_curve.py`: `test_curvature_chord_none_when_same_point`, `test_curve_complex_absent_members_excluded`, `test_curve_complex_all_absent_position_abstains`, `test_curve_complex_source_excludes_absent_in_max`, `test_derived_circular_radian_range_keeps_radians`, `test_derived_circular_slot_bin_count_metadata`, `test_derived_slots_quantise_correctly`, `test_derived_slots_registered_from_constitutional_ranges`, `test_orientation_texture_rich_left_unregistered`
-- `tests/test_m64c_c5_mask_isolation.py`: `test_no_production_module_reads_masks`
-- `tests/test_m70_audit_fixes.py`: `test_aniso_params_rejects_bool_components`, `test_batch3_bag_channel_weights`, `test_batch3_boundary_upgrades`, `test_batch3_build_place_map_hooks`, `test_batch3_continuity_and_correspondence_hooks`, `test_batch3_continuity_knn_and_missing_edges`, `test_batch3_retrieval_and_pooling`, `test_border_ownership_edge_emits_opposite_signs_only`, `test_calibration_profile_load_refuses_missing_stale_and_tampered_provenance`, `test_dense_field_cache_invalidates_same_path_rewrite`, `test_depth_frame_roundtrip_and_mixed_frame_rejection`, `test_epipolar_band_width_scales_to_map_b_pixels`, `test_estimate_orthographic_pose_tilted_planar_regression`, `test_estimate_orthographic_pose_vertical_plane_regression`, `test_extra_agreement_dtheta_wrap_and_signed_border_own`, `test_extract_motifs_frame_aligned_bearings`, `test_fit_evidence_drops_nonfinite_rows`, `test_item2_hungarian_c_out_validation_and_no_drop`, `test_item2_rel_holdout_guard`, `test_item4_continuity_knn_duplicate_anchors_zero_self_loops`, `test_item6_surface_lum_only_dark_background_guard`, `test_modulation_rejects_nonfinite_confidence`, `test_parallax_parallel_flow_admits_near_zero_negative_rho`, `test_place_bool_and_observable_depth_contract`, `test_place_bundles_falls_back_to_lifted_place_depth_and_rejects_conflicts`, `test_place_channel_scores_and_discrimination_run`, `test_refine_stable_ties_and_edge_denominators`, `test_reliability_rejects_nonfinite_auc`, `test_reliability_requires_every_channel`, `test_score_colour_query_weights_sliced_to_features`, `test_score_zero_agreement_edge_counts_evaluated`, `test_structure_mirror_sector_reflection_mapping`, `test_veto_weights_preserve_mean_and_all_veto_abstains`
-- `tests/test_m70_calibration.py`: `test_loo_fit_excludes_held_out_pairs`, `test_loo_over_all_21_produces_curves_for_each`, `test_nonzero_chance_is_rejected_at_construction`, `test_pure_tail_bins_keep_smoothed_log_odds`, `test_score_is_non_decreasing_on_dense_grid`, `test_signal_fit_keeps_chance_exactly_zero`, `test_stale_code_digest_refuses_load`, `test_support_is_audit_only_and_score_never_floors`, `test_support_is_recorded_per_bin_and_curve_has_signal`, `test_zero_signal_same_only_is_exact_neutral`
-- `tests/test_m70_continuity.py`: `test_kind_vocabularies_are_pairwise_disjoint`
-- `tests/test_m70_contracts.py`: `test_channel_geometry_rejects_foreign_place_ids_and_channels`, `test_contract_round_trips_through_dict_and_json`, `test_contracts_are_frozen`, `test_evidence_contract_and_calibration_floor`, `test_geometry_edge_applies_the_directed_frame_rule_to_bearing`, `test_m70_code_digest_moves_with_package_bytes`, `test_map_provenance_is_narrow_and_kind_checked`, `test_place_normalizes_angles_without_folding_to_undirected_pi`, `test_provenance_carries_source_and_settings_digests_and_verify_refuses_stale`, `test_readouts_keep_four_separable_slots`, `test_schema_mismatch_is_refused`, `test_shared_alignment_contract`, `test_shared_place_ids_gate_accepts_identical_sets_and_names_the_diff`
-- `tests/test_m70_correspondence.py`: `test_absolute_colour_shift_preserves_ranking`, `test_bearing_agreement_wraps_at_the_2pi_seam`, `test_coverage_penalty_caps_lucky_pairs`, `test_struct_floor_damps_the_collapse_but_not_a_mid_value`, `test_typed_edge_agreement_rules`
-- `tests/test_m70_frontend_isolation.py`: `test_constancy_is_stored_and_used_by_colour_edges`, `test_dense_cache_keys_only_dense_settings`, `test_dense_frontend_uses_linear_opponents_and_reflected_borders`, `test_grey_world_keeps_linear_channel_ratios_at_highlights`, `test_image_to_segregated_structural_match_in_clean_process`
-- `tests/test_m70_hygiene.py`: `test_agreement_matrices_match_scalar_kernel_both_modes`, `test_canonical_keys_are_pure_and_order_independent`, `test_m70_hot_path_never_imports_binder`, `test_median_nn_distance_and_effective_radius`, `test_relational_term_vectorized_matches_scalar_formula`, `test_size_ratio_absent_rules`, `test_symmetric_knn_filter_union_distance_and_identity`, `test_vote_conflict_is_none_for_non_per_channel_source_contract`
-- `tests/test_m70_pack1.py`: `test_abstentions`, `test_affine_report_roundtrip_edge`, `test_affine_shear`, `test_affine_twist`, `test_bundle`, `test_capped_weights`, `test_contours`, `test_contracts`, `test_depths`, `test_distinct_objects`, `test_dorsal_fixes`, `test_ior_firewall_and_local_geometry`, `test_knob`, `test_projection`, `test_proposals_and_fallback`, `test_small_gallery`, `test_socket`, `test_stage1_metric`
-- `tests/test_m70_pack1_upgrades.py`: `test_conf_bit_identical_under_recomputed_readout_weights`, `test_conf_independent_of_edge_weight_mode`, `test_conf_neutral_without_edges`, `test_lift_sets_observable_z_only_when_measured`, `test_match_pair_conf_geometry_is_readout_independent_on_fixed_correspondence`, `test_match_pair_exports_raw_affine_and_uniqueness_margin`, `test_match_pair_rejects_bad_rel_knob_values`, `test_orbit_depth_alignment_scale_is_informational_only`, `test_orbit_depth_planar_foreshortening_adds_no_false_error`, `test_orbit_depth_rigidity_drift_widens_sigma_z`, `test_orbit_depth_sigma_z_uses_hypot_over_s_not_s_squared`, `test_place_observable_z_default_and_backward_roundtrip`, `test_query_weights_same_scheme_reliabilities_accepted`, `test_query_weights_uniform_reliability_isolates_spread`, `test_query_weights_veto_below_chance_is_experimental`, `test_relational_term_default_uses_full_pair_set`, `test_relational_term_pools_mean_trimmed_median`, `test_relational_term_use_warp_toggle`, `test_struct_floor_toggle`
-- `tests/test_m70_part2c.py`: `test_agreement_matrices_metadata_never_enters_distance`, `test_bearing_tol_tightened`, `test_pair_topology_per_channel_averaging`, `test_place_channel_scores_and_place_feature_ignore_metadata`, `test_pooled_tensor_coherent_field`, `test_pooled_tensor_isotropic_noise_low_coherence`, `test_pooled_tensor_zero_field_and_edge_window`, `test_query_self_edge_weights_use_breadth_not_count`, `test_query_self_feat_weights_stop_rewarding_jitter_dims`, `test_query_self_weights_coherence_gate`, `test_slice_feature_rows_widths`, `test_typed_structure_is_continuity_only`, `test_vs_channel_similarity_ignores_metadata_slots`
-- `tests/test_m70_placemap.py`: `test_bilinear_sample_is_exact_on_ramps_and_constants`, `test_border_illuminant_mask_excludes_saturated_dark`, `test_chroma_and_fold_slots_are_circularly_encoded`, `test_constancy_unified_m70_v3_clipped_border_robust`, `test_coverage_and_count_variation_math`, `test_directed_frame_is_radial_and_never_mod_pi`, `test_directed_frame_prefers_coherent_polarity_near_the_centroid`, `test_object_frame_is_median_based_and_robust`, `test_polar_offsets_are_rings_by_sectors_in_the_directed_frame`, `test_readout_dims_and_scales_are_pinned`, `test_rgb_to_lab_known_values`
-- `tests/test_m70_retrieval.py`: `test_divisive_normalize_is_order_preserving_and_cohort_relative`, `test_pre_gate_ranks_the_true_candidate_first`, `test_soft_pool_is_a_smooth_max_not_a_linear_graph_average`
-- `tests/test_m70_stress_clutter.py`: `test_bundle_fixed_summary_and_frames`, `test_bundle_freshness_and_views`, `test_centroid_shift_miss_rate`, `test_common_fate_socket_cases`, `test_diagnostics_affine_differential`, `test_diagnostics_pre_gate_differential`, `test_extreme_aspect_ratio`, `test_heavy_clutter_centroid`, `test_illumination_gradient_and_occlusion`, `test_ior_distractor_loop_and_firewall`, `test_knob_adversarial_and_stack_guard`, `test_metrics_summary`, `test_outlier_depth_sensitivity_and_guard`, `test_query_cohort_scaling`, `test_query_view_imbalance_and_extremes`, `test_query_weight_fuzz_1000`, `test_robustness_determinism_and_speed`, `test_salience_targeted_fixes`, `test_speckle_does_not_steal_slots`
-- `tests/test_m70_v23_synthetic.py`: `test_block_a_fitted_scale_literals_survive_floor_application`, `test_block_d_displaced_counterpart_found_by_union_best_not_local`, `test_block_d_match_pair_exposes_assignment_diagnostics`, `test_block_e_coverage_aware_stats_and_relational_without_edges`, `test_block_f_adjacent_pose_bins_agree_and_disjoint_conflict`, `test_block_f_unpruned_proposals_reach_per_channel_diagnostic`
-- `tests/test_m70_v2_e2e_synthetic.py`: `test_e2e_synthetic_image_chain`
-- `tests/test_m70_v2_synthetic.py`: `test_border_ownership_opposite_detections_cancel_to_zero`, `test_channel_similarity_and_modulation_are_bounded_and_monotone`, `test_coarse_gate_region_restricts_query_places`, `test_coarse_gate_ties_are_deterministic`, `test_continuity_emit_mode_validates_and_hard_is_default`, `test_edge_similarity_weights_and_co_present_signal`, `test_edge_terms_are_real_four_component_dict_not_composite_label`, `test_every_m70_module_is_covered_by_the_code_digest`, `test_explicit_vsim_mode_overrides_learned_static_profile_mode`, `test_fit_edge_parameters_loo_fold_does_not_leak_held_out_object`, `test_fit_edge_parameters_prefers_discriminative_term`, `test_fit_edge_parameters_zero_signal_and_low_support_uniform`, `test_fovea_region_isolates_frame_scale_and_summary`, `test_geometry_only_edge_weights_and_co_presence_are_selectable`, `test_geometry_only_weights_ignore_readout_swap_and_coupled_reacts`, `test_independent_per_channel_vote_unaffected_by_vetoing_channels`, `test_llr_curve_score_is_non_decreasing_on_dense_grid_synthetic`, `test_missing_edge_rows_do_not_poison_geometric_edge_terms`, `test_per_channel_voting_converges_to_one_shared_alignment`, `test_readouts_for_rejects_mismatched_nodes_and_dense_pts`, `test_refine_rollback_keeps_pairs_and_affine_in_sync`, `test_robust_affine_downweights_outliers_and_bounds_reject`, `test_signed_border_ownership_flips_with_figure_side`, `test_soft_edge_kind_compat_and_modes`, `test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact`, `test_variable_similarity_is_bounded_and_shrinks_toward_uniform`, `test_variable_similarity_low_support_and_zero_signal_return_uniform`, `test_vote_conflict_metric_behaves_sensibly`, `test_vsim_outputs_exposed_separately_and_raw_node_untouched`
-- `tests/test_m70_v2_v21_synthetic.py`: `test_bilateral_symmetry_fires_on_mirrored_points`, `test_chamfer_distance_per_dim_kernel_and_legacy_selectable`, `test_cocircular_curvature_sign_separates_c_and_s_curves`, `test_collinear_requires_both_endpoints_aligned`, `test_flat_patch_emits_no_spurious_boundary_edges`, `test_geometry_only_weight_corner_turn_keeps_half_weight_at_90deg`, `test_isophote_curvature_distinguishes_curved_contour_and_flat_ramp`, `test_opponent_deadband_and_part_offset_survival`, `test_roughness_floor_and_count_one_isotropy_shrink`, `test_single_outlier_dim_does_not_collapse_channel`, `test_uniform_tiny_noise_emits_zero_step_kinds`
-- `tests/test_m70_v2_v21_upgrades_synthetic.py`: `test_bend_sign_zero_is_neutral_not_c_curve`, `test_coarse_colour_dims_are_written_for_low_frequency_stability`, `test_colour_anchor_lab_slice_excludes_coarse_dims`, `test_comb_geometric_mean_vetoes_one_collapsed_channel`, `test_edge_reciprocity_cue_is_soft_in_extra_agreement`, `test_frame_angle_blend_has_no_180_degree_jump_at_r_norm_012`, `test_junction_type_split_distinguishes_T_from_3d_vertices`
-- `tests/test_m70_v2_v22_synthetic.py`: `test_bilateral_symmetry_accepts_mirror_and_rejects_point_reflection`, `test_channel_distinct_selection_priorities_and_jaccard_diagnostic`, `test_collinear_emitter_weight_matches_geometry_only_weight`, `test_curvature_is_gated_by_gradient_magnitude_floor`, `test_estimate_mirror_axis_prefers_vertical_on_wide_bilateral_shape`, `test_estimated_mirror_axis_reflects_principal_orientation`, `test_flags_use_saturated_presence_not_fraction_of_all_nodes`, `test_long_range_part_offset_survives_weight_floor_and_structure_bands`, `test_oriented_energy_histogram_bins_and_slots`, `test_sidecar_detections_feed_flags_in_readouts`, `test_sidecar_positions_are_read_without_touching_anchor_of_node`, `test_stale_sidecar_ids_without_signature_are_skipped`, `test_step_weights_use_strength_and_gap_not_endpoint_agreement`, `test_structure_slot3_is_local_landmark_density_not_local_extent`, `test_surface_shading_gradient_magnitude_and_directed_frame`, `test_termination_kind_is_in_disjoint_vocabulary_and_weight`, `test_v_shape_is_rejected_by_mutual_tangent_alignment`
-- `tests/test_m70_wiring_smoke.py`: `test_adapter_foveated_center_and_channel_mask`, `test_dorsal_geometry_edge_schema_matches_repo`, `test_pack1_end_to_end_smoke`
-- `tests/test_new_cues.py`: `test_build_2d`, `test_common_fate_pause_holds`, `test_ego_gate_unblocks_parallax_map_build`, `test_ego_regimes`, `test_form_cues_segregated`, `test_fusion_conflict_and_ablation`, `test_looming`, `test_occlusion_and_accretion`, `test_ordinal_pairs_populated_and_ablated`, `test_parallax_order_and_yaw_ambiguity`, `test_ref2d_refresh_on_overlap_drop`, `test_rigidity_2d`, `test_track_mask_and_split`
-- `tests/test_p6ext.py`: `test_ego_static`, `test_lifecycle_and_liveness`, `test_polarity_separates_legs_from_spokes`, `test_pose_fit_recovers_rotation`, `test_rigid_vs_hinge`, `test_sparse_deformation_follows_translation`, `test_stage0b_recovers_known_slope`, `test_static_camera_moving_lid_reaches_l5`
-- `tests/test_p6ext_audit_fixes.py`: `test_belief_uses_live_evidence_only`, `test_enclosure_colour_fallback_is_2d`, `test_greedy_assignment_nan_row_cannot_steal_place`, `test_greyscale_store_prototype_is_Lstar`, `test_greyscale_texture_on_Lstar_scale`, `test_par_hard_stripping_all_seeds_abstains`, `test_ref2d_population_frame1_stamps`, `test_refresh_2d_inherits_ids_and_reuses_gate`, `test_refresh_2d_stub_maps_without_places`, `test_reinit_clears_positions_and_freeze_state`, `test_scale_helpers_dark_uint8_and_float01_agree`, `test_split_transfers_founded_and_canon_epoch`, `test_static_matched_entry_popped_on_early_return`, `test_step_frame_nan_bg_row`, `test_step_frame_nan_fg_row_alignment`, `test_tracked_view_input_legacy_str_keys`, `test_tracked_view_input_live_prune_keeps_sidecars`, `test_tracked_view_input_moves_unanchored_sidecars`, `test_verify_undercued_slot0_cannot_veto`
-- `tests/test_periodic_wall_separation.py`: `test_default_off_exports_none_and_bitidentical`, `test_figure_mask_identical_with_suppression_separated`, `test_isolated_step_untouched`, `test_legacy_layers_without_raw_fallback`, `test_suppressed_exports_raw_bitidentical_to_off`, `test_wall_evidence_raw_equals_off_typed_demoted`
-- `tests/test_phaseB_figure.py`: `test_b3_fallback_excludes_neutral_abstain`, `test_disputed_head_admitted_by_enclosure_witness`, `test_disputed_witness_border_abstain_is_neutral`, `test_enclosure_abstains_at_frame_borders`, `test_fb_consistency_abstains_motion`, `test_motion_valid_mask_distinguishes_abstain`, `test_periodic_suppression_synthetic_and_default_off`, `test_phaseD_white_skip_and_stats_flush`, `test_phaseD_xray_harness_titles_axes_white`, `test_thin_ridge_assign_no_isotropic_widening`, `test_wall_blocks_disputed_head`, `test_xray_figure_panel_renders_runner_region`
-- `tests/test_phaseB_tracked_view.py`: `test_active_anchors_region_only_proposers_guarded`, `test_b2_proposal_cap_never_exceeds_live`, `test_distant_sidecar_follows_ego_not_neighbour_drag`, `test_distant_sidecar_stale_when_ego_abstains`, `test_freeze_enc_contrast_excludes_border_abstain`, `test_no_proposal_when_ego_abstains`, `test_out_of_frame_measured_anchor_dropped_not_clipped`, `test_provisional_motion_seeds_pre_bank`, `test_still_part_proposed_by_colour_continuity`
-- `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
-- `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
-- `tests/test_z4_flags.py`: `test_cf_smoothing_pulls_isolated_mover`, `test_local_ordinal_locality_gate`, `test_motion_gate_off_is_legacy_passthrough`, `test_motion_gate_region_and_disjoint_rejection`, `test_ref2d_population_admits_new_tracks_without_refresh`, `test_ref2d_population_retires_stale_tracks`, `test_robust_fg_keep_dominant_cluster`, `test_robust_fg_keep_small_or_connected`, `test_z4_flags_default_off`, `test_z4_flags_opt_in`
-- `tests/test_z5_fixes.py`: `test_amodal_swallowed_legacy_fires_additive`, `test_bilateral_typed_suppresses_part_offset`, `test_colour_local_threshold_emits_steps`, `test_colour_local_threshold_uniform_view_stays_silent`, `test_colour_step_mode_validated`, `test_containment_typed_suppresses_part_offset`, `test_coverage_fill_reaches_low_texture_region`, `test_mem_coast_holds_when_memory_matches`, `test_mem_coast_relaxes_on_false_lock`, `test_mem_occlusion_relaxes_and_empty_abstains`, `test_mem_off_and_no_ref_abstain`, `test_mem_proposal_rejected_on_false_lock`, `test_mem_small_object_synthetic`, `test_structure_selection_reserves_typed_kinds`, `test_support_radius_pin_honored_and_validated`, `test_z5_flag_removed`
-- `tests/test_z6_attention.py`: `test_common_fate_border_outlier_cluster_split`, `test_config_carries_all_thresholds`, `test_false_lock_rejection_margin_and_antipoison`, `test_noncat_synthetic_object`, `test_occlusion_and_departure_honest`, `test_pause_hold_multicue_with_one_cue_abstention`, `test_pose_keyframe_admitted_then_holds`, `test_runner_memory_expansion_widens_seed_region`, `test_single_cue_corruption_cannot_flip_decision`
-- `tests/test_z7a_consensus.py`: `test_consensus_bitwise_deterministic`, `test_eval_script_pins_cv2_single_thread`, `test_flat_frame_is_honest_zero`, `test_greyscale_abstains_on_colour`, `test_interior_reflectance_stripe_preserved_in_B`, `test_isoluminant_colour_only_preserved`, `test_motion_only_observable_and_honest_abstention`, `test_multi_cue_stronger_than_single_cue`, `test_shadow_not_upgraded_at_centreline`, `test_texture_only_at_matched_mean_and_hue`, `test_typed_errors_only`, `test_unscorable_anchor_weak_keyframe_abstains_not_relaxes`, `test_unseen_object_typed_ring_empty_interior`
-- `tests/test_z7b_figure.py`: `test_abstain_band_borderline_and_default_off`, `test_activity_col_isoluminant_centreline`, `test_brown_on_blue_silhouette_typed_at_centreline`, `test_figure_unites_moving_head_still_torso`, `test_flat_empty_honest_abstention_and_typed_errors`, `test_flat_field_all_none_and_motion_abstains`, `test_greyscale_figure_seals_step`, `test_interior_stripe_filled_in_f_preserved_in_b`, `test_parallax_seals_and_abstains_honestly`, `test_place_capture_and_bbox`, `test_same_colour_different_texture_separates`, `test_shadow_centreline_is_luminance_only`
-- `tests/test_z7c_reconcile.py`: `test_abstain_band_borderline_z7c`, `test_act_col_brown_on_blue_and_isoluminant`, `test_depth_order_near_is_not_figure`, `test_interior_field_dense_act_col_barrier`, `test_moving_head_still_torso_united_stripe_in_f_not_b`, `test_noncat_object_and_empty_scene_abstention`, `test_parallax_unobservable_and_invalid_inputs_abstain`, `test_shadow_hue_change_fails_part1`, `test_shadow_pure_cast_shadow_passes_both_parts`, `test_shadow_specular_highlight_and_flat`, `test_shadow_textured_dark_material_fails_part2`
-- `tests/test_z7d_enclosure_seeding.py`: `test_filter_seed_points_appearance_gate_and_abstentions`, `test_filter_seed_points_enclosure_gate_stops_poisoned_belief`, `test_filter_seed_points_rejects_off_object_distractors`, `test_fuse_gain_no_flood_when_consistency_negative`, `test_fuse_gain_vectorised_matches_scalar_reference`, `test_near_not_figure_regression`, `test_shadow_two_part_regressions`
-- `tests/test_z7e_runner_persistence.py`: `test_cross_regime_verify_production_path`, `test_eval_figure_iou_exact`, `test_parallax_rasterizer_and_near_ne_figure`, `test_persistence_prototype_purity_from_seeds`, `test_runner_figure_gain_wiring`, `test_temporal_decay_and_prototype_freeze`, `test_temporal_persistence_recovers_still_frame`, `test_temporal_persistence_terminates_on_drift`
-- `tests/test_z7f_info_consistency.py`: `test_cold_pool_abstains_without_fg_identity`, `test_colour_v2_metadata_excluded_neutrals_abstain`, `test_default_cfg_bit_identical_and_near_not_figure`, `test_eval_harness_persistence_wiring`, `test_freeze_anchor_default_is_legacy`, `test_freeze_anchor_defers_low_info_then_freezes_structured`, `test_freeze_warmup_resets_on_lowinfo_and_proto_jump`, `test_fuse_gain_exterior_plateau_no_glow_interior_no_holes`, `test_grey_normalization_float_uint8_and_dark`, `test_interior_stripe_holefill_survives_in_F_typed_in_B`, `test_orientation_gate_seals_stripes_control_unites`, `test_origin_lut_cold_priority_and_ttl_reset`, `test_pooling_ridges_stay_distinct`, `test_recall_coverage_asymmetric_cross_regime`, `test_regressions_bundle_rasterize_fingerprint_persist`, `test_richness_archetype_ordering`, `test_sample_bilinear_outside_domain_zero`, `test_shading_step_unites_and_hue_step_seals`, `test_shading_trio_audit_criteria`, `test_shadow_achroma_zero_warm_coloured_high`, `test_single_ridge_enclosure_no_clip1_ring_contrast_kept`, `test_slot0_veto_never_emits_verified`, `test_z7e_ttl_decay_guard_untouched`
-- `tests/test_z7g_fixes.py`: `test_bilateral9_no_edge_hole_and_seam_recall`, `test_boundary_magnitude_weighted_richness`, `test_cold_reacquisition_filter`, `test_colour_pair_valid_outer_ring`, `test_colour_prototype_and_ungated_streak_reset`, `test_cumulative_chroma_bound_and_mean_neighbour`, `test_neutral_chroma_floor`, `test_runner_corroboration_trim_and_stale_clear`, `test_runner_ungated_frame_resets_freeze_streak`, `test_scale_normalised_probes_2x_and_thin_limb`, `test_screened_poisson_enclosure_no_midline_cliff`, `test_sideways_translation_parallax_observable`
-- `tests/test_z7h_fixes.py`: `test_build_figure_precomputed_enclosure_bit_parity`, `test_colour_prototype_requires_two_valid_rows`, `test_runner_enclosure_exactly_once`, `test_screened_poisson_probe_table`, `test_temporal_validation_empty_clears_prob_and_ownership`
-- `tests/test_z8a1_fixes.py`: `test_z8a1_1_gyro_witness_recovers_correct_edges`, `test_z8a1_1_parallel_flow_abstains_without_gyro_witness`, `test_z8a1_1_translate_plus_yaw_centred_near_never_inverts`, `test_z8a1_2_common_fate_not_gated_on_drift_valid`, `test_z8a1_3_place_matching_uses_cur_xy`, `test_z8a1_4_visibility_nan_clamps_zero_and_stays_finite`, `test_z8a1_4_visibility_never_reduces_positive_llr`, `test_z8a1_6_border_app_absent_without_modes`, `test_z8a1_6_border_app_abstains_subject_fills_frame`, `test_z8a1_6_border_app_applies_at_plurality_share`, `test_z8a1_6_border_app_fallback_keeps_all_matching_subject`, `test_z8a1_6_border_app_rejects_dominant_border_seeds`
-- `tests/test_z8a_phase1.py`: `test_diffuse_enclosure_bounds_empty_and_ringed`, `test_l12_reinit_clears_witnesses`, `test_l12_score_softens_only_verified_object`, `test_l12_verify_caches_visibility_witness_post_twin`, `test_l14_fg_only_looming_not_drowned_by_background`, `test_l14_gate_cap_reads_tminus1_looming`, `test_l14_looming_subtracts_ego_exactly_once`, `test_l1_pan_sweep_observable_rate`, `test_l1_pure_yaw_abstains`, `test_l1_runner_bg_tracks_feed_parallax_static_set_only`, `test_l1_tilted_plane_preserves_planar_fallback`, `test_l1_two_plane_pan_abstains_without_gyro_witness`, `test_l2a_fuse_gain_gate_and_figure_mask_identity`, `test_l2a_resolved_dag_rasterizes_without_parallax`, `test_l3_clipped_white_paw_keeps_luminance_channels`, `test_sp_assemble_dirichlet_single_count`
-- `tests/test_z8b_phase2a.py`: `test_l2b_moving_disk_sealed_same_appearance`, `test_l2b_moving_tail_same_fur_not_sliced`, `test_l4_cast_shadow_allowance_crosses_when_lstd_ablated`, `test_l4_neutral_and_material_steps_stay_sealed`, `test_l4_smooth_ramp_walks_with_widened_drift`, `test_l5a_ramp_and_step_own_side_not_vetoed`, `test_l6a_ridge_flag_augments_without_flooding`, `test_l8_stays_unwired_after_flood_measurement`, `test_raw_specialist_maps_unmodified_by_build_figure`
-- `tests/test_z8d_phase3.py`: `test_l10_abstains_when_witness_set_would_collapse`, `test_l10_excludes_persist_interior_from_ego_witnesses`, `test_l7_enc_deferral_resets_warmup_streak`, `test_l7_low_enc_contrast_defers_freeze`, `test_l7_runner_contrast_same_frame_and_cached`, `test_l7_unmeasured_or_disabled_never_defers`, `test_l9_static_matched_witness_never_resets_ttl`, `test_p1_border_modes_corners_counted_once`, `test_p1_corroboration_rejects_weak_cold_minority`, `test_p1_depth_order_never_alters_binary_mask`, `test_p1_guardrail_lines_untouched`, `test_p1_parallax_hard_025_seals_diagonal_boundary`, `test_p1_parallax_hard_025_seals_moving_disk`, `test_p1_raw_specialist_maps_never_mutated`, `test_p1_temporal_only_support_never_resets_ttl`, `test_p1_uncorroborated_drift_expires_at_ttl`, `test_p1_vis_zero_positive_llr_keeps_full_weight`
-- `tests/test_z95_checkpoint1.py`: `test_f11_abstained_colour_rows_do_not_inflate_richness`, `test_f11_all_abstained_colour_term_zero`, `test_f14_cf_weights_keyed_by_track_id_bounded`, `test_f1_collision_nearest_wins_loser_unassigned`, `test_f1_far_tracks_never_claim_cat_places`, `test_f2_no_live_ids_legacy_update_only`, `test_f2_prune_floored_at_place_min`, `test_f2_replenished_added_dead_pruned`, `test_f4_hold_still_expands`, `test_f4_veto_relax_abstain_never_expand`, `test_f7_2d_only_valid_map_is_liveness`, `test_f7_reinit_clears_session_state`
-- `tests/test_z95_checkpoint2.py`: `test_both_achroma_shadow_is_zero_pin`, `test_f10_consensus_uint8_dark_frame_is_dark`, `test_f10_texture_ridge_noise_floor`, `test_f12_derived_visibility_radius_occludes_far_pin`, `test_f12_legacy_dustbin_off_unchanged`, `test_f13_diagonal_neighbours_enter_scan`, `test_f15_common_epoch_cohort_restriction`, `test_f15_outliers_do_not_flip_verdict`, `test_f17_diagonal_barrier_sealed`, `test_f18_opposite_hue_below_eps_scores_zero`, `test_f19_collapsed_dst_returns_none`, `test_f6_parallax_similarity_from_inliers`, `test_f6_static_and_pan_drift_valid`, `test_f6_tilted_plane_fallback_not_drift_trusted`, `test_f8_positional_border_fallback_removed`, `test_f9_chromatic_material_step_stays_sealed`, `test_f9_textured_shadow_grows_across_at_default_gate`
-- `tests/test_z95_checkpoint3.py`: `test_f16_link_radius_threaded_to_seed_filter`, `test_f16_synthetic_smoke_runs`, `test_f20_catchup_mint_when_texture_boundary_skipped`, `test_f21_nonplanar_inversion_not_twin_corrected`, `test_f21_planar_scene_still_verifies`, `test_f22_extra_dict_cache_bounded`, `test_f23_crop_translation_invariance`
-- `tests/test_z95_checkpoint4.py`: `test_f15_winsorize_bounds_gross_outliers`, `test_f15_winsorize_preserves_hinge_power`, `test_founding_cohort_restriction`, `test_stage2_enroll_records_epoch`, `test_stage2_test_part_uses_founding_cohort_and_sigma_floor`
-- `tests/test_z95_phaseA_cohort.py`: `test_founding_cohort_fold_cap`, `test_founding_cohort_numeric_epoch_order`, `test_full_coverage_cohort_not_extended`, `test_one_sided_founding_cohort_expands_for_coverage`
-- `tests/test_z95_phaseA_sigma.py`: `test_reference_cov_uses_frozen_floor_not_live_sigma`, `test_sigma_floor_constant_value`
-- `tests/test_z95_phaseA_widths.py`: `test_boundary17_legacy_weighting_unchanged`, `test_boundary58_flat_noise_jitter_suppressed`, `test_boundary58_structured_stays_rich`, `test_colour_pair_valid_v1_width_passes_all`, `test_colour_pair_valid_v2_stub_still_filters`, `test_colour_stripped_and_prototype_v1_identity`
-- `tests/test_z9_phase2.py`: `test_ambiguous_split_abstains_empty_fg`, `test_featureless_border_refuses_promotion_new_module`, `test_reexport_identity`, `test_shaken_camera_twelve_still_points_dominant_wins`, `test_still_camera_keeps_strict_witnesses`, `test_z95_age1_pan_tracks_classified_bg_under_dominant`, `test_z95_age1_static_tracks_classified_bg`, `test_z95_ambiguous_abstains_empty_bg_contract`, `test_z95_fourteen_still_hundred_pan_dominant_bg`
-- `tests/test_z9_phase3.py`: `test_fg_mask_from_box_clips_and_half_open`, `test_gate_caller_mask_gates_and_arms_seed`, `test_gate_caller_mask_gates_even_without_motion_flag`, `test_gate_no_mask_flag_off_legacy`, `test_prompted_box_converts_at_enrollment`, `test_prompted_mask_gates_build_and_freezes_inside_mask`, `test_unprompted_freeze_waits_for_fg_witness`

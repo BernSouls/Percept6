@@ -34,15 +34,15 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.contracts._text as P
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as C
-import mechanisms.similarity_scoring.correspondence as COR
+import contracts._text as P
+from contracts.contracts import CHANNELS
+import contracts.contracts as C
+import similarity_scoring.correspondence as COR
 
-import mechanisms.motion_ego_rigidity.dorsal as dorsal
-import mechanisms.similarity_scoring.query_weighting as query_weighting
-from mechanisms.similarity_scoring.correspondence_proposals import _warp
-from mechanisms.similarity_scoring.correspondence_score import _bearing_agreement, _ratio_agreement, _relational_term, _score
+import motion_ego_rigidity.dorsal as dorsal
+import similarity_scoring.query_weighting as query_weighting
+from similarity_scoring.correspondence_proposals import _warp
+from similarity_scoring.correspondence_score import _bearing_agreement, _ratio_agreement, _relational_term, _score
 
 
 # ---------------------------------------------------------------- helpers
@@ -566,7 +566,7 @@ def test_match_pair_rejects_bad_rel_knob_values():
 def test_struct_floor_toggle():
     """use_struct_floor defaults to False (Build F); True is the opt-in
     legacy hard veto that multiplies the collapse down."""
-    from mechanisms.contracts.contracts import READOUT_TEMPERATURE
+    from contracts.contracts import READOUT_TEMPERATURE
     n = 4
     pm_a = NS(places=[object()] * n, place_ids=tuple("p%d" % k
                                                      for k in range(n)))
@@ -610,7 +610,7 @@ def test_struct_floor_toggle():
 
 
 def PM_fov(path, **kw):
-    import mechanisms.channels_placemap.placemap as PM
+    import channels_placemap.placemap as PM
     return PM.build_foveated_place_map(path, **kw)
 
 
@@ -649,7 +649,7 @@ def test_query_weights_uniform_reliability_isolates_spread():
 def test_query_weights_same_scheme_reliabilities_accepted():
     """Option (b): reliabilities derived from SAME-SCHEME 2-fold OOF AUCs
     (via reliability_from_auc) feed straight in -- no LOO-21 anywhere."""
-    import mechanisms.similarity_scoring.variable_similarity as VS
+    import similarity_scoring.variable_similarity as VS
     # the audited same-scheme fit32 2-fold OOF AUCs (M70 dilution audit)
     oof = {"BOUNDARY": 0.5402, "COLOUR": 0.6026, "SURFACE": 0.5768,
            "STRUCTURE": 0.5037}

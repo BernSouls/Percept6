@@ -19,13 +19,13 @@ import types
 import numpy as np
 import pytest
 
-from mechanisms.motion_ego_rigidity.projectors import Pinhole, fit_pose
-from mechanisms.motion_ego_rigidity.views import ViewBins
-from mechanisms.attention_memory.adapters import verify_anchor
-from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, Status
-from mechanisms.motion_ego_rigidity.rigidity import seam_test
-from mechanisms.attention_memory.partgraph import Graph, _scramble, build as pg_build, match as pg_match, calibrate
-from mechanisms.motion_ego_rigidity.deform import DeformGraph
+from motion_ego_rigidity.projectors import Pinhole, fit_pose
+from motion_ego_rigidity.views import ViewBins
+from attention_memory.adapters import verify_anchor
+from motion_ego_rigidity.keyframe import AnchorResult, Status
+from motion_ego_rigidity.rigidity import seam_test
+from attention_memory.partgraph import Graph, _scramble, build as pg_build, match as pg_match, calibrate
+from motion_ego_rigidity.deform import DeformGraph
 
 
 # ------------------------------------------------------- fit_pose guards
@@ -237,21 +237,21 @@ import types as _types
 
 from scipy.ndimage import gaussian_filter as _gf
 
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.fixed_features.frontend as FE
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.channels_placemap.continuity import build_channel_geometries
-from mechanisms.similarity_scoring.correspondence import match_pair
-from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
-from mechanisms.motion_ego_rigidity.dorsal import Depth
-from mechanisms.similarity_scoring.pipeline import StoredObject
-from mechanisms.similarity_scoring.recognition import ViewGraph
-from mechanisms.geometry_3d.verify3d import OrthographicPose
-from mechanisms.attention_memory.adapters import ortho_from_pose, require_frame
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status
-from mechanisms.orchestrator.runner import Stage1Runner, TrackIDMap, build_tracked_map
+import similarity_scoring.calibration as CAL
+import fixed_features.frontend as FE
+import channels_placemap.placemap as PM
+import similarity_scoring.query_weighting as QW
+from channels_placemap.continuity import build_channel_geometries
+from similarity_scoring.correspondence import match_pair
+from similarity_scoring.correspondence_score import _unified_channel_sum
+from motion_ego_rigidity.dorsal import Depth
+from similarity_scoring.pipeline import StoredObject
+from similarity_scoring.recognition import ViewGraph
+from geometry_3d.verify3d import OrthographicPose
+from attention_memory.adapters import ortho_from_pose, require_frame
+from motion_ego_rigidity.accumulate import Evidence
+from motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status
+from orchestrator.runner import Stage1Runner, TrackIDMap, build_tracked_map
 
 
 def _textured(h=96, w=96, seed=3):
@@ -421,7 +421,7 @@ def test_require_frame_contract_direct():
 
 
 def test_scorer_non_stacking(scene):
-    import mechanisms.similarity_scoring.query_weighting as QW_mod
+    import similarity_scoring.query_weighting as QW_mod
     runner = Stage1Runner([scene["stored"]], llr_profile=scene["prof"])
     _pan_frames(runner, scene, n=1)
     info = {runner.tracks.register(pid): 1.0
@@ -568,8 +568,8 @@ def test_ortho_from_pose_convention():
 
 # ------------------------------------------------------- sequential residuals
 def test_synthetic_sequential_deform_residual():
-    from mechanisms.motion_ego_rigidity.deform import DeformGraph
-    from mechanisms.motion_ego_rigidity.projectors import Pinhole
+    from motion_ego_rigidity.deform import DeformGraph
+    from motion_ego_rigidity.projectors import Pinhole
     rng = np.random.default_rng(0)
     X = rng.uniform(-1, 1, (50, 3)) * [1, 1, 0.3] + [0, 0, 5]
     proj = Pinhole(500)
@@ -593,8 +593,8 @@ def test_eth80_sequential_residual_cached():
         "pch_q", "/home/user/Percept6/scripts/pc_eval_build_h.py")
     pch = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pch)
-    import mechanisms.geometry_3d.verify3d as V3
-    from mechanisms.similarity_scoring.correspondence import NoCorrespondence
+    import geometry_3d.verify3d as V3
+    from similarity_scoring.correspondence import NoCorrespondence
     names = ["000-000", "022-000", "045-000", "068-000", "090-000"]
     views = []
     for nm in names:

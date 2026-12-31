@@ -1,4 +1,4 @@
-### `mechanisms/contracts/registries.py:1-2174`
+### `contracts/registries.py:1-2174`
 
 ```python
 """Lens signature ranges, slot layouts, and graded population axes."""
@@ -9,9 +9,9 @@ import warnings
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from mechanisms.contracts.population import PopAxis
+from contracts.population import PopAxis
 
-import mechanisms.contracts._text as P
+import contracts._text as P
 
 # ---------------------------------------------------------------------------
 # [O1] THE ABSENT MARKER.
@@ -1084,7 +1084,7 @@ def population_for_bins(class_name: str,
     axes = POPULATION_AXES.get(class_name)
     if axes is None or len(axes) != len(bins):
         return ()
-    from mechanisms.contracts.population import soft_bump_bins
+    from contracts.population import soft_bump_bins
     return tuple(soft_bump_bins(float(b), ax) for ax, b in zip(axes, bins))
 
 
@@ -1155,7 +1155,7 @@ def population_for_slot_value(class_name: str,
     x = float(value)
     if not math.isfinite(x):
         return ()
-    from mechanisms.contracts.population import soft_bump_bins
+    from contracts.population import soft_bump_bins
     return soft_bump_bins(population_centre(spec, x), axis)
 
 
@@ -1233,7 +1233,7 @@ def population_from_values(class_name: str,
     pairs = slot_axes(class_name)
     if not pairs or len(values) != len(pairs):
         return ()
-    from mechanisms.contracts.population import soft_bump_bins
+    from contracts.population import soft_bump_bins
     out = []
     for v, (s, ax) in zip(values, pairs):
         if v is None:
@@ -1957,7 +1957,7 @@ class ClassSchema:
     def slot_count(self) -> Optional[int]:
         """The declared slot count from `core/slots.py`, or None when the class declares none."""
         try:
-            from mechanisms.contracts.slots import SLOT_NAMES
+            from contracts.slots import SLOT_NAMES
         except Exception:
             return None
         names = SLOT_NAMES.get(self.name)
@@ -2120,7 +2120,7 @@ def _derive_axes(class_name: str) -> Optional[Tuple[PopAxis, ...]]:
     if class_name in _UNDERIVED:
         return None
     try:
-        from mechanisms.contracts.slots import SLOT_NAMES
+        from contracts.slots import SLOT_NAMES
     except Exception:
         return None
     names = SLOT_NAMES.get(class_name)

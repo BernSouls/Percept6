@@ -6,7 +6,7 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `mechanisms/orchestrator/runner.py` (Step 2: slices extracted to mechanisms/motion_ego_rigidity/tracking_view.py, ego_cohort.py, freeze_witnesses.py, provisional_seeds.py, attention_cfg.py; all re-exported) | 5386 | `Stage1Runner` :417, `TrackIDMap` :87 (method lines shifted after extraction — see bundle) |
+| `orchestrator/runner.py` (Step 2: slices extracted to motion_ego_rigidity/tracking_view.py, ego_cohort.py, freeze_witnesses.py, provisional_seeds.py, attention_cfg.py; all re-exported) | 5386 | `Stage1Runner` :417, `TrackIDMap` :87 (method lines shifted after extraction — see bundle) |
 
 Extracted modules (Step 2, re-exported from runner.py): tracking_view/ego_cohort → 06; freeze_witnesses/provisional_seeds/attention_cfg → 09. Stage1Runner/step_frame/ObjectModel2D remainder is this folder.
 
@@ -33,7 +33,7 @@ Extracted modules (Step 2, re-exported from runner.py): tracking_view/ego_cohort
 
 | Name | Consumer(s) | Shape/dtype | Invariants |
 |---|---|---|---|
-| liveness reason / anchor acceptances | caller | str/None | smechanisms.contractsr applies model_prior + condition_confidence EXACTLY ONCE (pass-1 match_pair + one `_unified_channel_sum`) |
+| liveness reason / anchor acceptances | caller | str/None | scontractsr applies model_prior + condition_confidence EXACTLY ONCE (pass-1 match_pair + one `_unified_channel_sum`) |
 | split decisions (`_stage2_split` :5761) | part lifecycle | child parts | fires only after Persist(n=3) 'non_rigid' AND seam_test (runner:5464) |
 | bank/keyframe state | 09 | snapshots | slot 0 never overwritten |
 
@@ -72,7 +72,7 @@ Check:
 1. Deleted flags passed anywhere?
 2. `_last_ego_T` read same-frame only?
 3. Provisional seeds labelled & non-persistent?
-4. Smechanisms.contractsr prior/confidence applied exactly once?
+4. Scontractsr prior/confidence applied exactly once?
 5. B1 frozen anchors expected in your scene?
 6. Depth view-gating respected (no self-consistency)?
 7. Split only after Persist+seam confirmation?

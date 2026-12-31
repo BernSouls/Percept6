@@ -19,10 +19,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.learned_atoms.fit_artifacts as FA
-import mechanisms.learned_atoms.tracks as tracks
-import mechanisms.learned_atoms.v3_basis as V3
-import mechanisms.similarity_scoring.calibration as CAL
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.tracks as tracks
+import learned_atoms.v3_basis as V3
+import similarity_scoring.calibration as CAL
 
 
 def test_tpr_at_fpr_lexicographic_tie_break():
@@ -151,7 +151,7 @@ def test_tpr_at_fpr_heavy_ties_fast_and_exact():
     # and fast; the former per-threshold np.sum scans were
     # quadratic in the tie-group size.
     import time
-    import mechanisms.learned_atoms.fit_artifacts as FA
+    import learned_atoms.fit_artifacts as FA
     n = 200000
     rng = np.random.default_rng(7)
     pos = np.full(n, 1.0)

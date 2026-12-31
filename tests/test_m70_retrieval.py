@@ -16,7 +16,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-import mechanisms.similarity_scoring.retrieval as RT
+import similarity_scoring.retrieval as RT
 
 
 def test_divisive_normalize_is_order_preserving_and_cohort_relative():

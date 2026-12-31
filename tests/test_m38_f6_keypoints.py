@@ -29,7 +29,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT]
 
-import mechanisms.fixed_features.keypoints as KP
+import fixed_features.keypoints as KP
 
 
 def _frame(grey: np.ndarray) -> np.ndarray:

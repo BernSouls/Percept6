@@ -25,7 +25,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import mechanisms.contracts._text as P
+import contracts._text as P
 
 
 # ---------------------------------------------------------------- core fixes
@@ -33,7 +33,7 @@ def test_anchor_bytes_numpy_scalar_is_the_same_bytes():
     """[M36/AUDIT] `isinstance(np.int64(42), int)` is False, so a numpy anchor
     fell through to `b"s42"` while the same value as a Python int produced
     `b"i42"`: one value, two byte strings, two node keys."""
-    from mechanisms.contracts.place_key import _anchor_bytes
+    from contracts.place_key import _anchor_bytes
     assert _anchor_bytes(np.int64(42)) == _anchor_bytes(42) == b"i42"
     assert _anchor_bytes(np.int32(7)) == _anchor_bytes(7) == b"i7"
     # bool is tested first and stays its own encoding
@@ -57,7 +57,7 @@ def test_identical_population_scores_one():
       * a pair with NO informative axis is UNDEFINED (None), and the caller decides (the matcher
         falls back to the bins, the prune leaves the value out of the ranking).
     """
-    from mechanisms.contracts.population import axis_similarity, axis_similarity_measured, population_similarity, population_similarity_measured
+    from contracts.population import axis_similarity, axis_similarity_measured, population_similarity, population_similarity_measured
 
     flat = [0.25, 0.25, 0.25, 0.25]
     peaked = [0.6, 0.3, 0.1, 0.0]
@@ -68,7 +68,7 @@ def test_identical_population_scores_one():
     assert axis_similarity(flat, flat) == 0.0
     assert axis_similarity(flat, peaked) == 0.0
 
-    from mechanisms.contracts.population import PopAxis
+    from contracts.population import PopAxis
     axes = (PopAxis(name="a", n_bins=4, weight=1.0),
             PopAxis(name="b", n_bins=4, weight=1.0))
     pop = (flat, [0.1, 0.2, 0.3, 0.4])
@@ -85,7 +85,7 @@ def test_circularity_moves_with_shape():
     """[M36/AUDIT-A1] `circularity` was `m50/m95` of the CUMULATIVE mass -- a
     position in the cumulative array, ~0.527 whatever the shape (measured 0.5274
     disc / 0.5269 square / 0.5269 sliver).  The fix is the isoperimetric ratio."""
-    from perception.contour_structure import isoperimetric_circularity
+    from contours_ownership.contour_structure import isoperimetric_circularity
 
     h = w = 40
     yy, xx = np.mgrid[0:h, 0:w]
@@ -112,7 +112,7 @@ def test_regularity_is_periodicity_not_brightness_or_smoothness():
     0.874, a perfect 6-px grating 0.875, a smooth Gaussian blob 0.893 -- the
     blob outranked the grating and noise matched it.  The fix reads a Pearson
     autocorrelation and only after the profile has changed sign (a period)."""
-    import mechanisms.fixed_features.rich as R
+    import fixed_features.rich as R
 
     h = w = 24
     rng = np.random.default_rng(0)
@@ -144,7 +144,7 @@ def test_texture_contrast_is_not_a_two_valued_slot():
     with any energy pinned at ~1 and every window without was ABSENT.  Measured
     on the shipped cell: 202 of 256 regions exactly 0, the other 54 all inside
     [0.99894, 0.99999].  The fix normalises the energy by the pixel count."""
-    import mechanisms.fixed_features.rich as R
+    import fixed_features.rich as R
 
     # a synthetic texture: the SAME statistic computed on two windows that
     # differ by a factor of 10 in energy must not land on the same value
@@ -169,7 +169,7 @@ def test_roughness_is_normalised_entropy_not_var_times_100():
     The fix is the normalised entropy H(p)/log N -- called DIRECTLY on
     uniform-energy and single-cell windows through compute_texture_rich
     (the roughness slot is q[-2])."""
-    import mechanisms.fixed_features.rich as R
+    import fixed_features.rich as R
 
     thetas = np.linspace(0, np.pi, 2, endpoint=False)
     sfs = np.array([0.1, 0.2])
@@ -190,8 +190,8 @@ def test_texture_richness_guards_absent_and_nonfinite_slots():
     they consume (incl. the TEXTURE_RICH contrast slot q[-1]) is
     ABSENT/non-finite."""
     from types import SimpleNamespace as NS
-    import mechanisms.fixed_features.rich as R
-    from mechanisms.contracts.registries import ABSENT
+    import fixed_features.rich as R
+    from contracts.registries import ABSENT
 
     def det(cls, q):
         return NS(sigma=NS(class_=cls, quantized=tuple(q)))
@@ -222,7 +222,7 @@ def test_keypoint_variances_are_the_two_axes():
     """[M36/AUDIT-B3] `along = min(1.0, 0.5*(vx+vy) + 4.0)`: with vx, vy in
     [1e-3, 1] the sum never falls below 4, so `var_y` was 1.0 for EVERY keypoint
     (measured: 0 of 2,218 values below 1)."""
-    import mechanisms.fixed_features.keypoints as K
+    import fixed_features.keypoints as K
     vx, vy = 0.002, 0.400
     shipped_across = 0.5 * (vx + vy)
     shipped_along = min(1.0, shipped_across + 4.0)
@@ -237,9 +237,9 @@ def test_image_area_comes_from_the_frame_shape():
     """[M36/AUDIT-B1] `getattr(observation, "image_area", 0.0) or 1.0`: the
     observation has no `image_area`, so every area was divided by 1 and the area
     slot saturated on its top bin for 98 of 98 measured observations."""
-    import mechanisms.fixed_features.observation_2d as observation_2d
-    from mechanisms.fixed_features.v4 import _image_area as v4_area
-    from mechanisms.fixed_features.derived_common import _image_area as dc_area
+    import fixed_features.observation_2d as observation_2d
+    from fixed_features.v4 import _image_area as v4_area
+    from fixed_features.derived_common import _image_area as dc_area
 
     class Obs:
         image_shape = (256, 256)
@@ -257,7 +257,7 @@ def test_anchor_bands_are_disjoint_and_the_lookups_missed():
     a PEAK_CHAIN anchor, and ContourLens looked up `bo_by_anchor` with an
     Orientation (region) anchor.  The bands are disjoint by construction, so
     every one of those lookups missed on every row."""
-    import mechanisms.fixed_features._anchors as A
+    import fixed_features._anchors as A
 
     region, peak, chain = 37, 10 ** 9 + 5, 10 ** 9 + 10 ** 5 + 2
     assert A.region_band(region) and not A.peak_band(region)
@@ -276,7 +276,7 @@ def test_chain_and_region_anchors_resolve_through_their_producer():
     BorderOwnership row by position."""
     from types import SimpleNamespace
 
-    import mechanisms.fixed_features._anchors as A
+    import fixed_features._anchors as A
 
     peak = 10 ** 9 + 5
     chain = 10 ** 9 + 10 ** 5 + 2
@@ -299,7 +299,7 @@ def test_filters_handle_grayscale_and_rgba_shapes():
     grayscale, (H, W, 1) and 4-channel RGBA inputs (previously:
     rgb[..., 1] raised on 1-channel, [..., :3] sliced COLUMNS of a
     2D array, and retinex .max() raised on an empty frame)."""
-    from mechanisms.fixed_features.filters import color_constancy, compute_opponent_retinex, illuminant_estimate, opponent_channels
+    from fixed_features.filters import color_constancy, compute_opponent_retinex, illuminant_estimate, opponent_channels
     rng = np.random.default_rng(0)
     g2 = rng.random((24, 24)).astype(np.float32)
     rgba = np.dstack([g2, g2 * 0.5, g2 * 0.25,
@@ -332,8 +332,8 @@ def test_filters_handle_grayscale_and_rgba_shapes():
 def test_observation_and_dense_field_accept_grayscale():
     """[Audit item 3] Observation2D.from_image and
     local_difference.dense_field run on a bare 2D grayscale frame."""
-    from mechanisms.fixed_features.local_difference import dense_field
-    from mechanisms.fixed_features.observation_2d import Observation2D
+    from fixed_features.local_difference import dense_field
+    from fixed_features.observation_2d import Observation2D
     rng = np.random.default_rng(1)
     grey = (rng.random((64, 64)) > 0.5).astype(np.float32)
     obs = Observation2D.from_image(grey, rich=False)
@@ -350,7 +350,7 @@ def test_endstopped_claims_mask_low_energy_channels():
     low-energy channel (rel 0.9, Eg 0.1) cannot win the claim over
     the qualified channel (rel 0.3, Eg 1.0).  Old code claimed
     channel 0 (value 1); fixed claims channel 1 (value 2)."""
-    from mechanisms.contours_ownership.chain_formation import _endstopped_claims
+    from contours_ownership.chain_formation import _endstopped_claims
     rel = np.zeros((1, 2, 16, 16), dtype=np.float32)
     rel[0, 0, 8, 8] = 0.9   # low-energy channel, higher ratio
     rel[0, 1, 8, 8] = 0.3   # energy-qualified channel

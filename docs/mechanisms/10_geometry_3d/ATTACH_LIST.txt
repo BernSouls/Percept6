@@ -1,9 +1,9 @@
 # ATTACH_LIST for 10_geometry_3d — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
-mechanisms/geometry_3d/__init__.py
-mechanisms/geometry_3d/bundle3d.py
-mechanisms/geometry_3d/camera_adapter.py
-mechanisms/geometry_3d/verify3d.py
+geometry_3d/__init__.py
+geometry_3d/bundle3d.py
+geometry_3d/camera_adapter.py
+geometry_3d/verify3d.py
 tests/dense_harness.py
 tests/test_atoms_part2.py
 tests/test_build_a1_contracts.py

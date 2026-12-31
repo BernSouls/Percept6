@@ -1,18 +1,18 @@
 # ATTACH_LIST for 06_motion_ego_rigidity — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
-mechanisms/motion_ego_rigidity/__init__.py
-mechanisms/motion_ego_rigidity/accumulate.py
-mechanisms/motion_ego_rigidity/deform.py
-mechanisms/motion_ego_rigidity/dorsal.py
-mechanisms/motion_ego_rigidity/ego.py
-mechanisms/motion_ego_rigidity/ego_cohort.py
-mechanisms/motion_ego_rigidity/fg_split.py
-mechanisms/motion_ego_rigidity/keyframe.py
-mechanisms/motion_ego_rigidity/projectors.py
-mechanisms/motion_ego_rigidity/rigidity.py
-mechanisms/motion_ego_rigidity/stage0b.py
-mechanisms/motion_ego_rigidity/tracking_view.py
-mechanisms/motion_ego_rigidity/views.py
+motion_ego_rigidity/__init__.py
+motion_ego_rigidity/accumulate.py
+motion_ego_rigidity/deform.py
+motion_ego_rigidity/dorsal.py
+motion_ego_rigidity/ego.py
+motion_ego_rigidity/ego_cohort.py
+motion_ego_rigidity/fg_split.py
+motion_ego_rigidity/keyframe.py
+motion_ego_rigidity/projectors.py
+motion_ego_rigidity/rigidity.py
+motion_ego_rigidity/stage0b.py
+motion_ego_rigidity/tracking_view.py
+motion_ego_rigidity/views.py
 tests/dense_harness.py
 tests/test_atoms_part2.py
 tests/test_atoms_part2_5a.py
@@ -48,6 +48,7 @@ tests/test_extended_representations.py
 tests/test_l11_l13_l15a_flags.py
 tests/test_l7_l8_l9_l15b_flags.py
 tests/test_lenses_audit_fixes.py
+tests/test_m37_mission.py
 tests/test_m49_schema.py
 tests/test_m57_endstop_strength.py
 tests/test_m57_polarity_split.py
@@ -60,6 +61,7 @@ tests/test_m62_views.py
 tests/test_m63_d14_elongation_arm.py
 tests/test_m63_p0_chroma_wiring.py
 tests/test_m64_phase2_2_chroma_polarity.py
+tests/test_m64c_c5_mask_isolation.py
 tests/test_m70_audit_fixes.py
 tests/test_m70_continuity.py
 tests/test_m70_frontend_isolation.py

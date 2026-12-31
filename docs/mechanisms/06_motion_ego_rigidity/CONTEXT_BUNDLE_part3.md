@@ -1,38 +1,4 @@
-### caller `mechanisms/attention_memory/adapters.py:23-51` (references `AnchorResult`)
-
-```python
-
-
-def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
-                  min_correspondences=4, **verify_kwargs):
-    """build_inputs(obs, reasons, allow_3d) -> None, or
-    (cloud, correspondences, depth_order_edges, inlier_ids(result)).
-    Edges must be in the target view's frame."""
-    def anchor(obs, reasons, allow_3d):
-        #: [Build Q guard] allow_3d is enforced HERE, not delegated:
-        #: with allow_3d=False the 3D verification never runs (no
-        #: cloud build, no verify_cloud) -- fall back to the 2D
-        #: refresh on drift, else abstain.
-        if not allow_3d:
-            if refresh_2d and "drift" in reasons and refresh_2d(obs):
-                return AnchorResult(Status.REFRESHED_2D)
-            return AnchorResult(Status.ABSTAINED)
-        inputs = build_inputs(obs, reasons, allow_3d)
-        if inputs is None:
-            if refresh_2d and "drift" in reasons and refresh_2d(obs):
-                return AnchorResult(Status.REFRESHED_2D)
-            return AnchorResult(Status.ABSTAINED)
-        cloud, corr, edges, inlier_ids = inputs
-        r = verify_cloud(cloud, corr, depth_order_edges=edges,
-                         min_correspondences=min_correspondences, **verify_kwargs)
-        if r.n_correspondences < min_correspondences:
-            return AnchorResult(Status.ABSTAINED)
-        if not r.accepted:
-            return AnchorResult(Status.REJECTED)
-        return AnchorResult(Status.ACCEPTED, tuple(inlier_ids(r)))
-```
-
-### caller `mechanisms/attention_memory/attention_wiring.py:134-162` (references `Depth`)
+### caller `attention_memory/attention_wiring.py:134-162` (references `Depth`)
 
 ```python
     for p in pm.places:
@@ -66,7 +32,7 @@ def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
             if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
 ```
 
-### caller `mechanisms/attention_memory/attention_wiring.py:194-222` (references `orbit_depth`)
+### caller `attention_memory/attention_wiring.py:194-222` (references `orbit_depth`)
 
 ```python
         scale=kwargs.pop('scale', _scale), **kwargs)
@@ -82,7 +48,7 @@ def fuse_depths(observations, **kwargs):
 
 def optional_orbit_depth(map_a, map_b, alignment, view_a, view_b, **kwargs):
     """Dorsal orbit depth (wired at matching.m70.dorsal since Pack 1 M2)."""
-    import mechanisms.motion_ego_rigidity.dorsal as dorsal
+    import motion_ego_rigidity.dorsal as dorsal
     return dorsal.orbit_depth(map_a, map_b, alignment, view_a, view_b, **kwargs)
 
 
@@ -100,7 +66,7 @@ def knob_from_vsim(confidence, params, *, modulated_channel, secondary_cue_chann
     provenance is enforced by default.  Pass already_structure_modulated=True
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence.py:1-17` (references `proposals`)
+### caller `similarity_scoring/correspondence.py:1-17` (references `proposals`)
 
 ```python
 """[M70 / Item 4] ONE shared Place A -> Place B correspondence for a view pair.
@@ -122,7 +88,7 @@ from __future__ import annotations
 import math
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence.py:19-47` (references `proposals`)
+### caller `similarity_scoring/correspondence.py:19-47` (references `proposals`)
 
 ```python
 from collections import defaultdict
@@ -130,24 +96,24 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.channels_placemap.placemap import _in_region
-from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
-from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
 
 # --- Stage 2 Step 4: pass decomposition behind this facade. ---
 # proposals/assign/score/refine live in correspondence_*.py;
 # match_pair + NoCorrespondence stay here.  Callers import pass
 # helpers directly from the owning correspondence_* module
 # (Phase 1 shim removal); no pipeline names are re-exported here.
-from mechanisms.similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
-from mechanisms.similarity_scoring.correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
-from mechanisms.similarity_scoring.correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
-from mechanisms.similarity_scoring.correspondence_score import _relational_term, _score
-from mechanisms.similarity_scoring.correspondence_refine import _agreement_matrices, _refine
+from similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
+from similarity_scoring.correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
+from similarity_scoring.correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
+from similarity_scoring.correspondence_score import _relational_term, _score
+from similarity_scoring.correspondence_refine import _agreement_matrices, _refine
 
 
 class NoCorrespondence(ValueError):
@@ -156,7 +122,7 @@ class NoCorrespondence(ValueError):
 
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence.py:121-149` (references `proposals`)
+### caller `similarity_scoring/correspondence.py:121-149` (references `proposals`)
 
 ```python
                ) -> Dict[str, Any]:
@@ -190,7 +156,7 @@ class NoCorrespondence(ValueError):
     upstream via ``bundle3d.filter_candidates`` (epipolar bands) before
 ```
 
-### caller `mechanisms/similarity_scoring/pipeline.py:391-419` (references `analyze`)
+### caller `similarity_scoring/pipeline.py:391-419` (references `analyze`)
 
 ```python
             seen_obj.add(obj.object_id)
@@ -206,7 +172,7 @@ class NoCorrespondence(ValueError):
                 source_views=src_views))
     dorsal_state = {"used": False, "reason": "still_image_no_dorsal"}
     if config.video and config.motion_field is not None:
-        import mechanisms.motion_ego_rigidity.dorsal as dorsal
+        import motion_ego_rigidity.dorsal as dorsal
         scene = dorsal.analyze(query.places, config.motion_field)
         dorsal_state = {"used": True, "reason": "video_motion_path",
                         "scene": scene}
@@ -261,6 +227,7 @@ class NoCorrespondence(ValueError):
 - `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l13_amodal_metadata_only_and_gates`, `test_l13_flank_grade_dim0_is_luminance`, `test_l13_flank_tip_dim0_is_luminance_arithmetic_mean`, `test_l13_flank_tip_incoherent_values_do_not_abstain`, `test_l13_flank_tip_skipped_tip_member_keeps_all`, `test_l13_flank_tip_steps_back_one_member`, `test_l13_flat_flank_abstains_never_grade_one`, `test_l13_tangent_mismatch_rejects`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
 - `tests/test_l7_l8_l9_l15b_flags.py`: `test_all_new_flags_default_off`, `test_l15b_region_shape_shadow_attenuation`, `test_l15b_shadow_mean_accepts_array_points`, `test_l15b_surface_member_vertices_sampled`, `test_l15b_surface_shadow_attenuation`, `test_l7_age_once_per_call_and_permanence`, `test_l7_border_frac_veto_and_boundary`, `test_l7_enc_motion_or_rescue`, `test_l7_fg_motion_ego_compensation`, `test_l7_freeze_garbage_kwargs_never_raise`, `test_l7_frozen_guards_flagoff_freezes`, `test_l7_guard_parsers_reject_bool_and_inf`, `test_l7_hold_resets_veto_streak`, `test_l7_note_inert_when_flag_off`, `test_l7_periodic_reg_veto`, `test_l7_provisional_revocation_three_vetoes`, `test_l7_runner_freeze_helpers`, `test_l7_runner_tick_revokes_and_clears_z4_region`, `test_l7_static_tracks_do_not_rescue_low_enclosure`, `test_l7_step_frame_freeze_frame_not_aged`, `test_l8_build_place_map_descriptors_invariant`, `test_l8_interior_map_helper_contract`, `test_l8_nonfinite_interior_abstains`, `test_l8_place_figure_weight_cluttered`, `test_l8_reslice_child_passes_interior`, `test_l8_runner_info_floor`, `test_l8_step_frame_primary_build_passes_interior`, `test_l9_parts2d_live_resolution_in_motion_gate`, `test_l9_static_candidates_when_all_fg_lapsed`, `test_l9_static_readmit_blocked_unless_hold`, `test_l9_static_readmit_hold_admits_without_cold_effects`
 - `tests/test_lenses_audit_fixes.py`: `test_anchor_polarity_clamps_to_declared_span`, `test_anchor_polarity_non_finite_split_abstains`, `test_chain_clip_bin_rejects_bool_and_degenerate_span`, `test_contour_tangent_hairpin_one_sided_fallback`, `test_contour_tangent_is_local_and_ring_aware`, `test_contour_tangent_malformed_ordinal_skipped`, `test_contour_tangent_ring_matches_travel_members`, `test_contourlens_fg_gate_drops_u_contradicted_edge`, `test_contourlens_fg_gate_drops_v_only_contradicted_edge`, `test_contourlens_fg_gate_measures_from_bo_anchor_position`, `test_endstopped_argmax_ignores_low_energy_channels`, `test_endstopped_flat_plateau_emits_nothing`, `test_illusory_strength_is_clamped_before_bin_and_population`, `test_junction_lens_rejects_two_slot_rows`, `test_keypoint_nms_matches_reference_algorithm`, `test_keypoint_nms_non_positive_scales_do_not_produce_nan`, `test_open_polyline_endpoints_do_not_pollute_curvature_histogram`, `test_ownership_contradiction_helper`, `test_region_shape_fold_population_uses_bin_centre`, `test_surface_degraded_fallback_abstains_flat_on_absent_slots`, `test_surface_flank_none_hue_abstains_on_both_paths`, `test_surface_full_pooled_unpopulated_colour_still_governs`, `test_surface_partial_pooled_falls_back_per_axis_to_colour`, `test_surface_partial_pooled_unpopulated_colour_agrees_with_bins`, `test_surface_pooled_material_overrides_colour_in_bins`
+- `tests/test_m37_mission.py`: `test_b7b_colour_activity_sees_an_isoluminant_edge`, `test_d6_no_shipped_module_imports_the_harness`
 - `tests/test_m49_schema.py`: `test_every_registered_class_is_reachable_through_the_single_entry_point`, `test_no_new_drift_appears`, `test_place_pool_is_coherent`, `test_the_range_relation_is_information_not_drift`, `test_the_schema_is_derived_from_the_tables_for_every_class`
 - `tests/test_m57_endstop_strength.py`: `test_the_graded_strength_axis_separates_two_terminations_in_the_same_bin`, `test_the_strength_the_lens_reports_is_continuous`, `test_two_sharpnesses_give_different_endstopped_signatures`
 - `tests/test_m57_polarity_split.py`: `test_the_on_and_off_halves_are_separated_and_reach_the_class`, `test_the_reading_is_taken_at_the_subpixel_position`, `test_the_two_sides_of_a_stripe_have_opposite_polarity`
@@ -273,6 +240,7 @@ class NoCorrespondence(ValueError):
 - `tests/test_m63_d14_elongation_arm.py`: `test_unmeasured_elongation_preserves_peak_with_absent_slot`
 - `tests/test_m63_p0_chroma_wiring.py`: `test_chroma_credit_combined_with_luminance`
 - `tests/test_m64_phase2_2_chroma_polarity.py`: `test_polarity_uses_rich_summary_before_field`
+- `tests/test_m64c_c5_mask_isolation.py`: `test_no_production_module_reads_masks`
 - `tests/test_m70_audit_fixes.py`: `test_aniso_params_rejects_bool_components`, `test_batch3_bag_channel_weights`, `test_batch3_boundary_upgrades`, `test_batch3_build_place_map_hooks`, `test_batch3_continuity_and_correspondence_hooks`, `test_batch3_continuity_knn_and_missing_edges`, `test_batch3_retrieval_and_pooling`, `test_border_ownership_edge_emits_opposite_signs_only`, `test_calibration_profile_load_refuses_missing_stale_and_tampered_provenance`, `test_dense_field_cache_invalidates_same_path_rewrite`, `test_depth_frame_roundtrip_and_mixed_frame_rejection`, `test_epipolar_band_width_scales_to_map_b_pixels`, `test_estimate_orthographic_pose_tilted_planar_regression`, `test_estimate_orthographic_pose_vertical_plane_regression`, `test_extra_agreement_dtheta_wrap_and_signed_border_own`, `test_extract_motifs_frame_aligned_bearings`, `test_fit_evidence_drops_nonfinite_rows`, `test_item2_hungarian_c_out_validation_and_no_drop`, `test_item2_rel_holdout_guard`, `test_item4_continuity_knn_duplicate_anchors_zero_self_loops`, `test_item6_surface_lum_only_dark_background_guard`, `test_modulation_rejects_nonfinite_confidence`, `test_parallax_parallel_flow_admits_near_zero_negative_rho`, `test_place_bool_and_observable_depth_contract`, `test_place_bundles_falls_back_to_lifted_place_depth_and_rejects_conflicts`, `test_place_channel_scores_and_discrimination_run`, `test_refine_stable_ties_and_edge_denominators`, `test_reliability_rejects_nonfinite_auc`, `test_reliability_requires_every_channel`, `test_score_colour_query_weights_sliced_to_features`, `test_score_zero_agreement_edge_counts_evaluated`, `test_structure_mirror_sector_reflection_mapping`, `test_veto_weights_preserve_mean_and_all_veto_abstains`
 - `tests/test_m70_continuity.py`: `test_kind_vocabularies_are_pairwise_disjoint`
 - `tests/test_m70_frontend_isolation.py`: `test_constancy_is_stored_and_used_by_colour_edges`, `test_dense_cache_keys_only_dense_settings`, `test_dense_frontend_uses_linear_opponents_and_reflected_borders`, `test_grey_world_keeps_linear_channel_ratios_at_highlights`, `test_image_to_segregated_structural_match_in_clean_process`

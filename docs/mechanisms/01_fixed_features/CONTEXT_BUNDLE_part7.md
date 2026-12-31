@@ -1,2250 +1,1507 @@
-### `mechanisms/fixed_features/v2.py:1-2245`
+### `fixed_features/rich.py:1-1446`
 
 ```python
-"""lenses/v2.py -- extracted from derived.py
-(Move 3.5).
-
-MOVE ONLY: whole top-level statements, verbatim.
-"""
+"""Per-region population measurements and texture readouts."""
 from __future__ import annotations
 
 import numpy as np
+from scipy.ndimage import gaussian_filter
+from scipy.signal import fftconvolve as fftconvolve
 import math
-from collections import defaultdict
-from typing import Any, Dict, List, Optional, Set, Tuple
-import mechanisms.contracts._text as P
+import warnings
+import contracts._text as P
+from contracts.population import PopAxis
+from contracts.registries import ABSENT, CIRCULAR_CYCLE_LENGTHS, CONSTITUTIONAL_RANGES, GABOR_NSF, GABOR_NT, POPULATION_AXES, SLOT_WEIGHT_PRIORS, _verify_circular_ranges, b1_class_name, b1_slot_layout, b4_class_name
+from fixed_features.filters import _TINY, _conv2d
 
-import mechanisms.fixed_features._anchors as _anchors
-_LENS_ANCHOR_RES = bool(getattr(__import__("parameters"), "LENS_ANCHOR_RESOLUTION", False))
-from mechanisms.contours_ownership.ownership import ownership_signed
-from mechanisms.contracts.place_key import salted_sig_hash
-from mechanisms.contracts.hashing import _detection_sort_key, _node_signature_hash, clamp, serialize_tuple, serialize_value
-from mechanisms.contracts.slots import orientation_theta, orientation_theta_radians
-from mechanisms.contracts.quantize import _q_signed, _q_unsigned, q_linear
-from mechanisms.contracts.quantize import _aang, carrier_to_tangent
-from mechanisms.contracts.registries import ABSENT, is_absent, POPULATION_SLOTS, population_from_values, population_values_in_span, quantise, slot_spec
-from mechanisms.contracts.types import Detection, EdgeType, TypedSignature
-from mechanisms.contracts.spatial import _pos_dist
-from mechanisms.fixed_features.derived_common import JUNCTION_FAMILY_KINDS, JUNCTION_RESIDUAL_KIND, _JUNCTION_CANONICAL_BINS, _arm_tangent_stats, _collect_continuity_neighbours, _contour_measurements, _contour_slots_from_measurements, qi
-from lenses.derived_base import (  # noqa: F401
-    HigherLens,
-)
+_B1_SLOT_WEIGHTS_BY_CLASS = {}
 
-# [UNIT TABLE] The unit table of the classes this module emits, looked up BY
-# NAME (never by position), so the bins path and the graded population read
-# the SAME declaration of every quantity: its unit, its span, its level count
-# and its quantiser. core.registries.POPULATION_SLOTS is that table.
-_JUNCTION_SPEC = {s.name: s for s in POPULATION_SLOTS["JUNCTION"]}
-_TEXTURE_BOUNDARY_SPEC = {
-    s.name: s for s in POPULATION_SLOTS["TEXTURE_BOUNDARY"]}
-#: [M57 / B3.3] the COLOUR role's unit table: the same eight slots, the same units, so the
-#: two roles are described by the same declaration and a slot cannot drift between them.
-_COLOR_BOUNDARY_SPEC = {
-    s.name: s for s in POPULATION_SLOTS["COLOR_BOUNDARY"]}
+_B1_W_BASE = 4.0
 
-#: [M57 / B3.3] THE TEXTURE DIVERGENCE FLOORS.  How far apart two flanks of the SAME texture
-#: measure -- 6 degrees of axial orientation and a quarter of an octave of dominant spatial
-#: frequency -- which is what the probe's own noise floor is, measured on one grating sampled
-#: on both sides of a contour (0.017 rad / 0.016 oct on a 160x160 grating).  A divergence below
-#: these is not a texture step; it is the agreement of two flanks that see the same texture.
-_TB_DTHETA_FLOOR = math.radians(6.0)
-_TB_DLOGSF_FLOOR = 0.25
+_B1_W_HIST = 3.0
 
+_B1_W_PHASE = 3.0
 
-def _tb_slot_dtheta(v: float) -> float:
-    """The orientation divergence in the unit `dtheta` is REGISTERED in ([0, pi], 24 bins).
+_B1_W_SURROUND = 2.0
 
-    The raw axial distance lives in [0, pi/2]; measured on this corpus it spans 0.00-0.13 rad,
-    i.e. the first bin.  The quantity, above the floor this lens measured for two identically
-    textured flanks, as a fraction of the span left -- a number on [0, 1], written where the slot's
-    own span puts it.
+_B1_W_SP_HIST = 3.0
+
+_B1_W_SP_NONHIST = 3.0
+
+_B1_W_Q_PHASE_DIFF = 1.0
+
+_B1_W_Q_THETA_DIFF = 0.5
+
+_B1_W_ONOFF_SUBBIN = 1.0
+
+_B1_W_SF_CURV = 0.5
+
+_B1_SCHEMA_CACHE = {}  # C5 fix: cache by (nt, nsf)
+
+_B1_PREP_CACHE = {}    # per-bank prep, keyed on geometry + relevant params
+
+def _envelope_cov(env):
+    """Second-moment covariance of a filter-envelope map (real values)."""
+    kh, kw = env.shape
+    yy, xx = np.mgrid[0:kh, 0:kw].astype(np.float64)
+    w = env / (env.sum() + _TINY)
+    dy, dx = yy - (w * yy).sum(), xx - (w * xx).sum()
+    return np.array([[(w * dy * dy).sum(), (w * dy * dx).sum()],
+                     [(w * dy * dx).sum(), (w * dx * dx).sum()]])
+
+def _gaussian_kernel(cov, truncate=3.0, min_var=1e-6):
+    """Normalised Gaussian kernel from a 2x2 covariance (eigen-clamped)."""
+    vals, vecs = np.linalg.eigh(cov)
+    cov = (vecs * np.maximum(vals, min_var)) @ vecs.T
+    inv = np.linalg.inv(cov)
+    ry = max(1, int(math.ceil(truncate * math.sqrt(cov[0, 0]))))
+    rx = max(1, int(math.ceil(truncate * math.sqrt(cov[1, 1]))))
+    yy, xx = np.mgrid[-ry:ry + 1, -rx:rx + 1].astype(np.float64)
+    g = np.exp(-0.5 * (inv[0, 0] * yy * yy + 2 * inv[0, 1] * yy * xx + inv[1, 1] * xx * xx))
+    return g / (g.sum() + _TINY)
+
+def _phase_step_vec(z):
+    """Mean local per-pixel phase advance (kx, ky) for a complex kernel."""
+    row = np.angle(np.sum(np.conj(z[:-1, :]) * z[1:, :])) if z.shape[0] > 1 else 0.0
+    col = np.angle(np.sum(np.conj(z[:, :-1]) * z[:, 1:])) if z.shape[1] > 1 else 0.0
+    return np.array([col, row])
+
+def _gaussian_filter_sf(arr, sigma=1.0, mode="reflect"):
+    """Spatial Gaussian blur used by B18's surround term."""
+    return gaussian_filter(np.asarray(arr, dtype=np.float64), sigma=sigma, mode=mode)
+
+def _norm_weights(bank):
+    """[V3.1] Cross-channel competition weights (theta and log-sf).
+
+    Returns (Wt, Ws) row-stochastic pools: Wt competes across orientation,
+    Ws across spatial frequency.
     """
-    # Map the axial divergence natively into the registered [0, pi] span
-    # (its first half); do not stretch [floor, pi/2] over the full pi axis,
-    # which doubled the measured orientation step.
-    return min(math.pi / 2.0, max(0.0, abs(float(v)) - _TB_DTHETA_FLOOR))
+    th = np.asarray(bank.theta, dtype=np.float64)
+    d = np.abs(th[:, None] - th[None, :]) % math.pi
+    d = np.minimum(d, math.pi - d)
+    Wt = np.exp(-0.5 * (d / P.B1_NORM_SIGMA_THETA) ** 2)
+    Wt /= Wt.sum(1, keepdims=True)
+    ls = np.log2(np.maximum(np.asarray(bank.sf, dtype=np.float64), _TINY))
+    Ws = np.exp(-0.5 * ((ls[:, None] - ls[None, :]) / max(P.B2_COS_SIGMA_SF, 1e-6)) ** 2)
+    Ws /= Ws.sum(1, keepdims=True)
+    return Wt, Ws
 
+def _prepare_bank_b1(bank):
+    """Per-image prep for B1's divisive normalisation.
 
-def _tb_slot_dlogsf(v: float) -> float:
-    """M58 / PART 2a: measured INERT on this corpus -- see `TEXTURE_BOUNDARY_GABOR` in parameters.
-
-    The scale divergence in the unit `dlogsf` is REGISTERED in ([-1.5, +1.5], signed).
-
-    SIGNED, which is the other half of the defect: the raw emitter wrote a magnitude into a slot
-    whose table admits the sign, so the lower half of the span could never be used.  The sign is
-    kept; the magnitude is rescaled by the same above-the-floor rule as `dtheta`.
+    Caches pool/pool_phase/kvec/theta_w plus the B18 additions (norm_wt,
+    norm_ws, surround_sigma). Keyed on kernel shape, bank geometry AND all
+    relevant parameters so a changed floor/sigma never reuses a stale bank.
     """
-    mag = max(0.0, abs(float(v)) - _TB_DLOGSF_FLOOR) / (1.5 - _TB_DLOGSF_FLOOR)
-    return math.copysign(min(1.0, mag) * 1.5, float(v)) if v else 0.0
+    key = (bank.kernels.shape, tuple(bank.theta), tuple(bank.sf),
+           float(P.GABOR_COMPLEX_POOL_RF_FRAC), float(P.GABOR_COMPLEX_POOL_SIGMA_THETA),
+           float(P.B1_PHASE_ACROSS_SIGMA), float(P.B1_NORM_SIGMA),
+           float(P.B1_NORM_SIGMA_THETA), float(P.B18_NOISE_FLOOR),
+           float(P.B18_SIGMA0), float(P.B18_SURROUND_RATIO))
+    # [Tree note] GaborBank is a FROZEN dataclass, so the prep cache cannot be
+    # hung off the bank instance. A module-level dict keyed on the full geometry
+    # + parameter key is equivalent (the key already encodes shape and every
+    # constant that feeds the prep) and avoids the FrozenInstanceError.
+    c = _B1_PREP_CACHE.get(key)
+    if c is not None:
+        return c
 
-def _contour_tangent(det: Any,
-                      anchor_positions: Optional[Dict[Any, Any]],
-                      chains: Optional[List[Any]] = None,
-                      ) -> Optional[Tuple[float, float]]:
-    """The travel direction of the CONTOUR that owns ``det``'s anchor.
+    nph = bank.kernels.shape[2]
+    if nph != 2:
+        warnings.warn(f"[B.1] Expected quadrature pair, got {nph}. Using first two.")
 
-    [U25 V1] The direction is read from the PEAK_CHAIN that owns the anchor,
-    in the chain's ordinal member order.  The figure-ground gate tests the
-    neighbour's LATERAL displacement against this tangent; a neighbour that
-    continues ALONG the tangent carries no side information, so the gate runs
-    on lateral displacement only.
+    nt, nsf = bank.kernels.shape[:2]
+    kc = bank.kernels[:, :, 0].astype(np.float64) + 1j * bank.kernels[:, :, 1].astype(np.float64)
+    env = np.abs(kc)
+    gain = 0.5 * env.sum(axis=(2, 3))
 
-    ``chains`` is the step's PEAK_CHAIN detections (``None`` -> the single
-    ``det`` is treated as its own chain, the legacy call shape).
+    pool = [[None] * nsf for _ in range(nt)]
+    pool_phase = [[None] * nsf for _ in range(nt)]
+    kvec = np.zeros((nt, nsf, 2))
 
-    [Audit] ``det.alpha`` must be a PEAK_CHAIN MEMBER anchor (the
-    peak band): the caller passes the resolved BorderOwnership
-    detection (whose alpha is the fragment's member peak on the
-    fragment path), NOT the region/orientation detection whose
-    anchor the chains' member roles can never match.  The tangent
-    is LOCAL to the matched member (central difference of its
-    neighbours, wrapping around a closed ring) -- the old
-    end-to-end chord is ~0 or meaningless on a closed ring and
-    ignores the member entirely on an open one.
-    """
-    src = det.alpha
-    chains = list(chains) if chains is not None else [det]
-    for chain in chains:
-        ordinals: List[int] = []
-        anchors_m: List[Any] = []
-        pts_m: List[Tuple[float, float]] = []
-        for role in (getattr(chain, "rho", None) or ()):
-            if len(role) < 3 or role[0] != "member":
-                continue
-            try:
-                o = int(role[2])
-            except (TypeError, ValueError):
-                # [Audit-2] a malformed ordinal skips that role; it
-                # must not crash the gate.
-                continue
-            a = role[1]
-            p = (anchor_positions or {}).get(a)
-            if p is None or len(p) < 2:
-                continue
-            ordinals.append(o)
-            anchors_m.append(a)
-            pts_m.append((float(p[0]), float(p[1])))
-        if not pts_m or not any(a == src for a in anchors_m):
-            continue
-        if len(pts_m) < 2:
-            continue
-        try:
-            from mechanisms.contours_ownership.chain_polylines import chain_is_closed
-            _closed = bool(chain_is_closed(chain))
-        except Exception:
-            _closed = False
-        anchors = list(anchors_m)
-        pts = list(pts_m)
-        if _closed and len(pts) >= 3:
-            # [Audit-2] a ring's rho order need not be its travel order.
-            # Reorder EXACTLY as fragment_ownership._travel_members does
-            # (the producer of `signed`): peak indices from the anchor
-            # band, link order = rho order; _travel_members then keeps
-            # it only if it is a valid ring walk.  Mirroring the call
-            # guarantees this tangent uses the same travel direction
-            # that produced the ownership sign this gate tests against.
-            _base = int(P.PEAK_ANCHOR_BASE)
-            _idxs: List[int] = []
-            for _a in anchors:
-                try:
-                    _idxs.append(int(_a) - _base)
-                except (TypeError, ValueError):
-                    _idxs.append(len(_idxs))
-            _order = None
-            try:
-                from mechanisms.contours_ownership.chain_polylines import order_ring_positions
-                _order = order_ring_positions(
-                    list(pts), list(_idxs),
-                    link_order=list(range(len(pts))))
-            except Exception:
-                _order = None
-            if _order is not None and len(_order) == len(pts):
-                anchors = [anchors[_i] for _i in _order]
-                pts = [pts[_i] for _i in _order]
-        else:
-            _paired = sorted(zip(ordinals, anchors, pts),
-                             key=lambda _t: _t[0])
-            anchors = [_a for _o, _a, _p in _paired]
-            pts = [_p for _o, _a, _p in _paired]
-        _idx = next(_i for _i, _a in enumerate(anchors) if _a == src)
-        _n = len(pts)
-        if _closed and _n >= 3:
-            _prev = pts[(_idx - 1) % _n]
-            _next = pts[(_idx + 1) % _n]
-        elif _idx == 0:
-            _prev, _next = pts[0], pts[1]
-        elif _idx == _n - 1:
-            _prev, _next = pts[_n - 2], pts[_n - 1]
-        else:
-            _prev, _next = pts[_idx - 1], pts[_idx + 1]
-        tx = _next[0] - _prev[0]
-        ty = _next[1] - _prev[1]
-        mag = math.hypot(tx, ty)
-        if mag < 1e-9:
-            # [Audit-2] degenerate neighbours (duplicate points /
-            # hairpin): genuine ONE-SIDED fallbacks through the matched
-            # member itself -- first (member - prev), then
-            # (next - member).  (The previous fallback recomputed
-            # next - prev, the same zero vector, for every interior
-            # vertex.)
-            _cands = ((pts[_idx][0] - _prev[0], pts[_idx][1] - _prev[1]),
-                      (_next[0] - pts[_idx][0], _next[1] - pts[_idx][1]))
-            for _ctx, _cty in _cands:
-                _cmag = math.hypot(_ctx, _cty)
-                if _cmag >= 1e-9:
-                    tx, ty, mag = _ctx, _cty, _cmag
-                    break
+    frac = float(P.GABOR_COMPLEX_POOL_RF_FRAC)     # broad energy pool
+    sig_c = float(P.B1_PHASE_ACROSS_SIGMA)          # carrier-across phase pool
+
+    for it in range(nt):
+        for isf in range(nsf):
+            cov = _envelope_cov(env[it, isf])
+            pool[it][isf] = _gaussian_kernel(cov * frac ** 2)
+            kvec[it, isf] = _phase_step_vec(kc[it, isf])
+            n = math.hypot(*kvec[it, isf])
+            if n > _TINY:
+                # Phase is defined mod 2pi only along the carrier wave;
+                # orthogonal to it there is no phase progression. Build the
+                # phase pool anisotropic: sigma=0 along k, sig_c across.
+                u = np.array([kvec[it, isf][1], kvec[it, isf][0]]) / n   # (col, row)
+                p = np.array([-u[1], u[0]])                              # perpendicular
+                sa2 = float(p @ cov @ p) * frac ** 2
+                pool_phase[it][isf] = _gaussian_kernel(
+                    sa2 * np.outer(p, p) + sig_c ** 2 * np.outer(u, u))
             else:
-                return None
-        return (tx / mag, ty / mag)
-    return None
-
-
-def _ownership_contradicts(signed: float,
-                           tang: Tuple[float, float],
-                           dx: float, dy: float) -> bool:
-    """[Audit] True when a neighbour at displacement (dx, dy) from a
-    fragment lies on the OPPOSITE side of the fragment's travel
-    direction from the side its signed ownership claims.  Ambiguous
-    ownership (|signed| < 0.5) or a purely longitudinal neighbour
-    (cross ~ 0) never contradicts -- no lateral evidence either way."""
-    if abs(signed) < 0.5:
-        return False
-    cross = tang[0] * dy - tang[1] * dx
-    if abs(cross) < 1e-9:
-        return False
-    side = 1.0 if cross > 0.0 else -1.0
-    return side * signed < 0.0
-
-
-class BorderOwnershipLens(HigherLens):
-    """B.6 [FIX v2] — V2 figure-ground as a PER-BOUNDARY-POINT FIELD.
-
-    Emits ONE BORDER_OWNERSHIP detection per sampled boundary vertex.
-    Signature (arity 4, linear):
-        (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin)
-    `alpha` is the live region anchor `a`; rho carries entity/neighbour/vertex.
-
-    Field length <= BO_FIELD_SAMPLE_COUNT per boundary. Open AND closed arcs
-    are sampled (the prior region-level body only handled closed polygons,
-    silently dropping the many open chains). Cues are region-level (constant
-    along this vertex set) except curvature, which is per-vertex.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._skipped_no_boundary = 0
-        self._skipped_nonfinite = 0
-        self._candidates_evaluated = 0
-
-    def get_diagnostics(self) -> Dict[str, int]:
-        # [A4#11] the two retired counters (never incremented) are gone.
-        return {
-            "emitted_total": self._emitted_total,
-            "skipped_no_boundary": self._skipped_no_boundary,
-            "skipped_nonfinite": self._skipped_nonfinite,
-            "candidates_evaluated": self._candidates_evaluated,
-        }
-
-    def _emit_fragment_ownership(
-        self,
-        t: int,
-        current_detections: Dict[str, List[Detection]],
-        anchor_positions: Dict[Any, Tuple[float, ...]],
-        extraction_scale: float,
-        observation: Optional[Any],
-    ) -> List[Detection]:
-        """[ROUND 10 / C] One BORDER_OWNERSHIP per chain member (edge fragment).
-
-        The signed slot is a SIGNED LINEAR scalar: + means the owner (figure) is
-        on the LEFT of the chain's travel direction, magnitude is the confidence,
-        near zero is ambiguous. The `neighbor` rho role names the occlusion
-        (divergent) fragment; `partner` names the same-figure fragment. The
-        binder turns those into a negative OCCLUSION and a positive
-        EDGE_BORDER_OWNERSHIP respectively.
-        """
-        chain_dets = (current_detections or {}).get("PEAK_CHAIN", [])
-        if not chain_dets:
-            self._skipped_no_boundary += 1
-            return []
-        from mechanisms.contours_ownership.fragment_ownership import fragment_ownership_records
-        records = fragment_ownership_records(
-            chain_dets, anchor_positions,
-            observation=observation, extraction_scale=extraction_scale)
-        emitted = []
-        for r in records:
-            # [A4#14] a NaN arc/signed/curvature/strength reached the
-            # quantisers and the population through the single reader.
-            vals = (r["arc"], r["signed"], r["curvature"], r["strength"])
-            if not all(math.isfinite(float(v)) for v in vals):
-                self._skipped_nonfinite += 1
-                continue
-            signed = float(r["signed"])
-            slots = (
-                float(_q_unsigned(float(r["arc"]), 1.0 / 8.0, max_bins=7)),
-                float(_q_signed(signed, max_bins=8)),
-                float(_q_signed(float(r["curvature"]), max_bins=8)),
-                float(_q_unsigned(float(r["strength"]), 1.0 / 8.0,
-                                  max_bins=7)),
-            )
-            # [GRADED POPULATION] The CONTINUOUS ownership measurements: the
-            # arc position, the SIGNED ownership direction, the signed
-            # curvature and the confidence. The bins stay the lookup key; the
-            # activity vector carries the sub-bin position the bin drops.
-            _bo_pop = population_from_values(
-                "BORDER_OWNERSHIP",
-                (float(r["arc"]), signed, float(r["curvature"]),
-                 float(r["strength"])))
-            rho: Tuple[Tuple[str, Any, int, str], ...] = (
-                ("entity", r["alpha"], 0, "+"),
-                ("vertex", int(r["vertex"]), 0, "+"),
-            )
-            if r.get("neighbor") is not None:
-                rho += (("neighbor", r["neighbor"], 0, "+"),)
-            if r.get("partner") is not None:
-                rho += (("partner", r["partner"], 0, "+"),)
-            emitted.append(Detection(
-                k="BorderOwnership", source_layer=1, scale=0,
-                sigma=TypedSignature(
-                    kind="CANONICAL", class_="BORDER_OWNERSHIP",
-                    relation="FIGURE_SIDE_FIELD",
-                    quantized=slots,
-                    population=_bo_pop,
-                ),
-                alpha=r["alpha"], z=min(1.0, max(0.0, float(r["strength"]))), t=t, rho=rho,
-            ))
-        self._candidates_evaluated += len(records)
-        return emitted
-
-    def step(
-        self,
-        t: int,
-        concept_graph: Any,
-        sig_provider: Any,
-        anchor_positions: Dict[Any, Tuple[float, ...]],
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
-        current_detections: Dict[str, List[Detection]],
-        extraction_scale: float = 0.0,
-        envelope_mask: Optional[
-            Tuple[Tuple[float, float, float, float], ...]
-        ] = None,
-        observation: Optional[Any] = None,
-        update_homeostasis: bool = True,
-        object_envelope: Optional[
-            Tuple[float, float, float, float]
-        ] = None,
-        scale_level: int = 0,
-    ) -> List[Detection]:
-        """[ROUND 10 / C] Fragment ownership is the DEFAULT: ownership is a
-        property of an ORIENTED EDGE FRAGMENT (a chain member), never of a
-        segmenter or field-region entity.
-
-        """
-        if extraction_scale <= 0.0 or not anchor_positions:
-            return []
-        if bool(getattr(P, "BO_FRAGMENT_OWNERSHIP_ENABLED", True)):
-            emitted = self._emit_fragment_ownership(
-                t, current_detections, anchor_positions, extraction_scale,
-                observation)
-            self._emitted_total += len(emitted)
-            return emitted
-        return []
-
-
-# --- [U20 LEAD 2] ONE PHYSICAL CONTOUR = ONE IDENTITY ----------------------
-#
-# Two spines sample the same physical contour: the FIELD spine (PEAK_CHAIN
-# over the continuous contour field) and the ORIENTATION spine (Contour over
-# Orientation segments).  Where both see the contour, the field spine owns the
-# identity (U19 authority decision); where only the orientation spine sees it,
-# it keeps its own anchor.  The mechanism is CANONICAL-ANCHOR SUBSTITUTION:
-# the mapped Contour is emitted with the chain's canonical anchor, instead of
-# a shared-identity link node (a link is bookkeeping, not a feature with
-# content, presence and adjacency -- see the session's framework statement).
-#
-# The MAPPING is geometric and derived from the data: a contour is the same
-# physical contour as a chain when each polyline's members are within one half
-# of the other's OWN sampling step (the median inter-member gap), in BOTH
-# directions (mutual coverage >= 0.5).  No absolute tolerance, no fitted
-# constant (B27).
-
-IDENTITY_MUTUAL_COVERAGE = 0.5
-
-
-def _segment_distance(p: Tuple[float, float],
-                      a: Tuple[float, float],
-                      b: Tuple[float, float]) -> float:
-    """Distance from `p` to the segment a-b (0-length segments allowed)."""
-    ax, ay = a
-    bx, by = b
-    px, py = p
-    dx, dy = bx - ax, by - ay
-    den = dx * dx + dy * dy
-    if den <= 1e-12:
-        return math.hypot(px - ax, py - ay)
-    t = ((px - ax) * dx + (py - ay) * dy) / den
-    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
-
-
-def _polyline_distance(p: Tuple[float, float],
-                       pts: List[Tuple[float, float]],
-                       closed: bool = False) -> float:
-    """Distance from `p` to an open (or closed) polyline; inf when it has
-    no segments at all (a single point is not a polyline)."""
-    if not pts:
-        return math.inf
-    if len(pts) == 1:
-        return math.hypot(p[0] - pts[0][0], p[1] - pts[0][1])
-    best = math.inf
-    pairs = list(zip(pts, pts[1:]))
-    if closed and len(pts) > 2:
-        pairs.append((pts[-1], pts[0]))
-    for a, b in pairs:
-        d = _segment_distance(p, a, b)
-        if d < best:
-            best = d
-    return best
-
-
-def _sampling_step(polylines: List[List[Tuple[float, float]]]) -> Optional[float]:
-    """Median inter-member gap over the given polylines (the data's own step).
-
-    This is the scale the identity tolerance is expressed in: half a step is
-    the largest distance a point can sit from the other spine's polyline while
-    still being 'the same contour sampled differently'.
-    """
-    gaps: List[float] = []
-    for pts in polylines:
-        for a, b in zip(pts, pts[1:]):
-            d = math.hypot(b[0] - a[0], b[1] - a[1])
-            if math.isfinite(d) and d > 0.0:
-                gaps.append(d)
-    if not gaps:
-        return None
-    gaps.sort()
-    mid = len(gaps) // 2
-    med = gaps[mid] if len(gaps) % 2 else 0.5 * (gaps[mid - 1] + gaps[mid])
-    return float(med) if med > 0.0 else None
-
-
-def chain_member_positions(det: Detection,
-                           anchor_positions: Optional[Dict[Any, Tuple[float, ...]]]
-                           ) -> List[Tuple[float, float]]:
-    """A PEAK_CHAIN's member positions, in rho ordinal order.
-
-    The members are the chain's own peaks; their anchors are owned by PeakLens.
-    A member whose anchor has no live position is skipped (never defaulted to
-    the origin, which would fabricate geometry).
-    """
-    if not anchor_positions:
-        return []
-    pairs: List[Tuple[int, Tuple[float, float]]] = []
-    for role in det.rho:
-        # [A4#13] length BEFORE indexing (an empty role raised IndexError), and
-        # int() instead of isinstance(int) (numpy integers were dropped).
-        if len(role) < 3 or role[0] != "member":
-            continue
-        try:
-            ordinal = int(role[2])
-        except (TypeError, ValueError):
-            continue
-        pos = anchor_positions.get(role[1])
-        if pos is None or len(pos) < 2:
-            continue
-        pairs.append((ordinal, (float(pos[0]), float(pos[1]))))
-    pairs.sort(key=lambda p: p[0])
-    return [p for _, p in pairs]
-
-
-def _coverage(a_pts: List[Tuple[float, float]],
-              b_pts: List[Tuple[float, float]],
-              tol: float, closed_b: bool = False) -> float:
-    """Fraction of `a_pts` within `tol` of the `b` polyline."""
-    if not a_pts:
-        return 0.0
-    hit = sum(1 for p in a_pts if _polyline_distance(p, b_pts, closed_b) <= tol)
-    return hit / float(len(a_pts))
-
-
-def canonical_anchor_map(
-    contours: List[Tuple[List[Tuple[float, float]], bool]],
-    chains: List[Tuple[Any, List[Tuple[float, float]]]],
-    *,
-    mutual_coverage: float = IDENTITY_MUTUAL_COVERAGE,
-) -> Dict[int, Any]:
-    """Map contour index -> canonical (chain) anchor for doubly-seen contours.
-
-    Args:
-        contours: [(member positions, closed flag)] in emission order.
-        chains:   [(canonical anchor, member positions)] of the field spine.
-
-    Returns a 1:1 assignment {contour_index: chain_anchor}.  Ambiguous pairs are
-    resolved deterministically by (mutual coverage desc, contour index asc,
-    chain index asc), and each chain is claimed by at most one contour, so the
-    substitution cannot merge two physical contours onto one identity.
-    """
-    if not contours or not chains:
-        return {}
-    # [A4#7] Per-population tolerance: a contour point must be within half
-    # the CHAIN's own step and vice versa, so neither population is scored at
-    # whichever sampling happens to be coarser.
-    step_c = _sampling_step([pts for pts, _ in contours])
-    step_k = _sampling_step([pts for _, pts in chains])
-    if step_c is None or step_k is None:
-        return {}
-    half_c, half_k = _canonical_tolerances(step_c, step_k)
-    pad = max(half_c, half_k)
-
-    def _bbox(pts):
-        xs_ = [p[0] for p in pts]
-        ys_ = [p[1] for p in pts]
-        return (min(xs_), min(ys_), max(xs_), max(ys_))
-
-    c_boxes = [_bbox(p) if p else None for p, _ in contours]
-    k_boxes = [_bbox(p) if p else None for _, p in chains]
-    pairs: List[Tuple[float, int, int]] = []
-    for ci, (c_pts, c_closed) in enumerate(contours):
-        if not c_pts or c_boxes[ci] is None:
-            continue
-        cb = c_boxes[ci]
-        for ki, (anchor, k_pts) in enumerate(chains):
-            if not k_pts or k_boxes[ki] is None:
-                continue
-            kb = k_boxes[ki]
-            # bounding-box reject: two polylines further apart than the pad
-            # cannot cover each other
-            if (cb[2] + pad < kb[0] or kb[2] + pad < cb[0]
-                    or cb[3] + pad < kb[1] or kb[3] + pad < cb[1]):
-                continue
-            c_cov = _coverage(c_pts, k_pts, half_k, closed_b=False)
-            if c_cov < mutual_coverage:
-                continue
-            k_cov = _coverage(k_pts, c_pts, half_c, closed_b=c_closed)
-            if k_cov < mutual_coverage:
-                continue
-            pairs.append((-min(c_cov, k_cov), ci, ki))
-    pairs.sort()
-    out: Dict[int, Any] = {}
-    used_chains: Set[int] = set()
-    for _score, ci, ki in pairs:
-        if ci in out or ki in used_chains:
-            continue
-        out[ci] = chains[ki][0]
-        used_chains.add(ki)
-    return out
-
-
-def _retarget_contour(det: Detection, canonical_anchor: Any) -> Detection:
-    """The same Contour, with the canonical identity.
-
-    Only the IDENTITY moves: `alpha` and the `entity` role become the chain's
-    canonical anchor.  Every `member` role (the Orientation anchors) is kept
-    verbatim, so the members -- and therefore the 26% only the orientation
-    spine sees -- are untouched.
-    """
-    rho = tuple(
-        (("entity", canonical_anchor, 0, "+") if role[0] == "entity" else role)
-        for role in det.rho
-    )
-    # [A4#12] Detection is IMMUTABLE and not a dataclass: dataclasses.replace
-    # raises TypeError and copy.copy raises AttributeError (core/types.py:580
-    # refuses __setattr__), so the copy is explicit and lists every field.
-    return Detection(
-        k=det.k, source_layer=det.source_layer, scale=det.scale,
-        sigma=det.sigma, alpha=canonical_anchor, z=det.z, t=det.t, rho=rho,
-        substrate_hash=det.substrate_hash,
-    )
-
-
-#: The detection kinds that are ALL one physical oriented segment. The V1
-#: emitter produces both families for the same anchor (the polarised one adds
-#: the polarity relation slot); the binder's continuity edges pick one
-#: representative per anchor, preferring ORIENTATION_POL (see the binder's
-#: _run_orientation_continuity).  A lens that reads only one of the two
-#: buckets mints a node
-#: identity for the segment that no edge in the graph refers to -- measured:
-#: 0 of 48 endpoint ids shared, diagnostics/_u21_id_mismatch.json.
-_ORIENTATION_FAMILY_KINDS = ("Orientation", "OrientationPol")
-_ORIENTATION_FAMILY_CLASSES = (
-    "ORIENTATION", "ORIENTATION_POL", "ORIENTATION_GABOR",
-    # [M60 / PART 2b] ORIENTATION_SEGMENT is the mode the boundary-polyline path
-    # emits (lenses/base.py:2125-2148; arity 4: theta, arc_len, chain_id,
-    # chain_pos).  It was omitted here, and on the DEV views EVERY Orientation
-    # detection is a SEGMENT, so orientation_representatives() returned {} and
-    # Contour/Junction emitted 0 nodes, starving CurveComplex -- which is why
-    # CONTOUR_CONTINUITY, ORIENTATION_JUNCTION and CURVE_CONTAINMENT could
-    # never be emitted by any view.  Omission, not a decision: no parameter,
-    # comment or consumer excludes it.  Rule, pushed BEFORE this change:
-    # Topology/M60_PART2B_RULE.md.
-    "ORIENTATION_SEGMENT",
-)
-
-
-def orientation_representatives(
-    current_detections: Dict[str, List[Detection]],
-) -> Dict[Any, Detection]:
-    """ONE representative detection per ANCHOR, across the orientation families.
-
-    The same rule the binder applies when it lays the continuity edges (prefer
-    ORIENTATION_POL, deterministic tie-break by the canonical detection sort),
-    so the node ids this returns are the ids those edges connect.  One anchor
-    is one physical segment, so this is also the one-node-one-identity rule,
-    not a merge of distinct structure.
-    """
-    rep: Dict[Any, Detection] = {}
-    dets = []
-    for kind in _ORIENTATION_FAMILY_KINDS:
-        dets.extend(current_detections.get(kind, []) or [])
-    for det in sorted(dets, key=_detection_sort_key):
-        if getattr(det.sigma, "class_", None) not in _ORIENTATION_FAMILY_CLASSES:
-            continue
-        if len(det.sigma.quantized) < 3:
-            continue
-        cur = rep.get(det.alpha)
-        if cur is None or (
-            det.sigma.class_ == "ORIENTATION_POL"
-            and cur.sigma.class_ != "ORIENTATION_POL"
-        ):
-            rep[det.alpha] = det
-    return rep
-
-
-def edge_association_strength(edge: Any, t: int) -> float:
-    """The association strength valid DURING step `t`.
-
-    `Edge.weight` is the channel's homeostatic EMA and is written by
-    `ConceptGraph.step_28_update_edges`, which the pipeline runs in Phase 5 --
-    AFTER the higher-lens tier.  Reading `weight` from a lens therefore reads
-    the PREVIOUS step's value, and 0.0 for an edge's first step, so a freshly
-    laid edge can never clear a threshold: measured, all 56 continuity edges
-    of a fresh step read `weight 0.0` while carrying `pending_signal` 0.17-0.70
-    (diagnostics/_u21_id_mismatch.json).  The raw signal recorded by the binder
-    at upsert time is the field that describes the edge while the tier runs.
-    """
-    if getattr(edge, "observed_at", -1) == int(t):
-        return float(getattr(edge, "pending_signal", 0.0))
-    return float(getattr(edge, "weight", 0.0))
-
-
-class ContourLens(HigherLens):
-    """B.6 — V2 contour chains over Orientation segments.
-
-    Builds a neighbour graph over Orientation pattern nodes from
-    ORIENTATION_CONTINUITY and CURVATURE edges, prunes edges running
-    against the figure-ground direction implied by BorderOwnership, then
-    takes connected components of degree <= 2 as contour chains.
-    """
-
-    #: how many contours adopted a field-spine anchor in THIS step (U20 lead 2)
-    #: [A4#11] reset at the top of step(); it kept the previous step's value
-    #: whenever `pending` was empty, and the read counters had no defaults.
-    _canonical_mapped = 0
-    _candidates_evaluated = 0
-    _skipped_no_position = 0
-
-    def step(
-        self,
-        t: int,
-        concept_graph: Any,
-        sig_provider: Any,
-        anchor_positions: Dict[Any, Tuple[float, ...]],
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
-        current_detections: Dict[str, List[Detection]],
-        extraction_scale: float = 0.0,
-        envelope_mask: Optional[
-            Tuple[Tuple[float, float, float, float], ...]
-        ] = None,
-        observation: Optional[Any] = None,
-        update_homeostasis: bool = True,
-        object_envelope: Optional[
-            Tuple[float, float, float, float]
-        ] = None,
-        scale_level: int = 0,
-    ) -> List[Detection]:
-        self._canonical_mapped = 0
-        if extraction_scale <= 0.0:
-            self._skipped_no_position += 1
-            return []
-
-        # Node ids of the Orientation segments, which are the contour's
-        # members. Arity must be 3 (theta, elongation, anchor trunk).
-        #
-        # [U21 LEAD 1] ONE NODE PER PHYSICAL SEGMENT.  The V1 emitter produces
-        # two detection families for the same anchor (ORIENTATION and
-        # ORIENTATION_POL), and the binder's continuity edges pick one
-        # representative per anchor, preferring the polarised family. Reading
-        # only the "Orientation" bucket minted a node id per segment that NO
-        # stored edge referenced: 445 detections resolved to 289 ORIENTATION
-        # nodes, every continuity edge joined ORIENTATION_POL nodes, and the
-        # intersection was empty (diagnostics/_u21_id_mismatch.json). The
-        # member set is therefore built from the anchor representatives, which
-        # is also what makes it one identity per segment rather than two.
-        # [U25 LEAD 4 / V2] ONE INSTANCE PER PHYSICAL SEGMENT, carrying the
-        # pattern id that AUTHORISES adjacency.  G_c is keyed by INSTANCE
-        # index, so two same-signature segments at distant positions can no
-        # longer collapse into one pattern node (the teleportation bug); the
-        # pattern id only AUTHORISES a link and the spatial distance within
-        # the link radius FORMS it.
-        rep_dets: List[Detection] = []
-        # [A4#11] same default as JunctionLens: one parameter, one reading.
-        if getattr(P, "ORIENTATION_SPINE_WIRED", True):
-            rep_dets = sorted(
-                orientation_representatives(current_detections).values(),
-                key=_detection_sort_key,
-            )
-        else:
-            rep_dets = sorted(
-                (
-                    det
-                    for det in (current_detections.get("Orientation") or [])
-                    if len(det.sigma.quantized) >= 3
-                ),
-                key=_detection_sort_key,
-            )
-        inst_nid: Dict[int, int] = {}
-        nid_to_inst: Dict[int, List[int]] = defaultdict(list)
-        for i, det in enumerate(rep_dets):
-            nid = concept_graph.get_or_create_pattern_node(
-                det.k,
-                salted_sig_hash(det.k, _node_signature_hash(det.sigma),
-                                getattr(det, 'alpha', None)), signature=det.sigma
-            )
-            inst_nid[i] = nid
-            nid_to_inst[nid].append(i)
-        inst_det: List[Detection] = rep_dets
-
-        bo_by_anchor: Dict[Any, Detection] = {}
-        for det in sorted(
-            current_detections.get("BorderOwnership", []),
-            key=_detection_sort_key,
-        ):
-            bo_by_anchor.setdefault(det.alpha, det)
-        _bo_list = sorted(current_detections.get("BorderOwnership", []),
-                         key=_detection_sort_key)
-
-        # 1. Build G_c by explicit incident-edge iteration. Per-node
-        # get_outgoing/get_incoming avoids inventing a graph-wide iterator;
-        # sets make the two passes idempotent.
-        G_c: Dict[int, Set[int]] = defaultdict(set)
-        authorised: Set[Tuple[int, int]] = set()
-        for nid in sorted({inst_nid[i] for i in inst_nid}):
-            for edge in concept_graph.get_outgoing_edges(nid):
-                if edge.edge_type not in (
-                    EdgeType.ORIENTATION_CONTINUITY, EdgeType.CURVATURE
-                ):
-                    continue
-                if edge_association_strength(edge, t) < P.THETA_CONTOUR_EDGE:
-                    continue
-                if edge.child in nid_to_inst:
-                    authorised.add((nid, edge.child))
-            for edge in concept_graph.get_incoming_edges(nid):
-                if edge.edge_type not in (
-                    EdgeType.ORIENTATION_CONTINUITY, EdgeType.CURVATURE
-                ):
-                    continue
-                if edge_association_strength(edge, t) < P.THETA_CONTOUR_EDGE:
-                    continue
-                if edge.parent in nid_to_inst:
-                    authorised.add((edge.parent, nid))
-        link_radius = max(float(P.KAPPA_CONTOUR_CONTINUITY) * extraction_scale,
-                          1e-6)
-        for pa, pb in sorted(authorised):
-            for i in nid_to_inst.get(pa, ()):
-                for j in nid_to_inst.get(pb, ()):
-                    if i == j:
-                        continue
-                    ai = inst_det[i].alpha
-                    aj = inst_det[j].alpha
-                    if ai not in anchor_positions or aj not in anchor_positions:
-                        continue
-                    if _pos_dist(anchor_positions[ai], anchor_positions[aj]) <= link_radius:
-                        G_c[i].add(j)
-                        G_c[j].add(i)
-        # [U25 V2] same-signature instances at the same position are duplicate
-        # observations of one segment: link them so they form a chain instead
-        # of being silently dropped (no teleport across distance).
-        for nid, insts in nid_to_inst.items():
-            for a in range(len(insts)):
-                for b in range(a + 1, len(insts)):
-                    i, j = insts[a], insts[b]
-                    ai = inst_det[i].alpha
-                    aj = inst_det[j].alpha
-                    if ai not in anchor_positions or aj not in anchor_positions:
-                        continue
-                    if _pos_dist(anchor_positions[ai], anchor_positions[aj]) <= link_radius:
-                        G_c[i].add(j)
-                        G_c[j].add(i)
-
-        # 2. Figure-ground gating. With no BorderOwnership reading for the
-        # source anchor there is no evidence either way, so the edge stays.
-        # [Audit] BOTH endpoints are tested: the u<v loop previously
-        # consulted only u's ownership, so an edge contradicted from
-        # v's side (its own fragment's figure lying away from u)
-        # survived purely by index order.  The edge is dropped when
-        # EITHER endpoint's ownership places the other instance on
-        # the wrong side of its contour -- a continuity link joining
-        # across an owned boundary is suspect from either side.
-        edges_to_remove: Set[Tuple[int, int]] = set()
-        _chains_for_tangent = list(
-            current_detections.get("PEAK_CHAIN", []) or [])
-
-        def _endpoint_contradicts(src_i: int, other_i: int) -> bool:
-            a_src = inst_det[src_i].alpha
-            a_other = inst_det[other_i].alpha
-            if a_src not in anchor_positions \
-                    or a_other not in anchor_positions:
-                return False
-            pos_src = anchor_positions[a_src]
-            pos_other = anchor_positions[a_other]
-            if _LENS_ANCHOR_RES:
-                # [M36/AUDIT-C2] `a_src` is an ORIENTATION anchor (a
-                # region id); `bo_by_anchor` is keyed by CONTOUR_PEAK
-                # anchors (1e9 + i), so the direct lookup below is
-                # always None.  Resolve through the peak band by
-                # position instead.
-                bo_det = _anchors.bo_for_region(
-                    a_src, _bo_list, anchor_positions, name="contour.bo")
-            else:
-                bo_det = bo_by_anchor.get(a_src)
-            if bo_det is None or len(bo_det.sigma.quantized) < 1:
-                return False
-            if bo_det.sigma.relation != "FIGURE_SIDE_FIELD":
-                return False
-            # [F4] The signed ownership is a SIGNED SCALAR in [-1,1]
-            # (read with the single reader,
-            # perception.ownership.ownership_signed), NOT an angle:
-            # comparing it with the edge's bearing over 2*pi was the
-            # category error ownership.py documents.  The well-typed
-            # comparison is the SIDE of the neighbour relative to the
-            # SOURCE CONTOUR's travel direction, against the side the
-            # ownership says the figure is on.
-            signed = ownership_signed(bo_det)
-            if abs(signed) < 0.5:
-                return False
-            # [Audit] the tangent is resolved from the BO detection
-            # itself: on the fragment path its alpha IS the chain
-            # member peak, which is what _contour_tangent matches
-            # against the chains' member roles.  (Passing the
-            # orientation instance here compared a region anchor
-            # against peak anchors and always returned None.)
-            tang = _contour_tangent(bo_det, anchor_positions,
-                                    _chains_for_tangent)
-            if tang is None:
-                return False
-            # [Audit-2] measure the displacement from the point where
-            # tang and signed were evaluated -- the BO anchor's own
-            # position -- falling back to the instance position only
-            # when the BO anchor has no valid 2D position.  (The
-            # region anchor and its nearest peak can sit on opposite
-            # sides of the neighbour's line, flipping the verdict.)
-            _bo_pos = (anchor_positions or {}).get(
-                getattr(bo_det, "alpha", None))
-            if _bo_pos is not None and len(_bo_pos) >= 2:
-                _bx, _by = float(_bo_pos[0]), float(_bo_pos[1])
-            else:
-                _bx, _by = float(pos_src[0]), float(pos_src[1])
-            # signed > 0: the figure is on the LEFT of the fragment's
-            # travel direction.  Contradiction = neighbour on the
-            # OTHER side.
-            return _ownership_contradicts(
-                signed, tang,
-                float(pos_other[0]) - _bx,
-                float(pos_other[1]) - _by)
-
-        for u in sorted(G_c.keys()):
-            for v in sorted(G_c[u]):
-                if u >= v:
-                    continue
-                if _endpoint_contradicts(u, v) \
-                        or _endpoint_contradicts(v, u):
-                    edges_to_remove.add((u, v))
-        for (u, v) in edges_to_remove:
-            G_c[u].discard(v)
-            G_c[v].discard(u)
-
-        # 3. Connected components.
-        visited: Set[int] = set()
-        components: List[Set[int]] = []
-        for start in sorted(G_c.keys()):
-            if start in visited:
-                continue
-            comp: Set[int] = set()
-            stack = [start]
-            visited.add(start)
-            while stack:
-                x = stack.pop()
-                comp.add(x)
-                for y in sorted(G_c.get(x, ())):
-                    if y not in visited:
-                        visited.add(y)
-                        stack.append(y)
-            components.append(comp)
-
-        emitted: List[Detection] = []
-        # [U20 LEAD 2] Contours are held until every component has been walked:
-        # the canonical-anchor mapping is a property of the whole step (one
-        # contour per chain), so emission happens after the mapping exists.
-        pending: List[Tuple[Detection, Optional[List[Tuple[float, float]]],
-                             bool]] = []
-
-        def _emit_chain(chain: List[int], closed: bool) -> None:
-            """Emit one Contour detection for `chain` ([B5] curvature sequence)."""
-            if len(chain) < 2:
-                return
-            self._candidates_evaluated += 1
-            n_theta = P.ORIENTATION_N_THETA
-            # [O2] The chain members' THETA, by name (the member
-            # may be an ORIENTATION, an ORIENTATION_POL or an
-            # ORIENTATION_SEGMENT).
-            # [U21] RADIANS from the shared family reader, then to this
-            # lens's bin: a GABOR member's theta is a bank index over a
-            # 12-channel bank, so reading it as a 24-bin geometry slot would
-            # halve it (base.py records that exact back-read bug).
-            # [A4#5] floor, not round: a bin centre lands on exactly i + 0.5
-            # after the scale, and Python's round() goes to EVEN, so the bins
-            # alternated by +-1 (2.5 -> 2, 3.5 -> 4). floor(+eps) is the same
-            # bin for every centre.
-            bins = [
-                int(math.floor(orientation_theta_radians(
-                    inst_det[m].sigma)
-                    * n_theta / math.pi + 1e-9)) % n_theta
-                for m in chain
-            ]
-            member_anchors = [inst_det[m].alpha for m in chain]
-
-            # Real geometry when every member anchor is live; otherwise
-            # uniform spacing and no geometric turn resolution.
-            pts = None
-            if all(a in anchor_positions for a in member_anchors):
-                pts = [
-                    (float(anchor_positions[a][0]), float(anchor_positions[a][1]))
-                    for a in member_anchors
-                ]
-
-            # [GRADED POPULATION] The CONTINUOUS contour measurements, in
-            # the order the CONTOUR graded layout declares
-            # (core.registries.POPULATION_SLOTS["CONTOUR"]): the arc length
-            # (in members), the mean AXIAL orientation, the circular
-            # variance, the closure flag, the log-compressed total turn,
-            # the corner count, the net signed turn (chirality) and the 20
-            # signed, log-compressed curvatures of the canonical sequence.
-            # The bins stay the lookup key; the activity vector keeps the
-            # sub-bin position each bin rounds off.
-            #
-            # [P1-7] THE CLOSURE IS TOPOLOGICAL. Open and closed are two
-            # states of a property, not two points on a scale: there is no
-            # quantity between them, so the slot is a FLAG and the
-            # population carries it as a 0/1 activity on the unit table's
-            # two-level "closure" axis -- never as a fake gradient that
-            # would read "nearly closed".
-            _cm = _contour_measurements(bins, closed, pts)
-            quantized = _contour_slots_from_measurements(_cm)
-            _contour_pop = population_from_values(
-                "CONTOUR",
-                population_values_in_span(
-                    "CONTOUR",
-                    (
-                        # the arc length in MEMBERS (the unit table's span is
-                        # [0, 32] members over 8 levels, the same quarter
-                        # count the bin names)
-                        float(_cm["n"]),
-                        float(_cm["mean_theta"]),
-                        float(_cm["circ_var"]),
-                        1.0 if _cm["closed"] else 0.0,
-                        float(_cm["total_turn"]),
-                        float(_cm["corners"]),
-                        float(_cm["chirality"]),
-                    ) + tuple(
-                        # [M60-C / C4] THE POPULATION ABSTAINS TOO, and by the
-                        # channel it already has: `population_values_in_span`
-                        # documents None as "NO MEASUREMENT for this slot" and
-                        # the population then holds uniform activity. The slot
-                        # the sequencer declared ABSENT must not assert a
-                        # continuous zero here, or the coarse channel would say
-                        # "unmeasured" while the graded channel said "flat".
-                        None if is_absent(sq) else float(c)
-                        for sq, c in zip(_cm["seq"], _cm["curv"])
-                    ),
-                ),
-            )
-
-            # alpha must be a live observation anchor: the FIRST MEMBER's
-            # anchor by lowest node id (direction-invariant).
-            first_member_node_id = min(chain)
-            first_member_anchor = inst_det[first_member_node_id].alpha
-
-            _det = Detection(
-                k="Contour", source_layer=1, scale=0,
-                sigma=TypedSignature(
-                    kind="CANONICAL", class_="CONTOUR",
-                    relation="ARC_FRAGMENT",
-                    quantized=quantized,
-                    population=_contour_pop,
-                ),
-                alpha=first_member_anchor,
-                z=min(1.0, len(chain) / 8.0), t=t,
-                rho=(("entity", first_member_anchor, 0, "+"),)
-                    + tuple(("member", member_anchors[i], i, "+") for i in range(len(chain)))
-                    + tuple(("member_node", (inst_nid[chain[i]],), i, "+") for i in range(len(chain))),
-            )
-            # [M60-C / C3] THE ORDER-ALONG-CHAIN RELATION.
-            #
-            # A chain has ONE successor for the chain as a whole: the second
-            # member, after the orientation anchor (which is the FIRST member by
-            # lowest node id). It is O(1) per chain, not O(n^2), and it is the
-            # "this landmark precedes that one" fact the binder cannot otherwise
-            # recover -- the pair relations are all proximity.
-            #
-            # ABSTAIN, never fabricate: if the successor's position is unknown we
-            # store None and the binder emits no successor edge. A broken or
-            # occluded chain simply has no successor, which is the truth about it.
-            #
-            # Units follow EDGE_BOUNDARY_SUCCESSOR's own schema: arc_gap in
-            # WAVELENGTHS (0..1.1) and turn in radians (0..pi/2).
-            _succ = None
-            if len(chain) >= 2 and not closed:
-                _p0 = anchor_positions.get(member_anchors[0])
-                _p1 = anchor_positions.get(member_anchors[1])
-                if _p0 is not None and _p1 is not None:
-                    _wl = max(float(link_radius), 1e-6)
-                    _gap = math.hypot(_p1[0] - _p0[0], _p1[1] - _p0[1]) / _wl
-                    # The turn between the anchor member and its successor, in
-                    # radians, taken AXIAL (mod pi: these are ORIENTATION axes,
-                    # so a half-cycle jump is the SAME axis and has no turn --
-                    # the same rule _contour_turns applies).
-                    _turn = None
-                    if len(bins) >= 2:
-                        _half = n_theta // 2
-                        _d = (bins[1] - bins[0]) % n_theta
-                        if _d > _half:
-                            _d -= n_theta
-                        _turn = float(abs(_d) * (math.pi / n_theta))
-                    _succ = (1, float(_gap), _turn, bool(closed))
-            object.__setattr__(_det, "_chain_successor", _succ)
-            pending.append((_det, pts, closed))
-
-        for comp in components:
-            branch_nodes = sorted(n for n in comp if len(G_c.get(n, ())) > 2)
-
-            if branch_nodes:
-                # [Fix 2] Split at branch points into arms.
-                #
-                # Pre-fix rule deleted the ENTIRE component when any node
-                # branched. Corpus measurement (config C, ETH-80): 648
-                # components / 10,809 nodes discarded this way — a third
-                # of all contour structure, and the sole cause of the
-                # single true zero-CC image (car14-map: closed silhouette
-                # ring, 97 nodes, lattice-staircase degree-3 artefacts).
-                #
-                # Arm = maximal simple path between two branch nodes or
-                # between a branch node and a dead end. Every edge belongs
-                # to exactly one arm; `used` tracks edge membership with
-                # undirected key `(min, max)`.
-                #
-                # Closure detection (self-audit A.1 fix): if the walk
-                # returns to its OWN starting branch node (`curr == bn`),
-                # it has traced a cycle — strip the duplicate terminal
-                # node and emit `closed=True`. If it terminates at a
-                # DIFFERENT branch node (or a dead end), emit
-                # `closed=False`. The pre-audit draft hardcoded
-                # `closed=False` for all branch arms, silently losing
-                # closure information on lollipop components.
-                branch_set = set(branch_nodes)
-                used: Set[Tuple[int, int]] = set()
-                for bn in branch_nodes:
-                    for nb in sorted(G_c.get(bn, ())):
-                        e_key = (min(bn, nb), max(bn, nb))
-                        if e_key in used:
-                            continue
-                        used.add(e_key)
-                        arm = [bn, nb]
-                        prev, curr = bn, nb
-                        while curr not in branch_set:
-                            nxts = [
-                                x for x in G_c.get(curr, ()) if x != prev
-                            ]
-                            if not nxts:
-                                break
-                            nxt = min(nxts)
-                            e2 = (min(curr, nxt), max(curr, nxt))
-                            if e2 in used:
-                                break
-                            used.add(e2)
-                            arm.append(nxt)
-                            prev, curr = curr, nxt
-                        # Closure: only when the walk returned to its OWN
-                        # starting branch node. A walk ending at a
-                        # different branch node is an inter-branch arm
-                        # and is correctly open. A walk ending on a dead
-                        # end or a used edge is also correctly open.
-                        is_closed_arm = (curr == bn)
-                        if is_closed_arm:
-                            # Strip the duplicate terminal node so rho
-                            # carries each node exactly once. The stripped
-                            # arm has >= 3 nodes: a cycle through a
-                            # degree->=3 node traverses >= 2 intermediate
-                            # nodes, so `_emit_chain`'s `len < 2` guard
-                            # is not reached from this path.
-                            arm = arm[:-1]
-                        _emit_chain(arm, closed=is_closed_arm)
-                continue
-
-            # ---- Unbranched component: pre-fix behaviour preserved ----
-            if len(comp) < 2:
-                continue
-
-            degree_one = [n for n in comp if len(G_c.get(n, ())) == 1]
-            if len(degree_one) == 2:
-                # Open chain: walk from the lowest-id endpoint.
-                start = min(degree_one)
-                chain = [start]
-                prev = None
-                current = start
-                for _ in range(len(comp) + 1):
-                    neighbors = [
-                        n for n in G_c.get(current, ()) if n != prev
-                    ]
-                    if not neighbors:
-                        break
-                    nxt = min(neighbors)
-                    if nxt == start:
-                        break
-                    chain.append(nxt)
-                    prev, current = current, nxt
-                closed = False
-            elif len(degree_one) == 0 and all(
-                len(G_c.get(n, ())) == 2 for n in comp
-            ):
-                # Cycle: enter it at its lowest-id node, deterministically.
-                component_sorted = sorted(comp)
-                start = component_sorted[0]
-                neighbors = sorted(G_c[start])
-                current = neighbors[0]
-                chain = [start, current]
-                prev = start
-                for _ in range(len(comp) + 1):
-                    neighbors = [
-                        n for n in G_c.get(current, ()) if n != prev
-                    ]
-                    if not neighbors:
-                        break
-                    nxt = min(neighbors)
-                    if nxt == start:
-                        break
-                    chain.append(nxt)
-                    prev, current = current, nxt
-                closed = True
-            else:
-                # Structurally impossible under connectedness; retained
-                # so a corrupted G_c cannot be silently mislabelled.
-                continue
-
-            _emit_chain(chain, closed=closed)
-
-        # [U20 LEAD 2] One physical contour, one identity.  Where this contour
-        # and a field-spine PEAK_CHAIN are the same contour, the Contour adopts
-        # the chain's canonical anchor; where no chain samples it, the contour
-        # keeps its orientation anchor (the 26% is preserved verbatim).
-        if pending:
-            mapping: Dict[int, Any] = {}
-            if bool(getattr(P, "SPINE_IDENTITY_UNIFIED", True)):
-                chains_geo = []
-                for det in sorted(current_detections.get("PEAK_CHAIN", []),
-                                  key=_detection_sort_key):
-                    pts_k = chain_member_positions(det, anchor_positions)
-                    if len(pts_k) >= 2:
-                        chains_geo.append((det.alpha, pts_k))
-                mapping = canonical_anchor_map(
-                    [(pts_c if pts_c is not None else [], closed_c)
-                     for _det, pts_c, closed_c in pending],
-                    chains_geo,
-                )
-            self._canonical_mapped = len(mapping)
-            for i, (det, _pts, _closed) in enumerate(pending):
-                anchor = mapping.get(i)
-                emitted.append(det if anchor is None
-                               else _retarget_contour(det, anchor))
-        self._emitted_total += len(emitted)
-        return emitted
-
-def _texture_confidence(material: Any, lum_dist: Any) -> float:
-    """[U25 V5] z for a TextureBoundary: material discontinuity attenuated
-    by the luminance distance.  Pure texture (d_contrast/d_ori high, lum_dist
-    ~0) survives; a luminance-explained boundary (lum_dist >= 0.5) scores 0."""
-    _material = min(1.0, max(0.0, float(material)))
-    return _material * (1.0 - min(1.0, float(lum_dist) / 0.5))
-
-
-#: [A4#8] One 8-bit level. The floor keeps math.log finite near black: with
-#: the old +1e-9 the ratio of a 0.5 flank to a black one reached log(5e8) = 20
-#: and the value dominated every other cue.
-_LUM_FLOOR = 1.0 / 255.0
-
-
-def _dlogsf(brighter: Any, darker: Any) -> float:
-    """[U25 V6] Log-ratio of the BRIGHTER to the DARKER flank.
-
-    [A4#8] This is >= 0 by construction -- it is direction-independent BY
-    DESIGN, so it cannot also be signed. The caller therefore has to pick the
-    flanks by luminance (see `_step_field`), not by `lum_diff`'s sign.
-    """
-    return math.log(max(float(brighter), _LUM_FLOOR)
-                    / max(float(darker), _LUM_FLOOR))
-
-
-def _canonical_tolerances(step_c: Any, step_k: Any) -> Tuple[float, float]:
-    """[U25 V8] Per-population canonical-anchor tolerance: half each step."""
-    return (0.5 * float(step_c), 0.5 * float(step_k))
-
-
-def _arm_bearing_clusters(pairs: Any, tol: float) -> List[Any]:
-    """[U25 V9] Angular NMS on the arm candidate list: keep the nearest
-    neighbour per bearing cluster (separation <= tol).  Eliminates the
-    zero wrap-around gap case (wrap-around is merged)."""
-    if not pairs:
-        return []
-    ordered = sorted(pairs, key=lambda p: p[0])
-    clusters: List[List[Any]] = []
-    for p in ordered:
-        if clusters and (p[0] - clusters[-1][-1][0]) <= tol:
-            clusters[-1].append(p)
-        else:
-            clusters.append([p])
-    # wrap-around merge
-    if len(clusters) > 1:
-        last = clusters[-1]
-        first = clusters[0]
-        if (2.0 * math.pi - last[-1][0] + first[0][0]) <= tol:
-            merged = last + first
-            clusters = [merged] + clusters[1:-1]
-    # [A4#6] the key is the DISTANCE (p[3]); p[2] is the instance index.
-    return [min(cl, key=lambda p: p[3]) for cl in clusters]
-
-
-def _hub_order(G: Any, comp: Any) -> List[int]:
-    """[A4#2] Junction-hub CANDIDATES of one component, highest degree first.
-
-    A component may contain several junctions; the caller used to take
-    ``max(comp, key=degree)`` and collapse all but one.  Spatial suppression
-    happens in the lens, AFTER pass-throughs are ruled out (a pass-through must
-    not reserve the position of a real junction).
-    """
-    return sorted(
-        (n for n in comp if len(G.get(n, ())) >= 2),
-        key=lambda n: (-len(G[n]), n),
-    )
-
-
-def _is_pass_through(topo: int, n_ang: int) -> bool:
-    """[U25 V3] A two-arm straight continuation is a pass-through, not a
-    junction (topo 0, n_ang 2)."""
-    return int(topo) == 0 and int(n_ang) == 2
-
-
-def junction_family(topo: int, n_arms: int) -> str:
-    """[U20 LEAD 3] The FAMILY of one JunctionLens candidate.
-
-    The topo classes are JunctionLens' own hand-written classifier (see the
-    `topo` assignment below); this function only NAMES the family, so the
-    decision is one lookup instead of a second classifier.
-
-    Families (each a node kind with its own presence condition):
-
-    ======  ==========================================================
-    Corner  exactly two boundary arms meet at a non-collinear angle
-            (the boundary turns; nothing continues through)
-    T       exactly three arms meet and one PAIR is collinear: one
-            boundary continues through, a third terminates against it
-    Y       exactly three arms meet, no pair collinear, every gap
-            <= pi: three boundary segments meet at a common point
-    ======  ==========================================================
-
-    Residual "Junction" (kept, aliased) covers the geometries the three
-    families do not describe: the two-arm continuation (topo 0, a straight
-    boundary with no junction at all), the four-arm crossing (topo 4), the
-    five-plus star (topo 5) and the reflex three-arm figure (topo 6, all
-    three arms inside one half-plane -- a crow's foot, not a Y).
-    """
-    t = int(topo)
-    if n_arms == 2 and t == 1:
-        return "Corner"
-    if n_arms == 3 and t == 2:
-        return "T"
-    if n_arms == 3 and t == 3:
-        return "Y"
-    return JUNCTION_RESIDUAL_KIND
-
-
-def _junction_percentile(values: List[float], q: float) -> float:
-    """Deterministic q-th percentile (linear interp); transplanted from the
-    deleted binder's soft channel gate so JunctionLens keeps gating its
-    pattern edges identically without the binder."""
-    if not values:
-        return 0.0
-    s = sorted(values)
-    if len(s) == 1:
-        return float(s[0])
-    idx = q * (len(s) - 1)
-    lo = int(math.floor(idx))
-    hi = int(math.ceil(idx))
-    if lo == hi:
-        return float(s[lo])
-    return float(s[lo] + (s[hi] - s[lo]) * (idx - lo))
-
-
-def _junction_soft_gate_weight(norm_sig: float, threshold: float,
-                               band: float, noise_floor: float) -> float:
-    """Graded weight in [0,1] rising smoothly across a band around
-    `threshold` (deleted binder's `_soft_gate_weight`, transplanted)."""
-    if norm_sig <= 0.0:
-        return 0.0
-    if norm_sig <= threshold - band:
-        w = 0.0
-    elif norm_sig >= threshold + band:
-        w = 1.0
+                pool_phase[it][isf] = pool[it][isf]
+
+    th = np.asarray(bank.theta, dtype=np.float64)
+    sig = float(P.GABOR_COMPLEX_POOL_SIGMA_THETA)
+    if sig <= 0:
+        W = np.eye(nt)
     else:
-        w = (norm_sig - (threshold - band)) / (2.0 * band) if band > 0.0 else 1.0
-    return clamp(w, 0.0, 1.0)
+        d = np.abs(th[:, None] - th[None, :]) % math.pi
+        d = np.minimum(d, math.pi - d)
+        W = np.exp(-0.5 * (d / sig) ** 2)
+        W /= (W.sum(axis=1, keepdims=True) + _TINY)
 
+    norm_wt, norm_ws = _norm_weights(bank)
 
-def _junction_candidate_key_bytes(key) -> bytes:
-    return serialize_tuple([serialize_value(v) for v in key])
+    # [B18] Surround sigma derived from the bank's own RF geometry (pixels).
+    rf_sigmas = [math.sqrt(max(np.trace(_envelope_cov(env[it, isf])) / 2.0, 1.0))
+                 for it in range(nt) for isf in range(nsf)]
+    surround_sigma = P.B18_SURROUND_RATIO * float(np.median(rf_sigmas))
 
+    c = dict(key=key, gain=gain, pool=pool, pool_phase=pool_phase, kvec=kvec,
+             theta_w=W, valid_sf=(np.asarray(bank.sf) > 0), env=env,
+             norm_wt=norm_wt, norm_ws=norm_ws, surround_sigma=surround_sigma)
+    _B1_PREP_CACHE[key] = c
+    return c
 
-class JunctionLens(HigherLens):
-    """B.7 + B21 — V2 junctions over Orientation segments.
+def compute_responses_b1(bank, img, conv2d=None):
+    """[B.1] Run the bank and apply B18's contrast gain control.
 
-    Builds an instance-level spatial graph of Orientation detections,
-    gated by pattern-level ORIENTATION_BEND/JUNCTION edges. Computes
-    a rotation-invariant shape descriptor (topology + canonical gaps)
-    anchored by the absolute reference angle of the canonical arm,
-    with arm support, arm sharpness, and pairwise angle distribution (arity 19).
+    Returns the base Gabor populations plus the gain-normalised energy map
+    `Eg_local` (precomputed once per image so `b1_region_signature` never
+    re-divides the whole image per region) and the ON/OFF gain-controlled maps.
+    `on_v1_local + off_v1_local == complex_local` exactly, because the noise
+    floor and `keep` factor are applied to both branches.
     """
+    conv2d = conv2d or _conv2d
+    prep = _prepare_bank_b1(bank)
+    nt, nsf, nph = bank.kernels.shape[:3]
+    h, w = img.shape
 
-    def __init__(self) -> None:
-        super().__init__()
-        # [Build G] Local ORIENTATION_BEND / ORIENTATION_JUNCTION channel
-        # state (the deleted binder's homeostatic gate, transplanted so
-        # this lens keeps its pattern-edge gate without the binder).
-        self._pattern_channels: Dict[str, Dict[str, Any]] = {}
-        self._pattern_steps_done: int = 0
-        self._pattern_key_cache: Dict[int, Tuple[Any, ...]] = {}
+    simple = np.zeros((nt, nsf, nph, h, w), dtype=np.float32)
+    for it in range(nt):
+        for isf in range(nsf):
+            for ip in range(nph):
+                simple[it, isf, ip] = conv2d(img, bank.kernels[it, isf, ip])
 
-    def _spine_classes(self) -> Tuple[str, ...]:
-        if getattr(P, "ORIENTATION_SPINE_WIRED", True):
-            base = ("ORIENTATION", "ORIENTATION_POL", "ORIENTATION_GABOR")
+    E = np.hypot(simple[:, :, 0], simple[:, :, 1]).astype(np.float32)
+    phase = np.arctan2(simple[:, :, 1], simple[:, :, 0]).astype(np.float32)
+
+    # Local energy: spatially pooled (broader than the carrier) BEFORE gain control.
+    E_sp = np.empty_like(E)
+    for it in range(nt):
+        for isf in range(nsf):
+            ry, rx = prep["pool"][it][isf].shape
+            p = np.pad(E[it, isf][None].astype(np.float64),
+                       ((0, 0), (ry // 2, ry // 2), (rx // 2, rx // 2)), mode="reflect")
+            E_sp[it, isf] = fftconvolve(p, prep["pool"][it][isf][None],
+                                        mode="valid", axes=(1, 2))[0]
+
+    # --- [B18] Contrast gain control (replaces the old Heeger denom) --------
+    gain = prep["gain"][:, :, None, None] + _TINY
+
+    # 1. Noise floor, applied to the numerator AND to ON/OFF, so
+    #    on_loc + off_loc == E_loc stays EXACT.
+    E_c = np.maximum(E_sp - P.B18_NOISE_FLOOR * gain, 0.0)
+    keep = E_c / (E_sp + _TINY)                       # in [0, 1]
+
+    # B3c's V1 ON/OFF block lands later; derive ON/OFF from E_c using the
+    # quadrature pair. [B18 NOTE] explicit locals check, not dir().
+    s0 = simple[:, :, 0]
+    on_c = ((E_c + s0 * keep) * 0.5).astype(np.float32)
+    off_c = ((E_c - s0 * keep) * 0.5).astype(np.float32)
+
+    # 2. Center pool: shared across theta/sf (competition, NOT blurring).
+    Eg_c = E_c / gain
+    pool_c = np.einsum("ij,jsyx->isyx", prep["norm_wt"], Eg_c, optimize=True)
+    pool_c = np.einsum("ij,ajyx->aiyx", prep["norm_ws"], pool_c, optimize=True)
+
+    # 3. Spatial surround: broad local contrast energy (center-surround).
+    surround = _gaussian_filter_sf(Eg_c.mean(axis=(0, 1)),
+                                   sigma=prep["surround_sigma"], mode="reflect")
+
+    denom = (P.B18_SIGMA0 + P.B18_W_CENTER * pool_c
+             + P.B18_W_SURROUND * surround[None, None]).astype(np.float32)
+
+    E_loc, on_loc, off_loc = E_c / denom, on_c / denom, off_c / denom
+    Eg_local = E_loc / gain
+
+    return {"simple": simple, "complex": E, "complex_local": E_loc, "phase": phase,
+            "Eg_local": Eg_local, "on_v1_local": on_loc, "off_v1_local": off_loc}
+
+def b1_schema(nt, nsf):
+    """B1's slot schema for a (nt, nsf) bank. 433 slots at (12, 5).
+
+    Bug J fix: weight constants are part of the cache key.
+
+    [O1] THE SLOT LAYOUT COMES FROM THE REGISTRY.  The names, spans and
+    periods of the 433 slots are declared once, in
+    core.registries.b1_slot_layout -- the class' unit table.  This
+    function only attaches the WEIGHTS, which are the writer's business.
+    The two used to be separate copies of the same list, which is how the
+    ORIENTATION_RICH_CONTENT projection came to compare a phase slot as
+    if it spanned 1.0 when it spans 2*pi.
+    """
+    key = (nt, nsf, _B1_W_BASE, _B1_W_HIST, _B1_W_PHASE, _B1_W_SURROUND,
+           _B1_W_SP_HIST, _B1_W_SP_NONHIST, _B1_W_Q_PHASE_DIFF,
+           _B1_W_Q_THETA_DIFF, _B1_W_ONOFF_SUBBIN, _B1_W_SF_CURV)
+    if key in _B1_SCHEMA_CACHE:
+        return _B1_SCHEMA_CACHE[key]
+
+    # Per-slot weights derived from block targets
+    n_base = 15
+    w_base = _B1_W_BASE / n_base
+
+    n_hist = nt * nsf
+    w_hist = _B1_W_HIST / (3 * n_hist)
+
+    # Phase block: 33 value slots (Flag 2 fix: validity flags deleted)
+    n_phase = 33
+    w_phase = _B1_W_PHASE / n_phase
+
+    n_surround = 6 + nt * 2
+    w_surround = _B1_W_SURROUND / n_surround
+
+    n_sp_hist = nt * 3
+    w_sp_hist = _B1_W_SP_HIST / (4 * n_sp_hist)
+
+    # Bug A fix: phase_rel dropped (sub-pixel drift). Pairwise diffs suffice.
+    n_sp_nonhist = 5  # theta_rel, nonempty, R, dtheta, dlogsf
+    w_sp_nonhist = _B1_W_SP_NONHIST / (4 * n_sp_nonhist)
+
+    w_q_phase_diff = _B1_W_Q_PHASE_DIFF / 4
+    w_q_theta_diff = _B1_W_Q_THETA_DIFF / 2
+    w_onoff_subbin = _B1_W_ONOFF_SUBBIN / 4
+
+    _BLOCK_WEIGHT = {
+        "base": w_base,
+        "hist": w_hist,
+        "phase": w_phase,
+        "surround": w_surround,
+        "sp_hist": w_sp_hist,
+        "sp_nonhist": w_sp_nonhist,
+        "q_phase_diff": w_q_phase_diff,
+        "q_theta_diff": w_q_theta_diff,
+        "onoff_subbin": w_onoff_subbin,
+        "sf_curv": _B1_W_SF_CURV,
+    }
+
+    S = []
+    for (name, lo, hi, period, block) in b1_slot_layout(nt, nsf):
+        w = _BLOCK_WEIGHT[block]
+        if name == "is_2d_peak":
+            # C4 fix: low weight
+            w = 0.1 * w
+        S.append((name, lo, hi, period, w))
+
+    if len(S) != 433 and (nt, nsf) == (12, 5):
+        raise AssertionError(f"B1 schema has {len(S)} slots, expected 433")
+    _B1_SCHEMA_CACHE[key] = S
+    return S
+
+def b1_class_name(nt, nsf):
+    """A2 FIX: Shape-dependent class name prevents registry collision."""
+    return f"ORIENTATION_RICH_{nt}_{nsf}"
+
+_B4_REGISTERED_KEYS = set()
+
+_B4_W_TEXTURE_RICH = 3.0
+
+def b4_class_name(nt, nsf):
+    """A2 FIX: Shape-dependent class name prevents registry collision."""
+    return f"TEXTURE_RICH_{nt}_{nsf}"
+
+def b4_n_slots(nt, nsf):
+    """4*nt*nsf + 4.
+
+    Per (theta, sf) cell: autocorrelation peak, normalised period, and
+    relative direction (3), plus the cross-channel covariance with the next
+    theta bin (1). Then the FOUR invariant globals, in order: [-4] mean
+    orientation concentration, [-3] log-sf centroid, [-2] roughness (variance
+    of the theta x sf marginal), [-1] contrast-normalised energy. Note [-2]
+    is roughness and [-1] is contrast energy -- NOT the old TEXTURE 2-vector.
+    """
+    return 4 * nt * nsf + 4
+
+
+def b4_population_axes(nt: int, nsf: int):
+    """[O3] TEXTURE_RICH's graded population: the WINDOW DISTRIBUTION.
+
+    The class' bins are per-cell second-order scalars measured on the window
+    MEAN of the energy map.  The graded population must not repeat that
+    collapse: it is the window's own DISTRIBUTION over orientation and scale,
+
+      theta_marginal   nt bins -- the energy each orientation carries,
+      sf_marginal      nsf bins -- the energy each scale carries,
+      joint            nt*nsf bins -- the full (theta, sf) distribution.
+
+    A distribution, not a tuning bump: the activity on an axis IS the
+    measured mass in that bin, so `axis_similarity` (a Pearson correlation
+    against the uniform null) compares the SHAPE of two windows' content.
+    Measured on synthetic probes (diagnostics/o3_texture_population.py):
+    two identical half-tones -> 1.000; a half-tone and the same texture at
+    a different period -> 0.558; a bar and a half-tone -> 0.339 (the bins
+    path scores the same pair 0.712), so the distribution adds a real
+    distinction the per-cell scalars averaged away.
+
+    The theta axis is declared LINEAR on purpose: population similarity is a
+    correlation over ordered bins and does not read the circular flag, and
+    the class has no registered circular cycle at nt, so declaring it
+    circular would claim a wrap convention the bins path does not have.
+    """
+    return (
+        PopAxis("theta_marginal", int(nt), circular=False),
+        PopAxis("sf_marginal", int(nsf), circular=False),
+        PopAxis("joint", int(nt) * int(nsf), circular=False),
+    )
+
+
+def b1_population_axes(nt: int, nsf: int):
+    """[O3] ORIENTATION_RICH's graded population: the window's own DISTRIBUTION
+    over (theta, sf), not a tuning bump or the per-cell scalars the bins were
+    measured on.
+
+    theta_marginal   nt bins   -- energy each orientation carries
+    sf_marginal      nsf bins   -- energy each scale carries
+    joint            nt*nsf bins -- full (theta, sf) distribution
+
+    A distribution, not a tuning bump: the activity on an axis IS the
+    measured mass in that bin, so axis_similarity (a Pearson correlation
+    against the uniform null) compares the SHAPE of two windows' content.
+    Measured on synthetic probes: two identical half-tones -> 1.000; a
+    half-tone and the same texture at a different period -> 0.558; a bar
+    and a half-tone -> 0.339 (the bins path scores the same pair 0.712),
+    so the distribution adds a real distinction the per-cell scalars
+    averaged away.
+
+    The theta axis is declared LINEAR on purpose: population similarity is a
+    correlation over ordered bins and does not read the circular flag, and
+    the class has no registered circular cycle at nt, so declaring it
+    circular would claim a wrap convention the bins path does not have.
+    """
+    return (
+        PopAxis("theta_marginal", int(nt), circular=False),
+        PopAxis("sf_marginal", int(nsf), circular=False),
+        PopAxis("joint", int(nt) * int(nsf), circular=False),
+    )
+
+def b4_register(bank):
+    """Register TEXTURE_RICH_{nt}_{nsf} into CONSTITUTIONAL_RANGES /
+    _B1_SLOT_WEIGHTS_BY_CLASS / SLOT_WEIGHT_PRIORS. Returns the arity.
+
+    [Tree bridge] Same lesson as b1_register: this tree's similarity stack
+    resolves weights through SLOT_WEIGHT_PRIORS (resolve_slot_weights), and
+    get_similarity_ranges returns None for an unregistered class, which
+    makes _similarity_gaussian return 0.0 outright -- the exact silent-zero
+    failure b1_reset warns about. All THREE maps are therefore written.
+
+    Writes unconditionally rather than early-returning on the key, for the
+    same reason b1_register does: an early return skips re-registration when
+    something else has popped the range, and the class then compares as 0.0
+    forever. The key is still maintained so b1_reset's B4 sweep stays the
+    single reset path.
+
+    [O3] The class also gets a GRADED POPULATION LAYOUT: the window's own
+    distribution over (theta, sf), not a tuning bump and not the window mean
+    the per-cell scalars were measured on (see b4_population_axes).  The
+    layout is keyed by the shape-dependent class name, so two bank shapes
+    never share an axis list.
+
+    Every slot carries range 1.0, so sigma = 1/3 uniformly and the prior is
+    uniform. Only relative proportions are read (both kernels divide by the
+    weight sum), so the uniform prior is scale-invariant.
+    """
+    nt, nsf = len(bank.theta), len(bank.sf)
+    cls_name = b4_class_name(nt, nsf)
+    n_slots = b4_n_slots(nt, nsf)
+    CONSTITUTIONAL_RANGES[cls_name] = [1.0] * n_slots
+    POPULATION_AXES[cls_name] = b4_population_axes(nt, nsf)
+    w = [1.0 / n_slots] * n_slots
+    _B1_SLOT_WEIGHTS_BY_CLASS[cls_name] = w
+    SLOT_WEIGHT_PRIORS[cls_name] = tuple(w)
+    _B4_REGISTERED_KEYS.add((nt, nsf, float(_B4_W_TEXTURE_RICH)))
+    return n_slots
+
+def b1_register_content(nt: int, nsf: int) -> None:
+    """[O1] Register the two RICH CONTENT projections.
+
+    ORIENTATION_RICH_CONTENT is the FIRST 60 slots of ORIENTATION_RICH (the
+    marginals the content tier reads) and TEXTURE_RICH_CONTENT is the LAST
+    4 slots of TEXTURE_RICH (the invariant globals).  Both classes' ranges
+    and weights are derived from the SAME unit table the writer uses, so a
+    phase slot that spans 2*pi is compared as a 2*pi slot.
+
+    b1_reset used to POP these classes and never restore them: after a
+    reset the content tier had no range entry, get_similarity_ranges
+    returned None, and every content comparison scored 0.0 -- the exact
+    silent-zero failure the comment above warns about.
+    """
+    S = b1_schema(nt, nsf)
+    n_marg = min(len(S), int(getattr(P, "ORIENTATION_RICH_MARGINAL_BINS", 60)))
+    w_marg = [w for (_n, _lo, _hi, _p, w) in S[:n_marg]]
+    tot = sum(w_marg)
+    if tot <= 0.0:
+        w_marg = [1.0] * n_marg
+        tot = float(n_marg)
+    CONSTITUTIONAL_RANGES["ORIENTATION_RICH_CONTENT"] = tuple(
+        hi - lo for (_n, lo, hi, _p, _w) in S[:n_marg])
+    _B1_SLOT_WEIGHTS_BY_CLASS["ORIENTATION_RICH_CONTENT"] = [
+        w / tot for w in w_marg]
+    SLOT_WEIGHT_PRIORS["ORIENTATION_RICH_CONTENT"] = tuple(w / tot for w in w_marg)
+
+    b4_cls = b4_class_name(nt, nsf)
+    n_b4 = b4_n_slots(nt, nsf)
+    CONSTITUTIONAL_RANGES["TEXTURE_RICH_CONTENT"] = (1.0,) * 4
+    w4 = [1.0 / 4.0] * 4
+    _B1_SLOT_WEIGHTS_BY_CLASS["TEXTURE_RICH_CONTENT"] = w4
+    SLOT_WEIGHT_PRIORS["TEXTURE_RICH_CONTENT"] = tuple(w4)
+
+
+def b1_reset():
+    """C6 fix: clear all B1 global state. Call between tests.
+
+    [AUDIT #5 FIX] MUST also clear the B4 registry and pop every
+    TEXTURE_RICH_* range. Without this, b4_register() early-returns after a
+    reset, TEXTURE_RICH has no CONSTITUTIONAL_RANGES entry, and every
+    Gabor-path texture comparison silently returns similarity 0.0.
+
+    [O1] THE RESET MUST RE-REGISTER, NOT UNREGISTER.  It used to pop the
+    two rich CONTENT classes and leave them popped, so after any reset the
+    content tier compared as 0.0 forever.  The content classes are now
+    re-registered from the unit table by b1_register_content().
+    """
+    global _B1_SLOT_WEIGHTS_BY_CLASS, _B1_SCHEMA_CACHE
+    for class_name in list(_B1_SLOT_WEIGHTS_BY_CLASS):
+        CONSTITUTIONAL_RANGES.pop(class_name, None)
+        CIRCULAR_CYCLE_LENGTHS.pop(class_name, None)
+        SLOT_WEIGHT_PRIORS.pop(class_name, None)
+    _B1_SLOT_WEIGHTS_BY_CLASS.clear()
+    _B1_SCHEMA_CACHE.clear()
+    _B1_PREP_CACHE.clear()
+    # [AUDIT #5 FIX] B4 state is a SEPARATE registry keyed by (nt, nsf, W).
+    # Also clear the content-tier rich schemas that were registered directly
+    # in primitives.py (not via b1_register): ORIENTATION_RICH_CONTENT and
+    # TEXTURE_RICH_CONTENT. Without this, they survive the reset while their
+    # weight priors are gone, causing get_slot_weights to return None and
+    # silent-zero similarity for the rich content tier.
+    for cn in [k for k in CONSTITUTIONAL_RANGES if k.startswith("TEXTURE_RICH_") or k.startswith("ORIENTATION_RICH_")]:
+        CONSTITUTIONAL_RANGES.pop(cn, None)
+        _B1_SLOT_WEIGHTS_BY_CLASS.pop(cn, None)
+        SLOT_WEIGHT_PRIORS.pop(cn, None)
+    _b4_keys = globals().get("_B4_REGISTERED_KEYS")
+    if _b4_keys is not None:
+        _b4_keys.clear()
+    # [O1] Restore the content projections from the unit table.
+    b1_register_content(GABOR_NT, GABOR_NSF)
+
+def b1_register(bank):
+    """Register B1 schema into CONSTITUTIONAL_RANGES / CIRCULAR_CYCLE_LENGTHS
+    / SLOT_WEIGHT_PRIORS.
+
+    Always writes unconditionally. b1_schema is cached (O(1) on hit);
+    b1_register itself is O(n) per call over the slot list, but is
+    invoked once per image rather than once per region, so the
+    bookkeeping is negligible. This closes the staleness bug where
+    mutating and reverting weight constants would skip re-registration.
+
+    [Tree bridge] The blueprint wrote only `_B1_SLOT_WEIGHTS_BY_CLASS`;
+    this tree's similarity stack reads SLOT_WEIGHT_PRIORS via
+    get_slot_weights(), so we write both (identical normalised priors).
+    """
+    shape = (len(bank.theta), len(bank.sf))
+    nt, nsf = shape
+    S = b1_schema(nt, nsf)
+    class_name = b1_class_name(nt, nsf)
+    CONSTITUTIONAL_RANGES[class_name] = [hi - lo for (_, lo, hi, _, _) in S]
+    # [O3] ORIENTATION_RICH's graded population: the window's own
+    # distribution over (theta, sf), not per-cell scalars. Registered here
+    # so the similarity kernel can read POPULATION_AXES for this class.
+    POPULATION_AXES[class_name] = b1_population_axes(nt, nsf)
+    # [ROUND 10 / ITEM F] RADIAN-PERIOD CONVENTION. A rich slot's range is
+    # `hi - lo` in the slot's OWN units (radians) and spans exactly ONE full
+    # period, so the circular cycle equals the range here -- NOT the N/2
+    # integer-bin convention used by the quantized classes. The verifier is
+    # unit-aware (`_is_radian_period_class`) and is re-run below so this
+    # runtime registration is checked, not just the boot-time registry.
+    _cycles = {i: p for i, (_, _, _, p, _) in enumerate(S) if p}
+    CIRCULAR_CYCLE_LENGTHS[class_name] = _cycles
+    if _cycles:
+        _verify_circular_ranges(
+            {class_name: CONSTITUTIONAL_RANGES[class_name]},
+            {class_name: _cycles},
+            set(),
+        )
+    # Flag 1 fix: normalize weights to sum to 1.0 per class
+    w_list = [w for (_, _, _, _, w) in S]
+    total_w = sum(w_list)
+    norm = [w / total_w for w in w_list]
+    _B1_SLOT_WEIGHTS_BY_CLASS[class_name] = norm
+    SLOT_WEIGHT_PRIORS[class_name] = tuple(norm)
+    # [O1] The content projections are slices of this class' own unit
+    # table, so they are registered here too -- with the same spans and
+    # the same weights, not a flat 1.0 per slot.
+    b1_register_content(nt, nsf)
+    return len(S)
+
+def _compute_histogram(Eg, it_d, isf_d, nt_bins, nsf_bins, n_sf_bins=None):
+    """Dominant-peak-aligned histogram: 12 theta bins x (2*half_sf+1) sf slots,
+    L2-normalised, clamped to B1_HIST_CLAMP, re-normalised, floored at 0."""
+    if n_sf_bins is None:
+        n_sf_bins = nsf_bins
+    Eg_rolled = np.roll(Eg, -it_d, axis=0)
+    half_sf = n_sf_bins // 2
+    hist = []
+    for i_off in range(nt_bins):
+        for j_off in range(-half_sf, half_sf + 1):
+            isf_h = isf_d + j_off
+            if 0 <= isf_h < nsf_bins:
+                hist.append(float(Eg_rolled[i_off, isf_h]))
+            else:
+                hist.append(0.0)
+
+    hist_arr = np.array(hist, dtype=np.float64)
+    norm = np.linalg.norm(hist_arr)
+    if norm > _TINY:
+        hist_arr /= norm
+    hist_arr = np.minimum(hist_arr, float(P.B1_HIST_CLAMP))
+    norm = np.linalg.norm(hist_arr)
+    if norm > _TINY:
+        hist_arr /= norm
+    return [float(min(max(v, 0.0), 1.0)) for v in hist_arr]
+
+def _compute_phase_stats(F, it, isf, y0, y1, x0, x1, prep, location=None):
+    """(ph_mean, phase_R, phase_skew) from the anisotropic phase pool."""
+    H, W = F["simple"].shape[3:]
+    if location is not None:
+        yc, xc = location
+    else:
+        Ec = F["complex_local"][it, isf, y0:y1, x0:x1]
+        if Ec.size == 0:
+            return 0.0, 0.0, 0.0
+        py, px = np.unravel_index(int(np.argmax(Ec)), Ec.shape)
+        yc, xc = y0 + int(py), x0 + int(px)
+
+    kern = prep["pool_phase"][it][isf]
+    ry, rx = kern.shape[0] // 2, kern.shape[1] // 2
+    ya, yb = max(0, yc - ry), min(H, yc + ry + 1)
+    xa, xb = max(0, xc - rx), min(W, xc + rx + 1)
+
+    g = kern[ya - (yc - ry): yb - (yc - ry), xa - (xc - rx): xb - (xc - rx)]
+    sp = F["simple"][it, isf]
+    s0p = sp[0, ya:yb, xa:xb].astype(np.float64)
+    s1p = sp[1, ya:yb, xa:xb].astype(np.float64)
+    zp = s0p + 1j * s1p
+    ap = np.abs(zp)
+
+    gz = (g * zp).sum()
+    ga = (g * ap).sum()
+
+    if ga > _TINY and abs(gz) > _TINY:
+        ph_mean = float(np.angle(gz))
+        phase_R = min(abs(gz) / ga, 1.0)
+        wgt = g * ap
+        wgt_sum = wgt.sum()
+        if wgt_sum > _TINY:
+            third_moment = (wgt * np.exp(1j * 3 * (np.angle(zp) - ph_mean))).sum() / wgt_sum
+            phase_skew = float(abs(third_moment))
         else:
-            base = ("ORIENTATION", "ORIENTATION_POL")
-        extra = tuple(cls for _lens, cls in
-                      (getattr(P, "ORIENTATION_SPINE_EXTRA", ()) or ()))
-        return tuple(base) + extra
+            phase_skew = 0.0
+        return ph_mean, phase_R, phase_skew
+    return 0.0, 0.0, 0.0
 
-    def _canonical_pair_key(self, cg: Any, u: int, v: int) -> Tuple[Any, ...]:
-        table = getattr(cg, "_pattern_node_id_by_key", None) or {}
+def _compute_simple_flag(F, it, isf, y0, y1, x0, x1, prep):
+    """Complex-cell -> simple-cell dominance in [0, 1]."""
+    H, W = F["simple"].shape[3:]
+    Ec = F["complex_local"][it, isf, y0:y1, x0:x1]
+    if Ec.size == 0:
+        return 0.0
+    py, px = np.unravel_index(int(np.argmax(Ec)), Ec.shape)
+    yc, xc = y0 + int(py), x0 + int(px)
 
-        def node_key(nid: int):
-            got = self._pattern_key_cache.get(int(nid))
-            if got is not None:
-                return got
-            key = (str(nid),)
-            for k, n in table.items():
-                if int(n) == int(nid):
-                    key = (str(k[0]), bytes(k[1]))
-                    break
-            self._pattern_key_cache[int(nid)] = key
-            return key
+    kern = prep["pool_phase"][it][isf]
+    ry, rx = kern.shape[0] // 2, kern.shape[1] // 2
+    ya, yb = max(0, yc - ry), min(H, yc + ry + 1)
+    xa, xb = max(0, xc - rx), min(W, xc + rx + 1)
 
-        a, b = node_key(u), node_key(v)
-        return (a, b) if a <= b else (b, a)
+    g = kern[ya - (yc - ry): yb - (yc - ry), xa - (xc - rx): xb - (xc - rx)]
+    sp = F["simple"][it, isf]
+    s0p = sp[0, ya:yb, xa:xb].astype(np.float64)
+    ap = np.abs(s0p + 1j * sp[1, ya:yb, xa:xb].astype(np.float64))
+    ga = (g * ap).sum()
+    if ga > _TINY:
+        return min(float((g * np.abs(s0p)).sum() / ga), 1.0)
+    return 0.0
 
-    def _pattern_channel_gate(self, name: str, candidates, cg: Any, t: int,
-                              first_step: bool) -> List[Tuple[int, int]]:
-        """One bend/junction channel's gate: cap, soft/hard threshold with
-        hysteresis, M_prev bookkeeping and the homeostatic update --
-        the deleted binder's `_channel_process` restricted to presence
-        (this lens only ever read WHICH pairs were emitted)."""
-        cap = 9712
-        if len(candidates) > cap:
-            from heapq import nlargest
-            candidates = nlargest(
-                cap, candidates,
-                key=lambda c: (c[2], bytes(
-                    255 - b for b in _junction_candidate_key_bytes(
-                        self._canonical_pair_key(cg, c[0], c[1])))))
-        st = self._pattern_channels.get(name)
-        if st is None:
-            st = {"theta": float(P.THETA_CHANNEL_BASE_INIT), "r_bar": 0.0,
-                  "C": 0.0, "F": 0.0, "M_prev": {}, "last_seen": {}}
-            self._pattern_channels[name] = st
-        max_sig = max((c[2] for c in candidates), default=0.0)
-        passing: List[Tuple[int, int]] = []
-        if max_sig > 0.0:
-            theta_eff = clamp(
-                st["theta"] - P.ETA_CTX_CHANNEL * st["C"]
-                + P.ETA_FAT_CHANNEL * st["F"],
-                P.THETA_ACT_FLOOR, P.THETA_ACT_MAX)
-            soft = bool(getattr(P, "FE_SOFT_CHANNEL_GATE", False))
-            band = float(getattr(P, "FE_SOFT_GATE_BAND", 0.10))
-            noise_floor = float(getattr(P, "FE_SOFT_GATE_NOISE_FLOOR", 0.05))
-            norm_denom = max_sig
-            if soft:
-                norm_denom = _junction_percentile(
-                    [c[2] for c in candidates],
-                    float(getattr(P, "FE_SOFT_GATE_PERCENTILE", 0.95)))
-                if norm_denom <= 0.0:
-                    norm_denom = max_sig
-            centre_shift = float(getattr(P, "FE_SOFT_GATE_CENTRE_SHIFT", 0.0))
-            M_prev: Dict[bytes, float] = st["M_prev"]
-            passing_weights: Dict[bytes, float] = {}
-            for a_id, b_id, signal, key in candidates:
-                key_b = _junction_candidate_key_bytes(key)
-                norm_sig = signal / norm_denom if norm_denom > 0.0 else 0.0
-                if first_step:
-                    threshold = theta_eff
-                else:
-                    prev = M_prev.get(key_b, 0.0)
-                    threshold = theta_eff + P.DELTA_CHANNEL_HYST * (1 - 2 * prev)
-                if soft:
-                    w = _junction_soft_gate_weight(
-                        norm_sig, threshold + centre_shift, band, noise_floor)
-                    if w >= noise_floor:
-                        passing.append((a_id, b_id))
-                        passing_weights[key_b] = w
-                else:
-                    if norm_sig >= threshold:
-                        passing.append((a_id, b_id))
-                        passing_weights[key_b] = 1.0
-            new_M_prev = dict(M_prev)
-            for _a, _b, _s, key in candidates:
-                key_b = _junction_candidate_key_bytes(key)
-                new_M_prev[key_b] = passing_weights.get(key_b, 0.0)
-                st["last_seen"][key_b] = t
-            if len(new_M_prev) > 50_000:
-                to_drop = len(new_M_prev) - 25_000
-                ordered = sorted(new_M_prev.keys(),
-                                 key=lambda k: (st["last_seen"].get(k, -1), k))
-                for k in ordered[:to_drop]:
-                    new_M_prev.pop(k, None)
-                    st["last_seen"].pop(k, None)
-            st["M_prev"] = new_M_prev
-        emitted = len(passing)
-        n_active = len(candidates)
-        r = emitted / (n_active + P.EPSILON) if n_active > 0 else 0.0
-        st["r_bar"] = (1.0 - P.KAPPA_R_CHANNEL) * st["r_bar"] + P.KAPPA_R_CHANNEL * r
-        st["theta"] = clamp(
-            st["theta"] + P.KAPPA_CHANNEL_THETA * (st["r_bar"] - P.RHO_CHANNEL_TARGET),
-            P.THETA_CHANNEL_MIN, P.THETA_CHANNEL_MAX)
-        had = 1.0 if emitted > 0 else 0.0
-        st["C"] = (1.0 - P.KAPPA_C_CHANNEL) * st["C"] + P.KAPPA_C_CHANNEL * had
-        st["F"] = P.BETA_F_CHANNEL * st["F"] + (1.0 - P.BETA_F_CHANNEL) * had
-        return passing
+def _compute_subbin(F, it, isf, y0, y1, x0, x1, yc, xc, prep, sf_arr):
+    """A1 FIX: uses sf_arr[isf] instead of gain. Computes dtheta/dlogsf."""
+    # Self-audit fix: clamp yc, xc to image bounds
+    H, W = F["simple"].shape[3:]
+    yc = max(0, min(H - 1, yc))
+    xc = max(0, min(W - 1, xc))
 
-    def _local_pattern_edges(self, concept_graph: Any, orient_dets, det_to_nid,
-                             anchor_positions, extraction_scale, t) -> Set[Tuple[int, int]]:
-        """Bend/junction pattern pairs computed locally (Build G).
+    sx_px = P.GABOR_SIGMA_X_FRAC / max(float(sf_arr[isf]), _TINY)
+    sy_px = sx_px / P.GABOR_ASPECT
+    ry = int(round(1.5 * sy_px))
+    rx = int(round(1.5 * sx_px))
+    ya, yb = max(0, yc - ry), min(H, yc + ry + 1)
+    xa, xb = max(0, xc - rx), min(W, xc + rx + 1)
 
-        Replicates the deleted binder's `_run_orientation_angle_relation`
-        candidate generation + channel gate, restricted to the pairs this
-        lens can use.  Returns empty when the binder's own early returns
-        would have fired (no positions / <2 anchors / no scale)."""
-        if not anchor_positions or len(anchor_positions) < 2:
-            return set()
-        if extraction_scale <= 0.0:
-            return set()
-        spine_classes = self._spine_classes()
-        rep: Dict[Any, Any] = {}
-        rep_idx: Dict[Any, int] = {}
-        for i, d in enumerate(orient_dets):
-            if d.sigma.class_ not in spine_classes:
-                continue
-            if d.alpha not in anchor_positions:
-                continue
-            if d.alpha not in rep:
-                rep[d.alpha] = d
-                rep_idx[d.alpha] = i
-        anchors = sorted(rep.keys(), key=serialize_value)
-        if len(anchors) < 2:
-            return set()
-        if len(anchors) > 4096:
-            anchors = anchors[:4096]
-        tau_gap = P.ORIENTATION_ANGLE_RELATION_KAPPA * extraction_scale
-        sigma_theta = P.ORIENTATION_ANGLE_RELATION_SIGMA_THETA
-        bend: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        junc: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        # [Build G speed] The binder scanned ALL anchor pairs and rejected
-        # dist > 3*tau_gap; a grid of cell 3*tau_gap examines exactly the
-        # pairs that can pass that gate, so the candidate set (and hence
-        # the gate outcome) is identical -- only the wasted tests are gone.
-        reach = 3.0 * tau_gap
-        cell = reach if reach > 0 else 1.0
-        thetas: List[float] = []
-        nids: List[Any] = []
-        for a in anchors:
-            d = rep[a]
-            thetas.append(orientation_theta_radians(d.sigma)
-                          if len(d.sigma.quantized) >= 1 else 0.0)
-            nids.append(det_to_nid.get(rep_idx[a])
-                        if len(d.sigma.quantized) >= 1 else None)
-        grid: Dict[Tuple[int, int], List[int]] = defaultdict(list)
-        for ii, a in enumerate(anchors):
-            pa = anchor_positions[a]
-            grid[(int(pa[0] // cell), int(pa[1] // cell))].append(ii)
-        for ii in range(len(anchors)):
-            nid_a = nids[ii]
-            if nid_a is None:
-                continue
-            pa = anchor_positions[anchors[ii]]
-            theta_a = thetas[ii]
-            cx, cy = int(pa[0] // cell), int(pa[1] // cell)
-            for gx in (cx - 1, cx, cx + 1):
-                for gy in (cy - 1, cy, cy + 1):
-                    for jj in grid.get((gx, gy), ()):
-                        if jj <= ii:
-                            continue
-                        nid_b = nids[jj]
-                        if nid_b is None or nid_b == nid_a:
-                            continue
-                        d_theta = abs(theta_a - thetas[jj])
-                        d_theta = min(d_theta, math.pi - d_theta)
-                        in_bend = math.pi / 6.0 <= d_theta < math.pi / 3.0
-                        in_junc = math.pi / 3.0 <= d_theta <= math.pi / 2.0
-                        if not (in_bend or in_junc):
-                            continue
-                        pb = anchor_positions[anchors[jj]]
-                        dist = math.hypot(pb[0] - pa[0], pb[1] - pa[1])
-                        if dist > reach:
-                            continue
-                        centre = (math.pi / 4.0 if in_bend
-                                  else 5.0 * math.pi / 12.0)
-                        signal = (math.exp(-((d_theta - centre) / sigma_theta) ** 2)
-                                  * math.exp(-dist / (tau_gap + P.EPSILON)))
-                        if signal <= 0.0:
-                            continue
-                        a_id, b_id = ((nid_a, nid_b) if nid_a < nid_b
-                                      else (nid_b, nid_a))
-                        (bend if in_bend else junc).append(
-                            (a_id, b_id, signal, (a_id, b_id)))
-        first_step = self._pattern_steps_done == 0
-        out: Set[Tuple[int, int]] = set()
-        for name, cands in (("ORIENTATION_BEND", bend),
-                            ("ORIENTATION_JUNCTION", junc)):
-            for a_id, b_id in self._pattern_channel_gate(
-                    name, cands, concept_graph, t, first_step):
-                out.add((a_id, b_id))
-                out.add((b_id, a_id))
-        self._pattern_steps_done += 1
-        return out
+    if yb - ya < 2 or xb - xa < 2:
+        return 0.0, 0.0
 
-    def step(
-        self,
-        t: int,
-        concept_graph: Any,
-        sig_provider: Any,
-        anchor_positions: Dict[Any, Tuple[float, ...]],
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
-        current_detections: Dict[str, List[Detection]],
-        extraction_scale: float = 0.0,
-        envelope_mask: Optional[
-            Tuple[Tuple[float, float, float, float], ...]
-        ] = None,
-        observation: Optional[Any] = None,
-        update_homeostasis: bool = True,
-        object_envelope: Optional[
-            Tuple[float, float, float, float]
-        ] = None,
-        scale_level: int = 0,
-    ) -> List[Detection]:
-        if extraction_scale <= 0.0:
-            self._skipped_no_position += 1
-            return []
+    zw = (F["simple"][it, isf, 0, ya:yb, xa:xb].astype(np.float64) +
+          1j * F["simple"][it, isf, 1, ya:yb, xa:xb].astype(np.float64))
+    qr = np.sum(np.conj(zw[:-1, :]) * zw[1:, :])
+    qc = np.sum(np.conj(zw[:, :-1]) * zw[:, 1:])
+    if abs(qr) > _TINY and abs(qc) > _TINY:
+        q = np.array([np.angle(qc), np.angle(qr)])
+        k = prep["kvec"][it, isf]
+        nq, nk = np.hypot(*q), np.hypot(*k)
+        if nq > _TINY and nk > _TINY:
+            uq, uk = complex(*q) / nq, complex(*k) / nk
+            dtheta = 0.5 * float(np.angle(uq * uq * np.conj(uk * uk)))
+            dlogsf = float(np.clip(np.log2(nq / nk), -1.0, 1.0))
+            return dtheta, dlogsf
+    return 0.0, 0.0
 
-        # [U21] The same member set the continuity edges join: every family
-        # that IS an oriented segment, so the pattern edges laid over the
-        # polarised family are visible here as well as the GABOR geometry
-        # (the two families occupy DISJOINT anchor sets -- measured 0 shared
-        # anchors -- so this is a union, not a merge of two views of one
-        # segment).
-        if getattr(P, "ORIENTATION_SPINE_WIRED", True):
-            orient_dets = sorted(
-                [d for _kind in _ORIENTATION_FAMILY_KINDS
-                 for d in (current_detections.get(_kind, []) or [])],
-                key=_detection_sort_key,
-            )
+def _wrap_pi(angle):
+    return (angle + math.pi) % (2 * math.pi) - math.pi
+
+def _wrap_half_pi(angle):
+    return (angle + math.pi / 2) % math.pi - math.pi / 2
+
+def b1_region_signature(bank, F_lum, F_on, F_off, y0, y1, x0, x1,
+                        lum_full, on_img, off_img, cy, cx, radius_px):
+    """433-slot orientation-rich signature for one region window.
+
+    All histograms are rolled to the luminance dominant peak (it_d, isf_d)
+    so lum/ON/OFF/quadrant histograms share one cross-comparable frame.
+    Returns (quantized_tuple, raw_stats_dict).
+    """
+    prep = _prepare_bank_b1(bank)
+    th = np.asarray(bank.theta, dtype=np.float64)
+    sf = np.asarray(bank.sf, dtype=np.float64)
+    valid = prep["valid_sf"]
+    nt_bins, nsf_bins = len(th), len(sf)
+    H, W = F_lum["simple"].shape[3:]
+
+    S = b1_schema(nt_bins, nsf_bins)
+    # C2 fix: initialize to NaN so "never set" is distinguishable from
+    # "measured zero." The quantization step maps NaN -> lo.
+    st = dict.fromkeys([s[0] for s in S], float("nan"))
+
+    # --- Luminance channel ---
+    # [B18] Eg_local is precomputed once per image by compute_responses_b1.
+    Eg_map_full = F_lum["Eg_local"]
+    Eg = Eg_map_full[:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float64)
+
+    masked_Eg = np.where(valid[None, :], Eg, -np.inf)
+    it_d, isf_d = np.unravel_index(int(np.argmax(masked_Eg)), Eg.shape)
+
+    st["E_peak"] = min(max(float(Eg[it_d, isf_d]), 0.0), 1.0)
+
+    tot = Eg.sum()
+    if tot > _TINY:
+        raw = Eg.max() / (Eg.mean() + _TINY)
+        st["energy_conc"] = max(0.0, min(1.0, float(
+            (raw - 1.0) / (nt_bins * nsf_bins - 1.0 + _TINY))))
+
+        sf_marg = Eg[it_d, :]
+        if 0 < isf_d < nsf_bins - 1:
+            neighbors = (sf_marg[isf_d - 1] + sf_marg[isf_d + 1]) / 2.0
+            st["sf_peak_ratio"] = float(min(sf_marg[isf_d] / (neighbors + _TINY), 2.0))
+            curvature = sf_marg[isf_d - 1] - 2 * sf_marg[isf_d] + sf_marg[isf_d + 1]
+            st["sf_curvature"] = float(np.clip(curvature, -1.0, 1.0))
         else:
-            orient_dets = sorted(
-                current_detections.get("Orientation", []),
-                key=_detection_sort_key,
-            )
-        if not orient_dets:
-            return []
+            st["sf_peak_ratio"] = 1.0
 
-        det_to_nid: Dict[int, int] = {}
-        for i, det in enumerate(orient_dets):
-            # [Audit] < 3, matching orientation_representatives: every
-            # spine-family class has arity >= 3 (ORIENTATION 3,
-            # ORIENTATION_POL/SEGMENT 4, GABOR 7), and nothing
-            # downstream of this lens reads quantized[2] (angles come
-            # from anchor geometry; theta reads are name-based and
-            # length-guarded) -- a 2-slot row is malformed, not a
-            # leaner spelling of a family member.
-            if len(det.sigma.quantized) < 3:
-                continue
-            nid = concept_graph.get_or_create_pattern_node(
-                det.k,
-                salted_sig_hash(det.k, _node_signature_hash(det.sigma),
-                                getattr(det, 'alpha', None)), signature=det.sigma
-            )
-            det_to_nid[i] = nid
+        # A7 FIX: 8-neighbor 2D peak test.
+        # A2 NOTE: theta wraps (circular), sf clamps (not circular).
+        # This asymmetry is intentional: sf has no bins beyond the bank's range.
+        is_2d_peak = True
+        for di in [-1, 0, 1]:
+            for dj in [-1, 0, 1]:
+                if di == 0 and dj == 0:
+                    continue
+                it_nb = (it_d + di) % nt_bins
+                isf_nb = isf_d + dj
+                if 0 <= isf_nb < nsf_bins:
+                    if Eg[it_nb, isf_nb] > Eg[it_d, isf_d]:
+                        is_2d_peak = False
+                        break
+            if not is_2d_peak:
+                break
+        st["is_2d_peak"] = 1.0 if is_2d_peak else 0.0
 
-        pattern_edges: Set[Tuple[int, int]] = set()
-        for nid in set(det_to_nid.values()):
-            for edge in concept_graph.get_outgoing_edges(nid):
-                if edge.edge_type in (EdgeType.ORIENTATION_BEND, EdgeType.ORIENTATION_JUNCTION):
-                    pattern_edges.add((nid, edge.child))
-                    pattern_edges.add((edge.child, nid))
-            for edge in concept_graph.get_incoming_edges(nid):
-                if edge.edge_type in (EdgeType.ORIENTATION_BEND, EdgeType.ORIENTATION_JUNCTION):
-                    pattern_edges.add((edge.parent, nid))
-                    pattern_edges.add((nid, edge.parent))
+    # Dominant peak spatial location
+    Ec_d = F_lum["complex_local"][it_d, isf_d, y0:y1, x0:x1]
+    py_d, px_d = np.unravel_index(int(np.argmax(Ec_d)), Ec_d.shape)
+    yc_d, xc_d = y0 + int(py_d), x0 + int(px_d)
 
-        # [Build G] The binder that used to lay these pattern edges is
-        # deleted; compute the bend/junction pairs locally and union them
-        # with any edges a caller did lay down (legacy callers).
-        pattern_edges |= self._local_pattern_edges(
-            concept_graph, orient_dets, det_to_nid, anchor_positions,
-            extraction_scale, t)
+    # Main histograms (A12: ON/OFF rolled to it_d)
+    hist_lum = _compute_histogram(Eg, it_d, isf_d, nt_bins, nsf_bins)
+    for k, v in enumerate(hist_lum):
+        st[f"hist_{k}"] = v
 
-        G_j: Dict[int, Set[int]] = defaultdict(set)
-        junction_radius = getattr(P, "KAPPA_JUNCTION_RADIUS", 2.0) * extraction_scale
-        cell_size = max(junction_radius, 1e-6)
-        metric_epsilon = 1e-3 * max(junction_radius, 1e-6)
+    Eg_on = F_on["Eg_local"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float64)
+    it_on, isf_on = np.unravel_index(
+        int(np.argmax(np.where(valid[None, :], Eg_on, -np.inf))), Eg_on.shape)
+    # A1 FIX: Cross-comparable reference frame. All histograms roll to (it_d, isf_d).
+    # ON/OFF/quadrant histograms describe energy distribution around the lum peak.
+    # If ON energy is not at the lum peak, it appears in off-center bins.
+    hist_on = _compute_histogram(Eg_on, it_d, isf_d, nt_bins, nsf_bins)
+    for k, v in enumerate(hist_on):
+        st[f"on_hist_{k}"] = v
 
-        grid: Dict[Tuple[int, int], List[int]] = defaultdict(list)
-        for i, det in enumerate(orient_dets):
-            if i not in det_to_nid:
-                continue
-            pos = anchor_positions.get(det.alpha)
-            if pos and len(pos) >= 2:
-                cell = (int(pos[0] // cell_size), int(pos[1] // cell_size))
-                grid[cell].append(i)
+    Eg_off = F_off["Eg_local"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float64)
+    it_off, isf_off = np.unravel_index(
+        int(np.argmax(np.where(valid[None, :], Eg_off, -np.inf))), Eg_off.shape)
+    hist_off = _compute_histogram(Eg_off, it_d, isf_d, nt_bins, nsf_bins)  # A1 FIX
+    for k, v in enumerate(hist_off):
+        st[f"off_hist_{k}"] = v
 
-        for i, det in enumerate(orient_dets):
-            if i not in det_to_nid:
-                continue
-            pos_i = anchor_positions.get(det.alpha)
-            if not pos_i or len(pos_i) < 2:
-                continue
-            cell = (int(pos_i[0] // cell_size), int(pos_i[1] // cell_size))
-            nid_i = det_to_nid[i]
 
-            for dx in (-1, 0, 1):
-                for dy in (-1, 0, 1):
-                    for j in grid.get((cell[0] + dx, cell[1] + dy), []):
-                        if i >= j:
-                            continue
-                        nid_j = det_to_nid[j]
-                        if (nid_i, nid_j) not in pattern_edges:
-                            continue
-                        pos_j = anchor_positions.get(orient_dets[j].alpha)
-                        if not pos_j or len(pos_j) < 2:
-                            continue
-                        if _pos_dist(pos_i, pos_j) <= junction_radius:
-                            G_j[i].add(j)
-                            G_j[j].add(i)
+    # --- Phase block (A8: no phase_mean emitted, used only as internal ref) ---
+    ph_mean, ph_R, ph_skew = _compute_phase_stats(
+        F_lum, it_d, isf_d, y0, y1, x0, x1, prep, location=(yc_d, xc_d))
+    st["phase_R"] = ph_R
+    st["phase_skew"] = ph_skew
+    # NOTE: ph_mean is NOT stored. It is the internal reference for all diffs.
 
-        CONTINUITY_NBR = _collect_continuity_neighbours(
-            concept_graph, orient_dets, det_to_nid, anchor_positions,
-            junction_radius, grid
+    # Marginal theta phase diffs + R (C2)
+    # A5 NOTE: For nt <= 4, theta+2 and theta-2 alias. Not a bug for nt=12.
+    for offset, name in [(1, "plus"), (-1, "minus"), (2, "plus2"), (-2, "minus2")]:
+        it_nb = (it_d + offset) % nt_bins
+        ph_nb, R_nb, _ = _compute_phase_stats(
+            F_lum, it_nb, isf_d, y0, y1, x0, x1, prep, location=(yc_d, xc_d))
+        st[f"phase_diff_theta_{name}"] = _wrap_pi(ph_nb - ph_mean)
+        st[f"phase_R_theta_{name}"] = R_nb
+
+    # Marginal sf phase diffs + R. Out-of-range sf neighbors -> NaN,
+    # which quantizes to `lo`. See known-limitation note in the schema.
+    for offset, name in [(1, "plus"), (-1, "minus"), (2, "plus2"), (-2, "minus2")]:
+        isf_nb = isf_d + offset
+        if 0 <= isf_nb < nsf_bins:
+            ph_nb, R_nb, _ = _compute_phase_stats(
+                F_lum, it_d, isf_nb, y0, y1, x0, x1, prep, location=(yc_d, xc_d))
+            st[f"phase_diff_sf_{name}"] = _wrap_pi(ph_nb - ph_mean)
+            st[f"phase_R_sf_{name}"] = R_nb
+        else:
+            st[f"phase_diff_sf_{name}"] = float("nan")
+            st[f"phase_R_sf_{name}"] = float("nan")
+
+    # C1: Diagonal joint phase diffs
+    for dtheta_off, dsf, name in [
+        (1, 1, "tp_sp"), (1, -1, "tp_sm"), (-1, 1, "tm_sp"), (-1, -1, "tm_sm")
+    ]:
+        it_nb = (it_d + dtheta_off) % nt_bins
+        isf_nb = isf_d + dsf
+        if 0 <= isf_nb < nsf_bins:
+            ph_nb, _, _ = _compute_phase_stats(
+                F_lum, it_nb, isf_nb, y0, y1, x0, x1, prep, location=(yc_d, xc_d))
+            st[f"phase_diff_{name}"] = _wrap_pi(ph_nb - ph_mean)
+        else:
+            st[f"phase_diff_{name}"] = float("nan")
+
+    # Phase gradients (differences, position-invariant)
+    amp_win = F_lum["complex"][:, :, y0:y1, x0:x1]
+    ph_win = F_lum["phase"][:, :, y0:y1, x0:x1]
+    cos_pm = (amp_win * np.cos(ph_win)).mean(axis=(2, 3))
+    sin_pm = (amp_win * np.sin(ph_win)).mean(axis=(2, 3))
+    phase_map = np.arctan2(sin_pm, cos_pm)
+
+    dph_th = np.diff(phase_map[:, isf_d])
+    wgt_th = Eg[:, isf_d]
+    if wgt_th[:-1].sum() > _TINY:
+        st["phase_grad_theta"] = float(math.atan2(
+            (wgt_th[:-1] * np.sin(dph_th)).sum(),
+            (wgt_th[:-1] * np.cos(dph_th)).sum()))
+
+    dph_sf = np.diff(phase_map[it_d, :])
+    wgt_sf = Eg[it_d, :]
+    if wgt_sf[:-1].sum() > _TINY:
+        st["phase_grad_sf"] = float(math.atan2(
+            (wgt_sf[:-1] * np.sin(dph_sf)).sum(),
+            (wgt_sf[:-1] * np.cos(dph_sf)).sum()))
+
+    # --- ON/OFF phase (A10 FIX: reference own peak) ---
+    ph_on_peak, on_ph_R, on_ph_skew = _compute_phase_stats(
+        F_on, it_on, isf_on, y0, y1, x0, x1, prep)
+    st["on_phase_R"], st["on_phase_skew"] = on_ph_R, on_ph_skew
+
+    ph_off_peak, off_ph_R, off_ph_skew = _compute_phase_stats(
+        F_off, it_off, isf_off, y0, y1, x0, x1, prep)
+    st["off_phase_R"], st["off_phase_skew"] = off_ph_R, off_ph_skew
+
+    for offset, name in [(1, "plus"), (-1, "minus")]:
+        it_nb_on = (it_on + offset) % nt_bins
+        ph_nb_on, _, _ = _compute_phase_stats(F_on, it_nb_on, isf_on, y0, y1, x0, x1, prep)
+        st[f"on_phase_diff_theta_{name}"] = _wrap_pi(ph_nb_on - ph_on_peak)
+
+        it_nb_off = (it_off + offset) % nt_bins
+        ph_nb_off, _, _ = _compute_phase_stats(F_off, it_nb_off, isf_off, y0, y1, x0, x1, prep)
+        st[f"off_phase_diff_theta_{name}"] = _wrap_pi(ph_nb_off - ph_off_peak)
+
+    # A6 FIX: use B1_PHASE_R_MIN from parameters
+    ph_on_at_lum, on_R_at_lum, _ = _compute_phase_stats(
+        F_on, it_d, isf_d, y0, y1, x0, x1, prep, location=(yc_d, xc_d))
+    ph_off_at_lum, off_R_at_lum, _ = _compute_phase_stats(
+        F_off, it_d, isf_d, y0, y1, x0, x1, prep, location=(yc_d, xc_d))
+    if on_R_at_lum > P.B1_PHASE_R_MIN and off_R_at_lum > P.B1_PHASE_R_MIN:
+        st["on_off_phase_diff"] = _wrap_pi(ph_on_at_lum - ph_off_at_lum)
+
+    # Simple flags
+    st["simple_flag"] = _compute_simple_flag(F_lum, it_d, isf_d, y0, y1, x0, x1, prep)
+    st["on_simple_flag"] = _compute_simple_flag(F_on, it_on, isf_on, y0, y1, x0, x1, prep)
+    st["off_simple_flag"] = _compute_simple_flag(F_off, it_off, isf_off, y0, y1, x0, x1, prep)
+
+
+    # Sub-bin (A1 FIX: pass sf array)
+    st["dtheta"], st["dlogsf"] = _compute_subbin(
+        F_lum, it_d, isf_d, y0, y1, x0, x1, yc_d, xc_d, prep, sf)
+
+    # Bug 1 fix: Compute ON/OFF sub-bin at their OWN spatial peaks,
+    # not the luminance peak. Measuring at the lum peak yields noise
+    # if the ON/OFF response is weak there.
+    Ec_on = F_on["complex_local"][it_on, isf_on, y0:y1, x0:x1]
+    py_on, px_on = np.unravel_index(int(np.argmax(Ec_on)), Ec_on.shape)
+    yc_on, xc_on = y0 + int(py_on), x0 + int(px_on)
+    st["on_dtheta"], st["on_dlogsf"] = _compute_subbin(
+        F_on, it_on, isf_on, y0, y1, x0, x1, yc_on, xc_on, prep, sf)
+
+    Ec_off = F_off["complex_local"][it_off, isf_off, y0:y1, x0:x1]
+    py_off, px_off = np.unravel_index(int(np.argmax(Ec_off)), Ec_off.shape)
+    yc_off, xc_off = y0 + int(py_off), x0 + int(px_off)
+    st["off_dtheta"], st["off_dlogsf"] = _compute_subbin(
+        F_off, it_off, isf_off, y0, y1, x0, x1, yc_off, xc_off, prep, sf)
+
+    # Cross-scale phase
+    valid_sf_indices = np.where(valid)[0]
+    if len(valid_sf_indices) > 1:
+        lowest_isf = valid_sf_indices[0]
+        sp_low = F_lum["simple"][it_d, lowest_isf]
+        sp_high = F_lum["simple"][it_d, isf_d]
+        kern_d = prep["pool_phase"][it_d][isf_d]
+        ry_dk, rx_dk = kern_d.shape[0] // 2, kern_d.shape[1] // 2
+        ya_dk, yb_dk = max(0, yc_d - ry_dk), min(H, yc_d + ry_dk + 1)
+        xa_dk, xb_dk = max(0, xc_d - rx_dk), min(W, xc_d + rx_dk + 1)
+        g_d = kern_d[ya_dk - (yc_d - ry_dk): yb_dk - (yc_d - ry_dk),
+                      xa_dk - (xc_d - rx_dk): xb_dk - (xc_d - rx_dk)]
+        zp_low = (sp_low[0, ya_dk:yb_dk, xa_dk:xb_dk].astype(np.float64) +
+                  1j * sp_low[1, ya_dk:yb_dk, xa_dk:xb_dk].astype(np.float64))
+        zp_high = (sp_high[0, ya_dk:yb_dk, xa_dk:xb_dk].astype(np.float64) +
+                   1j * sp_high[1, ya_dk:yb_dk, xa_dk:xb_dk].astype(np.float64))
+        amp_low = np.abs(zp_low)
+        ph_diff = np.angle(zp_low) - np.angle(zp_high)
+        wgt_cs = g_d * amp_low
+        wgt_cs_sum = wgt_cs.sum()
+        if wgt_cs_sum > _TINY:
+            st["cross_scale_phase"] = float(math.atan2(
+                (wgt_cs * np.sin(ph_diff)).sum(),
+                (wgt_cs * np.cos(ph_diff)).sum()))
+
+    # --- Spatial sub-blocks ---
+    ym = (y0 + y1) // 2
+    xm = (x0 + x1) // 2
+    quadrants = [(y0, ym, x0, xm), (y0, ym, xm, x1),
+                 (ym, y1, x0, xm), (ym, y1, xm, x1)]
+    sp_peaks_rel = []
+    sp_phases_rel = []
+    for q_idx, (qy0, qy1, qx0, qx1) in enumerate(quadrants):
+        is_nonempty = (qy1 > qy0 and qx1 > qx0)
+        st[f"sp_nonempty_{q_idx}"] = 1.0 if is_nonempty else 0.0
+
+        if is_nonempty:
+            Eg_q = Eg_map_full[:, :, qy0:qy1, qx0:qx1].mean(axis=(2, 3)).astype(np.float64)
+            masked_q = np.where(valid[None, :], Eg_q, -np.inf)
+            it_q, isf_q = np.unravel_index(int(np.argmax(masked_q)), Eg_q.shape)
+
+            # A4 FIX: signed relative theta in [-pi/2, pi/2)
+            sp_theta_rel = _wrap_half_pi(float(th[it_q]) - float(th[it_d]))
+            sp_peaks_rel.append(sp_theta_rel)
+            st[f"sp_theta_rel_{q_idx}"] = sp_theta_rel
+
+            hist_q = _compute_histogram(Eg_q, it_d, isf_d, nt_bins, nsf_bins, n_sf_bins=3)  # A1 FIX
+            for k, v in enumerate(hist_q):
+                st[f"sp_hist_{q_idx}_{k}"] = v
+
+            # Bug A fix: sp_phase_rel_q slot dropped to avoid emitting sub-pixel drift.
+            # However, we MUST compute the carrier-advance-corrected relative phase
+            # internally for the pairwise diffs, otherwise sp_phase_diff_* loses
+            # structural stability and becomes sensitive to exact quadrant peak offsets.
+            sp_ph, sp_R, _ = _compute_phase_stats(F_lum, it_q, isf_q, qy0, qy1, qx0, qx1, prep)
+            Ec_q = F_lum["complex_local"][it_q, isf_q, qy0:qy1, qx0:qx1]
+            py_q, px_q = np.unravel_index(int(np.argmax(Ec_q)), Ec_q.shape)
+            yc_q, xc_q = qy0 + int(py_q), qx0 + int(px_q)
+            kv = prep["kvec"][it_q, isf_q]  # (col, row)
+            carrier_advance = kv[0] * (xc_q - xc_d) + kv[1] * (yc_q - yc_d)
+            sp_phase_rel = _wrap_pi(sp_ph - ph_mean - carrier_advance)
+            sp_phases_rel.append(sp_phase_rel)
+            st[f"sp_R_{q_idx}"] = sp_R
+
+            # Sub-bin at quadrant peak.
+            st[f"sp_dtheta_{q_idx}"], st[f"sp_dlogsf_{q_idx}"] = _compute_subbin(
+                F_lum, it_q, isf_q, qy0, qy1, qx0, qx1, yc_q, xc_q, prep, sf)
+        else:
+            sp_peaks_rel.append(float("nan"))
+            sp_phases_rel.append(float("nan"))
+
+
+    # C3: Quadrant phase differences
+    if len(sp_phases_rel) >= 4:
+        pairs = [(0, 1, "01"), (2, 3, "23"), (0, 2, "02"), (1, 3, "13")]
+        for a, b, name in pairs:
+            if np.isfinite(sp_phases_rel[a]) and np.isfinite(sp_phases_rel[b]):
+                st[f"sp_phase_diff_{name}"] = _wrap_pi(sp_phases_rel[a] - sp_phases_rel[b])
+            else:
+                st[f"sp_phase_diff_{name}"] = float("nan")
+
+    # Cross-quadrant theta diffs (A4/B6 FIX: signed, proper wrap)
+    if len(sp_peaks_rel) >= 4:
+        for a, b, name in [(0, 1, "01"), (2, 3, "23")]:
+            if np.isfinite(sp_peaks_rel[a]) and np.isfinite(sp_peaks_rel[b]):
+                st[f"sp_theta_diff_{name}"] = _wrap_half_pi(sp_peaks_rel[a] - sp_peaks_rel[b])
+            else:
+                st[f"sp_theta_diff_{name}"] = float("nan")
+
+    # --- Luminance & Surround ---
+    lum_win = lum_full[y0:y1, x0:x1]
+    mean_lum = float(lum_win.mean())
+    std_lum = float(lum_win.std())
+    st["region_lum_mean"] = mean_lum
+    st["region_lum_rms"] = float(std_lum / math.sqrt(mean_lum**2 + std_lum**2 + _TINY))
+
+    yy_img, xx_img = np.ogrid[0:H, 0:W]
+    dist_img = np.sqrt((xx_img - cx)**2 + (yy_img - cy)**2)
+    surround_mask = (dist_img >= 1.5 * radius_px) & (dist_img <= 2.5 * radius_px)
+    if surround_mask.any():
+        Eg_sur = (Eg_map_full * surround_mask[None, None, :, :]).sum(axis=(2, 3))
+        tot_sur = Eg_sur.sum()
+        if tot_sur > _TINY:
+            Ev_sur = Eg_sur * valid[None, :]
+            c_th = (Ev_sur.sum(axis=1) * np.cos(2 * th)).sum()
+            s_th = (Ev_sur.sum(axis=1) * np.sin(2 * th)).sum()
+            st["surround_theta"] = (0.5 * math.atan2(s_th, c_th)) % math.pi
+            st["surround_theta_conc"] = min(math.hypot(c_th, s_th) / tot_sur, 1.0)
+            msf = Ev_sur.sum(axis=0)[valid]
+            lsf = np.log2(sf[valid])
+            mu = float((msf * lsf).sum() / (msf.sum() + _TINY))
+            st["surround_logsf_mean"] = mu
+            st["surround_logsf_std"] = float(math.sqrt(
+                (msf * (lsf - mu)**2).sum() / (msf.sum() + _TINY)))
+
+            sur_hist_2d = np.zeros((nt_bins, 2))
+            lsf_all = np.log2(sf)
+            sf_mid = float(np.median(lsf_all[valid]))
+            for it_i in range(nt_bins):
+                for isf_i in range(nsf_bins):
+                    if valid[isf_i]:
+                        sf_bin = 0 if lsf_all[isf_i] < sf_mid else 1
+                        sur_hist_2d[it_i, sf_bin] += Ev_sur[it_i, isf_i]
+            sur_hist_flat = sur_hist_2d.flatten()
+            norm = np.linalg.norm(sur_hist_flat)
+            if norm > _TINY:
+                sur_hist_flat /= norm
+            sur_hist_flat = np.minimum(sur_hist_flat, float(P.B1_HIST_CLAMP))
+            norm = np.linalg.norm(sur_hist_flat)
+            if norm > _TINY:
+                sur_hist_flat /= norm
+            for k in range(nt_bins * 2):
+                st[f"surround_hist_{k}"] = float(min(max(sur_hist_flat[k], 0.0), 1.0))
+
+        st["surround_lum_mean"] = float(lum_full[surround_mask].mean())
+        st["lum_mean_diff"] = float(st["region_lum_mean"] - st["surround_lum_mean"])
+        st["surround_on_mean"] = float(on_img[surround_mask].mean())
+        st["surround_off_mean"] = float(off_img[surround_mask].mean())
+
+    # Boundary-interior ratio
+    h_win = y1 - y0
+    w_win = x1 - x0
+    if h_win > 4 and w_win > 4:
+        ring = max(1, int(0.1 * min(h_win, w_win)))
+        boundary_mask = np.zeros((h_win, w_win), dtype=bool)
+        boundary_mask[:ring, :] = True
+        boundary_mask[-ring:, :] = True
+        boundary_mask[:, :ring] = True
+        boundary_mask[:, -ring:] = True
+        interior_mask = ~boundary_mask
+        E_win = Eg_map_full[:, :, y0:y1, x0:x1].sum(axis=(0, 1))
+        boundary_energy = float(E_win[boundary_mask].sum())
+        interior_energy = float(E_win[interior_mask].sum())
+        if interior_energy > _TINY:
+            st["boundary_interior_ratio"] = float(
+                min(boundary_energy / (interior_energy + _TINY), 1.0))
+
+    # Quantize and clamp
+    vals = [st[s[0]] for s in S]
+    out = []
+    for v, (_, lo, hi, per, _) in zip(vals, S):
+        if not np.isfinite(v):
+            # [O1] ABSENT, NOT THE MINIMUM.  The slot was never measured
+            # (an out-of-range spatial-frequency neighbour, an empty
+            # quadrant, a phase reference that does not exist).  Writing
+            # the slot's minimum asserts a measurement that was not made,
+            # and the reader then compares two unrelated regions as if
+            # they had both been measured at the bottom of the axis.
+            # The ABSENT marker is skipped by the similarity kernel
+            # (core/types.py): no information, no distance, no weight.
+            out.append(ABSENT)
+            continue
+        if per:
+            v = min(lo + ((v - lo) % per), hi)
+        out.append(float(min(max(v, lo), hi)))
+
+    # [O3] ORIENTATION_RICH graded population: the window's own DISTRIBUTION
+    # over (theta, sf), not a tuning bump or the per-cell scalars the bins
+    # were measured on.  Computed from the complex Gabor responses in the
+    # window; the axis_similarity kernel compares the SHAPE of two windows'
+    # content.  Empty (zero energy) -> () so the signature keeps its bins
+    # fallback rather than claiming a uniform distribution it did not see.
+    win_energy = np.abs(F_lum["complex_local"][:, :, y0:y1, x0:x1]).astype(np.float64)
+    raw_energy = float(win_energy.sum())
+    if raw_energy <= _TINY:
+        population = ()
+    else:
+        total_energy = raw_energy
+        theta_marginal = win_energy.sum(axis=(1, 2, 3)) / total_energy   # (nt,)
+        sf_marginal  = win_energy.sum(axis=(0, 2, 3)) / total_energy       # (nsf,)
+        joint        = win_energy.sum(axis=(2, 3)) / total_energy           # (nt, nsf)
+        population = (
+            tuple(float(v) for v in theta_marginal),
+            tuple(float(v) for v in sf_marginal),
+            tuple(float(v) for v in joint.reshape(-1)),
         )
 
-        visited: Set[int] = set()
-        components: List[Set[int]] = []
-        for start in sorted(G_j.keys()):
-            if start in visited:
-                continue
-            comp: Set[int] = set()
-            stack = [start]
-            visited.add(start)
-            while stack:
-                x = stack.pop()
-                comp.add(x)
-                for y in sorted(G_j.get(x, ())):
-                    if y not in visited:
-                        visited.add(y)
-                        stack.append(y)
-            components.append(comp)
-
-        emitted: List[Detection] = []
-        for comp in components:
-            if len(comp) < 3:
-                continue
-
-            # [A4#2] EVERY hub candidate, not one per component.
-            accepted_hubs: List[Tuple[float, float]] = []
-            for hub_idx in _hub_order(G_j, comp):
-                hub_neighbors = sorted(G_j[hub_idx])
-                hub_pos = anchor_positions.get(orient_dets[hub_idx].alpha)
-                if not hub_pos or len(hub_pos) < 2:
-                    continue
-
-                pairs: List[Tuple[float, Any, int, float]] = []
-                seen_anchors: Set[Any] = set()
-                for j in hub_neighbors:
-                    a = orient_dets[j].alpha
-                    if a in seen_anchors:
-                        continue
-                    pos_j = anchor_positions.get(a)
-                    if not pos_j or len(pos_j) < 2:
-                        continue
-                    dx = pos_j[0] - hub_pos[0]
-                    dy = pos_j[1] - hub_pos[1]
-                    if math.hypot(dx, dy) <= metric_epsilon:
-                        continue
-                    seen_anchors.add(a)
-                    # [A4#10] The arm tangent was computed here and NEVER read (it
-                    # gated nothing), so the call did work and could raise on a
-                    # malformed signature. The arm is accepted; the bearing
-                    # clustering below governs the count (V4 stays relaxed).
-                    # [A4#6] carry the DISTANCE: the cluster key is the nearest
-                    # neighbour per bearing, not the lowest instance index.
-                    pairs.append((math.atan2(dy, dx) % (2 * math.pi), a, j,
-                                  math.hypot(dx, dy)))
-
-                # [A4#6] This helper existed and was never called, so two arms on
-                # nearly the same bearing still counted as two arms (a 2-arm
-                # corner scored as a 3-arm T). Tolerance is PROVISIONAL.
-                pairs = _arm_bearing_clusters(
-                    pairs, float(P.JUNCTION_ARM_CLUSTER_TOL))
-                n_ang = len(pairs)
-                if n_ang < 2:
-                    continue
-
-                self._candidates_evaluated += 1
-
-                pairs.sort(key=lambda p: (p[0], serialize_value(p[1])))
-                angles = [p[0] for p in pairs]
-                member_anchors = [p[1] for p in pairs]
-                arm_idx = [p[2] for p in pairs]
-
-                gaps: List[float] = []
-                for i in range(n_ang):
-                    g = (angles[(i + 1) % n_ang] - angles[i]) % (2 * math.pi)
-                    gaps.append(g)
-
-                gap_bins_for_sort = [
-                    math.floor(g * _JUNCTION_CANONICAL_BINS / (2 * math.pi))
-                    for g in gaps
-                ]
-                rotations = [
-                    tuple(gap_bins_for_sort[i:] + gap_bins_for_sort[:i])
-                    for i in range(n_ang)
-                ]
-                min_seq = min(rotations)
-                indices = [i for i, r in enumerate(rotations) if r == min_seq]
-                min_shift = indices[0]
-                ref_is_unambiguous = len(indices) == 1
-
-                angles = angles[min_shift:] + angles[:min_shift]
-                gaps = gaps[min_shift:] + gaps[:min_shift]
-                member_anchors = member_anchors[min_shift:] + member_anchors[:min_shift]
-                arm_idx = arm_idx[min_shift:] + arm_idx[:min_shift]
-
-                ref_theta = angles[0]
-
-                topo = 0
-                if n_ang == 2:
-                    gap = min(gaps[0], 2 * math.pi - gaps[0])
-                    if abs(gap - math.pi) < P.JUNCTION_COLLINEAR_TOL:
-                        topo = 0
-                    else:
-                        topo = 1
-                elif n_ang == 3:
-                    tol = P.JUNCTION_COLLINEAR_TOL
-                    if any(abs(g - math.pi) < tol for g in gaps):
-                        topo = 2
-                    elif max(gaps) > math.pi + tol:
-                        topo = 6
-                    else:
-                        topo = 3
-                elif n_ang == 4:
-                    diff_0_2 = (angles[2] - angles[0]) % (2 * math.pi)
-                    diff_1_3 = (angles[3] - angles[1]) % (2 * math.pi)
-                    pair_0_opposite = abs(diff_0_2 - math.pi) < P.JUNCTION_COLLINEAR_TOL
-                    pair_1_opposite = abs(diff_1_3 - math.pi) < P.JUNCTION_COLLINEAR_TOL
-                    if pair_0_opposite and pair_1_opposite:
-                        topo = 4
-                    else:
-                        topo = 0
-                else:
-                    expected_gap = (2 * math.pi) / n_ang
-                    tol = max(min(0.25 * expected_gap, P.JUNCTION_STAR_TOL), math.pi / 36.0)
-                    if all(abs(g - expected_gap) < tol for g in gaps):
-                        topo = 5
-                    else:
-                        topo = 0
-
-                if _is_pass_through(topo, n_ang):
-                    continue
-                # [A4#2] a pass-through must not suppress a real junction, so
-                # the radius test runs only AFTER it is ruled out.
-                if any(_pos_dist(hub_pos, q) <= junction_radius
-                       for q in accepted_hubs):
-                    continue
-                accepted_hubs.append((float(hub_pos[0]), float(hub_pos[1])))
-
-                is_symmetric = (topo in (4, 5)) or (topo == 0 and n_ang == 2)
-
-                if is_symmetric or not ref_is_unambiguous:
-                    ref_theta_bin = ABSENT
-                    emit_ref_arm = False
-                else:
-                    ref_theta_bin = float(quantise(
-                        _JUNCTION_SPEC["ref_theta"], float(ref_theta)))
-                    emit_ref_arm = True
-
-                expected_gap = (2 * math.pi) / n_ang
-                spread = sum((g - expected_gap) ** 2 for g in gaps) / n_ang
-                var_max = (2 * math.pi) ** 2 * (1.0 - 1.0 / n_ang) / n_ang
-                spread_norm = spread / var_max if var_max > 1e-9 else 0.0
-                spread_bin = float(quantise(
-                    _JUNCTION_SPEC["spread"], float(spread_norm)))
-                n_branches_bin = float(quantise(
-                    _JUNCTION_SPEC["degree"], float(n_ang)))
-
-                gap_bins = [
-                    (float(quantise(_JUNCTION_SPEC[f"gap{i}"], float(gaps[i])))
-                     if i < n_ang else ABSENT)
-                    for i in range(4)
-                ]
-
-                stats = [
-                    _arm_tangent_stats(j, hub_idx, G_j, orient_dets, CONTINUITY_NBR)
-                    for j in arm_idx
-                ]
-                support = sum(n_ for n_, _ in stats) / max(1, len(stats))
-                measured = [r for n_, r in stats if n_ > 1]
-                sharp_mean = (sum(measured) / len(measured)) if measured else 0.0
-                sharp_min = min(measured) if measured else 0.0
-
-                pair_hist = [0] * 8
-                for ia in range(n_ang):
-                    for ib in range(ia + 1, n_ang):
-                        d = abs(angles[ia] - angles[ib]) % (2 * math.pi)
-                        d = min(d, 2 * math.pi - d)
-                        pair_hist[min(7, int(d / math.pi * 8))] += 1
-                pair_hist_f = [
-                    float(quantise(_JUNCTION_SPEC[f"arm_angle{i}"], float(c)))
-                    for i, c in enumerate(pair_hist)
-                ]
-
-                extra = (
-                    float(quantise(_JUNCTION_SPEC["arm_support"], float(support))),
-                    (float(quantise(_JUNCTION_SPEC["arm_sharp_mean"], sharp_mean))
-                     if measured else ABSENT),
-                    (float(quantise(_JUNCTION_SPEC["arm_sharp_min"], sharp_min))
-                     if measured else ABSENT),
-                ) + tuple(pair_hist_f)
-
-                quantized = (
-                    n_branches_bin,
-                    ref_theta_bin,
-                    float(quantise(_JUNCTION_SPEC["topo"], float(topo))),
-                    spread_bin,
-                    gap_bins[0],
-                    gap_bins[1],
-                    gap_bins[2],
-                    gap_bins[3],
-                ) + extra
-                # [GRADED POPULATION] The CONTINUOUS junction measurements, in
-                # the order the JUNCTION unit table declares
-                # (core.registries.POPULATION_SLOTS["JUNCTION"]): the arm count,
-                # the reference orientation (radians), the topology class, the
-                # NORMALISED gap spread, the four arm gaps (RADIANS), the arm
-                # support (the mean number of oriented segments per arm), the two
-                # arm-sharpness statistics (a doubled-angle resultant in [0, 1])
-                # and the eight pairwise arm-angle counts.
-                # Every value is in the unit the table declares for its slot, so
-                # the graded bump and the bin above name the same measurement.
-                _jn_pop = population_from_values(
-                    "JUNCTION",
-                    (float(n_ang),
-                     (float(ref_theta) if emit_ref_arm else None),
-                     float(topo), float(spread_norm),
-                     (float(gaps[0]) if n_ang > 0 else None),
-                     (float(gaps[1]) if n_ang > 1 else None),
-                     (float(gaps[2]) if n_ang > 2 else None),
-                     (float(gaps[3]) if n_ang > 3 else None),
-                     float(support),
-                     float(sharp_mean) if measured else None,
-                     float(sharp_min) if measured else None,
-                     ) + tuple(float(c) for c in pair_hist))
-
-                # [U20 LEAD 3] The FAMILY is the node kind.  The signature is
-                # untouched (class JUNCTION, same quantized tuple and population),
-                # so identity -- the signature hash -- cannot move: the family is
-                # carried by `k`, not by the signature.
-                node_kind = (junction_family(topo, n_ang)
-                             if getattr(P, "JUNCTION_FAMILY_SPLIT", True)
-                             else JUNCTION_RESIDUAL_KIND)
-                # Preserve the historical U20 classifier outside the product
-                # profile; its two missing physical families are explicit here.
+    return tuple(out), population, st
 
 
-                hub_anchor = orient_dets[hub_idx].alpha
-                rho = [("entity", hub_anchor, 0, "+")]
-                if emit_ref_arm:
-                    rho.append(("ref_arm", member_anchors[0], 0, "+"))
-                for i, a in enumerate(member_anchors):
-                    rho.append(("member", a, i, "+"))
-                for i, j in enumerate(arm_idx):
-                    if j in det_to_nid:
-                        rho.append(("member_node", (det_to_nid[j],), i, "+"))
 
-                emitted.append(Detection(
-                    k=node_kind,
-                    source_layer=1,
-                    scale=0,
-                    sigma=TypedSignature(
-                        kind="CANONICAL",
-                        class_="JUNCTION",
-                        relation="ANGLE_RELATION",
-                        quantized=quantized,
-                        # [GRADED POPULATION] The CONTINUOUS junction
-                        # measurements the population was built from (the arm
-                        # count, the reference orientation, the topology class,
-                        # the normalised gap spread, the four arm gaps, the arm
-                        # support, the two arm-sharpness statistics and the
-                        # eight pairwise arm-angle counts).
-                        population=_jn_pop,
-                    ),
-                    alpha=hub_anchor,
-                    z=min(1.0, max(0.0, n_ang / max(float(P.JUNCTION_SATURATION_ARMS), 1e-9))),
-                    t=t,
-                rho=tuple(rho),
-                ))
+# [ITEM 4] Moved verbatim from perception/contours.py (thin-shim split; nothing deleted).
+from scipy.ndimage import maximum_filter  # noqa: E402
+from typing import Any, List, Tuple  # noqa: E402
+from contracts.hashing import clamp
 
-        self._emitted_total += len(emitted)
-        return emitted
+def _region_energy_extent(total: np.ndarray) -> float:
+    """The radius that holds HALF of a 2-D energy map's MASS, in pixels.
 
+    The structure's own scale: the half-mass radius of the region's energy.
+    It is what a spatial statistic should be normalised BY, because it is a
+    property of the structure rather than of the frame it was measured in.
 
-class TextureBoundaryLens(HigherLens):
-    """B20 — texture-defined boundary as a NODE field (arity 8).
-    One detection per sampled boundary vertex whose two flanks differ in
-    (theta, sf) energy distribution.
+    The map is SIGNED (a Gabor complex response can be negative), so the
+    mass is computed on the MAGNITUDE.
     """
+    mag = np.abs(total)
+    s = float(mag.sum())
+    if s <= 0.0:
+        return 0.0
+    w = mag / s
+    yy, xx = np.mgrid[0:total.shape[0], 0:total.shape[1]]
+    my = float((w * yy).sum())
+    mx = float((w * xx).sum())
+    d = np.hypot(yy - my, xx - mx)
+    flat_d = d.ravel()
+    order = np.argsort(flat_d, axis=None)
+    cum = np.cumsum(w.ravel()[order])
+    i = int(np.searchsorted(cum, 0.5))
+    i = min(max(i, 0), len(cum) - 1)
+    return float(flat_d[order][i])
 
-    # [A4#11] class-level defaults: the step counters are read by
-    # get_diagnostics and must exist before the first step runs.
-    _emitted_total = 0
-    _candidates_evaluated = 0
-    _skipped_bad_input = 0
-    _field_errors = 0
-    _skipped_nonfinite = 0
-    _skipped_luminance_explained = 0
 
-    def __init__(self, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self._emitted_total = 0
-        self._candidates_evaluated = 0
-        self._skipped_bad_input = 0
-        self._field_errors = 0
-        self._skipped_nonfinite = 0
-        self._skipped_luminance_explained = 0
-        #: [M57 / B3.3] pairs whose flanks showed no measured step in texture OR in colour.
-        self._skipped_no_measured_step = 0
+def _compute_coarseness(window):
+    """The dominant spatial period of a region's texture, relative to the
+    region's OWN extent.
 
-    def step(
-        self,
-        t: int,
-        concept_graph: Any = None,
-        sig_provider: Any = None,
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]] = None,
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]] = None,
-        current_detections: Optional[Dict[str, List[Detection]]] = None,
-        extraction_scale: float = 0.0,
-        envelope_mask: Optional[Tuple[Tuple[float, float, float, float], ...]] = None,
-        observation: Optional[Any] = None,
-        **kwargs: Any,
-    ) -> List[Detection]:
-        return self._step_field(
-            t, anchor_positions, current_detections, extraction_scale,
-            observation, luminance=kwargs.get("luminance"))
+    [O1] NORMALISED BY THE STRUCTURE'S SCALE.  The old normalisation
+    divided the spectral peak's index radius by the PADDED plane's
+    half-diagonal.  The padding is the next power of two of the window, so
+    that divisor is a STEP FUNCTION of the window size: the same texture
+    scored differently on either side of a power-of-two boundary, and the
+    value was a property of the frame rather than of the structure.
 
-    def _step_field(
-        self,
-        t: int,
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
-        current_detections: Optional[Dict[str, List[Detection]]],
-        extraction_scale: float,
-        observation: Any,
-        luminance: Any = None,
-    ) -> List[Detection]:
-        """[W1] Field-arm texture boundary: material discontinuity ACROSS a
-        chain, measured on the front end's own planes.
+    What it measures now: the dominant spatial PERIOD of the region's
+    energy (the SPECTRAL CENTROID's period, in pixels) over the region's
+    own half-extent (the radius holding half its energy mass).  A texture
+    whose period is half the region's radius scores 1.0; a fine texture
+    scores near 0.  Scale-free, padding-free, and it says what it is.
 
-        One detection per chain vertex where the two flanks differ, with the
-        same (arc_pos, dtheta, dlogsf, lum_dist, conc_a, conc_b) slot layout
-        as the legacy arm so the two are comparable slot-for-slot.
+    The centroid is used rather than the spectral PEAK because the peak of
+    a flat (noise-like) spectrum is a random frequency, which made the old
+    statistic unstable exactly where it mattered most.
+    """
+    if window.size == 0:
+        return 0.0
+    agg = window.sum(axis=0)
+    total = agg.sum(axis=0)
+    h, w = total.shape
+    hp = 1 << (h - 1).bit_length()
+    wp = 1 << (w - 1).bit_length()
+    padded = np.zeros((hp, wp), dtype=np.float32)
+    padded[:h, :w] = total
+    spec = np.abs(np.fft.fft2(padded))
+    spec = np.fft.fftshift(spec)
+    cy, cx = hp // 2, wp // 2
+    yy, xx = np.mgrid[0:hp, 0:wp]
+    r = np.sqrt((yy - cy) ** 2 + (xx - cx) ** 2)
+    spec[r < 2.0] = 0.0
+    # The dominant frequency in CYCLES PER SAMPLE: the sample spacing is
+    # unchanged by the padding, so this is exact.  The centroid is the
+    # energy-weighted mean frequency.
+    fy = np.abs(yy - cy) / float(hp)
+    fx = np.abs(xx - cx) / float(wp)
+    f = np.hypot(fy, fx)
+    tot = float(spec.sum())
+    if tot <= 1e-12:
+        return 0.0
+    f_centroid = float((spec * f).sum() / tot)
+    if f_centroid <= 1e-9:
+        return 0.0
+    period_px = 1.0 / f_centroid
+    extent = _region_energy_extent(total)
+    if extent <= 1e-9:
+        return 0.0
+    return float(min(1.0, max(0.0, period_px / extent)))
 
-        The legacy arm's (theta, sf) profile comparison is unavailable here
-        because the observation built on the region path carries no gabor
-        bank and no `sample_texture_profile_at`. Substituting luminance and
-        opponent contrast for the (theta, sf) energy distribution is the
-        honest available measure -- it is the material difference across the
-        contour, which is what "texture-defined boundary" means -- and it is
-        labelled as such rather than pretending to be the gabor profile.
-        """
-        if anchor_positions is None:
-            return []
-        if observation is None:
-            return []
-        rgb = luminance if luminance is not None else getattr(
-            observation, "_raw_image", None)
-        if rgb is None:
-            return []
-        rgb = np.asarray(rgb)
-        # [A4#9] say WHY, and require an image: a caller passing a 2-D plane
-        # named `luminance` silently emitted nothing, and a 2-band plane read
-        # shape[2] as 2.
-        if rgb.ndim != 3 or rgb.shape[2] not in (3, 4):
-            self._skipped_bad_input += 1
-            return []
-        from perception.contour_field import field_from_luminance
-        from mechanisms.contours_ownership.chain_flanks import planes_from_rgb
-        channels = planes_from_rgb(rgb)
-        if channels is None:
-            return []
-        if "lum" not in channels:
-            return []
-        lum_plane = np.asarray(channels["lum"], dtype=np.float32)
-        if lum_plane.ndim != 2 or lum_plane.size == 0:
-            return []
-        if not np.all(np.isfinite(lum_plane)):
-            return []
-        # [A4#9] counted, not swallowed: a broken front end used to look like
-        # "no texture boundaries", and an empty sfs gave a NaN median silently.
-        try:
-            f = field_from_luminance(lum_plane)
-        except (ValueError, TypeError):
-            self._field_errors += 1
-            return []
-        sfs = np.asarray(f["sfs"], dtype=np.float64)
-        if sfs.size == 0 or not np.all(np.isfinite(sfs)):
-            self._field_errors += 1
-            return []
-        med_wl = float(np.median(1.0 / np.maximum(sfs, 1e-6)))
-        if not (math.isfinite(med_wl) and med_wl > 0.0):
-            self._field_errors += 1
-            return []
-        from mechanisms.contours_ownership.chain_flanks import chain_flank_fields
-        chain_dets = list((current_detections or {}).get("PEAK_CHAIN", []))
-        if not chain_dets:
-            return []
+#: [Part 4] _regularity_periodicity DELETED (L5c: rated tabby
+#: fur 0.99 periodic; sole production consumer was the deleted
+#: runner._freeze_median_reg guard). _REG_TROUGH/_REG_PEAK_MIN
+#: constants went with it.
+def _compute_regularity(window):
+    """How PERIODIC a region's response is: the peak of its NORMALISED
+    autocorrelation.
 
-        emitted: List[Detection] = []
-        for det in chain_dets:
-            anchor = det.alpha
-            fl = chain_flank_fields(det, anchor_positions, med_wl, channels,
-                                    image_shape=(int(rgb.shape[0]),
-                                                 int(rgb.shape[1])))
-            if fl is None:
+    [O1] NORMALISED BY THE STRUCTURE'S SCALE.  The old statistic was the
+    peak-to-mean ratio of an UNNORMALISED autocorrelation divided by a
+    bare 10.0.  The autocorrelation's scale depends on the window's sample
+    count, so the same texture scored differently in a bigger window, and
+    the 10.0 said nothing about why.
+
+    What it measures now: the autocorrelation divided by its own DC term
+    (so it is a CORRELATION, in [-1, 1], independent of the window's size
+    and of the response's amplitude), and its peak outside the DC
+    neighbourhood.  A periodic texture drives the correlation towards 1 at
+    its period; white noise leaves it at the noise floor (a few 1/sqrt(N));
+    a smooth blob leaves it near 0.  Scale-free, and it says what it is.
+    """
+    if window.size == 0:
+        return 0.0
+    agg = window.sum(axis=(0, 1))
+    h, w = agg.shape
+    hp = 1 << (h - 1).bit_length()
+    wp = 1 << (w - 1).bit_length()
+    padded = np.zeros((hp, wp), dtype=np.float32)
+    padded[:h, :w] = agg
+    f = np.fft.fft2(padded)
+    ac = np.abs(np.fft.ifft2(f * np.conj(f)))
+    ac = np.fft.fftshift(ac)
+    cy, cx = hp // 2, wp // 2
+    dc = float(ac[cy, cx])
+    if dc <= 1e-12:
+        return 0.0
+    ac_wo = ac.copy()
+    ac_wo[max(0, cy - 2):cy + 3, max(0, cx - 2):cx + 3] = 0.0
+    peak = float(ac_wo.max()) / dc
+    return float(min(1.0, max(0.0, peak)))
+
+def _autocorr_peak(energy: np.ndarray, carrier_theta: float) -> Tuple[float, float, float]:
+    """(peak, period_norm, rel_dir) of the first non-DC autocorrelation peak.
+    rel_dir is measured from the BAR's long axis (carrier_theta IS the bar
+    axis per filters._gabor_kernel): 1.0 = lag ALONG the bars, 0.0 = lag
+    ACROSS the bars.
+    """
+    H, W = energy.shape
+    e = energy - energy.mean()
+    var = float((e * e).sum())
+    if var < 1e-12:
+        return 0.0, 0.0, 0.0
+    F = np.fft.rfft2(e, s=(2 * H, 2 * W))
+    ac = np.fft.fftshift(np.fft.irfft2(F * np.conj(F), s=(2 * H, 2 * W)))
+    cy, cx = H, W
+    ac = ac[cy - H // 2:cy + H // 2 + 1, cx - W // 2:cx + W // 2 + 1]
+    yy, xx = np.mgrid[-(H // 2):H // 2 + 1, -(W // 2):W // 2 + 1]
+    overlap = (H - np.abs(yy)) * (W - np.abs(xx))
+    ac = ac * (H * W) / np.maximum(overlap, 1) / var
+    c = (H // 2, W // 2)
+    r_dist = np.hypot(yy, xx)
+    dc_mask = r_dist <= 2.5
+    cand = (ac == maximum_filter(ac, size=3)) & (~dc_mask) & (ac > 0.2)
+    if not cand.any():
+        return 0.0, 0.0, 0.0
+    py, px = np.unravel_index(
+        int(np.argmax(np.where(cand, ac, -np.inf))), ac.shape
+    )
+    dy, dx = py - c[0], px - c[1]
+    max_dist = math.hypot(*c) + 1e-9
+    mag = math.hypot(dy, dx) / max_dist
+    bar_theta = carrier_theta
+    rel = abs(math.cos(math.atan2(dy, dx) - bar_theta))
+    return (
+        clamp(float(ac[py, px]), 0.0, 1.0),
+        clamp(mag, 0.0, 1.0),
+        clamp(rel, 0.0, 1.0),
+    )
+
+def _window_distributions(gabor_window: np.ndarray):
+    """The window's DISTRIBUTION over orientation and scale.
+
+    [O3] The per-cell scalars are measured on `complex_local`; the class'
+    graded population must carry the window's CONTENT, not a second copy of
+    the same scalar.  These are the theta marginal, the sf marginal and the
+    joint (theta, sf) distribution, all normalised by the window's total
+    energy (the same normaliser the globals below use, so the population and
+    the global slots describe the same measurement).
+    """
+    tot_energy = float(gabor_window.sum()) + 1e-9
+    p_theta = gabor_window.sum(axis=(1, 2, 3)) / tot_energy
+    p_sf = gabor_window.sum(axis=(0, 2, 3)) / tot_energy
+    joint_p = gabor_window.sum(axis=(2, 3)) / tot_energy
+    return p_theta, p_sf, joint_p
+
+
+def texture_rich_population(
+    complex_local: np.ndarray,
+    y0: int,
+    y1: int,
+    x0: int,
+    x1: int,
+    centre: Optional[Tuple[float, float]] = None,
+) -> Tuple[Tuple[float, ...], ...]:
+    """[O3] TEXTURE_RICH's graded population, from the window's distribution.
+
+    Returns (theta marginal, sf marginal, joint theta x sf), or () when the
+    window carries no energy at all: a zero total is NO MEASUREMENT, so the
+    signature keeps its bins fallback rather than claiming a uniform
+    distribution it did not observe.  The axis layout is
+    `b4_population_axes(nt, nsf)` / POPULATION_AXES[TEXTURE_RICH_{nt}_{nsf}].
+
+    [M57 / 3.10] `centre=(cx, cy)` weights the window by a GAUSSIAN centred on the node's own
+    sub-pixel position, with the window's own half width as its sigma.  Without it the
+    distribution is the window's flat mean, and a window that spans a boundary reports the mean
+    of two materials as one material.  With it the distribution is the material AT the node: the
+    centre pixel counts ~4x the corner of the box.  `centre=None` is the old flat mean.
+    """
+    win = complex_local[:, :, y0:y1, x0:x1].astype(np.float64)
+    if win.size == 0 or float(win.sum()) <= 1e-12:
+        return ()
+    if centre is not None:
+        hh, ww = win.shape[2], win.shape[3]
+        cy = float(centre[1]) - float(y0)
+        cx = float(centre[0]) - float(x0)
+        if 0.0 <= cy <= hh - 1 or 0.0 <= cx <= ww - 1:
+            sig = max(1.0, 0.5 * min(hh, ww))
+            yy, xx = np.mgrid[0:hh, 0:ww]
+            g = np.exp(-0.5 * (((yy - cy) / sig) ** 2 + ((xx - cx) / sig) ** 2))
+            if float(g.sum()) > 1e-12:
+                win = win * g[None, None, :, :]
+                if float(win.sum()) <= 1e-12:
+                    return ()
+    p_theta, p_sf, joint_p = _window_distributions(win)
+    return (
+        tuple(float(v) for v in p_theta),
+        tuple(float(v) for v in p_sf),
+        tuple(float(v) for v in joint_p.reshape(-1)),
+    )
+
+
+def compute_texture_rich(
+    complex_local: np.ndarray,
+    bank_theta: np.ndarray,
+    bank_sf: np.ndarray,
+    lum_mean: float,
+    y0: int,
+    y1: int,
+    x0: int,
+    x1: int,
+) -> Tuple[float, ...]:
+    """Compute second-order texture statistics from V1 pooled complex energy."""
+    nt, nsf, H_full, W_full = complex_local.shape
+    H = y1 - y0
+    W = x1 - x0
+
+    gabor_window = complex_local[:, :, y0:y1, x0:x1].astype(np.float64)
+    slots: List[float] = []
+
+    log_sf = np.log2(bank_sf + 1e-9)
+    log_sf_norm = (log_sf - log_sf.min()) / (log_sf.max() - log_sf.min() + 1e-9)
+
+    n_significant_cells = 0  # [O3] gate on more than one statistic
+    for it in range(nt):
+        carrier_theta = float(bank_theta[it])
+        for isf in range(nsf):
+            energy = gabor_window[it, isf]
+            if float(energy.sum()) < 1e-9:
+                # [O1] ABSENT, NOT ZERO.  The cell carries no energy at
+                # all, so the autocorrelation was never computed: writing
+                # 0.0 asserts "the autocorrelation peak is at zero".
+                slots.extend([ABSENT, ABSENT, ABSENT])
                 continue
-            n_mem = fl['n_members']
-            _tex = None
-            if bool(getattr(P, "TEXTURE_BOUNDARY_GABOR", False)):
-                # [M57 / B3.3] MEASURE TEXTURE, NOT COLOUR.  The flank descriptors below are
-                # the opponent planes: `dtheta` is the direction of the COLOUR difference
-                # between the two sides and `d_contrast`/`d_ori` are its magnitudes, so a
-                # boundary that differs only in colour is indistinguishable from one that
-                # differs in texture, and a pure texture step against an isoluminant pattern
-                # measures as nothing.  `texture_flank_evidence` measures the same two flanks
-                # on the front end's own oriented bank (orientation and spatial frequency
-                # either side), which is what the class name claims.  The colour measurements
-                # are KEPT in slots 3-5 so nothing downstream loses information; slots 1-2
-                # (dtheta, dlogsf) and the confidence now carry the texture measurement.
-                from mechanisms.contours_ownership.chain_flanks import texture_flank_evidence
-                _tex = texture_flank_evidence(
-                    det, anchor_positions, med_wl, channels,
-                    image_shape=(int(rgb.shape[0]), int(rgb.shape[1])))
-            _tex_by_index = {int(m['index']): m for m in (_tex or {}).get('members', [])}
-            for m in fl['members']:
-                lum_l, o0_l, o1_l = m['left']
-                lum_r, o0_r, o1_r = m['right']
-                # [A4#9] non-finite flanks would reach atan2/quantise.
-                if not all(math.isfinite(float(v)) for v in
-                           (lum_l, o0_l, o1_l, lum_r, o0_r, o1_r)):
-                    self._skipped_nonfinite += 1
-                    continue
-                vidx = int(m['index'])
-                # [A4#8] pick the flanks by LUMINANCE, not by `lum_diff`'s
-                # assumed sign: _dlogsf is a brighter/darker ratio and must not
-                # depend on which side the member list calls left.
-                if lum_l >= lum_r:
-                    (la, oa0, oa1), (lb, ob0, ob1) = m['left'], m['right']
-                else:
-                    (la, oa0, oa1), (lb, ob0, ob1) = m['right'], m['left']
-                lum_dist = abs(la - lb)
-                conc_a = min(1.0, math.hypot(oa0, oa1))
-                conc_b = min(1.0, math.hypot(ob0, ob1))
-                self._candidates_evaluated += 1
-                # The two slots the SIX-slot version was missing: the
-                # opponent-contrast DROP across the boundary and the
-                # opponent-VECTOR difference. The class registers EIGHT slots
-                # (CONSTITUTIONAL_RANGES["TEXTURE_BOUNDARY"]), so the arm
-                # that emits six violates the class contract.
-                d_contrast = abs(math.hypot(o0_l, o1_l)
-                                 - math.hypot(o0_r, o1_r))
-                d_ori = math.sqrt(0.5 * ((o0_l - o0_r) ** 2
-                                         + (o1_l - o1_r) ** 2))
-                # [M57 / B3.3] the texture measurements replace the colour-direction reading of
-                # the two divergence slots and of the confidence; the colour magnitudes stay.
-                _tm = _tex_by_index.get(vidx)
-                if _tm is not None:
-                    #: [M58 / PART 2a, F5] A MEASURED DIVERGENCE IS THE DIVERGENCE.  Emitting the
-                    #: raw value put everything inside the first bin of a 24-bin slot: measured on
-                    #: apple1/000-000, `dtheta` runs 0.000-0.134 rad against a pi/2 usable span, and
-                    #: `dlogsf` -0.122..+0.153 octaves against the +-1.5 the slot declares -- two
-                    #: bins of eight.  The floors below are this lens's own measured agreement
-                    #: (6 deg of axial orientation, a quarter octave of scale: what two identically
-                    #: textured flanks show), and both slots are RATIOS OF THE SAME QUANTITY, so the
-                    #: divergence ABOVE THE FLOOR, expressed as a fraction of the span that remains,
-                    #: is the same measurement in the unit the slot is registered in.  It is applied
-                    #: identically to both signs, so it cannot manufacture the sign; the signed
-                    #: reading of `dlogsf` (the other half of F5) is preserved.
-                    dtheta = _tb_slot_dtheta(float(_tm['dtheta']))
-                    dlogsf = _tb_slot_dlogsf(float(_tm['dlogsf']))
-                else:
-                    dtheta = math.atan2(o1_l - o1_r, o0_l - o0_r) % math.pi
-                    dlogsf = _dlogsf(la, lb)
-                frac = (vidx + 0.5) / max(1, n_mem)
-                # [UNIT TABLE] The bins are written through the class' unit
-                # table (core.registries.POPULATION_SLOTS["TEXTURE_BOUNDARY"]),
-                # so the lookup index and the graded population are
-                # quantisations of the SAME measurement in the SAME unit.
-                _tb_spec = _TEXTURE_BOUNDARY_SPEC
-                # [M57 / B3.3] TWO ROLES, ONE EMITTER, TWO DETECTION KINDS.
-                #
-                # This lens walks the two flanks of every chain.  Each flank carries BOTH a
-                # texture measurement (orientation and spatial frequency either side, from
-                # `texture_flank_evidence`) and a colour measurement (the opponent planes on
-                # either side, `chain_flank_fields`).  Historically only the colour one
-                # reached the slots, under the class name TEXTURE_BOUNDARY; with
-                # TEXTURE_BOUNDARY_GABOR the texture measurement is in slots 1-2.
-                #
-                # What is emitted where is decided by which one is a BOUNDARY:
-                #
-                #   * the TEXTURE step is the larger of the orientation divergence (over
-                #     pi/2) and the scale divergence (over 1.5 octaves) -- the two quantities
-                #     a texture step is made of;
-                #   * the COLOUR step is the opponent vector distance in [0, 1].
-                #
-                #   texture step >= colour step  ->  TextureBoundary, TEXTURE_BOUNDARY slots
-                #   colour step  >  texture step ->  ColorBoundary,    COLOR_BOUNDARY slots
-                #
-                # so a colour-only boundary is a colour boundary (it is NOT a texture
-                # boundary with a colour number inside it) and a texture-only boundary is a
-                # texture boundary with a measured divergence, which is what the class name
-                # says.  A texture that carries no measurable flank energy has no texture
-                # step and therefore cannot win the comparison: an unmeasured flank is not a
-                # zero divergence (see `texture_flank_evidence`).
-                _color_step = min(1.0, max(d_contrast, d_ori))
-                # [M57 / B3.3] THE TEXTURE STEP IS A DIVERGENCE, NOT A NOISE LEVEL.  A
-                # divergence is measured only when it is above what an UNCHANGED texture
-                # produces: two flanks of one grating, and of ONE noise field shared by the
-                # two perpendicular samples, differ by a few hundredths of a radian and of an
-                # octave.  Taking any nonzero divergence as "a texture step" re-declared
-                # that jitter a boundary (measured: 0.017 rad against an opponent step of
-                # 0.35, i.e. 5% of it, was being called the boundary).  The floors are the
-                # floors `texture_flank_evidence` declares -- 6 degrees of axial orientation
-                # and a quarter of an octave of scale -- so a divergence is measured exactly
-                # when it is larger than the agreement of two identically textured flanks.
-                if _tm is not None:
-                    _dor = (max(0.0, float(_tm['dtheta']) - _TB_DTHETA_FLOOR)
-                            / (math.pi / 2.0 - _TB_DTHETA_FLOOR))
-                    #: [M58 / PART 2a, F5] `dlogsf` is now emitted SIGNED (its registered slot is
-                    #: a ratio on [-1.5, +1.5], which a magnitude can never use below zero).  The
-                    #: ROLE GATE is about the size of the divergence, so it takes the magnitude
-                    #: here -- the sign belongs to the slot, not to the decision.
-                    _dsf = (max(0.0, abs(float(_tm['dlogsf'])) - _TB_DLOGSF_FLOOR)
-                            / (1.5 - _TB_DLOGSF_FLOOR))
-                    _tex_step = min(1.0, max(min(1.0, _dor), min(1.0, _dsf)))
-                else:
-                    _tex_step = 0.0
-                # A pair whose flanks show NO measured TEXTURE step is not a texture
-                # boundary, whatever its colour does: naming it one is exactly the confusion
-                # this repair removes, so it is counted and left to the colour role below.
-                # (A genuinely flat pair -- no texture step and no colour step -- is counted
-                # and skipped by the colour role in turn; neither name is earned.)
-                _is_texture = _tm is not None and _tex_step > 0.0
-                _cls = "TEXTURE_BOUNDARY" if _is_texture else "COLOR_BOUNDARY"
-                #: the verdict, kept on the lens for diagnostics and for the test that pins the
-                #: decision (a reader cannot recover it from the emitted kind alone without
-                #: re-deriving both steps).
-                self._last_role_decision = {"is_texture": bool(_is_texture),
-                                            "tex_step": float(_tex_step),
-                                            "color_step": float(_color_step),
-                                            "dtheta": float(dtheta),
-                                            "dlogsf": float(dlogsf),
-                                            "d_ori": float(d_ori),
-                                            "d_contrast": float(d_contrast)}
-                _spec = _TEXTURE_BOUNDARY_SPEC if _is_texture else _COLOR_BOUNDARY_SPEC
-                _values = (frac, dtheta, dlogsf, d_contrast, d_ori, lum_dist,
-                           conc_a, conc_b)
-                _pop = population_from_values(_cls, _values)
-                # [CONFIDENCE] z is a CONFIDENCE in [0, 1], the CONTINUOUS step this role was
-                # chosen for, attenuated by the factor that says how much of it the luminance
-                # alone already explains.
-                if not _is_texture and _color_step <= 0.0:
-                    # no measured texture step AND no measured colour step: this pair is not a
-                    # boundary this lens can name.  Emitting it as a colour boundary would be
-                    # the same mislabelling in the other direction.
-                    self._skipped_no_measured_step += 1
-                    continue
-                if _is_texture:
-                    z_conf = _texture_confidence(_tex_step, lum_dist)
-                else:
-                    # [A4#15] the colour arm keeps its own attenuation; z=0 is a
-                    # LOW-CONFIDENCE colour edge, not a cull (see the note below).
-                    z_conf = _texture_confidence(_color_step, lum_dist)
-                if z_conf <= 0.0:
-                    self._skipped_luminance_explained += 1
-                emitted.append(Detection(
-                    k="TextureBoundary" if _is_texture else "ColorBoundary",
-                    source_layer=1,
-                    scale=0,
-                    sigma=TypedSignature(
-                        kind="CANONICAL", class_=_cls,
-                        relation=("TEXTURE_STEP" if _is_texture
-                                  else "COLOUR_STEP"),
-                        quantized=tuple(
-                            float(quantise(_spec[_name], _val))
-                            for _name, _val in zip(
-                                ("arc_pos", "dtheta", "dlogsf", "d_contrast",
-                                 "d_ori", "lum_dist", "conc_a", "conc_b"),
-                                _values)
-                        ),
-                        population=_pop,
-                    ),
-                    alpha=(anchor, int(vidx)),
-                    z=float(z_conf),
-                    t=t,
-                    rho=(("entity", anchor, 0, "+"),
-                         ("vertex", vidx, 0, "+")),
-                ))
-        self._emitted_total += len(emitted)
-        return emitted
+            pk, period_norm, rel_dir = _autocorr_peak(energy, carrier_theta)
+            slots.extend([pk, period_norm, rel_dir])
+            if pk > 0.15:
+                # A cell contributes to texture only if it carries a real
+                # periodic peak (pk > 0.15).  A single spurious cell must
+                # not be able to manufacture "texture" on its own.
+                n_significant_cells += 1
 
-    def get_diagnostics(self) -> Dict[str, int]:
-        return {
-            "candidates_evaluated": self._candidates_evaluated,
-            "emitted_total": self._emitted_total,
-            "skipped_bad_input": self._skipped_bad_input,
-            "field_errors": self._field_errors,
-            "skipped_nonfinite": self._skipped_nonfinite,
-            "skipped_luminance_explained": self._skipped_luminance_explained,
-            "skipped_no_measured_step": self._skipped_no_measured_step,
-        }
+    for it in range(nt):
+        it_next = (it + 1) % nt
+        for isf in range(nsf):
+            e1 = gabor_window[it, isf]
+            e2 = gabor_window[it_next, isf]
+            s1 = float(e1.sum())
+            s2 = float(e2.sum())
+            if s1 < 1e-9 or s2 < 1e-9:
+                # [O1] ABSENT, NOT ZERO -- the covariance was never computed.
+                slots.append(ABSENT)
+                continue
+            e1_n = e1 / (s1 + 1e-9)
+            e2_n = e2 / (s2 + 1e-9)
+            raw_overlap = float(np.sum(e1_n * e2_n))
+            hhi_e1 = float((e1_n ** 2).sum())
+            hhi_e2 = float((e2_n ** 2).sum())
+            max_overlap = math.sqrt(hhi_e1 * hhi_e2)
+            cross_corr = raw_overlap / (max_overlap + 1e-9) if max_overlap > 1e-9 else 0.0
+            slots.append(clamp(cross_corr, 0.0, 1.0))
 
+    tot_energy = float(gabor_window.sum()) + 1e-9
+
+    p_theta, p_sf, joint_p = _window_distributions(gabor_window)
+    orient_conc = float((p_theta ** 2).sum())
+
+    sf_centroid = float(np.sum(p_sf * log_sf_norm))
+
+    # [M36/AUDIT-A4] ROUGHNESS IS THE NORMALISED ENTROPY of the joint
+    # (theta, sf) distribution, H(p)/log N in [0, 1]: 1.0 = the energy
+    # is spread over every orientation and scale, 0.0 = one cell holds
+    # it all.  (The shipped var(p)*100 had no reference: a uniform
+    # distribution over a 40-cell grid already scored 2.4 and clipped,
+    # pinning 17.2% of the shipped cell at exactly 1.0.)
+    _jp = np.asarray(joint_p, dtype=np.float64).ravel()
+    _n_cells = int(_jp.size)
+    _jp = _jp[_jp > 0.0]
+    if _n_cells <= 1 or _jp.size <= 1:
+        roughness_slot = 0.0
+    else:
+        _tot = float(_jp.sum())
+        if _tot > 0.0:
+            _jp = _jp / _tot
+        roughness_slot = clamp(
+            float(-(_jp * np.log(_jp)).sum()) / math.log(float(_n_cells)),
+            0.0, 1.0)
+
+    # [M36/AUDIT-A5] CONTRAST IS AN ENERGY DENSITY, NOT AN ENERGY TOTAL.
+    # `tot_energy / (tot_energy + lum_mean)` compares a SUM over the window's
+    # cells with a per-pixel luminance, so once the Gabor energy passes a few
+    # hundred the ratio pins at 1.  Measured on the shipped cell: of the 256
+    # windows, 202 scored exactly ABSENT and the other 54 all fell in
+    # [0.99894, 0.99999] -- the slot had TWO values.  ON, the energy is
+    # normalised by the window's pixel count first, so the ratio compares
+    # like with like and keeps its range.
+    # [Audit] energy DENSITY: tot_energy sums the whole
+    # (nt, nsf, H_win, W_win) bank, so divide by the window's pixel
+    # count (NOT by nt*nsf -- this is a summed-across-channels density).
+    _e_dens = tot_energy / max(1, (y1 - y0) * (x1 - x0))
+    contrast_energy = _e_dens / (_e_dens + max(0.0, float(lum_mean)) + 1e-6)
+    # [O3] GATE ON MORE THAN ONE STATISTIC.  Texture is only emitted when
+    # at least two cells show a significant periodic peak; a single cell
+    # (noise, one edge, one bar) must not manufacture "texture" on its own.
+    contrast_slot = (ABSENT if n_significant_cells < 2
+                     else clamp(contrast_energy, 0.0, 1.0))
+    slots.extend([
+        clamp(orient_conc, 0.0, 1.0),
+        clamp(sf_centroid, 0.0, 1.0),
+        roughness_slot,
+        contrast_slot,
+    ])
+    return tuple(slots)
+
+def texture_richness(det: Any) -> float:
+    """Texture richness accessor for figure-ground and surface grouping."""
+    if det is None:
+        return 0.0
+    sig = getattr(det, "sigma", None)
+    if sig is None:
+        return 0.0
+    q, c = sig.quantized, sig.class_
+
+    def _measured(v: Any) -> Optional[float]:
+        # [Audit] ABSENT (<= -1e8) and non-finite slots are NOT
+        # measurements: the arithmetic below would turn ABSENT into a
+        # large-|richness| fabrication.  Unmeasured reads 0.0.
+        try:
+            _f = float(v)
+        except (TypeError, ValueError):
+            return None
+        return _f if (math.isfinite(_f) and _f > -1e8) else None
+
+    if c.startswith("TEXTURE_RICH_") and len(q) >= 4:
+        _rough = _measured(q[-2])
+        _conc = _measured(q[-4])
+        _contrast = _measured(q[-1])
+        if _rough is None or _conc is None or _contrast is None:
+            return 0.0
+        return float(_rough) * (1.0 - float(_conc))
+    if len(q) >= 2:
+        _a = _measured(q[0])
+        _b = _measured(q[1])
+        if _a is None or _b is None:
+            return 0.0
+        return (_a / 7.0) * (1.0 - _b / 7.0)
+    return 0.0
+
+```
+
+### `fixed_features/settle.py:1-50`
+
+```python
+"""Coarse-to-fine settling of image detections."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import contracts._text as P
+from fixed_features.base import LensExecutor
+
+
+@dataclass(frozen=True)
+class _FrameAnchors:
+    entity_indices: range
+    t: int = 0
+
+
+class SettleLoop:
+    """Refine fine-scale detections, updating presence once per presentation."""
+
+    def __init__(self):
+        self.lenses = LensExecutor()
+
+    def step(self, t, obs, *, anchor_positions=None):
+        coarse_obs = obs.at_scale(P.PYRAMID_N_LEVELS - 1)
+        if coarse_obs is not obs and coarse_obs is not None:
+            coarse_anchors = _FrameAnchors(range(coarse_obs.num_atoms()))
+            # Preserve the coarse pass's lens state updates, without writing
+            # coarse anchors into the fine-scale position map or changing presence.
+            self.lenses.run_all(coarse_anchors, coarse_obs, t - 1,
+                                update_homeostasis=False, anchor_positions={})
+
+        anchors = _FrameAnchors(range(obs.num_atoms()), t)
+        prev_dets = detections = set()
+        # The former hypothesis stability was always 1 on the image route.
+        threshold = 1.0 - P.SETTLE_STABILITY_EPS
+        for iteration in range(P.SETTLE_MAX_ITERS):
+            detections = set(self.lenses.run_all(
+                anchors, obs, t, update_homeostasis=iteration == 0,
+                anchor_positions=anchor_positions))
+            if iteration > 0 and 1.0 > threshold and _det_stability(prev_dets, detections) > threshold:
+                break
+            prev_dets = detections
+        return detections
+
+
+def _det_stability(prev, curr):
+    if not prev and not curr:
+        return 1.0
+    a = {hash(d) for d in prev}
+    b = {hash(d) for d in curr}
+    return len(a & b) / max(len(a | b), 1)
 
 ```

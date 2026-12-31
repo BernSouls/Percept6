@@ -1,1 +1,0 @@
-from mechanisms.contracts.registries import CONTOUR_PEAK_STRENGTH_Z_SCALE, population_axis, population_from_values  # noqa: F401  (Phase-2 cutover shim: untouched foreign files still import the legacy path)

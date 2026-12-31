@@ -17,8 +17,8 @@ import cv2; cv2.setNumThreads(1)
 import numpy as np
 from inspect_channels import load_frames
 import pc_eval_video as PEV
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-import mechanisms.orchestrator.runner as R
+from motion_ego_rigidity.accumulate import Evidence
+import orchestrator.runner as R
 
 T = {'t': -1}
 SNAPS = {}
@@ -39,7 +39,7 @@ def run(tag):
     tmax = min(WINDOWS[tag], len(frames))
     tmp = tempfile.mkdtemp(prefix=f'z8af_trace_{tag}_')
     stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
-    from mechanisms.orchestrator.runner import Stage1Runner
+    from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
                      allow_ordinal_depth_edges=True,

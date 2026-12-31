@@ -1,4 +1,4 @@
-### `mechanisms/channels_placemap/continuity.py:299-780` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:299-780` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -29,8 +29,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
-    from mechanisms.channels_placemap.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
-    from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute, colour_fields
+    from channels_placemap.placemap_readouts import _polarity_and_coherence, smoothed_grey_grad
+    from channels_placemap.placemap_v2_precompute import _view_precompute, colour_fields
 
     fields = frontend.load_fields(path) if view_fields is None else view_fields
     img, field = fields.image, fields.dense
@@ -129,7 +129,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             near_th[i] = float(_pol_i) % math.pi
         near_coh[i] = float(_coh_i)
 
-    import mechanisms.contracts.contracts as CT
+    import contracts.contracts as CT
     descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
     #: [Part 3] v1-only: descriptor_version is validated by
     #: descriptor_version_of_readouts (v2 readouts now raise there).
@@ -485,7 +485,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `mechanisms/channels_placemap/continuity.py:1549-1650` — def `extract_form_cues`
+### `channels_placemap/continuity.py:1549-1650` — def `extract_form_cues`
 
 ```python
 def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.15,
@@ -592,7 +592,7 @@ def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.1
     return out, FormCueSummary(**flat, n_texture_order_edges=len(tex)), tuple(tex)
 ```
 
-### `mechanisms/channels_placemap/placemap.py:73-676` — def `build_place_map`
+### `channels_placemap/placemap.py:73-676` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -1010,7 +1010,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: BEFORE comparing against it (the old raw comparison treated
     #: 248/255 = 0.9725 as a linear value, starting the ramp at sRGB
     #: ~251 instead of 248 and compressing the blend window).
-    from mechanisms.fixed_features.filters import srgb_to_linear
+    from fixed_features.filters import srgb_to_linear
     _clip_lo = float(srgb_to_linear(np.array([248.0 / 255.0]))[0])
     _clip_hi = float(srgb_to_linear(np.array([255.0 / 255.0]))[0])
     high = np.clip((grey - _clip_lo) / max(_clip_hi - _clip_lo, 1e-9),
@@ -1201,7 +1201,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     colour_constancy=effective_constancy)
 ```
 
-### `mechanisms/channels_placemap/placemap_v2_precompute.py:297-341` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:297-341` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
@@ -1225,7 +1225,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
     """
     a = _rgb01(rgb)
-    from mechanisms.fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
+    from fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
 
     lin = srgb_to_linear(a)
     if grey_world:
@@ -1251,25 +1251,25 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     return _lab_from_linear(lin)
 ```
 
-### `mechanisms/consensus/consensus.py:89-89` — const `CAUSE_COLOUR_ONLY`
+### `consensus/consensus.py:89-89` — const `CAUSE_COLOUR_ONLY`
 
 ```python
 CAUSE_COLOUR_ONLY = 2
 ```
 
-### `mechanisms/consensus/consensus.py:92-92` — const `CAUSE_MULTI`
+### `consensus/consensus.py:92-92` — const `CAUSE_MULTI`
 
 ```python
 CAUSE_MULTI = 5
 ```
 
-### `mechanisms/consensus/consensus.py:90-90` — const `CAUSE_TEXTURE_ONLY`
+### `consensus/consensus.py:90-90` — const `CAUSE_TEXTURE_ONLY`
 
 ```python
 CAUSE_TEXTURE_ONLY = 3
 ```
 
-### `mechanisms/consensus/consensus.py:650-815` — def `compute_boundary_layers`
+### `consensus/consensus.py:650-815` — def `compute_boundary_layers`
 
 ```python
 def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
@@ -1440,13 +1440,13 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     )
 ```
 
-### `mechanisms/contracts/contracts.py:26-26` — const `CHANNELS`
+### `contracts/contracts.py:26-26` — const `CHANNELS`
 
 ```python
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `mechanisms/contracts/contracts.py:770-856` — class `PlaceMap`
+### `contracts/contracts.py:770-856` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1538,7 +1538,7 @@ class PlaceMap:
                    colour_constancy=d.get("colour_constancy", "none"))
 ```
 
-### `mechanisms/enclosure/enclosure.py:249-303` — def `_enclosure_map`
+### `enclosure/enclosure.py:249-303` — def `_enclosure_map`
 
 ```python
 def _enclosure_map(arr: np.ndarray, is_colour: bool,
@@ -1598,7 +1598,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     return interior, signed
 ```
 
-### `mechanisms/figure/figure.py:119-224` — class `FigureConfig`
+### `figure/figure.py:119-224` — class `FigureConfig`
 
 ```python
 class FigureConfig:
@@ -1709,7 +1709,7 @@ class FigureConfig:
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 ```
 
-### `mechanisms/figure/figure.py:290-347` — class `SeedFilterConfig`
+### `figure/figure.py:290-347` — class `SeedFilterConfig`
 
 ```python
 class SeedFilterConfig:
@@ -1772,7 +1772,7 @@ class SeedFilterConfig:
     border_fill_share: float = 0.75
 ```
 
-### `mechanisms/figure/figure.py:1853-2009` — class `TemporalFigurePersistence`
+### `figure/figure.py:1853-2009` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:
@@ -1934,7 +1934,7 @@ class TemporalFigurePersistence:
         return True
 ```
 
-### `mechanisms/figure/figure.py:774-826` — def `_fuse_gain`
+### `figure/figure.py:774-826` — def `_fuse_gain`
 
 ```python
 def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
@@ -1992,7 +1992,7 @@ def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
     return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
 ```
 
-### `mechanisms/figure/figure.py:350-395` — def `border_appearance_modes`
+### `figure/figure.py:350-395` — def `border_appearance_modes`
 
 ```python
 def border_appearance_modes(lab_img, shape, cfg=None):

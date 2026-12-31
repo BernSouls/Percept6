@@ -17,19 +17,19 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.geometry_3d.bundle3d as b
-import mechanisms.similarity_scoring.query_weighting as qw
-import mechanisms.similarity_scoring.salience as s
-from mechanisms.similarity_scoring.bounded_knobs import decide_knob, SecondaryEvidence
-from mechanisms.similarity_scoring.query_weighting import query_weights
-import mechanisms.diagnostics_eval.diagnostics as d
+import geometry_3d.bundle3d as b
+import similarity_scoring.query_weighting as qw
+import similarity_scoring.salience as s
+from similarity_scoring.bounded_knobs import decide_knob, SecondaryEvidence
+from similarity_scoring.query_weighting import query_weights
+import diagnostics_eval.diagnostics as d
 
 try:
-    from mechanisms.contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, CHANNELS
+    from contracts.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, CHANNELS
 except ModuleNotFoundError as exc:
     if exc.name not in ('mechanisms', 'mechanisms.contracts', 'mechanisms.contracts.contracts'):
         raise
-    from mechanisms.geometry_3d.bundle3d import PlaceReadouts, READOUT_DIMS, CHANNELS
+    from geometry_3d.bundle3d import PlaceReadouts, READOUT_DIMS, CHANNELS
 
     @dataclass(frozen=True)
     class Place:

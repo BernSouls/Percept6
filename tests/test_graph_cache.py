@@ -2,9 +2,9 @@
 
 import numpy as np
 
-import mechanisms.contracts._text as P
-import mechanisms.fixed_features.cache as cache
-from mechanisms.fixed_features.build import ImageGraph
+import contracts._text as P
+import fixed_features.cache as cache
+from fixed_features.build import ImageGraph
 
 
 def test_graph_cache_reuses_identical_pixels_and_invalidates_inputs(tmp_path, monkeypatch):

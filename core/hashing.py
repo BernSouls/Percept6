@@ -1,1 +1,0 @@
-from mechanisms.contracts.hashing import _detection_sort_key, clamp, hash_64, serialize_int, serialize_tuple, serialize_value  # noqa: F401  (Phase-2 cutover shim: untouched foreign files still import the legacy path)

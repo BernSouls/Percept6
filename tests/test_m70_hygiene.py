@@ -10,15 +10,15 @@ import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.contracts.geometry_ops as GO
-import mechanisms.contracts.graph_keys as GK
-from mechanisms.similarity_scoring.correspondence_proposals import _geometric_mean
-from mechanisms.similarity_scoring.correspondence_refine import _agreement_matrices, _feature_matrix
-from mechanisms.similarity_scoring.correspondence_score import _bearing_agreement, _ratio_agreement, _relational_term
-from mechanisms.contracts.contracts import READOUT_TEMPERATURE
-from mechanisms.channels_placemap.continuity import dim_agreement
+from contracts.contracts import CHANNELS
+import similarity_scoring.correspondence as COR
+import contracts.geometry_ops as GO
+import contracts.graph_keys as GK
+from similarity_scoring.correspondence_proposals import _geometric_mean
+from similarity_scoring.correspondence_refine import _agreement_matrices, _feature_matrix
+from similarity_scoring.correspondence_score import _bearing_agreement, _ratio_agreement, _relational_term
+from contracts.contracts import READOUT_TEMPERATURE
+from channels_placemap.continuity import dim_agreement
 
 
 # ------------------------------------------------------------ geometry_ops (size_ratio only)
@@ -130,22 +130,27 @@ def test_relational_term_vectorized_matches_scalar_formula():
 
 # ------------------------------------------------------ binder isolation
 def test_m70_hot_path_never_imports_binder():
-    for p in sorted((ROOT / "mechanisms").rglob("*.py")):
-        tree = ast.parse(p.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for a in node.names:
-                    assert "binder" not in a.name, (p.name, a.name)
-            elif isinstance(node, ast.ImportFrom):
-                mod = node.module or ""
-                assert "binder" not in mod, (p.name, mod)
-                assert all("binder" not in a.name for a in node.names), p.name
+    for _pkg in ("contracts", "fixed_features", "contours_ownership",
+                 "consensus", "enclosure", "figure", "motion_ego_rigidity",
+                 "channels_placemap", "similarity_scoring", "attention_memory",
+                 "geometry_3d", "learned_atoms", "orchestrator",
+                 "diagnostics_eval"):
+        for p in sorted((ROOT / _pkg).rglob("*.py")):
+            tree = ast.parse(p.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for a in node.names:
+                        assert "binder" not in a.name, (p.name, a.name)
+                elif isinstance(node, ast.ImportFrom):
+                    mod = node.module or ""
+                    assert "binder" not in mod, (p.name, mod)
+                    assert all("binder" not in a.name for a in node.names), p.name
 
 
 def test_vote_conflict_is_none_for_non_per_channel_source_contract():
     # The return contract is exercised on real pairs in M70 tests; here pin
     # the source literal so a future edit cannot silently restore 0.0.
-    txt = (ROOT / "mechanisms" / "similarity_scoring" / "correspondence.py").read_text(
+    txt = (ROOT / "similarity_scoring" / "correspondence.py").read_text(
         encoding="utf-8")
     assert '"vote_conflict": _vote_conflict(channel_top, best_key)' in txt
     assert 'if vote_mode == "per_channel" else None' in txt

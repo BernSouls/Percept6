@@ -55,14 +55,14 @@ spec.loader.exec_module(H)
 
 import numpy as np  # noqa: E402
 
-import mechanisms.geometry_3d.bundle3d as B3D
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.motion_ego_rigidity.dorsal as DOR
-import mechanisms.geometry_3d.verify3d as V3
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.geometry_3d.camera_adapter import CameraTable, build_frame_graph, normalize_scale
-from mechanisms.similarity_scoring.recognition import ViewGraph
+import geometry_3d.bundle3d as B3D
+import similarity_scoring.correspondence as COR
+import motion_ego_rigidity.dorsal as DOR
+import geometry_3d.verify3d as V3
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+from geometry_3d.camera_adapter import CameraTable, build_frame_graph, normalize_scale
+from similarity_scoring.recognition import ViewGraph
 
 
 def _log(msg):
@@ -560,10 +560,10 @@ sys.path.insert(0, _HERE)
 
 import numpy as np
 import build_atoms_fit as BAF
-import mechanisms.learned_atoms.fit_artifacts as FA
-import mechanisms.learned_atoms.tracks as TR
-import mechanisms.learned_atoms.v3_basis as V3
-from mechanisms.similarity_scoring.calibration import fit_evidence
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.tracks as TR
+import learned_atoms.v3_basis as V3
+from similarity_scoring.calibration import fit_evidence
 
 
 def _collect(stems, sessions, negs, split_map, split, spread):
@@ -817,10 +817,10 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
-from mechanisms.consensus.consensus import compute_boundary_layers
-from mechanisms.figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
-from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
-from mechanisms.enclosure.enclosure import _enclosure_map
+from consensus.consensus import compute_boundary_layers
+from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
+from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from enclosure.enclosure import _enclosure_map
 
 
 # ----------------------------------------------------------------------
@@ -905,7 +905,7 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
         _bmodes = None
         if image.ndim == 3:
             try:
-                from mechanisms.figure.figure import border_appearance_modes
+                from figure.figure import border_appearance_modes
                 _bmodes = border_appearance_modes(
                     lab_img, shape,
                     SeedFilterConfig(enc_min=float(enc_min)))
@@ -936,7 +936,7 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     # (no parallax/depth-order maps, no static_matched pool --
     # both need live runner state) are documented in the module
     # docstring.
-    from mechanisms.figure.figure import FigureConfig as _FigureConfig
+    from figure.figure import FigureConfig as _FigureConfig
     region = build_figure(
         image, layers, seeds, seed_info=finfo,
         cfg=_FigureConfig(step_l_gate=15.0, shade_l_gate=35.0,
@@ -1123,7 +1123,7 @@ def seed_oracle_gt(t, ctx):
 def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
     """--trace protocol factory: cold matched-anchor pairs from the
     recorded snapshots (honest regime flags) + temporal persistence."""
-    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
+    from attention_memory.memory_attention import AttentionConfig, MemoryAttention
 
     def seed_trace(t, ctx):
         persist = ctx["persist"]

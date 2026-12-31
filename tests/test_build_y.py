@@ -23,9 +23,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import numpy as np
 
-from mechanisms.geometry_3d.verify3d import verify_cloud
-from mechanisms.motion_ego_rigidity.keyframe import Drift
-from mechanisms.orchestrator.runner import Stage1Runner
+from geometry_3d.verify3d import verify_cloud
+from motion_ego_rigidity.keyframe import Drift
+from orchestrator.runner import Stage1Runner
 
 
 def test_drift_abstention_honoured_in_assemble():

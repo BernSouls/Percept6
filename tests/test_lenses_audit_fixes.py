@@ -20,8 +20,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.registries import POPULATION_SLOTS
-from mechanisms.contracts.types import Detection, TypedSignature
+from contracts.registries import POPULATION_SLOTS
+from contracts.types import Detection, TypedSignature
 
 
 def _det(k, class_, quantized, alpha, z=1.0, relation="X", population=(),
@@ -59,10 +59,10 @@ def test_region_shape_fold_population_uses_bin_centre():
     (population_centre_bins is a lossy readout on a 6-bin axis, so the
     exact-value assertion is bump-vector equality with the reference
     bump for 3.5, plus inequality with the bump for 3.6.)"""
-    from mechanisms.contracts.population import population_centre_bins
-    from mechanisms.contracts.registries import POPULATION_SLOTS, population_axis, population_for_slot_value
-    from mechanisms.fixed_features.derived_common import contour_self_symmetry
-    from mechanisms.fixed_features.v4 import RegionShapeLens
+    from contracts.population import population_centre_bins
+    from contracts.registries import POPULATION_SLOTS, population_axis, population_for_slot_value
+    from fixed_features.derived_common import contour_self_symmetry
+    from fixed_features.v4 import RegionShapeLens
 
     sq = [(30.0, 30.0), (70.0, 30.0), (70.0, 70.0), (30.0, 70.0)]
     _sym, _axis, fold_bin = contour_self_symmetry(sq)
@@ -93,7 +93,7 @@ def test_region_shape_fold_population_uses_bin_centre():
 
 # ---------------------------------------------------------------- A2 illusory
 def _illusory(z_pair, dist=3.0):
-    from mechanisms.fixed_features.v4 import IllusoryContourLens
+    from fixed_features.v4 import IllusoryContourLens
     es = lambda a, z: _det("EndStopped", "ENDSTOPPED", (0.0, 0.0, 0.0), a, z=z)
     return IllusoryContourLens().step(
         0, None, None, {101: (0.0, 0.0), 202: (dist, 0.0)}, None,
@@ -124,7 +124,7 @@ def test_anchor_polarity_clamps_to_declared_span():
     over the unweighted rms can exceed it on spiky arrays, and a
     hand-built polarity_split need not be in range.  Old code returned
     the raw ratio (e.g. 1.7) as the continuous population value."""
-    from mechanisms.fixed_features.base import PolarityLens
+    from fixed_features.base import PolarityLens
     even = np.array([10.0] + [-0.01] * 99, dtype=np.float32)
     cls, signed = PolarityLens._anchor_polarity(
         {"simple": even.reshape(1, 100, 1)})
@@ -141,7 +141,7 @@ def test_anchor_polarity_non_finite_split_abstains():
     """[Audit-2] min/max clamping turns NaN into -1.0 (strong OFF) and
     +inf into +1.0 (strong ON) -- a non-finite or bool split is NO
     measurement and must read balanced (1, 0.0), never a verdict."""
-    from mechanisms.fixed_features.base import PolarityLens
+    from fixed_features.base import PolarityLens
     base = {"simple": np.array([1.0, -1.0], dtype=np.float32).reshape(1, 2, 1)}
     for bad in (float("nan"), float("inf"), float("-inf"), True, False):
         assert PolarityLens._anchor_polarity(
@@ -157,7 +157,7 @@ def test_open_polyline_endpoints_do_not_pollute_curvature_histogram():
     vector, so their turn is 0 by construction (mid bin).  Their arc
     weight used to land in the mid bin as fabricated straightness.
     Old code: mid bin (index 8 of 16) > 0 for this elbow walk."""
-    from mechanisms.fixed_features.derived_common import polyline_shape_descriptor
+    from fixed_features.derived_common import polyline_shape_descriptor
     poly = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
     hist_bins, *_rest = polyline_shape_descriptor(
         poly, NS(image_shape=(10, 10)), closed=False)
@@ -175,7 +175,7 @@ def _color_det_lum0():
 
 
 def _surface(c_det, flank, pooled_planes):
-    from mechanisms.fixed_features.v4 import SurfaceLens
+    from fixed_features.v4 import SurfaceLens
     anchor = 777
     interior = {"interior": np.ones((21, 21))} if pooled_planes else None
     return SurfaceLens()._emit_one(
@@ -188,7 +188,7 @@ def test_surface_pooled_material_overrides_colour_in_bins():
     so with BOTH a colour detection and pooled planes the bins read
     COLOR while the population read pooled.  Old code: lum bin 0.0
     (the colour det).  Fixed: pooled lum 0.875 -> bin 7.0."""
-    from mechanisms.contracts.slots import slot_value
+    from contracts.slots import slot_value
     planes = {"lum": np.full((21, 21), 0.875), "sat": np.zeros((21, 21)),
               "hue_cos": np.ones((21, 21)), "hue_sin": np.zeros((21, 21)),
               "tex": np.zeros((21, 21))}
@@ -204,8 +204,8 @@ def test_surface_degraded_fallback_abstains_flat_on_absent_slots(monkeypatch):
     must ABSTAIN (flat uniform vector) on ABSENT slots, not put a sharp
     bump at bin 0.  The stored quantized keeps ABSENT; the population
     vectors for the unmeasured material axes are flat."""
-    import mechanisms.fixed_features.v4 as V4
-    from mechanisms.contracts.registries import ABSENT, population_slot_vector
+    import fixed_features.v4 as V4
+    from contracts.registries import ABSENT, population_slot_vector
     monkeypatch.setattr(V4, "_surface_population", lambda **k: ())
     d = _surface(None, None, None)   # source-less: lum/sat/hue ABSENT
     assert d.sigma.quantized[1] == ABSENT   # lum
@@ -224,9 +224,9 @@ def test_surface_partial_pooled_unpopulated_colour_agrees_with_bins(monkeypatch)
     lum and c_q for sat/hue -- NOT flank.  `_surface_population` bails
     to () and the bins fallback rebuilds the population from the same
     quantized the lookup key carries."""
-    import mechanisms.fixed_features.v4 as V4
-    from mechanisms.contracts.registries import population_for_bins, population_slot_vector
-    from mechanisms.contracts.slots import slot_value
+    import fixed_features.v4 as V4
+    from contracts.registries import population_for_bins, population_slot_vector
+    from contracts.slots import slot_value
 
     c_det = _det("Color", "COLOR", (0.0, 0.0, 0.0, 4.0, 8.0), 555,
                  population=())   # bins present, no graded vectors
@@ -256,8 +256,8 @@ def test_surface_full_pooled_unpopulated_colour_still_governs(monkeypatch):
     """[Audit-3 guard] the bail above must NOT fire when pooled supplies
     all three axes: pooled governs even with an unpopulated colour det
     (sat bin 2 from pooled 0.25, not the colour det's 4)."""
-    import mechanisms.fixed_features.v4 as V4
-    from mechanisms.contracts.slots import slot_value
+    import fixed_features.v4 as V4
+    from contracts.slots import slot_value
     c_det = _det("Color", "COLOR", (0.0, 0.0, 0.0, 4.0, 8.0), 555,
                  population=())
     monkeypatch.setattr(
@@ -279,8 +279,8 @@ def test_surface_flank_none_hue_abstains_on_both_paths():
     fabricated RED 0.0) and the population hue vector is the flat
     abstention -- the two readings agree that hue was not measured.
     The measured flank axes are unaffected."""
-    from mechanisms.contracts.registries import ABSENT, population_slot_vector
-    from mechanisms.contracts.slots import slot_value
+    from contracts.registries import ABSENT, population_slot_vector
+    from contracts.slots import slot_value
     flank = {"mean_lum_left": 0.5, "mean_sat_contrast": 0.25,
              "mean_hue": None, "lum_variance": 0.0, "members": ()}
     d = _surface(None, flank, None)
@@ -298,10 +298,10 @@ def test_surface_partial_pooled_falls_back_per_axis_to_colour(monkeypatch):
     sat/hue read COLOUR, in the bins AND in the population (the sat /
     hue population centres equal the colour centres); no ABSENT leaks
     into any bin because every axis was measured by someone."""
-    import mechanisms.fixed_features.v4 as V4
-    from mechanisms.contracts.population import population_centre_bins
-    from mechanisms.contracts.registries import ABSENT, population_axis, population_from_values, population_slot_vector
-    from mechanisms.contracts.slots import slot_value
+    import fixed_features.v4 as V4
+    from contracts.population import population_centre_bins
+    from contracts.registries import ABSENT, population_axis, population_from_values, population_slot_vector
+    from contracts.slots import slot_value
 
     cpop = population_from_values("COLOR", (-0.875, 0.0, 0.0, 0.4375, math.pi))
     c_det = _det("Color", "COLOR", (0.0, 0.0, 0.0, 4.0, 8.0), 555,
@@ -337,7 +337,7 @@ def test_junction_lens_rejects_two_slot_rows():
     Every spine-family class has arity >= 3 and nothing downstream
     reads quantized[2] here, so a 2-slot row is malformed.  Old code
     created a graph node for it (calls == 1)."""
-    from mechanisms.fixed_features.v2 import JunctionLens
+    from fixed_features.v2 import JunctionLens
     pos = {777: (0.0, 0.0)}
     g = _Graph()
     out = JunctionLens().step(0, g, None, pos, None,
@@ -368,7 +368,7 @@ def test_contour_tangent_is_local_and_ring_aware():
     """Old code returned the whole-chain chord pts[-1]-pts[0]: ~0 (None)
     on a closed ring and direction-blind on an open chain.  Fixed:
     local central difference, wrapping iff the chain is closed."""
-    from mechanisms.fixed_features.v2 import _contour_tangent
+    from fixed_features.v2 import _contour_tangent
     p1, p2, p3 = 10 ** 9 + 1, 10 ** 9 + 2, 10 ** 9 + 3
     pos = {p1: (0.0, 0.0), p2: (10.0, 0.0), p3: (10.0, 10.0)}
     open_chain = _chain([p1, p2, p3], closed=False)
@@ -386,7 +386,7 @@ def test_contour_tangent_is_local_and_ring_aware():
 
 
 def test_ownership_contradiction_helper():
-    from mechanisms.fixed_features.v2 import _ownership_contradicts
+    from fixed_features.v2 import _ownership_contradicts
     # figure claimed LEFT of travel (+x): neighbour below (-y) contradicts
     assert _ownership_contradicts(1.0, (1.0, 0.0), 0.0, -5.0) is True
     assert _ownership_contradicts(1.0, (1.0, 0.0), 0.0, 5.0) is False
@@ -401,8 +401,8 @@ def test_contour_tangent_ring_matches_travel_members():
     order fragment_ownership._travel_members derives (the producer of
     the ownership sign): met whether rho is CCW, reversed, or
     scrambled.  Old code used raw rho order / the whole-chain chord."""
-    from mechanisms.fixed_features.v2 import _contour_tangent
-    from mechanisms.contours_ownership.fragment_ownership import _travel_members
+    from fixed_features.v2 import _contour_tangent
+    from contours_ownership.fragment_ownership import _travel_members
     p1, p2, p3, p4 = [10 ** 9 + i for i in (1, 2, 3, 4)]
     rpos = {p1: (0.0, 0.0), p2: (10.0, 0.0), p3: (10.0, 10.0), p4: (0.0, 10.0)}
     for order in ([p1, p2, p3, p4], [p1, p4, p3, p2], [p2, p4, p1, p3]):
@@ -423,7 +423,7 @@ def test_contour_tangent_hairpin_one_sided_fallback():
     the central difference is zero; the one-sided fallback through the
     member itself yields a unit tangent instead of None (the old
     fallback recomputed the same zero vector)."""
-    from mechanisms.fixed_features.v2 import _contour_tangent
+    from fixed_features.v2 import _contour_tangent
     h1, h2, h3 = [10 ** 9 + i for i in (11, 12, 13)]
     hpos = {h1: (-10.0, 0.0), h2: (0.0, 0.0), h3: (-10.0, 0.0)}
     ch = _chain([h1, h2, h3], closed=False)
@@ -433,7 +433,7 @@ def test_contour_tangent_hairpin_one_sided_fallback():
 def test_contour_tangent_malformed_ordinal_skipped():
     """[Audit-2] a non-int role ordinal skips that role instead of
     raising; the remaining members still resolve a tangent."""
-    from mechanisms.fixed_features.v2 import _contour_tangent
+    from fixed_features.v2 import _contour_tangent
     h1, h2, h3, h4 = [10 ** 9 + i for i in (21, 22, 23, 24)]
     hpos = {h1: (-10.0, 0.0), h2: (0.0, 5.0), h3: (0.0, 0.0), h4: (10.0, 0.0)}
     ch = _det("PEAK_CHAIN", "PEAK_CHAIN", (0.0, 0.0, 0.0, 0.0),
@@ -458,13 +458,13 @@ class _EdgeGraph:
         return self._nids[h]
 
     def nid_for(self, d):
-        from mechanisms.contracts.hashing import _node_signature_hash
-        from mechanisms.contracts.place_key import salted_sig_hash
+        from contracts.hashing import _node_signature_hash
+        from contracts.place_key import salted_sig_hash
         h = salted_sig_hash(d.k, _node_signature_hash(d.sigma), d.alpha)
         return self.get_or_create_pattern_node(d.k, h, signature=d.sigma)
 
     def link(self, a, b):
-        from mechanisms.contracts.types import EdgeType
+        from contracts.types import EdgeType
         self._edges.setdefault(a, []).append(NS(
             edge_type=EdgeType.ORIENTATION_CONTINUITY, parent=a, child=b,
             observed_at=0, pending_signal=1.0, weight=1.0))
@@ -483,7 +483,7 @@ def _contour_step(chain_pts, u_pos, v_pos, bo_u_bin, bo_v_bin,
     and optional FIGURE_SIDE_FIELD BorderOwnership rows (signed bins:
     7 -> +0.875, 0 -> -0.875, 3 -> -0.125 ambiguous). bo_u_peak_idx is
     the chain index whose peak carries u's BO row."""
-    from mechanisms.fixed_features.v2 import ContourLens
+    from fixed_features.v2 import ContourLens
     peaks = [10 ** 9 + i for i in range(1, len(chain_pts) + 1)]
     chain = _det("PEAK_CHAIN", "PEAK_CHAIN", (0.0, 0.0, 0.0, 0.0),
                  10 ** 9 + 10 ** 5 + 9,
@@ -552,7 +552,7 @@ def test_contourlens_fg_gate_measures_from_bo_anchor_position():
 def test_endstopped_flat_plateau_emits_nothing():
     """win == 0 on a flat plateau satisfied >= the max filter, emitting
     z=0 detections with no terminator contrast.  Old code emitted."""
-    from lenses.derived_base import EndStoppedLens
+    from fixed_features.derived_base import EndStoppedLens
     Eg = np.ones((2, 2, 32, 32), dtype=np.float32)
     obs = NS(_gabor_complex=Eg, _gabor_thetas=[0.0, math.pi / 2],
              _gabor_sfs=[0.1, 0.2])
@@ -565,7 +565,7 @@ def test_endstopped_argmax_ignores_low_energy_channels(monkeypatch):
     channel with a higher suppression ratio won over the channel the
     energy mask had selected.  Old code: sf slot 0 (the low-energy
     channel).  Fixed: sf slot 7, strength from the qualified channel."""
-    import lenses.derived_base as DB
+    import fixed_features.derived_base as DB
     nt, nsf, H, W = 1, 2, 16, 16
     Eg = np.zeros((nt, nsf, H, W), dtype=np.float32)
     Eg[0, 0] = 0.1     # below ENDSTOP_ENERGY_FRAC * gmax
@@ -593,7 +593,7 @@ def test_keypoint_nms_matches_reference_algorithm():
     """_nms precomputes log2(scale) per keypoint; the kept set must be
     identical to the ratio form (the ladder scales are powers of two,
     so the subtraction comparison is exact there)."""
-    from mechanisms.fixed_features.keypoints import Keypoint, _nms, SCALE_OCTAVES
+    from fixed_features.keypoints import Keypoint, _nms, SCALE_OCTAVES
 
     def kp(x, y, scale, resp):
         return Keypoint(kind="corner", x=x, y=y, scale=scale, theta=0.0,
@@ -625,7 +625,7 @@ def test_keypoint_nms_non_positive_scales_do_not_produce_nan():
     octave gate, so co-located invalid points never clashed.  Now
     both -inf reads as the same scale (clash), one -inf as a
     different scale regime (no clash)."""
-    from mechanisms.fixed_features.keypoints import Keypoint, _nms
+    from fixed_features.keypoints import Keypoint, _nms
 
     def kp(x, y, scale, resp):
         return Keypoint(kind="corner", x=x, y=y, scale=scale, theta=0.0,
@@ -643,7 +643,7 @@ def test_chain_clip_bin_rejects_bool_and_degenerate_span():
     """[Audit-2] chain_lens._clip_bin: bool (an int subclass) and a
     degenerate hi <= lo span both return 0, matching
     corner_lens._clip_bin; ordinary values bin as before."""
-    from mechanisms.fixed_features.chain_lens import _clip_bin
+    from fixed_features.chain_lens import _clip_bin
     assert _clip_bin(True, 10) == 0
     assert _clip_bin(False, 10) == 0
     assert _clip_bin(0.5, 10, 1.0, 1.0) == 0

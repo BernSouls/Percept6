@@ -198,7 +198,7 @@ def referenced_external_symbols(repo, manifest, folder, owned_rels):
         # names mentioned anywhere in owned source (for _text pull-in)
         text_refs.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", sf.text))
     # transitive: parameters/_text.py constants referenced by name
-    trel = "mechanisms/contracts/_text.py"
+    trel = "contracts/_text.py"
     if trel in repo.files and trel not in owned_set:
         tsf = repo.files[trel]
         for nm, rng in tsf.symbols.items():
@@ -218,7 +218,7 @@ def caller_snippets(repo, manifest, folder, owned_rels, owned_set):
     for rel in owned_rels:
         importers.update(repo.importers_of(rel))
     importers -= owned_set
-    prio = lambda r: (0 if r == "mechanisms/orchestrator/runner.py" else
+    prio = lambda r: (0 if r == "orchestrator/runner.py" else
                       1 if r.startswith("scripts/inspect") else
                       2 if r.startswith("scripts/") else 3)
     for rel in sorted(importers, key=lambda r: (prio(r), r)):

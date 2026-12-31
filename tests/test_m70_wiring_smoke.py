@@ -16,14 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 pytest.importorskip('parameters')
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as contracts
-import mechanisms.channels_placemap.continuity as continuity
-import mechanisms.similarity_scoring.correspondence as correspondence
-import mechanisms.similarity_scoring.retrieval as retrieval
-import mechanisms.similarity_scoring.variable_similarity as vsim
-import mechanisms.attention_memory.attention_wiring as wa
-import mechanisms.similarity_scoring.salience as salience
+from contracts.contracts import CHANNELS
+import contracts.contracts as contracts
+import channels_placemap.continuity as continuity
+import similarity_scoring.correspondence as correspondence
+import similarity_scoring.retrieval as retrieval
+import similarity_scoring.variable_similarity as vsim
+import attention_memory.attention_wiring as wa
+import similarity_scoring.salience as salience
 
 
 def _readout_rows(ids, seed=5):
@@ -146,7 +146,7 @@ def test_pack1_end_to_end_smoke():
     assert fused.observable and fused.n_valid == 3
 
     # Bounded knob from real VariableSimilarity, including stack refusal.
-    import mechanisms.similarity_scoring.bounded_knobs as bounded_knobs
+    import similarity_scoring.bounded_knobs as bounded_knobs
     vp = vsim.default_params()
     vp = vsim.VariableSimilarity(**{**vp.as_dict(), 'mode': 'structure_modulated',
                                     'structure_gain': .4})
@@ -203,7 +203,7 @@ def test_adapter_foveated_center_and_channel_mask(monkeypatch):
     report = out['residual']
     assert report['observable'] and report['reason'] == 'ok'
     assert report['px']['max'] < 1e-9
-    import mechanisms.diagnostics_eval.diagnostics as m70_diagnostics
+    import diagnostics_eval.diagnostics as m70_diagnostics
     direct = m70_diagnostics.post_affine_residual_report(
         pm_a, pm_b, align, a_matrix=A, translation=t,
         source_center=tuple(expected_center))
@@ -222,8 +222,8 @@ def test_adapter_foveated_center_and_channel_mask(monkeypatch):
 
 
 def test_dorsal_geometry_edge_schema_matches_repo():
-    import mechanisms.motion_ego_rigidity.dorsal as dorsal
-    import mechanisms.contracts.contracts as contracts
+    import motion_ego_rigidity.dorsal as dorsal
+    import contracts.contracts as contracts
     edge = dorsal.GeometryEdge('p', 'q', 'common_fate', .5, .2, .1)
     assert contracts.SCHEMA_EDGE == 'm70-geometry-edge-v2'
     assert dorsal.GeometryEdge.schema == contracts.SCHEMA_EDGE

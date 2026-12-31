@@ -24,7 +24,7 @@ import math
 import numpy as np
 import pytest
 
-import mechanisms.contracts._text as P
+import contracts._text as P
 
 NT, NSF, H, W = 12, 5, 48, 48
 
@@ -38,7 +38,7 @@ def _responses(amplitudes) -> np.ndarray:
 
 
 def _norm(x, selective):
-    from perception.contour_field import divisive_normalize
+    from contours_ownership.contour_field import divisive_normalize
     return divisive_normalize(x, theta_selective=selective)
 
 
@@ -102,7 +102,7 @@ def test_the_divisor_at_a_channel_depends_on_where_the_activity_sits():
     c = (4, 2)
 
     def div(x, selective):
-        from perception.contour_field import divisive_normalize
+        from contours_ownership.contour_field import divisive_normalize
         d = np.asarray(divisive_normalize(x, theta_selective=selective, return_divisor=True))
         # the selective arm returns one map PER channel (theta, sf, H, W); the flat arm returns
         # the single broadcast divisor (1, 1, H, W).  Both are read at the same channel.

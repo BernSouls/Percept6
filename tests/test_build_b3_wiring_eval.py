@@ -12,13 +12,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as C
-import mechanisms.channels_placemap.continuity as CT
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.similarity_scoring.pipeline as PIPE
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.similarity_scoring.recognition import ViewGraph
+from contracts.contracts import CHANNELS
+import contracts.contracts as C
+import channels_placemap.continuity as CT
+import diagnostics_eval.evaluation as EV
+import similarity_scoring.pipeline as PIPE
+import similarity_scoring.variable_similarity as VS
+from similarity_scoring.recognition import ViewGraph
 
 
 def _reads(pid, seed=None, value=0.5):
@@ -101,29 +101,29 @@ def test_b3_pipeline_wires_modules_in_order_and_gates_dorsal_for_stills():
 
 
 def test_b3_audit_checklist_typed_anchors_cache_and_narrow_excepts():
-    import mechanisms.fixed_features._anchors as _anchors
+    import fixed_features._anchors as _anchors
     # typed 4-tuple role anchor unwraps in member findings
     det = types.SimpleNamespace(rho=(("member", (1000000001, 2, 3, 4)),))
     assert _anchors.chain_member_peaks(det) == [1000000001]
     # keypoint tuple is NOT blindly unwrapped
-    from mechanisms.fixed_features.v4 import _member_anchor
+    from fixed_features.v4 import _member_anchor
     assert _member_anchor(("kp", 7, 8)) == ("kp", 7, 8)
     assert _member_anchor((1000000001, 2, 3, 4)) == 1000000001
     # id()-keyed caches removed from continuity and population
-    src_cont = (ROOT / "mechanisms/channels_placemap/continuity.py").read_text(encoding="utf-8")
+    src_cont = (ROOT / "channels_placemap/continuity.py").read_text(encoding="utf-8")
     assert "_NORMED_CACHE" not in src_cont
-    src_pop = (ROOT / "mechanisms/contracts/population.py").read_text(encoding="utf-8")
+    src_pop = (ROOT / "contracts/population.py").read_text(encoding="utf-8")
     assert "key = id(vec)" not in src_pop
     # content cache works identically for equal vectors
-    import mechanisms.contracts.population as population
+    import contracts.population as population
     a = population._centered_form((1.0, 2.0, 3.0))
     b = population._centered_form([1.0, 2.0, 3.0])
     assert a == b
     assert all(not isinstance(k, int)
                for k in population._CENTERED_CACHE.keys())
     # broad except Exception cleared from touched m70 matching modules
-    for rel in ("mechanisms/similarity_scoring/correspondence.py",
-                "mechanisms/channels_placemap/continuity.py"):
+    for rel in ("similarity_scoring/correspondence.py",
+                "channels_placemap/continuity.py"):
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert "except Exception" not in text, rel
 

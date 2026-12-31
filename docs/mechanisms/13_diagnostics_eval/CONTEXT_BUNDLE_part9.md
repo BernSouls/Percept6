@@ -1,4 +1,4 @@
-### `mechanisms/channels_placemap/placemap.py:73-676` — def `build_place_map`
+### `channels_placemap/placemap.py:73-676` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -416,7 +416,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: BEFORE comparing against it (the old raw comparison treated
     #: 248/255 = 0.9725 as a linear value, starting the ramp at sRGB
     #: ~251 instead of 248 and compressing the blend window).
-    from mechanisms.fixed_features.filters import srgb_to_linear
+    from fixed_features.filters import srgb_to_linear
     _clip_lo = float(srgb_to_linear(np.array([248.0 / 255.0]))[0])
     _clip_hi = float(srgb_to_linear(np.array([255.0 / 255.0]))[0])
     high = np.clip((grey - _clip_lo) / max(_clip_hi - _clip_lo, 1e-9),
@@ -607,7 +607,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     colour_constancy=effective_constancy)
 ```
 
-### `mechanisms/channels_placemap/placemap_readouts.py:27-48` — def `_sig_family`
+### `channels_placemap/placemap_readouts.py:27-48` — def `_sig_family`
 
 ```python
 def _sig_family(sig) -> str:
@@ -634,7 +634,7 @@ def _sig_family(sig) -> str:
     return _family(raw)
 ```
 
-### `mechanisms/channels_placemap/placemap_readouts.py:74-93` — def `smoothed_grey_grad`
+### `channels_placemap/placemap_readouts.py:74-93` — def `smoothed_grey_grad`
 
 ```python
 def smoothed_grey_grad(img, support_r):
@@ -647,7 +647,7 @@ def smoothed_grey_grad(img, support_r):
     Returns ``(grey, log_sm, gx, gy, grad_mag)``.
     """
     from scipy.ndimage import gaussian_filter
-    from mechanisms.fixed_features.filters import linear_grey
+    from fixed_features.filters import linear_grey
     grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
     sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
     log_g = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
@@ -659,19 +659,19 @@ def smoothed_grey_grad(img, support_r):
     return grey, sm, gx, gy, np.hypot(gx, gy)
 ```
 
-### `mechanisms/channels_placemap/placemap_v2_precompute.py:33-33` — const `OBJECT_CORE_FRAC`
+### `channels_placemap/placemap_v2_precompute.py:33-33` — const `OBJECT_CORE_FRAC`
 
 ```python
 OBJECT_CORE_FRAC: float = 1.15
 ```
 
-### `mechanisms/channels_placemap/placemap_v2_precompute.py:23-23` — const `PLACE_MIN`
+### `channels_placemap/placemap_v2_precompute.py:23-23` — const `PLACE_MIN`
 
 ```python
 PLACE_MIN: int = 100
 ```
 
-### `mechanisms/channels_placemap/placemap_v2_precompute.py:297-341` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:297-341` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
@@ -695,7 +695,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
     """
     a = _rgb01(rgb)
-    from mechanisms.fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
+    from fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
 
     lin = srgb_to_linear(a)
     if grey_world:
@@ -721,7 +721,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     return _lab_from_linear(lin)
 ```
 
-### `mechanisms/channels_placemap/placemap_v2_precompute.py:391-544` — def `_view_precompute`
+### `channels_placemap/placemap_v2_precompute.py:391-544` — def `_view_precompute`
 
 ```python
 def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
@@ -880,37 +880,37 @@ def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
     }
 ```
 
-### `mechanisms/consensus/consensus.py:89-89` — const `CAUSE_COLOUR_ONLY`
+### `consensus/consensus.py:89-89` — const `CAUSE_COLOUR_ONLY`
 
 ```python
 CAUSE_COLOUR_ONLY = 2
 ```
 
-### `mechanisms/consensus/consensus.py:88-88` — const `CAUSE_LUMINANCE_ONLY`
+### `consensus/consensus.py:88-88` — const `CAUSE_LUMINANCE_ONLY`
 
 ```python
 CAUSE_LUMINANCE_ONLY = 1
 ```
 
-### `mechanisms/consensus/consensus.py:91-91` — const `CAUSE_MOTION_ONLY`
+### `consensus/consensus.py:91-91` — const `CAUSE_MOTION_ONLY`
 
 ```python
 CAUSE_MOTION_ONLY = 4
 ```
 
-### `mechanisms/consensus/consensus.py:92-92` — const `CAUSE_MULTI`
+### `consensus/consensus.py:92-92` — const `CAUSE_MULTI`
 
 ```python
 CAUSE_MULTI = 5
 ```
 
-### `mechanisms/consensus/consensus.py:90-90` — const `CAUSE_TEXTURE_ONLY`
+### `consensus/consensus.py:90-90` — const `CAUSE_TEXTURE_ONLY`
 
 ```python
 CAUSE_TEXTURE_ONLY = 3
 ```
 
-### `mechanisms/consensus/consensus.py:818-826` — def `cause_summary`
+### `consensus/consensus.py:818-826` — def `cause_summary`
 
 ```python
 def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
@@ -924,7 +924,7 @@ def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
     return counts
 ```
 
-### `mechanisms/consensus/consensus.py:650-815` — def `compute_boundary_layers`
+### `consensus/consensus.py:650-815` — def `compute_boundary_layers`
 
 ```python
 def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
@@ -1095,13 +1095,13 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     )
 ```
 
-### `mechanisms/contracts/contracts.py:26-26` — const `CHANNELS`
+### `contracts/contracts.py:26-26` — const `CHANNELS`
 
 ```python
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `mechanisms/contracts/contracts.py:328-447` — class `Place`
+### `contracts/contracts.py:328-447` — class `Place`
 
 ```python
 class Place:
@@ -1226,7 +1226,7 @@ class Place:
                                     (d.get("edge_flags") or ())))
 ```
 
-### `mechanisms/contracts/contracts.py:770-856` — class `PlaceMap`
+### `contracts/contracts.py:770-856` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1318,7 +1318,7 @@ class PlaceMap:
                    colour_constancy=d.get("colour_constancy", "none"))
 ```
 
-### `mechanisms/contracts/contracts.py:451-498` — class `PlaceReadouts`
+### `contracts/contracts.py:451-498` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -1371,7 +1371,7 @@ class PlaceReadouts:
         return out
 ```
 
-### `mechanisms/contracts/contracts.py:74-76` — const `READOUT_DIMS_V1`
+### `contracts/contracts.py:74-76` — const `READOUT_DIMS_V1`
 
 ```python
 READOUT_DIMS_V1: Dict[str, int] = {
@@ -1379,7 +1379,7 @@ READOUT_DIMS_V1: Dict[str, int] = {
 }
 ```
 
-### `mechanisms/enclosure/enclosure.py:114-197` — def `_diffuse_enclosure`
+### `enclosure/enclosure.py:114-197` — def `_diffuse_enclosure`
 
 ```python
 def _diffuse_enclosure(shape: Tuple[int, int],
@@ -1468,7 +1468,7 @@ def _diffuse_enclosure(shape: Tuple[int, int],
     return enc.astype(np.float32)
 ```
 
-### `mechanisms/enclosure/enclosure.py:249-303` — def `_enclosure_map`
+### `enclosure/enclosure.py:249-303` — def `_enclosure_map`
 
 ```python
 def _enclosure_map(arr: np.ndarray, is_colour: bool,
@@ -1528,7 +1528,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     return interior, signed
 ```
 
-### `mechanisms/figure/figure.py:119-224` — class `FigureConfig`
+### `figure/figure.py:119-224` — class `FigureConfig`
 
 ```python
 class FigureConfig:
@@ -1639,7 +1639,7 @@ class FigureConfig:
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 ```
 
-### `mechanisms/figure/figure.py:290-347` — class `SeedFilterConfig`
+### `figure/figure.py:290-347` — class `SeedFilterConfig`
 
 ```python
 class SeedFilterConfig:
@@ -1702,7 +1702,7 @@ class SeedFilterConfig:
     border_fill_share: float = 0.75
 ```
 
-### `mechanisms/figure/figure.py:1853-2009` — class `TemporalFigurePersistence`
+### `figure/figure.py:1853-2009` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:
@@ -1864,7 +1864,7 @@ class TemporalFigurePersistence:
         return True
 ```
 
-### `mechanisms/figure/figure.py:350-395` — def `border_appearance_modes`
+### `figure/figure.py:350-395` — def `border_appearance_modes`
 
 ```python
 def border_appearance_modes(lab_img, shape, cfg=None):

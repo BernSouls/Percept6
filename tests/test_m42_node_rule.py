@@ -64,7 +64,7 @@ def _restore_parameters():
     way: `PLACEMENT_MATCHER_STRICT` leaked into `test_section_b`).  The fixture is autouse, so no
     test in this file can forget it.
     """
-    import mechanisms.contracts._text as P
+    import contracts._text as P
     saved = {k: v for k, v in vars(P).items() if k.startswith("PLACEMENT_")}
     try:
         yield

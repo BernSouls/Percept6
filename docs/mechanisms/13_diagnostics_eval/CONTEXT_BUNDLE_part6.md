@@ -46,19 +46,19 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.channels_placemap.continuity as CON
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.diagnostics_eval.diagnostics as DIAG
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.motifs as MO
-import mechanisms.contracts.m70_digests as DG
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
-from mechanisms.similarity_scoring.recognition import ViewGraph
+from contracts.contracts import CHANNELS
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import channels_placemap.continuity as CON
+import similarity_scoring.correspondence as COR
+import diagnostics_eval.diagnostics as DIAG
+import diagnostics_eval.evaluation as EV
+import fixed_features.frontend as frontend
+import similarity_scoring.motifs as MO
+import contracts.m70_digests as DG
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
+from similarity_scoring.recognition import ViewGraph
 
 # [Build G] strictly disjoint multi-object split: FIT objects 1-3,
 # CONFIRM objects 4-6 (per-category count still caps CONFIRM),
@@ -1368,14 +1368,14 @@ H = importlib.util.module_from_spec(_spec)
 sys.modules["pc_eval_build_h"] = H   # so fork-pool pickling finds _score_one
 _spec.loader.exec_module(H)
 
-import mechanisms.geometry_3d.bundle3d as B3D
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.motion_ego_rigidity.dorsal as D
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.geometry_3d.verify3d as V
-from mechanisms.similarity_scoring.query_weighting import query_weights
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+import geometry_3d.bundle3d as B3D
+import similarity_scoring.correspondence as COR
+import motion_ego_rigidity.dorsal as D
+import diagnostics_eval.evaluation as EV
+import channels_placemap.placemap as PM
+import geometry_3d.verify3d as V
+from similarity_scoring.query_weighting import query_weights
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 RING_VIEWS = ["090-%03d" % a for a in
@@ -1886,7 +1886,7 @@ def step4_scrambled(cache_dir, eth, confirm, chains):
         perm_path = cache_dir / "images" / (
             "eth_%s_%s_patchperm_128x128.png" % (cat, folder.name))
         Image.fromarray(arr2).save(perm_path)
-        import mechanisms.fixed_features.frontend as FE
+        import fixed_features.frontend as FE
         view = FE.load_view(str(perm_path))
         pm_img = PM.build_place_map(
             str(perm_path), view_id="%s:patchperm" % label,

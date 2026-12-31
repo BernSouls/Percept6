@@ -1,13 +1,13 @@
 # CONTEXT BUNDLE — 10_geometry_3d
 
-HEAD: c149511c8863c607efe988f14752681112862099  (commit date 2026-12-30)
+HEAD: d1e9d8f72f6e064057ee7c19a835ab11d581992b  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
-- `mechanisms/geometry_3d/__init__.py` (0 lines)
-- `mechanisms/geometry_3d/bundle3d.py` (620 lines)
-- `mechanisms/geometry_3d/camera_adapter.py` (541 lines)
-- `mechanisms/geometry_3d/verify3d.py` (784 lines)
+- `geometry_3d/__init__.py` (0 lines)
+- `geometry_3d/bundle3d.py` (620 lines)
+- `geometry_3d/camera_adapter.py` (541 lines)
+- `geometry_3d/verify3d.py` (784 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -15,17 +15,17 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:mechanisms/geometry_3d/__init__.py`
-- block 3: `owned:mechanisms/geometry_3d/bundle3d.py`
-- block 4: `owned:mechanisms/geometry_3d/camera_adapter.py`
-- block 5: `owned:mechanisms/geometry_3d/verify3d.py`
-- block 6: `ext:mechanisms/contracts/contracts.py:CHANNELS`
-- block 7: `ext:mechanisms/contracts/contracts.py:PlaceReadouts`
-- block 8: `ext:mechanisms/contracts/contracts.py:READOUT_DIMS`
-- block 9: `ext:mechanisms/contracts/contracts.py:descriptor_version_for_dims`
-- block 10: `caller:mechanisms/orchestrator/runner.py:9`
-- block 11: `caller:mechanisms/orchestrator/runner.py:49`
-- block 12: `caller:mechanisms/orchestrator/runner.py:497`
+- block 2: `owned:geometry_3d/__init__.py`
+- block 3: `owned:geometry_3d/bundle3d.py`
+- block 4: `owned:geometry_3d/camera_adapter.py`
+- block 5: `owned:geometry_3d/verify3d.py`
+- block 6: `ext:contracts/contracts.py:CHANNELS`
+- block 7: `ext:contracts/contracts.py:PlaceReadouts`
+- block 8: `ext:contracts/contracts.py:READOUT_DIMS`
+- block 9: `ext:contracts/contracts.py:descriptor_version_for_dims`
+- block 10: `caller:orchestrator/runner.py:9`
+- block 11: `caller:orchestrator/runner.py:49`
+- block 12: `caller:orchestrator/runner.py:497`
 - block 13: `caller:scripts/co3d_eval_adapter.py:5`
 - block 14: `caller:scripts/co3d_eval_adapter.py:47`
 - block 15: `caller:scripts/co3d_eval_adapter.py:129`
@@ -39,22 +39,22 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 23: `caller:scripts/pc_eval_video.py:250`
 - block 24: `caller:scripts/pc_eval_video.py:298`
 - block 25: `caller:scripts/pc_eval_video.py:327`
-- block 26: `caller:mechanisms/attention_memory/attention_wiring.py:107`
-- block 27: `caller:mechanisms/attention_memory/attention_wiring.py:164`
-- block 28: `caller:mechanisms/motion_ego_rigidity/dorsal.py:562`
-- block 29: `caller:mechanisms/motion_ego_rigidity/dorsal.py:601`
-- block 30: `caller:mechanisms/similarity_scoring/correspondence.py:135`
-- block 31: `caller:mechanisms/similarity_scoring/correspondence.py:227`
-- block 32: `caller:mechanisms/similarity_scoring/correspondence.py:400`
+- block 26: `caller:attention_memory/attention_wiring.py:107`
+- block 27: `caller:attention_memory/attention_wiring.py:164`
+- block 28: `caller:motion_ego_rigidity/dorsal.py:562`
+- block 29: `caller:motion_ego_rigidity/dorsal.py:601`
+- block 30: `caller:similarity_scoring/correspondence.py:135`
+- block 31: `caller:similarity_scoring/correspondence.py:227`
+- block 32: `caller:similarity_scoring/correspondence.py:400`
 - block 33: `__PINS__`
 
-### `mechanisms/geometry_3d/__init__.py:1-0`
+### `geometry_3d/__init__.py:1-0`
 
 ```python
 
 ```
 
-### `mechanisms/geometry_3d/bundle3d.py:1-620`
+### `geometry_3d/bundle3d.py:1-620`
 
 ```python
 """Orthographic search and pin storage. No modification of gallery views."""
@@ -67,8 +67,8 @@ from typing import Optional, Tuple
 import numpy as np
 
 try:
-    from mechanisms.geometry_3d.camera_adapter import CameraPose as _CameraPose
-    from mechanisms.geometry_3d.camera_adapter import validate_rotation as _validate_rotation
+    from geometry_3d.camera_adapter import CameraPose as _CameraPose
+    from geometry_3d.camera_adapter import validate_rotation as _validate_rotation
 except Exception:  # standalone module use: tag path only
     _CameraPose = None
     _validate_rotation = None
@@ -77,7 +77,7 @@ except Exception:  # standalone module use: tag path only
 CameraPose = _CameraPose
 
 try:
-    from mechanisms.contracts.contracts import CHANNELS, READOUT_DIMS, PlaceReadouts, descriptor_version_for_dims
+    from contracts.contracts import CHANNELS, READOUT_DIMS, PlaceReadouts, descriptor_version_for_dims
 except ModuleNotFoundError as exc:
     if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
         raise
@@ -680,7 +680,7 @@ def fuse_depths(observations, *, consistency_k=None, max_rigidity_err=None,
 
 ```
 
-### `mechanisms/geometry_3d/camera_adapter.py:1-541`
+### `geometry_3d/camera_adapter.py:1-541`
 
 ```python
 """[Build M] Explicit camera-table adapter for CO3D/COLMAP ingest.
@@ -1227,7 +1227,7 @@ def build_frame_graph(table: CameraTable, *, sin_min: float = 0.2,
 
 ```
 
-### `mechanisms/geometry_3d/verify3d.py:1-784`
+### `geometry_3d/verify3d.py:1-784`
 
 ```python
 """Coarse-to-fine 3D geometric verification [Build I, Step 3].
@@ -2017,13 +2017,13 @@ def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
 
 ```
 
-### `mechanisms/contracts/contracts.py:26-26` — const `CHANNELS`
+### `contracts/contracts.py:26-26` — const `CHANNELS`
 
 ```python
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `mechanisms/contracts/contracts.py:451-498` — class `PlaceReadouts`
+### `contracts/contracts.py:451-498` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -2076,13 +2076,13 @@ class PlaceReadouts:
         return out
 ```
 
-### `mechanisms/contracts/contracts.py:86-86` — const `READOUT_DIMS`
+### `contracts/contracts.py:86-86` — const `READOUT_DIMS`
 
 ```python
 READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
 ```
 
-### `mechanisms/contracts/contracts.py:96-103` — def `descriptor_version_for_dims`
+### `contracts/contracts.py:96-103` — def `descriptor_version_for_dims`
 
 ```python
 def descriptor_version_for_dims(dims: Mapping[str, int]) -> str:
@@ -2095,7 +2095,7 @@ def descriptor_version_for_dims(dims: Mapping[str, int]) -> str:
                      % (got,))
 ```
 
-### caller `mechanisms/orchestrator/runner.py:9-37` (references `validate_rotation`)
+### caller `orchestrator/runner.py:9-37` (references `validate_rotation`)
 
 ```python
 ``partgraph_*`` namespace (never stacked into L5 evidence).
@@ -2110,26 +2110,26 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.geometry_3d.camera_adapter import validate_rotation
-import mechanisms.geometry_3d.bundle3d as _bundle3d
-import mechanisms.motion_ego_rigidity.dorsal as _dorsal
-from mechanisms.channels_placemap.continuity import build_channel_geometries, extract_form_cues
-from mechanisms.contracts.contracts import CHANNELS, PlaceMap
-from mechanisms.similarity_scoring.correspondence import NoCorrespondence, match_pair
-from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
-from mechanisms.channels_placemap.placemap import build_place_map
-from mechanisms.geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
-from mechanisms.fixed_features.local_difference import DenseField
+import fixed_features.frontend as frontend
+import similarity_scoring.query_weighting as QW
+from geometry_3d.camera_adapter import validate_rotation
+import geometry_3d.bundle3d as _bundle3d
+import motion_ego_rigidity.dorsal as _dorsal
+from channels_placemap.continuity import build_channel_geometries, extract_form_cues
+from contracts.contracts import CHANNELS, PlaceMap
+from similarity_scoring.correspondence import NoCorrespondence, match_pair
+from similarity_scoring.correspondence_score import _unified_channel_sum
+from channels_placemap.placemap import build_place_map
+from geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
+from fixed_features.local_difference import DenseField
 
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-from mechanisms.attention_memory.adapters import require_frame, verify_anchor
-from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
+from motion_ego_rigidity.accumulate import Evidence
+from attention_memory.adapters import require_frame, verify_anchor
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
 ```
 
-### caller `mechanisms/orchestrator/runner.py:49-77` (references `verify_cloud`)
+### caller `orchestrator/runner.py:49-77` (references `verify_cloud`)
 
 ```python
 #: [Phase A3c] THE frozen sigma convention (px) shared by every
@@ -2163,7 +2163,7 @@ def _corr_arrays(cloud, corr, kw):
             pairs = [(by[k], tuple(map(float, v)))
 ```
 
-### caller `mechanisms/orchestrator/runner.py:497-525` (references `VerificationResult`)
+### caller `orchestrator/runner.py:497-525` (references `VerificationResult`)
 
 ```python
         self._persist2d = {}
@@ -2242,14 +2242,14 @@ spec.loader.exec_module(H)
 
 import numpy as np  # noqa: E402
 
-import mechanisms.geometry_3d.bundle3d as B3D
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.motion_ego_rigidity.dorsal as DOR
-import mechanisms.geometry_3d.verify3d as V3
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.geometry_3d.camera_adapter import CameraTable, build_frame_graph, normalize_scale
-from mechanisms.similarity_scoring.recognition import ViewGraph
+import geometry_3d.bundle3d as B3D
+import similarity_scoring.correspondence as COR
+import motion_ego_rigidity.dorsal as DOR
+import geometry_3d.verify3d as V3
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+from geometry_3d.camera_adapter import CameraTable, build_frame_graph, normalize_scale
+from similarity_scoring.recognition import ViewGraph
 
 
 def _log(msg):
@@ -2302,13 +2302,13 @@ def _lift_edge_obs(ga, p, depths, pose_p, root_pose, root_centroid, find,
 ### caller `scripts/pc_eval_build_i.py:53-81` (references `_camera`)
 
 ```python
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.motion_ego_rigidity.dorsal as D
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.geometry_3d.verify3d as V
-from mechanisms.similarity_scoring.query_weighting import query_weights
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+import similarity_scoring.correspondence as COR
+import motion_ego_rigidity.dorsal as D
+import diagnostics_eval.evaluation as EV
+import channels_placemap.placemap as PM
+import geometry_3d.verify3d as V
+from similarity_scoring.query_weighting import query_weights
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 RING_VIEWS = ["090-%03d" % a for a in
@@ -2639,7 +2639,7 @@ def ring_cameras(n, step_deg=5.0, dist=10.0, focal=110.0, sign=1):
     (0,0,-dist) looking +z (R_wc=I, depth=dist to centre).  Camera t
 ```
 
-### caller `mechanisms/attention_memory/attention_wiring.py:107-135` (references `PlaceBundle3D`)
+### caller `attention_memory/attention_wiring.py:107-135` (references `PlaceBundle3D`)
 
 ```python
     return query_weighting.query_weights(llrs, reliabilities, **kwargs)
@@ -2673,7 +2673,7 @@ def place_bundles(pm, depths=None, *, provenance=(), source_views=None,
         r = readouts[p.place_id]
 ```
 
-### caller `mechanisms/attention_memory/attention_wiring.py:164-192` (references `PlaceBundle3D`)
+### caller `attention_memory/attention_wiring.py:164-192` (references `PlaceBundle3D`)
 
 ```python
         else:
@@ -2707,7 +2707,7 @@ def epipolar_band(anchor_a, pm_a, pm_b, view_a, view_b, **kwargs):
         anchor_a, pm_a.centroid, pm_b.centroid, view_a, view_b,
 ```
 
-### caller `mechanisms/motion_ego_rigidity/dorsal.py:562-590` (references `CameraPose`)
+### caller `motion_ego_rigidity/dorsal.py:562-590` (references `CameraPose`)
 
 ```python
             return Depth(k, frame_view_id=place_map.view_id)
@@ -2727,8 +2727,8 @@ def _view(view):
     #: only via CameraPose); tag/tuple path below is verbatim legacy.
     if not isinstance(view, str):
         try:
-            from mechanisms.geometry_3d.camera_adapter import CameraPose as _CP
-            from mechanisms.geometry_3d.camera_adapter import validate_rotation
+            from geometry_3d.camera_adapter import CameraPose as _CP
+            from geometry_3d.camera_adapter import validate_rotation
         except Exception:
             _CP = None
         if _CP is not None and isinstance(view, _CP):

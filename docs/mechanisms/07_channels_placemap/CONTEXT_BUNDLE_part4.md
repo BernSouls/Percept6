@@ -1,20 +1,4 @@
-### `mechanisms/fixed_features/frontend.py:75-85` — def `load_view`
-
-```python
-def load_view(path: str | Path, size: int | None = None) -> ViewInput:
-    """Read graph evidence and dense measurements from the same RGB input.
-
-    [Build P] `size` forwards to `load_fields` (see there); the
-    image graph is built from the same (possibly resized) pixels,
-    so graph anchors share the fields' frame."""
-    fields = load_fields(path, size=size)
-    graph = get_or_build(fields.image)
-    if P.VIEWGRAPH_DROP_CLASSES:
-        graph = without_classes(graph, P.VIEWGRAPH_DROP_CLASSES)
-    return ViewInput(fields, graph)
-```
-
-### caller `mechanisms/orchestrator/runner.py:12-40` (references `build_channel_geometries`)
+### caller `orchestrator/runner.py:12-40` (references `build_channel_geometries`)
 
 ```python
 from __future__ import annotations
@@ -26,29 +10,29 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.geometry_3d.camera_adapter import validate_rotation
-import mechanisms.geometry_3d.bundle3d as _bundle3d
-import mechanisms.motion_ego_rigidity.dorsal as _dorsal
-from mechanisms.channels_placemap.continuity import build_channel_geometries, extract_form_cues
-from mechanisms.contracts.contracts import CHANNELS, PlaceMap
-from mechanisms.similarity_scoring.correspondence import NoCorrespondence, match_pair
-from mechanisms.similarity_scoring.correspondence_score import _unified_channel_sum
-from mechanisms.channels_placemap.placemap import build_place_map
-from mechanisms.geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
-from mechanisms.fixed_features.local_difference import DenseField
+import fixed_features.frontend as frontend
+import similarity_scoring.query_weighting as QW
+from geometry_3d.camera_adapter import validate_rotation
+import geometry_3d.bundle3d as _bundle3d
+import motion_ego_rigidity.dorsal as _dorsal
+from channels_placemap.continuity import build_channel_geometries, extract_form_cues
+from contracts.contracts import CHANNELS, PlaceMap
+from similarity_scoring.correspondence import NoCorrespondence, match_pair
+from similarity_scoring.correspondence_score import _unified_channel_sum
+from channels_placemap.placemap import build_place_map
+from geometry_3d.verify3d import cloud_depth_order_edges, depth_order_agreement, planar_twin, verify_cloud
+from fixed_features.local_difference import DenseField
 
-from mechanisms.motion_ego_rigidity.accumulate import Evidence
-from mechanisms.attention_memory.adapters import require_frame, verify_anchor
-from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from mechanisms.motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
-from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
-from mechanisms.motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
-from mechanisms.motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
+from motion_ego_rigidity.accumulate import Evidence
+from attention_memory.adapters import require_frame, verify_anchor
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.ego import EgoRegime, classify_ego_regime, estimate_ego
+from motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status, TopDownBelief
+from motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
+from motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
 ```
 
-### caller `mechanisms/orchestrator/runner.py:155-183` (references `PLACE_MIN`)
+### caller `orchestrator/runner.py:155-183` (references `PLACE_MIN`)
 
 ```python
     for ch in CHANNELS:
@@ -82,7 +66,7 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       descriptor_version: str = "v1",  # [Part 3] was "v2"
 ```
 
-### caller `mechanisms/orchestrator/runner.py:194-222` (references `build_place_map`)
+### caller `orchestrator/runner.py:194-222` (references `build_place_map`)
 
 ```python
     On the insufficient-candidates `ValueError` from
@@ -159,9 +143,9 @@ import json
 
 
 def full_build(image, tag, t, tmpdir, z5=False):
-    import mechanisms.fixed_features.frontend as frontend
-    from mechanisms.channels_placemap.continuity import build_channel_geometries
-    from mechanisms.channels_placemap.placemap import build_place_map
+    import fixed_features.frontend as frontend
+    from channels_placemap.continuity import build_channel_geometries
+    from channels_placemap.placemap import build_place_map
     pth = Path(tmpdir) / f"{tag}_full_{t}.png"
     Image.fromarray(image).save(pth)
     view = frontend.load_view(str(pth))
@@ -194,8 +178,8 @@ _Z5_FLAG = False  # set by main() (--enable-z5); legacy_tracked honours it
 
 
 def panel_nodes(view, pm_full, cap, stats_out, tag, t, outdir):
-    from mechanisms.channels_placemap.placemap_v2_precompute import OBJECT_CORE_FRAC
-    from mechanisms.channels_placemap.placemap_readouts import _sig_family
+    from channels_placemap.placemap_v2_precompute import OBJECT_CORE_FRAC
+    from channels_placemap.placemap_readouts import _sig_family
     img = cap["image"]
     field = view.fields.dense
     graph = view.graph
@@ -224,13 +208,13 @@ cv2.setNumThreads(1)
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 
-import mechanisms.learned_atoms.fit_artifacts as FA
-import mechanisms.learned_atoms.tracks as tracks
-import mechanisms.learned_atoms.v3_basis as V3
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_readouts import smoothed_grey_grad
-from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
-from mechanisms.similarity_scoring.calibration import fit_evidence
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.tracks as tracks
+import learned_atoms.v3_basis as V3
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_readouts import smoothed_grey_grad
+from channels_placemap.placemap_v2_precompute import _view_precompute
+from similarity_scoring.calibration import fit_evidence
 #: [Part 3] Arm A (placemap v2 readouts + READOUT_SCALES_V2/
 #: READOUT_TEMPERATURE_V2 agreement) deleted with the v2
 #: descriptor; this script fits/evaluates the atoms v3
@@ -294,10 +278,10 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
-from mechanisms.consensus.consensus import compute_boundary_layers
-from mechanisms.figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
-from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
-from mechanisms.enclosure.enclosure import _enclosure_map
+from consensus.consensus import compute_boundary_layers
+from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
+from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from enclosure.enclosure import _enclosure_map
 
 
 # ----------------------------------------------------------------------
@@ -361,10 +345,10 @@ import numpy as np
 import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from inspect_channels import load_frames
-from mechanisms.consensus.consensus import compute_boundary_layers
+from consensus.consensus import compute_boundary_layers
 from collections import Counter
-from mechanisms.enclosure.enclosure import _diffuse_enclosure, _enclosure_map
-from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
+from enclosure.enclosure import _diffuse_enclosure, _enclosure_map
+from channels_placemap.placemap_v2_precompute import _view_precompute
 
 _ap = argparse.ArgumentParser()
 _ap.add_argument('--trace-prefix', default='/tmp/z8b_trace_')
@@ -421,19 +405,19 @@ CLIPS = {'cat1': (12,58), 'cat5': (232,244), 'cat3': (90,100), 'white': (0,120)}
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.channels_placemap.continuity as CON
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.diagnostics_eval.diagnostics as DIAG
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.motifs as MO
-import mechanisms.contracts.m70_digests as DG
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
-from mechanisms.similarity_scoring.recognition import ViewGraph
+from contracts.contracts import CHANNELS
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import channels_placemap.continuity as CON
+import similarity_scoring.correspondence as COR
+import diagnostics_eval.diagnostics as DIAG
+import diagnostics_eval.evaluation as EV
+import fixed_features.frontend as frontend
+import similarity_scoring.motifs as MO
+import contracts.m70_digests as DG
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
+from similarity_scoring.recognition import ViewGraph
 
 FIT_FOLDER = "1"
 CONFIRM_FOLDERS = ("2", "3", "4", "5", "6", "7", "8", "9", "10")
@@ -523,19 +507,19 @@ def _apply_fit(fit: Dict[str, Any]) -> CAL.CalibratedLLRProfile:
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.channels_placemap.continuity as CON
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.diagnostics_eval.diagnostics as DIAG
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.motifs as MO
-import mechanisms.contracts.m70_digests as DG
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
-from mechanisms.similarity_scoring.recognition import ViewGraph
+from contracts.contracts import CHANNELS
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import channels_placemap.continuity as CON
+import similarity_scoring.correspondence as COR
+import diagnostics_eval.diagnostics as DIAG
+import diagnostics_eval.evaluation as EV
+import fixed_features.frontend as frontend
+import similarity_scoring.motifs as MO
+import contracts.m70_digests as DG
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
+from similarity_scoring.recognition import ViewGraph
 
 # [Build G] strictly disjoint multi-object split: FIT objects 1-3,
 # CONFIRM objects 4-6 (per-category count still caps CONFIRM),
@@ -629,14 +613,14 @@ H = importlib.util.module_from_spec(_spec)
 sys.modules["pc_eval_build_h"] = H   # so fork-pool pickling finds _score_one
 _spec.loader.exec_module(H)
 
-import mechanisms.geometry_3d.bundle3d as B3D
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.motion_ego_rigidity.dorsal as D
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.geometry_3d.verify3d as V
-from mechanisms.similarity_scoring.query_weighting import query_weights
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+import geometry_3d.bundle3d as B3D
+import similarity_scoring.correspondence as COR
+import motion_ego_rigidity.dorsal as D
+import diagnostics_eval.evaluation as EV
+import channels_placemap.placemap as PM
+import geometry_3d.verify3d as V
+from similarity_scoring.query_weighting import query_weights
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 RING_VIEWS = ["090-%03d" % a for a in
@@ -668,7 +652,7 @@ GALLERY_TAGS = ["000-000", "022-000", "045-000", "068-000", "090-000",
         perm_path = cache_dir / "images" / (
             "eth_%s_%s_patchperm_128x128.png" % (cat, folder.name))
         Image.fromarray(arr2).save(perm_path)
-        import mechanisms.fixed_features.frontend as FE
+        import fixed_features.frontend as FE
         view = FE.load_view(str(perm_path))
         pm_img = PM.build_place_map(
             str(perm_path), view_id="%s:patchperm" % label,
@@ -702,23 +686,23 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.fixed_features.frontend as frontend
-from mechanisms.channels_placemap.placemap import build_place_map
-from mechanisms.similarity_scoring.pipeline import StoredObject
-from mechanisms.similarity_scoring.recognition import ViewGraph
-from mechanisms.channels_placemap.continuity import build_channel_geometries
-from mechanisms.motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from mechanisms.motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
-import mechanisms.orchestrator.runner as R
-from mechanisms.orchestrator.runner import Stage1Runner
+import similarity_scoring.calibration as CAL
+import fixed_features.frontend as frontend
+from channels_placemap.placemap import build_place_map
+from similarity_scoring.pipeline import StoredObject
+from similarity_scoring.recognition import ViewGraph
+from channels_placemap.continuity import build_channel_geometries
+from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
+from motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
+import orchestrator.runner as R
+from orchestrator.runner import Stage1Runner
 from dataclasses import replace as _dc_replace  # noqa: E402
 from types import SimpleNamespace as _NS  # noqa: E402
-import mechanisms.motion_ego_rigidity.dorsal as _DOR
-import mechanisms.geometry_3d.bundle3d as _B3D
-import mechanisms.geometry_3d.camera_adapter as _CA
-from mechanisms.similarity_scoring.correspondence import match_pair as _match_pair
-from mechanisms.similarity_scoring.correspondence import NoCorrespondence as _NoCorr
+import motion_ego_rigidity.dorsal as _DOR
+import geometry_3d.bundle3d as _B3D
+import geometry_3d.camera_adapter as _CA
+from similarity_scoring.correspondence import match_pair as _match_pair
+from similarity_scoring.correspondence import NoCorrespondence as _NoCorr
 ```
 
 ### caller `scripts/pc_eval_video.py:375-403` (references `build_place_map`)
@@ -789,7 +773,7 @@ def _synth_map_b(pm_prev, pos_prev, pos_next, match_tol=3.0,
                  view_id="synth_next"):
 ```
 
-### caller `mechanisms/consensus/consensus.py:9-37` (references `_rgb_to_lab`)
+### caller `consensus/consensus.py:9-37` (references `_rgb_to_lab`)
 
 ```python
 
@@ -823,7 +807,7 @@ so the defaults reuse the front end's own ``DENSE_TAU`` convention):
 * ``texture_only`` — two-sided local-std(L*) difference (material
 ```
 
-### caller `mechanisms/consensus/consensus.py:68-96` (references `_rgb_to_lab`)
+### caller `consensus/consensus.py:68-96` (references `_rgb_to_lab`)
 
 ```python
 
@@ -840,10 +824,10 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
 
-from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
-from mechanisms.contours_ownership.chain_flanks import planes_from_rgb
-from mechanisms.fixed_features.filters import GaborBank, compute_responses, opponent_channels
-from mechanisms.fixed_features.local_difference import CENTRE_FRAC, DENOM_FLOOR_FRAC, POOL_FRAC, SURROUND_FRAC, bank_sigma
+from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from contours_ownership.chain_flanks import planes_from_rgb
+from fixed_features.filters import GaborBank, compute_responses, opponent_channels
+from fixed_features.local_difference import CENTRE_FRAC, DENOM_FLOOR_FRAC, POOL_FRAC, SURROUND_FRAC, bank_sigma
 
 CAUSE_NONE = 0
 CAUSE_LUMINANCE_ONLY = 1
@@ -857,7 +841,7 @@ CAUSE_NAMES: Dict[int, str] = {
     CAUSE_LUMINANCE_ONLY: "luminance_only",
 ```
 
-### caller `mechanisms/consensus/consensus.py:661-689` (references `_rgb_to_lab`)
+### caller `consensus/consensus.py:661-689` (references `_rgb_to_lab`)
 
 ```python
     unverifiable at the border ([Phase B/Addendum-6]); when None
@@ -891,7 +875,7 @@ CAUSE_NAMES: Dict[int, str] = {
 
 ```
 
-### caller `mechanisms/diagnostics_eval/evaluation.py:22-50` (references `PLACE_MIN`)
+### caller `diagnostics_eval/evaluation.py:22-50` (references `PLACE_MIN`)
 
 ```python
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -899,16 +883,16 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as CT
-import mechanisms.channels_placemap.continuity as CON
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.similarity_scoring.motifs as MO
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.similarity_scoring.retrieval as RT
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN
+from contracts.contracts import CHANNELS
+import contracts.contracts as CT
+import channels_placemap.continuity as CON
+import similarity_scoring.correspondence as COR
+import fixed_features.frontend as frontend
+import similarity_scoring.motifs as MO
+import channels_placemap.placemap as PM
+import similarity_scoring.retrieval as RT
+import similarity_scoring.variable_similarity as VS
+from channels_placemap.placemap_v2_precompute import PLACE_MIN
 
 SIZE = 128
 FIT_OBJECTS = ("fit_ellipse", "fit_oval", "fit_square", "fit_triangle",
@@ -925,7 +909,7 @@ SPECS: Dict[str, dict] = {
                          nspots=3, amp=14.0, phase=1.8, seed=14),
 ```
 
-### caller `mechanisms/diagnostics_eval/evaluation.py:425-453` (references `build_place_map`)
+### caller `diagnostics_eval/evaluation.py:425-453` (references `build_place_map`)
 
 ```python
                          f"  {m['abstain_pos']:7d} {m['abstain_neg']:7d}"
@@ -938,7 +922,7 @@ SPECS: Dict[str, dict] = {
 def _cached_view(root, label, vname, shape, pixels, target, edge_mode,
                  colour_constancy, surface_lum_only=True,
                  descriptor_version="v1"):
-    from mechanisms.similarity_scoring.recognition import ViewGraph
+    from similarity_scoring.recognition import ViewGraph
     path = root / f"{label}_{vname}.png"
     Image.fromarray(np.frombuffer(pixels, dtype=np.uint8).reshape(shape)).save(path)
     view = frontend.load_view(path)
@@ -959,7 +943,7 @@ def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
                         "hybrid", colour_constancy, surface_lum_only,
 ```
 
-### caller `mechanisms/figure/figure.py:90-118` (references `_rgb_to_lab`)
+### caller `figure/figure.py:90-118` (references `_rgb_to_lab`)
 
 ```python
 inside the figure.
@@ -976,9 +960,9 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            distance_transform_edt, gaussian_filter, label,
                            sobel, uniform_filter)
 
-from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
-from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MOTION_ONLY, CAUSE_MULTI, CAUSE_TEXTURE_ONLY, BoundaryLayers
-from mechanisms.enclosure.enclosure import _enclosure_map
+from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MOTION_ONLY, CAUSE_MULTI, CAUSE_TEXTURE_ONLY, BoundaryLayers
+from enclosure.enclosure import _enclosure_map
 
 # cause code -> reporting barrier weight multiplier (luminance down)
 _CAUSE_W = {
@@ -993,7 +977,7 @@ _CAUSE_W = {
 @dataclass(frozen=True)
 ```
 
-### caller `mechanisms/figure/figure.py:818-846` (references `_rgb_to_lab`)
+### caller `figure/figure.py:818-846` (references `_rgb_to_lab`)
 
 ```python
             0.0)
@@ -1027,7 +1011,7 @@ def _lab_of(image) -> Optional[np.ndarray]:
 def _norm01_lum(a) -> Optional[np.ndarray]:
 ```
 
-### caller `mechanisms/figure/figure.py:886-914` (references `_rgb_to_lab`)
+### caller `figure/figure.py:886-914` (references `_rgb_to_lab`)
 
 ```python
     ``enclosure``: optional precomputed [0,1] dense enclosure map
@@ -1061,7 +1045,7 @@ def _norm01_lum(a) -> Optional[np.ndarray]:
         lab_l, lab_a, lab_b = (np.asarray(c, float)
 ```
 
-### caller `mechanisms/learned_atoms/v3_basis.py:1-18` (references `_view_precompute`)
+### caller `learned_atoms/v3_basis.py:1-18` (references `_view_precompute`)
 
 ```python
 """Percept6 Learned Atoms - patch basis (spec v11.0; BASIS_VERSION below).
@@ -1084,7 +1068,7 @@ Forms (dims / min_dims frozen for Part 1):
                               luminance gradient, nonzero opponent
 ```
 
-### caller `mechanisms/learned_atoms/v3_basis.py:387-415` (references `V2_SHADOW_CONF`)
+### caller `learned_atoms/v3_basis.py:387-415` (references `V2_SHADOW_CONF`)
 
 ```python
 
@@ -1105,7 +1089,7 @@ def _colour_block(patch: _Patch):
     below V2_SNR_ABSTAIN (or valid fraction below V2_VALID_FRAC_MIN)
     invalidates every dim instead of emitting dark-noise chroma.
     """
-    from mechanisms.channels_placemap.placemap_v2_precompute import V2_SHADOW_CONF, V2_SNR_ABSTAIN, V2_VALID_FRAC_MIN
+    from channels_placemap.placemap_v2_precompute import V2_SHADOW_CONF, V2_SNR_ABSTAIN, V2_VALID_FRAC_MIN
     valid_col = patch.plane("valid_col")
     a_s = patch.plane("a_s").astype(np.float64)
     b_s = patch.plane("b_s").astype(np.float64)
@@ -1118,7 +1102,7 @@ def _colour_block(patch: _Patch):
     g_lin = np.maximum(np.exp(patch.plane("log_raw").astype(np.float64))
 ```
 
-### caller `mechanisms/learned_atoms/v3_basis.py:417-445` (references `V2_VALID_FRAC_MIN`)
+### caller `learned_atoms/v3_basis.py:417-445` (references `V2_VALID_FRAC_MIN`)
 
 ```python
     conf_map = np.where(valid_col, g_lin / (g_lin + V2_SHADOW_CONF), 0.0)
@@ -1152,7 +1136,7 @@ def _colour_block(patch: _Patch):
             rm = ring & valid_col
 ```
 
-### caller `mechanisms/motion_ego_rigidity/tracking_view.py:99-127` (references `PLACE_MIN`)
+### caller `motion_ego_rigidity/tracking_view.py:99-127` (references `PLACE_MIN`)
 
 ```python
     and never feed back as motion evidence.  Ego abstain -> no
@@ -1186,7 +1170,7 @@ def _colour_block(patch: _Patch):
 
 ```
 
-### caller `mechanisms/motion_ego_rigidity/tracking_view.py:276-304` (references `PLACE_MIN`)
+### caller `motion_ego_rigidity/tracking_view.py:276-304` (references `PLACE_MIN`)
 
 ```python
                 continue
@@ -1203,7 +1187,7 @@ def _colour_block(patch: _Patch):
     if live_ids is not None and anchors is not None:
         _live = set(live_ids)
         _n_keep = sum(1 for _n in anchors if _n in _live)
-        from mechanisms.channels_placemap.placemap_v2_precompute import PLACE_MIN as _PLACE_MIN
+        from channels_placemap.placemap_v2_precompute import PLACE_MIN as _PLACE_MIN
         if _n_keep >= int(_PLACE_MIN):
             _anchored = set(anchors)
             _dead = [n for n in anchors if n not in _live]
@@ -1220,7 +1204,7 @@ def _colour_block(patch: _Patch):
             # recorded on the graph (b2_proposers); proposed
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence.py:15-43` (references `KIND_FAMILY`)
+### caller `similarity_scoring/correspondence.py:15-43` (references `KIND_FAMILY`)
 
 ```python
 from __future__ import annotations
@@ -1232,29 +1216,29 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.channels_placemap.placemap import _in_region
-from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
-from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
 
 # --- Stage 2 Step 4: pass decomposition behind this facade. ---
 # proposals/assign/score/refine live in correspondence_*.py;
 # match_pair + NoCorrespondence stay here.  Callers import pass
 # helpers directly from the owning correspondence_* module
 # (Phase 1 shim removal); no pipeline names are re-exported here.
-from mechanisms.similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
-from mechanisms.similarity_scoring.correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
-from mechanisms.similarity_scoring.correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
-from mechanisms.similarity_scoring.correspondence_score import _relational_term, _score
-from mechanisms.similarity_scoring.correspondence_refine import _agreement_matrices, _refine
+from similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
+from similarity_scoring.correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
+from similarity_scoring.correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
+from similarity_scoring.correspondence_score import _relational_term, _score
+from similarity_scoring.correspondence_refine import _agreement_matrices, _refine
 
 
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence.py:274-302` (references `_normed`)
+### caller `similarity_scoring/correspondence.py:274-302` (references `_normed`)
 
 ```python
         raise ValueError("rel_max_pairs must be >= 2 or None, got %r"
@@ -1288,7 +1272,7 @@ from mechanisms.similarity_scoring.correspondence_refine import _agreement_matri
     keep_a = _in_region(pa_xy, _reg_a) if _reg_a is not None else None
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence.py:557-585` (references `_wrap`)
+### caller `similarity_scoring/correspondence.py:557-585` (references `_wrap`)
 
 ```python
     #: [Audit] levers gate B-frame offsets by B's scale (vb_o), A-frame
@@ -1322,7 +1306,7 @@ from mechanisms.similarity_scoring.correspondence_refine import _agreement_matri
         key = _cell_of(i, j)
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence_assign.py:7-35` (references `KIND_FAMILY`)
+### caller `similarity_scoring/correspondence_assign.py:7-35` (references `KIND_FAMILY`)
 
 ```python
 from __future__ import annotations
@@ -1334,14 +1318,14 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.channels_placemap.placemap import _in_region
-from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
-from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
-from mechanisms.similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+from similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
 def _decompose(A: np.ndarray) -> Tuple[float, float, float]:
     """(rotation, sx, sy) from a 2x2 affine via the polar decomposition.
 
@@ -1356,7 +1340,7 @@ def _decompose(A: np.ndarray) -> Tuple[float, float, float]:
     R = U @ D @ Vt
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence_proposals.py:7-35` (references `KIND_FAMILY`)
+### caller `similarity_scoring/correspondence_proposals.py:7-35` (references `KIND_FAMILY`)
 
 ```python
 from __future__ import annotations
@@ -1368,13 +1352,13 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.channels_placemap.placemap import _in_region
-from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
-from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
 
 TWO_PI = 2.0 * math.pi
 
@@ -1390,7 +1374,7 @@ STRUCT_FLOOR: float = 0.5                      # _score pose-collapse penalty
 #: [M70 Pack 1] ``_relational_term`` pooling modes.  ``REL_TRIM_FRAC`` is
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence_proposals.py:211-239` (references `dim_agreement`)
+### caller `similarity_scoring/correspondence_proposals.py:211-239` (references `dim_agreement`)
 
 ```python
         temps = CT.readout_temperature_for(version)
@@ -1424,7 +1408,7 @@ def _proposal_matrix(channel_mats, comb_mat, proposal_pool):
     the finite channels, ``trimmed`` drops the lowest FINITE channel and
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence_refine.py:6-34` (references `KIND_FAMILY`)
+### caller `similarity_scoring/correspondence_refine.py:6-34` (references `KIND_FAMILY`)
 
 ```python
 from __future__ import annotations
@@ -1436,17 +1420,17 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.channels_placemap.placemap import _in_region
-from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
-from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
-from mechanisms.similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
-from mechanisms.similarity_scoring.correspondence_proposals import _warp
-from mechanisms.similarity_scoring.correspondence_assign import _pose_ratio, _typed_indexes, _typed_target_indexes
-from mechanisms.similarity_scoring.correspondence_score import _edge_agreement
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+from similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
+from similarity_scoring.correspondence_proposals import _warp
+from similarity_scoring.correspondence_assign import _pose_ratio, _typed_indexes, _typed_target_indexes
+from similarity_scoring.correspondence_score import _edge_agreement
 def _aniso_params(meta):
     """[L11] Validate one anisotropy side-car tuple
     ``(theta, var_across, var_along, dim)`` (``theta`` = NORMAL
@@ -1458,7 +1442,7 @@ def _aniso_params(meta):
     -- the lower clamp matches the dim-1 ratio so a degenerate
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence_refine.py:368-396` (references `_normed`)
+### caller `similarity_scoring/correspondence_refine.py:368-396` (references `_normed`)
 
 ```python
             kp_meta_a=None
@@ -1492,7 +1476,7 @@ def _aniso_params(meta):
         #: out-of-region pairs become NaN + allowed=False here, so
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence_score.py:6-34` (references `KIND_FAMILY`)
+### caller `similarity_scoring/correspondence_score.py:6-34` (references `KIND_FAMILY`)
 
 ```python
 from __future__ import annotations
@@ -1504,16 +1488,16 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.channels_placemap.placemap import _in_region
-from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
-from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
-from mechanisms.similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
-from mechanisms.similarity_scoring.correspondence_proposals import _warp
-from mechanisms.similarity_scoring.correspondence_assign import _decompose, _pose_ratio, _typed_indexes, _typed_target_indexes
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+from similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
+from similarity_scoring.correspondence_proposals import _warp
+from similarity_scoring.correspondence_assign import _decompose, _pose_ratio, _typed_indexes, _typed_target_indexes
 def _kinds_compatible(kind_a: str, kind_b: str) -> bool:
     if kind_a == kind_b:
         return True
@@ -1526,7 +1510,7 @@ def _bearing_agreement(bearing_a: float, bearing_b: float) -> float:
 
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence_score.py:106-134` (references `TWO_PI`)
+### caller `similarity_scoring/correspondence_score.py:106-134` (references `TWO_PI`)
 
 ```python
             #: border_own_i/j ownership sides just added above): 0.5
@@ -1560,7 +1544,7 @@ def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *,
                     ratio: float, kind_mode: str = "strict") -> float:
 ```
 
-### caller `mechanisms/similarity_scoring/correspondence_score.py:211-239` (references `TWO_PI`)
+### caller `similarity_scoring/correspondence_score.py:211-239` (references `TWO_PI`)
 
 ```python
     u, v = np.triu_indices(m, 1)
@@ -1594,7 +1578,7 @@ def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *,
 
 ```
 
-### caller `mechanisms/similarity_scoring/recognition.py:1-23` (references `build_channel_geometries`)
+### caller `similarity_scoring/recognition.py:1-23` (references `build_channel_geometries`)
 
 ```python
 """Public single-view path into the graded structural matcher."""
@@ -1603,12 +1587,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-import mechanisms.contracts.contracts as CT
-import mechanisms.fixed_features.frontend as frontend
-from mechanisms.channels_placemap.continuity import build_channel_geometries
-from mechanisms.contracts.contracts import COLOUR_CONSTANCY_MODES, ChannelGeometry, PlaceMap
-from mechanisms.similarity_scoring.correspondence import match_pair
-from mechanisms.channels_placemap.placemap import build_place_map
+import contracts.contracts as CT
+import fixed_features.frontend as frontend
+from channels_placemap.continuity import build_channel_geometries
+from contracts.contracts import COLOUR_CONSTANCY_MODES, ChannelGeometry, PlaceMap
+from similarity_scoring.correspondence import match_pair
+from channels_placemap.placemap import build_place_map
 
 
 @dataclass(frozen=True)
@@ -1622,7 +1606,7 @@ class ViewConfig:
     #: [Build B3] M70 active graph is hybrid local + sparse typed long-range.
 ```
 
-### caller `mechanisms/similarity_scoring/recognition.py:41-69` (references `build_place_map`)
+### caller `similarity_scoring/recognition.py:41-69` (references `build_place_map`)
 
 ```python
         if self.edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
@@ -1656,15 +1640,15 @@ def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
                 query_self=None,
 ```
 
-### caller `mechanisms/similarity_scoring/retrieval.py:19-47` (references `_in_region`)
+### caller `similarity_scoring/retrieval.py:19-47` (references `_in_region`)
 
 ```python
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.contracts.contracts as CT
-from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_DIMS, READOUT_SCALES, READOUT_TEMPERATURE, PlaceMap
+import contracts.contracts as CT
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_DIMS, READOUT_SCALES, READOUT_TEMPERATURE, PlaceMap
 
 def _version_from_width(width: int) -> str:
     """Recover descriptor version from the concatenated feature width."""
@@ -1673,7 +1657,7 @@ def _version_from_width(width: int) -> str:
         if sum(dims[ch] for ch in FEATURE_CHANNELS) == int(width):
             return ver
     raise ValueError("unknown feature width %r" % (width,))
-from mechanisms.channels_placemap.placemap_frame import _in_region
+from channels_placemap.placemap_frame import _in_region
 
 __all__ = ["global_summary", "divisive_normalize", "pre_gate", "soft_pool",
            "place_features", "chamfer_distance", "coarse_gate",
@@ -1690,7 +1674,7 @@ PRE_GATE_TOP_M: int = 3
 #: channel set that CLAIMS layout independence; the honest resolution is to
 ```
 
-### caller `mechanisms/similarity_scoring/retrieval.py:99-127` (references `_in_region`)
+### caller `similarity_scoring/retrieval.py:99-127` (references `_in_region`)
 
 ```python
     6. texture hists: roughness (6 bins over [0, 50] -- the clip range of
@@ -1724,7 +1708,7 @@ PRE_GATE_TOP_M: int = 3
     w_fig = np.clip(w_fig, 0.0, 1.0)
 ```
 
-### caller `mechanisms/similarity_scoring/retrieval.py:302-330` (references `_in_region`)
+### caller `similarity_scoring/retrieval.py:302-330` (references `_in_region`)
 
 ```python
     ``mean_d exp(-dz_d^2 / T_ch)`` per channel (so one outlier dim cannot

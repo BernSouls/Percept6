@@ -13,22 +13,22 @@ import types
 import numpy as np
 import pytest
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.contracts as C
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.channels_placemap.continuity as CT
-import mechanisms.similarity_scoring.correspondence as COR
-import mechanisms.diagnostics_eval.evaluation as EV
-import mechanisms.fixed_features.frontend as frontend
-import mechanisms.channels_placemap.placemap as PM
-import mechanisms.similarity_scoring.query_weighting as QW
-import mechanisms.similarity_scoring.retrieval as RT
-import mechanisms.similarity_scoring.variable_similarity as VS
-from mechanisms.similarity_scoring.correspondence_proposals import _proposal_matrix
-from mechanisms.similarity_scoring.correspondence_refine import _agreement_matrices
-from mechanisms.similarity_scoring.correspondence_score import _score
-from mechanisms.channels_placemap.placemap_frame import figure_weight_map, map_gates
-from mechanisms.channels_placemap.placemap_readouts import _readouts_for
+from contracts.contracts import CHANNELS
+import contracts.contracts as C
+import similarity_scoring.calibration as CAL
+import channels_placemap.continuity as CT
+import similarity_scoring.correspondence as COR
+import diagnostics_eval.evaluation as EV
+import fixed_features.frontend as frontend
+import channels_placemap.placemap as PM
+import similarity_scoring.query_weighting as QW
+import similarity_scoring.retrieval as RT
+import similarity_scoring.variable_similarity as VS
+from similarity_scoring.correspondence_proposals import _proposal_matrix
+from similarity_scoring.correspondence_refine import _agreement_matrices
+from similarity_scoring.correspondence_score import _score
+from channels_placemap.placemap_frame import figure_weight_map, map_gates
+from channels_placemap.placemap_readouts import _readouts_for
 
 
 # --------------------------------------------------------------- helpers
@@ -380,7 +380,7 @@ def _linear_to_srgb(c):
 
 
 def _scale_linear(img, factor):
-    from mechanisms.fixed_features.filters import srgb_to_linear
+    from fixed_features.filters import srgb_to_linear
     lin = srgb_to_linear(np.asarray(img, dtype=np.float64) / 255.0)
     return np.clip(np.rint(_linear_to_srgb(lin * float(factor)) * 255.0),
                    0, 255).astype(np.uint8)

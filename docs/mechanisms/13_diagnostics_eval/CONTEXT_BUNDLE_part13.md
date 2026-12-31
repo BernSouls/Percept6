@@ -5,8 +5,8 @@
         _cached = getattr(self, "_enc_cache", None)
         if _cached is not None and _cached[0] is arr:
             return _cached[1]
-        from mechanisms.consensus.consensus import compute_boundary_layers
-        from mechanisms.enclosure.enclosure import _enclosure_map
+        from consensus.consensus import compute_boundary_layers
+        from enclosure.enclosure import _enclosure_map
         _layers = compute_boundary_layers(arr)
         _enc, _ = _enclosure_map(arr, arr.ndim == 3, _layers,
                                  texture_ridge=True)
@@ -76,9 +76,9 @@
             _p2d.pop("static_matched:%s" % str(
                 getattr(self, "_cur_part_id", "part")), None)
         import cv2
-        from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
-        from mechanisms.consensus.consensus import compute_boundary_layers
-        from mechanisms.figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
+        from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+        from consensus.consensus import compute_boundary_layers
+        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -407,7 +407,7 @@
             _border_modes = None
             if lab_img is not None:
                 try:
-                    from mechanisms.figure.figure import border_appearance_modes as _bam
+                    from figure.figure import border_appearance_modes as _bam
                     _border_modes = _bam(lab_img, (h, w), _seed_cfg)
                 except Exception:
                     _border_modes = None
@@ -544,7 +544,7 @@
                             np.asarray(warped, bool), iterations=2)
                     else:
                         _par_eroded = np.zeros((h, w), bool)
-                    from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY as _CCO, CAUSE_MULTI as _CMU, CAUSE_TEXTURE_ONLY as _CTO
+                    from consensus.consensus import CAUSE_COLOUR_ONLY as _CCO, CAUSE_MULTI as _CMU, CAUSE_TEXTURE_ONLY as _CTO
                     # [Phase 3] parallax corroboration is
                     # evidence gating figure's veto exemption, so
                     # it reads the UNSUPPRESSED typing when
@@ -605,7 +605,7 @@
         # kept=5, IoU 0.036 -- the third wrong).  Hollow either to
         # an honest abstention before it can be stored/scored.
         if region.abstain_reason is None and _belief_absent:
-            from mechanisms.attention_memory.provisional_seeds import \
+            from attention_memory.provisional_seeds import \
                 provisional_pop_is_flood as _prov_flood
             _is_flood, _flood_info = _prov_flood(
                 region.mask, kept,
@@ -653,7 +653,7 @@
             # old except fell back to a weaker >=3-points rule that
             # silently bypassed corroboration_ok's fraction/Lab
             # gates whenever anything raised.
-            from mechanisms.figure.figure import corroboration_ok as _corr_ok
+            from figure.figure import corroboration_ok as _corr_ok
             _clm = None
             if len(cold_kept_pts) and lab_img is not None:
                 _cp = np.round(np.asarray(cold_kept_pts, float)) \
@@ -712,7 +712,7 @@
                             as _berode2
                         from scipy.ndimage import gaussian_filter \
                             as _gfilt
-                        from mechanisms.figure.figure import _fuse_gain as _fg2
+                        from figure.figure import _fuse_gain as _fg2
                         region.mask = _vmask.copy()
                         region.mask_pixels = int(_vmask.sum())
                         region.contour = region.mask & ~_berode2(
@@ -893,7 +893,7 @@
                         _inside_l10 = _fin_l10 & _fcore_l10[_yi_l10, _xi_l10]
                         if _inside_l10.any():
                             _cand_l10 = bg_eff & ~_inside_l10
-                            from mechanisms.motion_ego_rigidity.ego import _spread as _spread_l10
+                            from motion_ego_rigidity.ego import _spread as _spread_l10
                             if int(_cand_l10.sum()) >= 12 and \
                                     _spread_l10(prev_xy[_cand_l10], wh):
                                 self._l10_last_excluded = int(
@@ -2087,3 +2087,5 @@
         Abstentions are logged, never forced: <2 usable parts (each
         >=2 finite canon points, so np.cov is never NaN from a
         singleton) -> no graph; first graph -> no match yet."""
+        sig = tuple(sorted((pid, len(part.get("canon", {}) or {}))
+                           for pid, part in self._parts.items()))

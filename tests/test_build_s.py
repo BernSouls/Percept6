@@ -33,16 +33,16 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 import dense_harness as H
-import mechanisms.geometry_3d.verify3d as V3
-from mechanisms.geometry_3d.bundle3d import fuse_chained_points
-from mechanisms.similarity_scoring.correspondence_proposals import _global_scale
-from mechanisms.motion_ego_rigidity.dorsal import Depth
-import mechanisms.attention_memory.partgraph as PG
-from mechanisms.attention_memory.adapters import require_frame
-from mechanisms.motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status
-from mechanisms.motion_ego_rigidity.rigidity import Persist, reference_cov, seam_test
-from mechanisms.orchestrator.runner import Stage1Runner
-from mechanisms.motion_ego_rigidity.projectors import Pinhole
+import geometry_3d.verify3d as V3
+from geometry_3d.bundle3d import fuse_chained_points
+from similarity_scoring.correspondence_proposals import _global_scale
+from motion_ego_rigidity.dorsal import Depth
+import attention_memory.partgraph as PG
+from attention_memory.adapters import require_frame
+from motion_ego_rigidity.keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status
+from motion_ego_rigidity.rigidity import Persist, reference_cov, seam_test
+from orchestrator.runner import Stage1Runner
+from motion_ego_rigidity.projectors import Pinhole
 
 
 # ------------------------------------------------------------------ 1
@@ -134,7 +134,7 @@ def test_verify_staged_twin_branch_never_mirror(monkeypatch):
     # runner's twin branch exists for: acceptance must come back
     # with the PROPER planar twin (det=+1), own-median rechecked.
     import dataclasses
-    import mechanisms.orchestrator.runner as R
+    import orchestrator.runner as R
     _rng, X, by_id, pose_t, edges = _near_planar()
     wrong = V3.planar_twin(pose_t, X)
     xw, _ = wrong.project(X)
@@ -227,7 +227,7 @@ def case2():
 
 
 def test_score_uses_child_place_map(case2):
-    from mechanisms.channels_placemap.placemap import build_place_map
+    from channels_placemap.placemap import build_place_map
     from PIL import Image
     frames, case = case2
     r = Stage1Runner([case["stored"]], llr_profile=H.profile(),
@@ -336,7 +336,7 @@ def test_ptp_per_axis_ortho_scale():
 
 
 def test_reference_cov_frozen_baseline_and_z_guard(monkeypatch):
-    import mechanisms.orchestrator.runner as R
+    import orchestrator.runner as R
     gx, gy = np.meshgrid(np.linspace(-2, 2, 5), np.linspace(-1, 1, 5))
     X = np.column_stack([gx.ravel(), gy.ravel(), np.zeros(25)])
     canon = {f"t{i}": tuple(map(float, X[i])) for i in range(25)}

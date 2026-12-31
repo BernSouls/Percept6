@@ -1,4 +1,4 @@
-### `mechanisms/contours_ownership/chain_formation.py:1-2708`
+### `contours_ownership/chain_formation.py:1-2708`
 
 ```python
 """chain_formation.py -- Step A5 chain formation, standalone.
@@ -561,7 +561,7 @@ def _raw_floor(plane: np.ndarray) -> Tuple[float, float, float]:
     Raw MAD (no 1.4826 sigma-consistent scale): the statistic is a gate,
     not a sigma estimator.  Local import keeps this module standalone.
     """
-    import mechanisms.contracts._text as P
+    import contracts._text as P
     a = np.asarray(plane, dtype=np.float64).ravel()
     a = a[np.isfinite(a)]
     if a.size == 0:
@@ -591,7 +591,7 @@ def _endstopped_claims(
     A claim must also clear the R-D3 floor on its OWN channel (the
     A5 / witness-floor convention); weaker samples are not claims.
     """
-    import mechanisms.contracts._text as P
+    import contracts._text as P
     from scipy import ndimage
     nt, nsf, H, W = rel_best.shape
     L_px = max(1.0, P.ENDSTOP_FLANK_KAPPA * 3.0)
@@ -675,7 +675,7 @@ def _chain_endstop_keep(
     Returns (keep, diag) with diag fields: floored_samples, floored_pairs,
     rejected_pairs, kept.
     """
-    import mechanisms.contracts._text as P
+    import contracts._text as P
     n_pairs = I.shape[0]
     if endstopped_map is None:
         return (np.ones(n_pairs, dtype=bool),
@@ -2200,9 +2200,9 @@ def _amodal_flank_tip(g: Dict, tree: List[List[int]],
     try:
         import types as _types
 
-        import mechanisms.contracts._text as _P
+        import contracts._text as _P
 
-        from mechanisms.contours_ownership.chain_flanks import chain_flank_fields
+        from contours_ownership.chain_flanks import chain_flank_fields
     except Exception:
         return None
     base = int(getattr(_P, "PEAK_ANCHOR_BASE", 1_000_000_000))
@@ -2573,3 +2573,4 @@ def form_chains(
     or a plain 4-D raw-energy array (side=None — the chord gate then never
     rejects), or None (no evidence, nothing rejects). The chord gate
     follows the R-D3 v2 amendment: matched-orientation evidence floored
+    against the channel's med + 3*MAD_raw with an eps_q backstop; only

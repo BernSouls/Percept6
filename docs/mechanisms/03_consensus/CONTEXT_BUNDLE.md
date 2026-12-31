@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: c149511c8863c607efe988f14752681112862099  (commit date 2026-12-30)
+HEAD: d1e9d8f72f6e064057ee7c19a835ab11d581992b  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
-- `mechanisms/consensus/__init__.py` (0 lines)
-- `mechanisms/consensus/consensus.py` (826 lines)
+- `consensus/__init__.py` (0 lines)
+- `consensus/consensus.py` (826 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -13,22 +13,22 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:mechanisms/consensus/__init__.py`
-- block 3: `owned:mechanisms/consensus/consensus.py`
-- block 4: `ext:mechanisms/channels_placemap/placemap_v2_precompute.py:_rgb_to_lab`
-- block 5: `ext:mechanisms/contours_ownership/chain_flanks.py:planes_from_rgb`
-- block 6: `ext:mechanisms/contracts/_text.py:DENSE_NORMALISER`
-- block 7: `ext:mechanisms/fixed_features/filters.py:GaborBank`
-- block 8: `ext:mechanisms/fixed_features/filters.py:compute_responses`
-- block 9: `ext:mechanisms/fixed_features/filters.py:opponent_channels`
-- block 10: `ext:mechanisms/fixed_features/local_difference.py:CENTRE_FRAC`
-- block 11: `ext:mechanisms/fixed_features/local_difference.py:DENOM_FLOOR_FRAC`
-- block 12: `ext:mechanisms/fixed_features/local_difference.py:POOL_FRAC`
-- block 13: `ext:mechanisms/fixed_features/local_difference.py:SURROUND_FRAC`
-- block 14: `ext:mechanisms/fixed_features/local_difference.py:bank_sigma`
-- block 15: `caller:mechanisms/orchestrator/runner.py:2651`
-- block 16: `caller:mechanisms/orchestrator/runner.py:2723`
-- block 17: `caller:mechanisms/orchestrator/runner.py:2757`
+- block 2: `owned:consensus/__init__.py`
+- block 3: `owned:consensus/consensus.py`
+- block 4: `ext:channels_placemap/placemap_v2_precompute.py:_rgb_to_lab`
+- block 5: `ext:contours_ownership/chain_flanks.py:planes_from_rgb`
+- block 6: `ext:contracts/_text.py:DENSE_NORMALISER`
+- block 7: `ext:fixed_features/filters.py:GaborBank`
+- block 8: `ext:fixed_features/filters.py:compute_responses`
+- block 9: `ext:fixed_features/filters.py:opponent_channels`
+- block 10: `ext:fixed_features/local_difference.py:CENTRE_FRAC`
+- block 11: `ext:fixed_features/local_difference.py:DENOM_FLOOR_FRAC`
+- block 12: `ext:fixed_features/local_difference.py:POOL_FRAC`
+- block 13: `ext:fixed_features/local_difference.py:SURROUND_FRAC`
+- block 14: `ext:fixed_features/local_difference.py:bank_sigma`
+- block 15: `caller:orchestrator/runner.py:2651`
+- block 16: `caller:orchestrator/runner.py:2723`
+- block 17: `caller:orchestrator/runner.py:2757`
 - block 18: `caller:scripts/inspect_channels.py:973`
 - block 19: `caller:scripts/inspect_channels.py:1026`
 - block 20: `caller:scripts/eval_figure_iou.py:52`
@@ -36,21 +36,21 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 22: `caller:scripts/eval_figure_iou.py:367`
 - block 23: `caller:scripts/make_xray_z8b.py:18`
 - block 24: `caller:scripts/make_xray_z8b.py:125`
-- block 25: `caller:mechanisms/enclosure/enclosure.py:13`
-- block 26: `caller:mechanisms/enclosure/enclosure.py:187`
-- block 27: `caller:mechanisms/enclosure/enclosure.py:236`
-- block 28: `caller:mechanisms/figure/figure.py:91`
-- block 29: `caller:mechanisms/figure/figure.py:686`
-- block 30: `caller:mechanisms/figure/figure.py:852`
+- block 25: `caller:enclosure/enclosure.py:13`
+- block 26: `caller:enclosure/enclosure.py:187`
+- block 27: `caller:enclosure/enclosure.py:236`
+- block 28: `caller:figure/figure.py:91`
+- block 29: `caller:figure/figure.py:686`
+- block 30: `caller:figure/figure.py:852`
 - block 31: `__PINS__`
 
-### `mechanisms/consensus/__init__.py:1-0`
+### `consensus/__init__.py:1-0`
 
 ```python
 
 ```
 
-### `mechanisms/consensus/consensus.py:1-826`
+### `consensus/consensus.py:1-826`
 
 ```python
 """[Build Z7a→Z7b] Dense typed cross-channel boundary layer ``B(x,y)``.
@@ -134,10 +134,10 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
 
-from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
-from mechanisms.contours_ownership.chain_flanks import planes_from_rgb
-from mechanisms.fixed_features.filters import GaborBank, compute_responses, opponent_channels
-from mechanisms.fixed_features.local_difference import CENTRE_FRAC, DENOM_FLOOR_FRAC, POOL_FRAC, SURROUND_FRAC, bank_sigma
+from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from contours_ownership.chain_flanks import planes_from_rgb
+from fixed_features.filters import GaborBank, compute_responses, opponent_channels
+from fixed_features.local_difference import CENTRE_FRAC, DENOM_FLOOR_FRAC, POOL_FRAC, SURROUND_FRAC, bank_sigma
 
 CAUSE_NONE = 0
 CAUSE_LUMINANCE_ONLY = 1
@@ -322,7 +322,7 @@ def _normaliser() -> str:
     """Mirror of local_difference._normaliser (the parameter if
     declared, else the module default "local")."""
     try:
-        import mechanisms.contracts._text as P
+        import contracts._text as P
         v = str(getattr(P, "DENSE_NORMALISER", "") or "local")
     except ImportError:
         v = "local"
@@ -882,7 +882,7 @@ def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
 
 ```
 
-### `mechanisms/channels_placemap/placemap_v2_precompute.py:297-341` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:297-341` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
@@ -906,7 +906,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
     """
     a = _rgb01(rgb)
-    from mechanisms.fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
+    from fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
 
     lin = srgb_to_linear(a)
     if grey_world:
@@ -932,7 +932,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     return _lab_from_linear(lin)
 ```
 
-### `mechanisms/contours_ownership/chain_flanks.py:107-146` — def `planes_from_rgb`
+### `contours_ownership/chain_flanks.py:107-146` — def `planes_from_rgb`
 
 ```python
 def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[str, Any]]:
@@ -967,7 +967,7 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
         return None
     if a.dtype == np.uint8:
         a = a.astype(np.float32) / 255.0
-    from mechanisms.fixed_features.filters import luminance_adapt, opponent_channels
+    from fixed_features.filters import luminance_adapt, opponent_channels
     opp = opponent_channels(a.astype(np.float32), linear_chroma=linear_chroma)
     lum = luminance_adapt(opp[..., 0])
     if np.asarray(lum).ndim != 2 or np.asarray(lum).size == 0:
@@ -977,13 +977,13 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
             "by": np.asarray(opp[..., 2], dtype=np.float64)}
 ```
 
-### `mechanisms/contracts/_text.py:304-304` — const `DENSE_NORMALISER`
+### `contracts/_text.py:304-304` — const `DENSE_NORMALISER`
 
 ```python
 DENSE_NORMALISER: str = "local"
 ```
 
-### `mechanisms/fixed_features/filters.py:354-423` — class `GaborBank`
+### `fixed_features/filters.py:354-423` — class `GaborBank`
 
 ```python
 class GaborBank:
@@ -1058,7 +1058,7 @@ class GaborBank:
         )
 ```
 
-### `mechanisms/fixed_features/filters.py:440-461` — def `compute_responses`
+### `fixed_features/filters.py:440-461` — def `compute_responses`
 
 ```python
 def compute_responses(bank, img):
@@ -1085,7 +1085,7 @@ def compute_responses(bank, img):
     return {"simple": simple, "complex": complex_, "phase": phase}
 ```
 
-### `mechanisms/fixed_features/filters.py:73-97` — def `opponent_channels`
+### `fixed_features/filters.py:73-97` — def `opponent_channels`
 
 ```python
 def opponent_channels(rgb, *, linear_chroma: bool = True):
@@ -1115,41 +1115,41 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
     ).astype(np.float32)
 ```
 
-### `mechanisms/fixed_features/local_difference.py:69-69` — const `CENTRE_FRAC`
+### `fixed_features/local_difference.py:69-69` — const `CENTRE_FRAC`
 
 ```python
 CENTRE_FRAC: float = 0.5
 ```
 
-### `mechanisms/fixed_features/local_difference.py:106-106` — const `DENOM_FLOOR_FRAC`
+### `fixed_features/local_difference.py:106-106` — const `DENOM_FLOOR_FRAC`
 
 ```python
 DENOM_FLOOR_FRAC: float = 0.5
 ```
 
-### `mechanisms/fixed_features/local_difference.py:67-67` — const `POOL_FRAC`
+### `fixed_features/local_difference.py:67-67` — const `POOL_FRAC`
 
 ```python
 POOL_FRAC: float = 0.5
 ```
 
-### `mechanisms/fixed_features/local_difference.py:70-70` — const `SURROUND_FRAC`
+### `fixed_features/local_difference.py:70-70` — const `SURROUND_FRAC`
 
 ```python
 SURROUND_FRAC: float = 1.5
 ```
 
-### `mechanisms/fixed_features/local_difference.py:487-491` — def `bank_sigma`
+### `fixed_features/local_difference.py:487-491` — def `bank_sigma`
 
 ```python
 def bank_sigma(bank: Any, isf: int) -> float:
     """The sigma, in px, of the bank's filters at one scale index."""
-    import mechanisms.contracts._text as P
+    import contracts._text as P
     sf = float(np.asarray(bank.sf, dtype=float)[int(isf)])
     return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
 ```
 
-### caller `mechanisms/orchestrator/runner.py:2651-2679` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2651-2679` (references `compute_boundary_layers`)
 
 ```python
             _claimed_t.add(tid3)
@@ -1166,8 +1166,8 @@ def bank_sigma(bank: Any, isf: int) -> float:
         _cached = getattr(self, "_enc_cache", None)
         if _cached is not None and _cached[0] is arr:
             return _cached[1]
-        from mechanisms.consensus.consensus import compute_boundary_layers
-        from mechanisms.enclosure.enclosure import _enclosure_map
+        from consensus.consensus import compute_boundary_layers
+        from enclosure.enclosure import _enclosure_map
         _layers = compute_boundary_layers(arr)
         _enc, _ = _enclosure_map(arr, arr.ndim == 3, _layers,
                                  texture_ridge=True)
@@ -1183,7 +1183,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         return freeze_fg_motion_frac(
 ```
 
-### caller `mechanisms/orchestrator/runner.py:2723-2751` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2723-2751` (references `compute_boundary_layers`)
 
 ```python
         # [Part 4] figure gain unconditional; the RW/FB/log-ratio
@@ -1199,9 +1199,9 @@ def bank_sigma(bank: Any, isf: int) -> float:
             _p2d.pop("static_matched:%s" % str(
                 getattr(self, "_cur_part_id", "part")), None)
         import cv2
-        from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
-        from mechanisms.consensus.consensus import compute_boundary_layers
-        from mechanisms.figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
+        from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+        from consensus.consensus import compute_boundary_layers
+        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -1217,7 +1217,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
             a = np.asarray(a)
 ```
 
-### caller `mechanisms/orchestrator/runner.py:2757-2785` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2757-2785` (references `compute_boundary_layers`)
 
 ```python
             return np.clip(np.round(af), 0, 255).astype(np.uint8)
@@ -1268,7 +1268,7 @@ def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
     web.  The two objects are DIFFERENT: B is a per-pixel typed
     boundary layer (p6ext.consensus); the web is the sparse PlaceMap
     sampling.  Side-by-side rendering never implies the web IS B."""
-    from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MOTION_ONLY, CAUSE_MULTI, CAUSE_TEXTURE_ONLY, compute_boundary_layers, cause_summary
+    from consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MOTION_ONLY, CAUSE_MULTI, CAUSE_TEXTURE_ONLY, compute_boundary_layers, cause_summary
     flow = None
     flow_bwd = None
     if prev_img is not None:
@@ -1336,10 +1336,10 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
-from mechanisms.consensus.consensus import compute_boundary_layers
-from mechanisms.figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
-from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
-from mechanisms.enclosure.enclosure import _enclosure_map
+from consensus.consensus import compute_boundary_layers
+from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
+from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from enclosure.enclosure import _enclosure_map
 
 
 # ----------------------------------------------------------------------
@@ -1395,7 +1395,7 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
 def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
     """--trace protocol factory: cold matched-anchor pairs from the
     recorded snapshots (honest regime flags) + temporal persistence."""
-    from mechanisms.attention_memory.memory_attention import AttentionConfig, MemoryAttention
+    from attention_memory.memory_attention import AttentionConfig, MemoryAttention
 
     def seed_trace(t, ctx):
         persist = ctx["persist"]
@@ -1438,10 +1438,10 @@ import numpy as np
 import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from inspect_channels import load_frames
-from mechanisms.consensus.consensus import compute_boundary_layers
+from consensus.consensus import compute_boundary_layers
 from collections import Counter
-from mechanisms.enclosure.enclosure import _diffuse_enclosure, _enclosure_map
-from mechanisms.channels_placemap.placemap_v2_precompute import _view_precompute
+from enclosure.enclosure import _diffuse_enclosure, _enclosure_map
+from channels_placemap.placemap_v2_precompute import _view_precompute
 
 _ap = argparse.ArgumentParser()
 _ap.add_argument('--trace-prefix', default='/tmp/z8b_trace_')
@@ -1489,7 +1489,7 @@ SHEETS = {'cat1': [15,26,28,38,40,52,53,54], 'cat5': [51,236,239],
         # of pooled-support pixels (colour >= tau) whose pre-pool
 ```
 
-### caller `mechanisms/enclosure/enclosure.py:13-41` (references `BoundaryLayers`)
+### caller `enclosure/enclosure.py:13-41` (references `BoundaryLayers`)
 
 ```python
 from __future__ import annotations
@@ -1502,11 +1502,11 @@ from scipy.ndimage import maximum_filter
 from scipy.sparse import csc_matrix
 from scipy.sparse.linalg import MatrixRankWarning, spsolve
 
-from mechanisms.contours_ownership.chain_flanks import planes_from_rgb
-from mechanisms.enclosure.interior_field import _downsample, _edge_magnitude, _normalise_magnitude, _upsample
+from contours_ownership.chain_flanks import planes_from_rgb
+from enclosure.interior_field import _downsample, _edge_magnitude, _normalise_magnitude, _upsample
 
 if TYPE_CHECKING:
-    from mechanisms.consensus.consensus import BoundaryLayers
+    from consensus.consensus import BoundaryLayers
 
 
 # [Build Z7h] screened-Poisson enclosure constants, dedicated to
@@ -1523,7 +1523,7 @@ if TYPE_CHECKING:
 # border-touch rings honest with no cliff; speckle clutter
 ```
 
-### caller `mechanisms/enclosure/enclosure.py:187-215` (references `BoundaryLayers`)
+### caller `enclosure/enclosure.py:187-215` (references `BoundaryLayers`)
 
 ```python
     # enclosure evidence -- a contour touching the frame edge is
@@ -1557,7 +1557,7 @@ def _texture_ridge(arr: np.ndarray,
     is_u8 = np.asarray(arr).dtype == np.uint8
 ```
 
-### caller `mechanisms/enclosure/enclosure.py:236-264` (references `BoundaryLayers`)
+### caller `enclosure/enclosure.py:236-264` (references `BoundaryLayers`)
 
 ```python
     # on a near-flat frame a 2/255 ripple (tex ~0.039, far below
@@ -1591,7 +1591,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     the enclosure clipped to 1.0 across ~95% of real frames.
 ```
 
-### caller `mechanisms/figure/figure.py:91-119` (references `BoundaryLayers`)
+### caller `figure/figure.py:91-119` (references `BoundaryLayers`)
 
 ```python
 """
@@ -1607,9 +1607,9 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            distance_transform_edt, gaussian_filter, label,
                            sobel, uniform_filter)
 
-from mechanisms.channels_placemap.placemap_v2_precompute import _rgb_to_lab
-from mechanisms.consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MOTION_ONLY, CAUSE_MULTI, CAUSE_TEXTURE_ONLY, BoundaryLayers
-from mechanisms.enclosure.enclosure import _enclosure_map
+from channels_placemap.placemap_v2_precompute import _rgb_to_lab
+from consensus.consensus import CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY, CAUSE_MOTION_ONLY, CAUSE_MULTI, CAUSE_TEXTURE_ONLY, BoundaryLayers
+from enclosure.enclosure import _enclosure_map
 
 # cause code -> reporting barrier weight multiplier (luminance down)
 _CAUSE_W = {
@@ -1625,7 +1625,7 @@ _CAUSE_W = {
 class FigureConfig:
 ```
 
-### caller `mechanisms/figure/figure.py:686-714` (references `BoundaryLayers`)
+### caller `figure/figure.py:686-714` (references `BoundaryLayers`)
 
 ```python
     if len(kept_idx) < int(cfg.min_kept_points):
@@ -1659,7 +1659,7 @@ def _barrier_weight(layers: BoundaryLayers, cfg: FigureConfig,
         if m.any():
 ```
 
-### caller `mechanisms/figure/figure.py:852-880` (references `BoundaryLayers`)
+### caller `figure/figure.py:852-880` (references `BoundaryLayers`)
 
 ```python
         # dark uint8 frame with max <= 1 missed the > 1.5 test).
@@ -1705,6 +1705,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
 - `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l13_amodal_metadata_only_and_gates`, `test_l13_flank_grade_dim0_is_luminance`, `test_l13_flank_tip_dim0_is_luminance_arithmetic_mean`, `test_l13_flank_tip_incoherent_values_do_not_abstain`, `test_l13_flank_tip_skipped_tip_member_keeps_all`, `test_l13_flank_tip_steps_back_one_member`, `test_l13_flat_flank_abstains_never_grade_one`, `test_l13_tangent_mismatch_rejects`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
 - `tests/test_l7_l8_l9_l15b_flags.py`: `test_all_new_flags_default_off`, `test_l15b_region_shape_shadow_attenuation`, `test_l15b_shadow_mean_accepts_array_points`, `test_l15b_surface_member_vertices_sampled`, `test_l15b_surface_shadow_attenuation`, `test_l7_age_once_per_call_and_permanence`, `test_l7_border_frac_veto_and_boundary`, `test_l7_enc_motion_or_rescue`, `test_l7_fg_motion_ego_compensation`, `test_l7_freeze_garbage_kwargs_never_raise`, `test_l7_frozen_guards_flagoff_freezes`, `test_l7_guard_parsers_reject_bool_and_inf`, `test_l7_hold_resets_veto_streak`, `test_l7_note_inert_when_flag_off`, `test_l7_periodic_reg_veto`, `test_l7_provisional_revocation_three_vetoes`, `test_l7_runner_freeze_helpers`, `test_l7_runner_tick_revokes_and_clears_z4_region`, `test_l7_static_tracks_do_not_rescue_low_enclosure`, `test_l7_step_frame_freeze_frame_not_aged`, `test_l8_build_place_map_descriptors_invariant`, `test_l8_interior_map_helper_contract`, `test_l8_nonfinite_interior_abstains`, `test_l8_place_figure_weight_cluttered`, `test_l8_reslice_child_passes_interior`, `test_l8_runner_info_floor`, `test_l8_step_frame_primary_build_passes_interior`, `test_l9_parts2d_live_resolution_in_motion_gate`, `test_l9_static_candidates_when_all_fg_lapsed`, `test_l9_static_readmit_blocked_unless_hold`, `test_l9_static_readmit_hold_admits_without_cold_effects`
 - `tests/test_lenses_audit_fixes.py`: `test_anchor_polarity_clamps_to_declared_span`, `test_anchor_polarity_non_finite_split_abstains`, `test_chain_clip_bin_rejects_bool_and_degenerate_span`, `test_contour_tangent_hairpin_one_sided_fallback`, `test_contour_tangent_is_local_and_ring_aware`, `test_contour_tangent_malformed_ordinal_skipped`, `test_contour_tangent_ring_matches_travel_members`, `test_contourlens_fg_gate_drops_u_contradicted_edge`, `test_contourlens_fg_gate_drops_v_only_contradicted_edge`, `test_contourlens_fg_gate_measures_from_bo_anchor_position`, `test_endstopped_argmax_ignores_low_energy_channels`, `test_endstopped_flat_plateau_emits_nothing`, `test_illusory_strength_is_clamped_before_bin_and_population`, `test_junction_lens_rejects_two_slot_rows`, `test_keypoint_nms_matches_reference_algorithm`, `test_keypoint_nms_non_positive_scales_do_not_produce_nan`, `test_open_polyline_endpoints_do_not_pollute_curvature_histogram`, `test_ownership_contradiction_helper`, `test_region_shape_fold_population_uses_bin_centre`, `test_surface_degraded_fallback_abstains_flat_on_absent_slots`, `test_surface_flank_none_hue_abstains_on_both_paths`, `test_surface_full_pooled_unpopulated_colour_still_governs`, `test_surface_partial_pooled_falls_back_per_axis_to_colour`, `test_surface_partial_pooled_unpopulated_colour_agrees_with_bins`, `test_surface_pooled_material_overrides_colour_in_bins`
+- `tests/test_m37_mission.py`: `test_b7b_colour_activity_sees_an_isoluminant_edge`, `test_d6_no_shipped_module_imports_the_harness`
 - `tests/test_m57_endstop_strength.py`: `test_the_graded_strength_axis_separates_two_terminations_in_the_same_bin`, `test_the_strength_the_lens_reports_is_continuous`, `test_two_sharpnesses_give_different_endstopped_signatures`
 - `tests/test_m57_polarity_split.py`: `test_the_on_and_off_halves_are_separated_and_reach_the_class`, `test_the_reading_is_taken_at_the_subpixel_position`, `test_the_two_sides_of_a_stripe_have_opposite_polarity`
 - `tests/test_m57_scale_invariance.py`: `test_a_keypoint_is_found_at_the_same_relative_scale_at_every_size`, `test_the_endstopped_flank_length_scales_with_the_frame`, `test_the_sigma_ladder_is_the_same_ladder_in_object_units_at_every_size`
@@ -1713,6 +1714,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
 - `tests/test_m63_d14_elongation_arm.py`: `test_unmeasured_elongation_preserves_peak_with_absent_slot`
 - `tests/test_m63_p0_chroma_wiring.py`: `test_chroma_credit_combined_with_luminance`
 - `tests/test_m64_phase2_2_chroma_polarity.py`: `test_polarity_uses_rich_summary_before_field`
+- `tests/test_m64c_c5_mask_isolation.py`: `test_no_production_module_reads_masks`
+- `tests/test_m70_hygiene.py`: `test_agreement_matrices_match_scalar_kernel_both_modes`, `test_canonical_keys_are_pure_and_order_independent`, `test_m70_hot_path_never_imports_binder`, `test_median_nn_distance_and_effective_radius`, `test_relational_term_vectorized_matches_scalar_formula`, `test_size_ratio_absent_rules`, `test_symmetric_knn_filter_union_distance_and_identity`, `test_vote_conflict_is_none_for_non_per_channel_source_contract`
 - `tests/test_p6ext_audit_fixes.py`: `test_belief_uses_live_evidence_only`, `test_enclosure_colour_fallback_is_2d`, `test_greedy_assignment_nan_row_cannot_steal_place`, `test_greyscale_store_prototype_is_Lstar`, `test_greyscale_texture_on_Lstar_scale`, `test_par_hard_stripping_all_seeds_abstains`, `test_ref2d_population_frame1_stamps`, `test_refresh_2d_inherits_ids_and_reuses_gate`, `test_refresh_2d_stub_maps_without_places`, `test_reinit_clears_positions_and_freeze_state`, `test_scale_helpers_dark_uint8_and_float01_agree`, `test_split_transfers_founded_and_canon_epoch`, `test_static_matched_entry_popped_on_early_return`, `test_step_frame_nan_bg_row`, `test_step_frame_nan_fg_row_alignment`, `test_tracked_view_input_legacy_str_keys`, `test_tracked_view_input_live_prune_keeps_sidecars`, `test_tracked_view_input_moves_unanchored_sidecars`, `test_verify_undercued_slot0_cannot_veto`
 - `tests/test_periodic_wall_separation.py`: `test_default_off_exports_none_and_bitidentical`, `test_figure_mask_identical_with_suppression_separated`, `test_isolated_step_untouched`, `test_legacy_layers_without_raw_fallback`, `test_suppressed_exports_raw_bitidentical_to_off`, `test_wall_evidence_raw_equals_off_typed_demoted`
 - `tests/test_phaseB_figure.py`: `test_b3_fallback_excludes_neutral_abstain`, `test_disputed_head_admitted_by_enclosure_witness`, `test_disputed_witness_border_abstain_is_neutral`, `test_enclosure_abstains_at_frame_borders`, `test_fb_consistency_abstains_motion`, `test_motion_valid_mask_distinguishes_abstain`, `test_periodic_suppression_synthetic_and_default_off`, `test_phaseD_white_skip_and_stats_flush`, `test_phaseD_xray_harness_titles_axes_white`, `test_thin_ridge_assign_no_isotropic_widening`, `test_wall_blocks_disputed_head`, `test_xray_figure_panel_renders_runner_region`

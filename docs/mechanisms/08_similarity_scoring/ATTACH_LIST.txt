@@ -1,20 +1,20 @@
 # ATTACH_LIST for 08_similarity_scoring — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
-mechanisms/similarity_scoring/__init__.py
-mechanisms/similarity_scoring/bounded_knobs.py
-mechanisms/similarity_scoring/calibration.py
-mechanisms/similarity_scoring/correspondence.py
-mechanisms/similarity_scoring/correspondence_assign.py
-mechanisms/similarity_scoring/correspondence_proposals.py
-mechanisms/similarity_scoring/correspondence_refine.py
-mechanisms/similarity_scoring/correspondence_score.py
-mechanisms/similarity_scoring/motifs.py
-mechanisms/similarity_scoring/pipeline.py
-mechanisms/similarity_scoring/query_weighting.py
-mechanisms/similarity_scoring/recognition.py
-mechanisms/similarity_scoring/retrieval.py
-mechanisms/similarity_scoring/salience.py
-mechanisms/similarity_scoring/variable_similarity.py
+similarity_scoring/__init__.py
+similarity_scoring/bounded_knobs.py
+similarity_scoring/calibration.py
+similarity_scoring/correspondence.py
+similarity_scoring/correspondence_assign.py
+similarity_scoring/correspondence_proposals.py
+similarity_scoring/correspondence_refine.py
+similarity_scoring/correspondence_score.py
+similarity_scoring/motifs.py
+similarity_scoring/pipeline.py
+similarity_scoring/query_weighting.py
+similarity_scoring/recognition.py
+similarity_scoring/retrieval.py
+similarity_scoring/salience.py
+similarity_scoring/variable_similarity.py
 tests/dense_harness.py
 tests/test_atoms_part2.py
 tests/test_atoms_part2_5a.py

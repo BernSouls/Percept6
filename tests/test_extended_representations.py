@@ -20,9 +20,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mechanisms.contracts.contracts as C
-import mechanisms.channels_placemap.placemap as PM
-from mechanisms.channels_placemap.placemap_readouts import _boundary_extended, _gabor_wavelengths, _readouts_for, _structure_extended
+import contracts.contracts as C
+import channels_placemap.placemap as PM
+from channels_placemap.placemap_readouts import _boundary_extended, _gabor_wavelengths, _readouts_for, _structure_extended
 
 
 def _fields(h=41, w=41):

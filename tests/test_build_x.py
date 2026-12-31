@@ -31,10 +31,10 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
-import mechanisms.orchestrator.runner as Rmod
-from mechanisms.motion_ego_rigidity.projectors import Ortho, Pinhole
-from mechanisms.motion_ego_rigidity.rigidity import Persist
-from mechanisms.orchestrator.runner import Stage1Runner
+import orchestrator.runner as Rmod
+from motion_ego_rigidity.projectors import Ortho, Pinhole
+from motion_ego_rigidity.rigidity import Persist
+from orchestrator.runner import Stage1Runner
 
 
 def Rz(deg):

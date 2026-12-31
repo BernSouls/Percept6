@@ -1,4 +1,4 @@
-### `mechanisms/contracts/schema.py:1-2346`
+### `contracts/schema.py:1-2346`
 
 ```python
 """Edge schemas, parameter payloads, and graded edge comparisons."""
@@ -9,11 +9,11 @@ from dataclasses import dataclass, field
 from dataclasses import replace as _dc_replace  # noqa: F401  (moved import alias)
 from typing import Any, Dict, FrozenSet, List, Literal, Optional, Tuple, Union
 
-from mechanisms.contracts.hashing import clamp
-from mechanisms.contracts.population import PopAxis, population_similarity, soft_bump_bins
-from mechanisms.contracts.registries import SlotSpec, population_centre, quantise
+from contracts.hashing import clamp
+from contracts.population import PopAxis, population_similarity, soft_bump_bins
+from contracts.registries import SlotSpec, population_centre, quantise
 
-import mechanisms.contracts._text as P
+import contracts._text as P
 
 CONSTITUTIONAL_EDGE_RANGES: Dict[str, Tuple[float, ...]] = {
     # (gap_len, perp_offset, collinearity_error, signed_curv_delta, src_arc, dst_arc)
@@ -1624,7 +1624,7 @@ class EdgeParams:
                 # [U31 / S2b] The graded-distance metric.  Identity slots are
                 # already handled by the hard gate above; this reads only the
                 # axes both sides measured and reports coverage separately.
-                from mechanisms.contracts.population_distance import category_axis_units, population_similarity_masked
+                from contracts.population_distance import category_axis_units, population_similarity_masked
                 _units = category_axis_units(self.class_)
                 _dist_sim, _dist_cov = population_similarity_masked(
                     self.population, other.population, _units,

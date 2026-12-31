@@ -20,7 +20,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from mechanisms.attention_memory.memory_attention import PlaceSnapshot, _colour_pair_valid, _colour_prototype, _colour_stripped, snapshot_richness
+from attention_memory.memory_attention import PlaceSnapshot, _colour_pair_valid, _colour_prototype, _colour_stripped, snapshot_richness
 
 
 def _anchors(n_side=12):

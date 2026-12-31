@@ -21,7 +21,7 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
-from mechanisms.similarity_scoring.correspondence_score import _score
+from similarity_scoring.correspondence_score import _score
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 
@@ -44,7 +44,7 @@ def _project(R, t, s, X):
 
 
 def test_verify3d_planar_z0_recovers_and_depth_disambiguates():
-    import mechanisms.geometry_3d.verify3d as V
+    import geometry_3d.verify3d as V
     rng = np.random.default_rng(7)
     # planar z=0 cloud (the wide_delta90 single-view enrollment shape)
     X = np.column_stack([rng.uniform(-40, 40, 18),
@@ -77,7 +77,7 @@ def test_verify3d_planar_z0_recovers_and_depth_disambiguates():
 
 
 def test_verify3d_tilted_arbitrary_plane_recovers():
-    import mechanisms.geometry_3d.verify3d as V
+    import geometry_3d.verify3d as V
     rng = np.random.default_rng(11)
     # plane through (10, -5, 20) with diagonal normal -- NOT z=0, NOT
     # through the origin: the old axis-aligned code path could not
@@ -114,7 +114,7 @@ def test_verify3d_tilted_arbitrary_plane_recovers():
 
 
 def test_verify3d_rejects_nonfinite_cloud():
-    import mechanisms.geometry_3d.verify3d as V
+    import geometry_3d.verify3d as V
     cloud = {"a": (0.0, 0.0, 0.0), "b": (1.0, 0.0, float("nan")),
              "c": (0.0, 1.0, 0.0), "d": (1.0, 1.0, 0.0),
              "e": (2.0, 1.0, 0.0)}
@@ -131,7 +131,7 @@ def test_verify3d_rejects_nonfinite_cloud():
 def _score_fixture():
     """K-style _score fixture: 4 pairs, v1 widths. [Part 3: was v2
     widths + COLOUR abstention flag; v1 has neither.]"""
-    import mechanisms.similarity_scoring.calibration as CAL
+    import similarity_scoring.calibration as CAL
 
     curves = {ch: CAL.fit_channel_llr(
         [0.1 + 0.05 * i for i in range(10)] + [0.6 + 0.04 * i
@@ -166,7 +166,7 @@ def test_unified_skips_coverage_multiply_and_modifiers():
     """#9/#17: under unified_fusion, *coverage is never applied (even
     with no coverage curve) and the legacy struct-floor / motif
     post-sigmoid modifiers are bypassed."""
-    import mechanisms.similarity_scoring.correspondence as COR
+    import similarity_scoring.correspondence as COR
     curves, za, zb, pm_a, pm_b, pairs = _score_fixture()
     kw = dict(channel_curves=curves,
               combo_weights={ch: 1.0 for ch in CHANNELS},
@@ -205,9 +205,9 @@ def test_unified_skips_coverage_multiply_and_modifiers():
 def test_pose_known_diag_out_finite_and_efficient():
     """#2: pose-known matching reports finite diag values (no NaNs
     from empty assignment rows) and positive assignment efficiency."""
-    import mechanisms.similarity_scoring.correspondence as COR
-    import mechanisms.contracts.contracts as C
-    from mechanisms.similarity_scoring.calibration import COVERAGE_CHANNEL, COVERAGE_RELATION, DUSTBIN_CHANNEL, DUSTBIN_RELATION, LLRCurve
+    import similarity_scoring.correspondence as COR
+    import contracts.contracts as C
+    from similarity_scoring.calibration import COVERAGE_CHANNEL, COVERAGE_RELATION, DUSTBIN_CHANNEL, DUSTBIN_RELATION, LLRCurve
 
     def placemap(view, anchors, vals_list):
         places, reads = [], []
@@ -268,7 +268,7 @@ def test_fit_combo_weights_bounded_lbfgsb():
     """#4: steep collinear +-3 LLRs converge under bounds during the
     fit -- weights in [0, cap], interior optimum (no post-clip slam),
     and strictly better summed NLL than uniform. """
-    import mechanisms.similarity_scoring.calibration as CAL
+    import similarity_scoring.calibration as CAL
     rng = np.random.default_rng(2)
     base = np.concatenate([np.full(60, 3.0), np.full(60, -3.0)])
     X = np.repeat(base[:, None], 4, axis=1) + rng.normal(0, 0.4, (120, 4))
@@ -313,7 +313,7 @@ def test_query_self_weights_colour_view_guard():
     per-dim dispersion over all Places (the v2 measured/abstained
     view guard died with v2): identical colour rows -> reliability
     exactly 0.0; dispersed rows -> positive reliability."""
-    import mechanisms.similarity_scoring.query_weighting as QW
+    import similarity_scoring.query_weighting as QW
     base = np.zeros(61)  # [1D.5a]
     base[51:54] = (50.0, 10.0, 20.0)          # anchor Lab slot
     base[:48] = np.linspace(0.0, 1.0, 48)     # sector slots
@@ -327,7 +327,7 @@ def test_query_self_weights_colour_view_guard():
 
 def test_condition_confidence_finite_guards():
     """#10: NaN knob scales are ignored; NaN visibility clamps to 0."""
-    import mechanisms.similarity_scoring.query_weighting as QW
+    import similarity_scoring.query_weighting as QW
     rel = {ch: 0.5 for ch in CHANNELS}
     clean = QW.condition_confidence(
         rel, knob_scales={"COLOUR": float("nan"), "BOUNDARY": 0.5},
@@ -344,7 +344,7 @@ def test_condition_confidence_finite_guards():
 
 def test_decide_channel_scales_finite_filter():
     """#18: NaN confidences are missing before the secondary max()."""
-    import mechanisms.similarity_scoring.bounded_knobs as BK
+    import similarity_scoring.bounded_knobs as BK
     conf = {"BOUNDARY": 0.9, "COLOUR": float("nan"),
             "SURFACE": 0.2, "STRUCTURE": float("inf")}
     out = BK.decide_channel_scales(conf, gain=0.1)
@@ -362,7 +362,7 @@ def _channel_scores(profile, n, seed, sigma=0.15):
 def test_fit_channel_weights_default_mean_normalized():
     """#6: mean_normalize=True is the DEFAULT (bounded mean-1.0);
     explicit False reproduces the legacy raw behaviour."""
-    import mechanisms.similarity_scoring.pipeline as PL
+    import similarity_scoring.pipeline as PL
     pos = _channel_scores({ch: 0.85 for ch in CHANNELS}, 40, 30)
     neg = _channel_scores({"BOUNDARY": 0.67, "COLOUR": 0.79,
                            "SURFACE": 0.79, "STRUCTURE": 0.79}, 40, 31)
@@ -379,8 +379,8 @@ def test_run_query_single_pass_unified():
     """#7: one match_pair per candidate; condition_mode forwarded;
     cohort from pass-1 by_channel; combined == sigmoid of the single
     unified sum over pass-1 terms (strict non-stacking)."""
-    import mechanisms.similarity_scoring.pipeline as PL
-    import mechanisms.attention_memory.attention_wiring as AW
+    import similarity_scoring.pipeline as PL
+    import attention_memory.attention_wiring as AW
 
     class _Curve:
         @staticmethod
@@ -463,7 +463,7 @@ def test_run_query_single_pass_unified():
 # ------------------------------------------------------------------- hygiene
 def test_chain_formation_type_hints_resolve():
     """#19: _chain_endstop_keep annotations resolve (Any imported)."""
-    from mechanisms.contours_ownership.chain_formation import _chain_endstop_keep
+    from contours_ownership.chain_formation import _chain_endstop_keep
     hints = typing.get_type_hints(_chain_endstop_keep)
     assert hints  # non-empty and no NameError
 
@@ -471,7 +471,7 @@ def test_chain_formation_type_hints_resolve():
 def test_ring_order_cache_keys_link_order():
     """#13: geometry-only and link-order traversals of identical
     geometry must not cross-serve from the memo cache."""
-    from mechanisms.contours_ownership.chain_polylines import _RING_ORDER_CACHE, order_ring_positions
+    from contours_ownership.chain_polylines import _RING_ORDER_CACHE, order_ring_positions
     pts = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
     _RING_ORDER_CACHE.clear()
     geom = order_ring_positions(pts)

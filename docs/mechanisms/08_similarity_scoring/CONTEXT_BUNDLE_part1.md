@@ -1,24 +1,24 @@
 # CONTEXT BUNDLE — 08_similarity_scoring
 
-HEAD: c149511c8863c607efe988f14752681112862099  (commit date 2026-12-30)
+HEAD: d1e9d8f72f6e064057ee7c19a835ab11d581992b  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
-- `mechanisms/similarity_scoring/__init__.py` (0 lines)
-- `mechanisms/similarity_scoring/bounded_knobs.py` (180 lines)
-- `mechanisms/similarity_scoring/calibration.py` (695 lines)
-- `mechanisms/similarity_scoring/correspondence.py` (846 lines)
-- `mechanisms/similarity_scoring/correspondence_assign.py` (82 lines)
-- `mechanisms/similarity_scoring/correspondence_proposals.py` (270 lines)
-- `mechanisms/similarity_scoring/correspondence_refine.py` (825 lines)
-- `mechanisms/similarity_scoring/correspondence_score.py` (1226 lines)
-- `mechanisms/similarity_scoring/motifs.py` (357 lines)
-- `mechanisms/similarity_scoring/pipeline.py` (574 lines)
-- `mechanisms/similarity_scoring/query_weighting.py` (707 lines)
-- `mechanisms/similarity_scoring/recognition.py` (83 lines)
-- `mechanisms/similarity_scoring/retrieval.py` (463 lines)
-- `mechanisms/similarity_scoring/salience.py` (293 lines)
-- `mechanisms/similarity_scoring/variable_similarity.py` (855 lines)
+- `similarity_scoring/__init__.py` (0 lines)
+- `similarity_scoring/bounded_knobs.py` (180 lines)
+- `similarity_scoring/calibration.py` (695 lines)
+- `similarity_scoring/correspondence.py` (846 lines)
+- `similarity_scoring/correspondence_assign.py` (82 lines)
+- `similarity_scoring/correspondence_proposals.py` (270 lines)
+- `similarity_scoring/correspondence_refine.py` (825 lines)
+- `similarity_scoring/correspondence_score.py` (1226 lines)
+- `similarity_scoring/motifs.py` (357 lines)
+- `similarity_scoring/pipeline.py` (574 lines)
+- `similarity_scoring/query_weighting.py` (707 lines)
+- `similarity_scoring/recognition.py` (83 lines)
+- `similarity_scoring/retrieval.py` (463 lines)
+- `similarity_scoring/salience.py` (293 lines)
+- `similarity_scoring/variable_similarity.py` (855 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -26,46 +26,46 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 ## Table of contents
 
 - block 1: `__HEADER__`
-- block 2: `owned:mechanisms/similarity_scoring/__init__.py`
-- block 3: `owned:mechanisms/similarity_scoring/bounded_knobs.py`
-- block 4: `owned:mechanisms/similarity_scoring/calibration.py`
-- block 5: `owned:mechanisms/similarity_scoring/correspondence.py`
-- block 6: `owned:mechanisms/similarity_scoring/correspondence_assign.py`
-- block 7: `owned:mechanisms/similarity_scoring/correspondence_proposals.py`
-- block 8: `owned:mechanisms/similarity_scoring/correspondence_refine.py`
-- block 9: `owned:mechanisms/similarity_scoring/correspondence_score.py`
-- block 10: `owned:mechanisms/similarity_scoring/motifs.py`
-- block 11: `owned:mechanisms/similarity_scoring/pipeline.py`
-- block 12: `owned:mechanisms/similarity_scoring/query_weighting.py`
-- block 13: `owned:mechanisms/similarity_scoring/recognition.py`
-- block 14: `owned:mechanisms/similarity_scoring/retrieval.py`
-- block 15: `owned:mechanisms/similarity_scoring/salience.py`
-- block 16: `owned:mechanisms/similarity_scoring/variable_similarity.py`
-- block 17: `ext:mechanisms/channels_placemap/continuity.py:KIND_FAMILY`
-- block 18: `ext:mechanisms/channels_placemap/continuity.py:W_MIN`
-- block 19: `ext:mechanisms/channels_placemap/continuity.py:_normed`
-- block 20: `ext:mechanisms/channels_placemap/continuity.py:_wrap`
-- block 21: `ext:mechanisms/channels_placemap/continuity.py:_wrap_signed_pi`
-- block 22: `ext:mechanisms/channels_placemap/continuity.py:build_channel_geometries`
-- block 23: `ext:mechanisms/channels_placemap/continuity.py:dim_agreement`
-- block 24: `ext:mechanisms/channels_placemap/continuity.py:geometry_only_weight`
-- block 25: `ext:mechanisms/channels_placemap/continuity.py:kind_affinity`
-- block 26: `ext:mechanisms/channels_placemap/placemap.py:build_place_map`
-- block 27: `ext:mechanisms/channels_placemap/placemap_frame.py:_in_region`
-- block 28: `ext:mechanisms/contracts/contracts.py:CHANNELS`
-- block 29: `ext:mechanisms/contracts/contracts.py:COLOUR_CONSTANCY_MODES`
-- block 30: `ext:mechanisms/contracts/contracts.py:ChannelGeometry`
-- block 31: `ext:mechanisms/contracts/contracts.py:GeometryEdge`
-- block 32: `ext:mechanisms/contracts/contracts.py:KERNEL_MODE`
-- block 33: `ext:mechanisms/contracts/contracts.py:KERNEL_MODES`
-- block 34: `ext:mechanisms/contracts/contracts.py:PlaceMap`
-- block 35: `ext:mechanisms/contracts/contracts.py:READOUT_DIMS`
-- block 36: `ext:mechanisms/contracts/contracts.py:READOUT_SCALES`
-- block 37: `ext:mechanisms/contracts/contracts.py:READOUT_TEMPERATURE`
-- block 38: `ext:mechanisms/contracts/contracts.py:SharedAlignment`
-- block 39: `caller:mechanisms/orchestrator/runner.py:14`
-- block 40: `caller:mechanisms/orchestrator/runner.py:111`
-- block 41: `caller:mechanisms/orchestrator/runner.py:411`
+- block 2: `owned:similarity_scoring/__init__.py`
+- block 3: `owned:similarity_scoring/bounded_knobs.py`
+- block 4: `owned:similarity_scoring/calibration.py`
+- block 5: `owned:similarity_scoring/correspondence.py`
+- block 6: `owned:similarity_scoring/correspondence_assign.py`
+- block 7: `owned:similarity_scoring/correspondence_proposals.py`
+- block 8: `owned:similarity_scoring/correspondence_refine.py`
+- block 9: `owned:similarity_scoring/correspondence_score.py`
+- block 10: `owned:similarity_scoring/motifs.py`
+- block 11: `owned:similarity_scoring/pipeline.py`
+- block 12: `owned:similarity_scoring/query_weighting.py`
+- block 13: `owned:similarity_scoring/recognition.py`
+- block 14: `owned:similarity_scoring/retrieval.py`
+- block 15: `owned:similarity_scoring/salience.py`
+- block 16: `owned:similarity_scoring/variable_similarity.py`
+- block 17: `ext:channels_placemap/continuity.py:KIND_FAMILY`
+- block 18: `ext:channels_placemap/continuity.py:W_MIN`
+- block 19: `ext:channels_placemap/continuity.py:_normed`
+- block 20: `ext:channels_placemap/continuity.py:_wrap`
+- block 21: `ext:channels_placemap/continuity.py:_wrap_signed_pi`
+- block 22: `ext:channels_placemap/continuity.py:build_channel_geometries`
+- block 23: `ext:channels_placemap/continuity.py:dim_agreement`
+- block 24: `ext:channels_placemap/continuity.py:geometry_only_weight`
+- block 25: `ext:channels_placemap/continuity.py:kind_affinity`
+- block 26: `ext:channels_placemap/placemap.py:build_place_map`
+- block 27: `ext:channels_placemap/placemap_frame.py:_in_region`
+- block 28: `ext:contracts/contracts.py:CHANNELS`
+- block 29: `ext:contracts/contracts.py:COLOUR_CONSTANCY_MODES`
+- block 30: `ext:contracts/contracts.py:ChannelGeometry`
+- block 31: `ext:contracts/contracts.py:GeometryEdge`
+- block 32: `ext:contracts/contracts.py:KERNEL_MODE`
+- block 33: `ext:contracts/contracts.py:KERNEL_MODES`
+- block 34: `ext:contracts/contracts.py:PlaceMap`
+- block 35: `ext:contracts/contracts.py:READOUT_DIMS`
+- block 36: `ext:contracts/contracts.py:READOUT_SCALES`
+- block 37: `ext:contracts/contracts.py:READOUT_TEMPERATURE`
+- block 38: `ext:contracts/contracts.py:SharedAlignment`
+- block 39: `caller:orchestrator/runner.py:14`
+- block 40: `caller:orchestrator/runner.py:111`
+- block 41: `caller:orchestrator/runner.py:411`
 - block 42: `caller:scripts/build_atoms_fit.py:46`
 - block 43: `caller:scripts/build_atoms_fit.py:483`
 - block 44: `caller:scripts/build_atoms_fit.py:554`
@@ -92,28 +92,28 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 65: `caller:scripts/pc_eval_video.py:1`
 - block 66: `caller:scripts/pc_eval_video.py:42`
 - block 67: `caller:scripts/pc_eval_video.py:247`
-- block 68: `caller:mechanisms/attention_memory/attention_wiring.py:21`
-- block 69: `caller:mechanisms/attention_memory/attention_wiring.py:50`
-- block 70: `caller:mechanisms/attention_memory/attention_wiring.py:88`
-- block 71: `caller:mechanisms/diagnostics_eval/diagnostics.py:1`
-- block 72: `caller:mechanisms/diagnostics_eval/diagnostics.py:44`
-- block 73: `caller:mechanisms/diagnostics_eval/evaluation.py:173`
-- block 74: `caller:mechanisms/diagnostics_eval/evaluation.py:232`
-- block 75: `caller:mechanisms/diagnostics_eval/evaluation.py:266`
-- block 76: `caller:mechanisms/learned_atoms/fit_artifacts.py:5`
-- block 77: `caller:mechanisms/learned_atoms/fit_artifacts.py:58`
-- block 78: `caller:mechanisms/learned_atoms/fit_artifacts.py:273`
-- block 79: `caller:mechanisms/motion_ego_rigidity/dorsal.py:1414`
-- block 80: `caller:mechanisms/motion_ego_rigidity/dorsal.py:1459`
+- block 68: `caller:attention_memory/attention_wiring.py:21`
+- block 69: `caller:attention_memory/attention_wiring.py:50`
+- block 70: `caller:attention_memory/attention_wiring.py:88`
+- block 71: `caller:diagnostics_eval/diagnostics.py:1`
+- block 72: `caller:diagnostics_eval/diagnostics.py:44`
+- block 73: `caller:diagnostics_eval/evaluation.py:173`
+- block 74: `caller:diagnostics_eval/evaluation.py:232`
+- block 75: `caller:diagnostics_eval/evaluation.py:266`
+- block 76: `caller:learned_atoms/fit_artifacts.py:5`
+- block 77: `caller:learned_atoms/fit_artifacts.py:58`
+- block 78: `caller:learned_atoms/fit_artifacts.py:273`
+- block 79: `caller:motion_ego_rigidity/dorsal.py:1414`
+- block 80: `caller:motion_ego_rigidity/dorsal.py:1459`
 - block 81: `__PINS__`
 
-### `mechanisms/similarity_scoring/__init__.py:1-0`
+### `similarity_scoring/__init__.py:1-0`
 
 ```python
 
 ```
 
-### `mechanisms/similarity_scoring/bounded_knobs.py:1-180`
+### `similarity_scoring/bounded_knobs.py:1-180`
 
 ```python
 """A5: return a single multiplier for the caller's base channel tolerance.
@@ -125,7 +125,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 try:
-    from mechanisms.contracts.contracts import CHANNELS
+    from contracts.contracts import CHANNELS
 except ModuleNotFoundError as exc:
     if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
         raise
@@ -299,7 +299,7 @@ def decide_channel_scales(confidences, *, gain=None, params=None,
 
 ```
 
-### `mechanisms/similarity_scoring/calibration.py:1-695`
+### `similarity_scoring/calibration.py:1-695`
 
 ```python
 """[M70 Item 6] fit32 LLR calibration: PAVA-monotone curves, chance == 0.0.
@@ -346,8 +346,8 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from mechanisms.contracts.contracts import CHANNELS
-import mechanisms.contracts.m70_digests as MG
+from contracts.contracts import CHANNELS
+import contracts.m70_digests as MG
 
 #: Legacy uniform edges -- kept for direct curve construction (tests) and
 #: the neutral curve.  Fitted curves use QUANTILE edges (P0-2) of the
@@ -1000,7 +1000,7 @@ class CalibratedLLRProfile:
 
 ```
 
-### `mechanisms/similarity_scoring/correspondence.py:1-846`
+### `similarity_scoring/correspondence.py:1-846`
 
 ```python
 """[M70 / Item 4] ONE shared Place A -> Place B correspondence for a view pair.
@@ -1026,24 +1026,24 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.channels_placemap.placemap import _in_region
-from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
-from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
 
 # --- Stage 2 Step 4: pass decomposition behind this facade. ---
 # proposals/assign/score/refine live in correspondence_*.py;
 # match_pair + NoCorrespondence stay here.  Callers import pass
 # helpers directly from the owning correspondence_* module
 # (Phase 1 shim removal); no pipeline names are re-exported here.
-from mechanisms.similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
-from mechanisms.similarity_scoring.correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
-from mechanisms.similarity_scoring.correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
-from mechanisms.similarity_scoring.correspondence_score import _relational_term, _score
-from mechanisms.similarity_scoring.correspondence_refine import _agreement_matrices, _refine
+from similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
+from similarity_scoring.correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
+from similarity_scoring.correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
+from similarity_scoring.correspondence_score import _relational_term, _score
+from similarity_scoring.correspondence_refine import _agreement_matrices, _refine
 
 
 class NoCorrespondence(ValueError):
@@ -1254,7 +1254,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         _pw = float(pose_band_width_extent_frac)
         if not (math.isfinite(_pw) and _pw >= 0.0):
             raise ValueError("pose_band_width_extent_frac must be finite >= 0")
-        import mechanisms.geometry_3d.bundle3d as _B3D
+        import geometry_3d.bundle3d as _B3D
         #: [Build M] validate via the resolver: elev-azim tags take the
         #: verbatim legacy path; CameraPose / raw SO(3) matrices are
         #: accepted directly (opaque IDs only via CameraPose).
@@ -1362,7 +1362,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     if set(included) != set(CHANNELS):
         motif_model = None
     if motif_model is not None and geoms_a is not None and geoms_b is not None:
-        import mechanisms.similarity_scoring.motifs as MOT
+        import similarity_scoring.motifs as MOT
         query_motifs = MOT.extract_motifs(pm_a, geoms_a,
                                           max_edges_per_center=motif_max_edges)
         cand_motifs = MOT.extract_motifs(pm_b, geoms_b,
@@ -1766,7 +1766,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         _extra_result["pose_known"] = dict(_pose_known_diag)
     if orbit_views is not None:
         try:
-            import mechanisms.motion_ego_rigidity.dorsal as _dorsal
+            import motion_ego_rigidity.dorsal as _dorsal
             _lifted, _depths, _meta = _dorsal.orbit_depth(
                 pm_a, pm_b, alignment, orbit_views[0], orbit_views[1])
             _obs = [bool(d.observable) for d in _depths]
@@ -1852,7 +1852,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
 
 ```
 
-### `mechanisms/similarity_scoring/correspondence_assign.py:1-82`
+### `similarity_scoring/correspondence_assign.py:1-82`
 
 ```python
 """Assignment candidate indexing + pose decomposition (extracted Step 4).
@@ -1870,14 +1870,14 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.channels_placemap.placemap import _in_region
-from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
-from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
-from mechanisms.similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+from similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
 def _decompose(A: np.ndarray) -> Tuple[float, float, float]:
     """(rotation, sx, sy) from a 2x2 affine via the polar decomposition.
 
@@ -1940,7 +1940,7 @@ def _typed_target_indexes(geoms: Optional[Dict[str, ChannelGeometry]]):
 
 ```
 
-### `mechanisms/similarity_scoring/correspondence_proposals.py:1-270`
+### `similarity_scoring/correspondence_proposals.py:1-270`
 
 ```python
 """Proposal voting for the shared correspondence (extracted Step 4).
@@ -1958,13 +1958,13 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.channels_placemap.placemap import _in_region
-from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
-from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
 
 TWO_PI = 2.0 * math.pi
 
