@@ -97,6 +97,11 @@ def polar_boundary_fragments(contours, frag_frac=0.35, kappa_cap=8.0, min_points
     # degeneracy gate below already bound what reaches here, so
     # the global count gate is dropped -- any eligible contour
     # fragments on its own scale.
+    # [R5/CO-14] NOTE: this is the CO-14 gate decision (the D5
+    # commit mislabelled it CO-R14).  The remaining CO-14 item --
+    # the GLOBAL (cx, cy, R) polar host frame, where a distant
+    # object shifts host polar bins -- is explicitly DEFERRED to
+    # F4; it is unchanged here.
     if not polys:
         return [], {}
     cx, cy = center if center is not None else (sum(p[0] for p in pts)/len(pts),

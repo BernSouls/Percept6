@@ -219,13 +219,19 @@ def test_surface_degraded_fallback_abstains_flat_on_absent_slots(monkeypatch):
 
 
 def test_surface_partial_pooled_unpopulated_colour_agrees_with_bins(monkeypatch):
-    """[Audit-3] partial pooled (lum only) + colour det WITH bins but
-    population=() + flank present: both readings must name pooled for
-    lum and c_q for sat/hue -- NOT flank.  `_surface_population` bails
-    to () and the bins fallback rebuilds the population from the same
-    quantized the lookup key carries."""
+    """[Audit-3, as amended by B7/FF-16 + R5] partial pooled (lum only)
+    + colour det WITH bins but population=() + flank present: both
+    readings must AGREE -- pooled for lum, c_q for sat.  Hue is the
+    B7 carve-out: a pooled-None hue abstains (ABSENT/flat) in both
+    readings instead of substituting the neighbouring colour det's
+    hue, because the enclosed material measured no hue (neighbour
+    hue would fabricate it).  `_surface_population` bails to () and
+    the bins fallback rebuilds the population from the same
+    quantized the lookup key carries.  (R5.6 attribution: this test
+    passed pre-B7 and was stale against B7's deliberate, probed
+    semantics -- updated here, behaviour unchanged.)"""
     import fixed_features.v4 as V4
-    from contracts.registries import population_for_bins, population_slot_vector
+    from contracts.registries import ABSENT, is_absent, population_for_bins, population_slot_vector
     from contracts.slots import slot_value
 
     c_det = _det("Color", "COLOR", (0.0, 0.0, 0.0, 4.0, 8.0), 555,
@@ -241,15 +247,30 @@ def test_surface_partial_pooled_unpopulated_colour_agrees_with_bins(monkeypatch)
     d = _surface(c_det, flank, planes)
     assert slot_value(d.sigma, "SURFACE_PATCH", "lum") == 7.0   # pooled
     assert slot_value(d.sigma, "SURFACE_PATCH", "sat") == 4.0   # c_q, not flank 6
-    assert slot_value(d.sigma, "SURFACE_PATCH", "hue") == 8.0   # c_q, not flank ~3
-    # population is exactly the bins fallback of the same quantized
-    want = population_for_bins("SURFACE_PATCH", d.sigma.quantized)
+    # [B7/FF-16] pooled-None hue abstains -- NOT c_q 8, NOT flank ~3
+    assert slot_value(d.sigma, "SURFACE_PATCH", "hue") == ABSENT
+    # population is exactly the bins fallback of the same quantized,
+    # rebuilt with _emit_one's Audit-2 idiom: ABSENT bins sanitize to
+    # 0.0 for the bump call, then abstained axes are flattened to the
+    # uniform abstention (population_for_bins itself does not check
+    # is_absent -- R5.6: the previous bare rebuild compared peaked
+    # bin-0 bumps against correct flat abstentions once B7 made the
+    # hue bin ABSENT here).
+    want = population_for_bins(
+        "SURFACE_PATCH",
+        tuple(0.0 if is_absent(_q) else _q for _q in d.sigma.quantized))
+    want = tuple(
+        tuple([1.0 / len(_vec)] * len(_vec)) if is_absent(_q) else _vec
+        for _q, _vec in zip(d.sigma.quantized, want))
     for got_vec, want_vec in zip(d.sigma.population, want):
         assert np.allclose(got_vec, want_vec, atol=1e-12)
-    for name in ("lum", "sat", "hue"):
+    for name in ("lum", "sat"):
         vec = population_slot_vector(d.sigma.population,
                                      "SURFACE_PATCH", name)
         assert max(vec) > 2.0 / len(vec)   # peaked (measured), not flat
+    hue_vec = population_slot_vector(d.sigma.population,
+                                     "SURFACE_PATCH", "hue")
+    assert all(v == pytest.approx(1.0 / 16.0) for v in hue_vec)  # B7 abstain
 
 
 def test_surface_full_pooled_unpopulated_colour_still_governs(monkeypatch):
@@ -292,12 +313,13 @@ def test_surface_flank_none_hue_abstains_on_both_paths():
 
 
 def test_surface_partial_pooled_falls_back_per_axis_to_colour(monkeypatch):
-    """[Audit-2] ONE contract -- pooled axis > colour axis > flank
-    axis > abstain -- on BOTH readings.  Partial pooled (lum measured,
-    sat/hue None) with a colour detection present: lum reads pooled,
-    sat/hue read COLOUR, in the bins AND in the population (the sat /
-    hue population centres equal the colour centres); no ABSENT leaks
-    into any bin because every axis was measured by someone."""
+    """[Audit-2 contract as amended by B3 + B7; R5.6] pooled axis >
+    colour axis > flank axis > abstain on BOTH readings, EXCEPT hue
+    under an active pooled branch abstains on pooled-None (B7/FF-16
+    carve-out) and the grad axes abstain with no ownership field
+    (B3/FF-3).  Partial pooled (lum measured, sat/hue None) with a
+    colour detection present: lum reads pooled, sat reads COLOUR in
+    bins AND population, hue abstains in both readings."""
     import fixed_features.v4 as V4
     from contracts.population import population_centre_bins
     from contracts.registries import ABSENT, population_axis, population_from_values, population_slot_vector
@@ -313,17 +335,25 @@ def test_surface_partial_pooled_falls_back_per_axis_to_colour(monkeypatch):
               "hue_cos": np.ones((21, 21)), "hue_sin": np.zeros((21, 21)),
               "tex": np.zeros((21, 21))}
     d = _surface(c_det, None, planes)
-    # bins: lum pooled (0.875 -> 7), sat/hue colour levels (4 / 8)
+    # bins: lum pooled (0.875 -> 7), sat colour level (4), hue
+    # abstains (B7 pooled-governs-hue carve-out)
     assert slot_value(d.sigma, "SURFACE_PATCH", "lum") == 7.0
     assert slot_value(d.sigma, "SURFACE_PATCH", "sat") == 4.0
-    assert slot_value(d.sigma, "SURFACE_PATCH", "hue") == 8.0
-    assert all(q != ABSENT for q in d.sigma.quantized)
-    # population: same sources per axis
-    for axis_name in ("sat", "hue"):
-        got = population_slot_vector(d.sigma.population,
-                                     "SURFACE_PATCH", axis_name)
-        want = population_slot_vector(cpop, "COLOR", axis_name)
-        assert np.allclose(got, want, atol=1e-12), axis_name
+    assert slot_value(d.sigma, "SURFACE_PATCH", "hue") == ABSENT
+    # quantized layout (shape, lum, hue, sat, tex, grad_mag, grad_side):
+    # measured axes are never ABSENT; hue (B7) and grad axes (B3, no
+    # ownership fixture) abstain deliberately.
+    _q = d.sigma.quantized
+    assert _q[1] != ABSENT and _q[3] != ABSENT and _q[4] != ABSENT
+    assert _q[2] == ABSENT and _q[5] == ABSENT and _q[6] == ABSENT
+    # population: same sources per axis (sat = colour vector verbatim)
+    got = population_slot_vector(d.sigma.population,
+                                 "SURFACE_PATCH", "sat")
+    want = population_slot_vector(cpop, "COLOR", "sat")
+    assert np.allclose(got, want, atol=1e-12), "sat"
+    hue_vec = population_slot_vector(d.sigma.population,
+                                     "SURFACE_PATCH", "hue")
+    assert all(v == pytest.approx(1.0 / 16.0) for v in hue_vec)  # B7 abstain
     lum_vec = population_slot_vector(d.sigma.population,
                                      "SURFACE_PATCH", "lum")
     lum_centre = population_centre_bins(

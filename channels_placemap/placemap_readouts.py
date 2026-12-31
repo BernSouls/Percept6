@@ -1448,7 +1448,19 @@ def _graph_flags(g, near_ids: Sequence[int], *,
             counts["termination"] += 1
         if cls == "BORDER_OWNERSHIP":
             q = tuple(getattr(s[1], "quantized", ()) or ())
-            if len(q) >= 2:
+            #: [R5] abstention guard: the emitter writes ABSENT owner
+            #: slots (q[4]/q[5]) exactly when signed == 0.0 (no owner
+            #: side) -- such an emission decodes q[1] to the +0.125
+            #: bin-4 centre with an enclosure-gated strength weight
+            #: (slot 3 bins _z_conf = owner_prob), a fake positive
+            #: vote in the border_own mean.  Skip it entirely (sum
+            #: AND weight), mirroring the vector-slot guard below.
+            #: An ABSENT q[1] (legacy/corrupt) abstains too instead
+            #: of poisoning the mean at ~1e8 scale.  Legacy 4-slot
+            #: signatures carry no owner slots and decode as before.
+            if len(q) >= 2 and float(q[1]) != ABSENT and not (
+                    len(q) >= 6 and (float(q[4]) == ABSENT
+                                     or float(q[5]) == ABSENT)):
                 signed = (float(q[1]) + 0.5) / 8.0 * 2.0 - 1.0
                 strength = ((float(q[3]) + 0.5) / 8.0
                             if len(q) >= 4 else 1.0)
@@ -1461,8 +1473,7 @@ def _graph_flags(g, near_ids: Sequence[int], *,
                 #: owner side) contribute NOTHING -- neither value nor
                 #: vec_w; decoding the -1e9 sentinel would poison the
                 #: mean by ~1e8 * strength.
-                if (len(q) >= 6 and float(q[4]) != ABSENT
-                        and float(q[5]) != ABSENT):
+                if len(q) >= 6:  # both present (abstention guard above)
                     counts["bo_vx"] += (((float(q[4]) + 0.5) / 8.0
                                          * 2.0 - 1.0) * strength)
                     counts["bo_vy"] += (((float(q[5]) + 0.5) / 8.0

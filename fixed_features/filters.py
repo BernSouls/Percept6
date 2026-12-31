@@ -150,6 +150,12 @@ def _linear_to_srgb(lin: np.ndarray) -> np.ndarray:
                     1.055 * np.power(np.clip(lin, 0.0, None), 1.0 / 2.4) - 0.055)
 
 
+#: [R5/FF-20] linear clip ceiling for illuminant candidacy --
+#: MUST match channels_placemap.placemap_v2_precompute.V2_CLIP_MAX
+#: (kept local: fixed_features does not import channels_placemap).
+_ILLUM_CLIP_MAX = 0.985
+
+
 def illuminant_estimate(rgb, top_frac):
     """Mean LINEAR-light RGB of the brightest pixels by BT.709 luminance.
 
@@ -169,10 +175,26 @@ def illuminant_estimate(rgb, top_frac):
     lum = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
            + lin[..., 2] * BT709_Y[2]).astype(np.float32)
 
-    flat = lum.flatten()
+    #: [R5/FF-20] clipped pixels (any linear channel >= the clip
+    #: ceiling, mirroring placemap_v2_precompute.V2_CLIP_MAX) are not
+    #: illuminant evidence: a saturated coloured specular highlight
+    #: otherwise wins the brightest-pixel selection and tints the
+    #: estimate.  placemap's border illuminant already excludes
+    #: them (_illuminant_valid_mask); the front-end estimate now
+    #: agrees.  k stays sized on the full frame and the pool is
+    #: filled by luminance rank, so highlight-free frames select
+    #: identically; an all-clipped frame falls back to the
+    #: unfiltered selection below.
+    _pool = lin.max(axis=-1) < _ILLUM_CLIP_MAX
+    if _pool.any():
+        flat = np.where(_pool, lum, -np.inf).flatten()
+    else:
+        flat = lum.flatten()
     k = max(1, int(len(flat) * top_frac))
     thresh = np.partition(flat, -k)[-k]
     mask = lum >= thresh
+    if _pool.any():
+        mask = mask & _pool
     if mask.sum() == 0:
         return np.ones(3, dtype=np.float32)
     mean_lin = lin[mask].mean(axis=0)
