@@ -43,6 +43,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import contracts._text as P
+from contracts.registries import ABSENT, POPULATION_SLOTS, quantise
 from contracts.types import Detection, TypedSignature
 from contours_ownership.chain_formation import form_chains
 from fixed_features.peak_lens import field_for_observation
@@ -255,7 +256,10 @@ class ChainLens(HigherLens):
                     orientations = continuous_orientations(
                         np.asarray(_cplx, dtype=np.float64), peaks,
                         sfs=np.asarray(field["sfs"], dtype=np.float64))
-            except Exception:
+            except (ValueError, TypeError, IndexError, KeyError):
+                # [B6d] NARROW exceptions: a malformed complex/peak set
+                # abstains on orientations; anything else is a bug and
+                # must propagate instead of being swallowed here.
                 orientations = None
             chains = form_chains(peaks, emap, median_wl,
                                  integration=np.asarray(support_field),
@@ -289,13 +293,26 @@ class ChainLens(HigherLens):
             slot0 = float(min(15, len(members)))
 
             # Slot 1: circular mean folded onto the 12-bin orientation axis.
-            # +1e-9: the field emits channel angles EXACTLY on bin boundaries
-            # (it * pi / 12), so float noise in the circular mean alone decided
-            # between neighbouring bins (channels 5, 7, 8, 10, 11 landed one bin
-            # low). Same guard as v2.py [A4#5].
+            # [B6d] ALIGNED with the registered PEAK_CHAIN slot-1 spec and
+            # the theta_dist population axis (12 circular bins over pi;
+            # the registered span is bin-position space), so the bin is
+            # quantise()d through the spec -- the same convention the
+            # theta_dist mixture centres use.  A MISSING mean (opposing
+            # member thetas cancel, _circular_mean_theta -> None)
+            # abstains as ABSENT; it used to fabricate bin 0 (theta = 0).
             mean_theta = _circular_mean_theta(member_thetas)
-            slot1 = float(int(math.floor(mean_theta * N_THETA_BINS / math.pi + 1e-9))
-                          % N_THETA_BINS) if mean_theta is not None else 0.0
+            if mean_theta is None:
+                slot1 = float(ABSENT)
+            else:
+                _pc_specs = POPULATION_SLOTS.get(CLASS_CHAIN) or ()
+                _slot1_spec = _pc_specs[1] if len(_pc_specs) > 1 else None
+                if _slot1_spec is not None:
+                    slot1 = float(quantise(
+                        _slot1_spec,
+                        (mean_theta / math.pi) * N_THETA_BINS))
+                else:
+                    slot1 = float(int(math.floor(
+                        mean_theta * N_THETA_BINS / math.pi)) % N_THETA_BINS)
 
             # Slot 2: circular spread (0 = all members agree).
             slot2 = float(_circular_spread_bin(member_thetas))
@@ -327,17 +344,30 @@ class ChainLens(HigherLens):
             slot4 = float(_clip_bin(curv_mean, N_CURV_BINS, 0.0, 1.0))
 
             # Slot 5: total chain length, in units of 8 wavelengths.
+            # [B6d] measured on the peaks' SUBPIXEL positions (x_sub/
+            # y_sub) when the field carries them -- the integer pixel
+            # coords quantise short chains to the pixel grid.
+            def _peak_xy(pk: Dict[str, Any]) -> Tuple[float, float]:
+                xs, ys = pk.get("x_sub"), pk.get("y_sub")
+                if (isinstance(xs, (int, float)) and not isinstance(xs, bool)
+                        and isinstance(ys, (int, float))
+                        and not isinstance(ys, bool)
+                        and math.isfinite(float(xs))
+                        and math.isfinite(float(ys))):
+                    return float(xs), float(ys)
+                return float(pk.get("x", 0)), float(pk.get("y", 0))
+
             length = 0.0
             for a, b in zip(members, members[1:]):
-                pa, pb = peaks[a], peaks[b]
-                length += math.hypot(float(pa.get("x", 0)) - float(pb.get("x", 0)),
-                                     float(pa.get("y", 0)) - float(pb.get("y", 0)))
+                ax_, ay_ = _peak_xy(peaks[a])
+                bx_, by_ = _peak_xy(peaks[b])
+                length += math.hypot(bx_ - ax_, by_ - ay_)
             if is_ring and len(members) >= 3:
                 # The closing chord members[-1] -> members[0] is a real
                 # arc of the chain: leaving it out shortchanges ring reach.
-                pa, pb = peaks[members[-1]], peaks[members[0]]
-                length += math.hypot(float(pa.get("x", 0)) - float(pb.get("x", 0)),
-                                     float(pa.get("y", 0)) - float(pb.get("y", 0)))
+                ax_, ay_ = _peak_xy(peaks[members[-1]])
+                bx_, by_ = _peak_xy(peaks[members[0]])
+                length += math.hypot(bx_ - ax_, by_ - ay_)
             len_frac = length / (LEN_FULL_WAVELENGTHS * median_wl)
             slot5 = float(_clip_bin(len_frac, N_LEN_BINS, 0.0, 1.0))
 

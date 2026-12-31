@@ -2245,7 +2245,7 @@ class LensExecutor:
         responses: List[float] = []
         anchors: List[Any] = []
         pol_bins: List[Tuple[int, int, int, int]] = []
-        pol_cont: List[Tuple[float, float, float, float]] = []
+        pol_cont: List[Tuple[float, float, Optional[float], float]] = []
 
         for u in S_t.entity_indices:
             # [Gradient gate] Same gate, same anchors as _run_orientation.
@@ -2293,8 +2293,14 @@ class LensExecutor:
             # four slots: the axial orientation in radians, the elongation
             # level, the position class and the SIGNED polarity (the
             # 3-class categorical stays the lookup key).
+            # [B6d] an ABSTAINED anchor class passes None here, not
+            # float(ABSENT): -1e9 clamped into the slot span fabricated
+            # an edge-peaked population; None abstains flat (the bins
+            # path above still carries the ABSENT sentinel).
             pol_cont.append((float(angle % math.pi), float(elong_norm),
-                             float(anchor_bin), float(polarity_signed)))
+                             None if anchor_bin == ABSENT
+                             else float(anchor_bin),
+                             float(polarity_signed)))
 
         if not responses:
             return []

@@ -127,6 +127,37 @@ class CornerLens(HigherLens):
         if not chains:
             return []
 
+        # [B6d] arm lengths are denominated in the bank's own MEDIAN
+        # WAVELENGTH (from the observation's cached Gabor scales), so
+        # the scale slot saturates at the same physical arm length at
+        # any resolution; the caller's extraction_scale is only the
+        # fallback when no scales can be read.
+        arm_scale = float(extraction_scale) if extraction_scale else 0.0
+        try:
+            from fixed_features.peak_lens import sfs_for_observation
+            _mx = 0.0
+            _my = 0.0
+            for _p in (anchor_positions or {}).values():
+                try:
+                    _mx = max(_mx, abs(float(_p[0])))
+                    _my = max(_my, abs(float(_p[1])))
+                except (TypeError, IndexError, ValueError):
+                    continue
+            _shape = ((int(math.ceil(_my)) + 1, int(math.ceil(_mx)) + 1)
+                      if (_mx > 0.0 or _my > 0.0) else None)
+            _sfs = sfs_for_observation(observation, _shape)
+            if _sfs is not None:
+                _wls = sorted(1.0 / max(float(s), 1e-6) for s in _sfs
+                              if math.isfinite(float(s)))
+                if _wls:
+                    _m = len(_wls)
+                    _med = (_wls[_m // 2] if _m % 2 else
+                            0.5 * (_wls[_m // 2 - 1] + _wls[_m // 2]))
+                    if math.isfinite(_med) and _med > 0.0:
+                        arm_scale = float(_med)
+        except (ValueError, TypeError, AttributeError):
+            pass
+
         min_turn = float(P.CORNER_MIN_TURN)
         emitted: List[Detection] = []
         ordinal = 0
@@ -190,13 +221,13 @@ class CornerLens(HigherLens):
                     int(math.floor(bisector * N_ORIENT_BINS / math.pi))
                     % N_ORIENT_BINS)
                 prom_bin = float(_clip_bin(prom, N_GRADED_BINS, 0.0, math.pi / 2.0))
-                if extraction_scale > 0.0:
+                if arm_scale > 0.0:
                     a = pts[(k - 1) % n]
                     b = pts[k % n]
                     c = pts[(k + 1) % n]
                     arm = min(math.hypot(b[0] - a[0], b[1] - a[1]),
                               math.hypot(c[0] - b[0], c[1] - b[1]))
-                    arm_frac = arm / (CORNER_FULL_ARM_WAVELENGTHS * extraction_scale)
+                    arm_frac = arm / (CORNER_FULL_ARM_WAVELENGTHS * arm_scale)
                     scale_bin = float(_clip_bin(arm_frac, N_GRADED_BINS, 0.0, 1.0))
                 else:
                     arm_frac = 0.0
