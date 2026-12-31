@@ -18,13 +18,21 @@ class SettleLoop:
 
     def __init__(self):
         self.lenses = LensExecutor()
+        # [B4] the last step's settle outcome, recorded instead of leaving
+        # convergence implicit in the iteration count nobody kept.
+        self.converged: bool = False
+        self.last_iterations: int = 0
 
     def step(self, t, obs, *, anchor_positions=None):
         coarse_obs = obs.at_scale(P.PYRAMID_N_LEVELS - 1)
         if coarse_obs is not obs and coarse_obs is not None:
             coarse_anchors = _FrameAnchors(range(coarse_obs.num_atoms()))
-            # Preserve the coarse pass's lens state updates, without writing
-            # coarse anchors into the fine-scale position map or changing presence.
+            # [B4] the coarse pass is now ISOLATED: update_homeostasis=False
+            # propagates through every emission/manual update in the
+            # executor, so the coarse pass moves no theta/C/F/M_prev and
+            # writes no coarse anchors into the fine-scale position map.
+            # (It previously updated lens homeostasis despite asking not
+            # to -- only the presence update honoured the flag.)
             self.lenses.run_all(coarse_anchors, coarse_obs, t - 1,
                                 update_homeostasis=False, anchor_positions={})
 
@@ -32,11 +40,14 @@ class SettleLoop:
         prev_dets = detections = set()
         # The former hypothesis stability was always 1 on the image route.
         threshold = 1.0 - P.SETTLE_STABILITY_EPS
+        self.converged = False
         for iteration in range(P.SETTLE_MAX_ITERS):
             detections = set(self.lenses.run_all(
                 anchors, obs, t, update_homeostasis=iteration == 0,
                 anchor_positions=anchor_positions))
+            self.last_iterations = iteration + 1
             if iteration > 0 and 1.0 > threshold and _det_stability(prev_dets, detections) > threshold:
+                self.converged = True
                 break
             prev_dets = detections
         return detections

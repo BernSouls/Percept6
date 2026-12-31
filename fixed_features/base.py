@@ -783,6 +783,11 @@ class LensExecutor:
         }
         self.t: int = -1
         self._first_step: bool = True
+        # [B4] the run-level homeostasis switch: `run_all` sets it from its
+        # `update_homeostasis` argument and every emission / manual update
+        # below consults it, so a settle/calibration pass that asks for no
+        # homeostasis update cannot move theta/C/F/M_prev behind its back.
+        self._homeostasis_enabled: bool = True
 
         # Per-anchor history
         self._presence_ema: Dict[Any, float] = defaultdict(float)
@@ -807,6 +812,8 @@ class LensExecutor:
     ) -> Set[Detection]:
         """Measure one presentation, optionally updating anchor presence."""
         self.t = t
+        # [B4] propagate the switch to every emission/manual update below.
+        self._homeostasis_enabled = bool(update_homeostasis)
 
         if update_homeostasis:
             self._update_presence(S_t, t)
@@ -898,6 +905,13 @@ class LensExecutor:
         beta_presence = P.PRESENCE_EMA_BETA
         for u in all_anchors:
             if u in current:
+                # [B4] a first-seen anchor at t=0 is FULLY present, not
+                # (1-beta) present: the first frame is the scene by
+                # definition, and ramping from ~0 made every first-frame
+                # response ride on an accidentally tiny presence weight.
+                if t == 0 and u not in self._presence_prev:
+                    self._presence_ema[u] = 1.0
+                    continue
                 self._presence_ema[u] = (
                     beta_presence * self._presence_ema[u]
                     + (1.0 - beta_presence)
@@ -1043,19 +1057,26 @@ class LensExecutor:
             )
 
         # [PASS 27 IN-PLACE MERGE FIX] Merge base candidate states without overwriting M_prev
-        for idx, ident in enumerate(identities):
-            state["M_prev"][ident] = M_hyst[idx]
+        # [B4] M_prev maintenance is gated on the RUN-level switch, not on
+        # this call's `update_homeostasis`: lenses that pass False here do
+        # their own manual update below (Texture/Orientation) and still
+        # need M_prev written, while a run_all(update_homeostasis=False)
+        # pass (settle coarse/refinement iterations) must leave ALL lens
+        # state untouched.
+        if self._homeostasis_enabled:
+            for idx, ident in enumerate(identities):
+                state["M_prev"][ident] = M_hyst[idx]
 
-        # Bound memory growth over long episodes via FIFO pruning
-        # [Audit] this is insertion-order eviction, NOT LRU: M_prev is
-        # a plain dict and overwriting an existing key does not move
-        # it, so the oldest-INSERTED identities leave first regardless
-        # of recent use.  (Comment corrected; behaviour unchanged.)
-        max_m_prev = getattr(P, "MAX_M_PREV_SIZE", 50000)
-        if len(state["M_prev"]) > max_m_prev:
-            excess = len(state["M_prev"]) - (max_m_prev // 2)
-            for k in list(state["M_prev"].keys())[:excess]:
-                del state["M_prev"][k]
+            # Bound memory growth over long episodes via FIFO pruning
+            # [Audit] this is insertion-order eviction, NOT LRU: M_prev is
+            # a plain dict and overwriting an existing key does not move
+            # it, so the oldest-INSERTED identities leave first regardless
+            # of recent use.  (Comment corrected; behaviour unchanged.)
+            max_m_prev = getattr(P, "MAX_M_PREV_SIZE", 50000)
+            if len(state["M_prev"]) > max_m_prev:
+                excess = len(state["M_prev"]) - (max_m_prev // 2)
+                for k in list(state["M_prev"].keys())[:excess]:
+                    del state["M_prev"][k]
 
         # Optional single-pass homeostatic update
         if update_homeostasis:
@@ -1193,7 +1214,7 @@ class LensExecutor:
             )
             return sigma, (("entity", anchor, 0, "+"),)
 
-        return self._emit("Boundary", responses, anchors, _sig, lambda a: serialize_tuple([serialize_int(1), serialize_value(a)]))
+        return self._emit("Boundary", responses, anchors, _sig, lambda a: serialize_tuple([serialize_int(1), serialize_value(a)]), update_homeostasis=self._homeostasis_enabled)
 
     def _run_color(self, S_t: Any, obs: Any) -> List[Detection]:
         # [AUDIT-B 4.2 FIX â€” WRONG ACCESSOR NAME MADE B8 DEAD.] This probed
@@ -1275,7 +1296,7 @@ class LensExecutor:
         def _tb(anchor: Any) -> bytes:
             return serialize_tuple([serialize_int(2), serialize_value(anchor)])
 
-        return self._emit("Color", responses, anchors, _sig, _tb)
+        return self._emit("Color", responses, anchors, _sig, _tb, update_homeostasis=self._homeostasis_enabled)
 
     def _run_color_legacy_rgb(self, S_t: Any, obs: Any) -> List[Detection]:
         if not hasattr(obs, "get_anchor_rgb"):
@@ -1330,7 +1351,7 @@ class LensExecutor:
         def _tb(anchor: Any) -> bytes:
             return serialize_tuple([serialize_int(2), serialize_value(anchor)])
 
-        return self._emit("Color", responses, anchors, _sig, _tb)
+        return self._emit("Color", responses, anchors, _sig, _tb, update_homeostasis=self._homeostasis_enabled)
 
     # -------------------------------------------------------------------------
     # Motion lens â€” velocity & spatiotemporal energy of a single entity
@@ -1481,13 +1502,15 @@ class LensExecutor:
                     if resp >= threshold:
                         z_val = clamp((resp - theta_eff) / (1.0 - theta_eff + EPSILON), 0.0, 1.0)
                         rich_candidates.append((z_val, ident, u, b4_sig))
-                    else:
+                    elif self._homeostasis_enabled:
+                        # [B4] no state writes on a no-update pass
                         M_prev[ident] = 0
 
             rich_candidates.sort(key=lambda x: (-x[0], x[1]))
             selected_rich = rich_candidates[:cap]
             for z_val, ident, u, b4_sig in selected_rich:
-                M_prev[ident] = 1
+                if self._homeostasis_enabled:
+                    M_prev[ident] = 1
                 rich_emitted.append(
                     Detection(
                         k="Texture",
@@ -1501,19 +1524,23 @@ class LensExecutor:
                     )
                 )
 
-        # Unified homeostatic update across all emissions for this channel
-        total_emitted = len(base_emitted) + len(rich_emitted)
-        n_active = max(len(anchors), 1)
-        r_rate = total_emitted / float(n_active)
-        state["r_bar"] = (1.0 - P.KAPPA_R_CHANNEL) * state["r_bar"] + P.KAPPA_R_CHANNEL * r_rate
-        state["theta"] = clamp(
-            state["theta"] + P.KAPPA_CHANNEL_THETA * (state["r_bar"] - P.RHO_CHANNEL_TARGET),
-            P.THETA_CHANNEL_MIN,
-            P.THETA_CHANNEL_MAX,
-        )
-        had_emission = 1.0 if total_emitted > 0 else 0.0
-        state["C"] = (1.0 - P.KAPPA_C_CHANNEL) * state["C"] + P.KAPPA_C_CHANNEL * had_emission
-        state["F"] = P.BETA_F_CHANNEL * state["F"] + (1.0 - P.BETA_F_CHANNEL) * had_emission
+        # [B4] Unified homeostatic update across all emissions for this
+        # channel -- gated on the RUN-level switch, like every other
+        # emission path: a settle pass that asked for no update must not
+        # move theta/C/F through this manual block either.
+        if self._homeostasis_enabled:
+            total_emitted = len(base_emitted) + len(rich_emitted)
+            n_active = max(len(anchors), 1)
+            r_rate = total_emitted / float(n_active)
+            state["r_bar"] = (1.0 - P.KAPPA_R_CHANNEL) * state["r_bar"] + P.KAPPA_R_CHANNEL * r_rate
+            state["theta"] = clamp(
+                state["theta"] + P.KAPPA_CHANNEL_THETA * (state["r_bar"] - P.RHO_CHANNEL_TARGET),
+                P.THETA_CHANNEL_MIN,
+                P.THETA_CHANNEL_MAX,
+            )
+            had_emission = 1.0 if total_emitted > 0 else 0.0
+            state["C"] = (1.0 - P.KAPPA_C_CHANNEL) * state["C"] + P.KAPPA_C_CHANNEL * had_emission
+            state["F"] = P.BETA_F_CHANNEL * state["F"] + (1.0 - P.BETA_F_CHANNEL) * had_emission
 
         return base_emitted + rich_emitted
 
@@ -1547,7 +1574,7 @@ class LensExecutor:
             )
             return sigma, (("entity", anchor, 0, "+"),)
 
-        return self._emit("Position", responses, anchors, _sig, lambda a: serialize_tuple([serialize_int(6), serialize_value(a)]))
+        return self._emit("Position", responses, anchors, _sig, lambda a: serialize_tuple([serialize_int(6), serialize_value(a)]), update_homeostasis=self._homeostasis_enabled)
 
     # -------------------------------------------------------------------------
     # Orientation lens â€” major-axis angle of an elongated region
@@ -1777,7 +1804,8 @@ class LensExecutor:
         # (it is keyed by region), so without this its nodes reached the
         # graph POSITION-LESS -- measured: 45 Orientation place nodes, 27
         # with a position.  A place without a position is not a place.
-        _out7 = self._emit("Orientation", responses, anchors, _sig, _tb)
+        _out7 = self._emit("Orientation", responses, anchors, _sig, _tb,
+                                  update_homeostasis=self._homeostasis_enabled)
         if bool(getattr(P, "FE_PLACE_LAYER", False)):
             _gp = getattr(obs, "get_region_centroid_by_anchor", None)
             for _d7 in _out7:
@@ -2079,13 +2107,15 @@ class LensExecutor:
                     if resp >= threshold:
                         z_val = clamp((resp - theta_eff) / (1.0 - theta_eff + EPSILON), 0.0, 1.0)
                         rich_candidates.append((z_val, ident, u, b1_sig))
-                    else:
+                    elif self._homeostasis_enabled:
+                        # [B4] no state writes on a no-update pass
                         M_prev[ident] = 0
 
             rich_candidates.sort(key=lambda x: (-x[0], x[1]))
             selected_rich = rich_candidates[:cap]
             for z_val, ident, u, b1_sig in selected_rich:
-                M_prev[ident] = 1
+                if self._homeostasis_enabled:
+                    M_prev[ident] = 1
                 rich_emitted.append(
                     Detection(
                         k="Orientation",
@@ -2112,21 +2142,28 @@ class LensExecutor:
                     serialize_int(int(_it)), serialize_int(int(_isf)),
                     serialize_bytes(str(_kind).encode()),
                 ]))
-        state["M_prev"] = {k: v for k, v in state["M_prev"].items() if k in active_idents}
+        # [B4] gated like every other state write: on a no-update pass
+        # this cleanup would delete the FINE pass's hysteresis memory.
+        if self._homeostasis_enabled:
+            state["M_prev"] = {k: v for k, v in state["M_prev"].items() if k in active_idents}
 
-        # Unified homeostatic update across all emissions for this channel
-        total_emitted = len(base_emitted) + len(rich_emitted)
-        n_active = max(len(anchors), 1)
-        r_rate = total_emitted / float(n_active)
-        state["r_bar"] = (1.0 - P.KAPPA_R_CHANNEL) * state["r_bar"] + P.KAPPA_R_CHANNEL * r_rate
-        state["theta"] = clamp(
-            state["theta"] + P.KAPPA_CHANNEL_THETA * (state["r_bar"] - P.RHO_CHANNEL_TARGET),
-            P.THETA_CHANNEL_MIN,
-            P.THETA_CHANNEL_MAX,
-        )
-        had_emission = 1.0 if total_emitted > 0 else 0.0
-        state["C"] = (1.0 - P.KAPPA_C_CHANNEL) * state["C"] + P.KAPPA_C_CHANNEL * had_emission
-        state["F"] = P.BETA_F_CHANNEL * state["F"] + (1.0 - P.BETA_F_CHANNEL) * had_emission
+        # [B4] Unified homeostatic update across all emissions for this
+        # channel -- gated on the RUN-level switch, like every other
+        # emission path: a settle pass that asked for no update must not
+        # move theta/C/F through this manual block either.
+        if self._homeostasis_enabled:
+            total_emitted = len(base_emitted) + len(rich_emitted)
+            n_active = max(len(anchors), 1)
+            r_rate = total_emitted / float(n_active)
+            state["r_bar"] = (1.0 - P.KAPPA_R_CHANNEL) * state["r_bar"] + P.KAPPA_R_CHANNEL * r_rate
+            state["theta"] = clamp(
+                state["theta"] + P.KAPPA_CHANNEL_THETA * (state["r_bar"] - P.RHO_CHANNEL_TARGET),
+                P.THETA_CHANNEL_MIN,
+                P.THETA_CHANNEL_MAX,
+            )
+            had_emission = 1.0 if total_emitted > 0 else 0.0
+            state["C"] = (1.0 - P.KAPPA_C_CHANNEL) * state["C"] + P.KAPPA_C_CHANNEL * had_emission
+            state["F"] = P.BETA_F_CHANNEL * state["F"] + (1.0 - P.BETA_F_CHANNEL) * had_emission
 
         # [MISSION 6] THE WRITER FIX, under the same dark flag.
         #
@@ -2286,6 +2323,7 @@ class LensExecutor:
         return self._emit(
             "OrientationPol", responses, anchors, _sig,
             lambda a: serialize_tuple([serialize_int(9), serialize_value(a)]),
+            update_homeostasis=self._homeostasis_enabled,
         )
 
 
@@ -2328,7 +2366,7 @@ class LensExecutor:
         def _tb(anchor: Any) -> bytes:
             return serialize_tuple([serialize_int(7), serialize_value(anchor)])
 
-        return self._emit("Onset", responses, anchors, _sig, _tb)
+        return self._emit("Onset", responses, anchors, _sig, _tb, update_homeostasis=self._homeostasis_enabled)
 
 
 
