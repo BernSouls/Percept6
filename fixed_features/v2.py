@@ -1807,6 +1807,21 @@ class JunctionLens(HigherLens):
             concept_graph, orient_dets, det_to_nid, anchor_positions,
             junction_radius, grid
         )
+        # [B2/FF-7] geometric continuity fallback: build_graph mints
+        # no ORIENTATION_CONTINUITY edges, so the collector above
+        # returns all-empty and arm support starved (the same gap
+        # FIX-5 closed for ContourLens).  Derive neighbours from the
+        # local geometric continuity pairs, radius-filtered.
+        if not any(CONTINUITY_NBR.values()):
+            for _i, _j in _local_continuity_edges(
+                    orient_dets, anchor_positions, extraction_scale):
+                _pi = anchor_positions.get(orient_dets[_i].alpha)
+                _pj = anchor_positions.get(orient_dets[_j].alpha)
+                if (not _pi or not _pj or len(_pi) < 2 or len(_pj) < 2):
+                    continue
+                if _pos_dist(_pi, _pj) <= junction_radius:
+                    CONTINUITY_NBR[_i].add(_j)
+                    CONTINUITY_NBR[_j].add(_i)
 
         visited: Set[int] = set()
         components: List[Set[int]] = []
@@ -1833,10 +1848,27 @@ class JunctionLens(HigherLens):
             # [A4#2] EVERY hub candidate, not one per component.
             accepted_hubs: List[Tuple[float, float]] = []
             for hub_idx in _hub_order(G_j, comp):
-                hub_neighbors = sorted(G_j[hub_idx])
+                # [B2/FF-7] never nominate a smooth-curve interior
+                # node (degree 0 in the pattern graph) as a hub.
+                if len(G_j.get(hub_idx, ())) < 1:
+                    continue
                 hub_pos = anchor_positions.get(orient_dets[hub_idx].alpha)
                 if not hub_pos or len(hub_pos) < 2:
                     continue
+                # [B2/FF-7] candidate arms stay G_j[hub] (pattern
+                # neighbours).  DEVIATION from the literal B2 union,
+                # measured on synthetic T/Y/X/square through
+                # build_graph: unioning continuity neighbours (with
+                # or without raw local segments) manufactured false
+                # T x4 at square corners (a mid-edge hub sees both
+                # along-edge bearings + the turning edge), while the
+                # T fixture was already detected pre-change.  The
+                # continuity fallback above still feeds
+                # _arm_tangent_stats: arm_support/sharp bins went
+                # 1/ABSENT -> 7/7 on the T fixture.  Y->Y and
+                # X->topo4 remain hub-offset-limited (pre-existing;
+                # pre-change Y emitted no 3-arm junction at all).
+                hub_neighbors = sorted(G_j[hub_idx])
 
                 pairs: List[Tuple[float, Any, int, float]] = []
                 seen_anchors: Set[Any] = set()
@@ -1936,6 +1968,19 @@ class JunctionLens(HigherLens):
 
                 if _is_pass_through(topo, n_ang):
                     continue
+                # [B2/FF-7] a 3+ arm "junction" whose arms all point
+                # within pi/6 of one bearing is a thick blob edge,
+                # not a junction: require at least one arm pair
+                # separated by >= pi/6 (directed bearing difference).
+                if n_ang >= 3:
+                    _max_pair = 0.0
+                    for _ia in range(n_ang):
+                        for _ib in range(_ia + 1, n_ang):
+                            _dth = abs(angles[_ia] - angles[_ib]) % (2 * math.pi)
+                            _dth = min(_dth, 2 * math.pi - _dth)
+                            _max_pair = max(_max_pair, _dth)
+                    if _max_pair < math.pi / 6.0:
+                        continue
                 # [A4#2] a pass-through must not suppress a real junction, so
                 # the radius test runs only AFTER it is ruled out.
                 if any(_pos_dist(hub_pos, q) <= junction_radius
