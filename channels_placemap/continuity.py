@@ -506,6 +506,29 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     _flat_e_max = max(F25_TENSOR_E_MIN,
                       min(F25_MAD_MULT * _sigma_e, F25_MAD_E_CEIL))
     flat_places = place_E <= _flat_e_max
+    #: [Post-H fixup] view-level flat fraction: when (nearly) every
+    #: place is flat the view is degenerate noise and the F25 gates
+    #: stay absolute; on a mixed view (a real object with flat
+    #: interiors) the STRUCTURE geometry kinds must still emit for
+    #: flat-region pairs -- their weights derive from anchor geometry
+    #: (r, theta, gap), not from Lab/texture MAD noise, and gating
+    #: them wiped adjacency/radial_layout on the cat videos.
+    _flat_frac = float(flat_places.mean()) if n else 0.0
+    #: [Post-H fixup] scale-relative adjacency threshold.  The legacy
+    #: absolute gate gap_n <= 0.35 assumed anchor spacing well under
+    #: half a support radius; with the current min-separation ladder
+    #: the nearest-neighbour floor sits at ~0.40 gap_n on the cat
+    #: videos, so adjacency could never emit (0 rows on cat5/white).
+    #: "Adjacent" means immediate spatial neighbours: 1.5x the
+    #: view's median nearest-neighbour gap (floored at the legacy
+    #: 0.35, capped at one support radius).
+    _adj_gap_max = 0.35
+    if n > 1:
+        _dnn = np.hypot(anchors[:, None, 0] - anchors[None, :, 0],
+                        anchors[:, None, 1] - anchors[None, :, 1])
+        np.fill_diagonal(_dnn, np.inf)
+        _nn_med = float(np.median(_dnn.min(axis=1))) / float(supports)
+        _adj_gap_max = min(1.0, max(0.35, 1.5 * _nn_med))
     if flat_places.any():
         coh_place[flat_places] = 0.0
 
@@ -730,12 +753,15 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 if _dth <= math.pi / 3.0 \
                         and float(rs[_j]) >= float(rs[_i]) + 0.25:
                     _ray_near.append((float(rs[_j]) - float(rs[_i]), _j))
-                    if float(rs[_j]) >= 0.45:
-                        #: far-outward same-ray: containment needs the
-                        #: OUTER place at r >= 0.45, so nearest-outward
-                        #: alone (r ~ 0.36) never qualifies.
-                        _ray_far.append((_dth, float(rs[_j]) - float(rs[_i]),
-                                         _j))
+                    #: [Post-H fixup] the former rs[_j] >= 0.45 gate on
+                    #: _ray_far was the pre-F28 absolute-band proxy in
+                    #: candidate generation: it dropped genuinely
+                    #: enclosed pairs with r_hi < 0.45 (r_lo + rho <=
+                    #: r_hi satisfiable) before _emit_structure's real
+                    #: enclosure test could judge them.  Candidates now
+                    #: flow through; F28 decides.
+                    _ray_far.append((_dth, float(rs[_j]) - float(rs[_i]),
+                                     _j))
                 _me = abs((float(thetas[_i]) + float(thetas[_j])
                            - 2.0 * float(mirror_alpha) + math.pi)
                           % TWO_PI - math.pi)
@@ -837,7 +863,13 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                     mirror_alpha=mirror_alpha,
                                     typed=True,
                                     valid_rows=valid_by_ch["STRUCTURE"],
-                                    flat=flat_places)
+                                    #: [Post-H fixup] flat gate only on
+                                    #: degenerate all-flat views (F25 pin);
+                                    #: mixed views emit geometry kinds for
+                                    #: flat-region pairs (see _flat_frac).
+                                    flat=(flat_places if _flat_frac >= 0.95
+                                          else None),
+                                    adj_gap_max=_adj_gap_max)
 
     #: [Build A3] store geometric continuity and photometric continuity
     #: SEPARATELY on every edge (extra fields), never only as one coupled
@@ -920,14 +952,16 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     rows = _select_unique_rows(
                         rows, cap,
                         reserve_kinds=_SELECT_RESERVE_KINDS.get(ch, ()),
-                        first_long=first_long)
+                        first_long=first_long,
+                        reserve_cap=_SELECT_RESERVE_CAP.get(ch))
             elif ch == "STRUCTURE":
                 rows = _select_structure_rows(rows, cap,
                                               typed=True)
             else:
                 rows = _select_unique_rows(
                     rows, cap,
-                    reserve_kinds=_SELECT_RESERVE_KINDS.get(ch, ()))
+                    reserve_kinds=_SELECT_RESERVE_KINDS.get(ch, ()),
+                    reserve_cap=_SELECT_RESERVE_CAP.get(ch))
             for w, ia, ib, kind, bearing, dist, extra in rows:
                 kept.append(GeometryEdge(
                     a=ids[ia], b=ids[ib], kind=kind, weight=w, bearing=bearing,
@@ -1020,27 +1054,47 @@ def _structure_band(dist: float) -> int:
 #: inside _select_structure_rows): the single best row of each listed
 #: kind is reserved before the priority fill, so corner/junction/step
 #: cues are not crowded out by same-neighbour contour duplicates.
+#: [Post-H fixup] BOUNDARY rebalanced after the H scoreboard showed
+#: contour starvation (collinear 531->229, cocircular 78->1 on cat1
+#: f15): termination is REMOVED from the reserves (Build A3 demotes
+#: it; reserving it guaranteed one termination row per place --
+#: 150/150 places -- eating a slot + neighbour everywhere for a cue
+#: the global 15% cap already bounds), and the contour kinds are
+#: reserved FIRST under a reserve cap so cue kinds cannot monopolise
+#: the TOP_K budget either.  Order = reserve priority.
 _SELECT_RESERVE_KINDS = {
     #: [Commit F27] border_ownership / amodal_link are additive-first
     #: cues [Z5]: reserve them too, or the priority fill lets boosted
     #: contour rows take their neighbours (measured: chart
     #: border_ownership 292 -> 172 under the unique-neighbour cap).
-    "BOUNDARY": ("border_ownership", "amodal_link", "corner_turn",
-                 "junction_link", "termination"),
+    "BOUNDARY": ("contour_collinear", "contour_collinear",
+                 "contour_cocircular", "parallel_edge", "junction_link",
+                 "corner_turn", "border_ownership", "amodal_link"),
     "COLOUR": ("contrast_step",),
     "SURFACE": ("texture_boundary", "fold_step", "surface_fold"),
+}
+#: [Post-H fixup] per-channel cap on reserve-phase takes (the fill
+#: still uses the full TOP_K budget by priority afterwards).
+_SELECT_RESERVE_CAP = {
+    "BOUNDARY": 7,
 }
 
 
 def _select_unique_rows(rows: Sequence[Any], cap: int,
                         reserve_kinds: Sequence[str] = (),
-                        first_long: Any = None) -> List[Any]:
+                        first_long: Any = None,
+                        reserve_cap: Optional[int] = None) -> List[Any]:
     """[Commit F27] TOP_K selection by UNIQUE neighbour with per-kind
     reserves.  Rows are priority-sorted on entry.  The reserved
     long-range row and the best row of each reserve kind are taken
     first; remaining slots fill by priority, but a neighbour already
     selected (under any kind) consumes no further slot -- multiple
-    kinds for one pair must not eat the whole budget."""
+    kinds for one pair must not eat the whole budget.
+    [Post-H fixup] the reserve loop honours the same unique-neighbour
+    rule (a reserve may NOT share a neighbour with first_long or an
+    earlier reserve -- it scans on to the next row of its kind), and
+    ``reserve_cap`` bounds how many slots the reserve phase may take
+    so no kind family monopolises TOP_K."""
     chosen: List[Any] = []
     used_ids = set()
     used_nbrs = set()
@@ -1050,13 +1104,15 @@ def _select_unique_rows(rows: Sequence[Any], cap: int,
         used_ids.add(id(r))
         used_nbrs.add(r[2])
 
+    _res_cap = cap if reserve_cap is None else min(cap, int(reserve_cap))
     if first_long is not None and cap > 0:
         _take(first_long)
     for _kind in reserve_kinds:
-        if len(chosen) >= cap:
+        if len(chosen) >= _res_cap:
             break
         for r in rows:
-            if r[3] == _kind and id(r) not in used_ids:
+            if r[3] == _kind and id(r) not in used_ids \
+                    and r[2] not in used_nbrs:
                 _take(r)
                 break
     for r in rows:
@@ -1079,6 +1135,14 @@ def _select_structure_rows(rows: Sequence[Any], top_k: int,
     and bilateral_symmetry row (when present) before the band reserves:
     their exp(-gap/2) / exp(-gap) decays otherwise always lose the
     far-band competition to part_offset rows for the same pairs.
+    [Post-H fixup] adjacency and radial_layout join the typed reserves
+    (H scoreboard: adjacency 1289->19, radial_layout 903->0 vs
+    baseline -- unique-neighbour dedup let containment/part_offset
+    rows consume their neighbours first, and part_offset's slower
+    exp(-gap/4) decay outweighed their weights in every band).  The
+    typed loop now also enforces unique-neighbour (it previously
+    checked only row reuse, so a typed reserve could share a
+    neighbour with the caller's long-range reserve).
     """
     if top_k <= 0 or not rows:
         return []
@@ -1089,11 +1153,14 @@ def _select_structure_rows(rows: Sequence[Any], top_k: int,
     #: passed via used_nbrs) consumes no further slot.
     _nbrs = set(used_nbrs)
     if typed:
-        for _kind in ("containment", "bilateral_symmetry"):
+        for _kind in ("containment", "bilateral_symmetry",
+                      "adjacency", "adjacency",
+                      "radial_layout", "radial_layout"):
             if len(reserve) >= top_k:
                 break
             for _k, _row in enumerate(rows):
-                if not used[_k] and _row[3] == _kind:
+                if not used[_k] and _row[3] == _kind \
+                        and _row[2] not in _nbrs:
                     reserve.append(_row)
                     used[_k] = True
                     _nbrs.add(_row[2])
@@ -1358,8 +1425,35 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                 #: it regardless of the joining chord's geometry.
                 chord_aligned = (min(ca, cb) >= 0.70 and col >= 1.40
                                  and turn <= math.radians(70.0))
-                if chord_aligned:
-                    ki, kj = float(curv[i]), float(curv[j])
+                #: [Post-H fixup] mutual path restored (dropped in the
+                #: F7 rewrite): an arc whose endpoints' tangents agree
+                #: with each other (mutual >= 0.6, turn <= ~39 deg) but
+                #: whose chord cuts the corner (col < 1.40) is exactly
+                #: the cocircular case.  The F7 concern (parallel
+                #: tangents anywhere in the frame) is excluded three
+                #: ways: the chord guard min(ca, cb) >= 0.25 (the
+                #: collinear FHH tolerance); the straddle test -- an
+                #: arc's endpoint tangents fall on OPPOSITE sides of
+                #: the chord (or one lies on it); or, for same-side
+                #: offsets, independent curvature corroboration
+                #: (both places bend the SAME way above CURV_MIN --
+                #: F7's rejected parallel-tangent case carries no
+                #: curvature evidence and stays rejected).
+                #: signed axial offsets from the chord (period pi,
+                #: in [-pi/2, pi/2]); _axial_diff itself is unsigned.
+                _da = ((float(ta) - float(chord) + math.pi / 2.0)
+                       % math.pi) - math.pi / 2.0
+                _db = ((float(tb) - float(chord) + math.pi / 2.0)
+                       % math.pi) - math.pi / 2.0
+                _straddle = (_da == 0.0 or _db == 0.0 or _da * _db < 0.0)
+                _ki0, _kj0 = float(curv[i]), float(curv[j])
+                _curv_bend = (abs(_ki0) >= CURV_MIN
+                              and abs(_kj0) >= CURV_MIN and _ki0 * _kj0 > 0.0)
+                mutual_arc = (mutual >= 0.6 and min(ca, cb) >= 0.25
+                              and turn <= math.radians(70.0)
+                              and (_straddle or _curv_bend))
+                if chord_aligned or mutual_arc:
+                    ki, kj = _ki0, _kj0
                     #: [Part 3] the v2 border-own curvature gate is deleted
                     #: with the v2 descriptor (v1 curvature is ungated, as
                     #: historically).
@@ -1408,22 +1502,29 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
     ``abstain``/``valid_col`` remain as no-op-able guards (v1 passes
     all-False/None).
     """
-    #: [Commit F25] both-flat pairs emit nothing (MAD noise floor).
-    if flat is not None and len(flat) > max(i, j) \
-            and bool(flat[i]) and bool(flat[j]):
-        return
     _t = READOUT_TEMPERATURE["COLOUR"] if temp is None else float(temp)
     if abstain is not None and len(abstain) > max(i, j) and (
             bool(abstain[i]) or bool(abstain[j])):
         return
     if not (np.all(np.isfinite(labs[i])) and np.all(np.isfinite(labs[j]))):
         return
-    agr = _agr(z_col, i, j, _t, kernel_mode, abstain=abstain,
-               valid_rows=valid_rows)
     dL = abs(float(labs[j][0] - labs[i][0]))
     dAB = float(math.hypot(labs[j][1] - labs[i][1],
                            labs[j][2] - labs[i][2]))
     dE = float(np.linalg.norm(labs[i] - labs[j]))
+    #: [Post-H fixup; Commit F25 refined] both-flat pairs emit nothing
+    #: -- UNLESS the pair is a genuine colour step (dE at/above the
+    #: absolute step floor): two solid flat regions (red vs blue)
+    #: have noise-level gradient energy at their interiors, so the
+    #: unrefined F25 gate silenced their contrast_step entirely.
+    #: Flat noise stays silent because noise-level Lab differences
+    #: sit below COLOUR_STEP_MIN_LAB (pinned both ways).
+    if flat is not None and len(flat) > max(i, j) \
+            and bool(flat[i]) and bool(flat[j]) \
+            and dE < COLOUR_STEP_MIN_LAB:
+        return
+    agr = _agr(z_col, i, j, _t, kernel_mode, abstain=abstain,
+               valid_rows=valid_rows)
     decay = math.exp(-gap_n)
     if dE > thr_dE:
         step = 1.0 - math.exp(-dE / thr_dE)
@@ -1668,8 +1769,14 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
                     mirror_alpha: float = 0.0,
                     temp: Optional[float] = None,
                     typed: bool = False, valid_rows=None,
-                    flat=None) -> None:
-    #: [Commit F25] both-flat pairs emit nothing (MAD noise floor).
+                    flat=None, adj_gap_max: float = 0.35) -> None:
+    #: [Commit F25; Post-H fixup] both-flat pairs emit nothing (MAD
+    #: noise floor) -- but the caller now passes ``flat`` only for
+    #: degenerate all-flat views; on mixed views STRUCTURE geometry
+    #: kinds (adjacency / radial_layout / containment / part_offset)
+    #: emit for flat-region pairs, since their weights come from
+    #: anchor geometry, not Lab/texture noise.  The F28 enclosure
+    #: test and the NaN mirror-axis abstention below are unaffected.
     if flat is not None and len(flat) > max(i, j) \
             and bool(flat[i]) and bool(flat[j]):
         return
@@ -1758,13 +1865,16 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
         _push(out, (0.25 + 0.75 * agr) * math.exp(-gap_n / 2.0), i, j,
               "containment", bearing, dist, extra=base_extra)
         _specific = True
-    if gap_n <= 0.35 and rel_angle <= math.pi / 3:
+    #: [Post-H fixup] adjacency locality threshold is the caller's
+    #: scale-relative _adj_gap_max (default legacy 0.35 for direct
+    #: unit calls); part_offset is its exact complement in gap terms.
+    if gap_n <= adj_gap_max and rel_angle <= math.pi / 3:
         _push(out, (0.25 + 0.75 * agr) * decay, i, j, "adjacency",
               bearing, dist, extra=base_extra)
     if abs(d_r) <= 0.06 and abs(d_th) <= math.pi / 4:
         _push(out, agr * decay, i, j, "radial_layout", bearing, dist,
               extra=base_extra)
-    if (gap_n > 0.35 or rel_angle > math.pi / 3) \
+    if (gap_n > adj_gap_max or rel_angle > math.pi / 3) \
             and not (typed and _specific):
         #: [Build A3] NO agr >= 0.5 gate: distinct object parts with low
         #: surface/colour agreement must still connect by geometry.  The

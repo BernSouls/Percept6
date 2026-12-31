@@ -1,13 +1,13 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: 675c145c93de5d1c638d1f5c42843aa1f0fff85b  (commit date 2026-12-31)
+HEAD: 0c4891b994819ae7fbf3afe1fa25c3842e7dc3dc  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `diagnostics_eval/__init__.py` (0 lines)
 - `diagnostics_eval/diagnostics.py` (168 lines)
 - `diagnostics_eval/evaluation.py` (664 lines)
-- `docs/tensor_frame_eval_harness.py` (130 lines)
+- `docs/tensor_frame_eval_harness.py` (133 lines)
 - `scripts/analyze_2_5b_phaseE.py` (574 lines)
 - `scripts/build_atoms_fit.py` (740 lines)
 - `scripts/build_wiring_bundles.py` (537 lines)
@@ -976,15 +976,18 @@ if __name__ == "__main__":
 
 ```
 
-### `docs/tensor_frame_eval_harness.py:1-130`
+### `docs/tensor_frame_eval_harness.py:1-133`
 
 ```python
 """Upgrade #3 harness v3: argv synthetic|video. Sub-pixel transforms,
+position-match jumps + readout-NN TPR. dphi for rot25 = -25deg (cv2).
 [Commit H note] the "tensor"/"tensor_pol" modes were removed when the
 candidate was dropped (Upgrade #3), so this script now runs the radial
-mode only unless the wiring is restored from commit 168efea^."""
-
-position-match jumps + readout-NN TPR. dphi for rot25 = -25deg (cv2)."""
+mode only unless the wiring is restored from commit 168efea^.
+[Post-H fixup] docstring close repaired (a premature triple-quote
+from the H-note insertion made lines 1-6 a SyntaxError); one valid
+docstring now.
+"""
 import math, os, sys, tempfile
 os.environ.setdefault("PERCEPT_GRAPH_CACHE", "/tmp/u3_cache")
 import cv2

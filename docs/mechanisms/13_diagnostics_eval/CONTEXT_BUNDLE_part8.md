@@ -1599,7 +1599,7 @@ class MemoryAttention:
         return cand.anchors[ps.cand_idx[sel]], pair_cos[sel]
 ```
 
-### `channels_placemap/continuity.py:349-965` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:349-999` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1762,6 +1762,29 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     _flat_e_max = max(F25_TENSOR_E_MIN,
                       min(F25_MAD_MULT * _sigma_e, F25_MAD_E_CEIL))
     flat_places = place_E <= _flat_e_max
+    #: [Post-H fixup] view-level flat fraction: when (nearly) every
+    #: place is flat the view is degenerate noise and the F25 gates
+    #: stay absolute; on a mixed view (a real object with flat
+    #: interiors) the STRUCTURE geometry kinds must still emit for
+    #: flat-region pairs -- their weights derive from anchor geometry
+    #: (r, theta, gap), not from Lab/texture MAD noise, and gating
+    #: them wiped adjacency/radial_layout on the cat videos.
+    _flat_frac = float(flat_places.mean()) if n else 0.0
+    #: [Post-H fixup] scale-relative adjacency threshold.  The legacy
+    #: absolute gate gap_n <= 0.35 assumed anchor spacing well under
+    #: half a support radius; with the current min-separation ladder
+    #: the nearest-neighbour floor sits at ~0.40 gap_n on the cat
+    #: videos, so adjacency could never emit (0 rows on cat5/white).
+    #: "Adjacent" means immediate spatial neighbours: 1.5x the
+    #: view's median nearest-neighbour gap (floored at the legacy
+    #: 0.35, capped at one support radius).
+    _adj_gap_max = 0.35
+    if n > 1:
+        _dnn = np.hypot(anchors[:, None, 0] - anchors[None, :, 0],
+                        anchors[:, None, 1] - anchors[None, :, 1])
+        np.fill_diagonal(_dnn, np.inf)
+        _nn_med = float(np.median(_dnn.min(axis=1))) / float(supports)
+        _adj_gap_max = min(1.0, max(0.35, 1.5 * _nn_med))
     if flat_places.any():
         coh_place[flat_places] = 0.0
 
@@ -1986,12 +2009,15 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 if _dth <= math.pi / 3.0 \
                         and float(rs[_j]) >= float(rs[_i]) + 0.25:
                     _ray_near.append((float(rs[_j]) - float(rs[_i]), _j))
-                    if float(rs[_j]) >= 0.45:
-                        #: far-outward same-ray: containment needs the
-                        #: OUTER place at r >= 0.45, so nearest-outward
-                        #: alone (r ~ 0.36) never qualifies.
-                        _ray_far.append((_dth, float(rs[_j]) - float(rs[_i]),
-                                         _j))
+                    #: [Post-H fixup] the former rs[_j] >= 0.45 gate on
+                    #: _ray_far was the pre-F28 absolute-band proxy in
+                    #: candidate generation: it dropped genuinely
+                    #: enclosed pairs with r_hi < 0.45 (r_lo + rho <=
+                    #: r_hi satisfiable) before _emit_structure's real
+                    #: enclosure test could judge them.  Candidates now
+                    #: flow through; F28 decides.
+                    _ray_far.append((_dth, float(rs[_j]) - float(rs[_i]),
+                                     _j))
                 _me = abs((float(thetas[_i]) + float(thetas[_j])
                            - 2.0 * float(mirror_alpha) + math.pi)
                           % TWO_PI - math.pi)
@@ -2093,7 +2119,13 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                     mirror_alpha=mirror_alpha,
                                     typed=True,
                                     valid_rows=valid_by_ch["STRUCTURE"],
-                                    flat=flat_places)
+                                    #: [Post-H fixup] flat gate only on
+                                    #: degenerate all-flat views (F25 pin);
+                                    #: mixed views emit geometry kinds for
+                                    #: flat-region pairs (see _flat_frac).
+                                    flat=(flat_places if _flat_frac >= 0.95
+                                          else None),
+                                    adj_gap_max=_adj_gap_max)
 
     #: [Build A3] store geometric continuity and photometric continuity
     #: SEPARATELY on every edge (extra fields), never only as one coupled
@@ -2176,14 +2208,16 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     rows = _select_unique_rows(
                         rows, cap,
                         reserve_kinds=_SELECT_RESERVE_KINDS.get(ch, ()),
-                        first_long=first_long)
+                        first_long=first_long,
+                        reserve_cap=_SELECT_RESERVE_CAP.get(ch))
             elif ch == "STRUCTURE":
                 rows = _select_structure_rows(rows, cap,
                                               typed=True)
             else:
                 rows = _select_unique_rows(
                     rows, cap,
-                    reserve_kinds=_SELECT_RESERVE_KINDS.get(ch, ()))
+                    reserve_kinds=_SELECT_RESERVE_KINDS.get(ch, ()),
+                    reserve_cap=_SELECT_RESERVE_CAP.get(ch))
             for w, ia, ib, kind, bearing, dist, extra in rows:
                 kept.append(GeometryEdge(
                     a=ids[ia], b=ids[ib], kind=kind, weight=w, bearing=bearing,

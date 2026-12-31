@@ -1,9 +1,12 @@
 """Upgrade #3 harness v3: argv synthetic|video. Sub-pixel transforms,
+position-match jumps + readout-NN TPR. dphi for rot25 = -25deg (cv2).
 [Commit H note] the "tensor"/"tensor_pol" modes were removed when the
 candidate was dropped (Upgrade #3), so this script now runs the radial
-mode only unless the wiring is restored from commit 168efea^."""
-
-position-match jumps + readout-NN TPR. dphi for rot25 = -25deg (cv2)."""
+mode only unless the wiring is restored from commit 168efea^.
+[Post-H fixup] docstring close repaired (a premature triple-quote
+from the H-note insertion made lines 1-6 a SyntaxError); one valid
+docstring now.
+"""
 import math, os, sys, tempfile
 os.environ.setdefault("PERCEPT_GRAPH_CACHE", "/tmp/u3_cache")
 import cv2

@@ -29,6 +29,7 @@ tests/test_m64c_c5_mask_isolation.py
 tests/test_m70_hygiene.py
 tests/test_p6ext_audit_fixes.py
 tests/test_phaseB_figure.py
+tests/test_postH_fixup.py
 tests/test_provisional_flood_gate.py
 tests/test_provisional_starve_rescue.py
 tests/test_remediationF25_F28.py

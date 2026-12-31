@@ -668,6 +668,40 @@ def _edge_row(scores: dict) -> np.ndarray:
     if isinstance(et, dict):
 ```
 
+### caller `docs/tensor_frame_eval_harness.py:33-61` (references `READOUT_SCALES`)
+
+```python
+        v = -np.sin(th)*(xx-cx) + np.cos(th)*(yy-cy)
+        img[(u/rx)**2 + (v/ry)**2 <= 1.0] = rng.integers(30, 200, 3)
+    for _ in range(10):
+        x0, y0 = rng.integers(10, 220, 2)
+        img[y0:y0+3, x0:x0+rng.integers(8, 40)] = rng.integers(0, 255)
+    return img
+
+def wrap(d): return (d + math.pi) % (2*math.pi) - math.pi
+
+def scaled_vec(r):
+    out = []
+    for ch, attr in (("BOUNDARY","boundary"), ("COLOUR","colour"),
+                     ("SURFACE","surface"), ("STRUCTURE","structure")):
+        v = np.asarray(getattr(r, attr), float)
+        s = np.array(CT.READOUT_SCALES[ch][:len(v)])
+        out.append(v / np.maximum(s, 1e-9))
+    return np.concatenate(out)
+
+def evaluate(pa, pb, tf_xy, dphi, tol):
+    B = np.array([p.anchor for p in pb.places])
+    VB = np.array([scaled_vec(r) for r in pb.readouts])
+    devs, hits, tot = [], 0, 0
+    for i, p in enumerate(pa.places):
+        q = np.array(tf_xy(*p.anchor))
+        d = np.hypot(B[:,0]-q[0], B[:,1]-q[1])
+        k = int(np.argmin(d))
+        if d[k] > tol: continue
+        tot += 1
+        devs.append(abs(wrap(pb.places[k].frame_angle - p.frame_angle - dphi)))
+```
+
 ### caller `enclosure/interior_field.py:1-29` (references `INTERIOR_EDGE_PENALTY`)
 
 ```python
@@ -998,40 +1032,6 @@ def _remember_position(cg: Any, nid: int, det: Any,
 
 ```
 
-### caller `fixed_features/build.py:141-169` (references `ConceptGraph`)
-
-```python
-    written, kept so the multi-step contract is unchanged).  The graph read
-    out is the LAST presentation's window, exactly as the single-step route
-    reads its one step.  ``n_steps = 1`` is the single-step route, unchanged.
-
-    ``trace``: a dict the caller owns; filled with the last step's working
-    objects (observation, concept graph, detections, the position maps, node
-    ids).  Diagnostics only.  (The pre-Build-G ``binder`` / ``channels_by_step``
-    trace keys are gone with the binder.)
-
-    ``record_co_located`` is accepted for backward compatibility and ignored:
-    the CO_LOCATED edge writer it instrumented was deleted with the binder;
-    ``co_located_raw`` is no longer produced.
-    """
-    import contracts._text as P
-    from contracts.concept_graph import ConceptGraph
-    from contracts.hashing import _detection_sort_key
-    from contracts.place_key import sig_hash_of
-    from fixed_features.settle import SettleLoop
-    from fixed_features.higher import HigherLensTier, _HIGHER_LENS_OUTPUT_SORTED
-    from fixed_features.observation import derive_anchor_positions, derive_extraction_scale, make_signature_provider, observed_subgraph, surround_suppress
-    from fixed_features.derived_common import LENS_DECLARATION_BY_NAME, declared_lens_order, junction_alias, missing_inputs_runs_empty
-    from fixed_features.observation_2d import Observation2D
-
-    t_start = time.time()
-    n_steps = max(1, int(n_steps))
-    t = 0
-    cg = ConceptGraph()
-    host = HigherLensTier(cg)
-
-```
-
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/conftest.py`: (helpers)
@@ -1154,6 +1154,7 @@ def _remember_position(cg: Any, nid: int, det: Any,
 - `tests/test_p6ext_audit_fixes.py`: `test_belief_uses_live_evidence_only`, `test_enclosure_colour_fallback_is_2d`, `test_greedy_assignment_nan_row_cannot_steal_place`, `test_greyscale_store_prototype_is_Lstar`, `test_greyscale_texture_on_Lstar_scale`, `test_par_hard_stripping_all_seeds_abstains`, `test_ref2d_population_frame1_stamps`, `test_refresh_2d_inherits_ids_and_reuses_gate`, `test_refresh_2d_stub_maps_without_places`, `test_reinit_clears_positions_and_freeze_state`, `test_scale_helpers_dark_uint8_and_float01_agree`, `test_split_transfers_founded_and_canon_epoch`, `test_static_matched_entry_popped_on_early_return`, `test_step_frame_nan_bg_row`, `test_step_frame_nan_fg_row_alignment`, `test_tracked_view_input_legacy_str_keys`, `test_tracked_view_input_live_prune_keeps_sidecars`, `test_tracked_view_input_moves_unanchored_sidecars`, `test_verify_undercued_slot0_cannot_veto`
 - `tests/test_phaseB_tracked_view.py`: `test_active_anchors_region_only_proposers_guarded`, `test_b2_proposal_cap_never_exceeds_live`, `test_distant_sidecar_follows_ego_not_neighbour_drag`, `test_distant_sidecar_stale_when_ego_abstains`, `test_freeze_enc_contrast_excludes_border_abstain`, `test_no_proposal_when_ego_abstains`, `test_out_of_frame_measured_anchor_dropped_not_clipped`, `test_provisional_motion_seeds_pre_bank`, `test_still_part_proposed_by_colour_continuity`
 - `tests/test_phaseE_bootstrap.py`: `test_bc_option_a_ratio_separates_shape_over_scale`, `test_bc_option_b_floor_abstains_dim_pairs`, `test_bc_ratio_basics`, `test_exact_budget_large_n_matches_quantile_approx`, `test_exact_budget_small_n_reconciles_test_boundary`, `test_option_b_at_least_as_wide_as_a`, `test_stem_prefixed_rec_keys_distinct`
+- `tests/test_postH_fixup.py`: `test_adjacency_scale_relative_threshold`, `test_boundary_reserves_contours_not_termination`, `test_cocircular_chord_guard_rejects_parallel_tangents`, `test_cocircular_mutual_arc_with_cues_present`, `test_cocircular_sameside_arc_needs_curvature_corroboration`, `test_flat_solid_colour_step_fires_flat_noise_silent`, `test_pipeline_containment_candidates_below_045`, `test_pipeline_solid_flat_colour_halves_step`, `test_reserve_loop_respects_used_neighbours`, `test_structure_enclosure_below_045_emits_containment`, `test_structure_typed_reserves_skip_used_neighbour`
 - `tests/test_remediationF9_validity.py`: `test_agr_all_invalid_rows_abstain_gap2`, `test_all_invalid_pair_no_photo_agreement_gap2`, `test_dim_agreement_below_coverage_floor_abstains`, `test_dim_agreement_disjoint_masks_abstain`, `test_dim_agreement_joint_dims_only`, `test_dim_agreement_legacy_bit_identical_without_masks`, `test_flat_noise_slots_abstain_e2e`, `test_readout_valid_masks_roundtrip_and_legacy`, `test_textured_slots_stay_alive_e2e`
 - `tests/test_remediationR1_readouts.py`: `test_R1_F15_sweep_continuous_antipodal_and_generic`, `test_R1_F16_den_floor_rejects_flat_noise`, `test_R1_F16_slot51_sign_matches_slot27_both_contrasts`, `test_R1_F23_graph_flags_dedup_signature_sidecar`
 - `tests/test_remediationR2_f21_serial.py`: `test_R2_chord_test_symmetric_no_orthogonal_false_fire`, `test_R2_continuity_dist_extent_gapn_support`, `test_R2_graph_flags_vec_denominator_vec_only`, `test_R2_place_figure_weight_uniform_clip_and_abstain`, `test_R2_placemap_serialization_roundtrip`, `test_R2_v2_zero_signed_emits_zero_vector`

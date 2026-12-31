@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 11_learned_atoms
 
-HEAD: 675c145c93de5d1c638d1f5c42843aa1f0fff85b  (commit date 2026-12-31)
+HEAD: 0c4891b994819ae7fbf3afe1fa25c3842e7dc3dc  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 

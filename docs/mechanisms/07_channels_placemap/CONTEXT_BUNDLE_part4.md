@@ -1546,6 +1546,40 @@ def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
                         "hybrid", colour_constancy, surface_lum_only,
 ```
 
+### caller `docs/tensor_frame_eval_harness.py:1-29` (references `build_place_map`)
+
+```python
+"""Upgrade #3 harness v3: argv synthetic|video. Sub-pixel transforms,
+position-match jumps + readout-NN TPR. dphi for rot25 = -25deg (cv2).
+[Commit H note] the "tensor"/"tensor_pol" modes were removed when the
+candidate was dropped (Upgrade #3), so this script now runs the radial
+mode only unless the wiring is restored from commit 168efea^.
+[Post-H fixup] docstring close repaired (a premature triple-quote
+from the H-note insertion made lines 1-6 a SyntaxError); one valid
+docstring now.
+"""
+import math, os, sys, tempfile
+os.environ.setdefault("PERCEPT_GRAPH_CACHE", "/tmp/u3_cache")
+import cv2
+import numpy as np
+sys.path.insert(0, "/home/user/Percept6")
+from channels_placemap.placemap import build_place_map
+import contracts.contracts as CT
+
+TMP = os.environ.get("U3_TMP", tempfile.mkdtemp(prefix="u3c_"))
+def build(img, view, mode):
+    p = os.path.join(TMP, f"{view}_{mode}.png")
+    if not os.path.exists(p):
+        cv2.imwrite(p, cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
+    return build_place_map(p, view_id=view, object_id="o", frame_mode=mode)
+
+def scene(seed):
+    rng = np.random.default_rng(seed)
+    img = np.full((240, 240, 3), 205, np.uint8)
+    yy, xx = np.mgrid[0:240, 0:240]
+    for _ in range(14):
+```
+
 ### caller `figure/figure.py:90-118` (references `_rgb_to_lab`)
 
 ```python
