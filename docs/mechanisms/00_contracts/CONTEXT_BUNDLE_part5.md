@@ -2145,9 +2145,9 @@ from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, 
 def build_place_map(path: str, *, view_id: str, object_id: str,
                     target: int = PLACE_TARGET,
                     region: Optional[Sequence[float]] = None,
-                    pool_mode: str = "point",
+                    pool_mode: str = "area",
                     frame_mode: str = "radial",
-                    boundary_orient_mode: str = "hist8",
+                    boundary_orient_mode: str = "hist8_soft",
                     boundary_flag_mode: str = "soft",
 ```
 

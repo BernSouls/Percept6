@@ -1,12 +1,12 @@
-### `channels_placemap/placemap.py:73-802` — def `build_place_map`
+### `channels_placemap/placemap.py:73-803` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
                     target: int = PLACE_TARGET,
                     region: Optional[Sequence[float]] = None,
-                    pool_mode: str = "point",
+                    pool_mode: str = "area",
                     frame_mode: str = "radial",
-                    boundary_orient_mode: str = "hist8",
+                    boundary_orient_mode: str = "hist8_soft",
                     boundary_flag_mode: str = "soft",
                                         colour_constancy: Optional[str] = None,
                     surface_lum_only: bool = True,
@@ -30,11 +30,12 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     Readout and region options:
     * ``region`` -- fovea ROI ``(cx, cy, extent)``; only anchors inside it
       enter candidates and ``object_frame``.
-    * ``pool_mode`` -- "point" (bilinear at the 24 polar sites, default) or
-      "area" (true small box/disk area mean at each site, M5).
+    * ``pool_mode`` -- "area" (circular-disk area mean at each site, M5;
+      default since Upgrade #4 falsification) or "point" (bilinear).
     * ``frame_mode`` -- "radial" (default) or "polarity_gated" (gradient
       polarity wins at every radius when local coherence clears the floor).
-    * ``boundary_orient_mode`` -- "hist8" (default) or "fourier" (Fourier magnitudes).
+    * ``boundary_orient_mode`` -- "hist8_soft" (circular soft binning;
+      default since Upgrade #4 [F19]), "hist8" (hard bins) or "fourier".
     * ``boundary_flag_mode`` -- "soft" (default, graded presence scaling
       matching FLAG_PRESENT_MIN=0.20) or "kernel" (saturated 1-exp(-count)).
     * ``colour_constancy`` -- None -> "border_illuminant" [1B.2 aligned
@@ -65,7 +66,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         raise ValueError("unknown pool_mode %r" % (pool_mode,))
     if frame_mode not in ("radial", "polarity_gated"):
         raise ValueError("unknown frame_mode %r" % (frame_mode,))
-    if boundary_orient_mode not in ("hist8", "fourier"):
+    if boundary_orient_mode not in ("hist8", "fourier", "hist8_soft"):
         raise ValueError("unknown boundary_orient_mode %r" % (boundary_orient_mode,))
     if boundary_flag_mode not in ("kernel", "soft"):
         raise ValueError("unknown boundary_flag_mode %r" % (boundary_flag_mode,))

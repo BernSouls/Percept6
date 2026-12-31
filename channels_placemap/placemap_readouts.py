@@ -326,17 +326,29 @@ def _polar_offsets(angle0: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def _sample_area(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray,
                  radius: float) -> np.ndarray:
-    """[M5] area pooling: mean over a small integer box (>= 1 px half-width)
-    around every site -- a true local average instead of a bilinear point."""
+    """[M5] area pooling: mean over a small circular disk (>= 1 px
+    radius) around every site -- a true local average instead of a
+    bilinear point.
+    [Upgrade #4/F18] the disk mask (dx^2 + dy^2 <= r^2) replaces the
+    former square box: a box weights corners -- diagonal neighbours
+    at sqrt(2)*r -- equally with axial ones, so the pooled value
+    depended on the site's angle to the pixel grid; the disk is
+    isotropic.  Out-of-frame disk pixels are dropped (mean over the
+    in-frame remainder, as the box did)."""
     h, w = arr.shape[:2]
     r = max(1, int(round(float(radius))))
+    _offs = [(dx, dy) for dy in range(-r, r + 1) for dx in range(-r, r + 1)
+             if dx * dx + dy * dy <= r * r]
     out = np.empty(len(xs), dtype=np.float64)
     for k, (x, y) in enumerate(zip(xs, ys)):
         ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
         iy = int(round(np.clip(float(y), 0.0, h - 1.0)))
-        x0, x1 = max(ix - r, 0), min(ix + r + 1, w)
-        y0, y1 = max(iy - r, 0), min(iy + r + 1, h)
-        out[k] = float(arr[y0:y1, x0:x1].mean())
+        _s = 0.0; _c = 0
+        for _dx, _dy in _offs:
+            _xx = ix + _dx; _yy = iy + _dy
+            if 0 <= _xx < w and 0 <= _yy < h:
+                _s += float(arr[_yy, _xx]); _c += 1
+        out[k] = _s / max(_c, 1)
     return out
 
 
@@ -739,13 +751,13 @@ def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
 
 def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   g, gids, nodes, graph_pts, dense_pts,
-                  support_r: float, pool_mode: str = "point",
+                  support_r: float, pool_mode: str = "area",
                   coarse_L=None, coarse_chroma=None,
                   side_ids=None, side_pts=None,
                   gx=None, gy=None, shade_grad=None,
                   chroma_grad=None, hess=None, raw_lab=None,
                   valid=None, valid_col=None, logopp_grad=None,
-                  boundary_orient_mode: str = "hist8",
+                  boundary_orient_mode: str = "hist8_soft",
                   boundary_flag_mode: str = "soft",
                                     surface_lum_only: bool = True,
                   structure_mode: str = "canonical_moments",
@@ -829,7 +841,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     #: [v2.2] 8-bin axial oriented-energy histogram (slots 31..38), rotated
     #: into the Place's directed frame exactly like the polar sectors.
     _oh, _orient_ok = _oriented_energy_hist(
-        gx, gy, x0, y0, support_r, phi=phi, mode=boundary_orient_mode)
+        gx, gy, x0, y0, support_r, phi=phi, mode=boundary_orient_mode,
+        want_valid=True)
     boundary[n24 + 7:n24 + 7 + ORIENT_BINS] = _oh
     #: [Part 4 extended] BOUNDARY module appended at slot 39 (see
     #: _boundary_extended): chroma hist8 + logratio + curvature
@@ -1454,7 +1467,8 @@ def _graph_flags(g, near_ids: Sequence[int], *,
 def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
                           n_bins: int = ORIENT_BINS, *,
                           phi: float = 0.0,
-                          mode: str = "hist8") -> np.ndarray:
+                          mode: str = "hist8",
+                          want_valid: bool = False):
     """[v2.2] Compact axial oriented-energy histogram over the Place support.
 
     Samples every pixel inside the support disk, bins the AXIAL gradient
@@ -1468,8 +1482,14 @@ def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
     |sum E_m e^{i 2 k theta_m}| for k=1..4 in slots 0..3 (zeros elsewhere).
     """
     out = np.zeros(int(n_bins), dtype=np.float64)
+
+    def _ret(_v, _ok):
+        #: [Commit F/F9] want_valid returns (hist, ok); the legacy
+        #: plain-array contract is preserved for direct callers.
+        return (_v, _ok) if want_valid else _v
+
     if gx is None or gy is None:
-        return out, False
+        return _ret(out, False)
     h, w = gx.shape[:2]
     r = max(float(support_r), 0.5)
     x0 = max(0, int(math.floor(x - r)))
@@ -1477,11 +1497,11 @@ def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
     y0 = max(0, int(math.floor(y - r)))
     y1 = min(h, int(math.ceil(y + r)) + 1)
     if x1 <= x0 or y1 <= y0:
-        return out, False
+        return _ret(out, False)
     yy, xx = np.mgrid[y0:y1, x0:x1]
     mask = (xx - x) ** 2 + (yy - y) ** 2 <= r * r
     if not mask.any():
-        return out, False
+        return _ret(out, False)
     gxm = np.asarray(gx[y0:y1, x0:x1], dtype=np.float64)[mask]
     gym = np.asarray(gy[y0:y1, x0:x1], dtype=np.float64)[mask]
     mag = np.hypot(gxm, gym)
@@ -1490,19 +1510,36 @@ def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
     #: SUM, which any noise passes): below it the normalized
     #: histogram would be pure noise scaled to sum 1.
     if total / max(int(mask.sum()), 1) < F9_LUM_MEAN_MAG_MIN:
-        return out, False
+        return _ret(out, False)
+    if mode == "hist8_soft":
+        #: [Upgrade #4/F19] circular soft binning: each axial angle
+        #: splits its magnitude between the two neighbouring bins by
+        #: fractional position (wrapping at the pi seam), instead of
+        #: a hard bin edge -- a +-10deg perturbation then moves mass
+        #: smoothly instead of flipping whole counts across edges.
+        ang = (np.arctan2(gym, gxm) - float(phi)) % math.pi
+        u = ang / math.pi * int(n_bins)
+        i0 = np.floor(u).astype(np.int64)
+        frac = u - i0
+        hist = np.bincount(np.clip(i0, 0, int(n_bins) - 1) % int(n_bins),
+                           weights=mag * (1.0 - frac),
+                           minlength=int(n_bins)).astype(float)
+        hist += np.bincount((i0 + 1) % int(n_bins),
+                            weights=mag * frac,
+                            minlength=int(n_bins)).astype(float)
+        return _ret(hist / total, True)
     if mode == "fourier":
         ang = np.arctan2(gym, gxm) % math.pi
         for k in range(1, min(5, int(n_bins) + 1)):
             c_k = float(np.sum(mag * np.cos(2.0 * k * ang)))
             s_k = float(np.sum(mag * np.sin(2.0 * k * ang)))
             out[k - 1] = math.hypot(c_k, s_k) / total
-        return out, True
+        return _ret(out, True)
     ang = (np.arctan2(gym, gxm) - float(phi)) % math.pi
     idx = np.clip((ang / math.pi * int(n_bins)).astype(np.int64),
                   0, int(n_bins) - 1)
     hist = np.bincount(idx, weights=mag, minlength=int(n_bins)).astype(float)
-    return hist / total, True
+    return _ret(hist / total, True)
 
 
 def _pooled_chroma_orientation(chroma_grad, xs, ys, valid_col=None

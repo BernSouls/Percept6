@@ -2104,9 +2104,9 @@ radius ``extent / 2`` around ``(cx, cy)``. ``region=None`` uses the full view.
 def build_place_map(path: str, *, view_id: str, object_id: str,
                     target: int = PLACE_TARGET,
                     region: Optional[Sequence[float]] = None,
-                    pool_mode: str = "point",
+                    pool_mode: str = "area",
                     frame_mode: str = "radial",
-                    boundary_orient_mode: str = "hist8",
+                    boundary_orient_mode: str = "hist8_soft",
                     boundary_flag_mode: str = "soft",
                                         colour_constancy: Optional[str] = None,
                     surface_lum_only: bool = True,
@@ -2130,7 +2130,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     Readout and region options:
 ```
 
-### caller `channels_placemap/placemap.py:148-176` (references `load_view`)
+### caller `channels_placemap/placemap.py:149-177` (references `load_view`)
 
 ```python
     if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
