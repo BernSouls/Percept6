@@ -1461,13 +1461,36 @@ def extract_peaks(
 
     peaks: List[Dict] = []
     for v, y, x in all_peaks:
-        # [A5#14] ONE argmax over the (theta, sf) cell, so an exact tie breaks
-        # the way every other reader in this file breaks it (lowest theta
-        # first). The old per-sf loop preferred the smallest sf instead.
+        # [D2/CO-R3] The scale is chosen by NORMALIZED energy, not by the raw
+        # integration argmax: raw integration grows with wavelength, so a
+        # plain cell argmax landed on the coarsest channel (sf_idx == 0) for
+        # EVERY peak (measured 95/95, 94/94, 84/84 on-contour peaks; B39) and
+        # the peak's sf / sf_cycles_per_px / sf_axis_pos slots were constant.
+        # `complex_` is divisively normalised with a pool that spans scales
+        # (log-frequency Gaussian), so its per-scale maxima are cross-scale
+        # comparable: best_sf is their argmax, and the orientation is then
+        # the integration argmax within that scale's row (the row the
+        # coherence read below already uses). A degenerate normalised slice
+        # (shape mismatch, non-finite, all-zero) keeps the legacy cell
+        # argmax. Ties break to the lowest index, as before.
         _cell = integration[:, :, y, x]
-        best_theta, best_sf_here = (
-            int(i) for i in np.unravel_index(int(np.argmax(_cell)), _cell.shape)
-        )
+        best_sf_here = None
+        if complex_ is not None:
+            try:
+                _cslice = np.asarray(complex_)[:, :, y, x]
+            except (TypeError, IndexError, ValueError, AttributeError):
+                _cslice = None
+            if _cslice is not None and _cslice.shape == _cell.shape \
+                    and bool(np.all(np.isfinite(_cslice))):
+                _norm = _cslice.max(axis=0)
+                if _norm.size and float(_norm.max()) > 0.0:
+                    best_sf_here = int(np.argmax(_norm))
+        if best_sf_here is None:
+            best_theta, best_sf_here = (
+                int(i) for i in np.unravel_index(int(np.argmax(_cell)), _cell.shape)
+            )
+        else:
+            best_theta = int(np.argmax(_cell[:, best_sf_here]))
         # [U25 C9] the channel axis of THIS field, not the module default.
         theta_rad = _channel_theta(best_theta, n_theta)
 

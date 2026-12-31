@@ -1124,9 +1124,10 @@ def continuous_orientations(
        integration grows with scale, so it selects the coarsest channel for
        every peak -- measured: `sf_idx == 0` for 95/95, 94/94 and 84/84
        on-contour peaks in box_over_box, cylinder_over_box and f_haze_a, i.e.
-       the index carries no information at all (B39, reported not fixed: it also
-       makes the peak's `sf`, `sf_cycles_per_px` and `sf_axis_pos` slots
-       constant).  The coarsest channel is also the most contaminated: at
+       the index carries no information at all (B39; the constant itself is
+       fixed at the source by [D2/CO-R3] -- `extract_peaks` now picks the
+       scale by normalised energy -- but this read still uses the median
+       channel for the gate-consistency reason in (2)).  The coarsest channel is also the most contaminated: at
        (43,92) on f_haze_a's far box top edge -- a HORIZONTAL contour -- the
        near box's vertical edge 14 px away is inside its support, and the
        integration argmax there is 112.5 deg against the energy argmax's 7.5
