@@ -1,3 +1,20 @@
+                                    if _mapped:
+                                        self._deform.cut_by_labels(_mapped)
+                                except (TypeError, ValueError,
+                                        KeyError, AttributeError,
+                                        IndexError):
+                                    pass
+                            _pts = [np.array([_now[t] for t in _ids
+                                              if t in _lab
+                                              and _lab[t] == _k]).reshape(-1, 2)
+                                    for _k in (0, 1)]
+                            if all(len(_pp) >= 3 for _pp in _pts):
+                                try:
+                                    _g2d = _partgraph.build_2d(_pts)
+                                except ValueError:
+                                    _g2d = None
+                                self.last_graph_2d = _g2d
+                                if _g2d is not None:
                                     # [Build Z3] register pose-less
                                     # child parts + Stage-3 matching
                                     # strictly 2D-vs-2D (scores only

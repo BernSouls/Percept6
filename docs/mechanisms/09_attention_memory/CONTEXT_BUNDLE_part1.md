@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 09_attention_memory
 
-HEAD: df42a6f6517ff13642e88290725b9fab3a6b95dc  (commit date 2026-12-31)
+HEAD: b350997225380e219ad3c13c2fa30b5bfe3f5b40  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -32,8 +32,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 12: `ext:motion_ego_rigidity/keyframe.py:Status`
 - block 13: `ext:motion_ego_rigidity/projectors.py:Ortho`
 - block 14: `caller:orchestrator/runner.py:21`
-- block 15: `caller:orchestrator/runner.py:303`
-- block 16: `caller:orchestrator/runner.py:406`
+- block 15: `caller:orchestrator/runner.py:322`
+- block 16: `caller:orchestrator/runner.py:425`
 - block 17: `caller:scripts/eval_figure_iou.py:358`
 - block 18: `caller:similarity_scoring/pipeline.py:292`
 - block 19: `caller:similarity_scoring/pipeline.py:385`
@@ -2238,7 +2238,7 @@ from motion_ego_rigidity.tracking_view import tracked_view_input
 #: [Phase A3c] THE frozen sigma convention (px) shared by every
 ```
 
-### caller `orchestrator/runner.py:303-331` (references `build_2d`)
+### caller `orchestrator/runner.py:322-350` (references `build_2d`)
 
 ```python
         return mask
@@ -2272,7 +2272,7 @@ def _origin_lut(pts, origin):
     row at the same rounded coordinate must never overwrite the
 ```
 
-### caller `orchestrator/runner.py:406-434` (references `require_frame`)
+### caller `orchestrator/runner.py:425-453` (references `require_frame`)
 
 ```python
         used_k.add(k)

@@ -168,28 +168,48 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
     coherence clears POLARITY_COHERENCE_MIN; low coherence falls back to the
     radial axis; a degenerate radial falls back to polarity, else 0.  Any
     replacement must still return a directed [0, 2*pi) angle -- never mod pi.
+
+    [Commit D/F15] CONTINUOUS coherence-weighted blend (was: hard
+    coherence >= POLARITY_COHERENCE_MIN (~0.30) gate, so a place whose
+    coherence oscillated across 0.30 frame-to-frame flipped its frame
+    between polarity and radial -- a >45deg jump from noise).  Now
+    ``w_pol = coh_w * rad_w`` with smoothstep weights (coherence
+    0.15->0.50 ramp; r_norm RADIAL_BLEND_LO->HI ramp, semantics kept),
+    so the frame moves continuously with both.  ANTIPODAL GUARD: when
+    polarity and radial nearly cancel (resultant < 0.05 -- the sign is
+    genuinely undecidable), the frame ABSTAINS to the rotation-
+    invariant radial instead of trusting atan2 of a near-zero vector.
     """
     dx, dy = float(ax) - float(cx), float(ay) - float(cy)
     if dx == 0.0 and dy == 0.0:
         return (float(polarity) % TWO_PI) if polarity is not None else 0.0
     radial = math.atan2(dy, dx) % TWO_PI
-    if (polarity is not None and coherence is not None
-            and coherence >= POLARITY_COHERENCE_MIN):
-        r = float(r_norm)
-        if r <= RADIAL_BLEND_LO:
-            return float(polarity) % TWO_PI
-        if r < RADIAL_BLEND_HI:
-            #: [v2.1] smooth circular blend (atan2 of weighted cos/sin):
-            #: weight_polarity goes 1 -> 0 across [0.06, 0.24].
-            u = (r - RADIAL_BLEND_LO) / (RADIAL_BLEND_HI - RADIAL_BLEND_LO)
-            u = u * u * (3.0 - 2.0 * u)             # smoothstep
-            w = 1.0 - u
-            pol = float(polarity) % TWO_PI
-            vx = w * math.cos(pol) + (1.0 - w) * math.cos(radial)
-            vy = w * math.sin(pol) + (1.0 - w) * math.sin(radial)
-            if math.hypot(vx, vy) > 1e-12:
-                return math.atan2(vy, vx) % TWO_PI
-    return radial
+    if polarity is None:
+        return radial
+    try:
+        _coh = float(coherence) if coherence is not None else 0.0
+    except (TypeError, ValueError):
+        _coh = 0.0
+    if not math.isfinite(_coh):
+        _coh = 0.0
+    _coh = min(max(_coh, 0.0), 1.0)
+
+    def _smooth01(u: float) -> float:
+        u = min(max(float(u), 0.0), 1.0)
+        return u * u * (3.0 - 2.0 * u)
+
+    _coh_w = _smooth01((_coh - 0.15) / 0.35)
+    _rad_w = 1.0 - _smooth01((float(r_norm) - RADIAL_BLEND_LO)
+                             / max(RADIAL_BLEND_HI - RADIAL_BLEND_LO, 1e-9))
+    _w_pol = _coh_w * _rad_w
+    if _w_pol <= 0.0:
+        return radial
+    pol = float(polarity) % TWO_PI
+    vx = _w_pol * math.cos(pol) + (1.0 - _w_pol) * math.cos(radial)
+    vy = _w_pol * math.sin(pol) + (1.0 - _w_pol) * math.sin(radial)
+    if math.hypot(vx, vy) < 0.05:
+        return radial                       # antipodal: sign abstains
+    return math.atan2(vy, vx) % TWO_PI
 
 
 def _box_mean(arr: np.ndarray, ix: int, iy: int) -> float:

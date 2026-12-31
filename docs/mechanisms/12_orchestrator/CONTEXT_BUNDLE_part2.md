@@ -1,4 +1,4 @@
-### `orchestrator/runner.py:1-5484`
+### `orchestrator/runner.py:1-5507`
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live
@@ -191,6 +191,7 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       coverage_fill: bool = True,  # [Part 4] sole path
                       interior_map: Optional[np.ndarray] = None,
                       ego_sim: Any = None,
+                      prev_pm: Any = None,
                       ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
     """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
 
@@ -204,6 +205,22 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                                     live_ids=live_ids,
                                     support_radius=support_radius,
                                     ego_sim=ego_sim)
+    #: [Commit D/F17+F24] tracked-lane temporal inputs from the
+    #: previous map: per-place frame prior (nearest-anchor blend in
+    #: build_place_map) + border-gate hysteresis verdict.
+    _frame_prior = None
+    _prev_uniform = None
+    if prev_pm is not None:
+        try:
+            _pplaces = list(getattr(prev_pm, "places", ()) or ())
+            if _pplaces:
+                _frame_prior = (
+                    np.asarray([p.anchor for p in _pplaces], dtype=np.float64),
+                    np.asarray([p.frame_angle for p in _pplaces], dtype=np.float64))
+            _prev_uniform = bool(getattr(prev_pm, "border_uniform", False))
+        except Exception:
+            _frame_prior = None
+            _prev_uniform = None
     try:
         #: [Part 3] fg_mask/gate_candidates_by_fg_mask were v2-only
         #: placemap params, deleted with v2; candidate isolation is
@@ -214,7 +231,9 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
             view_input=view_input,
             region=region, support_radius=support_radius,
             coverage_fill=bool(coverage_fill),
-            interior_map=interior_map)
+            interior_map=interior_map,
+            prev_uniform_border=_prev_uniform,
+            frame_prior=_frame_prior)
     except ValueError:
         return None, (dict(prev_geoms) if prev_geoms else None), False
     if _geoms_reusable(prev_geoms, pm):
@@ -1682,7 +1701,8 @@ class Stage1Runner:
             region=_region,
             support_radius=_pin, coverage_fill=True,
             interior_map=_imap,
-            ego_sim=getattr(self, "_ego_sim_2d", None))  # [Part 4] Z5/L8 sole path
+            ego_sim=getattr(self, "_ego_sim_2d", None),
+            prev_pm=getattr(self, "_pm", None))  # [Commit D/F17+F24]
         # [Build Z9 Part 3] mask-gated prompted builds count gated
         _ungated_build = _region is None and not _gate
         if pm is None and _region is not None:
@@ -1697,7 +1717,8 @@ class Stage1Runner:
                 prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
                 support_radius=_pin, coverage_fill=True,
                 interior_map=_imap,
-                ego_sim=getattr(self, "_ego_sim_2d", None))  # [Part 4] Z5/L8 sole path
+                ego_sim=getattr(self, "_ego_sim_2d", None),
+            prev_pm=getattr(self, "_pm", None))  # [Commit D/F17+F24]
             _ungated_build = pm is not None
         if pm is None:
             return False
@@ -2246,21 +2267,3 @@ class Stage1Runner:
                          key=str)
         if not fg_tids:
             fg_tids = list(getattr(self, "_positions2d", {}) or {})
-        pts = tuple(tuple(map(float, self._positions2d[t]))
-                    for t in fg_tids if t in self._positions2d)
-        if pts:  # [Part 4] robust belief bbox unconditional
-            # [Build Z4 opt-in] keep only the dominant connected
-            # foreground cluster (stray high-weight background
-            # tracks drop out) and trim the bbox robustly.
-            _live = [t for t in fg_tids if t in self._positions2d]
-            _keep = _robust_fg_keep(
-                pts, float(getattr(self._pm, "support_radius", 0.0)
-                           or 0.0) if self._pm is not None else 0.0)
-            if _keep:
-                fg_tids = [_live[i] for i in _keep]
-                pts = tuple(pts[i] for i in _keep)
-        bbox = None
-        if pts:
-            arr = np.array(pts, float)
-            if len(arr) >= 20:  # [Part 4] percentile trim unconditional
-                _lo = np.percentile(arr, 5, axis=0)

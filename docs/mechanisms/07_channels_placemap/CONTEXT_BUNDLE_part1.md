@@ -1,15 +1,15 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: df42a6f6517ff13642e88290725b9fab3a6b95dc  (commit date 2026-12-31)
+HEAD: b350997225380e219ad3c13c2fa30b5bfe3f5b40  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `channels_placemap/__init__.py` (0 lines)
 - `channels_placemap/continuity.py` (1736 lines)
-- `channels_placemap/placemap.py` (738 lines)
-- `channels_placemap/placemap_frame.py` (374 lines)
-- `channels_placemap/placemap_readouts.py` (1301 lines)
-- `channels_placemap/placemap_v2_precompute.py` (560 lines)
+- `channels_placemap/placemap.py` (808 lines)
+- `channels_placemap/placemap_frame.py` (390 lines)
+- `channels_placemap/placemap_readouts.py` (1321 lines)
+- `channels_placemap/placemap_v2_precompute.py` (583 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -43,7 +43,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 25: `ext:fixed_features/frontend.py:load_view`
 - block 26: `caller:orchestrator/runner.py:12`
 - block 27: `caller:orchestrator/runner.py:155`
-- block 28: `caller:orchestrator/runner.py:194`
+- block 28: `caller:orchestrator/runner.py:184`
 - block 29: `caller:scripts/inspect_channels.py:1`
 - block 30: `caller:scripts/inspect_channels.py:33`
 - block 31: `caller:scripts/inspect_channels.py:100`
@@ -75,8 +75,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 57: `caller:learned_atoms/v3_basis.py:1`
 - block 58: `caller:learned_atoms/v3_basis.py:387`
 - block 59: `caller:learned_atoms/v3_basis.py:417`
-- block 60: `caller:motion_ego_rigidity/tracking_view.py:99`
-- block 61: `caller:motion_ego_rigidity/tracking_view.py:276`
+- block 60: `caller:motion_ego_rigidity/tracking_view.py:100`
+- block 61: `caller:motion_ego_rigidity/tracking_view.py:293`
 - block 62: `caller:similarity_scoring/correspondence.py:15`
 - block 63: `caller:similarity_scoring/correspondence.py:274`
 - block 64: `caller:similarity_scoring/correspondence.py:557`

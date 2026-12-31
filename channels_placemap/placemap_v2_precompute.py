@@ -143,12 +143,7 @@ def _uniform_border_stats(L: np.ndarray, A: np.ndarray, B: np.ndarray,
     h, w = int(L.shape[0]), int(L.shape[1])
     if h < 4 or w < 4:
         return False, 0.0, 0.0, 0.0
-    bw = max(1, int(round(min(h, w) * FIGURE_BORDER_FRAC)))
-    border = np.zeros((h, w), dtype=bool)
-    border[:bw, :] = True
-    border[-bw:, :] = True
-    border[:, :bw] = True
-    border[:, -bw:] = True
+    border = _border_mask(h, w)
     if valid is not None:
         _vm = np.asarray(valid, dtype=bool)
         if _vm.shape == border.shape:
@@ -156,11 +151,39 @@ def _uniform_border_stats(L: np.ndarray, A: np.ndarray, B: np.ndarray,
             if int(sample.sum()) < max(8, 0.5 * float(border.sum())):
                 return False, 0.0, 0.0, 0.0
             border = sample
+    _inl, mL, mA, mB = _border_inlier_frac(L, A, B, border)
+    return bool(_inl >= FIGURE_BORDER_INLIER_FRAC), mL, mA, mB
+
+
+def _border_mask(h: int, w: int) -> np.ndarray:
+    """[Commit D/F24] the shared frame-border strip (FIGURE_BORDER_FRAC
+    of the smaller side).  Assumes the border is backdrop -- see
+    _border_inlier_frac."""
+    bw = max(1, int(round(min(h, w) * FIGURE_BORDER_FRAC)))
+    border = np.zeros((h, w), dtype=bool)
+    border[:bw, :] = True
+    border[-bw:, :] = True
+    border[:, :bw] = True
+    border[:, -bw:] = True
+    return border
+
+
+def _border_inlier_frac(L: np.ndarray, A: np.ndarray, B: np.ndarray,
+                        border: np.ndarray
+                        ) -> Tuple[float, float, float, float]:
+    """[Commit D/F24] (border inlier fraction, median Lab) over a
+    precomputed border mask -- the evidence behind the uniform gate,
+    exposed so figure_weight_map can apply temporal hysteresis near
+    the threshold.  The gate ASSUMES the frame border is backdrop
+    (the background reference colour): if the object touches every
+    border the median/inlier describe the object, not the backdrop,
+    and the gate's verdict must not be trusted -- cluttered verdicts
+    abstain downstream (raw Lab, all-ones figure map)."""
     bL, bA, bB = L[border], A[border], B[border]
     mL, mA, mB = float(np.median(bL)), float(np.median(bA)), float(np.median(bB))
     bd = np.sqrt((bL - mL) ** 2 + (bA - mA) ** 2 + (bB - mB) ** 2)
-    inlier = float(np.mean(bd <= FIGURE_BORDER_DELTA_E))
-    return bool(inlier >= FIGURE_BORDER_INLIER_FRAC), mL, mA, mB
+    inlier = float(np.mean(bd <= FIGURE_BORDER_DELTA_E)) if bd.size else 0.0
+    return inlier, mL, mA, mB
 
 
 V2_LOG_EPS = 1e-4

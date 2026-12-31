@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: df42a6f6517ff13642e88290725b9fab3a6b95dc  (commit date 2026-12-31)
+HEAD: b350997225380e219ad3c13c2fa30b5bfe3f5b40  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -15,7 +15,7 @@ HEAD: df42a6f6517ff13642e88290725b9fab3a6b95dc  (commit date 2026-12-31)
 - `motion_ego_rigidity/projectors.py` (112 lines)
 - `motion_ego_rigidity/rigidity.py` (337 lines)
 - `motion_ego_rigidity/stage0b.py` (54 lines)
-- `motion_ego_rigidity/tracking_view.py` (446 lines)
+- `motion_ego_rigidity/tracking_view.py` (463 lines)
 - `motion_ego_rigidity/views.py` (107 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.

@@ -793,6 +793,19 @@ class PlaceMap:
     places: Tuple[Place, ...]
     readouts: Tuple[PlaceReadouts, ...]
     colour_constancy: str = "none"
+    #: [Commit D/F17] frame PROVENANCE report: which estimator produced
+    #: (centroid, extent, seed_orientation) -- "pixel" / "weighted" /
+    #: "graph" / "objectness" / "objectness-graph" ("" = unreported,
+    #: legacy constructions).  Distinct from build_place_map's
+    #: frame_source PARAMETER ("anchors"/"objectness" selector).
+    frame_origin: str = ""
+    #: [Commit D/F17] moment anisotropy of the frame cloud in [0, 1]
+    #: (0 = isotropic: seed orientation is meaningless; -1 = unreported).
+    frame_anisotropy: float = -1.0
+    #: [Commit D/F24] the uniform-border verdict this map was built
+    #: under (hysteresis input for the tracked lane; False = cluttered
+    #: or unreported).
+    border_uniform: bool = False
 
     def __post_init__(self) -> None:
         if self.colour_constancy not in COLOUR_CONSTANCY_MODES:

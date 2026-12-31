@@ -1,4 +1,4 @@
-### `orchestrator/runner.py:411-5483` — class `Stage1Runner`
+### `orchestrator/runner.py:430-5506` — class `Stage1Runner`
 
 ```python
 class Stage1Runner:
@@ -1272,7 +1272,8 @@ class Stage1Runner:
             region=_region,
             support_radius=_pin, coverage_fill=True,
             interior_map=_imap,
-            ego_sim=getattr(self, "_ego_sim_2d", None))  # [Part 4] Z5/L8 sole path
+            ego_sim=getattr(self, "_ego_sim_2d", None),
+            prev_pm=getattr(self, "_pm", None))  # [Commit D/F17+F24]
         # [Build Z9 Part 3] mask-gated prompted builds count gated
         _ungated_build = _region is None and not _gate
         if pm is None and _region is not None:
@@ -1287,7 +1288,8 @@ class Stage1Runner:
                 prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
                 support_radius=_pin, coverage_fill=True,
                 interior_map=_imap,
-                ego_sim=getattr(self, "_ego_sim_2d", None))  # [Part 4] Z5/L8 sole path
+                ego_sim=getattr(self, "_ego_sim_2d", None),
+            prev_pm=getattr(self, "_pm", None))  # [Commit D/F17+F24]
             _ungated_build = pm is not None
         if pm is None:
             return False
@@ -2238,6 +2240,3 @@ class Stage1Runner:
                 continue
             _used_t.add(_tid)
             _used_k.add(_ki)
-            _out[_tid] = _kps[_ki][1]
-        return _out or None
-

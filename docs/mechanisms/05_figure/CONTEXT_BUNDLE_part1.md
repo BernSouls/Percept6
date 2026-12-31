@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: df42a6f6517ff13642e88290725b9fab3a6b95dc  (commit date 2026-12-31)
+HEAD: b350997225380e219ad3c13c2fa30b5bfe3f5b40  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -23,9 +23,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 9: `ext:consensus/consensus.py:CAUSE_MULTI`
 - block 10: `ext:consensus/consensus.py:CAUSE_TEXTURE_ONLY`
 - block 11: `ext:enclosure/enclosure.py:_enclosure_map`
-- block 12: `caller:orchestrator/runner.py:534`
-- block 13: `caller:orchestrator/runner.py:2732`
-- block 14: `caller:orchestrator/runner.py:2796`
+- block 12: `caller:orchestrator/runner.py:553`
+- block 13: `caller:orchestrator/runner.py:2753`
+- block 14: `caller:orchestrator/runner.py:2817`
 - block 15: `caller:scripts/inspect_channels.py:1127`
 - block 16: `caller:scripts/inspect_channels.py:1166`
 - block 17: `caller:scripts/inspect_channels.py:1214`
@@ -2140,7 +2140,7 @@ def rasterize_depth_order(cue, places, shape,
 
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:297-347` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:320-370` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,

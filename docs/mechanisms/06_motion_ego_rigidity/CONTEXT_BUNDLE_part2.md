@@ -791,7 +791,7 @@ def projection_test(cluster, pair, center, obs, ortho, persp, x_sigma=None,
                 identifiable_fraction=sxx / raw, sse_change=T[:, 3].sum())
 ```
 
-### `motion_ego_rigidity/tracking_view.py:1-446`
+### `motion_ego_rigidity/tracking_view.py:1-463`
 
 ```python
 """Tracked-view construction (extracted from runner).
@@ -806,6 +806,7 @@ change.
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
@@ -960,13 +961,29 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
 
     _stale = set()
     _updated_keys = set()
+
+    def _drift_ok(_k, _fx, _fy):
+        """[Commit D] firm max-drift cap on MEASURED updates: a track
+        jumping more than 2 support radii from its reference (ego-
+        predicted position when ego measured, else its previous
+        anchor) is a correspondence failure, not motion -- the node
+        goes stale instead of teleporting the anchor population
+        (and every place pooled on it) across the frame."""
+        _old = _disp_old.get(_k)
+        if _old is None:
+            return True
+        _ref = _ego_xy(float(_old[0]), float(_old[1]))
+        if _ref is None:
+            _ref = (float(_old[0]), float(_old[1]))
+        return math.hypot(_fx - _ref[0], _fy - _ref[1]) <= 2.0 * _cap
+
     if anchors is not None:
         for nid, xy in positions.items():
             _fx, _fy = float(xy[0]), float(xy[1])
             _k = nid if _add_new else _legacy_key(anchors, nid)
             if _k is None:
                 continue
-            if not _in_frame(_fx, _fy):
+            if not _in_frame(_fx, _fy) or not _drift_ok(_k, _fx, _fy):
                 _stale.add(_k)
                 continue
             anchors[_k] = (_fx, _fy)
@@ -978,7 +995,7 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
             _k = nid if _add_new else _legacy_key(node_positions, nid)
             if _k is None:
                 continue
-            if not _in_frame(_fx, _fy):
+            if not _in_frame(_fx, _fy) or not _drift_ok(_k, _fx, _fy):
                 _stale.add(_k)
                 continue
             node_positions[_k] = (_fx, _fy)
@@ -1548,7 +1565,7 @@ class Place:
                                     (d.get("edge_flags") or ())))
 ```
 
-### `contracts/contracts.py:778-864` — class `PlaceMap`
+### `contracts/contracts.py:778-877` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1569,6 +1586,19 @@ class PlaceMap:
     places: Tuple[Place, ...]
     readouts: Tuple[PlaceReadouts, ...]
     colour_constancy: str = "none"
+    #: [Commit D/F17] frame PROVENANCE report: which estimator produced
+    #: (centroid, extent, seed_orientation) -- "pixel" / "weighted" /
+    #: "graph" / "objectness" / "objectness-graph" ("" = unreported,
+    #: legacy constructions).  Distinct from build_place_map's
+    #: frame_source PARAMETER ("anchors"/"objectness" selector).
+    frame_origin: str = ""
+    #: [Commit D/F17] moment anisotropy of the frame cloud in [0, 1]
+    #: (0 = isotropic: seed orientation is meaningless; -1 = unreported).
+    frame_anisotropy: float = -1.0
+    #: [Commit D/F24] the uniform-border verdict this map was built
+    #: under (hysteresis input for the tracked lane; False = cluttered
+    #: or unreported).
+    border_uniform: bool = False
 
     def __post_init__(self) -> None:
         if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
@@ -2630,26 +2660,4 @@ def harness_profile():
 
 def _rq_from_P(P):
     """P (3x4) -> (K, R_wc, C) with K upper-triangular, det(R)=+1."""
-```
-
-### caller `attention_memory/adapters.py:1-17` (references `AnchorResult`)
-
-```python
-"""Glue to your repo. Functions are injected, so nothing here imports it."""
-import numpy as np
-from motion_ego_rigidity.keyframe import AnchorResult, Status
-from motion_ego_rigidity.projectors import Ortho
-
-
-def ortho_from_pose(pose, sample_points):
-    """OrthographicPose -> (Ortho, R, t3). Checks the assumed xy = s*(R X)[:2] + t."""
-    R = np.array(pose.R, float)
-    t = np.r_[np.array(pose.t, float) / pose.scale, 0.0]
-    proj = Ortho(pose.scale)
-    X = np.asarray(sample_points, float)
-    if not np.allclose(proj.project(X @ R.T + t), pose.project(X)[0], atol=1e-6):
-        raise ValueError("OrthographicPose.project convention differs from adapter")
-    return proj, R, t
-
-
 ```

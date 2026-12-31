@@ -378,7 +378,7 @@ def seam_test(X, cov, uv, s, proj, sigma, R0, t0, widths=(0.15, 0.35),
     return SeamResult(name, *best[name][1:])
 ```
 
-### `motion_ego_rigidity/tracking_view.py:59-446` — def `tracked_view_input`
+### `motion_ego_rigidity/tracking_view.py:60-463` — def `tracked_view_input`
 
 ```python
 def tracked_view_input(prev_graph: Any, image: np.ndarray,
@@ -489,13 +489,29 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
 
     _stale = set()
     _updated_keys = set()
+
+    def _drift_ok(_k, _fx, _fy):
+        """[Commit D] firm max-drift cap on MEASURED updates: a track
+        jumping more than 2 support radii from its reference (ego-
+        predicted position when ego measured, else its previous
+        anchor) is a correspondence failure, not motion -- the node
+        goes stale instead of teleporting the anchor population
+        (and every place pooled on it) across the frame."""
+        _old = _disp_old.get(_k)
+        if _old is None:
+            return True
+        _ref = _ego_xy(float(_old[0]), float(_old[1]))
+        if _ref is None:
+            _ref = (float(_old[0]), float(_old[1]))
+        return math.hypot(_fx - _ref[0], _fy - _ref[1]) <= 2.0 * _cap
+
     if anchors is not None:
         for nid, xy in positions.items():
             _fx, _fy = float(xy[0]), float(xy[1])
             _k = nid if _add_new else _legacy_key(anchors, nid)
             if _k is None:
                 continue
-            if not _in_frame(_fx, _fy):
+            if not _in_frame(_fx, _fy) or not _drift_ok(_k, _fx, _fy):
                 _stale.add(_k)
                 continue
             anchors[_k] = (_fx, _fy)
@@ -507,7 +523,7 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
             _k = nid if _add_new else _legacy_key(node_positions, nid)
             if _k is None:
                 continue
-            if not _in_frame(_fx, _fy):
+            if not _in_frame(_fx, _fy) or not _drift_ok(_k, _fx, _fy):
                 _stale.add(_k)
                 continue
             node_positions[_k] = (_fx, _fy)

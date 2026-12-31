@@ -1,3 +1,7 @@
+                # bin forever.  Pinned pair only as no-extrinsic
+                # fallback.
+                _Rcur = getattr(self, "_cur_R", None)
+                _tcur = getattr(self, "_cur_t", None)
                 _Rr = np.array(centry["R_ref"], float)
                 _tr = np.array(centry.get("t_ref", np.zeros(3)), float)
                 if _Rcur is not None:
@@ -742,7 +746,7 @@
             del lst[:-4]
 ```
 
-### `orchestrator/runner.py:180-223` — def `build_tracked_map`
+### `orchestrator/runner.py:180-242` — def `build_tracked_map`
 
 ```python
 def build_tracked_map(prev_graph: Any, image: np.ndarray,
@@ -756,6 +760,7 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       coverage_fill: bool = True,  # [Part 4] sole path
                       interior_map: Optional[np.ndarray] = None,
                       ego_sim: Any = None,
+                      prev_pm: Any = None,
                       ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
     """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
 
@@ -769,6 +774,22 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                                     live_ids=live_ids,
                                     support_radius=support_radius,
                                     ego_sim=ego_sim)
+    #: [Commit D/F17+F24] tracked-lane temporal inputs from the
+    #: previous map: per-place frame prior (nearest-anchor blend in
+    #: build_place_map) + border-gate hysteresis verdict.
+    _frame_prior = None
+    _prev_uniform = None
+    if prev_pm is not None:
+        try:
+            _pplaces = list(getattr(prev_pm, "places", ()) or ())
+            if _pplaces:
+                _frame_prior = (
+                    np.asarray([p.anchor for p in _pplaces], dtype=np.float64),
+                    np.asarray([p.frame_angle for p in _pplaces], dtype=np.float64))
+            _prev_uniform = bool(getattr(prev_pm, "border_uniform", False))
+        except Exception:
+            _frame_prior = None
+            _prev_uniform = None
     try:
         #: [Part 3] fg_mask/gate_candidates_by_fg_mask were v2-only
         #: placemap params, deleted with v2; candidate isolation is
@@ -779,7 +800,9 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
             view_input=view_input,
             region=region, support_radius=support_radius,
             coverage_fill=bool(coverage_fill),
-            interior_map=interior_map)
+            interior_map=interior_map,
+            prev_uniform_border=_prev_uniform,
+            frame_prior=_frame_prior)
     except ValueError:
         return None, (dict(prev_geoms) if prev_geoms else None), False
     if _geoms_reusable(prev_geoms, pm):

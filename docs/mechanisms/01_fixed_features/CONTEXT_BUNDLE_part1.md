@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: df42a6f6517ff13642e88290725b9fab3a6b95dc  (commit date 2026-12-31)
+HEAD: b350997225380e219ad3c13c2fa30b5bfe3f5b40  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -342,8 +342,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 306: `ext:enclosure/interior_field.py:interior_field_for`
 - block 307: `ext:enclosure/interior_field.py:interior_weighted_sample`
 - block 308: `caller:orchestrator/runner.py:18`
-- block 309: `caller:orchestrator/runner.py:183`
-- block 310: `caller:orchestrator/runner.py:528`
+- block 309: `caller:orchestrator/runner.py:184`
+- block 310: `caller:orchestrator/runner.py:547`
 - block 311: `caller:scripts/inspect_channels.py:1`
 - block 312: `caller:scripts/inspect_channels.py:263`
 - block 313: `caller:scripts/make_xray_z8b.py:383`
@@ -357,12 +357,12 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 321: `caller:channels_placemap/continuity.py:289`
 - block 322: `caller:channels_placemap/placemap.py:1`
 - block 323: `caller:channels_placemap/placemap.py:71`
-- block 324: `caller:channels_placemap/placemap.py:144`
-- block 325: `caller:channels_placemap/placemap_frame.py:260`
+- block 324: `caller:channels_placemap/placemap.py:148`
+- block 325: `caller:channels_placemap/placemap_frame.py:276`
 - block 326: `caller:channels_placemap/placemap_readouts.py:78`
 - block 327: `caller:channels_placemap/placemap_v2_precompute.py:60`
-- block 328: `caller:channels_placemap/placemap_v2_precompute.py:164`
-- block 329: `caller:channels_placemap/placemap_v2_precompute.py:254`
+- block 328: `caller:channels_placemap/placemap_v2_precompute.py:187`
+- block 329: `caller:channels_placemap/placemap_v2_precompute.py:277`
 - block 330: `caller:consensus/consensus.py:1`
 - block 331: `caller:consensus/consensus.py:70`
 - block 332: `caller:consensus/consensus.py:106`
@@ -380,9 +380,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 344: `caller:diagnostics_eval/evaluation.py:424`
 - block 345: `caller:enclosure/interior_field.py:443`
 - block 346: `caller:enclosure/interior_field.py:484`
-- block 347: `caller:motion_ego_rigidity/tracking_view.py:3`
-- block 348: `caller:motion_ego_rigidity/tracking_view.py:51`
-- block 349: `caller:motion_ego_rigidity/tracking_view.py:430`
+- block 347: `caller:motion_ego_rigidity/tracking_view.py:4`
+- block 348: `caller:motion_ego_rigidity/tracking_view.py:52`
+- block 349: `caller:motion_ego_rigidity/tracking_view.py:447`
 - block 350: `caller:similarity_scoring/recognition.py:40`
 - block 351: `__PINS__`
 

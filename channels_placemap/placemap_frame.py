@@ -16,27 +16,43 @@ import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
 from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _uniform_border_stats
+from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _uniform_border_stats, _border_inlier_frac, _border_mask
 from channels_placemap.placemap_readouts import _sample
 
 
-def figure_weight_map(img: np.ndarray
+def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
                       ) -> Tuple[np.ndarray, bool]:
     """Return ``(weight_map, uniform_border)`` for one RGB view.
 
     The backdrop colour is the per-channel Lab median of the frame border.
-    The border must be UNIFORM (>= 90% of its pixels within 10 delta-E of that
+    The border must be UNIFORM (>= 90% of its pixels within 16 delta-E of that
     median) before any background colour is trusted.  On a uniform border the
     map is a soft ramp in [0, 1] on Lab distance from the backdrop: 0 = the
     backdrop itself, 1 = clearly different (figure/interior).  On a cluttered
     or non-uniform border the map is all ones (abstain, weight == 1.0).
+
+    [Commit D/F24] GREY-BACKDROP ASSUMPTION (documented, gated): the
+    frame border is assumed to be BACKDROP.  If the object touches
+    every border, the median describes the object and the ramp is
+    meaningless -- the uniformity gate is the only guard, and it
+    abstains (cluttered) when the border is not one colour.  Views
+    violating the assumption (object filling the frame) degrade to
+    the cluttered path by design.
+    [Commit D/F24] ``prev_uniform`` (tracked lane only): HYSTERESIS --
+    when the border inlier fraction is within +/-0.05 of the 0.90
+    threshold, the previous verdict is kept instead of flip-flopping
+    frame to frame (which toggled colour_constancy + figure weighting
+    on borderline views).  ``None`` (fresh builds) = no hysteresis.
     """
     rgb = np.asarray(img)
     h, w = int(rgb.shape[0]), int(rgb.shape[1])
     if h < 4 or w < 4:
         return np.ones((h, w), dtype=np.float64), False
     L, A, B = _rgb_to_lab(rgb)
-    uniform, mL, mA, mB = _uniform_border_stats(L, A, B)
+    _inl, mL, mA, mB = _border_inlier_frac(L, A, B, _border_mask(h, w))
+    uniform = bool(_inl >= FIGURE_BORDER_INLIER_FRAC)
+    if prev_uniform is not None and abs(_inl - FIGURE_BORDER_INLIER_FRAC) < 0.05:
+        uniform = bool(prev_uniform)
     if not uniform:
         return np.ones((h, w), dtype=np.float64), False
     d = np.sqrt((L - mL) ** 2 + (A - mA) ** 2 + (B - mB) ** 2)

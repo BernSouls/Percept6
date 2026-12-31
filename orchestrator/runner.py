@@ -188,6 +188,7 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       coverage_fill: bool = True,  # [Part 4] sole path
                       interior_map: Optional[np.ndarray] = None,
                       ego_sim: Any = None,
+                      prev_pm: Any = None,
                       ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
     """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
 
@@ -201,6 +202,22 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                                     live_ids=live_ids,
                                     support_radius=support_radius,
                                     ego_sim=ego_sim)
+    #: [Commit D/F17+F24] tracked-lane temporal inputs from the
+    #: previous map: per-place frame prior (nearest-anchor blend in
+    #: build_place_map) + border-gate hysteresis verdict.
+    _frame_prior = None
+    _prev_uniform = None
+    if prev_pm is not None:
+        try:
+            _pplaces = list(getattr(prev_pm, "places", ()) or ())
+            if _pplaces:
+                _frame_prior = (
+                    np.asarray([p.anchor for p in _pplaces], dtype=np.float64),
+                    np.asarray([p.frame_angle for p in _pplaces], dtype=np.float64))
+            _prev_uniform = bool(getattr(prev_pm, "border_uniform", False))
+        except Exception:
+            _frame_prior = None
+            _prev_uniform = None
     try:
         #: [Part 3] fg_mask/gate_candidates_by_fg_mask were v2-only
         #: placemap params, deleted with v2; candidate isolation is
@@ -211,7 +228,9 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
             view_input=view_input,
             region=region, support_radius=support_radius,
             coverage_fill=bool(coverage_fill),
-            interior_map=interior_map)
+            interior_map=interior_map,
+            prev_uniform_border=_prev_uniform,
+            frame_prior=_frame_prior)
     except ValueError:
         return None, (dict(prev_geoms) if prev_geoms else None), False
     if _geoms_reusable(prev_geoms, pm):
@@ -1679,7 +1698,8 @@ class Stage1Runner:
             region=_region,
             support_radius=_pin, coverage_fill=True,
             interior_map=_imap,
-            ego_sim=getattr(self, "_ego_sim_2d", None))  # [Part 4] Z5/L8 sole path
+            ego_sim=getattr(self, "_ego_sim_2d", None),
+            prev_pm=getattr(self, "_pm", None))  # [Commit D/F17+F24]
         # [Build Z9 Part 3] mask-gated prompted builds count gated
         _ungated_build = _region is None and not _gate
         if pm is None and _region is not None:
@@ -1694,7 +1714,8 @@ class Stage1Runner:
                 prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
                 support_radius=_pin, coverage_fill=True,
                 interior_map=_imap,
-                ego_sim=getattr(self, "_ego_sim_2d", None))  # [Part 4] Z5/L8 sole path
+                ego_sim=getattr(self, "_ego_sim_2d", None),
+            prev_pm=getattr(self, "_pm", None))  # [Commit D/F17+F24]
             _ungated_build = pm is not None
         if pm is None:
             return False
@@ -4001,7 +4022,8 @@ class Stage1Runner:
                 prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
                 region=_z4reg,
                 support_radius=_pin_sup, coverage_fill=True,
-                interior_map=_imap, ego_sim=_ego_sim)
+                interior_map=_imap, ego_sim=_ego_sim,
+                prev_pm=getattr(self, "_pm", None))
             # [Build Z9 Part 3] mask-gated prompted builds count gated
             _ungated_new = _z4reg is None and not _z4gate
             if pm_new is None and _z4reg is not None:
@@ -4013,7 +4035,8 @@ class Stage1Runner:
                     live_ids=set(positions),
                     prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
                     support_radius=_pin_sup, coverage_fill=True,
-                    interior_map=_imap, ego_sim=_ego_sim)
+                    interior_map=_imap, ego_sim=_ego_sim,
+                prev_pm=getattr(self, "_pm", None))
                 _ungated_new = pm_new is not None
             new_map_built = pm_new is not None
             if pm_new is not None:

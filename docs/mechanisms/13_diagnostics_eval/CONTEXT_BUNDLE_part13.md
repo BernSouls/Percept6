@@ -1,3 +1,6 @@
+            _out[_tid] = _kps[_ki][1]
+        return _out or None
+
     def _phaseb_assign(self, rest, node_cur, prev_by_node, sr):
         """Global 1-to-1 Phase-B observation assignment [Build V].
 
@@ -1351,7 +1354,8 @@
                 prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
                 region=_z4reg,
                 support_radius=_pin_sup, coverage_fill=True,
-                interior_map=_imap, ego_sim=_ego_sim)
+                interior_map=_imap, ego_sim=_ego_sim,
+                prev_pm=getattr(self, "_pm", None))
             # [Build Z9 Part 3] mask-gated prompted builds count gated
             _ungated_new = _z4reg is None and not _z4gate
             if pm_new is None and _z4reg is not None:
@@ -1363,7 +1367,8 @@
                     live_ids=set(positions),
                     prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
                     support_radius=_pin_sup, coverage_fill=True,
-                    interior_map=_imap, ego_sim=_ego_sim)
+                    interior_map=_imap, ego_sim=_ego_sim,
+                prev_pm=getattr(self, "_pm", None))
                 _ungated_new = pm_new is not None
             new_map_built = pm_new is not None
             if pm_new is not None:
@@ -2085,7 +2090,3 @@
                 # _stage2_test_part's R0/t0), so ViewBins bins the
                 # child's viewpoint as the camera orbits.  Was the
                 # constant split-epoch (R_ref, t_ref): one frozen
-                # bin forever.  Pinned pair only as no-extrinsic
-                # fallback.
-                _Rcur = getattr(self, "_cur_R", None)
-                _tcur = getattr(self, "_cur_t", None)

@@ -1,3 +1,53 @@
+### `contracts/contracts.py:138-158` — const `READOUT_SCALES`
+
+```python
+READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
+    "BOUNDARY": (3.0225, 3.1227, 3.2103, 3.1160, 3.1035, 3.2569, 3.1990, 3.0398, 2.6903, 2.8058, 3.1060, 3.1409, 3.1485, 2.9468, 2.8301, 2.6746, 2.4508, 2.7018, 3.0929, 3.0245, 3.0318, 2.9292, 2.6527, 2.4884, 0.4236, 0.2500, 0.5000, 3.2047, 0.2500, 0.2500, 0.3850, 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
+                 # [Part 4 extended] chroma hist8 (mirror lum scales) +
+                 # logratio + curv moments + entropy/harmonic/polarity/phase
+                 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
+                 1.5000, 1.0000, 1.0000, 0.3000, 0.5000, 0.3000, 0.3000, 0.5000,
+                 0.5000, 0.3000, 0.3000),
+    "COLOUR": (10.5757, 31.4048, 10.8016, 31.7852, 11.0854, 32.0053, 11.3244, 32.2710, 11.3134, 32.2936, 11.0832, 32.1008, 10.7801, 31.7388, 10.5747, 31.4446, 9.9114, 29.8215, 10.4476, 31.1431, 11.2544, 32.3077, 11.7540, 32.5747, 11.7584, 32.4949, 11.2555, 32.3811, 10.4891, 31.2150, 9.9223, 29.8360, 9.1524, 27.8330, 10.0004, 30.1981, 11.3341, 32.4618, 11.9238, 32.3677, 11.9847, 32.4305, 11.3668, 32.6364, 10.0201, 30.1758, 9.1770, 27.8555, 0.7597, 0.6429, 0.1875, 19.8634, 10.6459, 31.2522, 13.6293, 3.5860, 10.5508,
+                 # [Part 4 extended + 1D.5a] ΔL/100, Δchroma/100,
+                 # chroma_share, edge-sided dAB/100 (placeholder)
+                 0.0800, 0.0500, 0.2500, 0.0500),
+    "SURFACE": (0.1594, 0.1616, 0.1662, 0.1674, 0.1675, 0.1659, 0.1628, 0.1585, 0.1554, 0.1591, 0.1635, 0.1586, 0.1612, 0.1618, 0.1582, 0.1551, 0.1492, 0.1573, 0.1639, 0.1628, 0.1619, 0.1623, 0.1568, 0.1480, 0.1529, 0.2191, 0.2500, 0.0973, 0.4754, 0.3674, 69.7800, 0.7782, 0.5497),
+    # C4 ETH-80 FIT-only calibration; see docs/wiring.md.
+    "STRUCTURE": (0.13844090283475205, 0.6984584516640034, 0.7086894911514621,
+                  0.25, 0.2960763470099562, 0.2574040960566302, 0.23846152741417245,
+                  # [Part 4 extended] tangent hist 3x4 + chroma contour 4+4
+                  # + annulus valid frac + annulus energy
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 3.0000),
+}
+```
+
+### `contracts/contracts.py:232-234` — const `READOUT_TEMPERATURE`
+
+```python
+READOUT_TEMPERATURE: Dict[str, float] = {
+    "BOUNDARY": 0.0771, "COLOUR": 0.1695, "SURFACE": 0.4415, "STRUCTURE": 0.3593578805181601,
+}
+```
+
+### `fixed_features/filters.py:205-205` — const `BT709_Y`
+
+```python
+BT709_Y = np.array([0.2126, 0.7152, 0.0722], dtype=np.float64)
+```
+
+### `fixed_features/filters.py:181-185` — const `M_srgb_to_xyz`
+
+```python
+M_srgb_to_xyz = np.array([
+    [0.4124564, 0.3575761, 0.1804375],
+    [0.2126729, 0.7151522, 0.0721750],
+    [0.0193339, 0.1191920, 0.9503041],
+], dtype=np.float64)
+```
+
 ### `fixed_features/filters.py:244-319` — def `compute_opponent_retinex`
 
 ```python
@@ -210,9 +260,20 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       descriptor_version: str = "v1",  # [Part 3] was "v2"
 ```
 
-### caller `orchestrator/runner.py:194-222` (references `build_place_map`)
+### caller `orchestrator/runner.py:184-212` (references `build_place_map`)
 
 ```python
+                      prev_geoms: Optional[Mapping[str, Any]] = None,
+                      region: Optional[Sequence[float]] = None,
+                      support_radius: Optional[float] = None,
+                      live_ids: Any = None,
+                      coverage_fill: bool = True,  # [Part 4] sole path
+                      interior_map: Optional[np.ndarray] = None,
+                      ego_sim: Any = None,
+                      prev_pm: Any = None,
+                      ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
+    """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
+
     On the insufficient-candidates `ValueError` from
     `build_place_map` (zero-Gabor population too small) returns
     ``(None, prev_geoms, False)`` — an honest abstention the caller
@@ -223,25 +284,14 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                                     live_ids=live_ids,
                                     support_radius=support_radius,
                                     ego_sim=ego_sim)
-    try:
-        #: [Part 3] fg_mask/gate_candidates_by_fg_mask were v2-only
-        #: placemap params, deleted with v2; candidate isolation is
-        #: now the tracked graph's job (tracked_view_input keep_ids).
-        pm = build_place_map(
-            "unused", view_id=view_id, object_id=object_id,
-            descriptor_version=descriptor_version,
-            view_input=view_input,
-            region=region, support_radius=support_radius,
-            coverage_fill=bool(coverage_fill),
-            interior_map=interior_map)
-    except ValueError:
-        return None, (dict(prev_geoms) if prev_geoms else None), False
-    if _geoms_reusable(prev_geoms, pm):
-        return pm, dict(prev_geoms), True
-    #: [Part 4] typed STRUCTURE / additive-first / local colour step
-    #: are the sole path in continuity (opt-in params deleted).
-    geoms = build_channel_geometries(pm, "unused",
-                                     view_fields=view_input.fields)
+    #: [Commit D/F17+F24] tracked-lane temporal inputs from the
+    #: previous map: per-place frame prior (nearest-anchor blend in
+    #: build_place_map) + border-gate hysteresis verdict.
+    _frame_prior = None
+    _prev_uniform = None
+    if prev_pm is not None:
+        try:
+            _pplaces = list(getattr(prev_pm, "places", ()) or ())
 ```
 
 ### caller `scripts/inspect_channels.py:1-22` (references `build_place_map`)
@@ -1280,7 +1330,7 @@ def _colour_block(patch: _Patch):
             rm = ring & valid_col
 ```
 
-### caller `motion_ego_rigidity/tracking_view.py:99-127` (references `PLACE_MIN`)
+### caller `motion_ego_rigidity/tracking_view.py:100-128` (references `PLACE_MIN`)
 
 ```python
     and never feed back as motion evidence.  Ego abstain -> no
@@ -1314,7 +1364,7 @@ def _colour_block(patch: _Patch):
 
 ```
 
-### caller `motion_ego_rigidity/tracking_view.py:276-304` (references `PLACE_MIN`)
+### caller `motion_ego_rigidity/tracking_view.py:293-321` (references `PLACE_MIN`)
 
 ```python
                 continue

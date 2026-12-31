@@ -1,4 +1,4 @@
-### `channels_placemap/placemap.py:1-738`
+### `channels_placemap/placemap.py:1-808`
 
 ```python
 """[M70 / Item 2] The master Place map: one shared map per view.
@@ -88,7 +88,11 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     view_input: Optional[frontend.ViewInput] = None,
                     support_radius: Optional[float] = None,
                     coverage_fill: bool = True,  # [Part 4] sole path (param kept for call-site compat; value ignored)
-                    interior_map: Optional[np.ndarray] = None) -> PlaceMap:
+                    interior_map: Optional[np.ndarray] = None,
+                    # [Commit D/F17+F24] tracked-lane inputs (fresh builds
+                    # leave both None -> bit-identical legacy behaviour):
+                    prev_uniform_border: Optional[bool] = None,
+                    frame_prior=None) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Sources are strictly
@@ -200,7 +204,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             raise ValueError("view %r region has no perception anchors"
                              % (view_id,))
     #: [Build A2] mask-free soft figure map (uniform-border gated).
-    fig_map, uniform_border = figure_weight_map(img)
+    #: [Commit D/F24] hysteresis: the tracked lane passes the previous
+    #: map's border_uniform verdict; near-threshold borders keep it.
+    fig_map, uniform_border = figure_weight_map(
+        img, prev_uniform=prev_uniform_border)
 
     def _fig_vals(pts: np.ndarray) -> np.ndarray:
         pts = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
@@ -222,15 +229,25 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     else:
         frame_pts = graph_pts
     pixel_frame = None
+    _frame_origin = "graph"
     if frame_source == "objectness":
-        if len(dense_pts):
-            all_pts = np.vstack([frame_pts, dense_pts])
+        #: [Commit D/F17] background dense `sample` nodes are excluded
+        #: from the frame fallback on cluttered borders: without the
+        #: figure gate to suppress them, whole-frame grid samples vote
+        #: their activity into centroid/extent/seed and steer the
+        #: frame by background texture.  Dense samples vote only on
+        #: uniform borders (where figure weights suppress backdrop).
+        _dense_vote = dense_pts if uniform_border else np.zeros((0, 2))
+        if len(_dense_vote):
+            all_pts = np.vstack([frame_pts, _dense_vote])
             d_acts = np.asarray([max(float(n.activity), 0.0) for n in nodes], dtype=np.float64)
             g_acts = np.ones(len(frame_pts), dtype=np.float64) * (float(d_acts.mean()) if len(d_acts) else 1.0)
             w_obj = np.concatenate([g_acts, d_acts])
+            _frame_origin = "objectness"
         else:
             all_pts = frame_pts
             w_obj = np.ones(len(frame_pts), dtype=np.float64)
+            _frame_origin = "objectness-graph"
         if uniform_border:
             w_obj = w_obj * _fig_vals(all_pts)
         w_sum = float(w_obj.sum())
@@ -254,12 +271,15 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             img, fig_map, uniform_border, region=region)
         if pixel_frame is not None:
             centroid, extent, core_r, seed_orientation = pixel_frame
+            _frame_origin = "pixel"
         else:
             if uniform_border:
                 centroid, extent, core_r = _weighted_object_frame(
                     frame_pts, _fig_vals(frame_pts))
+                _frame_origin = "weighted"
             else:
                 centroid, extent, core_r = object_frame(frame_pts)
+                _frame_origin = "graph"
             seed_orientation = _moment_seed(frame_pts, centroid)
     support_r = SUPPORT_FRAC * extent
     if support_radius is not None:
@@ -271,6 +291,23 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             raise ValueError("support_radius must be finite and > 0, "
                              "got %r" % (support_radius,))
         support_r = _sr_pin
+
+    #: [Commit D/F17] frame anisotropy report: eigenvalue spread of the
+    #: frame cloud's second moment (0 = isotropic cloud, seed axis
+    #: meaningless; ->1 = strongly elongated).  -1 when degenerate.
+    _frame_aniso = -1.0
+    try:
+        _fd = np.asarray(frame_pts, dtype=np.float64) - \
+            np.asarray(centroid, dtype=np.float64)
+        if len(_fd):
+            _mu20 = float(np.mean(_fd[:, 0] ** 2)); _mu02 = float(np.mean(_fd[:, 1] ** 2))
+            _mu11 = float(np.mean(_fd[:, 0] * _fd[:, 1]))
+            _tr_m = _mu20 + _mu02
+            if _tr_m > 1e-12:
+                _frame_aniso = float(min(1.0, math.hypot(_mu20 - _mu02,
+                                                         2.0 * _mu11) / _tr_m))
+    except Exception:
+        _frame_aniso = -1.0
 
     #: [Build C1] rotation-covariant seed orientation (already pixel-moment
     #: when the pixel frame is active, graph-moment otherwise).
@@ -460,6 +497,19 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         raise ValueError("view %r has only %d in-core candidates (< %d)"
                          % (view_id, len(cands), PLACE_MIN))
 
+    #: [Commit D/F17] tracked-lane temporal frame prior: (xy (N,2),
+    #: phi (N,)) of the PREVIOUS map's places.  Malformed -> ignored.
+    _prior_xy = _prior_phi = None
+    if frame_prior is not None:
+        try:
+            _pxy = np.asarray(frame_prior[0], dtype=np.float64).reshape(-1, 2)
+            _pph = np.asarray(frame_prior[1], dtype=np.float64).reshape(-1)
+            if len(_pxy) and len(_pxy) == len(_pph) and np.isfinite(_pxy).all() \
+                    and np.isfinite(_pph).all():
+                _prior_xy, _prior_phi = _pxy, _pph
+        except Exception:
+            _prior_xy = _prior_phi = None
+
     # --- non-redundant salience selection ----------------------------------
     #: [Build A2] rotation-covariant deterministic tie-break: identical
     #: salience is ordered by object-centered radius, then angle relative to
@@ -612,6 +662,23 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             phi = _directed_frame(x, y, float(centroid[0]),
                                   float(centroid[1]), r_norm=r_norm,
                                   polarity=polarity, coherence=coherence)
+        #: [Commit D/F17] temporal frame prior (tracked lane): blend the
+        #: measured frame with the previous map's frame at the nearest
+        #: prior anchor (within half a support).  Prior weight grows as
+        #: measured coherence falls (0.5*(1-coh)): confident local
+        #: structure wins, weak structure inherits last frame's axis
+        #: instead of jittering.  Antipodal cancellation keeps measured.
+        if _prior_xy is not None:
+            _pd = np.hypot(_prior_xy[:, 0] - x, _prior_xy[:, 1] - y)
+            _pk = int(np.argmin(_pd))
+            if float(_pd[_pk]) <= 0.5 * float(support_r):
+                _coh_c = min(max(float(coherence or 0.0), 0.0), 1.0) \
+                    if coherence is not None else 0.0
+                _w_pr = 0.5 * (1.0 - _coh_c)
+                _vx = (1.0 - _w_pr) * math.cos(phi) + _w_pr * math.cos(float(_prior_phi[_pk]))
+                _vy = (1.0 - _w_pr) * math.sin(phi) + _w_pr * math.sin(float(_prior_phi[_pk]))
+                if math.hypot(_vx, _vy) > 0.05:
+                    phi = math.atan2(_vy, _vx) % TWO_PI
         #: scale-normalized curvature of the supporting structure at the anchor
         #: (mean Hessian principal response x extent; dimensionless, bounded).
         ix = int(round(np.clip(x, 0, gw - 1)))
@@ -700,7 +767,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     centroid=(float(centroid[0]), float(centroid[1])),
                     extent=extent, support_radius=support_r,
                     places=tuple(places), readouts=tuple(reads),
-                    colour_constancy=effective_constancy)
+                    colour_constancy=effective_constancy,
+                    frame_origin=_frame_origin,
+                    frame_anisotropy=float(_frame_aniso),
+                    border_uniform=bool(uniform_border))
 
 
 def build_foveated_place_map(path: str, *, view_id: str, object_id: str,
@@ -742,7 +812,7 @@ def build_foveated_place_map(path: str, *, view_id: str, object_id: str,
 
 ```
 
-### `channels_placemap/placemap_frame.py:1-374`
+### `channels_placemap/placemap_frame.py:1-390`
 
 ```python
 """Object frame + anchor selection for the place map (extracted Step 3).
@@ -763,27 +833,43 @@ import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
 from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _uniform_border_stats
+from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _uniform_border_stats, _border_inlier_frac, _border_mask
 from channels_placemap.placemap_readouts import _sample
 
 
-def figure_weight_map(img: np.ndarray
+def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
                       ) -> Tuple[np.ndarray, bool]:
     """Return ``(weight_map, uniform_border)`` for one RGB view.
 
     The backdrop colour is the per-channel Lab median of the frame border.
-    The border must be UNIFORM (>= 90% of its pixels within 10 delta-E of that
+    The border must be UNIFORM (>= 90% of its pixels within 16 delta-E of that
     median) before any background colour is trusted.  On a uniform border the
     map is a soft ramp in [0, 1] on Lab distance from the backdrop: 0 = the
     backdrop itself, 1 = clearly different (figure/interior).  On a cluttered
     or non-uniform border the map is all ones (abstain, weight == 1.0).
+
+    [Commit D/F24] GREY-BACKDROP ASSUMPTION (documented, gated): the
+    frame border is assumed to be BACKDROP.  If the object touches
+    every border, the median describes the object and the ramp is
+    meaningless -- the uniformity gate is the only guard, and it
+    abstains (cluttered) when the border is not one colour.  Views
+    violating the assumption (object filling the frame) degrade to
+    the cluttered path by design.
+    [Commit D/F24] ``prev_uniform`` (tracked lane only): HYSTERESIS --
+    when the border inlier fraction is within +/-0.05 of the 0.90
+    threshold, the previous verdict is kept instead of flip-flopping
+    frame to frame (which toggled colour_constancy + figure weighting
+    on borderline views).  ``None`` (fresh builds) = no hysteresis.
     """
     rgb = np.asarray(img)
     h, w = int(rgb.shape[0]), int(rgb.shape[1])
     if h < 4 or w < 4:
         return np.ones((h, w), dtype=np.float64), False
     L, A, B = _rgb_to_lab(rgb)
-    uniform, mL, mA, mB = _uniform_border_stats(L, A, B)
+    _inl, mL, mA, mB = _border_inlier_frac(L, A, B, _border_mask(h, w))
+    uniform = bool(_inl >= FIGURE_BORDER_INLIER_FRAC)
+    if prev_uniform is not None and abs(_inl - FIGURE_BORDER_INLIER_FRAC) < 0.05:
+        uniform = bool(prev_uniform)
     if not uniform:
         return np.ones((h, w), dtype=np.float64), False
     d = np.sqrt((L - mL) ** 2 + (A - mA) ** 2 + (B - mB) ** 2)

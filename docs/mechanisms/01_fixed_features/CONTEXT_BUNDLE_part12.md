@@ -364,10 +364,9 @@ def interior_field_for(observation: Any = None,
     if chroma is not None:
 ```
 
-### caller `motion_ego_rigidity/tracking_view.py:3-31` (references `DenseField`)
+### caller `motion_ego_rigidity/tracking_view.py:4-32` (references `DenseField`)
 
 ```python
-Stage-2 Step 2: verbatim move of ``_restrict_graph_nodes`` and
 ``tracked_view_input`` (incl. B1 capped borrowing/ego/stale-sidecar
 propagation and B2 colour-continuity proposals via
 ``graph.b2_proposers``) out of ``p6ext.runner``; runner re-exports
@@ -377,6 +376,7 @@ change.
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
@@ -398,7 +398,7 @@ def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
 
 ```
 
-### caller `motion_ego_rigidity/tracking_view.py:51-79` (references `ViewInput`)
+### caller `motion_ego_rigidity/tracking_view.py:52-80` (references `ViewInput`)
 
 ```python
                          anchor_of_node=restrict(sub.anchor_of_node, nodes),
@@ -432,7 +432,7 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     ``fit_similarity_2d`` on background tracks) instead of a
 ```
 
-### caller `motion_ego_rigidity/tracking_view.py:430-446` (references `DenseField`)
+### caller `motion_ego_rigidity/tracking_view.py:447-463` (references `DenseField`)
 
 ```python
                 if _live_new:
@@ -533,6 +533,7 @@ def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
 - `tests/test_commitA_audit_fixes.py`: `test_all_step_frame_drivers_wire_bg_tracked_ids`, `test_map_gates_tracked_cropped_shifted_region`, `test_panel_surface_labels_follow_surface_lum_only_mode`, `test_provisional_ranking_once_and_union_deduped`
 - `tests/test_commitB_selection_masks_scale.py`: `test_F10F23_form_cues_from_readout_slot_with_dedup`, `test_F13_fold_step_normal_agree_only_when_coherent`, `test_F14_per_place_scale_not_view_extent`, `test_F16_curvature_soft_saturation_and_floor`, `test_F1_ranked_selection_prefers_landmarks_and_dead_block_gone`, `test_F20_surface_activity_masked_background`, `test_F22_amodal_requires_tangent_chord_alignment`, `test_F2F3_masked_smoothing_no_shadow_bleed_clip_keeps_gradients`, `test_F4_emit_colour_valid_col_guard_and_abstain`, `test_F5_mirror_candidates_radius_filter_before_truncation`, `test_F6_single_border_gate_verdict`, `test_F7_parallel_both_endpoints_and_cocircular_chord_required`, `test_F8_guards_rgb_push_sample`
 - `tests/test_commitC_slot_definitions.py`: `test_F11_lum_path_surface26_is_mean_activity_not_trace`, `test_F11_surface_meta_dims_retired_from_features`, `test_F12_pooled_chroma_both_paths_and_estimator_deleted`
+- `tests/test_commitD_tracked_frames.py`: `test_F15_antipodal_cancellation_abstains_to_radial`, `test_F15_directed_frame_continuous_in_coherence`, `test_F17_frame_prior_blends_and_provenance_reported`, `test_F17_objectness_excludes_dense_samples_on_cluttered_border`, `test_F24_border_gate_hysteresis_band`, `test_drift_cap_stales_teleporting_tracks`
 - `tests/test_dorsal_seam_cut.py`: `test_hinge_link_overrides_seam_cut_for_that_pair_only`, `test_legacy_none_parity`, `test_seam_cut_stops_blind_merge_and_tags_provenance`, `test_seam_cut_validation`, `test_seam_keep_vote_cannot_create_or_remove_links`, `test_singleton_fragment_preserved_only_when_opted_in`, `test_spatial_singleton_fragment_tagged_under_preserve`
 - `tests/test_extended_representations.py`: `test_append_only_old_slots_bit_identical`, `test_boundary_extended_coverage_abstention`, `test_boundary_extended_gabor_tied_to_support`, `test_boundary_extended_log_ratio_scale_invariant`, `test_boundary_extended_valid_col_gates_chroma_slots`, `test_boundary_log_ratio_matched_logopp_units`, `test_chroma_only_vs_lum_only_edge`, `test_chroma_share_material_vs_shadow`, `test_colour_axial_triple_fires_zero_gabor`, `test_colour_centre_surround_gated_by_valid_col`, `test_colour_dab_is_vector_norm_hue_rotation_counts`, `test_colour_edge_sided_contrast_slot60`, `test_colour_slot60_isoluminant_edge_fires`, `test_colour_slot60_lab_fallback_scaled`, `test_curvature_circle_vs_straight_edge`, `test_extended_slot_scale_floors`, `test_gabor_wavelengths_scale_below_r10`, `test_pooled_chroma_orientation_gates_invalid_sites`, `test_structure_annulus_valid_fraction_through_readouts_for`, `test_structure_extended_annulus_valid_fraction_counts_valid`, `test_structure_extended_histograms_sum_to_one`, `test_structure_extended_ring_landmark_floor`, `test_structure_extended_valid_col_gates_chroma_hists`, `test_structure_lum_hist_gates_by_valid`, `test_texture_phase_stripes_vs_ramp`
 - `tests/test_graph_cache.py`: `test_graph_cache_normalizes_strided_pixels`, `test_graph_cache_reuses_identical_pixels_and_invalidates_inputs`, `test_graph_source_identity_ignores_matching_code`

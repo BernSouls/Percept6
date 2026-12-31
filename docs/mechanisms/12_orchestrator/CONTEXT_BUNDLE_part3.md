@@ -1,3 +1,21 @@
+        pts = tuple(tuple(map(float, self._positions2d[t]))
+                    for t in fg_tids if t in self._positions2d)
+        if pts:  # [Part 4] robust belief bbox unconditional
+            # [Build Z4 opt-in] keep only the dominant connected
+            # foreground cluster (stray high-weight background
+            # tracks drop out) and trim the bbox robustly.
+            _live = [t for t in fg_tids if t in self._positions2d]
+            _keep = _robust_fg_keep(
+                pts, float(getattr(self._pm, "support_radius", 0.0)
+                           or 0.0) if self._pm is not None else 0.0)
+            if _keep:
+                fg_tids = [_live[i] for i in _keep]
+                pts = tuple(pts[i] for i in _keep)
+        bbox = None
+        if pts:
+            arr = np.array(pts, float)
+            if len(arr) >= 20:  # [Part 4] percentile trim unconditional
+                _lo = np.percentile(arr, 5, axis=0)
                 _hi = np.percentile(arr, 95, axis=0)
                 bbox = (float(_lo[0]), float(_lo[1]),
                         float(_hi[0]), float(_hi[1]))
@@ -1738,7 +1756,8 @@
                 prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
                 region=_z4reg,
                 support_radius=_pin_sup, coverage_fill=True,
-                interior_map=_imap, ego_sim=_ego_sim)
+                interior_map=_imap, ego_sim=_ego_sim,
+                prev_pm=getattr(self, "_pm", None))
             # [Build Z9 Part 3] mask-gated prompted builds count gated
             _ungated_new = _z4reg is None and not _z4gate
             if pm_new is None and _z4reg is not None:
@@ -1750,7 +1769,8 @@
                     live_ids=set(positions),
                     prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
                     support_radius=_pin_sup, coverage_fill=True,
-                    interior_map=_imap, ego_sim=_ego_sim)
+                    interior_map=_imap, ego_sim=_ego_sim,
+                prev_pm=getattr(self, "_pm", None))
                 _ungated_new = pm_new is not None
             new_map_built = pm_new is not None
             if pm_new is not None:
@@ -2130,20 +2150,3 @@
                                         (getattr(self, "_lk_by_track2d",
                                                  {}) or {}).items()
                                         if _lk in _lab}
-                                    if _mapped:
-                                        self._deform.cut_by_labels(_mapped)
-                                except (TypeError, ValueError,
-                                        KeyError, AttributeError,
-                                        IndexError):
-                                    pass
-                            _pts = [np.array([_now[t] for t in _ids
-                                              if t in _lab
-                                              and _lab[t] == _k]).reshape(-1, 2)
-                                    for _k in (0, 1)]
-                            if all(len(_pp) >= 3 for _pp in _pts):
-                                try:
-                                    _g2d = _partgraph.build_2d(_pts)
-                                except ValueError:
-                                    _g2d = None
-                                self.last_graph_2d = _g2d
-                                if _g2d is not None:

@@ -1,13 +1,13 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: df42a6f6517ff13642e88290725b9fab3a6b95dc  (commit date 2026-12-31)
+HEAD: b350997225380e219ad3c13c2fa30b5bfe3f5b40  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `contracts/__init__.py` (0 lines)
 - `contracts/_text.py` (800 lines)
 - `contracts/concept_graph.py` (269 lines)
-- `contracts/contracts.py` (864 lines)
+- `contracts/contracts.py` (877 lines)
 - `contracts/digests.py` (27 lines)
 - `contracts/geometry_ops.py` (44 lines)
 - `contracts/graded_features.py` (90 lines)
@@ -82,11 +82,11 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 48: `caller:channels_placemap/placemap.py:16`
 - block 49: `caller:channels_placemap/placemap.py:51`
 - block 50: `caller:channels_placemap/placemap_frame.py:3`
-- block 51: `caller:channels_placemap/placemap_frame.py:126`
-- block 52: `caller:channels_placemap/placemap_frame.py:318`
+- block 51: `caller:channels_placemap/placemap_frame.py:142`
+- block 52: `caller:channels_placemap/placemap_frame.py:334`
 - block 53: `caller:channels_placemap/placemap_readouts.py:2`
 - block 54: `caller:channels_placemap/placemap_readouts.py:143`
-- block 55: `caller:channels_placemap/placemap_readouts.py:173`
+- block 55: `caller:channels_placemap/placemap_readouts.py:172`
 - block 56: `caller:channels_placemap/placemap_v2_precompute.py:3`
 - block 57: `caller:channels_placemap/placemap_v2_precompute.py:34`
 - block 58: `caller:channels_placemap/placemap_v2_precompute.py:66`
@@ -1217,7 +1217,7 @@ class ConceptGraph:
 
 ```
 
-### `contracts/contracts.py:1-864`
+### `contracts/contracts.py:1-877`
 
 ```python
 """[M70] Typed immutable contracts: Place, PlaceReadouts, GeometryEdge,
@@ -2015,6 +2015,19 @@ class PlaceMap:
     places: Tuple[Place, ...]
     readouts: Tuple[PlaceReadouts, ...]
     colour_constancy: str = "none"
+    #: [Commit D/F17] frame PROVENANCE report: which estimator produced
+    #: (centroid, extent, seed_orientation) -- "pixel" / "weighted" /
+    #: "graph" / "objectness" / "objectness-graph" ("" = unreported,
+    #: legacy constructions).  Distinct from build_place_map's
+    #: frame_source PARAMETER ("anchors"/"objectness" selector).
+    frame_origin: str = ""
+    #: [Commit D/F17] moment anisotropy of the frame cloud in [0, 1]
+    #: (0 = isotropic: seed orientation is meaningless; -1 = unreported).
+    frame_anisotropy: float = -1.0
+    #: [Commit D/F24] the uniform-border verdict this map was built
+    #: under (hysteresis input for the tracked lane; False = cluttered
+    #: or unreported).
+    border_uniform: bool = False
 
     def __post_init__(self) -> None:
         if self.colour_constancy not in COLOUR_CONSTANCY_MODES:

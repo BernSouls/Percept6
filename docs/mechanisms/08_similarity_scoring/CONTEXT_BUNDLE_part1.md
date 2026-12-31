@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 08_similarity_scoring
 
-HEAD: df42a6f6517ff13642e88290725b9fab3a6b95dc  (commit date 2026-12-31)
+HEAD: b350997225380e219ad3c13c2fa30b5bfe3f5b40  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -65,7 +65,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 38: `ext:contracts/contracts.py:SharedAlignment`
 - block 39: `caller:orchestrator/runner.py:14`
 - block 40: `caller:orchestrator/runner.py:111`
-- block 41: `caller:orchestrator/runner.py:411`
+- block 41: `caller:orchestrator/runner.py:430`
 - block 42: `caller:scripts/build_atoms_fit.py:46`
 - block 43: `caller:scripts/build_atoms_fit.py:483`
 - block 44: `caller:scripts/build_atoms_fit.py:554`

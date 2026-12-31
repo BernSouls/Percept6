@@ -648,7 +648,7 @@ def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.1
     return out, FormCueSummary(**flat, n_texture_order_edges=len(tex)), tuple(tex)
 ```
 
-### `channels_placemap/placemap.py:73-700` — def `build_place_map`
+### `channels_placemap/placemap.py:73-770` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -666,7 +666,11 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     view_input: Optional[frontend.ViewInput] = None,
                     support_radius: Optional[float] = None,
                     coverage_fill: bool = True,  # [Part 4] sole path (param kept for call-site compat; value ignored)
-                    interior_map: Optional[np.ndarray] = None) -> PlaceMap:
+                    interior_map: Optional[np.ndarray] = None,
+                    # [Commit D/F17+F24] tracked-lane inputs (fresh builds
+                    # leave both None -> bit-identical legacy behaviour):
+                    prev_uniform_border: Optional[bool] = None,
+                    frame_prior=None) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Sources are strictly
@@ -778,7 +782,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             raise ValueError("view %r region has no perception anchors"
                              % (view_id,))
     #: [Build A2] mask-free soft figure map (uniform-border gated).
-    fig_map, uniform_border = figure_weight_map(img)
+    #: [Commit D/F24] hysteresis: the tracked lane passes the previous
+    #: map's border_uniform verdict; near-threshold borders keep it.
+    fig_map, uniform_border = figure_weight_map(
+        img, prev_uniform=prev_uniform_border)
 
     def _fig_vals(pts: np.ndarray) -> np.ndarray:
         pts = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
@@ -800,15 +807,25 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     else:
         frame_pts = graph_pts
     pixel_frame = None
+    _frame_origin = "graph"
     if frame_source == "objectness":
-        if len(dense_pts):
-            all_pts = np.vstack([frame_pts, dense_pts])
+        #: [Commit D/F17] background dense `sample` nodes are excluded
+        #: from the frame fallback on cluttered borders: without the
+        #: figure gate to suppress them, whole-frame grid samples vote
+        #: their activity into centroid/extent/seed and steer the
+        #: frame by background texture.  Dense samples vote only on
+        #: uniform borders (where figure weights suppress backdrop).
+        _dense_vote = dense_pts if uniform_border else np.zeros((0, 2))
+        if len(_dense_vote):
+            all_pts = np.vstack([frame_pts, _dense_vote])
             d_acts = np.asarray([max(float(n.activity), 0.0) for n in nodes], dtype=np.float64)
             g_acts = np.ones(len(frame_pts), dtype=np.float64) * (float(d_acts.mean()) if len(d_acts) else 1.0)
             w_obj = np.concatenate([g_acts, d_acts])
+            _frame_origin = "objectness"
         else:
             all_pts = frame_pts
             w_obj = np.ones(len(frame_pts), dtype=np.float64)
+            _frame_origin = "objectness-graph"
         if uniform_border:
             w_obj = w_obj * _fig_vals(all_pts)
         w_sum = float(w_obj.sum())
@@ -832,12 +849,15 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             img, fig_map, uniform_border, region=region)
         if pixel_frame is not None:
             centroid, extent, core_r, seed_orientation = pixel_frame
+            _frame_origin = "pixel"
         else:
             if uniform_border:
                 centroid, extent, core_r = _weighted_object_frame(
                     frame_pts, _fig_vals(frame_pts))
+                _frame_origin = "weighted"
             else:
                 centroid, extent, core_r = object_frame(frame_pts)
+                _frame_origin = "graph"
             seed_orientation = _moment_seed(frame_pts, centroid)
     support_r = SUPPORT_FRAC * extent
     if support_radius is not None:
@@ -849,6 +869,23 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             raise ValueError("support_radius must be finite and > 0, "
                              "got %r" % (support_radius,))
         support_r = _sr_pin
+
+    #: [Commit D/F17] frame anisotropy report: eigenvalue spread of the
+    #: frame cloud's second moment (0 = isotropic cloud, seed axis
+    #: meaningless; ->1 = strongly elongated).  -1 when degenerate.
+    _frame_aniso = -1.0
+    try:
+        _fd = np.asarray(frame_pts, dtype=np.float64) - \
+            np.asarray(centroid, dtype=np.float64)
+        if len(_fd):
+            _mu20 = float(np.mean(_fd[:, 0] ** 2)); _mu02 = float(np.mean(_fd[:, 1] ** 2))
+            _mu11 = float(np.mean(_fd[:, 0] * _fd[:, 1]))
+            _tr_m = _mu20 + _mu02
+            if _tr_m > 1e-12:
+                _frame_aniso = float(min(1.0, math.hypot(_mu20 - _mu02,
+                                                         2.0 * _mu11) / _tr_m))
+    except Exception:
+        _frame_aniso = -1.0
 
     #: [Build C1] rotation-covariant seed orientation (already pixel-moment
     #: when the pixel frame is active, graph-moment otherwise).
@@ -1038,6 +1075,19 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         raise ValueError("view %r has only %d in-core candidates (< %d)"
                          % (view_id, len(cands), PLACE_MIN))
 
+    #: [Commit D/F17] tracked-lane temporal frame prior: (xy (N,2),
+    #: phi (N,)) of the PREVIOUS map's places.  Malformed -> ignored.
+    _prior_xy = _prior_phi = None
+    if frame_prior is not None:
+        try:
+            _pxy = np.asarray(frame_prior[0], dtype=np.float64).reshape(-1, 2)
+            _pph = np.asarray(frame_prior[1], dtype=np.float64).reshape(-1)
+            if len(_pxy) and len(_pxy) == len(_pph) and np.isfinite(_pxy).all() \
+                    and np.isfinite(_pph).all():
+                _prior_xy, _prior_phi = _pxy, _pph
+        except Exception:
+            _prior_xy = _prior_phi = None
+
     # --- non-redundant salience selection ----------------------------------
     #: [Build A2] rotation-covariant deterministic tie-break: identical
     #: salience is ordered by object-centered radius, then angle relative to
@@ -1190,6 +1240,23 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             phi = _directed_frame(x, y, float(centroid[0]),
                                   float(centroid[1]), r_norm=r_norm,
                                   polarity=polarity, coherence=coherence)
+        #: [Commit D/F17] temporal frame prior (tracked lane): blend the
+        #: measured frame with the previous map's frame at the nearest
+        #: prior anchor (within half a support).  Prior weight grows as
+        #: measured coherence falls (0.5*(1-coh)): confident local
+        #: structure wins, weak structure inherits last frame's axis
+        #: instead of jittering.  Antipodal cancellation keeps measured.
+        if _prior_xy is not None:
+            _pd = np.hypot(_prior_xy[:, 0] - x, _prior_xy[:, 1] - y)
+            _pk = int(np.argmin(_pd))
+            if float(_pd[_pk]) <= 0.5 * float(support_r):
+                _coh_c = min(max(float(coherence or 0.0), 0.0), 1.0) \
+                    if coherence is not None else 0.0
+                _w_pr = 0.5 * (1.0 - _coh_c)
+                _vx = (1.0 - _w_pr) * math.cos(phi) + _w_pr * math.cos(float(_prior_phi[_pk]))
+                _vy = (1.0 - _w_pr) * math.sin(phi) + _w_pr * math.sin(float(_prior_phi[_pk]))
+                if math.hypot(_vx, _vy) > 0.05:
+                    phi = math.atan2(_vy, _vx) % TWO_PI
         #: scale-normalized curvature of the supporting structure at the anchor
         #: (mean Hessian principal response x extent; dimensionless, bounded).
         ix = int(round(np.clip(x, 0, gw - 1)))
@@ -1278,10 +1345,13 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     centroid=(float(centroid[0]), float(centroid[1])),
                     extent=extent, support_radius=support_r,
                     places=tuple(places), readouts=tuple(reads),
-                    colour_constancy=effective_constancy)
+                    colour_constancy=effective_constancy,
+                    frame_origin=_frame_origin,
+                    frame_anisotropy=float(_frame_aniso),
+                    border_uniform=bool(uniform_border))
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:297-347` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:320-370` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
@@ -1532,7 +1602,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:778-864` — class `PlaceMap`
+### `contracts/contracts.py:778-877` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1553,6 +1623,19 @@ class PlaceMap:
     places: Tuple[Place, ...]
     readouts: Tuple[PlaceReadouts, ...]
     colour_constancy: str = "none"
+    #: [Commit D/F17] frame PROVENANCE report: which estimator produced
+    #: (centroid, extent, seed_orientation) -- "pixel" / "weighted" /
+    #: "graph" / "objectness" / "objectness-graph" ("" = unreported,
+    #: legacy constructions).  Distinct from build_place_map's
+    #: frame_source PARAMETER ("anchors"/"objectness" selector).
+    frame_origin: str = ""
+    #: [Commit D/F17] moment anisotropy of the frame cloud in [0, 1]
+    #: (0 = isotropic: seed orientation is meaningless; -1 = unreported).
+    frame_anisotropy: float = -1.0
+    #: [Commit D/F24] the uniform-border verdict this map was built
+    #: under (hysteresis input for the tracked lane; False = cluttered
+    #: or unreported).
+    border_uniform: bool = False
 
     def __post_init__(self) -> None:
         if self.colour_constancy not in COLOUR_CONSTANCY_MODES:

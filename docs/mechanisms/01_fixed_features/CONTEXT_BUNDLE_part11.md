@@ -1637,10 +1637,9 @@ from attention_memory.freeze_witnesses import freeze_enc_contrast, freeze_fg_mot
 from attention_memory.provisional_seeds import provisional_seed_points
 ```
 
-### caller `orchestrator/runner.py:183-211` (references `load_view`)
+### caller `orchestrator/runner.py:184-212` (references `load_view`)
 
 ```python
-                      descriptor_version: str = "v1",  # [Part 3] was "v2"
                       prev_geoms: Optional[Mapping[str, Any]] = None,
                       region: Optional[Sequence[float]] = None,
                       support_radius: Optional[float] = None,
@@ -1648,6 +1647,7 @@ from attention_memory.provisional_seeds import provisional_seed_points
                       coverage_fill: bool = True,  # [Part 4] sole path
                       interior_map: Optional[np.ndarray] = None,
                       ego_sim: Any = None,
+                      prev_pm: Any = None,
                       ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
     """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
 
@@ -1661,17 +1661,17 @@ from attention_memory.provisional_seeds import provisional_seed_points
                                     live_ids=live_ids,
                                     support_radius=support_radius,
                                     ego_sim=ego_sim)
-    try:
-        #: [Part 3] fg_mask/gate_candidates_by_fg_mask were v2-only
-        #: placemap params, deleted with v2; candidate isolation is
-        #: now the tracked graph's job (tracked_view_input keep_ids).
-        pm = build_place_map(
-            "unused", view_id=view_id, object_id=object_id,
-            descriptor_version=descriptor_version,
-            view_input=view_input,
+    #: [Commit D/F17+F24] tracked-lane temporal inputs from the
+    #: previous map: per-place frame prior (nearest-anchor blend in
+    #: build_place_map) + border-gate hysteresis verdict.
+    _frame_prior = None
+    _prev_uniform = None
+    if prev_pm is not None:
+        try:
+            _pplaces = list(getattr(prev_pm, "places", ()) or ())
 ```
 
-### caller `orchestrator/runner.py:528-556` (references `coverage`)
+### caller `orchestrator/runner.py:547-575` (references `coverage`)
 
 ```python
         self.last_dorsal_scene = None
@@ -2116,7 +2116,11 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     view_input: Optional[frontend.ViewInput] = None,
                     support_radius: Optional[float] = None,
                     coverage_fill: bool = True,  # [Part 4] sole path (param kept for call-site compat; value ignored)
-                    interior_map: Optional[np.ndarray] = None) -> PlaceMap:
+                    interior_map: Optional[np.ndarray] = None,
+                    # [Commit D/F17+F24] tracked-lane inputs (fresh builds
+                    # leave both None -> bit-identical legacy behaviour):
+                    prev_uniform_border: Optional[bool] = None,
+                    frame_prior=None) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Sources are strictly
@@ -2124,13 +2128,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     with no masks. A caller may supply that snapshot as ``view_input``.
 
     Readout and region options:
-    * ``region`` -- fovea ROI ``(cx, cy, extent)``; only anchors inside it
-      enter candidates and ``object_frame``.
-    * ``pool_mode`` -- "point" (bilinear at the 24 polar sites, default) or
-      "area" (true small box/disk area mean at each site, M5).
 ```
 
-### caller `channels_placemap/placemap.py:144-172` (references `load_view`)
+### caller `channels_placemap/placemap.py:148-176` (references `load_view`)
 
 ```python
     if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
@@ -2164,7 +2164,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _sc_ids, _sc_pts = _sidecar_positions(g)
 ```
 
-### caller `channels_placemap/placemap_frame.py:260-288` (references `load_view`)
+### caller `channels_placemap/placemap_frame.py:276-304` (references `load_view`)
 
 ```python
     ax = np.asarray([a[0] for a in acc_xy])
@@ -2266,7 +2266,7 @@ RGH_FLOOR: float = 0.05
 ISOTROPY_SHRINK: float = 3.0
 ```
 
-### caller `channels_placemap/placemap_v2_precompute.py:164-192` (references `srgb_to_linear`)
+### caller `channels_placemap/placemap_v2_precompute.py:187-215` (references `srgb_to_linear`)
 
 ```python
 
@@ -2300,7 +2300,7 @@ def _snr_valid_mask(grey, rgb=None):
 
 ```
 
-### caller `channels_placemap/placemap_v2_precompute.py:254-282` (references `M_srgb_to_xyz`)
+### caller `channels_placemap/placemap_v2_precompute.py:277-305` (references `M_srgb_to_xyz`)
 
 ```python
     means = border.mean(axis=0)

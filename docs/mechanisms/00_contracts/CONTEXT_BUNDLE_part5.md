@@ -2170,22 +2170,22 @@ import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
 from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _uniform_border_stats
+from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _uniform_border_stats, _border_inlier_frac, _border_mask
 from channels_placemap.placemap_readouts import _sample
 
 
-def figure_weight_map(img: np.ndarray
+def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
                       ) -> Tuple[np.ndarray, bool]:
     """Return ``(weight_map, uniform_border)`` for one RGB view.
 
     The backdrop colour is the per-channel Lab median of the frame border.
-    The border must be UNIFORM (>= 90% of its pixels within 10 delta-E of that
+    The border must be UNIFORM (>= 90% of its pixels within 16 delta-E of that
     median) before any background colour is trusted.  On a uniform border the
     map is a soft ramp in [0, 1] on Lab distance from the backdrop: 0 = the
     backdrop itself, 1 = clearly different (figure/interior).  On a cluttered
 ```
 
-### caller `channels_placemap/placemap_frame.py:126-154` (references `Place`)
+### caller `channels_placemap/placemap_frame.py:142-170` (references `Place`)
 
 ```python
     c = np.sum(pts * wts[:, None], axis=0) / tot
@@ -2219,7 +2219,7 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
     descriptors or edge weights.
 ```
 
-### caller `channels_placemap/placemap_frame.py:318-346` (references `PlaceMap`)
+### caller `channels_placemap/placemap_frame.py:334-362` (references `PlaceMap`)
 
 ```python
         centroid, _extent, core_r = object_frame(frame_pts2)
@@ -2318,41 +2318,41 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
     coherence clears POLARITY_COHERENCE_MIN; low coherence falls back to the
     radial axis; a degenerate radial falls back to polarity, else 0.  Any
     replacement must still return a directed [0, 2*pi) angle -- never mod pi.
-    """
+
 ```
 
-### caller `channels_placemap/placemap_readouts.py:173-201` (references `TWO_PI`)
+### caller `channels_placemap/placemap_readouts.py:172-200` (references `TWO_PI`)
 
 ```python
+    [Commit D/F15] CONTINUOUS coherence-weighted blend (was: hard
+    coherence >= POLARITY_COHERENCE_MIN (~0.30) gate, so a place whose
+    coherence oscillated across 0.30 frame-to-frame flipped its frame
+    between polarity and radial -- a >45deg jump from noise).  Now
+    ``w_pol = coh_w * rad_w`` with smoothstep weights (coherence
+    0.15->0.50 ramp; r_norm RADIAL_BLEND_LO->HI ramp, semantics kept),
+    so the frame moves continuously with both.  ANTIPODAL GUARD: when
+    polarity and radial nearly cancel (resultant < 0.05 -- the sign is
+    genuinely undecidable), the frame ABSTAINS to the rotation-
+    invariant radial instead of trusting atan2 of a near-zero vector.
+    """
+    dx, dy = float(ax) - float(cx), float(ay) - float(cy)
     if dx == 0.0 and dy == 0.0:
         return (float(polarity) % TWO_PI) if polarity is not None else 0.0
     radial = math.atan2(dy, dx) % TWO_PI
-    if (polarity is not None and coherence is not None
-            and coherence >= POLARITY_COHERENCE_MIN):
-        r = float(r_norm)
-        if r <= RADIAL_BLEND_LO:
-            return float(polarity) % TWO_PI
-        if r < RADIAL_BLEND_HI:
-            #: [v2.1] smooth circular blend (atan2 of weighted cos/sin):
-            #: weight_polarity goes 1 -> 0 across [0.06, 0.24].
-            u = (r - RADIAL_BLEND_LO) / (RADIAL_BLEND_HI - RADIAL_BLEND_LO)
-            u = u * u * (3.0 - 2.0 * u)             # smoothstep
-            w = 1.0 - u
-            pol = float(polarity) % TWO_PI
-            vx = w * math.cos(pol) + (1.0 - w) * math.cos(radial)
-            vy = w * math.sin(pol) + (1.0 - w) * math.sin(radial)
-            if math.hypot(vx, vy) > 1e-12:
-                return math.atan2(vy, vx) % TWO_PI
-    return radial
+    if polarity is None:
+        return radial
+    try:
+        _coh = float(coherence) if coherence is not None else 0.0
+    except (TypeError, ValueError):
+        _coh = 0.0
+    if not math.isfinite(_coh):
+        _coh = 0.0
+    _coh = min(max(_coh, 0.0), 1.0)
 
+    def _smooth01(u: float) -> float:
+        u = min(max(float(u), 0.0), 1.0)
+        return u * u * (3.0 - 2.0 * u)
 
-def _box_mean(arr: np.ndarray, ix: int, iy: int) -> float:
-    """Mean of the 3x3 box centred on (ix, iy), edge-clamped -- the light
-    local smoothing [audit 1D] for anchor-point Lab reads."""
-    h, w = arr.shape[:2]
-    x0, x1 = max(int(ix) - 1, 0), min(int(ix) + 2, w)
-    y0, y1 = max(int(iy) - 1, 0), min(int(iy) + 2, h)
-    return float(arr[y0:y1, x0:x1].mean())
 ```
 
 ### caller `channels_placemap/placemap_v2_precompute.py:3-31` (references `COLOUR_CONSTANCY_MODES`)

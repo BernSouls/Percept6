@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: df42a6f6517ff13642e88290725b9fab3a6b95dc  (commit date 2026-12-31)
+HEAD: b350997225380e219ad3c13c2fa30b5bfe3f5b40  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -26,9 +26,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 12: `ext:fixed_features/local_difference.py:POOL_FRAC`
 - block 13: `ext:fixed_features/local_difference.py:SURROUND_FRAC`
 - block 14: `ext:fixed_features/local_difference.py:bank_sigma`
-- block 15: `caller:orchestrator/runner.py:2684`
-- block 16: `caller:orchestrator/runner.py:2756`
-- block 17: `caller:orchestrator/runner.py:2790`
+- block 15: `caller:orchestrator/runner.py:2705`
+- block 16: `caller:orchestrator/runner.py:2777`
+- block 17: `caller:orchestrator/runner.py:2811`
 - block 18: `caller:scripts/inspect_channels.py:1015`
 - block 19: `caller:scripts/inspect_channels.py:1068`
 - block 20: `caller:scripts/eval_figure_iou.py:52`
@@ -882,7 +882,7 @@ def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
 
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:297-347` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:320-370` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
@@ -1155,7 +1155,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
     return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
 ```
 
-### caller `orchestrator/runner.py:2684-2712` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2705-2733` (references `compute_boundary_layers`)
 
 ```python
             _claimed_t.add(tid3)
@@ -1189,7 +1189,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         return freeze_fg_motion_frac(
 ```
 
-### caller `orchestrator/runner.py:2756-2784` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2777-2805` (references `compute_boundary_layers`)
 
 ```python
         # [Part 4] figure gain unconditional; the RW/FB/log-ratio
@@ -1223,7 +1223,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
             a = np.asarray(a)
 ```
 
-### caller `orchestrator/runner.py:2790-2818` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2811-2839` (references `compute_boundary_layers`)
 
 ```python
             return np.clip(np.round(af), 0, 255).astype(np.uint8)
