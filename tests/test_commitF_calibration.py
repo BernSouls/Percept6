@@ -30,16 +30,16 @@ import contracts.contracts as C
 def test_F_scales_refit_values():
     S = C.READOUT_SCALES
     # F11-deferred surface activity slot (was floor literal 0.25):
-    assert S["SURFACE"][26] == pytest.approx(0.2745578779241678, rel=1e-9)
+    assert S["SURFACE"][26] == pytest.approx(0.2733153610977179, rel=1e-9)
     # F14-stale boundary sectors (were fit pre-rescaling, ~4.6x low):
-    assert S["BOUNDARY"][0] == pytest.approx(14.05217244830388, rel=1e-9)
+    assert S["BOUNDARY"][0] == pytest.approx(13.273838537465773, rel=1e-9)
     assert abs(S["BOUNDARY"][0] - 3.0225) > 1.0
     # [1D.4] hand-set placeholders replaced by measured SDs:
-    assert S["BOUNDARY"][47] == pytest.approx(1.3521258224850339, rel=1e-9)
-    assert S["STRUCTURE"][28] == pytest.approx(6.997429531281655, rel=1e-9)
+    assert S["BOUNDARY"][47] == pytest.approx(1.352043248717239, rel=1e-9)
+    assert S["STRUCTURE"][28] == pytest.approx(6.99725059440936, rel=1e-9)
     assert S["STRUCTURE"][28] != 3.0
-    assert S["STRUCTURE"][8] == pytest.approx(0.3237111412951016, rel=1e-9)
-    assert S["COLOUR"][60] == pytest.approx(0.1597388584654014, rel=1e-9)
+    assert S["STRUCTURE"][8] == pytest.approx(0.321381836593798, rel=1e-9)
+    assert S["COLOUR"][60] == pytest.approx(0.15759701838998544, rel=1e-9)
     # floored slots stay at their physical floors:
     assert S["STRUCTURE"][27] == pytest.approx(0.25)
     assert S["BOUNDARY"][26] == pytest.approx(0.50)
@@ -47,13 +47,13 @@ def test_F_scales_refit_values():
 
 def test_F_temperatures_refit_values():
     assert C.READOUT_TEMPERATURE["BOUNDARY"] == \
-        pytest.approx(0.15385309059194907, rel=1e-9)
+        pytest.approx(0.17901050267362606, rel=1e-9)
     assert C.READOUT_TEMPERATURE["COLOUR"] == \
-        pytest.approx(0.15216592478002733, rel=1e-9)
+        pytest.approx(0.1546289687832384, rel=1e-9)
     assert C.READOUT_TEMPERATURE["SURFACE"] == \
-        pytest.approx(0.2707661400480721, rel=1e-9)
+        pytest.approx(0.2819568149177333, rel=1e-9)
     assert C.READOUT_TEMPERATURE["STRUCTURE"] == \
-        pytest.approx(0.10443877272193874, rel=1e-9)
+        pytest.approx(0.10430189379913782, rel=1e-9)
 
 
 def test_F_scale_table_invariants():

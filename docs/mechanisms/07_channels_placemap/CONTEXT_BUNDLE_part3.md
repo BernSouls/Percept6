@@ -2211,7 +2211,7 @@ CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__
 COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
 ```
 
-### `contracts/contracts.py:614-660` — class `ChannelGeometry`
+### `contracts/contracts.py:619-665` — class `ChannelGeometry`
 
 ```python
 class ChannelGeometry:
@@ -2263,7 +2263,7 @@ class ChannelGeometry:
                    edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
 ```
 
-### `contracts/contracts.py:560-610` — class `GeometryEdge`
+### `contracts/contracts.py:565-615` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
