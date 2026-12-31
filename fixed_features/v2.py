@@ -38,6 +38,16 @@ _TEXTURE_BOUNDARY_SPEC = {
 #: two roles are described by the same declaration and a slot cannot drift between them.
 _COLOR_BOUNDARY_SPEC = {
     s.name: s for s in POPULATION_SLOTS["COLOR_BOUNDARY"]}
+#: [B5] the BORDER_OWNERSHIP unit table, same by-name lookup: the emitter's
+#: bins are quantise()d through these specs so the lookup key and the graded
+#: population name the same six measurements (incl. the owner vector).
+_BORDER_OWNERSHIP_SPEC = {
+    s.name: s for s in POPULATION_SLOTS["BORDER_OWNERSHIP"]}
+
+#: [B5] below this |enclosure| the calibrated owner_prob carries no
+#: information (sigmoid of ~the intercept alone), so z falls back to
+#: |signed| instead of routing the near-constant probability.
+_BO_ENCLOSURE_EPS = 1e-6
 
 #: [M57 / B3.3] THE TEXTURE DIVERGENCE FLOORS.  How far apart two flanks of the SAME texture
 #: measure -- 6 degrees of axial orientation and a quarter of an octave of dominant spatial
@@ -218,8 +228,9 @@ class BorderOwnershipLens(HigherLens):
     """B.6 [FIX v2] — V2 figure-ground as a PER-BOUNDARY-POINT FIELD.
 
     Emits ONE BORDER_OWNERSHIP detection per sampled boundary vertex.
-    Signature (arity 4, linear):
-        (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin)
+    Signature (arity 6, linear) [B5]:
+        (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin,
+         owner_nx_bin, owner_ny_bin)
     `alpha` is the live region anchor `a`; rho carries entity/neighbour/vertex.
 
     Field length <= BO_FIELD_SAMPLE_COUNT per boundary. Open AND closed arcs
@@ -292,23 +303,38 @@ class BorderOwnershipLens(HigherLens):
             #: _graph_flags and projections stay below the 0.15 gates.
             _sgn = (0.0 if signed == 0.0
                     else (1.0 if signed > 0 else -1.0))
+            # [B5] the bins are quantise()d through the class' unit table and
+            # the graded population carries the SAME six continuous values,
+            # so lookup key and population name one measurement set --
+            # including the owner vector the population used to drop.
+            # Guard: signed == 0.0 keeps slots[3] (the strength bin) at 0.0,
+            # because strength stays |signed|-based; the calibrated
+            # owner_prob routes to z only (below), never into slot 3.
+            _owner = (_sgn * float(_nrm[0]), _sgn * float(_nrm[1]))
+            _bo_spec = _BORDER_OWNERSHIP_SPEC
             slots = (
-                float(_q_unsigned(float(r["arc"]), 1.0 / 8.0, max_bins=7)),
-                float(_q_signed(signed, max_bins=8)),
-                float(_q_signed(float(r["curvature"]), max_bins=8)),
-                float(_q_unsigned(float(r["strength"]), 1.0 / 8.0,
-                                  max_bins=7)),
-                float(_q_signed(_sgn * float(_nrm[0]), max_bins=8)),
-                float(_q_signed(_sgn * float(_nrm[1]), max_bins=8)),
+                float(quantise(_bo_spec["arc"], float(r["arc"]))),
+                float(quantise(_bo_spec["signed_dir"], signed)),
+                float(quantise(_bo_spec["curvature"],
+                               float(r["curvature"]))),
+                float(quantise(_bo_spec["strength"],
+                               float(r["strength"]))),
+                float(quantise(_bo_spec["owner_nx"], _owner[0])),
+                float(quantise(_bo_spec["owner_ny"], _owner[1])),
             )
-            # [GRADED POPULATION] The CONTINUOUS ownership measurements: the
-            # arc position, the SIGNED ownership direction, the signed
-            # curvature and the confidence. The bins stay the lookup key; the
-            # activity vector carries the sub-bin position the bin drops.
             _bo_pop = population_from_values(
                 "BORDER_OWNERSHIP",
                 (float(r["arc"]), signed, float(r["curvature"]),
-                 float(r["strength"])))
+                 float(r["strength"]), _owner[0], _owner[1]))
+            # [B5] z is the CALIBRATED confidence: owner_prob (fitted on
+            # |enclosure|) when the enclosure cue actually measured
+            # something; |signed| when it did not (~0 enclosure, where
+            # owner_prob is just sigmoid(intercept), a constant).
+            _enc = abs(float(r.get("enclosure", 0.0)))
+            _op = r.get("owner_prob")
+            _z_conf = (float(_op) if (_op is not None
+                                      and _enc > _BO_ENCLOSURE_EPS)
+                       else abs(signed))
             rho: Tuple[Tuple[str, Any, int, str], ...] = (
                 ("entity", r["alpha"], 0, "+"),
                 ("vertex", int(r["vertex"]), 0, "+"),
@@ -325,7 +351,7 @@ class BorderOwnershipLens(HigherLens):
                     quantized=slots,
                     population=_bo_pop,
                 ),
-                alpha=r["alpha"], z=min(1.0, max(0.0, float(r["strength"]))), t=t, rho=rho,
+                alpha=r["alpha"], z=min(1.0, max(0.0, _z_conf)), t=t, rho=rho,
             ))
         self._candidates_evaluated += len(records)
         return emitted

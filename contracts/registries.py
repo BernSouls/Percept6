@@ -139,7 +139,11 @@ CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
     # range would under-penalize opposite angles.
     #
     # [B6 FIX v2 / ROUND 10 C] BorderOwnership: PER-FRAGMENT signed direction.
-    # Arity 4: (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin).
+    # Arity 6: (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin,
+    # owner_nx_bin, owner_ny_bin).  [B5] the owner-direction unit vector
+    # (slots 4-5, appended by the emitter long ago) is now REGISTERED like
+    # every other slot: registry, population layout and axes all declare
+    # the same six slots the emitter quantises.
     # Slot 1 is a SIGNED LINEAR scalar, NOT circular: + means the owner (figure)
     # is on the LEFT of the fragment's TRAVEL direction, magnitude is the
     # confidence, near zero is ambiguous. Slot 2 is signed linear too; no slot
@@ -147,7 +151,7 @@ CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
     # member), so a boundary is a field of fragments. The population axis for
     # slot 1 is therefore linear (see POPULATION_AXES derivation below), and
     # every reader uses the same signed convention.
-    "BORDER_OWNERSHIP": (8.0, 8.0, 8.0, 8.0),
+    "BORDER_OWNERSHIP": (8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
     # [Stage 3] ContourFragment: Pasupathy & Connor object-centred polar
     # fragment. Arity 4: (kappa_bin 0..8, theta_bin 0..23 circular, r_bin 0..7,
     # tangent_vs_radial_bin 0..7). Slot 1 is the polar angle on a 24-cycle, so
@@ -731,12 +735,17 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("strength", "endstop_strength", 0.0, 1.0, 8),
     ),
     # BORDER_OWNERSHIP (lenses/v2.py, the fragment path): the arc position,
-    # the SIGNED ownership direction, the signed curvature and the strength.
+    # the SIGNED ownership direction, the signed curvature, the strength and
+    # [B5] the owner-direction unit vector (sign(signed) * left-normal), whose
+    # components occupy slots 4-5 -- declared here so the graded population
+    # and the axes carry the same six measurements the bins quantise.
     "BORDER_OWNERSHIP": (
         _slot("arc", "arc_fraction", 0.0, 1.0, 8),
         _slot("signed_dir", "signed_direction", -1.0, 1.0, 8),
         _slot("curvature", "signed_curvature", -1.0, 1.0, 8),
         _slot("strength", "confidence", 0.0, 1.0, 8),
+        _slot("owner_nx", "owner_direction_x", -1.0, 1.0, 8),
+        _slot("owner_ny", "owner_direction_y", -1.0, 1.0, 8),
     ),
     # TEXTURE_BOUNDARY (lenses/v2.py, the FIELD arm -- the live one): the
     # arc position, the AXIAL orientation difference (24, circular over pi),
