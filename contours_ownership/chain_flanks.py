@@ -70,7 +70,11 @@ def _tb_cache_key(lum_plane: np.ndarray, image_shape: Tuple[int, int],
     arr = np.asarray(lum_plane)
     import hashlib as _hashlib
     digest = _hashlib.blake2b(arr.tobytes(), digest_size=16).digest()
-    return ((arr.shape, arr.dtype.str, float(wavelength_px)), digest)
+    # [A1/CO-R4] image_shape keys the cache too: _tb_bank builds the
+    # Gabor bank from _front_end_scale(image_shape), so identical
+    # plane bytes under a different declared shape must not collide.
+    return ((arr.shape, arr.dtype.str, float(wavelength_px),
+             tuple(image_shape)), digest)
 
 # perpendicular offset as a multiple of the median wavelength. Using the
 # wavelength keeps the flank separation matched to the contour's own scale
