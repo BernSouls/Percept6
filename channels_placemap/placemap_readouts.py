@@ -14,6 +14,7 @@ import numpy as np
 import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
+from contracts.registries import ABSENT
 from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
 from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, _snr_valid_mask
 #: [Commit G2/F33] shared Di Zenzo tail (channels_placemap/geometry.py)
@@ -1451,7 +1452,12 @@ def _graph_flags(g, near_ids: Sequence[int], *,
                 #: [Commit E/F21] owner-direction vector (quantized
                 #: slots [4]/[5], 8-bin signed; absent on legacy
                 #: 4-slot signatures -> contributes nothing).
-                if len(q) >= 6:
+                #: [B3/FF-8] ABSENT owner slots (signed == 0.0: no
+                #: owner side) contribute NOTHING -- neither value nor
+                #: vec_w; decoding the -1e9 sentinel would poison the
+                #: mean by ~1e8 * strength.
+                if (len(q) >= 6 and float(q[4]) != ABSENT
+                        and float(q[5]) != ABSENT):
                     counts["bo_vx"] += (((float(q[4]) + 0.5) / 8.0
                                          * 2.0 - 1.0) * strength)
                     counts["bo_vy"] += (((float(q[5]) + 0.5) / 8.0

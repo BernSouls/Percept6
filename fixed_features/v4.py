@@ -293,16 +293,27 @@ def _surface_population(
         # [U22] the ownership's sign is its NAMED axis, not its position.
         grad_side_vec = (population_slot_vector(bo_pop, "BORDER_OWNERSHIP",
                                                 "signed_dir") or None)
-    grad_mag_vec = _vec("grad_mag", grad_strength)
-    if not grad_mag_vec:
-        return ()
-    if grad_side_vec is None or len(grad_side_vec) != side_axis.n_bins:
-        # no graded ownership vector: fall back to the signed direction the
-        # bin names (the ONLY reading available in that case)
-        signed = (float(grad_side_bin) + 0.5) / 4.0 - 1.0
-        grad_side_vec = _vec("grad_side", (signed + 1.0) / 2.0)
-    if not grad_side_vec or len(grad_side_vec) != side_axis.n_bins:
-        return ()
+    # [B3/FF-3] no ownership field measured (best_bo None): the grad
+    # axes ABSTAIN (flat uniform), never a fabricated zero-strength peak.
+    if best_bo is None:
+        grad_mag_vec = _absent_vec("grad_mag")
+        grad_side_vec = _absent_vec("grad_side")
+        if not grad_mag_vec or not grad_side_vec:
+            return ()
+    else:
+        grad_mag_vec = _vec("grad_mag", grad_strength)
+        if not grad_mag_vec:
+            return ()
+        if grad_side_vec is None or len(grad_side_vec) != side_axis.n_bins:
+            # no graded ownership vector: fall back to the signed direction
+            # the bin names -- unless the bin itself abstains [B3/FF-3].
+            if is_absent(grad_side_bin):
+                grad_side_vec = _absent_vec("grad_side")
+            else:
+                signed = (float(grad_side_bin) + 0.5) / 4.0 - 1.0
+                grad_side_vec = _vec("grad_side", (signed + 1.0) / 2.0)
+        if not grad_side_vec or len(grad_side_vec) != side_axis.n_bins:
+            return ()
 
     # Assembled in the registry's CURRENT slot order, from vectors addressed
     # by NAME -- so the tuple a reader zips with `slot_axes` is always the
@@ -762,11 +773,16 @@ class SurfaceLens(HigherLens):
         -- that fallback is what keeps a field region emittable without the
         segmenter's region descriptors.
         """
-        curvs = [
-            slot_value(d.sigma, "BORDER_OWNERSHIP", "curvature", default=0.0)
-            for d in bo_field
-            if len(d.sigma.quantized) >= 4
-        ]
+        # [B3/FF-3] ABSENT curvatures never enter the spread: a -1e9
+        # sentinel in the mean/variance would saturate shape_bin.
+        curvs = []
+        for d in bo_field:
+            if len(d.sigma.quantized) < 4:
+                continue
+            _c = slot_value(d.sigma, "BORDER_OWNERSHIP", "curvature",
+                            default=0.0)
+            if not is_absent(_c):
+                curvs.append(_c)
         shape_bin = 0.0
         shape_c = 0.0
         if curvs:
@@ -912,7 +928,9 @@ class SurfaceLens(HigherLens):
             key=lambda d: slot_value(d.sigma, "BORDER_OWNERSHIP", "strength",
                                      default=-1.0),
         ) if bo_field else None
-        grad_mag_bin, grad_side = 0.0, 0.0
+        # [B3/FF-3] no ownership field measured -> ABSENT grad axes,
+        # never a fabricated bin-0 gradient.
+        grad_mag_bin, grad_side = float(ABSENT), float(ABSENT)
         if best is not None and len(best.sigma.quantized) >= 4:
             grad_side = slot_value(best.sigma, "BORDER_OWNERSHIP", "signed_dir",
                                    default=0.0)
@@ -938,8 +956,12 @@ class SurfaceLens(HigherLens):
             float(ABSENT) if is_absent(sat)
             else float(_level_bin(_SURFACE_SPEC["sat"], sat)),
             float(quantise(_SURFACE_SPEC["tex"], float(tex or 0.0))),
-            float(_level_bin(_SURFACE_SPEC["grad_mag"], grad_mag_bin)),
-            float(_level_bin(_SURFACE_SPEC["grad_side"], grad_side)),
+            # [B3/FF-3] ABSENT written through, never fed to
+            # _level_bin (quantise does not check is_absent).
+            float(ABSENT) if is_absent(grad_mag_bin)
+            else float(_level_bin(_SURFACE_SPEC["grad_mag"], grad_mag_bin)),
+            float(ABSENT) if is_absent(grad_side)
+            else float(_level_bin(_SURFACE_SPEC["grad_side"], grad_side)),
         )
 
         # [GRADED POPULATION] The CONTINUOUS material measurements of the

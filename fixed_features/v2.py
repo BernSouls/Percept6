@@ -309,44 +309,39 @@ class BorderOwnershipLens(HigherLens):
             #: tanh of a zero turn) has NO owner side -- emit the zero
             #: vector, never a full-strength +normal.  _q_signed(0)
             #: decodes to +0.125/component (8-bin centres cannot hit
-            #: exact 0); strength=|signed|=0 weights it to nothing in
-            #: _graph_flags and projections stay below the 0.15 gates.
+            #: exact 0).  [B3/FF-8] slots 4/5 carry ABSENT here
+            #: (structural abstention); the graded axes carry None.
+            # [B3/FF-8] signed == 0.0 -> ABSENT owner vector (slots
+            # 4/5): there is NO owner side, and the legacy (0,0)
+            # quantised to bin 4/4 (a +45 deg decode of +0.125 per
+            # component) whose only silence mechanism was the
+            # strength==|signed|==0.0 weight.  ABSENT makes the
+            # abstention structural in the signature itself.
             _sgn = (0.0 if signed == 0.0
                     else (1.0 if signed > 0 else -1.0))
             # [B5] the bins are quantise()d through the class' unit table and
             # the graded population carries the SAME six continuous values,
             # so lookup key and population name one measurement set --
             # including the owner vector the population used to drop.
-            # Guard: signed == 0.0 keeps slots[3] (the strength bin) at 0.0,
-            # because strength stays |signed|-based; the calibrated
-            # owner_prob routes to z only (below), never into slot 3.
+            # [B3/CO-R2] CHOICE: slot 3 (strength bin) and the graded
+            # strength value both read _z_conf -- the ENCLOSURE-GATED
+            # calibrated confidence (owner_prob when |enclosure| >
+            # _BO_ENCLOSURE_EPS and finite, else |signed|).  r["strength"]
+            # is |signed| (fragment_ownership:865), so the ungated
+            # reading is unchanged; the gated reading now agrees with
+            # detection z instead of leaving the calibration z-only.
+            # NEVER raw owner_prob into slot 3.
             _owner = (_sgn * float(_nrm[0]), _sgn * float(_nrm[1]))
             _bo_spec = _BORDER_OWNERSHIP_SPEC
-            slots = (
-                float(quantise(_bo_spec["arc"], float(r["arc"]))),
-                float(quantise(_bo_spec["signed_dir"], signed)),
-                # [B6b] an abstained curvature carries ABSENT, never a
-                # fabricated centre bin and never a float(None) crash.
-                float(ABSENT) if _curv is None else float(
-                    quantise(_bo_spec["curvature"], float(_curv))),
-                float(quantise(_bo_spec["strength"],
-                               float(r["strength"]))),
-                float(quantise(_bo_spec["owner_nx"], _owner[0])),
-                float(quantise(_bo_spec["owner_ny"], _owner[1])),
-            )
-            _bo_pop = population_from_values(
-                "BORDER_OWNERSHIP",
-                (float(r["arc"]), signed, _curv,
-                 float(r["strength"]), _owner[0], _owner[1]))
-            # [B5] z is the CALIBRATED confidence: owner_prob (fitted on
-            # |enclosure|) when the enclosure cue actually measured
+            # [B3/CO-R2] enclosure-gated calibrated confidence, hoisted
+            # BEFORE the slots so slot 3 can bin it.  [B5] owner_prob
+            # (fitted on |enclosure|) when the enclosure cue measured
             # something; |signed| when it did not (~0 enclosure, where
             # owner_prob is just sigmoid(intercept), a constant).
             _enc = abs(float(r.get("enclosure", 0.0)))
             _op = r.get("owner_prob")
-            # [A7/FF-22a] finite-guard the calibrated confidence
-            # BEFORE any min/max downstream: a NaN owner_prob must
-            # fall back to |signed|, never propagate.
+            # [A7/FF-22a] finite-guard BEFORE any binning/min/max: a NaN
+            # owner_prob falls back to |signed|, never propagates.
             _z_conf = abs(signed)
             if _op is not None and _enc > _BO_ENCLOSURE_EPS:
                 try:
@@ -355,6 +350,29 @@ class BorderOwnershipLens(HigherLens):
                     _op_f = float("nan")
                 if math.isfinite(_op_f):
                     _z_conf = _op_f
+            slots = (
+                float(quantise(_bo_spec["arc"], float(r["arc"]))),
+                float(quantise(_bo_spec["signed_dir"], signed)),
+                # [B6b] an abstained curvature carries ABSENT, never a
+                # fabricated centre bin and never a float(None) crash.
+                float(ABSENT) if _curv is None else float(
+                    quantise(_bo_spec["curvature"], float(_curv))),
+                # [B3/CO-R2] bins the enclosure-gated _z_conf (== |
+                # signed| ungated, so only gated reads move).
+                float(quantise(_bo_spec["strength"], _z_conf)),
+                # [B3/FF-8] ABSENT on signed == 0.0 (see above);
+                # the graded axes carry None below.
+                float(ABSENT) if signed == 0.0 else float(
+                    quantise(_bo_spec["owner_nx"], _owner[0])),
+                float(ABSENT) if signed == 0.0 else float(
+                    quantise(_bo_spec["owner_ny"], _owner[1])),
+            )
+            # [B3/FF-8] population also abstains on signed == 0.0:
+            # per-slot None (never a manufactured (0,0) vector).
+            _bo_vals = (float(r["arc"]), signed, _curv, _z_conf,
+                        None if signed == 0.0 else _owner[0],
+                        None if signed == 0.0 else _owner[1])
+            _bo_pop = population_from_values("BORDER_OWNERSHIP", _bo_vals)
             rho: Tuple[Tuple[str, Any, int, str], ...] = (
                 ("entity", r["alpha"], 0, "+"),
                 ("vertex", int(r["vertex"]), 0, "+"),
