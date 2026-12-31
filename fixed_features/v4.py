@@ -1517,9 +1517,15 @@ class CurveComplexLens(HigherLens):
             # Spatial extent: normalised span of the component's anchors.
             _pts: List[Tuple[float, float]] = []
             for a in footprint:
-                p = anchor_positions.get(a) if anchor_positions else None
-                if p is not None and len(p) >= 2:
-                    _pts.append((float(p[0]), float(p[1])))
+                # [B1/FF-1] footprint anchors are rho ROLE tuples while
+                # the position map is keyed by anchor id: try the raw
+                # key, then the unwrapped member anchor (the raw
+                # .get(tuple) always missed -> extent was always 0).
+                _q = (_xy(anchor_positions, a)
+                      or _xy(anchor_positions, _member_anchor(a))) \
+                    if anchor_positions else None
+                if _q is not None:
+                    _pts.append(_q)
             if len(_pts) >= 2:
                 _span = max(
                     math.hypot(pa[0] - pb[0], pa[1] - pb[1])

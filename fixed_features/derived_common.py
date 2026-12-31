@@ -1065,7 +1065,21 @@ def sample_curvature_profile(contour_det, anchor_positions, n=5):
     arc-length resampled to n points (menger curvature at interior points).
     """
     anchors = _extract_member_anchors(contour_det)
-    pts = [anchor_positions[a] for a in anchors if a in anchor_positions]
+    # [B1/FF-1] role-tuple anchors vs id-keyed map: fall back to the
+    # unwrapped member anchor (same rule as v4._member_anchor,
+    # replicated here to avoid the v4<->derived_common cycle).
+    def _unwrap(_a):
+        if (isinstance(_a, tuple) and len(_a) == 4
+                and isinstance(_a[0], int) and isinstance(_a[1], int)
+                and isinstance(_a[2], int)):
+            return _a[0]
+        return _a
+    pts = []
+    for _a in anchors:
+        if _a in anchor_positions:
+            pts.append(anchor_positions[_a])
+        elif _unwrap(_a) in anchor_positions:
+            pts.append(anchor_positions[_unwrap(_a)])
     if len(pts) < 3:
         return np.zeros(n, dtype=np.float32)
     cum = [0.0]

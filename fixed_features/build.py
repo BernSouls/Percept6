@@ -301,7 +301,11 @@ def build_graph(image: np.ndarray, name: str = "",
                     out = host._run_higher_lens(
                         lens_name, t, cg, None,
                         (binder_positions if lens_name == "Junction"
-                         else (_merged_positions() if lens_name == "Contour"
+                         # [B1/FF-1] CurveComplex reads the same merged
+                         # map as Contour: its member/footprint anchors
+                         # are tier-registered CONTOUR_PEAK anchors that
+                         # the step map alone does not carry.
+                         else (_merged_positions() if lens_name in ("Contour", "CurveComplex")
                                else anchor_positions)),
                         by_k, extraction_scale, obs)
                     out = (out if not _HIGHER_LENS_OUTPUT_SORTED[lens_name]
