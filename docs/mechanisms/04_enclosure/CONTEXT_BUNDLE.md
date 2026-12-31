@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: 467b0f03bfedc7c7e66d463e07b2d0cd17d61bec  (commit date 2026-12-31)
+HEAD: 4af05381bd523c177ef3263281707191966553d9  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -1005,67 +1005,67 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
             "by": np.asarray(opp[..., 2], dtype=np.float64)}
 ```
 
-### `contracts/_text.py:796-796` — const `INTERIOR_CHROMA_BARRIER`
+### `contracts/_text.py:800-800` — const `INTERIOR_CHROMA_BARRIER`
 
 ```python
 INTERIOR_CHROMA_BARRIER: bool = os.environ.get("INTERIOR_CHROMA_BARRIER", "1") != "0"
 ```
 
-### `contracts/_text.py:794-794` — const `INTERIOR_EDGE_ABS_MIN`
+### `contracts/_text.py:798-798` — const `INTERIOR_EDGE_ABS_MIN`
 
 ```python
 INTERIOR_EDGE_ABS_MIN: float = float(os.environ.get("INTERIOR_EDGE_ABS_MIN", "%.10f" % (0.5 / 255.0)))
 ```
 
-### `contracts/_text.py:507-507` — const `INTERIOR_EDGE_FLOOR_PCT`
+### `contracts/_text.py:511-511` — const `INTERIOR_EDGE_FLOOR_PCT`
 
 ```python
 INTERIOR_EDGE_FLOOR_PCT: float = 95.0
 ```
 
-### `contracts/_text.py:509-509` — const `INTERIOR_EDGE_NOISE_K`
+### `contracts/_text.py:513-513` — const `INTERIOR_EDGE_NOISE_K`
 
 ```python
 INTERIOR_EDGE_NOISE_K: float = 2.0
 ```
 
-### `contracts/_text.py:497-497` — const `INTERIOR_EDGE_PENALTY`
+### `contracts/_text.py:501-501` — const `INTERIOR_EDGE_PENALTY`
 
 ```python
 INTERIOR_EDGE_PENALTY: float = 6.0
 ```
 
-### `contracts/_text.py:511-511` — const `INTERIOR_EDGE_SCALE_PCT`
+### `contracts/_text.py:515-515` — const `INTERIOR_EDGE_SCALE_PCT`
 
 ```python
 INTERIOR_EDGE_SCALE_PCT: float = 90.0
 ```
 
-### `contracts/_text.py:499-499` — const `INTERIOR_ENCLOSURE_SCALE`
+### `contracts/_text.py:503-503` — const `INTERIOR_ENCLOSURE_SCALE`
 
 ```python
 INTERIOR_ENCLOSURE_SCALE: float = 3.0
 ```
 
-### `contracts/_text.py:505-505` — const `INTERIOR_FIELD_CACHE_SIZE`
+### `contracts/_text.py:509-509` — const `INTERIOR_FIELD_CACHE_SIZE`
 
 ```python
 INTERIOR_FIELD_CACHE_SIZE: int = 8
 ```
 
-### `contracts/_text.py:503-503` — const `INTERIOR_PROBE_PX`
+### `contracts/_text.py:507-507` — const `INTERIOR_PROBE_PX`
 
 ```python
 INTERIOR_PROBE_PX: float = 3.0
 ```
 
-### `contracts/_text.py:424-424` — const `INTERIOR_TEXTURE_BARRIER`
+### `contracts/_text.py:428-428` — const `INTERIOR_TEXTURE_BARRIER`
 
 ```python
 INTERIOR_TEXTURE_BARRIER = True
 ```
 
-### `contracts/_text.py:501-501` — const `INTERIOR_WORK_SIZE`
+### `contracts/_text.py:505-505` — const `INTERIOR_WORK_SIZE`
 
 ```python
 INTERIOR_WORK_SIZE: int = 64

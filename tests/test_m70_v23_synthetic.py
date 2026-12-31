@@ -89,7 +89,7 @@ def test_block_a_fitted_scale_literals_survive_floor_application():
     assert C.READOUT_SCALES["SURFACE"][30] == pytest.approx(69.11603790772917)
     assert C.READOUT_SCALES["SURFACE"][31] == pytest.approx(0.8209204110176397)
     assert C.READOUT_SCALES["SURFACE"][32] == pytest.approx(0.5492432704196468)
-    src = (ROOT / "mechanisms" / "contracts" / "contracts.py").read_text(
+    src = (ROOT / "contracts" / "contracts.py").read_text(
         encoding="utf-8")
     assert "_vals[_slot] = max(float(_vals[_slot]), float(_floor))" in src
     assert "must be finite > 0" in src
@@ -239,7 +239,7 @@ def test_block_f_unpruned_proposals_reach_per_channel_diagnostic(monkeypatch):
     res2 = COR.match_pair(pa, pb, vote_mode="per_channel")
     assert res2["channel_votes"]
     assert 0.0 <= res2["vote_conflict"] <= 1.0
-    src = (ROOT / "mechanisms" / "similarity_scoring" / "correspondence.py").read_text(
+    src = (ROOT / "similarity_scoring" / "correspondence.py").read_text(
         encoding="utf-8")
     assert "all_prop = list(prop)" in src
     assert "cells_all_ch" in src

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 467b0f03bfedc7c7e66d463e07b2d0cd17d61bec  (commit date 2026-12-31)
+HEAD: 4af05381bd523c177ef3263281707191966553d9  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -983,7 +983,7 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
             "by": np.asarray(opp[..., 2], dtype=np.float64)}
 ```
 
-### `contracts/_text.py:304-304` — const `DENSE_NORMALISER`
+### `contracts/_text.py:308-308` — const `DENSE_NORMALISER`
 
 ```python
 DENSE_NORMALISER: str = "local"

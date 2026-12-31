@@ -522,7 +522,7 @@ def test_coarse_gate_ties_are_deterministic():
 def test_every_m70_module_is_covered_by_the_code_digest(tmp_path):
     pkg = tmp_path / "m70"
     pkg.mkdir()
-    src = Path(__file__).resolve().parents[1] / "mechanisms" / "similarity_scoring"
+    src = Path(__file__).resolve().parents[1] / "similarity_scoring"
     for f in src.glob("*.py"):
         shutil.copyfile(f, pkg / f.name)
     assert "variable_similarity.py" in [p.name for p in pkg.glob("*.py")]

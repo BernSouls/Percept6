@@ -1,13 +1,13 @@
 # CONTEXT BUNDLE — 02_contours_ownership
 
-HEAD: 467b0f03bfedc7c7e66d463e07b2d0cd17d61bec  (commit date 2026-12-31)
+HEAD: 4af05381bd523c177ef3263281707191966553d9  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `contours_ownership/__init__.py` (0 lines)
 - `contours_ownership/chain_flanks.py` (595 lines)
 - `contours_ownership/chain_formation.py` (2708 lines)
-- `contours_ownership/chain_polylines.py` (611 lines)
+- `contours_ownership/chain_polylines.py` (613 lines)
 - `contours_ownership/complex_links.py` (203 lines)
 - `contours_ownership/contour_field.py` (1926 lines)
 - `contours_ownership/contour_peak.py` (409 lines)

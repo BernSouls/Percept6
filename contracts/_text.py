@@ -48,7 +48,11 @@ ORIENTATION_SEGMENT_N_POS = 8
 
 ORIENTATION_SEGMENT_MIN_POLYLINE = 12
 
-CHAIN_MIN_POLYLINE = 8
+#: [Commit G] single source for the chain-polyline minimum (was 8
+#: here vs a live local 3 in contours_ownership.chain_polylines;
+#: the _text value had no readers). 3 is the minimum carrying a
+#: non-degenerate turn angle at the middle vertex.
+CHAIN_MIN_POLYLINE = 3
 
 T_JUNCTION_MAX_GAP = 6.0
 

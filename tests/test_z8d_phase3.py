@@ -323,9 +323,9 @@ def test_p1_guardrail_lines_untouched():
     calibration stay verbatim (do-not-touch pins)."""
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
-    cons = (root / "mechanisms" / "consensus" / "consensus.py").read_text()
+    cons = (root / "consensus" / "consensus.py").read_text()
     assert "np.where(both_achroma, 0.0, part1)" in cons
-    contracts = (root / "mechanisms" / "contracts" / "contracts.py").read_text()
+    contracts = (root / "contracts" / "contracts.py").read_text()
     #: [Part 3] was the v2 STRUCTURE temperature 0.0241346, deleted
     #: with the v2 tables; the surviving v1 calibration is the pin.
     assert '"STRUCTURE": 0.10443877272193874' in contracts

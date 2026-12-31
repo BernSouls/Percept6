@@ -2593,11 +2593,9 @@ def _raw_floor(plane: np.ndarray) -> Tuple[float, float, float]:
     ch_theta = np.repeat(np.asarray(thetas, dtype=np.float64), nsf)
 ```
 
-### caller `contours_ownership/chain_polylines.py:26-54` (references `CHAIN_MIN_POLYLINE`)
+### caller `contours_ownership/chain_polylines.py:28-56` (references `CHAIN_MIN_POLYLINE`)
 
 ```python
-orientation-tagged edge fragments, not as an unordered scatter. Keeping the
-order and deriving curvature from consecutive turn angles is the standard
 curvature-tuned description of that trace.
 """
 from __future__ import annotations
@@ -2608,9 +2606,11 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import contracts._text as P
 
-# a chain polyline with fewer points than this cannot carry a shape: 3 is
-# the minimum for a non-degenerate turn angle at the middle vertex.
-CHAIN_MIN_POLYLINE = 3
+# [Commit G] single source in contracts._text (was a drifted local
+# literal shadowing an unread _text value of 8; live value unchanged):
+# a chain polyline with fewer points than this cannot carry a shape --
+# 3 is the minimum for a non-degenerate turn angle at the middle vertex.
+CHAIN_MIN_POLYLINE = int(P.CHAIN_MIN_POLYLINE)
 
 # curvature of a 3-point arc is 2*sin(turn/2)/|chord|; a straight run has
 # turn == 0. Bins span [0, CURV_CLIP] as a graded, unsigned quantity.
@@ -2627,7 +2627,7 @@ _RING_ORDER_CACHE_MAX = 256
 _RING_ORDER_MISS = object()
 ```
 
-### caller `contours_ownership/chain_polylines.py:174-202` (references `PEAK_ANCHOR_BASE`)
+### caller `contours_ownership/chain_polylines.py:176-204` (references `PEAK_ANCHOR_BASE`)
 
 ```python
     if not closed or len(pts) < 3:
@@ -2661,7 +2661,7 @@ def member_entries(det: Any,
             continue
 ```
 
-### caller `contours_ownership/chain_polylines.py:487-515` (references `CHAIN_MIN_POLYLINE`)
+### caller `contours_ownership/chain_polylines.py:489-517` (references `CHAIN_MIN_POLYLINE`)
 
 ```python
         a = pts[order[(i - 1) % n]]

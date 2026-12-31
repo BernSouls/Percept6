@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: 467b0f03bfedc7c7e66d463e07b2d0cd17d61bec  (commit date 2026-12-31)
+HEAD: 4af05381bd523c177ef3263281707191966553d9  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `contracts/__init__.py` (0 lines)
-- `contracts/_text.py` (800 lines)
+- `contracts/_text.py` (804 lines)
 - `contracts/concept_graph.py` (269 lines)
 - `contracts/contracts.py` (888 lines)
 - `contracts/digests.py` (27 lines)
@@ -94,9 +94,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 60: `caller:contours_ownership/chain_formation.py:542`
 - block 61: `caller:contours_ownership/chain_formation.py:580`
 - block 62: `caller:contours_ownership/chain_formation.py:693`
-- block 63: `caller:contours_ownership/chain_polylines.py:26`
-- block 64: `caller:contours_ownership/chain_polylines.py:174`
-- block 65: `caller:contours_ownership/chain_polylines.py:487`
+- block 63: `caller:contours_ownership/chain_polylines.py:28`
+- block 64: `caller:contours_ownership/chain_polylines.py:176`
+- block 65: `caller:contours_ownership/chain_polylines.py:489`
 - block 66: `caller:contours_ownership/contour_field.py:8`
 - block 67: `caller:contours_ownership/contour_field.py:39`
 - block 68: `caller:contours_ownership/contour_field.py:68`
@@ -136,7 +136,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `contracts/_text.py:1-800`
+### `contracts/_text.py:1-804`
 
 ```python
 """Runtime defaults for perception, graph binding and structural matching."""
@@ -189,7 +189,11 @@ ORIENTATION_SEGMENT_N_POS = 8
 
 ORIENTATION_SEGMENT_MIN_POLYLINE = 12
 
-CHAIN_MIN_POLYLINE = 8
+#: [Commit G] single source for the chain-polyline minimum (was 8
+#: here vs a live local 3 in contours_ownership.chain_polylines;
+#: the _text value had no readers). 3 is the minimum carrying a
+#: non-degenerate turn angle at the middle vertex.
+CHAIN_MIN_POLYLINE = 3
 
 T_JUNCTION_MAX_GAP = 6.0
 

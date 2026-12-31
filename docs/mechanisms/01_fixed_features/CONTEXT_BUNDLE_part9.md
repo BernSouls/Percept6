@@ -2310,7 +2310,7 @@ def form_chains(
     )
 ```
 
-### `contours_ownership/chain_polylines.py:571-584` — def `chain_is_closed`
+### `contours_ownership/chain_polylines.py:573-586` — def `chain_is_closed`
 
 ```python
 def chain_is_closed(det: Any) -> bool:
@@ -2329,7 +2329,7 @@ def chain_is_closed(det: Any) -> bool:
         return False
 ```
 
-### `contours_ownership/chain_polylines.py:587-611` — def `chain_polylines`
+### `contours_ownership/chain_polylines.py:589-613` — def `chain_polylines`
 
 ```python
 def chain_polylines(

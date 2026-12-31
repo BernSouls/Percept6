@@ -136,7 +136,7 @@ def form_chains_detailed(
 
 ```
 
-### `contours_ownership/chain_polylines.py:1-611`
+### `contours_ownership/chain_polylines.py:1-613`
 
 ```python
 """perception/chain_polylines.py -- [W1] Ordered polylines from PEAK_CHAINs.
@@ -176,9 +176,11 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import contracts._text as P
 
-# a chain polyline with fewer points than this cannot carry a shape: 3 is
-# the minimum for a non-degenerate turn angle at the middle vertex.
-CHAIN_MIN_POLYLINE = 3
+# [Commit G] single source in contracts._text (was a drifted local
+# literal shadowing an unread _text value of 8; live value unchanged):
+# a chain polyline with fewer points than this cannot carry a shape --
+# 3 is the minimum for a non-degenerate turn angle at the middle vertex.
+CHAIN_MIN_POLYLINE = int(P.CHAIN_MIN_POLYLINE)
 
 # curvature of a 3-point arc is 2*sin(turn/2)/|chord|; a straight run has
 # turn == 0. Bins span [0, CURV_CLIP] as a graded, unsigned quantity.
