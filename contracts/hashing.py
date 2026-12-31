@@ -158,6 +158,10 @@ def clamp(x: float, lo: float, hi: float) -> float:
     # [A2] NaN-safe: max(lo, min(hi, nan)) == hi would fabricate a maximal
     # reading from missing evidence.  NaN returns the lo bound (the
     # neutral floor); +/-inf still saturate to hi/lo naturally.
+    # [FIX-2] WARNING for SIGNED callers: at lo=-1 the returned floor is
+    # bin 0 -- a maximal NEGATIVE vote.  Signed callers must
+    # math.isfinite-guard before clamping (see fixed_features/base.py
+    # _run_position / _run_orientation_gabor).
     x = float(x)
     if x != x:
         return float(lo)

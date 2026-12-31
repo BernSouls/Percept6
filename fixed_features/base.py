@@ -1550,6 +1550,12 @@ class LensExecutor:
         anchors: List[Any] = []
         pos_bins: List[Tuple[int, int, int]] = []
         positions = {u: obs.get_position(u) for u in S_t.entity_indices}
+        # [FIX-2] drop non-finite positions BEFORE the centroid: one NaN
+        # anchor would poison cx/cy and every dx/dy (clamp -> bin 0).
+        positions = {u: p for u, p in positions.items()
+                     if p is not None and len(p) >= 2
+                     and math.isfinite(float(p[0]))
+                     and math.isfinite(float(p[1]))}
         if not positions:
             return []
         xs = [p[0] for p in positions.values()]
@@ -1559,6 +1565,11 @@ class LensExecutor:
         for u, (x, y, _) in positions.items():
             dx = (x - cx) / (0.5 * max(wx, 1e-6))
             dy = (y - cy) / (0.5 * max(wy, 1e-6))
+            # [FIX-2] a non-finite position is NOT a maximal-negative
+            # offset: clamp(NaN, -1, 1) returns -1.0 (bin 0).  Skip the
+            # anchor instead of fabricating an edge offset vote.
+            if not (math.isfinite(dx) and math.isfinite(dy)):
+                continue
             pos_bins.append((_q_signed(clamp(dx, -1.0, 1.0), max_bins=16),
                              _q_signed(clamp(dy, -1.0, 1.0), max_bins=16), ABSENT))
             responses.append(max(self._presence_ema.get(u, 1.0), EPSILON))
@@ -1899,7 +1910,10 @@ class LensExecutor:
                 on_l = float(g["complex_on"][it, isf]) if "complex_on" in g else max(0.0, ev)
                 off_l = float(g["complex_off"][it, isf]) if "complex_off" in g else max(0.0, -ev)
                 asym = (on_l - off_l) / (on_l + off_l + 1e-6)
-                asym_bin = float(min(7, max(0, int(math.floor(((clamp(asym, -1.0, 1.0) + 1.0) / 2.0) * 8.0)))))
+                # [FIX-2] NaN asym ABSENTs; clamp(NaN,-1,1) would emit
+                # bin 0 (maximal negative asymmetry) from no evidence.
+                asym_bin = (float(ABSENT) if not math.isfinite(asym)
+                            else float(min(7, max(0, int(math.floor(((clamp(asym, -1.0, 1.0) + 1.0) / 2.0) * 8.0))))))
 
                 responses.append(v_norm)
                 raws.append(v)
@@ -1923,7 +1937,9 @@ class LensExecutor:
 
                 # [B3b] Simple path asymmetry is cos(phase)
                 simple_asym = math.cos(phase_rad)
-                simple_asym_bin = float(min(7, max(0, int(math.floor(((clamp(simple_asym, -1.0, 1.0) + 1.0) / 2.0) * 8.0)))))
+                # [FIX-2] same guard: NaN phase -> ABSENT bin, not bin 0.
+                simple_asym_bin = (float(ABSENT) if not math.isfinite(simple_asym)
+                                   else float(min(7, max(0, int(math.floor(((clamp(simple_asym, -1.0, 1.0) + 1.0) / 2.0) * 8.0))))))
 
                 simple_v_norm = amp / (P.DIVISIVE_SIGMA + total_pool)
                 responses.append(simple_v_norm * P.SIMPLE_CELL_GAIN)

@@ -812,9 +812,14 @@ def fragment_ownership_records(
         if not f["closed"] and int(f["n_chain"]) < 3:
             _turn_angle = None
             _curvature = None
+        elif signed == 0.0:
+            # [FIX-2] no owner side -> owner-relative curvature is
+            # UNDEFINED: multiplying turn by 0.0 reported a sharp 90deg
+            # corner as curvature 0.0 ("straight").  Abstain (None ->
+            # ABSENT in the v2 writer); turn_angle stays measured.
+            _curvature = None
         else:
-            _sgn = (0.0 if signed == 0.0
-                    else (1.0 if signed > 0.0 else -1.0))
+            _sgn = 1.0 if signed > 0.0 else -1.0
             _curvature = _clamp_signed(_turn_angle * _sgn)
         records.append(dict(
             alpha=f["alpha"],
