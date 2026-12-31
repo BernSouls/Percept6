@@ -181,3 +181,22 @@ H3b/H3c cannot affect it. Seeds were never cat5's problem
 (unlike cat3): vertical-blinds/tile enclosure flooding is. The
 0.45 cap is not weakened; cat5 remains safely abstained at both
 frames. Cache: NO; Schema: NO.
+
+## H4a — white rightward wing & bilateral_symmetry=0: NOT bugs (documented root causes)
+
+Wing (tracked Z4 map, white t15): 10 anchors at x>110 (bbox1+15;
+20 at x>100), y37–77, all BOUNDARY[28]=0 (blank wall), incident to
+383 geometry edges. Full-build map has NO anchors beyond bbox+15.
+Wing anchors match enrollment-graph anchors within 0.1–4.0px (253
+enrollment anchors sit at x>110): they are legitimate tracked
+scene anchors of the uniform 150-place coverage web, not drifted
+ghosts (128/150 tracked anchors match enrollment <3px). At t30 the
+figure bbox extends to x=112 and no wing remains beyond +15.
+
+bilateral_symmetry=0 (all channels, t15+t30): the F28 mirror-axis
+estimator abstains -- cloud anisotropy ev_min/ev_max = 0.657 (t15) /
+0.588 (t30) > 0.5 → mirror_alpha=NaN → no pair can pass. Removing
+wing anchors RAISES anisotropy to 0.890 at t15: the wing is not the
+cause (2705 pairs pass |d_r|<=0.05; the mirror term is never
+evaluated). By-design honest abstention on a near-isotropic web
+cloud. No code change in H4a.
