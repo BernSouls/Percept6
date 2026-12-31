@@ -116,7 +116,11 @@ _WEBER_EPS = 1e-3  # mirrors local_difference._WEBER_EPS
 # frames are unchanged; cat1 colour_hi falls 0.471 -> 0.383 at
 # 0.02 (reported in findings).  Shipped: 0.02 opponent units
 # (~5 uint8 levels of chroma).
-_COL_DENOM_FLOOR = 0.02
+# [G4/CF-5] the act_col planes are now NORMALIZED chromaticity
+# (signed/lum, see _activity_col_both), so the floor is in normalized
+# units: 0.05 ~= the old 0.02 raw at lum~0.4.  Ripple rejection
+# re-measured in probeG4 (achromatic +-1 LSB wall: colour_hi frac 0).
+_COL_DENOM_FLOOR = 0.05
 _BANK_CACHE: Dict[float, GaborBank] = {}
 
 
@@ -312,7 +316,14 @@ def _thin_ridge_assign(out: np.ndarray, gx: np.ndarray,
     inherits its flank peaks, but assignment no longer widens
     isotropically or bridges diagonal neighbours off-axis.
     (An NMS variant was measured and rejected: it broke the
-    centreline-continuity contracts -- z7a/z7b 9 failures.)"""
+    centreline-continuity contracts -- z7a/z7b 9 failures.)
+    [G4/CF-9] re-measured before any rewrite: on noisy straight /
+    diagonal / curved flank-peak responses (production-style
+    smoothed gradient) centreline pixels inherit 0.83-0.91 of the
+    flank peak with <=0.014 median bleed >=4px off-axis -- the
+    mechanism works as designed; a perfectly symmetric synthetic
+    nulls the gradient at the centreline and misreads as failure
+    (degenerate fixture, not a production regime).  No rewrite."""
     _dirs = ((1, 0), (1, 1), (0, 1), (-1, 1),
              (-1, 0), (-1, -1), (0, -1), (1, -1))
     _ang = np.arctan2(gy, gx)
@@ -488,7 +499,9 @@ def _activity_col_both(opp: np.ndarray,
                        scales: Tuple[int, ...]) -> Tuple[np.ndarray, np.ndarray]:
     """(pooled, pre-pool) activity_col maps (see _activity_lum_both).
     Exact replica of dense_field's act_col branch (Gaussian-only, no
-    bank)."""
+    bank) -- including [G4/CF-5] normalized-chromaticity planes in
+    BOTH implementations (never fix one alone: they must measure the
+    same quantity)."""
     h, w = opp.shape[:2]
     bank = _bank(h, w)
     mode = _normaliser()
@@ -504,8 +517,27 @@ def _activity_col_both(opp: np.ndarray,
         sc = max(0.6, CENTRE_FRAC * sigma)
         ss = max(1.2, SURROUND_FRAC * sigma)
         act = np.zeros((h, w), np.float64)
+        #: [G4/CF-5] normalized chromaticity: divide the signed
+        #: opponent planes by LOCAL luminance before the DoG.  The
+        #: raw signed DoG fires on pure multiplicative shading
+        #: (measured: g_col 0.29-0.34 at s=0.15-0.2 shadow seams,
+        #: crossing chroma_thr -> false colour group at cast
+        #: shadows); signed/lum is shading-invariant (linear
+        #: multiply scales numerator and divisor together), while
+        #: hue/material steps still step the normalized planes.
+        #: Divisor floored at 0.02 linear lum (~sRGB 39/255).
+        #: UNSMOOTHED per-pixel divisor: any smoothing smears the
+        #: quotient transition across the seam and dilutes the DoG
+        #: step response (measured: brown-on-blue centreline g_col
+        #: 0.2488 pool-wide / 0.2472 sigma=1 vs thr 0.25, pre-fix
+        #: raw 0.2706); per-pixel signed/lum is piecewise constant
+        #: with a clean step, shading-invariant exactly (both
+        #: planes scale by s per pixel), and the existing pool
+        #: smoothing downstream denoises it.
+        _lum_s = np.asarray(opp[:, :, 0], np.float64)
+        _den_lum = np.maximum(_lum_s, 0.02)
         for ch in (1, 2):
-            signed = np.asarray(opp[:, :, ch], np.float64)
+            signed = np.asarray(opp[:, :, ch], np.float64) / _den_lum
             psigned = gaussian_filter(signed, pool, mode="reflect")
             centre_s = gaussian_filter(psigned, sc, mode="reflect")
             surround_s = gaussian_filter(psigned, ss, mode="reflect")
@@ -513,8 +545,9 @@ def _activity_col_both(opp: np.ndarray,
             den_mag = gaussian_filter(mag, ss, mode="reflect")
             # [Build Z7g] neutral-chroma noise floor: the colour
             # denominator never drops below _COL_DENOM_FLOOR
-            # opponent units, so +-1-level JPEG chroma ripples on
-            # achromatic surfaces cannot reach chroma_thr.
+            # (normalized-chromaticity units since [G4/CF-5]), so
+            # +-1-level JPEG chroma ripples on achromatic surfaces
+            # cannot reach chroma_thr.
             _den = np.maximum(_denominator(den_mag, mode),
                               float(_COL_DENOM_FLOOR))
             act = np.maximum(act, np.abs(centre_s - surround_s) / _den)
@@ -661,6 +694,12 @@ def _shadow_likelihood(lum01: np.ndarray, opp: Optional[np.ndarray],
         0.0, 1.0)
     part2 = part2 * _att_ramp
     edge_gate = np.clip(g_lum / max(float(cfg.lum_thr), 1e-9), 0.0, 1.0)
+    # [G4/CF-6] the likelihood is already a conjunctive multi-witness
+    # product (chromaticity part1 x tangent-uniformity part2 x
+    # luminance-edge gate); measured recall on synthetic linear-
+    # multiply shadows (s=0.15..0.5, saturated materials) medians
+    # 0.66-0.94 at the seam with isolum/material controls at 0 --
+    # no further gating applied (probeG4).
     return (edge_gate * part1 * part2).astype(np.float32)
 
 

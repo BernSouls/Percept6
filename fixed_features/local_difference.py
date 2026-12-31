@@ -98,7 +98,12 @@ _WEBER_EPS: float = 1e-3
 #: quantization noise than the luminance tensor, so the shared 1e-3
 #: Weber floor amplified flat-area chroma noise into fake colour
 #: activity; the chroma ratio floors at 0.015 instead.
-_CHROMA_DENOM_EPS: float = 0.015
+#: [G4/CF-5] act_col now runs on NORMALIZED chromaticity planes
+#: (signed/local-lum, shading-invariant -- see the act_col loop and
+#: the replica in consensus._activity_col_both; fix both or
+#: neither), so the floor is in normalized units: 0.05 ~= the old
+#: 0.015 raw at lum~0.3.  The value rides dense_settings_key.
+_CHROMA_DENOM_EPS: float = 0.05
 #: [M36/B1 FIX] THE DENOMINATOR'S FLOOR, as a fraction of the frame's MEDIAN
 #: surround energy at that scale.  Without it the Weber ratio divides by a
 #: surround that can be ~0 in a smooth area, and sensor noise is amplified into
@@ -286,7 +291,11 @@ def dense_settings_key() -> tuple:
             # [D4/FF-17] sigma slot scale-normalised + achromatic
             # frames carry chroma=None: dense fields built before this
             # differ, so the cache key must name the change.
-            "ff17-sigma-norm+grey-chroma-none")
+            "ff17-sigma-norm+grey-chroma-none",
+            # [G4/CF-5] act_col on normalized chromaticity
+            # (signed/local-lum) in dense_field AND its consensus
+            # replica: shading seams stop firing colour activity.
+            "cf5-norm-chroma")
 
 
 def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
@@ -394,8 +403,18 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
         # DENOMINATOR still measures the local amount of colour present (|channel|), so a
         # colourless area cannot be amplified by the ratio.
         act_col = np.zeros_like(act_lum)
+        #: [G4/CF-5] normalized chromaticity planes (signed/local
+        #: luminance): raw signed DoG fires on pure multiplicative
+        #: shading (measured g_col 0.29-0.34 at s=0.15-0.2 shadow
+        #: seams in the consensus replica).  Divisor = per-pixel lum
+        #: floored at 0.02 (unsmoothed: smoothing smears the quotient
+        #: transition and dilutes the seam DoG -- see replica).
+        #: Replica: consensus._activity_col_both.
+        _lum_s = lum
+        _den_lum = np.maximum(_lum_s, 0.02)
         for key in ("rg", "by"):
-            signed = np.asarray(planes[key], dtype=np.float32)
+            signed = (np.asarray(planes[key], dtype=np.float32)
+                      / _den_lum.astype(np.float32))
             psigned = gaussian_filter(signed, sigma=pool, mode=border_mode)
             centre_s = gaussian_filter(psigned, sigma=max(0.6, CENTRE_FRAC * sigma), mode=border_mode)
             surround_s = gaussian_filter(psigned, sigma=max(1.2, SURROUND_FRAC * sigma),
