@@ -30,3 +30,33 @@ dominate (cat5 p95/frac down); genuine chromatic edges gain
 (white colour nodes up from a low base); cat SURFACE[30] abstention
 unchanged. Cache: dense settings key bumped
 (`cf5-norm-chroma-linear-lum`); BASIS_VERSION v7 unchanged.
+
+## H3a — figure baseline post-H1/H2 (read-only; captures via replay-recording)
+
+Captured with a `build_figure`-input recording harness (runner
+sequential capture; replay verified bit-identical). Raw `build_figure`
+outputs (runner coldstart gate applied afterwards where noted).
+
+| tag·t | src | mask | bbox | capt150 | seeds | dispute | rejC/T/B/W/R | frontier | fill_add (contrib filled) | par_hard px / vetoes / stripped |
+|---|---|---|---|---|---|---|---|---|---|---|
+| cat1·15 | provisional | 0.0681 | (0,30,52,107) | 0.107 | 53 (x5–48,y32–105) | 396 | 859/2661/435/354/192 | 7095 | 14 (19) | 2135 / 4229 / 243 |
+| cat1·26 | provisional | 0.3985 | (2,28,127,155) | 0.413 | 51 (x24–64,y70–112) | 3314 | 50273/39476/17885/18085/600 | 79311 | 536 (780) | 0 / 0 / 0 |
+| cat3·15 | provisional | 0.4378 | (0,0,127,227) | 0.580 | 51 (x77–107,y31–70) | 6314 | 47529/116234/22472/76233/21534 | 161713 | 83 (459) | 567 / 4285 / 0 |
+| cat3·25 | provisional | 0.4458 | (0,0,127,227) | 0.533 | 65 (x19–119,y8–56) | 5714 | 63356/221524/31787/173187/18588 | 266523 | 495 (1063) | 0 / 0 / 0 |
+| cat5·15 | provisional | 0.5536 raw → runner `coldstart_flood` empties (gate 0.70; pre_cap filled 1253) | (0,0,127,227) | 0.647 raw | 96 (x45–106,y28–88) | 4139 | 63138/130841/32388/90435/20949 | 188745 | 576 (1253) | 0 / 0 / 0 |
+| cat5·51 | none | 0.0 `insufficient_seeds` (no dominant cluster: sizes [6,4,3,1], kept 0/49) | — | 0.0 | 0 | — | — | — | — | — |
+| white·15 | provisional | 0.1799 | (40,28,95,87) | 0.607 | 64 (x68–87,y45–64), cluster [64,50] | 758 | 5093/4577/3071/525/409 | 7857 | 13 (70) | 0 / 0 / 0 |
+| white·30 | cold_anchors | 0.2662 | (27,20,112,87) | 0.827 | 120 | 461 | 6806/7041/4655/877/232 | 14066 | 227 (142) | 1639 / 4542 / 463 |
+
+Enclosure contrast (enc>0.85 & unclaimed vs enc<0.15 median L*):
+cat1·15: 8019 px unclaimed of 9219 enc>0.85 (87%), mean L* 30.0 vs
+63.8 outside (−33.9). cat1·26: only 40 px unclaimed (growth succeeded
+when `par_hard_px=0`). cat3·15/25: 619/321 px unclaimed of ~8–9.5k —
+enclosure mostly claimed (the mask is the enclosure, including its
+diagonal leak). cat5·15 raw: 2077/5308 unclaimed. white·15: 85/2061.
+
+H3b lead: cat1·15 stall coincides with `par_frontier_vetoes=4229`
+against only 7095 frontier evals (and `rej_texture=2661` > `rej_colour
+=859`); at t26 with no par_hard the same seeds-source grows to 0.40.
+Replay A/B (parallax ablation, gate sweeps) follows in H3b.
+Cache: NO (report only); Schema: NO; BASIS_VERSION v7.
