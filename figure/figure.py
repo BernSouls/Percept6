@@ -93,7 +93,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Sequence, Tuple
-import warnings
 
 import numpy as np
 from scipy.ndimage import (binary_closing, binary_dilation,
@@ -165,8 +164,9 @@ class FigureConfig:
     colour_gate: float = 22.0
     texture_gate: float = 3.0
     # [Phase B/Addendum-4] disputed-admission third witness: when
-    # the colour claim and the texture claim DISAGREE on a frontier
-    # pixel (exactly one passes), the pixel is admitted only if
+    # the colour claim passes but the texture claim fails on a
+    # frontier pixel [G1/CF-1: texture-only disagreement no longer
+    # reaches the witness], the pixel is admitted only if
     # the enclosure wall measurement at the pixel says it sits on
     # the same side as the agreed core (enclosure >= this gate).
     # Both-pass admits as before; both-fail rejects.  texture_gate
@@ -2174,7 +2174,7 @@ def rasterize_depth_order(cue, places, shape,
             return None
         idx[pid] = i
         anchors.append(tuple(map(float, p.anchor)))
-    rows, rhs, wts = [], [], []
+    rows, rhs = [], []  # [G6] weights list dropped: built, never read
     for e in edges:
         ni = idx.get(getattr(e, "near_id", None))
         fi = idx.get(getattr(e, "far_id", None))
@@ -2188,7 +2188,6 @@ def rasterize_depth_order(cue, places, shape,
         row[fi] = -w
         rows.append(row)
         rhs.append(w * margin)
-        wts.append(w)
     if not rows:
         return None
     A = np.vstack(rows + [0.05 * np.eye(len(plist))])

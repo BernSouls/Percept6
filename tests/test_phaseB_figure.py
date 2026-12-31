@@ -2,10 +2,12 @@
 claims; disagreements arbitrated by the enclosure third witness.
 
 Scene: torso + head share one fur texture field; the head's base
-colour is shifted beyond the colour gates (colour claim NO,
-texture claim YES -> disputed).  Without a wall between them the
-enclosure witness (same enclosed side) admits the head; with a
-dark seam wall the head is never reached / stays out.  The
+colour differs from the torso by Lab dist 17.25 < colour_gate 22,
+so the head is BOTH-claims-pass (the original Addendum-4 narrative
+said colour claim NO / disputed -- measured false for this
+fixture; see G1).  Without a wall between them both-pass growth
+admits the head; with a dark seam wall the head is never reached /
+stays out.  The
 existing z7b same-colour-different-texture separation test is the
 mirror guardrail (texture NO / colour YES across a texture wall
 must still separate).

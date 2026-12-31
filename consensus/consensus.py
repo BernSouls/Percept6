@@ -77,7 +77,7 @@ from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
 import numpy as np
-from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
+from scipy.ndimage import gaussian_filter, map_coordinates
 
 from channels_placemap.placemap_v2_precompute import _rgb_to_lab
 from contours_ownership.chain_flanks import planes_from_rgb
@@ -305,7 +305,8 @@ def _bank(h: int, w: int) -> GaborBank:
 def _thin_ridge_assign(out: np.ndarray, gx: np.ndarray,
                        gy: np.ndarray) -> np.ndarray:
     """[Phase B/Addendum-6b] thin ridge assignment replacing the
-    isotropic 21-tap _RIDGE_POOL disk broadcast.  Bandpass flank
+    isotropic 21-tap disk broadcast (retired _RIDGE_POOL footprint,
+    deleted [G6]).  Bandpass flank
     peaks sit +-2-3 px from the ridge centreline (which nulls);
     the old disk max-pool broadcast those peaks to EVERY pixel
     within radius sqrt(5), merging distinct ridges along
@@ -483,16 +484,11 @@ def _activity_lum_both(lum01: np.ndarray,
     return _typed, out, _raw_pooled, _grp
 
 
-_RIDGE_POOL = (np.mgrid[-2:3, -2:3][0] ** 2
-               + np.mgrid[-2:3, -2:3][1] ** 2 <= 5)
-"""[Build Z7f] ridge-assignment pool footprint: radius-sqrt(5) disk
-(21 taps -- the 5x5 square minus its four (+-2, +-2) corners, the
-longest diagonal merges).  A 3x3 square measured as breaking
-centreline typing (flank peaks at +-2-3 px); this keeps the bridge
-with a smaller support than the audited 5x5 square.
-[Phase B/Addendum-6b] RETIRED as the assignment mechanism
-(replaced by _thin_ridge_assign directional sampling); kept only
-as the historical footprint record."""
+# [G6] the retired radius-sqrt(5) disk footprint (_RIDGE_POOL,
+# [Build Z7f]) was deleted: dead since [Phase B/Addendum-6b]
+# replaced the isotropic broadcast with _thin_ridge_assign.
+# Recorded here so the name's absence is not mistaken for an
+# oversight; the historical measurements live in git history.
 
 
 def _activity_col_both(opp: np.ndarray,
