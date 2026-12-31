@@ -194,7 +194,7 @@ CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
     "ENDSTOPPED_CONTENT": (12.0, 8.0),
     # [FIGURE-GROUND / singular points] CORNER: a boundary vertex where the
     # tangent turns sharply, derived from the CONTINUOUS FIELD's chain relations
-    # (lenses/corner_lens.py reads PEAK_CHAIN member order and the
+    # (fixed_features/corner_lens.py reads PEAK_CHAIN member order and the
     # member peak positions), NOT from the dead shock graph. One typed node per
     # local turn-angle extremum. Arity 4:
     #   0 turn_mag_bin    graded, |signed turn| over [0, pi] -> 0..7
@@ -671,7 +671,7 @@ def b1_slot_layout(nt: int, nsf: int) -> Tuple[Tuple[str, float, float, Optional
     (name, lo, hi, period, weight_block).
 
     The order IS the slot order.  The weight BLOCK names the group a slot
-    belongs to; perception/rich.py turns a block into a weight (the weights
+    belongs to; fixed_features/rich.py turns a block into a weight (the weights
     are the writer's business, the layout is the registry's), so the two
     cannot drift apart.
     """

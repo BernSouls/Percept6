@@ -236,7 +236,7 @@ CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
     "ENDSTOPPED_CONTENT": (12.0, 8.0),
     # [FIGURE-GROUND / singular points] CORNER: a boundary vertex where the
     # tangent turns sharply, derived from the CONTINUOUS FIELD's chain relations
-    # (lenses/corner_lens.py reads PEAK_CHAIN member order and the
+    # (fixed_features/corner_lens.py reads PEAK_CHAIN member order and the
     # member peak positions), NOT from the dead shock graph. One typed node per
     # local turn-angle extremum. Arity 4:
     #   0 turn_mag_bin    graded, |signed turn| over [0, pi] -> 0..7
@@ -1361,7 +1361,7 @@ def b4_class_name(nt: int, nsf: int) -> str:
 # though several of those slots span 2*pi.
 #
 # The layouts below are the SINGLE SOURCE for the rich classes' slot
-# names, spans and periods.  perception/rich.py attaches the WEIGHTS (a
+# names, spans and periods.  fixed_features/rich.py attaches the WEIGHTS (a
 # separate concern) and derives the class' similarity ranges and
 # circular cycles from these layouts, so the two readings of a rich slot
 # cannot disagree -- the same property the POPULATION_SLOTS unit table
@@ -1416,7 +1416,7 @@ def b1_slot_layout(nt: int, nsf: int) -> Tuple[Tuple[str, float, float, Optional
     (name, lo, hi, period, weight_block).
 
     The order IS the slot order.  The weight BLOCK names the group a slot
-    belongs to; perception/rich.py turns a block into a weight (the weights
+    belongs to; fixed_features/rich.py turns a block into a weight (the weights
     are the writer's business, the layout is the registry's), so the two
     cannot drift apart.
     """
@@ -1501,7 +1501,7 @@ _GABOR_NT = getattr(P, "GABOR_N_THETA", 12)
 
 _GABOR_NSF = getattr(P, "GABOR_N_SF", 5)
 
-# [O1] The live bank shape, published so the slot-name table (core/slots.py)
+# [O1] The live bank shape, published so the slot-name table (contracts/slots.py)
 # describes the SAME bank the emitters fill.
 GABOR_NT: int = _GABOR_NT
 
@@ -1541,7 +1541,7 @@ CONSTITUTIONAL_RANGES[b4_class_name(_GABOR_NT, _GABOR_NSF)] = tuple(
     hi - lo for (_n, lo, hi, _p) in _B4_LAYOUT)
 
 # [O1] The rich classes' CIRCULAR cycles are declared at BOOT as well as at
-# runtime (perception/rich.py's b1_register writes them again per image).
+# runtime (fixed_features/rich.py's b1_register writes them again per image).
 # Without the boot-time entry, a comparison made before the first image
 # wrapped a phase slot as if it were a linear one.
 _B1_CYCLES = {i: p for i, (_n, _lo, _hi, p, _b) in enumerate(_B1_LAYOUT) if p}
@@ -1738,7 +1738,7 @@ POPULATION_SLOTS["PLACE_SIG"] = (
 
 #: [M64 / PHASE 2.3] REGISTER THE UNREGISTERED SLOTS -- zero fabricated ranges.
 #:
-#: 30 classes declare their slots in `core/slots.py` (SLOT_NAMES) and carry a
+#: 30 classes declare their slots in `contracts/slots.py` (SLOT_NAMES) and carry a
 #: constitutional range tuple in CONSTITUTIONAL_RANGES, but had NO entry in
 #: POPULATION_SLOTS (the unit table), so `schema_of(cls).slots` was empty and the
 #: c3 census reported every one of their slots "unregistered".  Their emitters do
@@ -1952,7 +1952,7 @@ class ClassSchema:
         return tuple(int(i) for i, a in enumerate(self.axes) if bool(getattr(a, "circular", False)))
 
     def slot_count(self) -> Optional[int]:
-        """The declared slot count from `core/slots.py`, or None when the class declares none."""
+        """The declared slot count from `contracts/slots.py`, or None when the class declares none."""
         try:
             from contracts.slots import SLOT_NAMES
         except Exception:
@@ -2056,15 +2056,15 @@ def registry_drift() -> Dict[str, List[str]]:
 #: [M50 / PART A] THE TEN CLASSES FLAGGED AS DRIFT -- what they actually are.
 #:
 #: `registry_drift()` compared POPULATION_AXES with the range/cycle tables.  Read against
-#: `core/slots.py` (the module that declares what a class's SLOTS are), the flagged names split in
+#: `contracts/slots.py` (the module that declares what a class's SLOTS are), the flagged names split in
 #: two, and neither half was what "drift" implied:
 #:
-#:  * EIGHT classes declare their slots in `core/slots.py` and their constitutional range tuple has
+#:  * EIGHT classes declare their slots in `contracts/slots.py` and their constitutional range tuple has
 #:    exactly one entry per slot -- the slots are real, the axes were simply never registered, so
 #:    those classes could not be compared as populations at all.  Their axes are now DERIVED from
 #:    the declaration plus the bin convention (one axis per slot; a slot named in the cycle table is
 #:    circular and takes that cycle length as its bin count, every other slot takes its own range).
-#:  * PEAK_CHAIN keeps FOUR graded axes on purpose: `core/slots.py:91` says its graded layout names
+#:  * PEAK_CHAIN keeps FOUR graded axes on purpose: `contracts/slots.py:91` says its graded layout names
 #:    only four of its six bins (the two leading bins are the member count and the mean member
 #:    orientation).  A declared subset is not drift, and the detector must not call it one.
 #:  * CORNER_CONTENT and ORIENTATION_RICH_12_5 are NOT derived here: neither declares slot names,
@@ -2073,7 +2073,7 @@ def registry_drift() -> Dict[str, List[str]]:
 #:    about the unit, not a fix.  They are listed by `underived_classes()` with that reason.
 #: =====================================================================================
 #: [M50 / PART A] classes whose GRADED layout is a DECLARED SUBSET of their slots: the bins named
-#: here are the two leading PEAK_CHAIN bins (`core/slots.py:91`) that are never graded, so four axes
+#: here are the two leading PEAK_CHAIN bins (`contracts/slots.py:91`) that are never graded, so four axes
 #: for six slots is the design, not a drift.
 GRADED_SUBSETS: Dict[str, Tuple[int, ...]] = {"PEAK_CHAIN": (0, 1)}
 
@@ -2099,21 +2099,21 @@ NOT_POPULATIONS: Dict[str, str] = {
     "PERSISTENCE": "a label on a chain",
     "SEQUENCE": "a label on an ordered set",
     "STRUCTURE": "a structural label",
-    "TEXTURE_RICH_12_5": "perception/rich.py emits the rich texture bins; no slot names, no "
+    "TEXTURE_RICH_12_5": "fixed_features/rich.py emits the rich texture bins; no slot names, no "
                          "population consumer",
     "TOPOLOGY": "a structural label",
 }
 
 BINS_ONLY: Dict[str, str] = {
-    "CORNER_CONTENT": "lenses/corner_lens.py emits the corner content bins; no slot names are "
+    "CORNER_CONTENT": "fixed_features/corner_lens.py emits the corner content bins; no slot names are "
                       "declared and no consumer compares it as a population",
-    "ORIENTATION_RICH_12_5": "perception/rich.py emits the rich orientation bins (433 of them); "
+    "ORIENTATION_RICH_12_5": "fixed_features/rich.py emits the rich orientation bins (433 of them); "
                              "no slot names, no population consumer",
 }
 
 
 def _derive_axes(class_name: str) -> Optional[Tuple[PopAxis, ...]]:
-    """Axes for a class that declares its slots in `core/slots.py` -- or None (see `_UNDERIVED`)."""
+    """Axes for a class that declares its slots in `contracts/slots.py` -- or None (see `_UNDERIVED`)."""
     if class_name in _UNDERIVED:
         return None
     try:
@@ -2165,7 +2165,7 @@ def underived_classes() -> Dict[str, str]:
     for name in registered_classes():
         if name in BINS_ONLY or name in NOT_POPULATIONS or POPULATION_AXES.get(name):
             continue
-        out[name] = _UNDERIVED.get(name, "no slot declaration in core/slots.py")
+        out[name] = _UNDERIVED.get(name, "no slot declaration in contracts/slots.py")
     return out
 
 
