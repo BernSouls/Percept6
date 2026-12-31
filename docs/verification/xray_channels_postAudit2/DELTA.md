@@ -529,3 +529,72 @@ that kind is empty-by-drop rather than measured-absent;
 deserves one consistent rule.
 
 Cache: NO (report-only); Schema: NO.
+
+## I3 -- enclosure barrier programme (report-only; no variant adopted)
+
+Context. The screened-Poisson enclosure capillary (enclosure.py
+_diffuse_enclosure, kappa=60) is fed barrier=max(e_lum,
+normalised chroma, texture ridge) with globally normalised
+sources (interior_field._normalise_magnitude: median+2*1.4826*MAD
+floor).  Hypothesis: strong background texture (cat3 rug/blinds,
+cat5 floor) sets the floor/scale so the subject's soft outline
+lands near-zero in every source, leaking enclosure; candidates
+were tested offline by replaying bit-identical captured
+production build_figure args (white t15/t30, cat1 t15, cat3
+t15/t25, cat5 t15 pre-cap) with substituted enclosure fields.
+Harness validation: production replay reproduces recorded masks
+exactly and enclosure maxdiff 0.00e+00 on all six frames.
+
+Anatomy (enc>0.85 component boundary band px): cat1*15 58% of
+boundary px have barrier<0.3 (e_lum med ~0); cat3*15/25 39%
+(e_lum med 0.258/0.199); cat5*15 62% (e_lum med ~0); white*15/30
+only 5-6% (e_lum med 0.815/0.827).  Boundary causes dominated by
+MULTI(5) everywhere (158-251 px).  Leakage measured as
+mask & own-enc<0.15: V0 production 515/272/610/2308/0/2 px
+(cat1*15, cat3*15, cat3*25, cat5*15, white*15, white*30).
+
+Variants replayed (frac / leak / seed-component vs V0):
+V4 no-ridge -- mixed, cat5 leak worsens (2896), rejected.
+V2 global-p50 normaliser and V1 local-p90 -- mild leak reduction
+but uniform enclosure inflation (seedcomp up everywhere, cat5
+frac 0.554->0.575 worse flood), rejected.
+V8 sqrt / V9 pow0.35 -- same inflation pattern, rejected.
+V3 typed cause weighting (MULTI 1.0 / COLOUR 0.85 / LUM 0.25 /
+TEXTURE 0.15 / MOTION 0.5) -- catastrophic: cat3*15 seed
+component 9526->44 px, cat5 still floods.  Rejected.
+V6 oriented closing 9 / V7 closing 15 -- leaks nearly vanish
+(cat3*15 272->27, cat5*15 2308->1341) but enc>0.85 components
+massively over-expand (seedcomp cat3*15 9526->16446/19147, cat5
+frac ->0.68/0.71); V10 bridge-only closing same over-expansion,
+rejected as overclosure.
+V11 strength-typed barrier (max with normalised consensus
+strength on MULTI/COLOUR px) -- inflation everywhere incl. cat5
+frac 0.612, rejected.
+
+Root finding: gap px are near-zero in EVERY existing source
+(lum gradmag below the texture-set MAD floor, chroma likewise,
+ridge absent at soft outlines), so no rescale, reweighting or
+morphological completion of the same fields separates cat3 or
+defloods cat5.  The synthetic fixture (tests/
+test_i3_enclosure_barrier.py) reproduces the class: clean
+control encloses (enc@center 0.991, comp 3791 vs disk 3625);
+striped bg + textured annulus closed encloses (0.970, 4297);
+smooth-ramp gap arc degrades (0.860, comp 2862) with gap-sector
+median barrier >=0.2 below closed annulus; on the same scenes
+typed weighting destroys the gap enclosure (comp->0) and closing
+9 over-expands (+43% comp on the CLOSED case) -- mirroring
+production exactly.
+
+**Verdict (I3):** report-only, no production change.  The 0.45
+capture cap and all thresholds untouched (Cache: NO, Schema:
+NO).  **Flagged follow-ups:** (1) a genuinely new barrier source
+(subject-side evidence independent of the texture-set
+normalisation -- e.g. orientation-coherent edge energy or
+consensus-source agreement counted BEFORE global normalisation)
+is the only identified direction; it needs its own fixture-first
+programme item, not a reweighting; (2) cat5 coldstart flood is a
+barrier-coverage failure (rug cells self-seal), not a threshold
+failure -- do not chase via cap/gate tuning; (3) any future
+barrier candidate must pass the new fixture's clean/striped/gap
+cases AND show no enc>0.85 component growth on closed controls
+(the closing failure mode).
