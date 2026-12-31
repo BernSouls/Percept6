@@ -327,3 +327,51 @@ READOUT_SCALES["SURFACE"][30]=68.789 (fit32 SD under box floor)
 NOT refit: no fit protocol/dataset in tree; measured drift
 ~10-15% recorded as carryover. Cache: NO (readout-side);
 Schema: NO; BASIS_VERSION v7 unchanged.
+
+## H6-2/3/5/6 — hygiene report (no code change)
+
+**Item 2 (junction topo=0 sentinel, v2.py:1970-2009):** topo 0 is
+overloaded: 2-arm collinear pass-through (skipped via
+_is_pass_through, never emitted) AND irregular multi-arm
+rejections (n=4 non-opposite-pairs, n>=5 non-star) which fall
+through to emission with quantised topo 0.0. Live counts
+(junction_family calls during run_capture to t15): white 0
+junctions; cat3 6, ALL topo=0 irregular (n_arms 6/9/12/18/21/25,
+one each) -- zero clean Corner/T/Y/X/star emissions on cat3.
+Consumers see family "Junction" (residual alias), so no
+pass-through conflation reaches family-based readouts; only the
+raw quantised topo value conflates. A distinct code is NOT
+contract-safe here: codes 0-7 are all allocated within the
+declared [0,8) JUNCTION topo range (POPULATION_SLOTS), so a new
+code needs registry range + quantiser + consumer + refit schema
+step. Report-only; carried to H7 Known Carryovers.
+
+**Item 3 (R4 interior corner tail 30.0 stress):** pure-noise
+detect() at native 128x256, 192x192, 256x128 (RGB uint8 sigma=8)
+and 160x160 gray control, 3 seeds each: 0 detections everywhere
+(0/12 trials leak). K*tail=180 vs calibration worst <=99.5x
+(1.8x margin at RGB128/gray160); extreme-value growth to 192^2
+is log-scale (~3% for Gaussian tails) and empirically still
+covered. No change.
+
+**Item 4 (F4-deferred untouched):** no edits to FF-14/19
+observation sampling, D5 circular owner_angle (still signed
+linear), CO-14 polar host frame (polar.py global centroid
+unchanged since R5 b382fe1), or B2 Y-sensitivity (v2.py pi/6
+guard). Verified by git log on the touched-file set of H3-H6.
+
+**Item 5 (CO verifications + graph_edges):** graph_edges == 0
+re-verified live (H4b white regen stats: 0 at t10/30/50;
+structural -- build.py writes no binder edges by design).
+CO-14 verified deferred/unchanged (in-code note polar.py:103,
+R5). CO-6/7/13/15: no in-tree definition found under those
+labels (searched code, contracts, docs/ incl. mechanisms/) --
+nothing to verify against; H3-H6 touched no channel-contract
+surface beyond the measured items above. Recorded honestly as
+unverifiable-in-tree rather than claimed verified.
+
+**Item 6 (bundles):** docs/mechanisms/ bundles still at a3b9a33;
+stale relative to H1-H6. Regeneration is out of H6 scope (noted
+for H7 carryovers).
+
+Cache: NO; Schema: NO; BASIS_VERSION v7 unchanged.
