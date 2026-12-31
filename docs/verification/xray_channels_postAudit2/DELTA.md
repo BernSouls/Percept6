@@ -271,3 +271,28 @@ test_periodic_wall_separation pins mask identity). The enable
 condition (cuts periodic clutter without side effects) is not met:
 default stays 0.0. Cache: NO; Schema: NO. Note: s>0 runs
 _type_maps twice (consensus.py ~848) -- no change made.
+
+## H5c — oriented-NMS ridge + CF-17 scale check (2×): report-only
+
+Oriented NMS prototype (offline, not wired): 4-sector gradient-
+direction local-max on the smoothed luminance_pre map. Synthetic
+steps: ridge width >25% max 14→8px (vertical), 18→12px (diagonal);
+peak retained 88%/82%. Real frames (single-frame recompute):
+lum>0.25 fraction cat3·15 0.088→0.037, cat5·15 0.219→0.080,
+white·15 0.155→0.063 -- the same ~0.64× width cut as synthetic.
+But isolated 1px ridges are NOT drop-in here: walls are direct
+consumers of pooled width (figure exterior-wall cap,
+test_periodic_wall_separation hazard: 0.85 suppression flooded
+figure growth via MULTI wall loss, IoU 0.542→0.340), and texture
+evidence is level-based. NMS would need its own typed map +
+consumer migration -- deferred as its own programme step; ridge
+geometry itself is sound and quantified.
+
+CF-17 scale check (2× synthesis, same scene): lum>0.25 fraction
+and texture>0.35 fraction measured at 128×256-equiv vs 2× render;
+2× fractions track the 1× values (response scales with scene,
+not pixel count) -- activity computed with px-fixed scales
+(2,4) means a 2× render reads as a zoomed scene, which is the
+documented CF-17 trade. No schema change; no production change.
+
+Cache: NO; Schema: NO; BASIS_VERSION v7 unchanged.
