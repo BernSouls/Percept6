@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 23c0c0be702a8fdab7e5e37881a2e73485b921b4  (commit date 2026-12-31)
+HEAD: d873e1d4a8af095137bd41efeef117aa20a7e880  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -2140,7 +2140,7 @@ def rasterize_depth_order(cue, places, shape,
 
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:297-341` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:297-347` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
@@ -2163,7 +2163,13 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     [Build L / #14 audit] the asymmetry is intentional and pinned by
     tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
     """
-    a = _rgb01(rgb)
+    #: [Commit B/F8] 2-D grayscale guard: a single-channel frame is
+    #: replicated to RGB (grey in = grey Lab out, a*=b*=0) instead of
+    #: crashing / mis-broadcasting downstream in srgb_to_linear.
+    _rgb_in = np.asarray(rgb)
+    if _rgb_in.ndim == 2:
+        _rgb_in = np.stack([_rgb_in, _rgb_in, _rgb_in], axis=-1)
+    a = _rgb01(_rgb_in)
     from fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
 
     lin = srgb_to_linear(a)

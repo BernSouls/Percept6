@@ -146,8 +146,10 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
     replaces that abstention (verified non-saturating; see
     runner._l8_interior_map): ``enc_disk`` is the interior-map disk mean; a
     strong border-ownership signal (|own| > 0.125) blends it
-    70/30 with the ownership term.  Missing/mismatched interior
-    maps abstain to 1.0 exactly like legacy.  This touches ONLY
+    70/30 with the ownership term.  [Commit B/F13] missing /
+    mismatched / non-finite interior maps now abstain to 0.5 (maximum
+    uncertainty) instead of the legacy 1.0 -- 1.0 read as CERTAIN
+    figure membership fabricated from no evidence at all.  This touches ONLY
     the returned figure_weight -- never BOUNDARY/SURFACE/STRUCTURE
     descriptors or edge weights.
     """
@@ -158,7 +160,7 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
         except (TypeError, ValueError):
             _imap = None
         if _imap is None or _imap.shape != np.asarray(fig_map).shape[:2]:
-            return 1.0
+            return 0.5  # [Commit B/F13] abstain uncertain, never certain-figure
         h, w = _imap.shape[:2]
         r = max(1, int(math.ceil(float(support_r))))
         ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
@@ -166,18 +168,19 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
         x0, x1 = max(0, ix - r), min(w, ix + r + 1)
         y0, y1 = max(0, iy - r), min(h, iy + r + 1)
         if x1 <= x0 or y1 <= y0:
-            enc_disk = 1.0
+            enc_disk = 0.5  # [Commit B/F13] empty disk: abstain
         else:
             yy, xx = np.mgrid[y0:y1, x0:x1]
             disk = np.hypot(xx - float(x), yy - float(y)) \
                 <= max(float(support_r), 1.0)
             vals = _imap[y0:y1, x0:x1][disk]
-            enc_disk = float(vals.mean()) if vals.size else 1.0
+            enc_disk = float(vals.mean()) if vals.size else 0.5
         # [Audit] a non-finite interior mean (NaN-poisoned map)
-        # abstains to the legacy 1.0 instead of propagating NaN
-        # into figure_weight; a non-finite ownership reads as 0.
+        # abstains instead of propagating NaN into figure_weight;
+        # a non-finite ownership reads as 0.  [Commit B/F13] the
+        # abstention value is 0.5 (uncertain), not legacy 1.0.
         if not math.isfinite(enc_disk):
-            return 1.0
+            return 0.5
         try:
             own = float(np.clip(border_own, -1.0, 1.0))
         except (TypeError, ValueError):

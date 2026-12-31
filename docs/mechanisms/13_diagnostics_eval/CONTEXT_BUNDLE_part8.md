@@ -1600,7 +1600,7 @@ class MemoryAttention:
         return cand.anchors[ps.cand_idx[sel]], pair_cos[sel]
 ```
 
-### `channels_placemap/continuity.py:299-780` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:299-807` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1642,7 +1642,12 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     #: [AUDIT 3] tangents read the SAME scale-proportional smoothed grey the
     #: map builder's gradients/Hessians use (no 1-px noise).
     grey, _sm, gx, gy, _mag = smoothed_grey_grad(img, pm.support_radius)
-    L_map, A_map, B_map = colour_fields(img, pm.colour_constancy)
+    #: [Commit B/F6] trust the build-time stored verdict: a stored
+    #: 'border_illuminant' means the view gate passed at build time.
+    L_map, A_map, B_map = colour_fields(
+        img, pm.colour_constancy,
+        uniform_gate=(True if pm.colour_constancy == "border_illuminant"
+                      else None))
 
     n = len(pm.places)
     ids = pm.place_ids
@@ -1739,10 +1744,24 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     z_col = _normed(pm.readouts, "COLOUR", descriptor_version)
     z_srf = _normed(pm.readouts, "SURFACE", descriptor_version)
     z_str = _normed(pm.readouts, "STRUCTURE", descriptor_version)
-    #: [Part 3] v1-only: there is no COLOUR abstention (that was a v2
-    #: mechanism); every Place carries colour.  `abst` stays as the
-    #: all-False guard downstream consumers already accept.
+    #: [Commit B/F4] REAL colour abstention (was an all-False stub):
+    #: a Place whose support disk is < 50% colour-valid (clipped /
+    #: shadow / beyond the illuminant gate) carries no trustworthy
+    #: colour measurement, so _emit_colour/_agr abstain on pairs
+    #: touching it instead of comparing fabricated Lab values.
+    #: valid_col is the same strict mask the map builder used.
     abst = np.zeros(n, dtype=bool)
+    _vc_abst = _pc.get("valid_col") if isinstance(_pc, dict) else None
+    if _vc_abst is not None:
+        _vc_abst = np.asarray(_vc_abst, dtype=bool)
+        _r_abst = max(1, int(round(float(supports))))
+        for _ai, (_ax, _ay) in enumerate(anchors):
+            _ix = int(round(np.clip(_ax, 0, gw - 1)))
+            _iy = int(round(np.clip(_ay, 0, gh - 1)))
+            _box = _vc_abst[max(0, _iy - _r_abst):_iy + _r_abst + 1,
+                            max(0, _ix - _r_abst):_ix + _r_abst + 1]
+            if _box.size == 0 or float(_box.mean()) < 0.5:
+                abst[_ai] = True
     #: anchor Lab is [n48+3 : n48+6] = [51:54]; see _COLOUR_ANCHOR.
     labs = np.asarray([r.colour[_COLOUR_ANCHOR] for r in pm.readouts],
                       dtype=np.float64)
@@ -1898,7 +1917,13 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 _me = abs((float(thetas[_i]) + float(thetas[_j])
                            - 2.0 * float(mirror_alpha) + math.pi)
                           % TWO_PI - math.pi)
-                if _me <= math.pi / 6.0:
+                #: [Commit B/F5] a bilateral partner sits at (nearly)
+                #: the SAME radius from the centroid: filter
+                #: |r_j - r_i| <= 0.05 BEFORE the [:3] truncation below
+                #: so angularly-close but radially-wrong candidates
+                #: cannot consume all three mirror slots.
+                if (_me <= math.pi / 6.0
+                        and abs(float(rs[_j]) - float(rs[_i])) <= 0.05):
                     _mir.append((_me, _j))
             _ray_far.sort()
             _ray_near.sort()
@@ -1956,7 +1981,9 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
-                                 kernel_mode, abstain=abst)
+                                 kernel_mode, abstain=abst,
+                                 valid_col=_pc.get("valid_col")
+                                 if isinstance(_pc, dict) else None)
                 elif ch == "SURFACE":
                     #: [Build O] NO abstain= here: `abst` is COLOUR's
                     #: mask (COLOUR slot 7) and must never suppress

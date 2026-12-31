@@ -312,14 +312,15 @@ def test_l8_place_figure_weight_cluttered():
     wl = _place_figure_weight(fig, False, 10.0, 20.0, 6.0, 0.0, **on)
     wr = _place_figure_weight(fig, False, 30.0, 20.0, 6.0, 0.0, **on)
     assert wl > 0.8 and wr < 0.2                    # fg/bg separation
-    # Missing map / mismatched map: legacy 1.0 exactly.
-    assert _place_figure_weight(fig, False, 10.0, 20.0, 6.0, 0.0) == 1.0
+    # Missing map / mismatched map: [Commit B/F13] abstains to 0.5
+    # (maximum uncertainty), NOT the legacy fabricated certainty 1.0.
+    assert _place_figure_weight(fig, False, 10.0, 20.0, 6.0, 0.0) == 0.5
     assert _place_figure_weight(
         fig, False, 10.0, 20.0, 6.0, 0.0,
-        interior_map=None) == 1.0
+        interior_map=None) == 0.5
     assert _place_figure_weight(
         fig, False, 10.0, 20.0, 6.0, 0.0,
-        interior_map=np.zeros((9, 9))) == 1.0
+        interior_map=np.zeros((9, 9))) == 0.5  # [Commit B/F13] mismatched: abstain
     # Strong border ownership blends 70/30; |own| == 0.125 does not.
     half = np.full((40, 40), 0.5)
     kw = dict(interior_map=half)
@@ -350,7 +351,8 @@ def test_l8_build_place_map_descriptors_invariant(tmp_path):
     assert len(pm_off.places) == len(pm_on.places) > 0
     fw_off = [p.figure_weight for p in pm_off.places]
     fw_on = [p.figure_weight for p in pm_on.places]
-    assert all(v == 1.0 for v in fw_off)            # cluttered abstains
+    # [Commit B/F13] cluttered abstention is 0.5 (uncertain), was 1.0.
+    assert all(v == 0.5 for v in fw_off)            # cluttered abstains
     assert any(v < 0.99 for v in fw_on)             # interior separates
     assert fw_off != fw_on
     # BOUNDARY / SURFACE / STRUCTURE descriptors bit-identical.
@@ -484,14 +486,15 @@ def test_l8_interior_map_helper_contract():
     assert r._l8_interior_map() is imap
 
 def test_l8_nonfinite_interior_abstains():
-    # [Audit] a NaN-poisoned interior map abstains to legacy 1.0
-    # instead of propagating NaN into figure_weight.
+    # [Audit] a NaN-poisoned interior map abstains instead of
+    # propagating NaN into figure_weight.  [Commit B/F13] the
+    # abstention value is 0.5 (uncertain), was legacy 1.0.
     from channels_placemap.placemap_frame import _place_figure_weight
     fig = np.zeros((40, 40))
     bad = np.full((40, 40), np.nan)
     kw = dict(interior_map=bad)  # [Part 4] L8 unconditional
     assert _place_figure_weight(fig, False, 20.0, 20.0, 6.0, 0.0,
-                                **kw) == 1.0
+                                **kw) == 0.5
     # Non-finite ownership reads as 0 (plain enc_disk returned).
     half = np.full((40, 40), 0.5)
     kw2 = dict(interior_map=half)

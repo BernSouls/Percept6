@@ -335,7 +335,12 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     #: [AUDIT 3] tangents read the SAME scale-proportional smoothed grey the
     #: map builder's gradients/Hessians use (no 1-px noise).
     grey, _sm, gx, gy, _mag = smoothed_grey_grad(img, pm.support_radius)
-    L_map, A_map, B_map = colour_fields(img, pm.colour_constancy)
+    #: [Commit B/F6] trust the build-time stored verdict: a stored
+    #: 'border_illuminant' means the view gate passed at build time.
+    L_map, A_map, B_map = colour_fields(
+        img, pm.colour_constancy,
+        uniform_gate=(True if pm.colour_constancy == "border_illuminant"
+                      else None))
 
     n = len(pm.places)
     ids = pm.place_ids
@@ -432,10 +437,24 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     z_col = _normed(pm.readouts, "COLOUR", descriptor_version)
     z_srf = _normed(pm.readouts, "SURFACE", descriptor_version)
     z_str = _normed(pm.readouts, "STRUCTURE", descriptor_version)
-    #: [Part 3] v1-only: there is no COLOUR abstention (that was a v2
-    #: mechanism); every Place carries colour.  `abst` stays as the
-    #: all-False guard downstream consumers already accept.
+    #: [Commit B/F4] REAL colour abstention (was an all-False stub):
+    #: a Place whose support disk is < 50% colour-valid (clipped /
+    #: shadow / beyond the illuminant gate) carries no trustworthy
+    #: colour measurement, so _emit_colour/_agr abstain on pairs
+    #: touching it instead of comparing fabricated Lab values.
+    #: valid_col is the same strict mask the map builder used.
     abst = np.zeros(n, dtype=bool)
+    _vc_abst = _pc.get("valid_col") if isinstance(_pc, dict) else None
+    if _vc_abst is not None:
+        _vc_abst = np.asarray(_vc_abst, dtype=bool)
+        _r_abst = max(1, int(round(float(supports))))
+        for _ai, (_ax, _ay) in enumerate(anchors):
+            _ix = int(round(np.clip(_ax, 0, gw - 1)))
+            _iy = int(round(np.clip(_ay, 0, gh - 1)))
+            _box = _vc_abst[max(0, _iy - _r_abst):_iy + _r_abst + 1,
+                            max(0, _ix - _r_abst):_ix + _r_abst + 1]
+            if _box.size == 0 or float(_box.mean()) < 0.5:
+                abst[_ai] = True
     #: anchor Lab is [n48+3 : n48+6] = [51:54]; see _COLOUR_ANCHOR.
     labs = np.asarray([r.colour[_COLOUR_ANCHOR] for r in pm.readouts],
                       dtype=np.float64)
@@ -591,7 +610,13 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 _me = abs((float(thetas[_i]) + float(thetas[_j])
                            - 2.0 * float(mirror_alpha) + math.pi)
                           % TWO_PI - math.pi)
-                if _me <= math.pi / 6.0:
+                #: [Commit B/F5] a bilateral partner sits at (nearly)
+                #: the SAME radius from the centroid: filter
+                #: |r_j - r_i| <= 0.05 BEFORE the [:3] truncation below
+                #: so angularly-close but radially-wrong candidates
+                #: cannot consume all three mirror slots.
+                if (_me <= math.pi / 6.0
+                        and abs(float(rs[_j]) - float(rs[_i])) <= 0.05):
                     _mir.append((_me, _j))
             _ray_far.sort()
             _ray_near.sort()
@@ -649,7 +674,9 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
-                                 kernel_mode, abstain=abst)
+                                 kernel_mode, abstain=abst,
+                                 valid_col=_pc.get("valid_col")
+                                 if isinstance(_pc, dict) else None)
                 elif ch == "SURFACE":
                     #: [Build O] NO abstain= here: `abst` is COLOUR's
                     #: mask (COLOUR slot 7) and must never suppress
@@ -877,7 +904,16 @@ def _select_structure_rows(rows: Sequence[Any], top_k: int,
 
 
 def _push(out, w, i, j, kind, bearing, dist, *, extra=()) -> None:
-    out.append((float(min(max(w, 0.0), 1.0)), int(i), int(j), str(kind),
+    _w = float(w)
+    if not math.isfinite(_w):
+        #: [Commit B/F8] non-finite weights pass through as NaN (the
+        #: top-k selection's `row[0] >= W_MIN` gate drops them);
+        #: clamping inf -> 1.0 would fabricate a maximally-confident
+        #: edge from a broken (NaN/inf) weight computation.
+        _w = float("nan")
+    else:
+        _w = float(min(max(_w, 0.0), 1.0))
+    out.append((_w, int(i), int(j), str(kind),
                 float(bearing), float(dist),
                 tuple((str(k), float(v)) for k, v in extra)))
 
@@ -994,7 +1030,13 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
             if border_own is not None:
                 bo_abs = max(abs(float(border_own[i])),
                              abs(float(border_own[j])))
-            if tj >= FLAG_PRESENT_MIN and bo_abs >= 0.05 and gap_n <= 2.5:
+            #: [Commit B/F22] occluder-gap + BOTH-endpoint
+            #: tangent-to-chord alignment are required BEFORE the
+            #: T-junction flag (BOUNDARY slot 28) may revive an
+            #: amodal link: min(ca, cb) >= 0.25 is the same
+            #: Field-Hayes-Hess tolerance collinear uses.
+            if (tj >= FLAG_PRESENT_MIN and bo_abs >= 0.05
+                    and gap_n <= 2.5 and min(ca, cb) >= 0.25):
                 _push(out, agr_b * decay * (0.5 + 0.5 * bo_abs)
                       * (0.5 + 0.5 * max(mutual, min(ca, cb))), i, j,
                       "amodal_link", bearing, dist,
@@ -1017,7 +1059,11 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
         #: [Build A3] PARALLEL BEFORE COCIRCULAR: two parallel lines whose
         #: tangents are ~perpendicular to the joining chord are parallel_edge,
         #: never mislabeled as a circle because noise curvature is nonzero.
-        sin_chord = math.sin(chord - ta) ** 2
+        #: [Commit B/F7] BOTH endpoints must be ~perpendicular to the
+        #: chord (was endpoint i only: a perpendicular tangent at i
+        #: with anything at j still emitted parallel_edge).
+        sin_chord = min(math.sin(chord - ta) ** 2,
+                        math.sin(chord - tb) ** 2)
         if sin_chord >= 0.7 and mutual >= 0.4:
             _push(out, agr_b * decay * g_coh * sin_chord, i, j,
                   "parallel_edge", bearing, dist,
@@ -1027,9 +1073,13 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
         #: (not only to each other): an arc whose endpoint tangents are +-20
         #: deg about the chord emits contour_cocircular (mutual cos^2(40deg)
         #: is only 0.59 < the old 0.6 gate).
+        #: [Commit B/F7] the CHORD condition is now required: mutual
+        #: tangent agreement alone (mutual >= 0.6) no longer suffices
+        #: -- two parallel tangents anywhere in the frame satisfied
+        #: it regardless of the joining chord's geometry.
         chord_aligned = (min(ca, cb) >= 0.70 and col >= 1.40
                          and turn <= math.radians(70.0))
-        if chord_aligned or mutual >= 0.6:
+        if chord_aligned:
             ki, kj = float(curv[i]), float(curv[j])
             #: [Part 3] the v2 border-own curvature gate is deleted
             #: with the v2 descriptor (v1 curvature is ungated, as
@@ -1217,9 +1267,16 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
         #: otherwise the step is a plain fold_step (no shading claim).
         kind = ("surface_fold" if (agree < 0.35 and _near_ok)
                 else "fold_step")
+        #: [Commit B/F13] normal_agree is attached ONLY when both
+        #: endpoints are locally coherent: on a non-coherent
+        #: fold_step near_th defaults (0.0 == 0.0) fabricate
+        #: agree == 1.0 "perfect normal agreement" from no evidence.
+        _ex_fold = [("step", da), ("step_strength", strength)]
+        if _near_ok:
+            _ex_fold.append(("normal_agree", agree))
+        _ex_fold.append(("gap_n", gap_n))
         _push(out, decay * strength, i, j, kind, bearing,
-              dist, extra=(("step", da), ("step_strength", strength),
-                           ("normal_agree", agree), ("gap_n", gap_n)))
+              dist, extra=tuple(_ex_fold))
         return
     #: [S2.2-2] zero-coherence / chromatic-only endpoints carry no
     #: luminance-normal evidence (near_th == near_coh == 0 gives
@@ -1566,20 +1623,49 @@ def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.1
     B, C, S, T = (edges_of(c) for c in ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE"))
     out = {}
 
-    junctions = (sum(dict(p.edge_flags).get("vertex_junction", 0) > 0 for p in places.values())
-                 / len(places)) if places else None
+    #: [Commit B/F10] vertex_junction density reads the READOUT slot
+    #: (boundary[29] = n24+5 vertex_junction flag), NOT
+    #: Place.edge_flags -- the map builder never populates edge_flags
+    #: (empty tuple on every place), so the old source reported a
+    #: fabricated 0.0 density on every view.  Unavailable sidecar
+    #: (no/short readouts) -> None (abstain), never 0.0.
+    #: [Commit B/F23] dedup by support-sized position cells: several
+    #: places seated on ONE junction (dense candidates around a
+    #: single vertex) count once, so the density measures distinct
+    #: junctions rather than candidate clustering.
+    if places and readouts:
+        _vj_cells = set()
+        _cell_r = max(float(getattr(pm, "support_radius", 1.0) or 1.0), 1.0)
+        for _p in places.values():
+            _r = readouts.get(_p.place_id)
+            if (_r is not None and len(_r.boundary) > 29
+                    and float(_r.boundary[29]) > 0.0):
+                _vj_cells.add((int(round(float(_p.anchor[0]) / _cell_r)),
+                               int(round(float(_p.anchor[1]) / _cell_r))))
+        junctions = len(_vj_cells) / len(places)
+    else:
+        junctions = None
     out["BOUNDARY"] = _form_channel(
         dict(contour_coherence=_kind_frac(B, "contour_collinear", "contour_cocircular"),
              vertex_junction_density=junctions), coverage(B))
 
-    #: [Part 3] v1 has no COLOUR abstention flag: every Place in the
-    #: map is measured, so the valid fraction is 1.0 by construction
-    #: (was: v2 width-8 rows gated on colour[7] <= 0.5).
+    #: [Commit B/F10] MEASURED colour-valid fraction: places whose
+    #: COLOUR readout row exists and is fully finite (was a hardcoded
+    #: 1.0 that claimed validity on every view, including degenerate
+    #: ones).  None when there are no places/readouts to measure.
     valid = set(readouts)
+    if places and readouts:
+        _cfin = sum(1 for _pid, _r in readouts.items()
+                    if _pid in places and len(_r.colour)
+                    and bool(np.all(np.isfinite(np.asarray(_r.colour,
+                                                            dtype=np.float64)))))
+        _colour_valid_frac = _cfin / len(places)
+    else:
+        _colour_valid_frac = None
     CV = [e for e in C if e.a in valid and e.b in valid
           and e.kind in ("colour_smooth", "contrast_step")]
     out["COLOUR"] = _form_channel(
-        dict(colour_valid_frac=1.0 if readouts else None,
+        dict(colour_valid_frac=_colour_valid_frac,
              colour_smooth_ratio=_kind_frac(CV, "colour_smooth")),
         coverage(CV))
 

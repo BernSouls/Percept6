@@ -54,7 +54,9 @@ def test_surface_readout_slot_mapping_anchor():
     assert "surface[n24] = float(np.clip(surface[:n24].std()" in READOUTS  # [24]
     assert "surface[n24 + 4] = c2 * sc2 + s2 * ss2" in READOUTS  # [28] fold
     assert "surface[n24 + 5] = -c2 * ss2 + s2 * sc2" in READOUTS  # [29] fold
-    assert "surface[n24 + 6] = q * float(place.extent)" in READOUTS  # [30]
+    #: [Commit B/F14] slot [30] unchanged; scale source is now the
+    #: per-place _pm_scale (support_r / SUPPORT_FRAC), not view extent.
+    assert "surface[n24 + 6] = q * _pm_scale" in READOUTS  # [30]
 
 
 def test_surface_panel_labels_actual_v1_slots():

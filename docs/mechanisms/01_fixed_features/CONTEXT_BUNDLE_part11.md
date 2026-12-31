@@ -2164,7 +2164,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _sc_ids, _sc_pts = _sidecar_positions(g)
 ```
 
-### caller `channels_placemap/placemap_frame.py:257-285` (references `load_view`)
+### caller `channels_placemap/placemap_frame.py:260-288` (references `load_view`)
 
 ```python
     ax = np.asarray([a[0] for a in acc_xy])
@@ -2198,18 +2198,18 @@ def active_anchors(path: str,
         frame_pts2 = graph_pts
 ```
 
-### caller `channels_placemap/placemap_readouts.py:63-91` (references `linear_grey`)
+### caller `channels_placemap/placemap_readouts.py:78-106` (references `linear_grey`)
 
 ```python
-    """
     g2 = float(gx) * float(gx) + float(gy) * float(gy)
     if coherence < coherence_min or g2 <= max(float(grad_min), 0.0) ** 2:
         return 0.0
     num = -((float(gy) ** 2) * float(gxx)
             - 2.0 * float(gx) * float(gy) * float(gxy)
             + (float(gx) ** 2) * float(gyy))
-    kappa = num / (g2 ** 1.5 + 1e-12)
-    return float(np.clip(kappa * float(extent), -5.0, 5.0))
+    kappa = num / (g2 ** 1.5 + 1e-12) * float(scale)
+    return float(5.0 * math.tanh(abs(kappa) / 5.0)
+                 * (1.0 if kappa >= 0 else -1.0))
 
 
 def smoothed_grey_grad(img, support_r):
@@ -2221,15 +2221,15 @@ def smoothed_grey_grad(img, support_r):
     (no explosion of dark noise, no fake edges from clipped highlights).
     Returns ``(grey, log_sm, gx, gy, grad_mag)``.
     """
-    from scipy.ndimage import gaussian_filter
+    from scipy.ndimage import gaussian_filter, binary_erosion
     from fixed_features.filters import linear_grey
     grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
+    #: [Commit B/F20] sigma floor: max(0.5, support_r/8) -- below
+    #: support_r = 4 the floor binds and smoothing is wider than
+    #: support_r/8 (documented, not hidden: pooling scale then
+    #: exceeds the nominal support fraction).  Production supports
+    #: (>= ~16px) are unaffected.
     sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
-    log_g = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
-    sm = gaussian_filter(log_g, sigma=sigma)
-    valid, _lin = _snr_valid_mask(grey, img)
-    gy, gx = np.gradient(sm)
-    gx = np.where(valid, gx, 0.0)
 ```
 
 ### caller `channels_placemap/placemap_v2_precompute.py:60-88` (references `linear_grey`)

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 10_geometry_3d
 
-HEAD: 23c0c0be702a8fdab7e5e37881a2e73485b921b4  (commit date 2026-12-31)
+HEAD: d873e1d4a8af095137bd41efeef117aa20a7e880  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 

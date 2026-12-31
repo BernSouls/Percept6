@@ -2139,7 +2139,7 @@ from channels_placemap.placemap_v2_precompute import _snr_valid_mask, _rgb_to_la
 from channels_placemap.placemap_frame import figure_weight_map, _pixel_figure_frame, _moment_seed, _weighted_object_frame, _place_figure_weight, _in_region, object_frame, coverage
 from channels_placemap.placemap_readouts import _sig_family, isophote_curvature, smoothed_grey_grad, _polarity_and_coherence, _directed_frame, _sample, surface_activity_map, _readouts_for, _near_mask, _sidecar_positions, _graph_flags
 from channels_placemap.placemap_v2_precompute import GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR
-from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX
+from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX, CURVATURE_GRAD_MIN
 
 
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -2211,15 +2211,15 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
     replaces that abstention (verified non-saturating; see
     runner._l8_interior_map): ``enc_disk`` is the interior-map disk mean; a
     strong border-ownership signal (|own| > 0.125) blends it
-    70/30 with the ownership term.  Missing/mismatched interior
-    maps abstain to 1.0 exactly like legacy.  This touches ONLY
+    70/30 with the ownership term.  [Commit B/F13] missing /
+    mismatched / non-finite interior maps now abstain to 0.5 (maximum
+    uncertainty) instead of the legacy 1.0 -- 1.0 read as CERTAIN
+    figure membership fabricated from no evidence at all.  This touches ONLY
     the returned figure_weight -- never BOUNDARY/SURFACE/STRUCTURE
     descriptors or edge weights.
-    """
-    if not uniform_border:
 ```
 
-### caller `channels_placemap/placemap_frame.py:315-343` (references `PlaceMap`)
+### caller `channels_placemap/placemap_frame.py:318-346` (references `PlaceMap`)
 
 ```python
         centroid, _extent, core_r = object_frame(frame_pts2)
@@ -2272,7 +2272,7 @@ import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
 from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, _snr_valid_mask
+from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, _snr_valid_mask
 
 def _family(class_name: str) -> str:
     return _FAMILY_BY_CLASS.get(str(class_name).upper(), "sample")
@@ -2287,7 +2287,7 @@ def _sig_family(sig) -> str:
     [Build A3] Junction/vertex detections carry their subtype in ``k`` (T,
 ```
 
-### caller `channels_placemap/placemap_readouts.py:109-137` (references `TWO_PI`)
+### caller `channels_placemap/placemap_readouts.py:143-171` (references `TWO_PI`)
 
 ```python
     if not len(wx):
@@ -2321,7 +2321,7 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
     """
 ```
 
-### caller `channels_placemap/placemap_readouts.py:139-167` (references `TWO_PI`)
+### caller `channels_placemap/placemap_readouts.py:173-201` (references `TWO_PI`)
 
 ```python
     if dx == 0.0 and dy == 0.0:

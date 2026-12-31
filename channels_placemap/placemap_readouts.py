@@ -15,7 +15,7 @@ import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
 from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, _snr_valid_mask
+from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, _snr_valid_mask
 
 def _family(class_name: str) -> str:
     return _FAMILY_BY_CLASS.get(str(class_name).upper(), "sample")
@@ -49,17 +49,31 @@ def _sig_family(sig) -> str:
 
 
 def isophote_curvature(gx: float, gy: float, gxx: float, gxy: float,
-                       gyy: float, coherence: float, extent: float,
-                       *, coherence_min: float = CURVATURE_COHERENCE_MIN,
+                       gyy: float, coherence: float, scale: float = None,
+                       *, extent: float = None,
+                       coherence_min: float = CURVATURE_COHERENCE_MIN,
                        grad_min: float = CURVATURE_GRAD_MIN
                        ) -> float:
+    #: [Commit B/F16] ``extent=`` kept as a deprecated alias for the
+    #: renamed ``scale`` parameter (existing test call sites).
+    if scale is None:
+        scale = float(extent) if extent is not None else 1.0
     """[v2.1] Signed isophote curvature, scale-normalized and bounded.
 
-    kappa = -(gy^2*gxx - 2*gx*gy*gxy + gx^2*gyy) / (gx^2 + gy^2)^(3/2)
-    scaled by ``extent`` and clipped to [-5, 5].  Returns 0.0 when the
-    gradient magnitude or local coherence is below the floor (no claim on
-    flat patches).  Concave and convex bends get opposite signs; a C-curve
-    has the same sign at both ends, an S-curve opposite signs.
+    kappa = -(gy^2*gxx - 2*gx*gy*gxy + gx^2*gyy) / (gx^2 + gy^2)^(3/2),
+    scaled by ``scale`` (the PER-PLACE support_r [Commit B/F14] --
+    the parameter was renamed from ``extent`` so a view-global extent
+    cannot be passed by mistake again).  [Commit B/F16] the hard +-5
+    clip is replaced by support-normalized soft saturation
+    sign(k)*5*tanh(|k|/5) so extreme curvatures keep their ordering
+    instead of piling up at +-5, and ``grad_min`` is noise-calibrated
+    per support at the call site (the constant CURVATURE_GRAD_MIN =
+    0.5/255 sits BELOW flat-noise gradients at support 8 and mildly
+    above them at support 32; measured 2026-12-23).  Returns 0.0 when
+    gradient magnitude or coherence is below the floor (no claim on
+    flat patches).  Sign convention matches BOUNDARY slot 51's signed
+    mean-k imbalance: convex/concave bends get opposite signs; a
+    C-curve has the same sign at both ends, an S-curve opposite signs.
     """
     g2 = float(gx) * float(gx) + float(gy) * float(gy)
     if coherence < coherence_min or g2 <= max(float(grad_min), 0.0) ** 2:
@@ -67,8 +81,9 @@ def isophote_curvature(gx: float, gy: float, gxx: float, gxy: float,
     num = -((float(gy) ** 2) * float(gxx)
             - 2.0 * float(gx) * float(gy) * float(gxy)
             + (float(gx) ** 2) * float(gyy))
-    kappa = num / (g2 ** 1.5 + 1e-12)
-    return float(np.clip(kappa * float(extent), -5.0, 5.0))
+    kappa = num / (g2 ** 1.5 + 1e-12) * float(scale)
+    return float(5.0 * math.tanh(abs(kappa) / 5.0)
+                 * (1.0 if kappa >= 0 else -1.0))
 
 
 def smoothed_grey_grad(img, support_r):
@@ -80,16 +95,35 @@ def smoothed_grey_grad(img, support_r):
     (no explosion of dark noise, no fake edges from clipped highlights).
     Returns ``(grey, log_sm, gx, gy, grad_mag)``.
     """
-    from scipy.ndimage import gaussian_filter
+    from scipy.ndimage import gaussian_filter, binary_erosion
     from fixed_features.filters import linear_grey
     grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
+    #: [Commit B/F20] sigma floor: max(0.5, support_r/8) -- below
+    #: support_r = 4 the floor binds and smoothing is wider than
+    #: support_r/8 (documented, not hidden: pooling scale then
+    #: exceeds the nominal support fraction).  Production supports
+    #: (>= ~16px) are unaffected.
     sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
     log_g = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
-    sm = gaussian_filter(log_g, sigma=sigma)
-    valid, _lin = _snr_valid_mask(grey, img)
+    #: [Commit B/F2] luminance validity (grey > V2_SHADOW_MIN) &
+    #: (grey <= 1.0) -- clipped highlights KEEP luminance gradients
+    #: (the strict SNR mask also excluded them, erasing clipped
+    #: silhouettes) -- and NORMALIZED smoothing so shadow pixels
+    #: (~-9.21 log) cannot bleed across sigma into valid disks.
+    #: Mirrors _view_precompute's masking exactly (that function
+    #: itself is untouched/golden).
+    valid = (grey > V2_SHADOW_MIN) & (grey <= 1.0)
+    _den = gaussian_filter(valid.astype(np.float64), sigma=sigma)
+    _num = gaussian_filter(np.where(valid, log_g, 0.0), sigma=sigma)
+    sm = np.where(_den > 1e-8, _num / np.maximum(_den, 1e-8), log_g)
+    #: [Commit B/F3] differentiate BEFORE masking, then invalidate
+    #: on the ERODED mask (mask borders must not manufacture
+    #: gradients/curvature from the mask edge itself).
     gy, gx = np.gradient(sm)
-    gx = np.where(valid, gx, 0.0)
-    gy = np.where(valid, gy, 0.0)
+    _valid_grad = (binary_erosion(valid, iterations=1, border_value=1)
+                   if valid.size else valid)
+    gx = np.where(_valid_grad, gx, 0.0)
+    gy = np.where(_valid_grad, gy, 0.0)
     return grey, sm, gx, gy, np.hypot(gx, gy)
 
 
@@ -167,11 +201,20 @@ def _box_mean(arr: np.ndarray, ix: int, iy: int) -> float:
     return float(arr[y0:y1, x0:x1].mean())
 
 
-def _sample(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
-    """Bilinear sample of a 2-D array at (xs, ys), edge-clamped."""
+def _sample(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray,
+            nan_off_frame: bool = False) -> np.ndarray:
+    """Bilinear sample of a 2-D array at (xs, ys), edge-clamped.
+
+    [Commit B/F8] with ``nan_off_frame=True`` sites outside the
+    frame return NaN instead of the edge-clamped border pixel:
+    polar sector sites beyond the frame edge must ABSTAIN (the
+    caller maps NaN to the 0.0 absent sentinel), not present the
+    smeared border value as a measurement.
+    """
     h, w = arr.shape[:2]
-    x = np.clip(np.asarray(xs, dtype=np.float64), 0.0, w - 1.0)
-    y = np.clip(np.asarray(ys, dtype=np.float64), 0.0, h - 1.0)
+    _xs = np.asarray(xs, dtype=np.float64); _ys = np.asarray(ys, dtype=np.float64)
+    x = np.clip(_xs, 0.0, w - 1.0)
+    y = np.clip(_ys, 0.0, h - 1.0)
     x0 = np.floor(x).astype(np.int64)
     y0 = np.floor(y).astype(np.int64)
     x1 = np.minimum(x0 + 1, w - 1)
@@ -180,11 +223,15 @@ def _sample(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
     fy = y - y0
     v = (arr[y0, x0] * (1 - fx) * (1 - fy) + arr[y0, x1] * fx * (1 - fy)
          + arr[y1, x0] * (1 - fx) * fy + arr[y1, x1] * fx * fy)
-    return np.asarray(v, dtype=np.float64)
+    v = np.asarray(v, dtype=np.float64)
+    if nan_off_frame:
+        _off = (_xs < 0.0) | (_xs > w - 1.0) | (_ys < 0.0) | (_ys > h - 1.0)
+        v = np.where(_off, np.nan, v)
+    return v
 
 
 def surface_activity_map(grey_sm: np.ndarray, support_r: float,
-                         gaussian=None) -> np.ndarray:
+                         gaussian=None, valid=None) -> np.ndarray:
     """[Build F3 / #1] v1 luminance-only activity: PURE log-difference.
 
     ``grey_sm`` is log-luminance (``<= ~0`` everywhere, ~-9.21 in shadow),
@@ -198,7 +245,18 @@ def surface_activity_map(grey_sm: np.ndarray, support_r: float,
     if gaussian is None:
         from scipy.ndimage import gaussian_filter as gaussian
     sm = np.asarray(grey_sm, dtype=np.float64)
-    bg = gaussian(sm, sigma=max(1.0, float(support_r)))
+    _sig_bg = max(1.0, float(support_r))
+    if valid is not None:
+        #: [Commit B/F20] normalized-convolution background over the
+        #: luminance-valid mask; activity is 0 outside it (shadow
+        #: interiors must not read as texture from the smoothing
+        #: bleed of the -9.21 log floor).
+        _v = np.asarray(valid, dtype=bool)
+        _den = gaussian(_v.astype(np.float64), sigma=_sig_bg)
+        _num = gaussian(np.where(_v, sm, 0.0), sigma=_sig_bg)
+        bg = np.where(_den > 1e-8, _num / np.maximum(_den, 1e-8), sm)
+        return np.where(_v, np.abs(sm - bg), 0.0)
+    bg = gaussian(sm, sigma=_sig_bg)
     return np.abs(sm - bg)
 
 
@@ -372,9 +430,19 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
         _gxx, _gxy, _gyy = [np.asarray(f[ya:yb, xa:xb],
                                        dtype=np.float64)[mask] for f in hess]
         den = gxm * gxm + gym * gym
-        ok = den > 1e-15
+        #: [Commit B/F16] noise floor is RELATIVE to the disk's own
+        #: gradient energy (the absolute 1e-15 admitted pure-noise
+        #: pixels at high supports and excluded real signal at low
+        #: supports).
+        ok = den > 1e-12 * (float(np.median(den)) if den.size else 1e-15)
         if ok.any() and tot > 1e-12:
             kap = np.zeros_like(gxm)
+            #: [Commit B/F16] k = kappa * support_r (dimensionless at
+            #: the place scale; sigma2 = support_r/8 smoothing makes
+            #: raw kappa scale as 1/sigma2, and support_r = 8*sigma2
+            #: cancels that).  Same convention/scale as slot 27's
+            #: place.curvature_norm (isophote_curvature now takes
+            #: support_r, not the view extent [F14]).
             kap[ok] = ((_gxx[ok] * gym[ok] ** 2
                         - 2.0 * _gxy[ok] * gxm[ok] * gym[ok]
                         + _gyy[ok] * gxm[ok] ** 2)
@@ -441,7 +509,7 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
 
 
 def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
-                        chroma_grad, grad_mag, extent,
+                        chroma_grad, grad_mag, energy_scale,
                         img_shape, valid=None,
                         valid_col=None) -> np.ndarray:
     """[Part 4 extended STRUCTURE module] 22 appended slots: contour
@@ -563,7 +631,7 @@ def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
         if _vmask.any() and grad_mag is not None:
             _gm = np.asarray(grad_mag, dtype=np.float64)
             _xv = xx[_vmask]; _yv = yy[_vmask]
-            out[21] = float(np.mean(_gm[_yv, _xv])) * float(extent)
+            out[21] = float(np.mean(_gm[_yv, _xv])) * float(energy_scale)
     return out
 
 
@@ -598,18 +666,29 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     area_r = 0.35 * support_r / N_RINGS
 
     def _pool(arr: np.ndarray) -> np.ndarray:
+        #: [Commit B/F8] off-frame polar sites abstain (0.0 absent
+        #: sentinel) instead of reading the edge-clamped border.
+        _off = ((xs < 0.0) | (xs > arr.shape[1] - 1.0)
+                | (ys < 0.0) | (ys > arr.shape[0] - 1.0))
         if pool_mode == "area":
-            return _sample_area(arr, xs, ys, area_r)
-        return _sample(arr, xs, ys)
+            _v = _sample_area(arr, xs, ys, area_r)
+        else:
+            _v = np.nan_to_num(_sample(arr, xs, ys, nan_off_frame=True),
+                               nan=0.0)
+        return np.where(_off, 0.0, _v)
 
     # BOUNDARY: 24 sector gradient densities + corner + junction + SIGNED
     # figure-side border ownership + the stored scale-normalized curvature.
     boundary = np.zeros(BOUNDARY_DIM, dtype=np.float64)
     #: [Finding E] scale-normalized contrast: raw per-pixel gradient
-    #: magnitude scales as 1/extent (the same object blurred over 2x the
-    #: pixels halves it), so it is multiplied by extent -- dimensionless
-    #: and consistent with curvature_norm's extent scaling in slot 27.
-    boundary[:n24] = _pool(grad_mag) * float(place.extent)
+    #: magnitude scales as 1/support_r (the same object blurred over 2x
+    #: the pixels halves it), so it is multiplied by the PER-PLACE
+    #: scale support_r / SUPPORT_FRAC [Commit B/F14] -- the old
+    #: view-global extent (max(w,h)) made sector magnitudes swallow
+    #: the frame size while grad_mag was pooled on support_r.
+    #: curvature_norm (slot 27) uses the same per-place scale.
+    _pm_scale = float(support_r) / SUPPORT_FRAC
+    boundary[:n24] = _pool(grad_mag) * _pm_scale
     if precomputed_flags is not None:
         flags = precomputed_flags
     else:
@@ -875,7 +954,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         lx = mx * cf + my * sf
         ly = -mx * sf + my * cf
         q = math.hypot(lx, ly)
-        surface[n24 + 6] = q * float(place.extent)
+        surface[n24 + 6] = q * _pm_scale  # [Commit B/F14] per-place scale, not view extent
         if q > 1e-12:
             surface[n24 + 7] = lx / q
             surface[n24 + 8] = ly / q
@@ -932,7 +1011,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         (np.linalg.norm(_sxl - np.array([x0, y0]), axis=1)
          if len(_sxl) else np.zeros(0)),
         x0, y0, support_r, phi, gx, gy, chroma_grad, grad_mag,
-        float(place.extent), grey.shape,
+        #: [Commit B/F14] per-place energy scale (was view extent)
+        _pm_scale, grey.shape,
         valid=valid, valid_col=valid_col)
     return PlaceReadouts(place_id=place.place_id, boundary=tuple(boundary),
                          colour=tuple(colour), surface=tuple(surface),
@@ -1227,5 +1307,4 @@ def _pooled_chroma_orientation(chroma_grad, xs, ys, valid_col=None
     #: angle anti-correlates, median dot -0.67, n=60 matched places);
     #: negating rotates psi by pi/2 onto the tangent axis.
     return (-(jxx - jyy) / disc, -2.0 * jxy / disc, min(1.0, disc / tr))
-
 

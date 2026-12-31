@@ -1,4 +1,4 @@
-### `channels_placemap/placemap.py:1-714`
+### `channels_placemap/placemap.py:1-738`
 
 ```python
 """[M70 / Item 2] The master Place map: one shared map per view.
@@ -70,7 +70,7 @@ from channels_placemap.placemap_v2_precompute import _snr_valid_mask, _rgb_to_la
 from channels_placemap.placemap_frame import figure_weight_map, _pixel_figure_frame, _moment_seed, _weighted_object_frame, _place_figure_weight, _in_region, object_frame, coverage
 from channels_placemap.placemap_readouts import _sig_family, isophote_curvature, smoothed_grey_grad, _polarity_and_coherence, _directed_frame, _sample, surface_activity_map, _readouts_for, _near_mask, _sidecar_positions, _graph_flags
 from channels_placemap.placemap_v2_precompute import GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR
-from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX
+from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX, CURVATURE_GRAD_MIN
 
 
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -297,15 +297,26 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     raw_L, raw_A, raw_B = _rgb_to_lab(img)
     L_map, A_map, B_map = ((raw_L, raw_A, raw_B)
                            if effective_constancy == "none"
-                           else colour_fields(img, effective_constancy))
+                           else colour_fields(img, effective_constancy, uniform_gate=uniform_border))
     #: [AUDIT 3] scale-proportional smoothing: gradients/Hessians over
     #: sigma = support_r/8 grey, not raw 1-px noise.
     # Illuminant correction is for colour evidence only. Geometry and
     # shading measure the original scene luminance, without chromatic gains.
     grey, grey_sm, gx, gy, grad_mag = smoothed_grey_grad(img, support_r)
-    gxx_map = np.gradient(gx, axis=1)               # d(gx)/dx on smoothed grey
-    gyy_map = np.gradient(gy, axis=0)               # d(gy)/dy
-    gxy_map = 0.5 * (np.gradient(gx, axis=0) + np.gradient(gy, axis=1))
+    #: [Commit B/F3] Hessians: differentiate the RAW (pre-mask)
+    #: gradients of grey_sm FIRST, then invalidate on the ERODED
+    #: luminance-valid mask -- differentiating the already-masked
+    #: gx/gy manufactured fake curvature along every mask border.
+    _valid_lum_h = (grey > V2_SHADOW_MIN) & (grey <= 1.0)
+    from scipy.ndimage import binary_erosion as _berode_h
+    _valid_h_er = (_berode_h(_valid_lum_h, iterations=1, border_value=1)
+                   if _valid_lum_h.size else _valid_lum_h)
+    _gy_raw_h, _gx_raw_h = np.gradient(grey_sm)
+    gxx_map = np.where(_valid_h_er, np.gradient(_gx_raw_h, axis=1), 0.0)
+    gyy_map = np.where(_valid_h_er, np.gradient(_gy_raw_h, axis=0), 0.0)
+    gxy_map = np.where(_valid_h_er,
+                       0.5 * (np.gradient(_gx_raw_h, axis=0)
+                              + np.gradient(_gy_raw_h, axis=1)), 0.0)
     #: [v2.1] coarse low-frequency colour pass (sigma = support_r / 2) for
     #: stable L* identity / contrast and coarse chroma (fast gaussian_filter).
     from scipy.ndimage import gaussian_filter as _gfilter
@@ -313,12 +324,18 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         #: [Build F3 / #1] PURE log-difference (see `surface_activity_map`):
         #: `grey_sm` is log-luminance (<= ~0), so the old Weber division by
         #: max(grey_bg, 0.05-floor) was ~1/0.05 = 20x almost everywhere.
-        act_map = surface_activity_map(grey_sm, support_r, gaussian=_gfilter)
+        act_map = surface_activity_map(grey_sm, support_r, gaussian=_gfilter, valid=_valid_lum_h)
     coarse_sigma = max(1.0, 0.5 * float(support_r))
     coarse_L = _gfilter(L_map, sigma=coarse_sigma)
     coarse_chroma = _gfilter(np.hypot(A_map, B_map), sigma=coarse_sigma)
     #: [Build F] smooth-shading gradient is ALWAYS raw luminance.
-    shade_L = _gfilter(raw_L, sigma=coarse_sigma)
+    #: [Commit B/F20] normalized-convolution smoothing over the
+    #: luminance-valid mask (shadow/clip pixels cannot bleed into
+    #: the shading gradient of valid neighbours).
+    _sh_den = _gfilter(_valid_lum_h.astype(np.float64), sigma=coarse_sigma)
+    _sh_num = _gfilter(np.where(_valid_lum_h, raw_L, 0.0), sigma=coarse_sigma)
+    shade_L = np.where(_sh_den > 1e-8,
+                       _sh_num / np.maximum(_sh_den, 1e-8), raw_L)
     _shade_gy, _shade_gx = np.gradient(shade_L)
     #: [Part 4 extended + 1D.1] Lab opponent gradient fields
     #: (o1 = A, o2 = B) for the chromatic BOUNDARY/STRUCTURE contour
@@ -385,8 +402,14 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: log-luminance so 0.7x dimming/exposure is a constant offset and the
     #: ranking is invariant (never chromatic dense activity).
     _lg_rank = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
-    _lum_bg = _gfilter(_lg_rank, sigma=max(1.0, float(support_r)))
-    lum_act_map = np.abs(_lg_rank - _lum_bg)
+    #: [Commit B/F20] masked (normalized-convolution) background;
+    #: activity is 0 outside the luminance-valid mask.
+    _sig_rank = max(1.0, float(support_r))
+    _rank_den = _gfilter(valid.astype(np.float64), sigma=_sig_rank)
+    _rank_num = _gfilter(np.where(valid, _lg_rank, 0.0), sigma=_sig_rank)
+    _lum_bg = np.where(_rank_den > 1e-8,
+                       _rank_num / np.maximum(_rank_den, 1e-8), _lg_rank)
+    lum_act_map = np.where(valid, np.abs(_lg_rank - _lum_bg), 0.0)
     # --- candidates ---------------------------------------------------------
     if len(dense_pts) and len(dense_pts) == len(nodes):
         _dix = np.clip(np.rint(dense_pts[:, 0]).astype(int), 0,
@@ -471,51 +494,19 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     # Use the same rotation-aligned site selection regardless of whether the
     # border classifier supplied a pixel frame. Sites select measured
     # candidates only; the anchor frame is used when the border abstains.
-    # Preserve dense activity in un-clipped views. As selective channel
-    # clipping increases, blend toward median per-channel local contrast
-    # so a clipped channel cannot dominate the candidate cutoff.
-    #: [Build F] ranking contrast and saturation fallback use raw scene
-    #: luminance only (never RGB chroma / chromatic dense activity).
-    smooth = _gfilter(_lg_rank, sigma=1.0)
-    local = _gfilter(_lg_rank, sigma=3.0)
-    contrast = np.abs(smooth - local)
-    px = np.clip(np.rint(xs).astype(int), 0, grey.shape[1] - 1)
-    py = np.clip(np.rint(ys).astype(int), 0, grey.shape[0] - 1)
-    dense_ids = [i for i, k in enumerate(cand_node)
-                 if k >= 0 and getattr(nodes[k], "scale_index", None) == GRID_SCALE_INDEX]
-    #: [Build F3 / #14] `grey` here is LINEAR light: the 248/255 and 7/255
-    #: sRGB-code thresholds must be converted with `srgb_to_linear`
-    #: BEFORE comparing against it (the old raw comparison treated
-    #: 248/255 = 0.9725 as a linear value, starting the ramp at sRGB
-    #: ~251 instead of 248 and compressing the blend window).
-    from fixed_features.filters import srgb_to_linear
-    _clip_lo = float(srgb_to_linear(np.array([248.0 / 255.0]))[0])
-    _clip_hi = float(srgb_to_linear(np.array([255.0 / 255.0]))[0])
-    high = np.clip((grey - _clip_lo) / max(_clip_hi - _clip_lo, 1e-9),
-                   0.0, 1.0)
-    selective_clip = high
-    # A small saturated highlight should not switch the whole rank policy.
-    robust_mix = min(1., 12. * float(selective_clip.mean()))
-    if robust_mix == 0.:
-        rank = dense_acts
-    else:
-        fallback = contrast[py, px]
-        fallback = fallback / max(float(fallback.max()), 1e-12)
-        rank = (1. - robust_mix) * dense_acts / act_scale
-    def grid_key(i):
-        strength = rank[cand_node[i]]
-        if robust_mix:
-            strength += robust_mix * fallback[i]
-        return (-round(float(strength), 9), *_seed_key(cands[i])[1:3],
-                round(float(ys[i]), 6), round(float(xs[i]), 6), cand_node[i])
-    dense_ids.sort(key=grid_key)
-    #: [Part 4] coverage fill sole path (was the [Build Z5] opt-in):
-    #: grid sites keep their coverage role but may pick the nearest
-    #: candidate of ANY salience: low-activity interior candidates
-    #: (smooth object parts) are no longer starved by the
-    #: top-``GRID_MAX_NODES`` activity pool.
-    pool = list(range(n))
-    pool = np.asarray(pool, dtype=np.int64)
+    #: [Commit B/F1] per-site search within ~1 lattice spacing, ranked
+    #: by (family priority, activity, distance): landmarks win over a
+    #: nearby sample instead of the blind nearest-to-site pass seating
+    #: whatever happened to be closest.  Minimum separation is enforced
+    #: against already-accepted places; empty sites are SKIPPED so the
+    #: MIN_SEP ladder below fills them.  (The previous ranking block --
+    #: dense_ids/grid_key/selective-clip blend -- was dead: computed
+    #: every build, consulted by nothing.)
+    def _cand_activity(i):
+        k = cand_node[i]
+        return float(dense_acts[k] / act_scale) if k >= 0 else 1.0
+
+    pool = np.arange(n, dtype=np.int64)
     spacing = math.sqrt(math.pi / (want * GRID_SITE_FACTOR)) * core_r
     if spacing > 1e-6:
         ca, sa = math.cos(seed_orientation), math.sin(seed_orientation)
@@ -525,15 +516,31 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                        for j in range(-limit, limit + 1)
                        if (i*i + j*j) * spacing**2 <= core_r**2 + 1e-9)
         available = np.ones(len(pool), dtype=bool)
+        _site_sep = MIN_SEP_LADDER[0] * support_r
         for _, i, j in sites:
             if len(accepted) >= want or not available.any():
                 break
             sx = centroid[0] + spacing * (i * ca - j * sa)
             sy = centroid[1] + spacing * (i * sa + j * ca)
             dist = np.where(available, np.hypot(xs[pool] - sx, ys[pool] - sy), np.inf)
-            k = int(np.argmin(dist))
-            ci = int(pool[k])
-            available[k] = False
+            _idxs = np.flatnonzero(dist <= spacing)
+            if not len(_idxs):
+                continue  # empty site: the ladder below fills it
+            _ranked = sorted(
+                _idxs,
+                key=lambda kk: (-_FAMILY_PRIORITY[cands[int(pool[kk])][3]],
+                                -_cand_activity(int(pool[kk])),
+                                float(dist[kk]), int(pool[kk])))
+            _picked = None
+            for _kk in _ranked:
+                _ci = int(pool[int(_kk)])
+                if _far_enough(_ci, _site_sep):
+                    _picked = (_kk, _ci)
+                    break
+            if _picked is None:
+                continue
+            _k, ci = _picked
+            available[int(_k)] = False
             accepted.append(ci)
             acc_xy.append((xs[ci], ys[ci]))
     taken = set(accepted)
@@ -575,6 +582,13 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             taken.add(best)
             covered = covered | near_act[:, best]
 
+    #: [Commit B/F8] re-check PLACE_MIN against ACCEPTED places (the
+    #: raw-candidate check above cannot see a degenerate core /
+    #: separation collapse that accepts almost nothing).
+    if len(accepted) < PLACE_MIN:
+        raise ValueError("view %r selection accepted only %d places (< %d)"
+                         % (view_id, len(accepted), PLACE_MIN))
+
     # --- contracts ----------------------------------------------------------
     places: List[Place] = []
     reads: List[PlaceReadouts] = []
@@ -606,13 +620,23 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         #: trace, which mixed edge contrast/width with curvature):
         #:   kappa = -(gy^2*gxx - 2*gx*gy*gxy + gx^2*gyy) / |grad|^3
         #: gated to 0.0 where gradient magnitude or local coherence is below
-        #: the floor, scaled by extent, clipped to [-5, 5].  Distinguishes
-        #: convex/concave contour bends; same sign on a C-curve, opposite
-        #: sign on an S-curve.
+        #: the floor, scaled by support_r [Commit B/F14: was the view
+        #: extent], soft-saturated instead of hard-clipped [F16].
+        #: Distinguishes convex/concave contour bends; same sign on a
+        #: C-curve, opposite sign on an S-curve.
+        #: [Commit B/F16] noise-calibrated gradient floor: the flat
+        #: constant 0.5/255 sits below smoothed-gradient noise at
+        #: support 8 (p95 ~0.010-0.025) and mildly above it at support
+        #: 32 (p95 ~0.0007-0.002); scale as (32/support_r)^2 from the
+        #: support-32 anchor, capped at 0.02.
+        _grad_min_cal = min(0.02, CURVATURE_GRAD_MIN
+                            * max(1.0, (32.0 / max(float(support_r),
+                                                   1e-6)) ** 2))
         curv_norm = isophote_curvature(
             float(gx[iy, ix]), float(gy[iy, ix]),
             float(gxx_map[iy, ix]), float(gxy_map[iy, ix]),
-            float(gyy_map[iy, ix]), float(coherence), float(extent))
+            float(gyy_map[iy, ix]), float(coherence), float(support_r),
+            grad_min=_grad_min_cal)
         pid = "%s:p%03d" % (view_id, idx)
         near_ids = [gids[k] for k in np.flatnonzero(
             _near_mask(graph_pts, x, y, support_r))]
@@ -718,7 +742,7 @@ def build_foveated_place_map(path: str, *, view_id: str, object_id: str,
 
 ```
 
-### `channels_placemap/placemap_frame.py:1-371`
+### `channels_placemap/placemap_frame.py:1-374`
 
 ```python
 """Object frame + anchor selection for the place map (extracted Step 3).
@@ -869,8 +893,10 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
     replaces that abstention (verified non-saturating; see
     runner._l8_interior_map): ``enc_disk`` is the interior-map disk mean; a
     strong border-ownership signal (|own| > 0.125) blends it
-    70/30 with the ownership term.  Missing/mismatched interior
-    maps abstain to 1.0 exactly like legacy.  This touches ONLY
+    70/30 with the ownership term.  [Commit B/F13] missing /
+    mismatched / non-finite interior maps now abstain to 0.5 (maximum
+    uncertainty) instead of the legacy 1.0 -- 1.0 read as CERTAIN
+    figure membership fabricated from no evidence at all.  This touches ONLY
     the returned figure_weight -- never BOUNDARY/SURFACE/STRUCTURE
     descriptors or edge weights.
     """
@@ -881,7 +907,7 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
         except (TypeError, ValueError):
             _imap = None
         if _imap is None or _imap.shape != np.asarray(fig_map).shape[:2]:
-            return 1.0
+            return 0.5  # [Commit B/F13] abstain uncertain, never certain-figure
         h, w = _imap.shape[:2]
         r = max(1, int(math.ceil(float(support_r))))
         ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
@@ -889,18 +915,19 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
         x0, x1 = max(0, ix - r), min(w, ix + r + 1)
         y0, y1 = max(0, iy - r), min(h, iy + r + 1)
         if x1 <= x0 or y1 <= y0:
-            enc_disk = 1.0
+            enc_disk = 0.5  # [Commit B/F13] empty disk: abstain
         else:
             yy, xx = np.mgrid[y0:y1, x0:x1]
             disk = np.hypot(xx - float(x), yy - float(y)) \
                 <= max(float(support_r), 1.0)
             vals = _imap[y0:y1, x0:x1][disk]
-            enc_disk = float(vals.mean()) if vals.size else 1.0
+            enc_disk = float(vals.mean()) if vals.size else 0.5
         # [Audit] a non-finite interior mean (NaN-poisoned map)
-        # abstains to the legacy 1.0 instead of propagating NaN
-        # into figure_weight; a non-finite ownership reads as 0.
+        # abstains instead of propagating NaN into figure_weight;
+        # a non-finite ownership reads as 0.  [Commit B/F13] the
+        # abstention value is 0.5 (uncertain), not legacy 1.0.
         if not math.isfinite(enc_disk):
-            return 1.0
+            return 0.5
         try:
             own = float(np.clip(border_own, -1.0, 1.0))
         except (TypeError, ValueError):

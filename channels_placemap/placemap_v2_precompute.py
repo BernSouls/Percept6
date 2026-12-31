@@ -314,7 +314,13 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     [Build L / #14 audit] the asymmetry is intentional and pinned by
     tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
     """
-    a = _rgb01(rgb)
+    #: [Commit B/F8] 2-D grayscale guard: a single-channel frame is
+    #: replicated to RGB (grey in = grey Lab out, a*=b*=0) instead of
+    #: crashing / mis-broadcasting downstream in srgb_to_linear.
+    _rgb_in = np.asarray(rgb)
+    if _rgb_in.ndim == 2:
+        _rgb_in = np.stack([_rgb_in, _rgb_in, _rgb_in], axis=-1)
+    a = _rgb01(_rgb_in)
     from fixed_features.filters import M_srgb_to_xyz, srgb_to_linear
 
     lin = srgb_to_linear(a)
@@ -341,7 +347,8 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     return _lab_from_linear(lin)
 
 
-def colour_fields(rgb: np.ndarray, mode: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+def colour_fields(rgb: np.ndarray, mode: str, *,
+                  uniform_gate=None) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Shared colour planes for node readouts and continuity along a chord."""
     if mode == "border_illuminant":
         #: [Build F2] direct mode uses the SAME CIELAB uniform-border gate
@@ -361,9 +368,16 @@ def colour_fields(rgb: np.ndarray, mode: str) -> Tuple[np.ndarray, np.ndarray, n
         _lin = _s2l(_rgb01(arr))
         _valid = _illuminant_valid_mask(_lin)
         L0, A0, B0 = _lab_from_linear(_lin)
-        uniform, _mL, _mA, _mB = _uniform_border_stats(
-            L0, A0, B0, valid=_valid)
-        if not uniform:
+        if uniform_gate is None:
+            uniform, _mL, _mA, _mB = _uniform_border_stats(
+                L0, A0, B0, valid=_valid)
+            if not uniform:
+                return L0, A0, B0
+        elif not uniform_gate:
+            #: [Commit B/F6] ONE gate verdict per view: the caller
+            #: (build_place_map's figure_weight_map verdict) already
+            #: decided non-uniform, so the stored colour_constancy
+            #: and the applied correction cannot disagree.
             return L0, A0, B0
         return _lab_from_linear(
             _lin * _border_illuminant_gains(_lin, valid=_valid))

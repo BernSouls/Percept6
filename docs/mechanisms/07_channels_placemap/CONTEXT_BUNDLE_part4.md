@@ -1,3 +1,147 @@
+### `fixed_features/filters.py:244-319` — def `compute_opponent_retinex`
+
+```python
+def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0) -> dict:
+    """Computes Retinex-normalized log-opponent (Weber-scaled) channels."""
+    eps = 1e-4
+    # [Audit] grayscale/RGBA safety: promote to (H, W, 3) first (the
+    # tensordot below contracts axis 2), guard the empty frame before
+    # any .max(), and align the float-range threshold with
+    # opponent_channels (> 1.5 means a 0..255 float frame).
+    arr = _promote_rgb3(np.asarray(rgb_img))
+    if arr.size == 0:
+        _z = np.zeros(arr.shape[:2], dtype=np.float64)
+        return {"lum_comp": _z, "rg_comp": _z.copy(), "by_comp": _z.copy(),
+                "sat_norm": _z.copy(), "hue": _z.copy()}
+    if arr.dtype == np.uint8 or np.issubdtype(arr.dtype, np.integer) or float(arr.max()) > 1.5:
+        rgb_float = arr.astype(np.float64) / 255.0
+    else:
+        rgb_float = arr.astype(np.float64)
+    rgb_float = np.clip(rgb_float, 0.0, None)
+    lin = srgb_to_linear(rgb_float)
+
+    xyz = np.tensordot(lin, M_srgb_to_xyz, axes=([2], [1]))
+    lms = np.tensordot(xyz, M_xyz_to_lms, axes=([2], [1]))
+
+    log_L = np.log(np.maximum(lms[..., 0], 0.0) + eps)
+    log_M = np.log(np.maximum(lms[..., 1], 0.0) + eps)
+    log_S = np.log(np.maximum(lms[..., 2], 0.0) + eps)
+
+    sigma_fine = max(1.0, extraction_scale * P.COLOR_RETINEX_SIGMA_FINE_RATIO)
+    sigma_coarse = max(2.0, sigma_fine * P.COLOR_RETINEX_SIGMA_COARSE_RATIO)
+
+    # [AUDIT #14 FIX] Floor illuminant scale at a fraction of the image short side
+    s_ill = max(2.0, max(sigma_fine, P.COLOR_ILLUM_FRAC * min(arr.shape[:2])))
+    illum_L = gaussian_filter(log_L, sigma=s_ill)
+    illum_M = gaussian_filter(log_M, sigma=s_ill)
+    illum_S = gaussian_filter(log_S, sigma=max(sigma_coarse, s_ill))
+
+    r_L = log_L - illum_L
+    r_M = log_M - illum_M
+    r_S = log_S - illum_S
+
+    sigma_smooth = max(1.0, 0.1 * sigma_fine)
+    r_L = gaussian_filter(r_L, sigma=sigma_smooth)
+    r_M = gaussian_filter(r_M, sigma=sigma_smooth)
+    r_S = gaussian_filter(r_S, sigma=sigma_smooth)
+
+    lum_raw = r_L + r_M
+    rg_raw = r_L - r_M
+    by_raw = r_S - (r_L + r_M) / 2.0
+
+    alpha_LM = P.COLOR_LOG_OPPONENT_ALPHA_LM
+    alpha_S = P.COLOR_LOG_OPPONENT_ALPHA_S
+
+    lum_raw = np.clip(lum_raw, -2.5 * alpha_LM, 2.5 * alpha_LM)
+    rg_raw = np.clip(rg_raw, -2.5 * alpha_LM, 2.5 * alpha_LM)
+
+    by_weighted_raw = by_raw * P.COLOR_BY_WEIGHT
+    by_weighted_raw = np.clip(by_weighted_raw, -2.5 * alpha_S, 2.5 * alpha_S)
+
+    hue = np.arctan2(by_weighted_raw, rg_raw) % (2 * math.pi)
+    sat_raw = np.sqrt(rg_raw**2 + by_weighted_raw**2)
+
+    # [AUDIT #14 FIX] Below achromatic threshold, hue is noise -> clamp to 0.0
+    hue = np.where(sat_raw < P.COLOR_ACHROMATIC_EPS, 0.0, hue)
+
+    sat_norm = np.clip(sat_raw / P.COLOR_SAT_SCALE, 0.0, 1.0)
+
+    lum_comp = np.tanh(lum_raw / alpha_LM)
+    rg_comp = np.tanh(rg_raw / alpha_LM)
+    by_comp = np.tanh(by_weighted_raw / alpha_S)
+
+    return {
+        "lum_comp": lum_comp,
+        "rg_comp": rg_comp,
+        "by_comp": by_comp,
+        "sat_norm": sat_norm,
+        "hue": hue,
+    }
+```
+
+### `fixed_features/filters.py:208-241` — def `linear_grey`
+
+```python
+def linear_grey(rgb: np.ndarray) -> np.ndarray:
+    """sRGB (uint8, or float in [0, 1] / [0, 255]) -> BT.709 luminance on linear light.
+
+    Used by opponent channels, keypoint detection and gradient geometry.
+    A
+    single-channel input is decoded as if R = G = B (a grey pixel), so the function is total.
+    """
+    a = np.asarray(rgb)
+    if a.dtype == np.uint8 or np.issubdtype(a.dtype, np.integer):
+        a = a.astype(np.float64) / 255.0
+    else:
+        a = a.astype(np.float64)
+        if a.size and float(np.max(a)) > 1.5:
+            a = a / 255.0
+    a = np.clip(a, 0.0, 1.0)
+    if a.ndim == 3:
+        if a.shape[-1] >= 3:
+            lin = srgb_to_linear(a[..., :3])
+            y = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
+                 + lin[..., 2] * BT709_Y[2])
+            #: [M39B / item 6c] ONE SWITCH, ONE OTHER GREY, AND IT IS NOT RUN UNTIL THE READ.
+            #: `linear_grey` is the single definition every caller shares; `GREY_FORM` names the
+            #: transfer applied to the luminance, and it defaults to "linear" -- the shipped
+            #: reading.  "lstar" is the perceptual (CIE L*, on the 0..1 scale) reading, declared
+            #: here so arm D of the read is one flag and not a second copy of this function.
+            #: Nothing runs it before step 7: the pinned scores are measured under "linear".
+            import contracts._text as _P
+            if str(getattr(_P, "GREY_FORM", "linear")).lower() in ("lstar", "l*"):
+                y = np.where(y > 216.0 / 24389.0,
+                             116.0 * np.cbrt(y) - 16.0,
+                             y * 24389.0 / 27.0) / 100.0
+            return np.asarray(y, dtype=np.float32)
+        a = a[..., 0]
+    return srgb_to_linear(a).astype(np.float32)
+```
+
+### `fixed_features/filters.py:193-195` — def `srgb_to_linear`
+
+```python
+def srgb_to_linear(c: np.ndarray) -> np.ndarray:
+    """Gamma-decode sRGB to linear RGB."""
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+```
+
+### `fixed_features/frontend.py:75-85` — def `load_view`
+
+```python
+def load_view(path: str | Path, size: int | None = None) -> ViewInput:
+    """Read graph evidence and dense measurements from the same RGB input.
+
+    [Build P] `size` forwards to `load_fields` (see there); the
+    image graph is built from the same (possibly resized) pixels,
+    so graph anchors share the fields' frame."""
+    fields = load_fields(path, size=size)
+    graph = get_or_build(fields.image)
+    if P.VIEWGRAPH_DROP_CLASSES:
+        graph = without_classes(graph, P.VIEWGRAPH_DROP_CLASSES)
+    return ViewInput(fields, graph)
+```
+
 ### caller `orchestrator/runner.py:12-40` (references `build_channel_geometries`)
 
 ```python

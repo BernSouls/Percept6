@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: 23c0c0be702a8fdab7e5e37881a2e73485b921b4  (commit date 2026-12-31)
+HEAD: d873e1d4a8af095137bd41efeef117aa20a7e880  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -358,8 +358,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 322: `caller:channels_placemap/placemap.py:1`
 - block 323: `caller:channels_placemap/placemap.py:71`
 - block 324: `caller:channels_placemap/placemap.py:144`
-- block 325: `caller:channels_placemap/placemap_frame.py:257`
-- block 326: `caller:channels_placemap/placemap_readouts.py:63`
+- block 325: `caller:channels_placemap/placemap_frame.py:260`
+- block 326: `caller:channels_placemap/placemap_readouts.py:78`
 - block 327: `caller:channels_placemap/placemap_v2_precompute.py:60`
 - block 328: `caller:channels_placemap/placemap_v2_precompute.py:164`
 - block 329: `caller:channels_placemap/placemap_v2_precompute.py:254`

@@ -937,7 +937,7 @@ V2_SNR_ABSTAIN = 0.20          # confidence below this abstains chroma
 V2_VALID_FRAC_MIN = 0.50       # usable-pixel fraction below this abstains
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:391-544` — def `_view_precompute`
+### `channels_placemap/placemap_v2_precompute.py:405-558` — def `_view_precompute`
 
 ```python
 def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
