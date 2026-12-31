@@ -729,3 +729,49 @@ CO-14 (F4), topo sentinel (contract), SURFACE[30] refit (no
 protocol).  Each now carries an exact file:line in this DELTA.
 
 Cache: NO (report-only).  Schema: NO.
+
+## I6 -- hygiene: bundles regenerated, t=0 supplement stats, stale strings
+
+Bundles (I6a, 6879649).  docs/mechanisms CONTEXT_BUNDLEs were
+stale since a3b9a33 (66 stale files at I6 start; the pre-existing
+test_wiring_contracts::test_bundle_check_exits_zero failure).
+Regenerated with scripts/build_wiring_bundles.py at e38c071:
+70 files changed (+8558/-8143), 2 new shards (01_fixed_features
+part13, 05_figure part3).  --check exits 0 ("all bundles fresh";
+HEAD stamp normalised in check, so regen is commit-stable) and
+test_wiring_contracts now passes 6/6 -- that pre-existing
+failure is cured, not still open.
+
+t=0 supplement stats (fresh full-builds IC.full_build(frames[0])
++ closed-loop run_capture t=0; 150 places/tag full-build):
+  tag    BOUNDARY[28]nz  SURFACE[30] med/pct0/sd    channels
+  cat1   10/150          0 / 0.753 / 25.91          B/C/SU/ST
+  cat3   22/150          0 / 0.740 / 19.09          B/C/SU/ST
+  cat5   33/150          0 / 0.753 / 26.86          B/C/SU/ST
+  white  8/150           0 / 0.647 / 25.69          B/C/SU/ST
+Closed-loop t=0 is BLANK for white (kind_counts {}, figure
+abstains empty_candidates, verdict bad_snapshot, no pm attached)
+-- enrollment frame precedes the first tracked build; the fresh
+full-build at the same frame is populated (above).  No separate
+CurveComplex readout channel exists at t=0 (geoms/mats carry
+BOUNDARY/COLOUR/STRUCTURE/SURFACE only; curve slots live inside
+BOUNDARY width 58).  BOUNDARY[28] nz at enrollment (8-33) is the
+I2 singleton-T-sidecar population before stale-drop.  Live
+SURFACE[30] frame SDs (19-27) sit well under the stored
+READOUT_SCALES scale 68.789 -- consistent with the recorded
+~10-15% drift being basis-dependent; no refit taken (I5).
+
+Stale-string tests (the 2 pre-existing failures, both isolated +
+trivial -- fixed): test_surface_readout_slot_mapping_anchor
+expected the pre-H6 slot-30 assignment; production now reads
+`surface[n24 + 6] = (max(0.0, q - _shade_floor_eff) * _pm_scale`
+(placemap_readouts.py:1130) -- expected string updated.
+test_panel_surface_labels_follow_surface_lum_only_mode expected
+the pre-Commit-C/F11 "[26] tensor trace (lum-only)" label;
+[26] is mean activity on both paths now and only [27] is
+mode-conditional (inspect_channels.py panel_surface) -- asserts
+updated to current labels.  Both files pass (9 passed combined).
+No production code touched by either fix.
+
+Cache: NO for t=0 stats/tests (docs + test strings only; bundle
+regen is docs).  Schema: NO.

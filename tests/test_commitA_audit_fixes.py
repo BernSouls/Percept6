@@ -39,12 +39,13 @@ def test_panel_surface_labels_follow_surface_lum_only_mode():
     body = s[s.index("def panel_surface"):]
     body = body[:body.index("\ndef ", 1)] if "\ndef " in body[1:] else body
     assert '"surface_lum_only"' in s           # recorded at build
-    assert "tensor trace [26] (lum-only)" in body
+    # [Commit C/F11] [26] is mean activity on BOTH paths now; only
+    # [27] (tensor strength vs mean coherence) is mode-conditional.
+    assert "[26] mean activity + [27] tensor strength " in body
     assert "tensor strength [27] (lum-only)" in body
-    assert "mean activity [26]" in body        # false-mode branch
+    assert "mean activity [26]" in body
     assert "mean coherence [27]" in body
-    # labels are conditional on the recorded mode, both ways:
-    assert '"tensor trace [26] (lum-only)" if _lum else "mean activity [26]"' in body
+    # [27] label is conditional on the recorded mode:
     assert '"tensor strength [27] (lum-only)" if _lum else "mean coherence [27]"' in body
 
 
