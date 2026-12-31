@@ -48,19 +48,42 @@ def _window_mean(arr: Any, y0: int, y1: int, x0: int, x1: int) -> Optional[float
 
 
 def _window_circular_mean(arr: Any, y0: int, y1: int, x0: int, x1: int,
-                          period: float = 2.0 * math.pi) -> Optional[float]:
+                          period: float = 2.0 * math.pi,
+                          weights: Any = None,
+                          min_mean_weight: float = 0.0) -> Optional[float]:
     """Circular mean of an angular `arr` over a window, or None.
 
     Averaging angles linearly is wrong (pi and -pi are neighbours, 0 and 2*pi
     are the same angle). The mean is taken on the unit circle and returned in
     [0, period). [O3] This is the window statistic the retinex hue and the
     ON/OFF phase planes use instead of a single pixel's phase.
+
+    [B3] `weights` (same shape as `arr`, e.g. the retinex saturation
+    plane) makes the pooling CHROMA-WEIGHTED: an achromatic pixel's hue
+    is atan2(noise) and must not outvote a chromatic neighbour's measured
+    hue.  When the window's mean weight falls below `min_mean_weight`
+    the window measured no chroma at all and the mean ABSTAINS (None)
+    instead of fabricating an angle.
     """
     a = np.asarray(arr, dtype=np.float64)
     win = a[y0:y1, x0:x1]
     if win.size == 0:
         return None
-    z = np.mean(np.exp(1j * (win * (2.0 * math.pi / period))))
+    unit = np.exp(1j * (win * (2.0 * math.pi / period)))
+    if weights is not None:
+        w = np.asarray(weights, dtype=np.float64)[y0:y1, x0:x1]
+        if w.shape != win.shape:
+            w = None
+    else:
+        w = None
+    if w is None:
+        z = np.mean(unit)
+    else:
+        w = np.where(np.isfinite(w) & (w > 0.0), w, 0.0)
+        wsum = float(w.sum())
+        if wsum <= 0.0 or (wsum / w.size) < float(min_mean_weight):
+            return None
+        z = np.sum(w * unit) / wsum
     if not np.isfinite(z.real) or not np.isfinite(z.imag) or abs(z) <= 1e-12:
         return None
     ang = math.atan2(z.imag, z.real) * (period / (2.0 * math.pi))
@@ -1259,7 +1282,11 @@ class Observation2D:
                     _window_mean(retinex_res["rg_comp"], y0, y1, x0, x1),
                     _window_mean(retinex_res["by_comp"], y0, y1, x0, x1),
                     _window_mean(retinex_res["sat_norm"], y0, y1, x0, x1),
-                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1),
+                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1,
+                                        weights=retinex_res["sat_norm"],
+                                        min_mean_weight=(
+                                            P.COLOR_ACHROMATIC_EPS
+                                            / P.COLOR_SAT_SCALE)),
                 ]
                 _ret_point = (
                     float(retinex_res["lum_comp"][cy, cx]),
@@ -1362,7 +1389,11 @@ class Observation2D:
                     _window_mean(retinex_res["rg_comp"], y0, y1, x0, x1),
                     _window_mean(retinex_res["by_comp"], y0, y1, x0, x1),
                     _window_mean(retinex_res["sat_norm"], y0, y1, x0, x1),
-                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1),
+                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1,
+                                        weights=retinex_res["sat_norm"],
+                                        min_mean_weight=(
+                                            P.COLOR_ACHROMATIC_EPS
+                                            / P.COLOR_SAT_SCALE)),
                 ]
                 _ret_point = (
                     float(retinex_res["lum_comp"][cy, cx]),

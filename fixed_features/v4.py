@@ -312,6 +312,10 @@ def _surface_population(
     })
 
 
+# [B3] pooled-chroma floor for claiming a hue (see _enclosure_pooled_material).
+_POOLED_HUE_SAT_FLOOR = 0.01
+
+
 def _enclosure_pooled_material(
     interior: Any,
     planes: Optional[Dict[str, Any]],
@@ -355,7 +359,14 @@ def _enclosure_pooled_material(
     ts = _s("hue_sin")
     tex = _s("tex")
     hue: Optional[float] = None
-    if tc is not None and ts is not None and (abs(tc) + abs(ts)) > 1e-12:
+    # [B3] ACHROMATIC ABSTENTION: the hue is claimed only when the pooled
+    # CHROMA itself is above the opponent planes' quantization-noise
+    # floor (~0.01 in rg/by units, about 2.5 levels at 8 bits) and the
+    # pooled opponent vector does not vanish.  Below the floor the
+    # angle is atan2(noise) -- unmeasured, so hue stays None.
+    if (tc is not None and ts is not None and sat is not None
+            and sat > _POOLED_HUE_SAT_FLOOR
+            and math.hypot(tc, ts) > 1e-12):
         hue = float(math.atan2(ts, tc) % (2.0 * math.pi))
     return {"lum": lum, "sat": sat, "hue": hue, "tex": tex}
 
@@ -630,17 +641,23 @@ class SurfaceLens(HigherLens):
                 if (_lum_p.ndim == 2 and _rg_p.shape == _lum_p.shape
                         and _by_p.shape == _lum_p.shape):
                     from scipy.ndimage import gaussian_filter as _gf
-                    _hue_p = np.arctan2(_by_p, _rg_p) % (2.0 * math.pi)
                     _loc = _gf(_lum_p, sigma=2.0, mode="nearest")
                     _dev = np.abs(_lum_p - _loc)
                     _scale = float(np.percentile(_dev, 95.0)) if _dev.size else 0.0
                     if not np.isfinite(_scale) or _scale <= 1e-12:
                         _scale = float(_dev.max()) if _dev.size else 1.0
+                    # [B3] CHROMA-WEIGHTED hue pooling: the "hue_cos"/
+                    # "hue_sin" planes carry rg/by THEMSELVES (= chroma *
+                    # unit hue vector), not unit vectors.  Pooling unit
+                    # vectors let achromatic pixels (hue = atan2(noise))
+                    # outvote chromatic ones; pooling rg/by weights each
+                    # pixel by its own chroma, which is the circular mean
+                    # the consumer computes atan2 of.
                     pool_planes = {
                         "lum": _lum_p,
                         "sat": np.hypot(_rg_p, _by_p),
-                        "hue_cos": np.cos(_hue_p),
-                        "hue_sin": np.sin(_hue_p),
+                        "hue_cos": _rg_p,
+                        "hue_sin": _by_p,
                         "tex": np.clip(_dev / max(_scale, 1e-12), 0.0, 1.0),
                     }
                     try:

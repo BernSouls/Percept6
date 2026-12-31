@@ -187,6 +187,14 @@ class ChannelSampler:
                     o = np.asarray(o, dtype=np.float64)
                     if o.ndim == 3 and o.size:
                         self.opp = o
+            # [B3] VALIDATE SHAPES: an opponent plane whose spatial shape
+            # disagrees with the luminance plane must never be sampled
+            # through the luminance bounds (out-of-range reads raised, or
+            # read the wrong pixel).  Drop it: the sampler then reports
+            # the luminance-only reading and chroma abstains downstream.
+            if self.opp is not None and self.lum is not None:
+                if tuple(self.opp.shape[:2]) != (self.h, self.w):
+                    self.opp = None
         if self.lum is None and image_shape is not None:
             self.h, self.w = int(image_shape[0]), int(image_shape[1])
 
@@ -210,7 +218,13 @@ class ChannelSampler:
         if self.opp is not None:
             a = self._px(self.opp[..., 0], x, y)
             b = self._px(self.opp[..., 1], x, y)
-            return (l, a if a is not None else 0.0, b if b is not None else 0.0)
+            # [B3] an opponent plane EXISTS but this sample is out of
+            # bounds or non-finite: the member is DROPPED (None), never
+            # zero-filled -- a fabricated 0.0 opponent pair reads as a
+            # measured achromatic flank that was never measured.
+            if a is None or b is None:
+                return None
+            return (l, a, b)
         return (l, 0.0, 0.0)
 
 
@@ -454,13 +468,20 @@ def chain_flank_fields(
         return None
 
     # per-member ownership: signed difference, left minus right
+    # [B3] the per-member side is THREE-WAY: +1 left flank brighter,
+    # -1 right flank brighter, 0 ABSTAIN (no measurable luminance
+    # difference).  The old binary {0, 1} forced a verdict on an
+    # isoluminant member (lum_diff == 0 read as "left brighter") and
+    # conflated "right brighter" with "no difference" in every mean.
+    _FLANK_SIDE_EPS = 1e-6
     for m in members:
         (ll, la, lb) = m['left']
         (rl, ra, rb) = m['right']
         m['lum_diff'] = ll - rl
         m['opp0_diff'] = la - ra
         m['opp1_diff'] = lb - rb
-        m['side'] = 1 if m['lum_diff'] >= 0.0 else 0
+        m['side'] = (1 if m['lum_diff'] > _FLANK_SIDE_EPS
+                     else (-1 if m['lum_diff'] < -_FLANK_SIDE_EPS else 0))
 
     n = len(members)
     mean_lum = sum(m['left'][0] for m in members) / n
@@ -538,8 +559,10 @@ def flank_signature_slots(f: Dict[str, Any]) -> Dict[str, float]:
                         the chain's members
     1 sat_contrast_bin  graded 0..7  mean |left-right| opponent magnitude
     2 lum_level_bin     graded 0..7  mean left-flank luminance level
-    3 side_bin          graded 0..7  fraction of members whose left flank
-                        is brighter
+    3 side_bin          graded 0..7  the members' THREE-WAY side mean
+                        ([B3] in [-1, 1]: +1 left brighter, -1 right
+                        brighter, 0 abstain) mapped onto 0..7, so the
+                        middle bins are a mixed/abstaining chain
 
     All four are graded differences or levels -- none is a thresholded flag,
     so a chain with weak contrast still occupies its measured position
@@ -568,7 +591,9 @@ def flank_signature_slots(f: Dict[str, Any]) -> Dict[str, float]:
         #: (mean_hue_step is an axial difference in [0, pi]).
         "hue_step_bin": _g(float(f.get("mean_hue_step", 0.0)), math.pi, n=16),
         "lum_level_bin": _g(f['mean_lum_left'], 1.0),
-        "side_bin": _g(side, 1.0),
+        # [B3] `side` is now the mean of the three-way per-member side
+        # in [-1, 1]; (side + 1) / 2 puts it on the graded 0..1 span.
+        "side_bin": _g((side + 1.0) / 2.0, 1.0),
     }
 
 

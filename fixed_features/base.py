@@ -1216,8 +1216,15 @@ class LensExecutor:
 
         responses: List[float] = []
         anchors: List[Any] = []
-        color_bins: List[Tuple[int, int, int, int, int]] = []
-        color_cont: List[Tuple[float, float, float, float, float]] = []
+        color_bins: List[Tuple[int, int, int, int, float]] = []
+        color_cont: List[Tuple[float, float, float, float, Optional[float]]] = []
+        # [B3] ACHROMATIC ABSTENTION: below the front end's own achromatic
+        # threshold (COLOR_ACHROMATIC_EPS on the raw saturation, expressed
+        # in sat_norm units) the hue angle measures noise, not colour.
+        # The hue bin then carries ABSENT and the continuous hue is None
+        # (the graded population reads a None axis as flat/uniform), so
+        # an achromatic surface no longer fabricates a RED/noise hue.
+        _hue_sat_floor = P.COLOR_ACHROMATIC_EPS / P.COLOR_SAT_SCALE
 
         for u in S_t.entity_indices:
             opp = _get_opp(u)
@@ -1228,15 +1235,18 @@ class LensExecutor:
             rg_bin = _q_linear_safe(float(rg_comp), P.COLOR_RG_BINS, -1.0, 1.0)
             by_bin = _q_linear_safe(float(by_comp), P.COLOR_BY_BINS, -1.0, 1.0)
             sat_bin = _q_linear_safe(float(sat_norm), P.COLOR_SAT_BINS, 0.0, 1.0)
-            hue_bin = _q_linear_safe(float(hue), P.COLOR_HUE_BINS, 0.0, 2 * math.pi)
+            _achromatic = float(sat_norm) < _hue_sat_floor
+            hue_bin = (float(ABSENT) if _achromatic
+                       else _q_linear_safe(float(hue), P.COLOR_HUE_BINS, 0.0, 2 * math.pi))
 
             color_bins.append((lum_bin, rg_bin, by_bin, sat_bin, hue_bin))
             # Continuous values feed the graded colour population: sub-bin
             # centres, so the activity vector carries the pre-quantization hue
-            # (circular), saturation and luminance/opponent levels.
+            # (circular), saturation and luminance/opponent levels.  An
+            # achromatic hue abstains as None (see above).
             color_cont.append(
                 (float(lum_comp), float(rg_comp), float(by_comp),
-                 float(sat_norm), float(hue))
+                 float(sat_norm), None if _achromatic else float(hue))
             )
             presence = max(self._presence_ema.get(u, 0.0), EPSILON)
             responses.append(presence * (1.0 + float(sat_norm)))
