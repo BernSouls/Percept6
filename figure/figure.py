@@ -1186,6 +1186,17 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # surfaced via seed_info for stats/x-ray provenance).
     _par_frontier_vetoes = 0
     _dispute_admitted_px = 0
+    #: [G1] per-gate frontier diagnostics (cumulative candidate
+    #: evaluations per ring; a pixel rejected at one ring may be
+    #: re-evaluated at later rings, so these count evaluations).
+    _frontier_evals = 0
+    _rej_colour_px = 0
+    _rej_texture_px = 0
+    _rej_both_px = 0
+    _rej_witness_px = 0
+    _rej_ridge_px = 0
+    _dispute_colour_only_px = 0
+    _dispute_texture_only_px = 0
     # [Build Z9.5 F17] 4-connected (cross) morphology for the
     # growth frontier + closing: the old 3x3 ones kernel let the
     # frontier leak diagonally through corner-touching 1px
@@ -1225,9 +1236,21 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         if not frontier.any():
             break
         ys, xs = np.nonzero(frontier)
-        pl = float(np.median(lab_l[region]))
-        pa = float(np.median(lab_a[region]))
-        pb = float(np.median(lab_b[region]))
+        #: [G1/CF-2] running colour prototype over the NON-DISPUTED
+        #: admitted region: disputed-admitted pixels never enter the
+        #: medians (they already never enter the texture/orientation
+        #: references, _ref_nodisp below), so a disputed chain cannot
+        #: recolour the reference and reclassify itself both-pass.
+        #: Seed medians when fewer than 3 non-disputed pixels exist.
+        _proto_src = region & (~_disp_mask)
+        if int(_proto_src.sum()) >= 3:
+            pl = float(np.median(lab_l[_proto_src]))
+            pa = float(np.median(lab_a[_proto_src]))
+            pb = float(np.median(lab_b[_proto_src]))
+        else:
+            pl = float(_seed_proto[0])
+            pa = float(_seed_proto[1])
+            pb = float(_seed_proto[2])
         dloc = np.sqrt((lab_l[ys, xs] - pl) ** 2
                        + (lab_a[ys, xs] - pa) ** 2
                        + (lab_b[ys, xs] - pb) ** 2)
@@ -1408,17 +1431,28 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             | (_lstep2[_ys0, _xs0] > _step_l))
         # [Phase B/Addendum-4] separate colour/texture CLAIMS
         # instead of AND-vetoing them: a frontier pixel is admitted
-        # when both claims pass; when they DISAGREE (exactly one
-        # passes) the third witness -- the enclosure wall between
-        # the pixel and the agreed core (enclosure value AT the
-        # pixel, same diffusion that gates the seed filter) --
-        # arbitrates.  Both-fail still rejects.  The ridge block
+        # when both claims pass; when COLOUR passes but texture
+        # fails [G1/CF-1] the third witness -- the enclosure wall
+        # between the pixel and the agreed core (enclosure value AT
+        # the pixel, same diffusion that gates the seed filter) --
+        # arbitrates.  Texture-only disagreement no longer reaches
+        # the witness.  Both-fail still rejects.  The ridge block
         # and par_hard vetoes below still apply to every path.
         _colour_claim = global_ok[ys, xs] \
             & ((dloc <= float(cfg.colour_gate))
                | ((_near_ok | _shadow_step) & _drift_ok))
         _texture_claim = _lstd_ok | _shadow_bypass
-        _disputed = _colour_claim ^ _texture_claim
+        #: [G1/CF-1] disputed = colour-pass/texture-fail ONLY.  The
+        #: XOR form also admitted texture-pass/colour-fail pixels
+        #: (same texture, wrong colour) through the enclosure
+        #: witness up to dispute_max_depth -- e.g. flat blue beside
+        #: red fur -- which then walked via prototype pollution.
+        #: Texture-only pixels are NEVER admitted by the witness;
+        #: both-fail still rejects.  Supersedes the Addendum-4
+        #: texture-only head admission (its full-head admission
+        #: depended on the polluted prototype reclassifying leaked
+        #: pixels both-pass).
+        _disputed = _colour_claim & (~_texture_claim)
         _nb_depth = np.full(len(ys), 10 ** 6, np.int64)
         for _dy in (-1, 0, 1):
             for _dx in (-1, 0, 1):
@@ -1446,6 +1480,11 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             & ((_nb_depth + 1) <= int(cfg.dispute_max_depth))
         ok = (_colour_claim & _texture_claim) \
             | (_disputed & _third_witness)
+        _frontier_evals += int(len(ys))
+        _rej_colour_px += int((~_colour_claim).sum())
+        _rej_texture_px += int((~_texture_claim).sum())
+        _rej_both_px += int((~_colour_claim & ~_texture_claim).sum())
+        _rej_witness_px += int((_disputed & ~_third_witness).sum())
         # energy-gated high-coherence ridge block [audit B.3]:
         # a candidate is blocked when the material it is ENTERING
         # is a high-coherence energetic ridge AND the admitted
@@ -1538,6 +1577,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                             _my_c[_cys - _cy0, _cxs - _cx0] / _den_n)
             _block = _res < float(cfg.texture_coh_min)
             _idx = np.nonzero(_cand)[0]
+            _rej_ridge_px += int(ok[_idx[_block]].sum())
             ok[_idx[_block]] = False
 
         if par_hard is not None:
@@ -1561,6 +1601,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         if not ok.any():
             break
         _dispute_admitted_px += int((ok & _disputed).sum())
+        _dispute_colour_only_px += int(
+            (ok & _colour_claim & ~_texture_claim).sum())
+        _dispute_texture_only_px += int(
+            (ok & ~_colour_claim & _texture_claim).sum())
+        #: [G1/CF-2] depth resets to 0 at both-claims-pass admissions
+        #: (reconnection to the agreed core).  The reset is bounded
+        #: by CF-1+CF-2: disputed pixels enter neither reference, so
+        #: a both-pass re-root requires genuinely subject-like
+        #: colour AND texture against clean references -- a leaked
+        #: chain cannot manufacture its own both-pass pixels.
         _new_depth = np.where(_colour_claim & _texture_claim, 0,
                               _nb_depth + 1)
         _disp_depth[ys[ok], xs[ok]] = _new_depth[ok].astype(np.int16)
@@ -1744,6 +1794,14 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     _si["par_hard_px"] = int(par_hard.sum()) if par_hard is not None else 0
     _si["par_frontier_vetoes"] = int(_par_frontier_vetoes)
     _si["dispute_admitted_px"] = int(_dispute_admitted_px)
+    _si["dispute_colour_only_px"] = int(_dispute_colour_only_px)
+    _si["dispute_texture_only_px"] = int(_dispute_texture_only_px)
+    _si["frontier_evals"] = int(_frontier_evals)
+    _si["rej_colour_px"] = int(_rej_colour_px)
+    _si["rej_texture_px"] = int(_rej_texture_px)
+    _si["rej_both_px"] = int(_rej_both_px)
+    _si["rej_witness_px"] = int(_rej_witness_px)
+    _si["rej_ridge_px"] = int(_rej_ridge_px)
     _si["par_stripped_px"] = int(_par_stripped_px)
     return FigureRegion(mask=mask, prob=prob, contour=contour,
                         abstain_reason=None, available=available,

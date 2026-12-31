@@ -3369,6 +3369,13 @@ class Stage1Runner:
                 region.contour = np.zeros((_zh, _zw), bool)
                 region.abstain_reason = "coldstart_flood" if _is_flood \
                     else "coldstart_sparse"
+                #: [G1] contributions describe the PRE-CAP flooded mask;
+                #: relabel them so stats never read stale post-cap
+                #: values (e.g. enclosure_mean_in_mask of an emptied mask).
+                if region.contributions:
+                    region.contributions = {
+                        f"pre_cap_{k}": v
+                        for k, v in region.contributions.items()}
                 region.mask_pixels = 0
         if seed_source == "provisional":
             # [Phase B/Addendum-3] provisional pops are render-only:
