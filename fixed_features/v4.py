@@ -625,6 +625,14 @@ class SurfaceLens(HigherLens):
                 rgb = np.asarray(rgb)
                 if rgb.ndim >= 2:
                     shape = (int(rgb.shape[0]), int(rgb.shape[1]))
+                if rgb.ndim == 2:
+                    # [A5/FF-9] promote 2-D grayscale to 3 identical
+                    # channels (matching TextureBoundaryLens at
+                    # v2.py:2150): rg = by = 0, so hue abstains via
+                    # the pooled saturation floor while lum/tex pool
+                    # normally.  Previously channels stayed None and
+                    # the whole enclosure-pooled path was skipped.
+                    rgb = np.repeat(rgb[..., None], 3, axis=2)
                 if rgb.ndim == 3:
                     # planes_from_rgb gives the SAME adapted luminance the
                     # chains were derived from; the retinex lum_comp this
