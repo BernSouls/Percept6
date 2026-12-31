@@ -1398,22 +1398,30 @@ class CurveComplexLens(HigherLens):
                 G_v4[nid].add(edge.parent)
                 G_v4[edge.parent].add(nid)
 
-        visited: Set[int] = set()
-        components: List[Set[int]] = []
-        for start in sorted(G_v4.keys()):
-            if start in visited:
-                continue
-            comp: Set[int] = set()
-            stack = [start]
-            visited.add(start)
-            while stack:
-                x = stack.pop()
-                comp.add(x)
-                for y in sorted(G_v4.get(x, ())):
-                    if y not in visited:
-                        visited.add(y)
-                        stack.append(y)
-            components.append(comp)
+        # [FIX-5/FF-2] no CONTOUR_CONTINUITY/JUNCTION_CONTOUR edges in
+        # the graph (build_graph mints none): fall back to the geometric
+        # component rule instead of emitting every node as a singleton.
+        if not any(G_v4[n] for n in G_v4):
+            components = self._geometric_components(
+                node_id_to_detection, node_id_to_kind, anchor_positions,
+                float(extraction_scale))
+        else:
+            visited: Set[int] = set()
+            components = []
+            for start in sorted(G_v4.keys()):
+                if start in visited:
+                    continue
+                comp: Set[int] = set()
+                stack = [start]
+                visited.add(start)
+                while stack:
+                    x = stack.pop()
+                    comp.add(x)
+                    for y in sorted(G_v4.get(x, ())):
+                        if y not in visited:
+                            visited.add(y)
+                            stack.append(y)
+                components.append(comp)
 
 
         emitted: List[Detection] = []

@@ -675,6 +675,69 @@ def edge_association_strength(edge: Any, t: int) -> float:
     return float(getattr(edge, "weight", 0.0))
 
 
+def _local_continuity_edges(inst_det, anchor_positions, extraction_scale):
+    """[FIX-5/FF-2] Geometric continuity between orientation representatives.
+
+    The graph path authorises links only from stored
+    ORIENTATION_CONTINUITY/CURVATURE edges, but build_graph() mints none
+    (the binder that laid them is deleted), so ContourLens saw an empty
+    G_c and emitted nothing.  This fallback links instance pairs that
+    are (a) within the continuity link radius, (b) axially aligned in
+    orientation (<= ALIGNMENT_TOL), and (c) axially aligned with their
+    own bearing -- the same three conditions the stored edges encoded.
+    Uniform-grid bucketed (cell = link radius); returns instance-index
+    pairs (i, j), i < j.  No position or no theta reading -> no link.
+    """
+    from contours_ownership.chain_formation import ALIGNMENT_TOL
+    link_radius = max(float(P.KAPPA_CONTOUR_CONTINUITY)
+                       * float(extraction_scale), 1e-6)
+    cell = link_radius
+    pts = []
+    for i, det in enumerate(inst_det):
+        a = det.alpha
+        if a not in anchor_positions:
+            continue
+        p = anchor_positions[a]
+        if p is None or len(p) < 2:
+            continue
+        try:
+            theta = float(orientation_theta_radians(det.sigma))
+        except Exception:
+            continue
+        if not (math.isfinite(theta) and math.isfinite(float(p[0]))
+                and math.isfinite(float(p[1]))):
+            continue
+        pts.append((i, float(p[0]), float(p[1]), theta))
+    grid: Dict[Tuple[int, int], List[Tuple[int, float, float, float]]] = {}
+    for rec in pts:
+        grid.setdefault((int(math.floor(rec[1] / cell)),
+                         int(math.floor(rec[2] / cell))), []).append(rec)
+
+    def _axial_diff(u: float, v: float) -> float:
+        return abs((u - v + math.pi / 2.0) % math.pi - math.pi / 2.0)
+
+    pairs: Set[Tuple[int, int]] = set()
+    for i, x, y, th_i in pts:
+        gx, gy = int(math.floor(x / cell)), int(math.floor(y / cell))
+        for cx in (gx - 1, gx, gx + 1):
+            for cy in (gy - 1, gy, gy + 1):
+                for j, xj, yj, th_j in grid.get((cx, cy), ()):
+                    if j <= i:
+                        continue
+                    dx, dy = xj - x, yj - y
+                    d = math.hypot(dx, dy)
+                    if d < 1e-9 or d > link_radius:
+                        continue
+                    if _axial_diff(th_i, th_j) > ALIGNMENT_TOL:
+                        continue
+                    bearing = math.atan2(dy, dx)
+                    if (_axial_diff(bearing, th_i) > ALIGNMENT_TOL
+                            or _axial_diff(bearing, th_j) > ALIGNMENT_TOL):
+                        continue
+                    pairs.add((i, j))
+    return pairs
+
+
 class ContourLens(HigherLens):
     """B.6 — V2 contour chains over Orientation segments.
 
@@ -809,6 +872,14 @@ class ContourLens(HigherLens):
                     if _pos_dist(anchor_positions[ai], anchor_positions[aj]) <= link_radius:
                         G_c[i].add(j)
                         G_c[j].add(i)
+        # [FIX-5/FF-2] no stored continuity edges at all (build_graph
+        # mints none): fall back to local geometric continuity so the
+        # contour tier is not starved by the deleted binder.
+        if not authorised:
+            for _li, _lj in _local_continuity_edges(
+                    inst_det, anchor_positions, extraction_scale):
+                G_c[_li].add(_lj)
+                G_c[_lj].add(_li)
         # [U25 V2] same-signature instances at the same position are duplicate
         # observations of one segment: link them so they form a chain instead
         # of being silently dropped (no teleport across distance).

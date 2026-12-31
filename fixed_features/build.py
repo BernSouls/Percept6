@@ -289,12 +289,15 @@ def build_graph(image: np.ndarray, name: str = "",
                         skipped.append(lens_name)
                         tier_dets[lens_name] = []
                         continue
+                    # [FIX-5/FF-2] Contour reads the MERGED position map
+                    # (tier registrations + step map), not binder_positions
+                    # alone: orientation anchors registered by the tier
+                    # itself were invisible to the geometric fallbacks.
                     out = host._run_higher_lens(
                         lens_name, t, cg, None,
-                        (binder_positions
-                         if (lens_name == "Junction"
-                             or (lens_name == "Contour" and P.CONTOUR_SPINE_MAP))
-                         else anchor_positions),
+                        (binder_positions if lens_name == "Junction"
+                         else (_merged_positions() if lens_name == "Contour"
+                               else anchor_positions)),
                         by_k, extraction_scale, obs)
                     out = (out if not _HIGHER_LENS_OUTPUT_SORTED[lens_name]
                            else sorted(out, key=_detection_sort_key))
