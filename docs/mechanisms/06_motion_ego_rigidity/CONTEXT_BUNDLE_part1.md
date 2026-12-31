@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: f33f0fb6dae001ffb8e414ce6716d0e1c0b6034c  (commit date 2026-12-31)
+HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -52,7 +52,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 27: `caller:orchestrator/runner.py:1`
 - block 28: `caller:orchestrator/runner.py:20`
 - block 29: `caller:orchestrator/runner.py:83`
-- block 30: `caller:scripts/inspect_channels.py:147`
+- block 30: `caller:scripts/inspect_channels.py:149`
 - block 31: `caller:scripts/inspect_memory.py:1`
 - block 32: `caller:scripts/inspect_memory.py:50`
 - block 33: `caller:scripts/inspect_memory.py:1625`

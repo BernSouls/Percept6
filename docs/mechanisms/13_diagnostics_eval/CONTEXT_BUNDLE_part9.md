@@ -671,6 +671,20 @@ OBJECT_CORE_FRAC: float = 1.15
 PLACE_MIN: int = 100
 ```
 
+### `channels_placemap/placemap_v2_precompute.py:45-46` — const `RING_RADII`
+
+```python
+RING_RADII: Tuple[float, ...] = tuple(
+    (i + 0.5) / N_RINGS for i in range(N_RINGS))                    # ring centers, /R
+```
+
+### `channels_placemap/placemap_v2_precompute.py:43-44` — const `SECTOR_CENTERS`
+
+```python
+SECTOR_CENTERS: Tuple[float, ...] = tuple(
+    (j + 0.5) * TWO_PI / N_SECTORS for j in range(N_SECTORS))       # (j+0.5)*45deg
+```
+
 ### `channels_placemap/placemap_v2_precompute.py:297-341` — def `_rgb_to_lab`
 
 ```python

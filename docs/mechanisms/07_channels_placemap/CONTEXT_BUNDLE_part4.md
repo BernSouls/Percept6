@@ -127,7 +127,41 @@ import datetime
 import json
 ```
 
-### caller `scripts/inspect_channels.py:250-278` (references `build_channel_geometries`)
+### caller `scripts/inspect_channels.py:33-61` (references `RING_RADII`)
+
+```python
+
+import numpy as np
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.patches import Circle, Rectangle
+from PIL import Image
+
+CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
+CH_ATTR = {"BOUNDARY": "boundary", "COLOUR": "colour",
+           "SURFACE": "surface", "STRUCTURE": "structure"}
+import contracts.contracts as _CT
+from channels_placemap.placemap_v2_precompute import (
+    RING_RADII, SECTOR_CENTERS)
+DIMS = {ch: int(_CT.READOUT_DIMS[ch]) for ch in CHANNELS}
+TARGETS = {"cat1": [15, 19, 22, 26, 38, 54, 81],
+           "cat5": [51, 238, 239], "cat3": [25, 100, 200],
+           "white": [10, 30, 50]}
+#: [Phase D] clip file per tag (white's file is a content hash).
+CLIP_FILES = {"white": "zds_32c2f85789855cc883a8483279c75f99.mp4"}
+EDGE_COLORS = {
+    "contour_collinear": "#2ca02c", "contour_cocircular": "#17becf",
+    "corner_turn": "#d62728", "parallel_edge": "#9467bd",
+    "termination": "#e377c2", "amodal_link": "#7f7f7f",
+    "border_ownership": "#ff7f0e", "junction_link": "#8c564b",
+    "colour_smooth": "#7fb069", "colour_continues": "#4d908e",
+    "contrast_step": "#d62728",
+    "texture_consistent": "#2ca02c", "shading_continuity": "#1f77b4",
+```
+
+### caller `scripts/inspect_channels.py:252-280` (references `build_channel_geometries`)
 
 ```python
                     "mask_pixels": int(_fr.mask_pixels),
@@ -159,40 +193,6 @@ def full_build(image, tag, t, tmpdir, z5=False):
 
 _Z5_FLAG = False  # set by main() (--enable-z5); legacy_tracked honours it
 
-```
-
-### caller `scripts/inspect_channels.py:589-617` (references `OBJECT_CORE_FRAC`)
-
-```python
-                   f"mean={st['mean']} std={st['std']} %0={st['pct_zero']} %mode={st['pct_mode']}")
-            if hi <= lo:
-                ttl += "\nCONSTANT"
-        ax.set_title(ttl, fontsize=9, family="monospace")
-        ax.set_xticks([]); ax.set_yticks([])
-    for ax in axes.ravel()[len(keys):]:
-        ax.axis("off")
-    fig.tight_layout(rect=[0, 0, 1, 0.94])
-    p = Path(outdir) / f"lenses_{tag}_t{t:04d}.png"
-    fig.savefig(p); plt.close(fig)
-    return p
-
-
-def panel_nodes(view, pm_full, cap, stats_out, tag, t, outdir):
-    from channels_placemap.placemap_v2_precompute import OBJECT_CORE_FRAC
-    from channels_placemap.placemap_readouts import _sig_family
-    img = cap["image"]
-    field = view.fields.dense
-    graph = view.graph
-    sub = graph.subgraph
-    anchors_map = dict(getattr(sub, "anchor_of_node", {}) or {})
-    g_nodes = list(getattr(sub, "nodes", ()) or ())
-    g_edges = list(getattr(sub, "edges", ()) or ())
-    g_anch = np.array([anchors_map.get(u, anchors_map.get(str(u)))
-                       for u in g_nodes if (u in anchors_map or str(u) in anchors_map)],
-                      dtype=float).reshape(-1, 2) if g_nodes else np.zeros((0, 2))
-    fam_counter = Counter()
-    for u in g_nodes:
-        s = graph.sigs.get(u) if hasattr(graph, "sigs") else None
 ```
 
 ### caller `scripts/build_atoms_fit.py:44-72` (references `smoothed_grey_grad`)

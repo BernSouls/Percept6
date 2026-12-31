@@ -1732,7 +1732,7 @@ import datetime
 import json
 ```
 
-### caller `scripts/inspect_channels.py:254-282` (references `load_view`)
+### caller `scripts/inspect_channels.py:256-284` (references `load_view`)
 
 ```python
             cap["edges"], cap["kind_counts"] = geom_edges(

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: f33f0fb6dae001ffb8e414ce6716d0e1c0b6034c  (commit date 2026-12-31)
+HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -62,8 +62,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 28: `caller:orchestrator/runner.py:20`
 - block 29: `caller:orchestrator/runner.py:77`
 - block 30: `caller:scripts/inspect_channels.py:28`
-- block 31: `caller:scripts/inspect_channels.py:99`
-- block 32: `caller:scripts/inspect_channels.py:131`
+- block 31: `caller:scripts/inspect_channels.py:101`
+- block 32: `caller:scripts/inspect_channels.py:133`
 - block 33: `caller:scripts/make_xray_z8b.py:293`
 - block 34: `caller:scripts/make_xray_z8b.py:337`
 - block 35: `caller:scripts/pc_eval_build_f.py:1`

@@ -1526,6 +1526,8 @@ CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 CH_ATTR = {"BOUNDARY": "boundary", "COLOUR": "colour",
            "SURFACE": "surface", "STRUCTURE": "structure"}
 import contracts.contracts as _CT
+from channels_placemap.placemap_v2_precompute import (
+    RING_RADII, SECTOR_CENTERS)
 DIMS = {ch: int(_CT.READOUT_DIMS[ch]) for ch in CHANNELS}
 TARGETS = {"cat1": [15, 19, 22, 26, 38, 54, 81],
            "cat5": [51, 238, 239], "cat3": [25, 100, 200],
@@ -1535,11 +1537,9 @@ CLIP_FILES = {"white": "zds_32c2f85789855cc883a8483279c75f99.mp4"}
 EDGE_COLORS = {
     "contour_collinear": "#2ca02c", "contour_cocircular": "#17becf",
     "corner_turn": "#d62728", "parallel_edge": "#9467bd",
-    "termination": "#e377c2", "amodal_link": "#7f7f7f",
-    "border_ownership": "#ff7f0e", "junction_link": "#8c564b",
 ```
 
-### caller `scripts/inspect_channels.py:99-127` (references `CHANNELS`)
+### caller `scripts/inspect_channels.py:101-129` (references `CHANNELS`)
 
 ```python
             frames.append(cv2.resize(
@@ -1573,7 +1573,7 @@ def readout_matrices(pm):
         "mats": mats,
 ```
 
-### caller `scripts/inspect_channels.py:131-159` (references `CHANNELS`)
+### caller `scripts/inspect_channels.py:133-161` (references `CHANNELS`)
 
 ```python
         "landmarks": [str(p.landmark) for p in pm.places],

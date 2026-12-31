@@ -1618,7 +1618,7 @@ Nothing here feeds back into production; no numbers are hidden.
 import argparse
 ```
 
-### caller `scripts/inspect_channels.py:148-176` (references `Stage1Runner`)
+### caller `scripts/inspect_channels.py:150-178` (references `Stage1Runner`)
 
 ```python
             continue
@@ -1652,7 +1652,7 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
     caps = {}
 ```
 
-### caller `scripts/inspect_channels.py:280-308` (references `build_tracked_map`)
+### caller `scripts/inspect_channels.py:282-310` (references `build_tracked_map`)
 
 ```python
 def _tracked_mode():

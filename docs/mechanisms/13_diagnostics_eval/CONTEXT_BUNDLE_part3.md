@@ -1,4 +1,4 @@
-### `scripts/inspect_channels.py:1-1403`
+### `scripts/inspect_channels.py:1-1425`
 
 ```python
 #!/usr/bin/env python3
@@ -46,6 +46,8 @@ CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 CH_ATTR = {"BOUNDARY": "boundary", "COLOUR": "colour",
            "SURFACE": "surface", "STRUCTURE": "structure"}
 import contracts.contracts as _CT
+from channels_placemap.placemap_v2_precompute import (
+    RING_RADII, SECTOR_CENTERS)
 DIMS = {ch: int(_CT.READOUT_DIMS[ch]) for ch in CHANNELS}
 TARGETS = {"cat1": [15, 19, 22, 26, 38, 54, 81],
            "cat5": [51, 238, 239], "cat3": [25, 100, 200],
@@ -722,10 +724,16 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
     fig.suptitle(f"{tag} t={t}: BOUNDARY (58 = v1: [0:24] 3 rings x 8 sector grad densities + [24:31] corner/junction/border_own/curvature/t_junc/vertex/termination + [31:39] axial hist8 + [39:58] extended chroma/curvature-moments/entropy — READOUT_DIMS_V1) — {_tracked_mode()}",
                  fontsize=14)
     ax = axes[0, 0]
-    _base(ax, img, "oriented sticks (ring1 inner / ring2 outer) + edge flags")
+    _base(ax, img, "oriented sticks (3 rings x 8 sectors at production "
+                   "sector centers (k+0.5)*45deg) + edge flags")
     fa = pm_z4["frame_angle"]
-    for ring, (cols, rad0) in enumerate((((0, 8), 0.35 * r), ((8, 16), 0.62 * r))):
-        sub = B[:, cols[0]:cols[1]]
+    # [truth fix] production geometry (placemap_v2_precompute):
+    # ring i at RING_RADII[i]*R, sector j at frame_angle + SECTOR_CENTERS[j],
+    # slot i*8+j.  (Was: 2 rings at 0.35/0.62 r, angles k*pi/8.)
+    _ring_colors = ("#ff7f0e", "#17becf", "#bcbd22")
+    for ring in range(len(RING_RADII)):
+        rad0 = RING_RADII[ring] * r
+        sub = B[:, ring * 8:(ring + 1) * 8]
         scale = np.percentile(sub, 95) if sub.size else 1.0
         scale = scale if scale > 0 else 1.0
         for i in range(len(anch)):
@@ -733,13 +741,13 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
                 v = sub[i, k] / scale
                 if v <= 0.02:
                     continue
-                ang = fa[i] + k * math.pi / 8
+                ang = fa[i] + SECTOR_CENTERS[k]
                 dx, dy = math.cos(ang), math.sin(ang)
                 L = v * 0.3 * r
                 x0 = anch[i, 0] + dx * rad0
                 y0 = anch[i, 1] + dy * rad0
                 ax.plot([x0, x0 + dx * L], [y0, y0 + dy * L],
-                        color="#ff7f0e" if ring == 0 else "#17becf", lw=1.0,
+                        color=_ring_colors[ring], lw=1.0,
                         alpha=0.85)
     flags = pm_z4["flags"]
     def mark(name, marker, color, s=40):
@@ -863,35 +871,48 @@ def panel_surface(pm_z4, edges, counts, bbox, tag, t, outdir):
     r = pm_z4["support"]
     fa = pm_z4["frame_angle"]
     fig, axes = plt.subplots(2, 4, figsize=(19, 10), dpi=170)
-    fig.suptitle(f"{tag} t={t}: SURFACE (33 = v1 slots [0..32]; shown [0:10] DoG fine/med/coarse + contrast + directionality + patchiness) — {_tracked_mode()}",
+    # [truth fix] actual v1 SURFACE layout (placemap_readouts):
+    # [0:24] sector dense activity, [24] roughness, [25] isotropy,
+    # [26] mean activity, [27] mean coherence, [28,29] canonical fold
+    # (cos2th, sin2th), [30:33] shading gradient (mag * extent, lx/q, ly/q).
+    # (Was: mislabeled DoG bands [0..2] / contrast [3] / sticks [4..6].)
+    # NB the lum-only branch repurposes [26]=trace, [27]=strength.
+    fig.suptitle(f"{tag} t={t}: SURFACE (33 = v1: [0:24] sector dense activity + [24] roughness + [25] isotropy + [26] mean activity + [27] mean coherence + [28,29] canonical fold + [30:33] shading gradient — READOUT_DIMS_V1) — {_tracked_mode()}",
                  fontsize=13)
-    for k, name in enumerate(("fine DoG [0]", "med DoG [1]", "coarse DoG [2]")):
-        _heat(axes[0, k], anch, S[:, k], img, name)
-    _heat(axes[0, 3], anch, S[:, 3], img, "contrast [3] (log-lum std)")
+    _heat(axes[0, 0], anch, S[:, 26], img, "mean activity [26]")
+    _heat(axes[0, 1], anch, S[:, 24], img, "roughness [24]")
+    _heat(axes[0, 2], anch, S[:, 25], img, "isotropy [25] (1=isotropic)")
+    _heat(axes[0, 3], anch, S[:, 27], img, "mean coherence [27]")
     ax = axes[1, 0]
-    _base(ax, img, "texture sticks: frame_angle + 0.5*atan2([5],[4]), len ∝ aniso [6]")
+    _base(ax, img, "canonical fold sticks: frame_angle + 0.5*atan2([29],[28]), len \u221d strength")
+    fold = np.hypot(S[:, 28], S[:, 29])
     for i in range(len(anch)):
-        if S[i, 6] <= 0.02:
+        if fold[i] <= 0.02:
             continue
-        ang = fa[i] + 0.5 * math.atan2(S[i, 5], S[i, 4])
+        ang = fa[i] + 0.5 * math.atan2(S[i, 29], S[i, 28])
         dx, dy = math.cos(ang), math.sin(ang)
-        L = S[i, 6] * 0.55 * r
+        L = fold[i] * 0.55 * r
         ax.plot([anch[i, 0] - dx * L, anch[i, 0] + dx * L],
                 [anch[i, 1] - dy * L, anch[i, 1] + dy * L],
                 color="#ffcc00", lw=1.1, alpha=0.9)
     _bbox_rect(ax, bbox)
     ax = axes[1, 1]
-    _base(ax, img, "patchiness RGB = ([7] std, [8] p90, [9] soft-frac)")
-    rgb = np.clip(S[:, 7:10] / np.maximum(np.percentile(S[:, 7:10], 95, axis=0), 1e-12),
-                  0, 1)
-    ax.scatter(anch[:, 0], anch[:, 1], c=rgb, s=30, edgecolors="black", lw=0.3)
-    _oob_markers(ax, anch, img)
+    _base(ax, img, "shading gradient arrows: frame_angle + atan2([32],[31]), len \u221d mag [30]")
+    for i in range(len(anch)):
+        if S[i, 30] <= 0.02:
+            continue
+        ang = fa[i] + math.atan2(S[i, 32], S[i, 31])
+        dx, dy = math.cos(ang), math.sin(ang)
+        L = min(1.0, S[i, 30]) * 0.55 * r
+        ax.plot([anch[i, 0], anch[i, 0] + dx * L],
+                [anch[i, 1], anch[i, 1] + dy * L],
+                color="#1f77b4", lw=1.1, alpha=0.9)
+    _bbox_rect(ax, bbox)
     ax = axes[1, 2]
     _base(ax, img, "SURFACE typed edges")
     _draw_edges(ax, anch, edges.get("SURFACE", []),
                 {k: (EDGE_COLORS[k], 0.85) for k in CHANNEL_KINDS["SURFACE"]},
                 cap=250)
-    _text(ax, _kind_counts_text(counts, "SURFACE"))
     ax = axes[1, 3]
     ax.axis("off")
     st = slot_stats(S)
@@ -899,8 +920,9 @@ def panel_surface(pm_z4, edges, counts, bbox, tag, t, outdir):
     ax.text(0.02, 0.98,
             "slot dead/near-const: " + (", ".join(map(str, dead)) if dead else "none")
             + "\n\n" + _kind_counts_text(counts, "SURFACE")
-            + f"\n\naniso[6]: med={st[6]['median']} p95={st[6]['p95']}"
-            + f"\ncontrast[3]: med={st[3]['median']} p95={st[3]['p95']}",
+            + f"\n\nfold strength: med={float(np.median(fold)):.3f} p95={float(np.percentile(fold, 95)):.3f}"
+            + f"\nroughness[24]: med={st[24]['median']} p95={st[24]['p95']}"
+            + f"\nshading mag[30]: med={st[30]['median']} p95={st[30]['p95']}",
             transform=ax.transAxes, va="top", fontsize=10, family="monospace")
     fig.tight_layout(rect=[0, 0, 1, 0.93])
     p = Path(outdir) / f"channel_surface_{tag}_t{t:04d}.png"

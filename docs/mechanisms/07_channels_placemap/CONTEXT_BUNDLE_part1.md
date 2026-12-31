@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: f33f0fb6dae001ffb8e414ce6716d0e1c0b6034c  (commit date 2026-12-31)
+HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -45,8 +45,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 27: `caller:orchestrator/runner.py:155`
 - block 28: `caller:orchestrator/runner.py:194`
 - block 29: `caller:scripts/inspect_channels.py:1`
-- block 30: `caller:scripts/inspect_channels.py:250`
-- block 31: `caller:scripts/inspect_channels.py:589`
+- block 30: `caller:scripts/inspect_channels.py:33`
+- block 31: `caller:scripts/inspect_channels.py:252`
 - block 32: `caller:scripts/build_atoms_fit.py:44`
 - block 33: `caller:scripts/build_atoms_fit.py:164`
 - block 34: `caller:scripts/eval_figure_iou.py:54`

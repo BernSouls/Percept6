@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: f33f0fb6dae001ffb8e414ce6716d0e1c0b6034c  (commit date 2026-12-31)
+HEAD: 16a15c614d37c4e019955643b500a0302d83b57f  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -345,7 +345,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 309: `caller:orchestrator/runner.py:183`
 - block 310: `caller:orchestrator/runner.py:528`
 - block 311: `caller:scripts/inspect_channels.py:1`
-- block 312: `caller:scripts/inspect_channels.py:254`
+- block 312: `caller:scripts/inspect_channels.py:256`
 - block 313: `caller:scripts/make_xray_z8b.py:383`
 - block 314: `caller:scripts/pc_eval_build_f.py:200`
 - block 315: `caller:scripts/pc_eval_build_f.py:239`
