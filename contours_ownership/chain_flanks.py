@@ -53,13 +53,14 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import contracts._text as P
 
-# [C1] content-hash-keyed LRU for _tb_orient_energy, keyed by the
-# CONTENT of the luminance plane -- never id(lum) (an array's id is
-# reused after free, and its bytes can change under the same id).  The
-# key is (shape, wavelength, a cheap block-hash of the plane bytes):
-# the whole plane is walked once per call to hash it, which is still
-# far cheaper than the bank convolution it replaces.  Bounded to 4
-# entries; eviction is least-recently-used.
+# [C1][FIX-1] content-hash-keyed LRU for _tb_orient_energy, keyed by
+# the CONTENT of the luminance plane -- never id(lum) (an array's id
+# is reused after free, and its bytes can change under the same id).
+# The key hashes the FULL plane bytes (blake2b over arr.tobytes()):
+# the C1 draft sampled flat[::step] (~4KB, ~1% of a 320x180 float64
+# plane), so edits anywhere in the unsampled 99% silently returned
+# stale Gabor energy.  Full hashing is still sub-ms per call.
+# Bounded to 4 entries; eviction is least-recently-used.
 _TB_ENERGY_CACHE: Dict[Any, Any] = {}
 _TB_CACHE_MAX = 4
 
@@ -67,14 +68,9 @@ _TB_CACHE_MAX = 4
 def _tb_cache_key(lum_plane: np.ndarray, image_shape: Tuple[int, int],
                   wavelength_px: float) -> Any:
     arr = np.asarray(lum_plane)
-    # block-hash: view the bytes as uint8 and fold in 4096-byte blocks
-    flat = arr.tobytes()
-    n = len(flat) or 1
-    h = (arr.shape, float(wavelength_px), n)
-    step = max(1, n // 4096)
     import hashlib as _hashlib
-    digest = _hashlib.blake2b(flat[::step], digest_size=16).digest()
-    return (h, digest)
+    digest = _hashlib.blake2b(arr.tobytes(), digest_size=16).digest()
+    return ((arr.shape, arr.dtype.str, float(wavelength_px)), digest)
 
 # perpendicular offset as a multiple of the median wavelength. Using the
 # wavelength keeps the flank separation matched to the contour's own scale
