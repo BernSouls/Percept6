@@ -80,3 +80,74 @@ def test_stem_prefixed_rec_keys_distinct():
     uniq, flat, inv = AE._group_flat(pos, recs)
     assert len(uniq) == 2
     assert len(set(int(r.split(":")[1]) for r in recs)) == 1  # legacy
+
+
+# -------------------------------------------------- [3.3(c)] BOUNDARY-collapsed diagnostic
+
+def _fake_bc_artifact():
+    from types import SimpleNamespace
+    return SimpleNamespace(
+        global_spread={"BOUNDARY-collapsed": (1.0, 1.0)},
+        kernel_temperature={"BOUNDARY-collapsed": 1.0},
+        min_dims={"BOUNDARY-collapsed": 1},
+        curves_raw={"BOUNDARY-collapsed": object()})
+
+
+def _bc_row(rec, va, vb, d, ma=(True, True), mb=(True, True)):
+    return (rec, tuple(va), tuple(ma), True, tuple(vb), tuple(mb), True, d)
+
+
+def test_bc_ratio_basics():
+    assert AE._bc_ratio((2.0, 2.0), (True, True)) == 0.0
+    assert abs(AE._bc_ratio((3.0, 1.0), (True, True)) - 0.5) < 1e-12
+    assert abs(AE._bc_ratio((1.0, 3.0), (True, True)) + 0.5) < 1e-12
+    assert AE._bc_ratio((3.0, 1.0), (True, False)) is None
+    assert AE._bc_ratio((0.0, 0.0), (True, True)) is None
+
+
+def test_bc_option_b_floor_abstains_dim_pairs():
+    # Every block sits below TRACE_FLOOR=1e-3: option (b) must
+    # abstain the whole scored set (coverage -> 0) while the
+    # baseline still scores.
+    tiny = 5e-4
+    pos = [_bc_row(f"dev:{i}", (tiny, tiny), (tiny, tiny), 0.001 * i)
+           for i in range(5)]
+    neg = [_bc_row(f"dev:{10 + i}", (tiny, tiny), (tiny, tiny), 0.5 + 0.01 * i)
+           for i in range(5)]
+    fit = [_bc_row("cat1:0", (2.0, 1.0), (3.0, 1.0), 0.1)]
+    cap = {"dev": {"pos": pos, "neg": neg}, "test": {"pos": [], "neg": []},
+           "fit": {"pos": fit, "neg": fit}}
+    out = {"forms": {"dev": {"BOUNDARY-collapsed": {}},
+                     "test": {"BOUNDARY-collapsed": {}}}}
+    res = AE._boundary_collapsed_diagnostic(
+        _fake_bc_artifact(), cap, out, np.random.default_rng(0))
+    dev = res["splits"]["dev"]
+    assert dev["baseline"]["n_pos"] == 5 and dev["baseline"]["n_neg"] == 5
+    assert dev["option_b_abstained_pos"] == 5
+    assert dev["option_b_abstained_neg"] == 5
+    assert dev["option_b_trace_floor_abstain"]["n_pos"] == 0
+    assert dev["coverage_vs_attempted_option_b_pos"] == 0.0
+
+
+def test_bc_option_a_ratio_separates_shape_over_scale():
+    # Positives share the inner/outer ratio (1/3) at two scales;
+    # negatives flip the ratio (-1/3).  Raw-magnitude distance
+    # confuses scale with shape; the ratio dim must not do worse.
+    pos, neg = [], []
+    for i in range(6):
+        s = 1.0 + 0.7 * i
+        pos.append(_bc_row(f"dev:{i}", (2 * s, s), (4 * s, 2 * s), 0.05 * i))
+        neg.append(_bc_row(f"dev:{20 + i}", (2 * s, s), (s, 2 * s),
+                           0.5 + 0.01 * i))
+    fit = [_bc_row("cat1:0", (2.0, 1.0), (4.0, 2.0), 0.1),
+           _bc_row("cat1:1", (1.0, 2.0), (1.0, 4.0), 0.1)]
+    cap = {"dev": {"pos": pos, "neg": neg}, "test": {"pos": [], "neg": []},
+           "fit": {"pos": fit, "neg": fit}}
+    out = {"forms": {"dev": {"BOUNDARY-collapsed": {}},
+                     "test": {"BOUNDARY-collapsed": {}}}}
+    res = AE._boundary_collapsed_diagnostic(
+        _fake_bc_artifact(), cap, out, np.random.default_rng(0))
+    dev = res["splits"]["dev"]
+    assert dev["option_a_ratio_dim"]["n_pos"] == 6
+    assert dev["option_a_ratio_dim"]["tpr_at_1pct_fpr"] >= \
+        dev["baseline"]["tpr_at_1pct_fpr"]

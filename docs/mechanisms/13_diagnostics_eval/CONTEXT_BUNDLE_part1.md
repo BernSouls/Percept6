@@ -1,13 +1,13 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: d1e9d8f72f6e064057ee7c19a835ab11d581992b  (commit date 2026-12-31)
+HEAD: f33f0fb6dae001ffb8e414ce6716d0e1c0b6034c  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `diagnostics_eval/__init__.py` (0 lines)
 - `diagnostics_eval/diagnostics.py` (168 lines)
 - `diagnostics_eval/evaluation.py` (664 lines)
-- `scripts/analyze_2_5b_phaseE.py` (374 lines)
+- `scripts/analyze_2_5b_phaseE.py` (574 lines)
 - `scripts/build_atoms_fit.py` (740 lines)
 - `scripts/build_wiring_bundles.py` (537 lines)
 - `scripts/co3d_eval_adapter.py` (537 lines)
@@ -972,7 +972,7 @@ if __name__ == "__main__":
 
 ```
 
-### `scripts/analyze_2_5b_phaseE.py:1-374`
+### `scripts/analyze_2_5b_phaseE.py:1-574`
 
 ```python
 #!/usr/bin/env python3
@@ -1159,7 +1159,184 @@ def boot_tpr_option_b(pos, pos_rec, neg, neg_rec, rng, n_boot=1000):
     return _boot_ci(boots)
 
 
-def main():
+def _bc_ratio(vec, mask):
+    """Contrast-normalized magnitude ratio (inner-outer)/(inner+outer)
+    for one BOUNDARY-collapsed endpoint; None unless both rings are
+    valid and the magnitude sum is positive."""
+    if not (mask[0] and mask[1]):
+        return None
+    mi, mo = float(vec[0]), float(vec[1])
+    den = mi + mo
+    if den <= 0.0:
+        return None
+    return (mi - mo) / den
+
+
+def _bc_metrics(pos, pos_rec, neg, neg_rec, rng):
+    pos = np.asarray(pos, float)
+    neg = np.asarray(neg, float)
+    base = {"n_pos": int(len(pos)), "n_neg": int(len(neg))}
+    if not len(pos) or not len(neg):
+        return base
+    thr = float(np.quantile(neg, 0.01))
+    thr_ex, tpr_ex, fpr_ex, max_fp = exact_budget_stats(pos, neg)
+    base.update({
+        "thr_at_1pct_fpr": thr,
+        "tpr_at_1pct_fpr": float((pos < thr).mean()),
+        "fpr_at_1pct_fpr": float((neg < thr).mean()),
+        "tpr_exact_budget": tpr_ex,
+        "fpr_exact_budget": fpr_ex,
+        "fp_budget": int(max_fp),
+        "tpr_cluster_boot95_option_b": boot_tpr_option_b(
+            pos, pos_rec, neg, neg_rec, rng),
+    })
+    return base
+
+
+def _boundary_collapsed_diagnostic(artifact, bc_cap, out, rng):
+    """[3.3(c)] BOUNDARY-collapsed on DEV (test secondary): baseline
+    vs (a) contrast-normalized magnitude-ratio dim added vs
+    (b) abstain when both endpoints' mags sit below the trace floor.
+    Read-only over captured endpoint blocks; v3_basis untouched."""
+    form = "BOUNDARY-collapsed"
+    spread = tuple(artifact.global_spread[form])
+    tdim = float(artifact.kernel_temperature[form])
+    min_dims = int(artifact.min_dims[form])
+    fitted = artifact.curves_raw.get(form) is not None
+    trace_floor = float(V3.TRACE_FLOOR)
+    # FIT ratio spread, mirroring compute_globals (valid blocks only,
+    # ddof=1 std with the relative floor).
+    rats = []
+    for lab in ("pos", "neg"):
+        for row in bc_cap["fit"][lab]:
+            for vec, msk, okk in ((row[1], row[2], row[3]),
+                                  (row[4], row[5], row[6])):
+                if okk:
+                    r = _bc_ratio(vec, msk)
+                    if r is not None:
+                        rats.append(r)
+    rats = np.asarray(rats, float)
+    if len(rats) > 1:
+        g3 = max(float(rats.std(ddof=1)),
+                 FA.SPREAD_FLOOR_REL * (1.0 + abs(float(rats.mean()))),
+                 1e-12)
+    else:
+        g3 = 1.0
+
+    def dist_a(row):
+        _rec, va, ma, _oka, vb, mb, _okb, _d = row
+        dz2 = []
+        for j in (0, 1):
+            if ma[j] and mb[j]:
+                dz2.append(((float(va[j]) - float(vb[j])) / spread[j]) ** 2)
+        ra, rb = _bc_ratio(va, ma), _bc_ratio(vb, mb)
+        if ra is not None and rb is not None:
+            dz2.append(((ra - rb) / g3) ** 2)
+        if len(dz2) < min_dims:
+            return None
+        return FA.kernel_distance(dz2, tdim)
+
+    def dimless(vec, msk):
+        vals = [float(vec[j]) for j in (0, 1) if msk[j]]
+        return bool(vals) and all(v < trace_floor for v in vals)
+
+    result = {
+        "form": form,
+        "trace_floor": trace_floor,
+        "spread_baseline": [float(v) for v in spread],
+        "kernel_temperature": tdim,
+        "min_dims": min_dims,
+        "curve_fitted": bool(fitted),
+        "ratio_spread_g3_from_fit": g3,
+        "n_fit_ratio_blocks": int(len(rats)),
+        "option_a_def": ("3rd dim r=(mag_in-mag_out)/(mag_in+mag_out) per "
+                         "endpoint (both rings valid, sum>0), dz2 term "
+                         "((ra-rb)/g3)^2 with g3 the FIT std; kernel "
+                         "temperature unchanged"),
+        "option_b_def": ("abstain pair iff BOTH endpoints have all valid "
+                         "ring mags < TRACE_FLOOR (pair rule, mirroring "
+                         "the achromatic-pair abstention); either-side "
+                         "counts reported for context"),
+        "splits": {},
+    }
+    for split in ("dev", "test"):
+        pos_rows = [r for r in bc_cap[split]["pos"]
+                    if r[7] is not None and fitted]
+        neg_rows = [r for r in bc_cap[split]["neg"]
+                    if r[7] is not None and fitted]
+        prod = out["forms"][split][form]
+        chk = None
+        if pos_rows and "tpr" in prod:
+            chk = bool(abs(float(np.mean(
+                [r[7] < prod["thr_at_1pct_fpr"] for r in pos_rows]))
+                - prod["tpr"]) < 1e-12)
+        a_pos = [(r[0], dist_a(r)) for r in pos_rows]
+        a_neg = [(r[0], dist_a(r)) for r in neg_rows]
+        a_pos = [(c, d) for c, d in a_pos if d is not None]
+        a_neg = [(c, d) for c, d in a_neg if d is not None]
+        b_pos = [r for r in pos_rows
+                 if not (dimless(r[1], r[2]) and dimless(r[4], r[5]))]
+        b_neg = [r for r in neg_rows
+                 if not (dimless(r[1], r[2]) and dimless(r[4], r[5]))]
+        mags = []
+        for lab in ("pos", "neg"):
+            for r in bc_cap[split][lab]:
+                for vec, msk, okk in ((r[1], r[2], r[3]), (r[4], r[5], r[6])):
+                    if okk:
+                        mags += [float(vec[j]) for j in (0, 1) if msk[j]]
+        mags = np.asarray(mags, float)
+        attempted_pos = len(bc_cap[split]["pos"])
+        attempted_neg = len(bc_cap[split]["neg"])
+        result["splits"][split] = {
+            "baseline_reproduces_production_tpr": chk,
+            "baseline": _bc_metrics([r[7] for r in pos_rows],
+                                    [r[0] for r in pos_rows],
+                                    [r[7] for r in neg_rows],
+                                    [r[0] for r in neg_rows], rng),
+            "option_a_ratio_dim": _bc_metrics(
+                [d for _c, d in a_pos], [c for c, _d in a_pos],
+                [d for _c, d in a_neg], [c for c, _d in a_neg], rng),
+            "option_a_dropped_pos": len(pos_rows) - len(a_pos),
+            "option_a_dropped_neg": len(neg_rows) - len(a_neg),
+            "option_b_trace_floor_abstain": _bc_metrics(
+                [r[7] for r in b_pos],
+                [r[0] for r in b_pos],
+                [r[7] for r in b_neg],
+                [r[0] for r in b_neg], rng),
+            "option_b_abstained_pos": len(pos_rows) - len(b_pos),
+            "option_b_abstained_neg": len(neg_rows) - len(b_neg),
+            "option_b_either_side_pos": int(sum(
+                1 for r in pos_rows
+                if dimless(r[1], r[2]) or dimless(r[4], r[5]))),
+            "option_b_either_side_neg": int(sum(
+                1 for r in neg_rows
+                if dimless(r[1], r[2]) or dimless(r[4], r[5]))),
+            "attempted_collapsed_pairs": {"pos": attempted_pos,
+                                          "neg": attempted_neg},
+            "coverage_vs_attempted_baseline_pos":
+                (len(pos_rows) / attempted_pos) if attempted_pos else None,
+            "coverage_vs_attempted_option_b_pos":
+                (len(b_pos) / attempted_pos) if attempted_pos else None,
+            "coverage_vs_attempted_option_b_neg":
+                (len(b_neg) / attempted_neg) if attempted_neg else None,
+            "mag_quantiles_valid_blocks":
+                ({str(q): float(np.quantile(mags, q))
+                  for q in (0.01, 0.05, 0.25, 0.5)} if len(mags) else {}),
+            "frac_valid_mags_below_trace_floor":
+                float((mags < trace_floor).mean()) if len(mags) else None,
+        }
+    return result
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--boundary-diagnostic", action="store_true",
+                    help="[3.3(c)] BOUNDARY-collapsed baseline vs "
+                         "option-(a) ratio-dim vs option-(b) trace-floor "
+                         "abstain diagnostic on DEV (read-only; does not "
+                         "mutate v3_basis or summary defaults)")
+    args = ap.parse_args(argv)
     artifact = FA.AtomsFit.load(str(MINING / "atoms_fit_full.json"))
     report = json.loads((MINING / "atoms_fit_full.report.json")
                         .read_text())
@@ -1175,6 +1352,8 @@ def main():
 
     # Per (form, split): distance lists WITH rec ids + abstain causes.
     data = {}
+    # [3.3(c)] BOUNDARY-collapsed block captures (diagnostic only).
+    bc_cap = {sp: {"pos": [], "neg": []} for sp in ("dev", "test", "fit")}
     for split in ("dev", "test", "fit"):
         forms = {f: {"pos": [], "neg": [], "pos_rec": [], "neg_rec": [],
                      "abs_pos": {}, "abs_neg": {}}
@@ -1189,6 +1368,12 @@ def main():
                 for ch in (r.get("channels") or ()):
                     fa, fb = BAF._endpoints_of(sess, r, None, recs)
                     form, d = artifact.form_distance(ch, fa, fb)
+                    if form == "BOUNDARY-collapsed":
+                        ba, bb = fa[form], fb[form]
+                        bc_cap[split]["pos"].append(
+                            (f"{stem}:{i}", tuple(ba.vec), tuple(ba.valid_mask),
+                             ba.valid, tuple(bb.vec), tuple(bb.valid_mask),
+                             bb.valid, d))
                     if d is not None and artifact.curves_raw.get(form) is not None:
                         forms[form]["pos"].append(float(d))
                         forms[form]["pos_rec"].append(f"{stem}:{i}")
@@ -1203,6 +1388,13 @@ def main():
                     if j is not None:
                         fa2, fb2 = BAF._endpoints_of(sess, r, j, recs)
                         form2, d2 = artifact.form_distance(ch, fa2, fb2)
+                        if form2 == "BOUNDARY-collapsed":
+                            ba2, bb2 = fa2[form2], fb2[form2]
+                            bc_cap[split]["neg"].append(
+                                (f"{stem}:{i}", tuple(ba2.vec),
+                                 tuple(ba2.valid_mask), ba2.valid,
+                                 tuple(bb2.vec), tuple(bb2.valid_mask),
+                                 bb2.valid, d2))
                         if d2 is not None and artifact.curves_raw.get(form2) is not None:
                             forms[form2]["neg"].append(float(d2))
                             forms[form2]["neg_rec"].append(f"{stem}:{i}")
@@ -1320,6 +1512,10 @@ def main():
             }
     out["option_ab_diagnostic"] = ab
 
+    if args.boundary_diagnostic:
+        out["boundary_collapsed_diagnostic"] = _boundary_collapsed_diagnostic(
+            artifact, bc_cap, out, boot_rng)
+
     # variant parity straight from the --full report
     out["report_variants"] = report.get("variants", {})
     out["report_verdicts"] = report.get("verdicts", {})
@@ -1345,6 +1541,10 @@ def main():
                       f"abs={e['abstain_pos_causes']}")
     print("== BOUNDARY-collapsed d~0 ==")
     print(json.dumps(diag, indent=1))
+    if args.boundary_diagnostic:
+        print("== BOUNDARY-collapsed baseline vs (a) ratio-dim vs "
+              "(b) trace-floor abstain ==")
+        print(json.dumps(out["boundary_collapsed_diagnostic"], indent=1))
 
 
 if __name__ == "__main__":
@@ -2090,549 +2290,6 @@ def main(argv=None) -> int:
           split_overrides=list(args.split_override or ()),
           cache_dir=args.endpoint_cache, full=bool(args.full),
           report_path=report_path)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-```
-
-### `scripts/build_wiring_bundles.py:1-537`
-
-```python
-#!/usr/bin/env python3
-"""[Stage 1] Build self-contained audit bundles for docs/mechanisms/.
-
-Pure-Python AST tooling (no imports of repo code, so it runs on a
-bare clone).  Reads docs/mechanisms/manifest.json (folder -> owned
-files + line-range slices + allowlist) and generates, per folder:
-
-  CONTEXT_BUNDLE.md            (or _part1/_part2... when > ~115 KB,
-                                part1 carries the table of contents)
-  ATTACH_LIST.txt
-
-Bundle contents: stamped header (git SHA + HEAD commit date),
-owned files verbatim (or declared slices), 1-hop external symbols
-referenced by owned code (verbatim, path:start-end), external
-caller snippets from importing files, and a pin-test index.
-
-CLI:
-  (default)   regenerate all bundles + attach lists (LF, deterministic)
-  --check     exit 1 if any bundle/attach list is missing or stale
-  --export NN_name --out DIR
-              copy owned files/slices, WIRING.md, CONTEXT_BUNDLE*.md
-              and pin tests into DIR (repo-relative layout)
-"""
-import ast
-import json
-import re
-import subprocess
-import sys
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-MECH = ROOT / "docs" / "mechanisms"
-MANIFEST_PATH = MECH / "manifest.json"
-MAX_PART_BYTES = 115_000
-SNIPPET_CTX = 14
-MAX_SNIPPETS_PER_FOLDER = 70
-
-
-# ---------------------------------------------------------------- git
-def git_head():
-    try:
-        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
-                             capture_output=True, text=True,
-                             timeout=20).stdout.strip() or "unknown"
-        date = subprocess.run(["git", "log", "-1", "--format=%cs"],
-                              cwd=ROOT, capture_output=True, text=True,
-                              timeout=20).stdout.strip() or "unknown"
-        return sha, date
-    except Exception:
-        return "unknown", "unknown"
-
-
-# ---------------------------------------------------------------- repo index
-def live_py_files():
-    out = subprocess.run(["git", "ls-files", "*.py"], cwd=ROOT,
-                         capture_output=True, text=True,
-                         timeout=30).stdout.split()
-    files = {p for p in out if not p.startswith("tests/")}
-    # This builder (and its manifest) may be untracked on first run;
-    # index everything the manifest/tests reference from disk too.
-    try:
-        man = json.loads((ROOT / "docs" / "mechanisms" / "manifest.json")
-                         .read_text(encoding="utf-8"))
-        for spec in man["folders"].values():
-            files.update(spec["files"])
-    except (OSError, ValueError, KeyError):
-        pass
-    files.add("scripts/build_wiring_bundles.py")
-    return sorted(files)
-
-
-class SrcFile:
-    """Parsed repo file: lines + top-level symbol index + imports."""
-
-    def __init__(self, rel):
-        self.rel = rel
-        self.path = ROOT / rel
-        self.text = self.path.read_text(encoding="utf-8", errors="replace")
-        self.lines = self.text.splitlines()
-        self.n_lines = len(self.lines)
-        try:
-            self.tree = ast.parse(self.text)
-        except SyntaxError:
-            self.tree = None
-        self.symbols = {}   # name -> (start, end, kind)
-        self.imports = []   # (resolved_rel_or_None, module_dotted, [names], level)
-        if self.tree is not None:
-            for node in self.tree.body:
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    self.symbols[node.name] = (node.lineno,
-                                               node.end_lineno, "def")
-                elif isinstance(node, ast.ClassDef):
-                    self.symbols[node.name] = (node.lineno,
-                                               node.end_lineno, "class")
-                elif isinstance(node, ast.Assign):
-                    for t in node.targets:
-                        if isinstance(t, ast.Name):
-                            self.symbols[t.id] = (node.lineno,
-                                                  node.end_lineno, "const")
-                elif isinstance(node, ast.AnnAssign) \
-                        and isinstance(node.target, ast.Name):
-                    end = node.end_lineno or node.lineno
-                    self.symbols[node.target.id] = (node.lineno, end,
-                                                    "const")
-            for node in ast.walk(self.tree):
-                if isinstance(node, ast.ImportFrom):
-                    self.imports.append((node.module or "", node.level,
-                                         [a.name for a in node.names]))
-                elif isinstance(node, ast.Import):
-                    for a in node.names:
-                        self.imports.append((a.name, 0, []))
-
-    def extract(self, start, end):
-        return "\n".join(self.lines[start - 1:end])
-
-
-def resolve_module(from_rel, module, level, index):
-    """Resolve an import in file `from_rel` to a repo-relative .py path."""
-    if level:
-        parts = Path(from_rel).parent.parts
-        base = parts[:len(parts) - level + 1] if level <= len(parts) \
-            else ()
-        cands = ["/".join(base + tuple(module.split(".")))] if module \
-            else ["/".join(base)]
-    else:
-        cands = [module.replace(".", "/")]
-    for c in cands:
-        for cand in (c + ".py", c + "/__init__.py"):
-            if cand in index:
-                return cand
-    return None
-
-
-class Repo:
-    def __init__(self):
-        self.files = {}
-        for rel in live_py_files():
-            try:
-                self.files[rel] = SrcFile(rel)
-            except FileNotFoundError:
-                pass
-        self.tests = {}
-        for rel in sorted((ROOT / "tests").rglob("*.py")):
-            r = rel.relative_to(ROOT).as_posix()
-            self.tests[r] = SrcFile(r)
-
-    def importers_of(self, target_rel):
-        """Files (live) that import from target_rel's module."""
-        out = []
-        for rel, sf in self.files.items():
-            if rel == target_rel:
-                continue
-            for (mod, level, _names) in sf.imports:
-                if resolve_module(rel, mod, level, self.files) == target_rel:
-                    out.append(rel)
-                    break
-        return sorted(out)
-
-
-# ---------------------------------------------------------------- manifest
-def load_manifest():
-    return json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-
-
-def unassigned(manifest, repo):
-    owned = set()
-    for spec in manifest["folders"].values():
-        owned.update(spec.get("files", []))
-    allow = set(manifest.get("allowlist", {}))
-    return sorted(set(repo.files) - owned - allow)
-
-
-def folder_of(manifest, rel):
-    for name, spec in manifest["folders"].items():
-        if rel in spec.get("files", []):
-            return name
-    return None
-
-
-# ---------------------------------------------------------------- bundle parts
-def referenced_external_symbols(repo, manifest, folder, owned_rels):
-    """1-hop external symbols used by owned code: from-imports of repo
-    modules (symbol-level verbatim) + transitive parameters/_text.py
-    constants referenced by owned code or by those symbols."""
-    owned_set = set(owned_rels)
-    wanted = {}   # (rel, sym) -> (start, end, kind)
-    text_refs = set()
-    for rel in owned_rels:
-        sf = repo.files[rel]
-        for (mod, level, names) in sf.imports:
-            tgt = resolve_module(rel, mod, level, repo.files)
-            if tgt is None or tgt in owned_set:
-                continue
-            tsf = repo.files[tgt]
-            for nm in names:
-                if nm in tsf.symbols:
-                    wanted[(tgt, nm)] = tsf.symbols[nm]
-        # names mentioned anywhere in owned source (for _text pull-in)
-        text_refs.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", sf.text))
-    # transitive: parameters/_text.py constants referenced by name
-    trel = "contracts/_text.py"
-    if trel in repo.files and trel not in owned_set:
-        tsf = repo.files[trel]
-        for nm, rng in tsf.symbols.items():
-            if nm in text_refs:
-                wanted[(trel, nm)] = rng
-    return sorted(wanted.items())
-
-
-def caller_snippets(repo, manifest, folder, owned_rels, owned_set):
-    """Snippets from NON-owned files that import an owned module and
-    reference one of its top-level symbols (20-40 lines context)."""
-    cand = []  # (priority, rel, start, end, sym)
-    sym_by_file = {}
-    for rel in owned_rels:
-        sym_by_file[rel] = set(repo.files[rel].symbols)
-    importers = set()
-    for rel in owned_rels:
-        importers.update(repo.importers_of(rel))
-    importers -= owned_set
-    prio = lambda r: (0 if r == "orchestrator/runner.py" else
-                      1 if r.startswith("scripts/inspect") else
-                      2 if r.startswith("scripts/") else 3)
-    for rel in sorted(importers, key=lambda r: (prio(r), r)):
-        sf = repo.files[rel]
-        refs = set()
-        for (mod, level, names) in sf.imports:
-            tgt = resolve_module(rel, mod, level, repo.files)
-            if tgt in sym_by_file:
-                refs.update(n for n in names if n in sym_by_file[tgt])
-                # module-attribute usage: search owned symbols textually
-                refs.update(sym_by_file[tgt])
-        if not refs:
-            continue
-        hits = []
-        for sym in sorted(refs):
-            for m in re.finditer(r"\b" + re.escape(sym) + r"\b", sf.text):
-                ln = sf.text.count("\n", 0, m.start()) + 1
-                hits.append((ln, sym))
-        hits.sort()
-        used = []
-        for ln, sym in hits:
-            if any(abs(ln - u) <= 2 * SNIPPET_CTX for u, _ in used):
-                continue
-            used.append((ln, sym))
-            if len(used) >= 3:
-                break
-        for ln, sym in used:
-            cand.append((prio(rel), rel,
-                         max(1, ln - SNIPPET_CTX),
-                         min(sf.n_lines, ln + SNIPPET_CTX), sym))
-    cand.sort()
-    return cand[:MAX_SNIPPETS_PER_FOLDER]
-
-
-def pin_tests_for(repo, owned_rels):
-    stems = set()
-    for rel in owned_rels:
-        p = Path(rel)
-        stems.add(p.stem)
-        stems.add(rel)
-    out = []
-    for trel in sorted(repo.tests):
-        sf = repo.tests[trel]
-        if any(s in sf.text for s in stems):
-            fns = sorted(n for n, (_a, _b, k) in sf.symbols.items()
-                         if n.startswith("test_"))
-            out.append((trel, fns))
-    return out
-
-
-def build_folder(repo, manifest, name, sha, date):
-    spec = manifest["folders"][name]
-    owned = sorted(spec.get("files", []))
-    slices = spec.get("slices", [])
-    owned_set = set(owned)
-    blocks = []  # (title, body)
-
-    hdr = [f"# CONTEXT BUNDLE — {name}", "",
-           f"HEAD: {sha}  (commit date {date})", "",
-           "## Owned files (primary ownership)", ""]
-    for rel in owned:
-        hdr.append(f"- `{rel}` ({repo.files[rel].n_lines} lines)")
-    for sl in slices:
-        hdr.append(f"- slice `{sl['path']}:{sl['start']}-{sl['end']}`"
-                   f" — {sl.get('label', '')}")
-    hdr += ["", "This bundle is self-contained: owned code verbatim first,"
-            " then 1-hop external symbols, external caller snippets,"
-            " and the pin-test index. Pair with WIRING.md."]
-    blocks.append(("__HEADER__", "\n".join(hdr)))
-
-    for rel in owned:
-        sf = repo.files[rel]
-        body = f"### `{rel}:1-{sf.n_lines}`\n\n```python\n{sf.text}\n```"
-        blocks.append((f"owned:{rel}", body))
-    for sl in slices:
-        sf = repo.files[sl["path"]]
-        seg = sf.extract(sl["start"], sl["end"])
-        body = (f"### `{sl['path']}:{sl['start']}-{sl['end']}`"
-                f" — {sl.get('label', '')}\n\n```python\n{seg}\n```")
-        blocks.append((f"slice:{sl['path']}:{sl['start']}", body))
-
-    ext = referenced_external_symbols(repo, manifest, name, owned)
-    for (rel, sym), (a, b, kind) in ext:
-        seg = repo.files[rel].extract(a, b)
-        body = f"### `{rel}:{a}-{b}` — {kind} `{sym}`\n\n```python\n{seg}\n```"
-        blocks.append((f"ext:{rel}:{sym}", body))
-
-    for (_p, rel, a, b, sym) in caller_snippets(repo, manifest, name,
-                                                owned, owned_set):
-        seg = repo.files[rel].extract(a, b)
-        body = (f"### caller `{rel}:{a}-{b}` (references `{sym}`)"
-                f"\n\n```python\n{seg}\n```")
-        blocks.append((f"caller:{rel}:{a}", body))
-
-    pins = pin_tests_for(repo, owned)
-    lines = ["## Pin tests (index only — bodies live in tests/)", ""]
-    for trel, fns in pins:
-        lines.append(f"- `{trel}`: " +
-                     (", ".join(f"`{f}`" for f in fns) if fns else "(helpers)"))
-    if not pins:
-        lines.append("- (none discovered by module-stem reference)")
-    blocks.append(("__PINS__", "\n".join(lines)))
-
-    # ---- shard ------------------------------------------------------
-    parts, cur, cur_bytes = [], [], 0
-    rendered = []
-    for title, body in blocks:
-        rendered.append((title, body))
-    toc_lines = ["", "## Table of contents", ""]
-    for i, (title, _b) in enumerate(rendered):
-        toc_lines.append(f"- block {i + 1}: `{title}`")
-    toc = "\n".join(toc_lines)
-    def _split_block(title, body):
-        """Yield (sub-title, chunk) pieces each <= MAX_PART_BYTES,
-        splitting oversized blocks at line boundaries (Stage-1 fix:
-        a single huge owned file must not produce a 267 KB part)."""
-        raw = body + "\n"
-        if len(raw.encode("utf-8")) <= MAX_PART_BYTES:
-            yield title, raw
-            return
-        buf, n = [], 0
-        k = 0
-        for line in raw.splitlines(keepends=True):
-            ln = len(line.encode("utf-8"))
-            if buf and n + ln > MAX_PART_BYTES:
-                yield f"{title} (cont. {k})", "".join(buf)
-                k += 1
-                buf, n = [], 0
-            buf.append(line)
-            n += ln
-        if buf:
-            yield f"{title} (cont. {k})", "".join(buf)
-
-    for title, body in rendered:
-        for _st, chunk in _split_block(title, body):
-            n = len(chunk.encode("utf-8"))
-            if cur and cur_bytes + n > MAX_PART_BYTES:
-                parts.append(cur)
-                cur, cur_bytes = [], 0
-            cur.append(chunk)
-            cur_bytes += n
-    if cur:
-        parts.append(cur)
-    # inject TOC into part 1 right after header block
-    parts[0].insert(1, toc + "\n")
-    names = []
-    if len(parts) == 1:
-        names = ["CONTEXT_BUNDLE.md"]
-        contents = {"CONTEXT_BUNDLE.md": "\n".join(parts[0])}
-    else:
-        contents = {}
-        for i, part in enumerate(parts, 1):
-            nm = f"CONTEXT_BUNDLE_part{i}.md"
-            names.append(nm)
-            contents[nm] = "\n".join(part)
-
-    attach = [f"# ATTACH_LIST for {name} — hand ALL of these to the AI "
-              f"alongside WIRING.md", "# (owned files + pin tests)"]
-    attach += owned
-    for sl in slices:
-        attach.append(f"{sl['path']}  # slice :{sl['start']}-{sl['end']}")
-    for trel, _f in pins:
-        attach.append(trel)
-    attach.append(f"docs/mechanisms/{name}/WIRING.md")
-    for nm in names:
-        attach.append(f"docs/mechanisms/{name}/{nm}")
-    return contents, "\n".join(attach) + "\n", pins
-
-
-def folder_dir(name):
-    return MECH / name
-
-
-def generate(manifest, repo):
-    sha, date = git_head()
-    out = {}
-    for name in sorted(manifest["folders"]):
-        contents, attach, _pins = build_folder(repo, manifest, name,
-                                               sha, date)
-        out[name] = (contents, attach)
-    return out
-
-
-def write_all(manifest, repo):
-    gen = generate(manifest, repo)
-    changed = []
-    for name, (contents, attach) in sorted(gen.items()):
-        d = folder_dir(name)
-        d.mkdir(parents=True, exist_ok=True)
-        # drop stale bundle parts from earlier shardings
-        for old in d.glob("CONTEXT_BUNDLE*.md"):
-            if old.name not in contents:
-                old.unlink()
-        for fname, text in sorted(contents.items()):
-            p = d / fname
-            data = text if text.endswith("\n") else text + "\n"
-            if not p.exists() or p.read_text(encoding="utf-8") != data:
-                p.write_text(data, encoding="utf-8", newline="\n")
-                changed.append(f"{name}/{fname}")
-        ap = d / "ATTACH_LIST.txt"
-        if not ap.exists() or ap.read_text(encoding="utf-8") != attach:
-            ap.write_text(attach, encoding="utf-8", newline="\n")
-            changed.append(f"{name}/ATTACH_LIST.txt")
-    return changed
-
-
-def _normalize_stamp(text):
-    # The HEAD stamp necessarily changes when the bundle itself is
-    # committed; freshness is everything EXCEPT that one line.
-    return re.sub(r"(?m)^HEAD: .*$", "HEAD: <stamp>", text)
-
-
-def check_all(manifest, repo):
-    gen = generate(manifest, repo)
-    problems = []
-    for name, (contents, attach) in sorted(gen.items()):
-        d = folder_dir(name)
-        for fname, text in sorted(contents.items()):
-            p = d / fname
-            want = text if text.endswith("\n") else text + "\n"
-            if not p.exists():
-                problems.append(f"missing {name}/{fname}")
-            elif _normalize_stamp(
-                    p.read_text(encoding="utf-8")) != _normalize_stamp(want):
-                problems.append(f"stale {name}/{fname}")
-        ap = d / "ATTACH_LIST.txt"
-        if not ap.exists():
-            problems.append(f"missing {name}/ATTACH_LIST.txt")
-        elif ap.read_text(encoding="utf-8") != attach:
-            problems.append(f"stale {name}/ATTACH_LIST.txt")
-        for old in d.glob("CONTEXT_BUNDLE*.md"):
-            if old.name not in contents:
-                problems.append(f"unexpected stale shard {name}/{old.name}")
-    un = unassigned(manifest, repo)
-    if un:
-        problems.append(f"unassigned live files: {un}")
-    return problems
-
-
-def do_export(manifest, repo, name, outdir):
-    if name not in manifest["folders"]:
-        # bare mechanism name alias (e.g. motion_ego_rigidity -> 06_motion_ego_rigidity)
-        alias = [k for k in manifest["folders"] if k.split("_", 1)[-1] == name]
-        if len(alias) == 1:
-            name = alias[0]
-        else:
-            print(f"unknown folder {name}", file=sys.stderr)
-            return 2
-    spec = manifest["folders"][name]
-    out = Path(outdir)
-    out.mkdir(parents=True, exist_ok=True)
-    sha, date = git_head()
-    contents, attach, pins = build_folder(repo, manifest, name, sha, date)
-    for rel in spec.get("files", []):
-        dst = out / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes((ROOT / rel).read_bytes())
-    slice_notes = []
-    for sl in spec.get("slices", []):
-        dst = out / sl["path"]
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        if not dst.exists():
-            dst.write_bytes((ROOT / sl["path"]).read_bytes())
-        slice_notes.append(f"{sl['path']}:{sl['start']}-{sl['end']}"
-                           f" — {sl.get('label', '')}")
-    if slice_notes:
-        (out / "SLICES.txt").write_text("\n".join(slice_notes) + "\n",
-                                        encoding="utf-8", newline="\n")
-    d = folder_dir(name)
-    for fname, text in sorted(contents.items()):
-        (out / fname).write_text(
-            text if text.endswith("\n") else text + "\n",
-            encoding="utf-8", newline="\n")
-    w = d / "WIRING.md"
-    if w.exists():
-        (out / "WIRING.md").write_bytes(w.read_bytes())
-    (out / "ATTACH_LIST.txt").write_text(attach, encoding="utf-8",
-                                         newline="\n")
-    (out / "manifest.json").write_text(
-        json.dumps({"folders": {name: spec}}, indent=1) + "\n",
-        encoding="utf-8", newline="\n")
-    for trel, _f in pins:
-        dst = out / trel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes((ROOT / trel).read_bytes())
-    print(f"exported {name} -> {out}")
-    return 0
-
-
-def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    manifest = load_manifest()
-    repo = Repo()
-    if "--check" in argv:
-        problems = check_all(manifest, repo)
-        if problems:
-            print("STALE/MISSING bundles:")
-            for p in problems:
-                print(" -", p)
-            return 1
-        print("all bundles fresh")
-        return 0
-    if "--export" in argv:
-        i = argv.index("--export")
-        name = argv[i + 1]
-        j = argv.index("--out")
-        return do_export(manifest, repo, name, argv[j + 1])
-    changed = write_all(manifest, repo)
-    print(f"regenerated ({len(changed)} changed):")
-    for c in changed:
-        print(" -", c)
     return 0
 
 

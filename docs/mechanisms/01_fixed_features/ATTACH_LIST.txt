@@ -138,6 +138,7 @@ tests/test_p6ext_audit_fixes.py
 tests/test_periodic_wall_separation.py
 tests/test_phaseB_figure.py
 tests/test_phaseB_tracked_view.py
+tests/test_phaseE_bootstrap.py
 tests/test_rw_fb_logratio_flags.py
 tests/test_wiring_contracts.py
 tests/test_z4_flags.py

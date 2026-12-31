@@ -182,7 +182,184 @@ def boot_tpr_option_b(pos, pos_rec, neg, neg_rec, rng, n_boot=1000):
     return _boot_ci(boots)
 
 
-def main():
+def _bc_ratio(vec, mask):
+    """Contrast-normalized magnitude ratio (inner-outer)/(inner+outer)
+    for one BOUNDARY-collapsed endpoint; None unless both rings are
+    valid and the magnitude sum is positive."""
+    if not (mask[0] and mask[1]):
+        return None
+    mi, mo = float(vec[0]), float(vec[1])
+    den = mi + mo
+    if den <= 0.0:
+        return None
+    return (mi - mo) / den
+
+
+def _bc_metrics(pos, pos_rec, neg, neg_rec, rng):
+    pos = np.asarray(pos, float)
+    neg = np.asarray(neg, float)
+    base = {"n_pos": int(len(pos)), "n_neg": int(len(neg))}
+    if not len(pos) or not len(neg):
+        return base
+    thr = float(np.quantile(neg, 0.01))
+    thr_ex, tpr_ex, fpr_ex, max_fp = exact_budget_stats(pos, neg)
+    base.update({
+        "thr_at_1pct_fpr": thr,
+        "tpr_at_1pct_fpr": float((pos < thr).mean()),
+        "fpr_at_1pct_fpr": float((neg < thr).mean()),
+        "tpr_exact_budget": tpr_ex,
+        "fpr_exact_budget": fpr_ex,
+        "fp_budget": int(max_fp),
+        "tpr_cluster_boot95_option_b": boot_tpr_option_b(
+            pos, pos_rec, neg, neg_rec, rng),
+    })
+    return base
+
+
+def _boundary_collapsed_diagnostic(artifact, bc_cap, out, rng):
+    """[3.3(c)] BOUNDARY-collapsed on DEV (test secondary): baseline
+    vs (a) contrast-normalized magnitude-ratio dim added vs
+    (b) abstain when both endpoints' mags sit below the trace floor.
+    Read-only over captured endpoint blocks; v3_basis untouched."""
+    form = "BOUNDARY-collapsed"
+    spread = tuple(artifact.global_spread[form])
+    tdim = float(artifact.kernel_temperature[form])
+    min_dims = int(artifact.min_dims[form])
+    fitted = artifact.curves_raw.get(form) is not None
+    trace_floor = float(V3.TRACE_FLOOR)
+    # FIT ratio spread, mirroring compute_globals (valid blocks only,
+    # ddof=1 std with the relative floor).
+    rats = []
+    for lab in ("pos", "neg"):
+        for row in bc_cap["fit"][lab]:
+            for vec, msk, okk in ((row[1], row[2], row[3]),
+                                  (row[4], row[5], row[6])):
+                if okk:
+                    r = _bc_ratio(vec, msk)
+                    if r is not None:
+                        rats.append(r)
+    rats = np.asarray(rats, float)
+    if len(rats) > 1:
+        g3 = max(float(rats.std(ddof=1)),
+                 FA.SPREAD_FLOOR_REL * (1.0 + abs(float(rats.mean()))),
+                 1e-12)
+    else:
+        g3 = 1.0
+
+    def dist_a(row):
+        _rec, va, ma, _oka, vb, mb, _okb, _d = row
+        dz2 = []
+        for j in (0, 1):
+            if ma[j] and mb[j]:
+                dz2.append(((float(va[j]) - float(vb[j])) / spread[j]) ** 2)
+        ra, rb = _bc_ratio(va, ma), _bc_ratio(vb, mb)
+        if ra is not None and rb is not None:
+            dz2.append(((ra - rb) / g3) ** 2)
+        if len(dz2) < min_dims:
+            return None
+        return FA.kernel_distance(dz2, tdim)
+
+    def dimless(vec, msk):
+        vals = [float(vec[j]) for j in (0, 1) if msk[j]]
+        return bool(vals) and all(v < trace_floor for v in vals)
+
+    result = {
+        "form": form,
+        "trace_floor": trace_floor,
+        "spread_baseline": [float(v) for v in spread],
+        "kernel_temperature": tdim,
+        "min_dims": min_dims,
+        "curve_fitted": bool(fitted),
+        "ratio_spread_g3_from_fit": g3,
+        "n_fit_ratio_blocks": int(len(rats)),
+        "option_a_def": ("3rd dim r=(mag_in-mag_out)/(mag_in+mag_out) per "
+                         "endpoint (both rings valid, sum>0), dz2 term "
+                         "((ra-rb)/g3)^2 with g3 the FIT std; kernel "
+                         "temperature unchanged"),
+        "option_b_def": ("abstain pair iff BOTH endpoints have all valid "
+                         "ring mags < TRACE_FLOOR (pair rule, mirroring "
+                         "the achromatic-pair abstention); either-side "
+                         "counts reported for context"),
+        "splits": {},
+    }
+    for split in ("dev", "test"):
+        pos_rows = [r for r in bc_cap[split]["pos"]
+                    if r[7] is not None and fitted]
+        neg_rows = [r for r in bc_cap[split]["neg"]
+                    if r[7] is not None and fitted]
+        prod = out["forms"][split][form]
+        chk = None
+        if pos_rows and "tpr" in prod:
+            chk = bool(abs(float(np.mean(
+                [r[7] < prod["thr_at_1pct_fpr"] for r in pos_rows]))
+                - prod["tpr"]) < 1e-12)
+        a_pos = [(r[0], dist_a(r)) for r in pos_rows]
+        a_neg = [(r[0], dist_a(r)) for r in neg_rows]
+        a_pos = [(c, d) for c, d in a_pos if d is not None]
+        a_neg = [(c, d) for c, d in a_neg if d is not None]
+        b_pos = [r for r in pos_rows
+                 if not (dimless(r[1], r[2]) and dimless(r[4], r[5]))]
+        b_neg = [r for r in neg_rows
+                 if not (dimless(r[1], r[2]) and dimless(r[4], r[5]))]
+        mags = []
+        for lab in ("pos", "neg"):
+            for r in bc_cap[split][lab]:
+                for vec, msk, okk in ((r[1], r[2], r[3]), (r[4], r[5], r[6])):
+                    if okk:
+                        mags += [float(vec[j]) for j in (0, 1) if msk[j]]
+        mags = np.asarray(mags, float)
+        attempted_pos = len(bc_cap[split]["pos"])
+        attempted_neg = len(bc_cap[split]["neg"])
+        result["splits"][split] = {
+            "baseline_reproduces_production_tpr": chk,
+            "baseline": _bc_metrics([r[7] for r in pos_rows],
+                                    [r[0] for r in pos_rows],
+                                    [r[7] for r in neg_rows],
+                                    [r[0] for r in neg_rows], rng),
+            "option_a_ratio_dim": _bc_metrics(
+                [d for _c, d in a_pos], [c for c, _d in a_pos],
+                [d for _c, d in a_neg], [c for c, _d in a_neg], rng),
+            "option_a_dropped_pos": len(pos_rows) - len(a_pos),
+            "option_a_dropped_neg": len(neg_rows) - len(a_neg),
+            "option_b_trace_floor_abstain": _bc_metrics(
+                [r[7] for r in b_pos],
+                [r[0] for r in b_pos],
+                [r[7] for r in b_neg],
+                [r[0] for r in b_neg], rng),
+            "option_b_abstained_pos": len(pos_rows) - len(b_pos),
+            "option_b_abstained_neg": len(neg_rows) - len(b_neg),
+            "option_b_either_side_pos": int(sum(
+                1 for r in pos_rows
+                if dimless(r[1], r[2]) or dimless(r[4], r[5]))),
+            "option_b_either_side_neg": int(sum(
+                1 for r in neg_rows
+                if dimless(r[1], r[2]) or dimless(r[4], r[5]))),
+            "attempted_collapsed_pairs": {"pos": attempted_pos,
+                                          "neg": attempted_neg},
+            "coverage_vs_attempted_baseline_pos":
+                (len(pos_rows) / attempted_pos) if attempted_pos else None,
+            "coverage_vs_attempted_option_b_pos":
+                (len(b_pos) / attempted_pos) if attempted_pos else None,
+            "coverage_vs_attempted_option_b_neg":
+                (len(b_neg) / attempted_neg) if attempted_neg else None,
+            "mag_quantiles_valid_blocks":
+                ({str(q): float(np.quantile(mags, q))
+                  for q in (0.01, 0.05, 0.25, 0.5)} if len(mags) else {}),
+            "frac_valid_mags_below_trace_floor":
+                float((mags < trace_floor).mean()) if len(mags) else None,
+        }
+    return result
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--boundary-diagnostic", action="store_true",
+                    help="[3.3(c)] BOUNDARY-collapsed baseline vs "
+                         "option-(a) ratio-dim vs option-(b) trace-floor "
+                         "abstain diagnostic on DEV (read-only; does not "
+                         "mutate v3_basis or summary defaults)")
+    args = ap.parse_args(argv)
     artifact = FA.AtomsFit.load(str(MINING / "atoms_fit_full.json"))
     report = json.loads((MINING / "atoms_fit_full.report.json")
                         .read_text())
@@ -198,6 +375,8 @@ def main():
 
     # Per (form, split): distance lists WITH rec ids + abstain causes.
     data = {}
+    # [3.3(c)] BOUNDARY-collapsed block captures (diagnostic only).
+    bc_cap = {sp: {"pos": [], "neg": []} for sp in ("dev", "test", "fit")}
     for split in ("dev", "test", "fit"):
         forms = {f: {"pos": [], "neg": [], "pos_rec": [], "neg_rec": [],
                      "abs_pos": {}, "abs_neg": {}}
@@ -212,6 +391,12 @@ def main():
                 for ch in (r.get("channels") or ()):
                     fa, fb = BAF._endpoints_of(sess, r, None, recs)
                     form, d = artifact.form_distance(ch, fa, fb)
+                    if form == "BOUNDARY-collapsed":
+                        ba, bb = fa[form], fb[form]
+                        bc_cap[split]["pos"].append(
+                            (f"{stem}:{i}", tuple(ba.vec), tuple(ba.valid_mask),
+                             ba.valid, tuple(bb.vec), tuple(bb.valid_mask),
+                             bb.valid, d))
                     if d is not None and artifact.curves_raw.get(form) is not None:
                         forms[form]["pos"].append(float(d))
                         forms[form]["pos_rec"].append(f"{stem}:{i}")
@@ -226,6 +411,13 @@ def main():
                     if j is not None:
                         fa2, fb2 = BAF._endpoints_of(sess, r, j, recs)
                         form2, d2 = artifact.form_distance(ch, fa2, fb2)
+                        if form2 == "BOUNDARY-collapsed":
+                            ba2, bb2 = fa2[form2], fb2[form2]
+                            bc_cap[split]["neg"].append(
+                                (f"{stem}:{i}", tuple(ba2.vec),
+                                 tuple(ba2.valid_mask), ba2.valid,
+                                 tuple(bb2.vec), tuple(bb2.valid_mask),
+                                 bb2.valid, d2))
                         if d2 is not None and artifact.curves_raw.get(form2) is not None:
                             forms[form2]["neg"].append(float(d2))
                             forms[form2]["neg_rec"].append(f"{stem}:{i}")
@@ -343,6 +535,10 @@ def main():
             }
     out["option_ab_diagnostic"] = ab
 
+    if args.boundary_diagnostic:
+        out["boundary_collapsed_diagnostic"] = _boundary_collapsed_diagnostic(
+            artifact, bc_cap, out, boot_rng)
+
     # variant parity straight from the --full report
     out["report_variants"] = report.get("variants", {})
     out["report_verdicts"] = report.get("verdicts", {})
@@ -368,6 +564,10 @@ def main():
                       f"abs={e['abstain_pos_causes']}")
     print("== BOUNDARY-collapsed d~0 ==")
     print(json.dumps(diag, indent=1))
+    if args.boundary_diagnostic:
+        print("== BOUNDARY-collapsed baseline vs (a) ratio-dim vs "
+              "(b) trace-floor abstain ==")
+        print(json.dumps(out["boundary_collapsed_diagnostic"], indent=1))
 
 
 if __name__ == "__main__":
