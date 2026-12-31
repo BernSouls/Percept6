@@ -254,6 +254,35 @@ def _polyline_shape_invariants(pts, is_closed: bool) -> Dict[str, float]:
     }
 
 
+def _boundary_sample_xy(r: Dict[str, Any], h: int, w: int) -> Tuple[int, int]:
+    """[A4/FF-6] Per-pixel sample point for gabor_simple/gabor_phase.
+
+    Boundary regions sample at the contour's ARC-LENGTH MIDPOINT
+    (FIX-6/FF-14.2): for a curved or closed contour the centroid can
+    sit off-contour entirely (a ring's centre is background), so a
+    centroid read describes the hole, not the contour.  Everything
+    else falls back to the clipped centroid pixel.  Shared by the
+    rich and rich=False paths so both read the same point."""
+    sx = int(np.clip(round(float(r["centroid"][0])), 0, w - 1))
+    sy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
+    if r.get("is_boundary", False):
+        poly = r.get("boundary_polyline") or []
+        if len(poly) >= 2:
+            segs = [math.hypot(float(poly[k + 1][0]) - float(poly[k][0]),
+                               float(poly[k + 1][1]) - float(poly[k][1]))
+                    for k in range(len(poly) - 1)]
+            tot = sum(segs)
+            if tot > 1e-9:
+                acc = 0.0
+                for k, sl in enumerate(segs):
+                    if acc + sl >= 0.5 * tot:
+                        sx = int(np.clip(round(float(poly[k][0])), 0, w - 1))
+                        sy = int(np.clip(round(float(poly[k][1])), 0, h - 1))
+                        break
+                    acc += sl
+    return sx, sy
+
+
 def content_window_at(
     image: Any,
     x: float,
@@ -1259,24 +1288,13 @@ class Observation2D:
                 # or closed contour the centroid can sit off-contour
                 # entirely (a ring's centre is background), so the old
                 # (cy, cx) read described the hole, not the contour.
-                _sx, _sy = cx, cy
-                if r.get("is_boundary", False):
-                    _poly = r.get("boundary_polyline") or []
-                    if len(_poly) >= 2:
-                        _segs = [math.hypot(
-                            float(_poly[k + 1][0]) - float(_poly[k][0]),
-                            float(_poly[k + 1][1]) - float(_poly[k][1]))
-                            for k in range(len(_poly) - 1)]
-                        _tot = sum(_segs)
-                        if _tot > 1e-9:
-                            _acc = 0.0
-                            for _k, _sl in enumerate(_segs):
-                                if _acc + _sl >= 0.5 * _tot:
-                                    _sx = int(np.clip(round(float(_poly[_k][0])), 0, w - 1))
-                                    _sy = int(np.clip(round(float(_poly[_k][1])), 0, h - 1))
-                                    break
-                                _acc += _sl
-                r["gabor_simple"] = simple[:, :, :, _sy, _sx].copy()
+                # [A4/FF-6] shared midpoint sampler; simple cells are
+                # the LUMINANCE planes (simple_lum), not the
+                # chromatically merged `simple` (rebound under
+                # CHROMATIC_ORIENTED_BANK -- rg/by must not leak
+                # into the ON/OFF simple store).
+                _sx, _sy = _boundary_sample_xy(r, h, w)
+                r["gabor_simple"] = (simple_lum if simple_lum is not None else simple)[:, :, :, _sy, _sx].copy()
                 r["gabor_phase"] = phase[:, :, _sy, _sx].copy()
                 r["gabor_complex_pooled"] = complex_pooled[:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
                 r["gabor_complex_on"] = _on_resp["complex"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
@@ -1449,24 +1467,32 @@ class Observation2D:
             # simple_lum is (n_theta, n_sf, 2, H, W); complex_/phase are
             # (n_theta, n_sf, H, W).
             _n_theta, _n_sf = complex_.shape[0], complex_.shape[1]
+            # [A4/FF-6] SAME sampling/windowing as the rich path:
+            # arc-length midpoint for boundary regions (not the
+            # off-contour centroid of a ring) and content_window_at /
+            # the node's own content_window -- the fixed
+            # min(max(8, radius), 32) box is gone.  The summed energy
+            # map is computed ONCE for the loop (A6 shares it further).
+            _energy_corr = None
             for r in all_regions:
                 if "gabor_simple" in r:
                     continue
-                _cx = int(round(clamp(r["centroid"][0], 0, w - 1)))
-                _cy = int(round(clamp(r["centroid"][1], 0, h - 1)))
-                # [Audit] same honouring as the rich path: the node's
-                # own content window when present, fixed box otherwise.
                 _cw = r.get("content_window")
                 if _cw is not None:
                     _y0, _y1, _x0, _x1 = (int(_cw[0]), int(_cw[1]),
                                           int(_cw[2]), int(_cw[3]))
                 else:
-                    _win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
-                    _y0, _y1 = max(0, _cy - _win), min(h, _cy + _win + 1)
-                    _x0, _x1 = max(0, _cx - _win), min(w, _cx + _win + 1)
+                    if _energy_corr is None:
+                        _energy_corr = _local_energy_map(corrected_rgb)
+                    _y0, _y1, _x0, _x1 = content_window_at(
+                        corrected_rgb, float(r["centroid"][0]),
+                        float(r["centroid"][1]), float(r["radius_px"]),
+                        is_boundary=bool(r.get("is_boundary", False)),
+                        energy_map=_energy_corr)
                 _slice = complex_[:, :, _y0:_y1, _x0:_x1]
-                r["gabor_simple"] = simple_lum[:, :, :, _cy, _cx].copy()
-                r["gabor_phase"] = phase[:, :, _cy, _cx].copy()
+                _sx, _sy = _boundary_sample_xy(r, h, w)
+                r["gabor_simple"] = simple_lum[:, :, :, _sy, _sx].copy()
+                r["gabor_phase"] = phase[:, :, _sy, _sx].copy()
                 r["gabor_complex"] = (
                     _slice.mean(axis=(2, 3)).astype(np.float32)
                     if _slice.size > 0
