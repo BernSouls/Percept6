@@ -403,11 +403,23 @@ def _t_junctions(observation: Any,
         # [FIX-6/U3c] the observation carries no T-junction records:
         # fall back to the contacts minted from chain-formation cuts
         # (transversality + support gated there).
-        try:
-            from contours_ownership.chain_formation import LAST_T_CONTACTS
-            pts.extend((float(x), float(y)) for x, y in LAST_T_CONTACTS)
-        except Exception:
-            pass
+        # [A2/CO-R5] frame-carried contacts win: ChainLens stamps
+        # ``_t_contacts_from_cuts`` on the observation it minted them
+        # for, so interleaved frames cannot leak each other's
+        # contacts through the module global.  The global remains the
+        # fallback for observations minted before/without ChainLens.
+        _carried = getattr(observation, "_t_contacts_from_cuts", None)
+        if _carried is not None:
+            try:
+                pts.extend((float(x), float(y)) for x, y in _carried)
+            except (TypeError, ValueError):
+                pass
+        else:
+            try:
+                from contours_ownership.chain_formation import LAST_T_CONTACTS
+                pts.extend((float(x), float(y)) for x, y in LAST_T_CONTACTS)
+            except Exception:
+                pass
     return pts
 
 

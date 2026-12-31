@@ -211,6 +211,13 @@ class ChainLens(HigherLens):
 
         peaks: List[Dict[str, Any]] = list(field.get("peaks") or [])
         if not peaks:
+            # [A2/CO-R5] no chains this frame -> no cut contacts for
+            # this observation (authoritative empty carry).
+            if observation is not None:
+                try:
+                    observation._t_contacts_from_cuts = []
+                except Exception:
+                    pass
             return []
 
         median_wl = self._median_wavelength(field)

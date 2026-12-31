@@ -2707,6 +2707,14 @@ def form_chains(
     decomposition, so a stem terminating on a through-contour is released as
     its own component rather than stitched into it. Nothing here bridges an
     occluded gap."""
+    # [A2/CO-R5] reset BOTH ledgers at entry (matches
+    # form_chains_detailed): the n==0 early return below previously
+    # leaked the previous call's T-contacts across frames, and this
+    # path never reset LAST_BRIDGE_CANDIDATES (stale bridges survived
+    # a detailed->ordinary transition).
+    global LAST_BRIDGE_CANDIDATES, LAST_T_CONTACTS
+    LAST_BRIDGE_CANDIDATES = []
+    LAST_T_CONTACTS = []
     g = _graph_components(
         peaks,
         endstopped_map,
@@ -2727,7 +2735,6 @@ def form_chains(
     tree, keys, _cuts, cut_keys = _apply_junction_split(g)
     # [FIX-6/U3c] mint T-contacts from the cuts (transversality +
     # support gated); reset on every call beside the bridge ledger.
-    global LAST_T_CONTACTS
     LAST_T_CONTACTS = (_t_contacts_from_cuts(g, tree, _cuts)
                        if _cuts else [])
     g["t_contacts"] = LAST_T_CONTACTS
