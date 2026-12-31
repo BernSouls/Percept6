@@ -1247,6 +1247,24 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir,
              f"contributions: {contrib}",
              fontsize=8, family="monospace")
     key = f"{tag}_t{t:04d}"
+    #: [H2] figure growth diagnostics from build_figure's seed_info
+    #: (G1 per-gate counters + G5/CF-14 fill cap), wired for ALL tags
+    #: incl. white.  On coldstart-flooded frames the runner empties
+    #: the mask but seed_info (incl. coldstart_gate) survives, and
+    #: contributions carry the pre_cap_* relabels -- both recorded
+    #: here so flooded frames stay fully auditable in stats.
+    #: NB: contributions['filled_hole_pixels'] (= n_filled =
+    #: |mask & ~region|: closing rind + hole-fill additions that
+    #: survived) is NOT fill_additions_px (= |filled & ~closed|,
+    #: the pure hole-fill additions the CF-14 cap checks, before
+    #: closing-rind and par-strip effects).  Both are reported.
+    _si = F.seed_info or {}
+    _DIAG_KEYS = ("dispute_admitted_px", "dispute_colour_only_px",
+                  "dispute_texture_only_px", "frontier_evals",
+                  "rej_colour_px", "rej_texture_px", "rej_both_px",
+                  "rej_witness_px", "rej_ridge_px", "fill_additions_px",
+                  "fill_rejected", "par_hard_px", "par_frontier_vetoes",
+                  "par_stripped_px", "coldstart_gate")
     stats_out[key] = {
         "abstain_reason": F.abstain_reason,
         "seed_source": F.seed_source,
@@ -1258,6 +1276,7 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir,
         "seed_pixels": int(F.seed_pixels),
         "available": F.available,
         "contributions": {k: float(v) for k, v in F.contributions.items()},
+        "figure_diag": {k: _si.get(k) for k in _DIAG_KEYS},
     }
     out = Path(outdir) / f"figure_{tag}_t{t:04d}.png"
     fig.tight_layout(rect=[0, 0.06, 1, 0.92])

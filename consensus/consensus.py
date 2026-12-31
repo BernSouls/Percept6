@@ -195,8 +195,10 @@ class BoundaryLayers:
     # cue maps and causes are unchanged; downstream F/ownership may
     # down-weight shadow-consistent edges.
     shadow: Optional[np.ndarray] = None
-    # [Build Z7d] pre-ridge-assignment activity maps (before the 5x5
-    # maximum_filter pooling that produces `luminance`/`colour`):
+    # [Build Z7d] pre-ridge-assignment activity maps (before the
+    # thin ridge assignment that produces `luminance`/`colour`;
+    # [G6] the retired 5x5 maximum_filter pooling and its import
+    # were removed -- assignment is _thin_ridge_assign since 6b):
     # crisp centre-surround flank peaks, exposed so downstream
     # consumers (F's enclosure barrier) can use a non-dilated edge
     # map through interior_field's own normalisation instead of the
