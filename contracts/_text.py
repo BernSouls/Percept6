@@ -591,6 +591,8 @@ ORIENTATION_C50: float = 0.5
 
 JUNCTION_COLLINEAR_TOL: float = math.pi / 6.0  # radians (30 deg) for T/X collinearity
 
+JUNCTION_GRAZE_TOL: float = math.pi / 9.0       # radians (20 deg); [D1/CO-R1] a T whose stem hugs the through bar within this angle is the grazing tier (topo 7, half confidence), not a clean T
+
 JUNCTION_STAR_TOL: float = math.pi / 12.0      # radians (15 deg) base tolerance for Star uniformity
 
 JUNCTION_SATURATION_ARMS: int = 4              # Arm count where z saturates to 1.0

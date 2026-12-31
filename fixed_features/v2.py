@@ -36,6 +36,13 @@ from fixed_features.derived_base import (  # noqa: F401
 # the SAME declaration of every quantity: its unit, its span, its level count
 # and its quantiser. core.registries.POPULATION_SLOTS is that table.
 _JUNCTION_SPEC = {s.name: s for s in POPULATION_SLOTS["JUNCTION"]}
+
+#: [D1/CO-R1] Presence-strength scale of the grazing-tangency T tier
+#: (topo 7): a stem that hugs the through bar is a real T geometrically,
+#: but its contact is ill-localised along the bar, so it emits at half
+#: the arm-count presence of a clean T. Tier membership is machine-
+#: readable in the topo slot (7 within the declared [0, 8) range).
+_GRAZING_T_Z_SCALE = 0.5
 _TEXTURE_BOUNDARY_SPEC = {
     s.name: s for s in POPULATION_SLOTS["TEXTURE_BOUNDARY"]}
 #: [M57 / B3.3] the COLOUR role's unit table: the same eight slots, the same units, so the
@@ -1419,7 +1426,9 @@ def junction_family(topo: int, n_arms: int) -> str:
     Corner  exactly two boundary arms meet at a non-collinear angle
             (the boundary turns; nothing continues through)
     T       exactly three arms meet and one PAIR is collinear: one
-            boundary continues through, a third terminates against it
+            boundary continues through, a third terminates against it.
+            Topo 7 is the grazing tier of the same family (the stem
+            hugs the through bar; emitted at reduced presence).
     Y       exactly three arms meet, no pair collinear, every gap
             <= pi: three boundary segments meet at a common point
     ======  ==========================================================
@@ -1435,6 +1444,8 @@ def junction_family(topo: int, n_arms: int) -> str:
         return "Corner"
     if n_arms == 3 and t == 2:
         return "T"
+    if n_arms == 3 and t == 7:
+        return "T"  # [D1/CO-R1] grazing-tangency tier (half presence)
     if n_arms == 3 and t == 3:
         return "Y"
     return JUNCTION_RESIDUAL_KIND
@@ -1967,6 +1978,14 @@ class JunctionLens(HigherLens):
                     tol = P.JUNCTION_COLLINEAR_TOL
                     if any(abs(g - math.pi) < tol for g in gaps):
                         topo = 2
+                        # [D1/CO-R1] grazing tangency: the stem arm runs
+                        # alongside one arm of the through pair (the
+                        # smallest gap is within the graze tol of zero),
+                        # so the contact is near-tangent to the bar
+                        # rather than terminating across it. Same T
+                        # geometry, separate lower-confidence tier.
+                        if min(gaps) <= float(P.JUNCTION_GRAZE_TOL):
+                            topo = 7
                     elif max(gaps) > math.pi + tol:
                         topo = 6
                     else:
@@ -2118,6 +2137,9 @@ class JunctionLens(HigherLens):
                     if j in det_to_nid:
                         rho.append(("member_node", (det_to_nid[j],), i, "+"))
 
+                _z_junction = min(1.0, max(0.0, n_ang / max(float(P.JUNCTION_SATURATION_ARMS), 1e-9)))
+                if topo == 7:
+                    _z_junction *= _GRAZING_T_Z_SCALE
                 emitted.append(Detection(
                     k=node_kind,
                     source_layer=1,
@@ -2136,7 +2158,7 @@ class JunctionLens(HigherLens):
                         population=_jn_pop,
                     ),
                     alpha=hub_anchor,
-                    z=min(1.0, max(0.0, n_ang / max(float(P.JUNCTION_SATURATION_ARMS), 1e-9))),
+                    z=_z_junction,
                     t=t,
                 rho=tuple(rho),
                 ))
