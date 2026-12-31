@@ -1,3 +1,71 @@
+### caller `contours_ownership/chain_polylines.py:176-204` (references `PEAK_ANCHOR_BASE`)
+
+```python
+    if not closed or len(pts) < 3:
+        return (cx, cy, 0.0)
+    acc = 0.0
+    for i in range(len(pts) - 1):
+        acc += pts[i][0] * pts[i + 1][1] - pts[i + 1][0] * pts[i][1]
+    return (cx, cy, abs(acc) / 2.0)
+
+
+def member_entries(det: Any,
+                   anchor_positions: Optional[Dict[Any, Any]]
+                   ) -> List[Tuple[int, Tuple[float, float]]]:
+    """(peak_index, (x, y)) per member, in the chain's own rho order.
+
+    `peak_index` is the peak's index in the FIELD's peak list, recovered
+    from the anchor as `anchor - PEAK_ANCHOR_BASE`. That distinction
+    matters: the chain's rho order can arrive permuted, so positional index
+    in this list is arbitrary and must not be used for any tie-break. The
+    field peak index is the stable identity.
+    """
+    if det is None or anchor_positions is None:
+        return []
+    out: List[Tuple[int, Tuple[float, float]]] = []
+    base = int(P.PEAK_ANCHOR_BASE)
+    for role in getattr(det, "rho", ()) or ():
+        if len(role) < 2 or role[0] != "member":
+            continue
+        pos = anchor_positions.get(role[1])
+        if pos is None:
+            continue
+```
+
+### caller `contours_ownership/chain_polylines.py:489-517` (references `CHAIN_MIN_POLYLINE`)
+
+```python
+        a = pts[order[(i - 1) % n]]
+        b = pts[order[i]]
+        c = pts[order[(i + 1) % n]]
+        v1x, v1y = b[0] - a[0], b[1] - a[1]
+        v2x, v2y = c[0] - b[0], c[1] - b[1]
+        total += math.atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y)
+    if abs(abs(total) - 2.0 * math.pi) > 0.5 * math.pi:
+        return None
+    return order
+
+
+def chain_polyline_for_detection(
+    det: Any,
+    anchor_positions: Optional[Dict[Any, Any]],
+    min_points: int = CHAIN_MIN_POLYLINE,
+) -> Optional[Dict[str, Any]]:
+    """Everything the Shape lenses need, computed once per chain.
+
+    Returns a dict (or None when the chain is unusable) with:
+      points      ordered polyline
+      closed      ring flag (closure_bin on the PEAK_CHAIN signature)
+      curvatures  signed curvature sequence
+      curvature_hist  2*n_bins graded histogram
+      turns       raw turn angles
+      area        shoelace area (0 when open)
+      centroid    (cx, cy)
+      length      total Euclidean path length
+
+    Computing this once keeps the five Shape lenses from recomputing the
+```
+
 ### caller `contours_ownership/contour_field.py:8-36` (references `FFT_KERNEL_THRESHOLD`)
 
 ```python
@@ -600,40 +668,6 @@ def _edge_row(scores: dict) -> np.ndarray:
     if isinstance(et, dict):
 ```
 
-### caller `docs/tensor_frame_eval_harness.py:26-54` (references `READOUT_SCALES`)
-
-```python
-        v = -np.sin(th)*(xx-cx) + np.cos(th)*(yy-cy)
-        img[(u/rx)**2 + (v/ry)**2 <= 1.0] = rng.integers(30, 200, 3)
-    for _ in range(10):
-        x0, y0 = rng.integers(10, 220, 2)
-        img[y0:y0+3, x0:x0+rng.integers(8, 40)] = rng.integers(0, 255)
-    return img
-
-def wrap(d): return (d + math.pi) % (2*math.pi) - math.pi
-
-def scaled_vec(r):
-    out = []
-    for ch, attr in (("BOUNDARY","boundary"), ("COLOUR","colour"),
-                     ("SURFACE","surface"), ("STRUCTURE","structure")):
-        v = np.asarray(getattr(r, attr), float)
-        s = np.array(CT.READOUT_SCALES[ch][:len(v)])
-        out.append(v / np.maximum(s, 1e-9))
-    return np.concatenate(out)
-
-def evaluate(pa, pb, tf_xy, dphi, tol):
-    B = np.array([p.anchor for p in pb.places])
-    VB = np.array([scaled_vec(r) for r in pb.readouts])
-    devs, hits, tot = [], 0, 0
-    for i, p in enumerate(pa.places):
-        q = np.array(tf_xy(*p.anchor))
-        d = np.hypot(B[:,0]-q[0], B[:,1]-q[1])
-        k = int(np.argmin(d))
-        if d[k] > tol: continue
-        tot += 1
-        devs.append(abs(wrap(pb.places[k].frame_angle - p.frame_angle - dphi)))
-```
-
 ### caller `enclosure/interior_field.py:1-29` (references `INTERIOR_EDGE_PENALTY`)
 
 ```python
@@ -996,38 +1030,6 @@ def _remember_position(cg: Any, nid: int, det: Any,
     cg = ConceptGraph()
     host = HigherLensTier(cg)
 
-```
-
-### caller `fixed_features/cache.py:1-27` (references `settings_digest`)
-
-```python
-"""Local graph cache keyed by image content, settings, and writer sources."""
-from __future__ import annotations
-
-import hashlib
-import os
-import pickle
-from functools import lru_cache
-from pathlib import Path
-from tempfile import NamedTemporaryFile
-
-import numpy as np
-
-from contracts.digests import settings_digest, source_digest
-from fixed_features.build import ImageGraph, build_graph
-from fixed_features.recipe import ensure_recipe
-
-ROOT = Path(__file__).resolve().parents[1]
-CACHE_DIR = Path(os.environ.get("PERCEPT_GRAPH_CACHE", ROOT / ".cache" / "graphcache"))
-_SOURCE_DIRS = ("core", "perception", "lenses", "graph", "dynamics", "parameters")
-_SOURCE_FILES = ("concept_graph.py",)
-
-
-def frontend_source_digest(root: Path = ROOT) -> str:
-    """Identify the entire graph writer, independent of matcher source."""
-    sources = list(_SOURCE_FILES)
-    for folder in _SOURCE_DIRS:
-        sources.extend(p.relative_to(root).as_posix() for p in (root / folder).glob("*.py"))
 ```
 
 ## Pin tests (index only — bodies live in tests/)

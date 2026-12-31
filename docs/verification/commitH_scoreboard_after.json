@@ -1,0 +1,175 @@
+{
+ "cat1@f15": {
+  "places": 150,
+  "edges_total": 4771,
+  "B_contour": 229,
+  "B_cues": 971,
+  "C_contrast_step": 120,
+  "S_fold": 115,
+  "coverage": 1.0,
+  "validity": {
+   "BOUNDARY": 0.9105,
+   "COLOUR": 0.862,
+   "SURFACE": 0.8832,
+   "STRUCTURE": 0.9715
+  },
+  "kinds": {
+   "BOUNDARY": {
+    "junction_link": 555,
+    "corner_turn": 154,
+    "termination": 150,
+    "parallel_edge": 75,
+    "contour_collinear": 153,
+    "border_ownership": 112,
+    "contour_cocircular": 1
+   },
+   "COLOUR": {
+    "colour_smooth": 956,
+    "contrast_step": 120,
+    "colour_continues": 96
+   },
+   "SURFACE": {
+    "texture_consistent": 144,
+    "shading_continuity": 652,
+    "texture_boundary": 288,
+    "fold_step": 85,
+    "surface_fold": 30
+   },
+   "STRUCTURE": {
+    "containment": 191,
+    "part_offset": 942,
+    "bilateral_symmetry": 61,
+    "adjacency": 6
+   }
+  }
+ },
+ "cat3@f15": {
+  "places": 150,
+  "edges_total": 4755,
+  "B_contour": 209,
+  "B_cues": 991,
+  "C_contrast_step": 114,
+  "S_fold": 45,
+  "coverage": 1.0,
+  "validity": {
+   "BOUNDARY": 0.9262,
+   "COLOUR": 0.874,
+   "SURFACE": 0.8941,
+   "STRUCTURE": 0.9715
+  },
+  "kinds": {
+   "BOUNDARY": {
+    "junction_link": 471,
+    "border_ownership": 90,
+    "amodal_link": 132,
+    "corner_turn": 148,
+    "termination": 150,
+    "contour_collinear": 141,
+    "parallel_edge": 68
+   },
+   "COLOUR": {
+    "colour_smooth": 974,
+    "colour_continues": 94,
+    "contrast_step": 114
+   },
+   "SURFACE": {
+    "shading_continuity": 687,
+    "texture_consistent": 165,
+    "texture_boundary": 276,
+    "fold_step": 30,
+    "surface_fold": 15
+   },
+   "STRUCTURE": {
+    "part_offset": 911,
+    "bilateral_symmetry": 90,
+    "containment": 186,
+    "adjacency": 13
+   }
+  }
+ },
+ "cat5@f15": {
+  "places": 150,
+  "edges_total": 4707,
+  "B_contour": 89,
+  "B_cues": 1101,
+  "C_contrast_step": 93,
+  "S_fold": 43,
+  "coverage": 1.0,
+  "validity": {
+   "BOUNDARY": 0.9193,
+   "COLOUR": 0.8567,
+   "SURFACE": 0.8853,
+   "STRUCTURE": 0.96
+  },
+  "kinds": {
+   "BOUNDARY": {
+    "amodal_link": 74,
+    "contour_collinear": 56,
+    "corner_turn": 158,
+    "junction_link": 589,
+    "border_ownership": 130,
+    "parallel_edge": 33,
+    "termination": 150
+   },
+   "COLOUR": {
+    "colour_smooth": 1008,
+    "colour_continues": 63,
+    "contrast_step": 93
+   },
+   "SURFACE": {
+    "fold_step": 31,
+    "shading_continuity": 586,
+    "surface_fold": 12,
+    "texture_consistent": 209,
+    "texture_boundary": 315
+   },
+   "STRUCTURE": {
+    "part_offset": 981,
+    "containment": 170,
+    "bilateral_symmetry": 49
+   }
+  }
+ },
+ "white@f15": {
+  "places": 150,
+  "edges_total": 4588,
+  "B_contour": 199,
+  "B_cues": 877,
+  "C_contrast_step": 171,
+  "S_fold": 137,
+  "coverage": 1.0,
+  "validity": {
+   "BOUNDARY": 0.9191,
+   "COLOUR": 0.9544,
+   "SURFACE": 0.9657,
+   "STRUCTURE": 0.7483
+  },
+  "kinds": {
+   "BOUNDARY": {
+    "junction_link": 389,
+    "border_ownership": 143,
+    "termination": 148,
+    "corner_turn": 197,
+    "parallel_edge": 64,
+    "contour_collinear": 134,
+    "contour_cocircular": 1
+   },
+   "COLOUR": {
+    "colour_smooth": 930,
+    "contrast_step": 171,
+    "colour_continues": 89
+   },
+   "SURFACE": {
+    "shading_continuity": 497,
+    "texture_boundary": 323,
+    "texture_consistent": 173,
+    "surface_fold": 54,
+    "fold_step": 83
+   },
+   "STRUCTURE": {
+    "part_offset": 981,
+    "containment": 211
+   }
+  }
+ }
+}

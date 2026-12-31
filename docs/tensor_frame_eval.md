@@ -36,10 +36,27 @@ equals the position-matched counterpart.
 | cell        | radial            | tensor (radial-dir) | tensor_pol       |
 |-------------|-------------------|---------------------|------------------|
 | subpix      | 129 / 0.000 / 1.000 | 129 / 0.000 / 1.000 | 129 / 0.000 / 1.000 |
-| rot25       |  99 / 0.091 / 0.000 |  99 / 0.030 / 0.030 |  99 / 0.061 / 0.030 |
+| rot25       | 111 / 0.027 / 0.027 | ~~99 / 0.030 / 0.030~~ | ~~99 / 0.061 / 0.030~~ |
 | invert      | 129 / 0.000 / 0.930 | 129 / 0.000 / 0.977 | 129 / 0.000 / 0.930 |
 | cat1 video  | 517 / 0.023 / 0.706 | 517 / 0.021 / 0.698 | 517 / 0.027 / 0.696 |
 | **pooled**  | 874 / 0.024 / 0.703 | 874 / 0.016 / 0.708 | 874 / 0.023 / 0.700 |
+
+> [Commit H correction] The rot25 row was originally computed with an
+> inverted transform pairing: the harness used R(+25°) position
+> prediction with dphi=+25°, but cv2.getRotationMatrix2D(+25°) moves
+> points by **−25°** in atan2(dy,dx) convention (probe-verified:
+> (80,50)→(77,37) about (50,50)), so rot25 position matches were
+> largely spurious (n=99 of 450).  Corrected pairing (R(−25°) tf,
+> dphi=−25°) for the shipped radial mode: **n=111, jumps 0.027,
+> TPR 0.027** — essentially the originally reported tensor value
+> (0.030), i.e. the candidate's only clear synthetic win was a
+> pairing artifact.  The tensor cells cannot be recomputed (wiring
+> removed at drop time) and are struck through; the pooled row
+> retains them for the historical record.  The DROP decision is
+> unaffected — it rested on the video TPR regression (0.698 vs
+> 0.706) at noise-level pooled margins — and is strengthened by
+> this correction.  Harness sign fixed in
+> `docs/tensor_frame_eval_harness.py`.
 
 Exact-transform cells (sub-pixel translation, rotation by 90°/180°,
 checked separately) are bit-equivariant for all modes (0 jumps).

@@ -2,6 +2,7 @@
 # (owned files + pin tests)
 channels_placemap/__init__.py
 channels_placemap/continuity.py
+channels_placemap/geometry.py
 channels_placemap/placemap.py
 channels_placemap/placemap_frame.py
 channels_placemap/placemap_readouts.py
@@ -24,14 +25,21 @@ tests/test_build_f_channel_independence.py
 tests/test_build_g_warp_orbit.py
 tests/test_build_h.py
 tests/test_build_i.py
+tests/test_build_j.py
 tests/test_build_l.py
 tests/test_build_m.py
+tests/test_build_n.py
 tests/test_build_o.py
 tests/test_build_p.py
 tests/test_build_q.py
 tests/test_build_r.py
 tests/test_build_s.py
+tests/test_build_t.py
+tests/test_build_u.py
+tests/test_build_v.py
+tests/test_build_w.py
 tests/test_build_x.py
+tests/test_build_y.py
 tests/test_commitA_audit_fixes.py
 tests/test_commitB_selection_masks_scale.py
 tests/test_commitC_slot_definitions.py
@@ -61,9 +69,11 @@ tests/test_m70_contracts.py
 tests/test_m70_correspondence.py
 tests/test_m70_frontend_isolation.py
 tests/test_m70_hygiene.py
+tests/test_m70_pack1.py
 tests/test_m70_pack1_upgrades.py
 tests/test_m70_part2c.py
 tests/test_m70_placemap.py
+tests/test_m70_stress_clutter.py
 tests/test_m70_v2_e2e_synthetic.py
 tests/test_m70_v2_synthetic.py
 tests/test_m70_v2_v21_synthetic.py
@@ -75,6 +85,7 @@ tests/test_phaseB_tracked_view.py
 tests/test_remediationCfold_gate.py
 tests/test_remediationF25_F28.py
 tests/test_remediationF9_validity.py
+tests/test_remediationG2_cleanup.py
 tests/test_remediationR1_readouts.py
 tests/test_remediationR2_f21_serial.py
 tests/test_remediationR3_validity_flags.py
@@ -89,9 +100,11 @@ tests/test_z7a_consensus.py
 tests/test_z7e_runner_persistence.py
 tests/test_z7f_info_consistency.py
 tests/test_z7g_fixes.py
+tests/test_z7h_fixes.py
 tests/test_z8a_phase1.py
 tests/test_z8b_phase2a.py
 tests/test_z95_checkpoint1.py
+tests/test_z95_checkpoint2.py
 tests/test_z95_checkpoint3.py
 tests/test_z9_phase3.py
 docs/mechanisms/07_channels_placemap/WIRING.md

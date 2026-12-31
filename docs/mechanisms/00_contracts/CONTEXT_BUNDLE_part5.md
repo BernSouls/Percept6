@@ -2063,6 +2063,74 @@ def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0,
     non-abstained rows only in any caller-side aggregation.
 ```
 
+### caller `channels_placemap/geometry.py:8-36` (references `PlaceReadouts`)
+
+```python
+[Commit G2/F33] ``structure_tensor_stats`` is the single Di Zenzo
+tail (discriminant / coherence / dominant angle) shared by the
+pooled-tensor, polarity, curvature, chroma-histogram and precompute
+sites; accumulation (sums vs means vs elementwise fields) stays at
+each site, the tail expressions are identical.
+"""
+from __future__ import annotations
+
+import math
+from typing import Optional, Sequence, Tuple
+
+import numpy as np
+
+import contracts.contracts as CT
+from contracts.contracts import PlaceReadouts
+
+
+def wrap_angle(a: float) -> float:
+    """Angle wrapped to [0, 2*pi)."""
+    return a % (2.0 * math.pi)
+
+
+def wrap_signed_pi(a: float, b: float) -> float:
+    """Signed (b - a) folded to (-pi, pi]."""
+    return (b - a + math.pi) % (2.0 * math.pi) - math.pi
+
+
+def normed_readouts(readouts: Sequence[PlaceReadouts], channel: str,
+                    descriptor_version: Optional[str] = None) -> np.ndarray:
+```
+
+### caller `channels_placemap/geometry.py:40-68` (references `feature_dims`)
+
+```python
+    images (red vs green becomes "both average") and would make cross-image
+    readout vectors incomparable.  The same units apply to every view/object,
+    so absolute L*, a*, b*, roughness, contrast and curvature survive.
+
+    [Build F] descriptor version is detected from the readout dims; v1 and
+    v2 have separate FIT-only scale tables (never shared across versions).
+    """
+    version = (descriptor_version if descriptor_version is not None
+               else CT.descriptor_version_of_readouts(readouts))
+    mat = np.asarray([getattr(r, channel.lower()) for r in readouts],
+                     dtype=np.float64)
+    #: [Part 2C-IND] _normed keeps the FULL schema width (downstream
+    #: vsim/profile validation needs the schema dims); feature
+    #: slicing happens at the DISTANCE consumers, which must run
+    #: over contracts.feature_dims(channel, version) only.
+    return mat / np.asarray(CT.readout_scales_for(version)[channel],
+                            dtype=np.float64)
+
+
+def in_region(pts: np.ndarray, region: Optional[Sequence[float]]) -> np.ndarray:
+    """Boolean mask of points inside ``region=(cx, cy, extent)``.
+
+    The fovea region is the disk of radius ``extent / 2`` around (cx, cy);
+    ``None`` keeps every point.  Works for an (N, 2) array or an empty one.
+    """
+    arr = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+    if region is None:
+        return np.ones(len(arr), dtype=bool)
+    if len(region) != 3:
+```
+
 ### caller `channels_placemap/placemap.py:1-15` (references `Place`)
 
 ```python
@@ -2625,72 +2693,4 @@ N_CURV_BINS = 8
 _RING_ORDER_CACHE: Dict[Any, Optional[List[int]]] = {}
 _RING_ORDER_CACHE_MAX = 256
 _RING_ORDER_MISS = object()
-```
-
-### caller `contours_ownership/chain_polylines.py:176-204` (references `PEAK_ANCHOR_BASE`)
-
-```python
-    if not closed or len(pts) < 3:
-        return (cx, cy, 0.0)
-    acc = 0.0
-    for i in range(len(pts) - 1):
-        acc += pts[i][0] * pts[i + 1][1] - pts[i + 1][0] * pts[i][1]
-    return (cx, cy, abs(acc) / 2.0)
-
-
-def member_entries(det: Any,
-                   anchor_positions: Optional[Dict[Any, Any]]
-                   ) -> List[Tuple[int, Tuple[float, float]]]:
-    """(peak_index, (x, y)) per member, in the chain's own rho order.
-
-    `peak_index` is the peak's index in the FIELD's peak list, recovered
-    from the anchor as `anchor - PEAK_ANCHOR_BASE`. That distinction
-    matters: the chain's rho order can arrive permuted, so positional index
-    in this list is arbitrary and must not be used for any tie-break. The
-    field peak index is the stable identity.
-    """
-    if det is None or anchor_positions is None:
-        return []
-    out: List[Tuple[int, Tuple[float, float]]] = []
-    base = int(P.PEAK_ANCHOR_BASE)
-    for role in getattr(det, "rho", ()) or ():
-        if len(role) < 2 or role[0] != "member":
-            continue
-        pos = anchor_positions.get(role[1])
-        if pos is None:
-            continue
-```
-
-### caller `contours_ownership/chain_polylines.py:489-517` (references `CHAIN_MIN_POLYLINE`)
-
-```python
-        a = pts[order[(i - 1) % n]]
-        b = pts[order[i]]
-        c = pts[order[(i + 1) % n]]
-        v1x, v1y = b[0] - a[0], b[1] - a[1]
-        v2x, v2y = c[0] - b[0], c[1] - b[1]
-        total += math.atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y)
-    if abs(abs(total) - 2.0 * math.pi) > 0.5 * math.pi:
-        return None
-    return order
-
-
-def chain_polyline_for_detection(
-    det: Any,
-    anchor_positions: Optional[Dict[Any, Any]],
-    min_points: int = CHAIN_MIN_POLYLINE,
-) -> Optional[Dict[str, Any]]:
-    """Everything the Shape lenses need, computed once per chain.
-
-    Returns a dict (or None when the chain is unusable) with:
-      points      ordered polyline
-      closed      ring flag (closure_bin on the PEAK_CHAIN signature)
-      curvatures  signed curvature sequence
-      curvature_hist  2*n_bins graded histogram
-      turns       raw turn angles
-      area        shoelace area (0 when open)
-      centroid    (cx, cy)
-      length      total Euclidean path length
-
-    Computing this once keeps the five Shape lenses from recomputing the
 ```

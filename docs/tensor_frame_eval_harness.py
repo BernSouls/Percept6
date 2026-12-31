@@ -1,4 +1,8 @@
 """Upgrade #3 harness v3: argv synthetic|video. Sub-pixel transforms,
+[Commit H note] the "tensor"/"tensor_pol" modes were removed when the
+candidate was dropped (Upgrade #3), so this script now runs the radial
+mode only unless the wiring is restored from commit 168efea^."""
+
 position-match jumps + readout-NN TPR. dphi for rot25 = -25deg (cv2)."""
 import math, os, sys, tempfile
 os.environ.setdefault("PERCEPT_GRAPH_CACHE", "/tmp/u3_cache")
@@ -68,9 +72,15 @@ if sys.argv[1] == "synthetic":
         M = cv2.getRotationMatrix2D((W/2,H/2), 25, 1.0)
         return cv2.warpAffine(im, M, (W,H), borderValue=(205,205,205))
     c, s = math.cos(math.radians(25)), math.sin(math.radians(25))
+    #: [Commit H correction] cv2.getRotationMatrix2D(+25deg) moves points
+    #: by -25deg in atan2(dy,dx) image convention (verified by probe:
+    #: (80,50)->(77,37) about (50,50)).  The original harness paired
+    #: R(+25) tf_xy with dphi=+25 (self-consistent but mirrored vs cv2,
+    #: so rot25 position matches were spurious).  Correct transform:
+    #: R(-25) offsets, dphi=-25deg.
     TRANSFORMS = [
         ("subpix", tf_subpix, lambda x,y: (x+2.3, y-1.7), 0.0),
-        ("rot25", tf_rot25, lambda x,y: (c*(x-W/2)-s*(y-H/2)+W/2, s*(x-W/2)+c*(y-H/2)+H/2), -math.radians(25) if False else math.radians(25)),
+        ("rot25", tf_rot25, lambda x,y: (c*(x-W/2)+s*(y-H/2)+W/2, -s*(x-W/2)+c*(y-H/2)+H/2), -math.radians(25)),
         ("invert", lambda im: 255-im, lambda x,y: (x,y), 0.0),
     ]
     agg = {}

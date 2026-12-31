@@ -119,7 +119,8 @@
     "channels_placemap/placemap_frame.py",
     "channels_placemap/placemap_v2_precompute.py",
     "channels_placemap/placemap_readouts.py",
-    "channels_placemap/__init__.py"
+    "channels_placemap/__init__.py",
+    "channels_placemap/geometry.py"
    ],
    "slices": []
   },

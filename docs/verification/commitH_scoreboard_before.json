@@ -1,0 +1,172 @@
+{
+ "cat1@f15": {
+  "places": 150,
+  "edges_total": 4615,
+  "B_contour": 531,
+  "B_cues": 646,
+  "C_contrast_step": 41,
+  "S_fold": 0,
+  "coverage": 1.0,
+  "validity": {
+   "BOUNDARY": null,
+   "COLOUR": null,
+   "SURFACE": null,
+   "STRUCTURE": null
+  },
+  "kinds": {
+   "BOUNDARY": {
+    "corner_turn": 124,
+    "junction_link": 364,
+    "termination": 136,
+    "contour_collinear": 315,
+    "contour_cocircular": 78,
+    "border_ownership": 22,
+    "parallel_edge": 138
+   },
+   "COLOUR": {
+    "colour_smooth": 1149,
+    "colour_continues": 10,
+    "contrast_step": 41
+   },
+   "SURFACE": {
+    "texture_boundary": 192,
+    "shading_continuity": 752,
+    "texture_consistent": 94
+   },
+   "STRUCTURE": {
+    "part_offset": 590,
+    "adjacency": 349,
+    "bilateral_symmetry": 31,
+    "radial_layout": 230
+   }
+  }
+ },
+ "cat3@f15": {
+  "places": 151,
+  "edges_total": 4702,
+  "B_contour": 460,
+  "B_cues": 718,
+  "C_contrast_step": 73,
+  "S_fold": 0,
+  "coverage": 1.0,
+  "validity": {
+   "BOUNDARY": null,
+   "COLOUR": null,
+   "SURFACE": null,
+   "STRUCTURE": null
+  },
+  "kinds": {
+   "BOUNDARY": {
+    "junction_link": 423,
+    "corner_turn": 94,
+    "termination": 142,
+    "parallel_edge": 156,
+    "contour_collinear": 245,
+    "contour_cocircular": 59,
+    "border_ownership": 52,
+    "amodal_link": 7
+   },
+   "COLOUR": {
+    "colour_smooth": 1036,
+    "colour_continues": 99,
+    "contrast_step": 73
+   },
+   "SURFACE": {
+    "texture_consistent": 95,
+    "shading_continuity": 802,
+    "texture_boundary": 211
+   },
+   "STRUCTURE": {
+    "adjacency": 390,
+    "part_offset": 471,
+    "radial_layout": 270,
+    "bilateral_symmetry": 77
+   }
+  }
+ },
+ "cat5@f15": {
+  "places": 153,
+  "edges_total": 4555,
+  "B_contour": 687,
+  "B_cues": 451,
+  "C_contrast_step": 61,
+  "S_fold": 0,
+  "coverage": 1.0,
+  "validity": {
+   "BOUNDARY": null,
+   "COLOUR": null,
+   "SURFACE": null,
+   "STRUCTURE": null
+  },
+  "kinds": {
+   "BOUNDARY": {
+    "contour_cocircular": 84,
+    "contour_collinear": 473,
+    "junction_link": 247,
+    "termination": 117,
+    "parallel_edge": 130,
+    "corner_turn": 70,
+    "border_ownership": 17
+   },
+   "COLOUR": {
+    "colour_smooth": 1161,
+    "contrast_step": 61,
+    "colour_continues": 1
+   },
+   "SURFACE": {
+    "shading_continuity": 728,
+    "texture_boundary": 176,
+    "texture_consistent": 66
+   },
+   "STRUCTURE": {
+    "adjacency": 322,
+    "bilateral_symmetry": 130,
+    "radial_layout": 233,
+    "part_offset": 539
+   }
+  }
+ },
+ "white@f15": {
+  "places": 155,
+  "edges_total": 4675,
+  "B_contour": 394,
+  "B_cues": 788,
+  "C_contrast_step": 126,
+  "S_fold": 1,
+  "coverage": 1.0,
+  "validity": {
+   "BOUNDARY": null,
+   "COLOUR": null,
+   "SURFACE": null,
+   "STRUCTURE": null
+  },
+  "kinds": {
+   "BOUNDARY": {
+    "junction_link": 443,
+    "corner_turn": 148,
+    "termination": 153,
+    "parallel_edge": 154,
+    "border_ownership": 44,
+    "contour_collinear": 169,
+    "contour_cocircular": 71
+   },
+   "COLOUR": {
+    "contrast_step": 126,
+    "colour_smooth": 1023,
+    "colour_continues": 85
+   },
+   "SURFACE": {
+    "texture_boundary": 233,
+    "shading_continuity": 613,
+    "texture_consistent": 172,
+    "fold_step": 1
+   },
+   "STRUCTURE": {
+    "part_offset": 788,
+    "adjacency": 228,
+    "radial_layout": 170,
+    "bilateral_symmetry": 54
+   }
+  }
+ }
+}
