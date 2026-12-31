@@ -83,12 +83,15 @@ def test_block_a_fitted_scale_literals_survive_floor_application():
         live = C.READOUT_SCALES[ch][slot]
         floor = C.READOUT_SCALE_FLOORS[ch][slot]
         assert live >= floor - 1e-12, (ch, slot, live, floor)
-    assert C.READOUT_SCALES["BOUNDARY"][24] == pytest.approx(0.3349175208353211)
+    #: [Pin sync] literals refreshed to the post-b00e793/R4 refit
+    #: table (BOUNDARY[24] 0.33488, [31] 0.17308 after the R4
+    #: hist8_soft alignment refit; SURFACE[30:33] from b00e793).
+    assert C.READOUT_SCALES["BOUNDARY"][24] == pytest.approx(0.33488060639020867)
     assert C.READOUT_SCALES["BOUNDARY"][30] == pytest.approx(0.28860850319070136)
-    assert C.READOUT_SCALES["BOUNDARY"][31] == pytest.approx(0.19846283304039078)
-    assert C.READOUT_SCALES["SURFACE"][30] == pytest.approx(69.11603790772917)
-    assert C.READOUT_SCALES["SURFACE"][31] == pytest.approx(0.8209204110176397)
-    assert C.READOUT_SCALES["SURFACE"][32] == pytest.approx(0.5492432704196468)
+    assert C.READOUT_SCALES["BOUNDARY"][31] == pytest.approx(0.17308406901162826)
+    assert C.READOUT_SCALES["SURFACE"][30] == pytest.approx(68.78948212962425)
+    assert C.READOUT_SCALES["SURFACE"][31] == pytest.approx(0.8173382614431625)
+    assert C.READOUT_SCALES["SURFACE"][32] == pytest.approx(0.5555126870425816)
     src = (ROOT / "contracts" / "contracts.py").read_text(
         encoding="utf-8")
     assert "_vals[_slot] = max(float(_vals[_slot]), float(_floor))" in src
