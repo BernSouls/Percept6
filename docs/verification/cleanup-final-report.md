@@ -270,3 +270,94 @@ deleted (contents moved into `mechanisms/`); pure deletes
 `concept_graph.py` moved to `mechanisms/contracts/concept_graph.py`.
 
 No files were deleted in Phases 3–4.
+
+---
+
+# Addendum — Final layout unification + Phase 3.3(c) (2026-12-23)
+
+Commits on top of Phase 4: `d1e9d8f` (preserve foreign files),
+`f33f0fb` (flatten), `c2bcffd` (3.3(c) diagnostic), this addendum.
+
+## 1. The 9 foreign files: CRLF-only phantom, zero content at risk
+
+`dynamics/settle.py`, `lenses/{__init__,corner_lens,derived_base}.py`,
+`perception/{contour_field,contour_peak,contour_structure,depth,polar}.py`
+were verified **byte-identical to their HEAD blobs** (byte compare
+equal; `git diff --ignore-cr-at-eol` = 0 lines). The perpetual `M`
+flag was the repo's `*.py text eol=lf` normalization disagreeing
+with CRLF-in-blob content. `d1e9d8f` normalized line endings only
+(0 semantic change), then `f33f0fb` homed them with content intact:
+`settle/corner_lens/derived_base -> fixed_features/`;
+`contour_field/contour_peak/contour_structure/depth/polar ->
+contours_ownership/` (`lenses/__init__.py` retired as docstring-only;
+`fixed_features/__init__.py` supersedes).
+
+## 2. Final root tree (zero wrapper, zero shims)
+
+`contracts/ fixed_features/ contours_ownership/ consensus/
+enclosure/ figure/ motion_ego_rigidity/ channels_placemap/
+similarity_scoring/ attention_memory/ geometry_3d/ learned_atoms/
+orchestrator/ diagnostics_eval/` at repo root, plus `docs/ scripts/
+tests/ dataset/` and the videos. Verified absent on disk and in the
+index: `mechanisms/ core/ parameters/ dynamics/ lenses/ perception/`
+and all 13 Phase-2 forwarding shims (+ `mechanisms/__init__.py`).
+Imports rewritten AST-wide (243 files / 1734 statements, incl.
+function-local forms), 7 dynamic `__import__("parameters")` probes
+-> `contracts._text`, string/path references in tests (m70 embedded
+denylist script extended to the flattened roots; m37/m64c/m70 scan
+roots now the 14 packages). Manifest remapped (141 owned, allowlist
+empty); builder literals + `test_wiring_contracts` (ALLOWLIST,
+CV2_BAN_DIRS) updated; WIRING/INDEX/CROSS_TALK/FORMULAS swept.
+
+Verification: compile 291/291; imports 120/120; bundles `--check`
+exit 0; `--export` 14/14 OK; `test_wiring_contracts` + golden v2
+`test_atoms_part1` pass (74-test targeted run all green); affected
+sweep **155 passed / 5 pre-existing failed — identical to the
+`d323bc3` baseline** (z7b abstain-band, z7c noncat, 2x z7g, z7h
+poisson-probe; one transient z7b pass under cold cache noted and
+re-verified failing in-sweep). No `matplotlib` in requirements.txt
+was found en route (fresh-venv installs it ad-hoc; phaseB xray pins
+need it) — left as-is, flagged here.
+
+## 3. Phase 3.3(c): BOUNDARY-collapsed Baseline vs (a) vs (b) on DEV
+
+Diagnostic-only flag `--boundary-diagnostic` in
+`scripts/analyze_2_5b_phaseE.py` (frozen `v3_basis.py` and
+`summary.json` untouched; default analyzer output byte-identical).
+Data regenerated exactly (full-video `mine_atom_tracks` +
+`build_atoms_fit --full`, splits pinned cat1/cat3=fit, cat5=dev,
+white=test): FIT counts pos=21129/Tk=0.4178, DEV covTPR 0.3205,
+TEST 0.78125 — all match committed artifacts bit-for-bit. Baseline
+capture verified to reproduce production TPR exactly.
+
+DEV BOUNDARY-collapsed (n_pos=883, n_neg=1068, coverage 0.542):
+
+| variant | TPR@1%FPR | exact-budget | Option-B 95% CI |
+|---|---|---|---|
+| Baseline (2-dim raw mag) | 0.3341 | 0.3205 | [0.189, 0.435] |
+| (a) + ratio dim (g3=0.1888) | **0.3896** | **0.3760** | [0.172, 0.502] |
+| (b) trace-floor abstain | 0.3341 (identical) | 0.3205 | [0.187, 0.431] |
+
+(TEST secondary: baseline 0.8125/0.78125; (a) 0.8125/0.8125;
+(b) identical to baseline.)
+
+**Option (b) never fires**: 0 abstentions both-sides and
+either-side on DEV+TEST — valid ring mags sit >= 0.019 (1% quantile),
+19x above `TRACE_FLOOR=1e-3`, because block validity already enforces
+the trace floor over the disk. Its premise (sub-floor pairs reaching
+scoring) is already excluded by construction.
+
+**Recommendation**: BOUNDARY-collapsed **remains STOP** — neither
+option reaches the 0.50 GO floor on DEV. Adopt **(a)** only as a
+future BASIS_VERSION bump with full refit (ratio spread + kernel
+temperature + curves refit on the 3-dim dz2; diagnostic kept the
+2-dim temperature, so production numbers will shift somewhat):
+expected gain ~+5pts as a better fallback form, not an unblock.
+The actual BOUNDARY unblock remains `dir_valid` coverage
+(BOUNDARY-full DEV 0.6598 GO). Reject (b).
+
+## 4. Final state
+
+Working tree clean; pushed to `arena/ef3fc38b-percept6`
+(`d323bc3..HEAD`). `atoms_mining/` regenerated locally (gitignored,
+as before; results recorded in `phaseE_analysis.json`).
