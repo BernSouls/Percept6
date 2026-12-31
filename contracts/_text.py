@@ -804,3 +804,14 @@ INTERIOR_CHROMA_BARRIER: bool = os.environ.get("INTERIOR_CHROMA_BARRIER", "1") !
 LENS_AREA_FROM_SHAPE: bool = os.environ.get("LENS_AREA_FROM_SHAPE", "1") != "0"
 
 LENS_ANCHOR_RESOLUTION: bool = os.environ.get("LENS_ANCHOR_RESOLUTION", "1") != "0"
+
+
+#: [R3] Import-time snapshot of every bool flag's initial value,
+#: recorded at the end of this module's own execution -- before any
+#: harness mutation can happen.  fixed_features.recipe reads its
+#: override detection from here instead of re-deriving defaults from
+#: the environment: the env pattern is NOT uniform (several flags
+#: default True via env "1", some flags are floats), so guessing an
+#: init default from os.environ breaks silently on such keys.
+_INIT_FLAG_VALUES = {k: v for k, v in list(globals().items())
+                     if k.isupper() and isinstance(v, bool)}

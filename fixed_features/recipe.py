@@ -15,9 +15,18 @@ _RECIPE_COOKED = False
 
 
 def _text_init_default(name: str):
-    """The value contracts._text assigned at import (env-driven flags,
-    FE_SUBPIXEL_PEAK_POS a literal False) -- anything else present at
-    first ensure_recipe() time is an explicit harness override."""
+    """The value contracts._text assigned at import -- anything else
+    present at first ensure_recipe() time is an explicit harness
+    override.  [R3] Read from _text's import-time snapshot
+    (_INIT_FLAG_VALUES) when available: the env pattern is not
+    uniform (default-True flags and float flags exist), so
+    re-deriving from os.environ guesses wrong on such keys.  The env
+    recomputation remains only as a fallback for names the snapshot
+    does not carry (non-bool flags)."""
+    import contracts._text as P
+    snap = getattr(P, "_INIT_FLAG_VALUES", None)
+    if snap is not None and name in snap:
+        return snap[name]
     if name == "FE_SUBPIXEL_PEAK_POS":
         return False
     return os.environ.get(name, "0") != "0"
@@ -38,8 +47,13 @@ def apply_recipe(force: bool = True) -> None:
         if not force and getattr(P, name, None) != _text_init_default(name):
             continue
         setattr(P, name, value)
-    KPC.unregister()
-    KPC.register(RECIPE_KEYPOINT_CLASS)
+    #: [R3] force=False must not clobber an explicit KPC variant
+    #: registration: once any variant (key != "population") is in
+    #: REGISTRATIONS the harness owns that choice.  Population install
+    #: is orthogonal and idempotent, so it always runs.
+    if force or not any(k != "population" for k in KPC.REGISTRATIONS):
+        KPC.unregister()
+        KPC.register(RECIPE_KEYPOINT_CLASS)
     KPC.register_population()
     _RECIPE_COOKED = True
 
