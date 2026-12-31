@@ -431,8 +431,9 @@ def _corner_links(
     # computed here in row blocks, so the peak footprint is O(block).
     #
     # VALUE IDENTITY: the per-pair arithmetic is identical (the same int64
-    # differences cast to float64, the same sqrt, the same squared distance
-    # taken from the ROUNDED distance, not from dx^2 + dy^2), and the
+    # differences cast to float64, the same sqrt, and -- since [A3#18] --
+    # the same exact dx^2 + dy^2 squared distance; only the dd<gap
+    # pre-filter still uses sqrt), and the
     # candidate pairs are produced in the same (i, j) lexicographic order
     # the flat N x N scan produced -- which the greedy corner acceptance
     # loop below is sensitive to.
