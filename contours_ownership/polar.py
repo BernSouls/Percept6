@@ -89,7 +89,15 @@ def polar_boundary_fragments(contours, frag_frac=0.35, kappa_cap=8.0, min_points
                 points.append(points[0])
             polys.append((ci, points))
     pts = [p for _, pl in polys for p in pl]
-    if len(pts) < 2 * min_points:
+    # [D5/CO-R14 decision] The gate was a GLOBAL point count
+    # (< 2*min_points summed over ALL contours), which starved a
+    # small object entirely: one eligible 12-23pt contour produced
+    # zero fragments (measured: a 16pt closed ring -> []).  The
+    # per-contour min_points filter above and the R < 1e-6
+    # degeneracy gate below already bound what reaches here, so
+    # the global count gate is dropped -- any eligible contour
+    # fragments on its own scale.
+    if not polys:
         return [], {}
     cx, cy = center if center is not None else (sum(p[0] for p in pts)/len(pts),
                                                 sum(p[1] for p in pts)/len(pts))

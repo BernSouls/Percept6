@@ -192,6 +192,14 @@ def color_constancy(rgb, top_frac):
     gamma-decodes again, so the round trip is consistent).  Integer
     dtypes and float arrays with max > 1.5 are normalised by the shared
     ``_rgb01`` helper.
+
+    [D5/FF-20] Alignment re-verified end-to-end (the Build F3 repair
+    above is the fix; no further change): the illuminant is estimated
+    in linear light and max-normalised, the division happens in
+    linear light, and the re-encoded sRGB feeds opponent_channels'
+    decode.  Measured: exact identity on neutral grey (max err 0.0),
+    and a warm cast is estimated at its linear illuminant and
+    corrected to neutral.
     """
     srgb = np.clip(_rgb01(_promote_rgb3(rgb)), 0.0, 1.0)
     illum = illuminant_estimate(srgb, top_frac).astype(np.float64)

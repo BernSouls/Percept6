@@ -1037,6 +1037,26 @@ class Observation2D:
         responses: ``get_gabor_responses`` returns None for them.
         """
         h, w = raw_image.shape[:2]
+        # [D5/FF-14.3] The canonical uint8 frame, captured BEFORE the
+        # float normalisation below rebinds raw_image: build.py's
+        # keypoint layer reads obs.image_u8 when present (and the
+        # builder's own float `image` argument otherwise, which need
+        # not be the frame this observation was built from).
+        # Integer inputs are already 0..255; float inputs follow
+        # linear_grey's convention ([0,1] scaled up, >1.5 read as
+        # 0..255).  Region-built observations (from_regions) carry no
+        # image and keep the attribute ABSENT, so hasattr stays the
+        # correct discriminator there.
+        _a8 = np.asarray(raw_image)
+        if _a8.dtype == np.uint8:
+            _image_u8 = _a8.copy()
+        elif np.issubdtype(_a8.dtype, np.integer):
+            _image_u8 = np.clip(_a8, 0, 255).astype(np.uint8)
+        else:
+            _f8 = _a8.astype(np.float64)
+            if _f8.size and float(np.max(_f8)) > 1.5:
+                _f8 = _f8 / 255.0
+            _image_u8 = np.clip(np.rint(_f8 * 255.0), 0, 255).astype(np.uint8)
         # [U30 D5a] The contract, in its exact form: INTEGER/8-integer
         # input images are normalised to float32 in [0, 1] exactly the way
         # opponent_channels and illuminant_estimate do it (/255). Float
@@ -1579,6 +1599,7 @@ class Observation2D:
 
         obj = cls(all_regions, (h, w), contours=contours)
         obj._raw_image = raw_image
+        obj.image_u8 = _image_u8  # [D5/FF-14.3] canonical uint8 frame
         # [M60 / AUDIT A1] The V1 triple travels WITH the observation.
         #
         # The module-level `_V1_RESPONSE_CACHE` is a one-entry dict that clears
