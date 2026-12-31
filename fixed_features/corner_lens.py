@@ -1,4 +1,4 @@
-"""lenses/corner_lens.py -- [Phase 1] CornerLens.
+"""fixed_features/corner_lens.py -- [Phase 1] CornerLens.
 
 Emits one CORNER typed node per LOCAL TURN-ANGLE EXTREMUM along a boundary
 chain. This is the corners arm of the Phase 1 singular-point representation:

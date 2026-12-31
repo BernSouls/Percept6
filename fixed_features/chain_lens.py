@@ -1,4 +1,4 @@
-"""lenses/chain_lens.py -- [A5] ChainLens.
+"""fixed_features/chain_lens.py -- [A5] ChainLens.
 
 Groups the continuous contour field's peaks into chains via
 `perception.chain_formation.form_chains` and emits one PEAK_CHAIN detection

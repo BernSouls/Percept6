@@ -102,7 +102,7 @@ def _aang(a: float, b: float) -> float:
 def carrier_to_tangent(theta_rad: float) -> float:
     """Return the bar tangent for an orientation theta.
 
-    Verified against perception/filters.py:_gabor_kernel: channel `it` responds
+    Verified against fixed_features/filters.py:_gabor_kernel: channel `it` responds
     to a bar at exactly `it * pi / n_theta` in image coordinates, so the bank
     theta IS the bar tangent. The old +pi/2 rotation was a 90-degree error;
     this identity alias is kept for callers that still import the name.

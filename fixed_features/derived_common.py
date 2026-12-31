@@ -1,4 +1,4 @@
-"""lenses/derived_common.py -- shared constants and helpers for the derived lenses (Move 3.5, part 2)."""
+"""fixed_features/derived_common.py -- shared constants and helpers for the derived lenses (Move 3.5, part 2)."""
 from __future__ import annotations
 
 import numpy as np
@@ -718,16 +718,12 @@ def circ_mean_bin(bins: List[float], n: int) -> float:
     return float(int((ang / (2 * math.pi)) * n) % n)
 
 def texture_richness(det: Optional[Detection]) -> float:
-    if det is None:
-        return 0.0
-    q, c = det.sigma.quantized, det.sigma.class_
-    if c.startswith("TEXTURE_RICH_"):
-        if len(q) >= 4:
-            return float(q[-2]) * (1.0 - float(q[-4]))
-        return 0.0
-    if len(q) >= 2:
-        return (float(q[0]) / BO_TEXTURE_BIN_MAX) * (1.0 - float(q[1]) / BO_TEXTURE_BIN_MAX)
-    return 0.0
+    # [C2] ONE implementation: rich.texture_richness is the guarded
+    # accessor (ABSENT/non-finite slots read 0.0, divisor BO_TEXTURE_
+    # BIN_MAX).  This local copy fabricated richness from ABSENT slots
+    # and is deleted; the name is re-exported for existing readers.
+    from fixed_features.rich import texture_richness as _rich_texture_richness
+    return _rich_texture_richness(det)
 
 _TINY = 1e-12
 
@@ -880,12 +876,10 @@ def _collect_continuity_neighbours(
     return continuity_nbr
 
 def _envelope_cov(env: np.ndarray) -> np.ndarray:
-    kh, kw = env.shape
-    yy, xx = np.mgrid[0:kh, 0:kw].astype(np.float64)
-    w = env / (env.sum() + 1e-12)
-    dy, dx = yy - (w * yy).sum(), xx - (w * xx).sum()
-    return np.array([[(w * dy * dy).sum(), (w * dy * dx).sum()],
-                     [(w * dx * dy).sum(), (w * dx * dx).sum()]], dtype=np.float64)
+    # [C2] delegate to rich._envelope_cov (the one implementation;
+    # identical arithmetic, _TINY = 1e-12 both sides).
+    from fixed_features.rich import _envelope_cov as _rich_envelope_cov
+    return _rich_envelope_cov(env)
 
 def compute_endstopped_map(
     Eg: np.ndarray,

@@ -1,4 +1,4 @@
-"""lenses/derived_base.py -- extracted from derived.py
+"""fixed_features/derived_base.py -- extracted from derived.py
 (Move 3.5).
 
 MOVE ONLY: whole top-level statements, verbatim.

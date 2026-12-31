@@ -1,6 +1,6 @@
 """perception/ownership.py -- the ONE border-ownership reader.
 
-WHY THIS MODULE EXISTS. `BorderOwnershipLens` (lenses/v2.py) emits
+WHY THIS MODULE EXISTS. `BorderOwnershipLens` (fixed_features/v2.py) emits
 one detection per sampled boundary vertex with signature (arity 4):
 
     (arc_pos_bin, signed_dir_bin, curvature_bin, strength_bin)
@@ -9,7 +9,7 @@ one detection per sampled boundary vertex with signature (arity 4):
 in [-1, 1] mapped to 0..7 -- NOT an angle, and NOT a cyclic direction. Three
 readers in the tree disagreed about that slot:
 
-  * lenses/v2.py ContourLens: treated it as an 8-bin direction over
+  * fixed_features/v2.py ContourLens: treated it as an 8-bin direction over
     2*pi and compared it with an edge bearing (a category error);
   * orchestration/binder.py `_run_border_ownership_edge`: treated it as an
     AXIAL angle over pi: `(bin + 0.5) * pi / 8` (a category error);
@@ -22,11 +22,11 @@ cannot drift again. The signed scalar is the edge-level FIGURE-GROUND signal:
 of the boundary, `< 0` means the named neighbour in `rho` ("neighbor") is.
 
 SIGN + TRAVEL-ORDER NOTE. The producer `fragment_ownership_records`
-(perception/fragment_ownership.py) walks each chain in TRAVEL order
+(contours_ownership/fragment_ownership.py) walks each chain in TRAVEL order
 (closed chains reordered by `order_ring_positions`), rotates the tangent
 +90 deg to get the LEFT normal, and emits `signed > 0` when the figure is
 on that left side (equivalently: this detection's entity `alpha` is the
-figure). `lenses/v2.py` ContourLens consumes the SAME scalar with the same
+figure). `fixed_features/v2.py` ContourLens consumes the SAME scalar with the same
 convention (neighbour side `cross = t x d` against `signed`). Two nearby
 detections with opposite figure side, or with opposite travel direction
 across the same physical boundary, therefore produce OPPOSITE signed

@@ -192,7 +192,7 @@ CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
     #   3 closure_bin          binary
     #   4 curvature_summary_bin graded, 0..7
     #   5 length_bin           graded, 0..7
-    # Bin edges are fixed in lenses/chain_lens.py.
+    # Bin edges are fixed in fixed_features/chain_lens.py.
     "PEAK_CHAIN": (15.0, 6.0, 7.0, 1.0, 7.0, 7.0),
     "CONTOUR_CONTENT": (8.0, 2.0, 8.0, 8.0, 8.0),
     # B.7+B21 Junction, arity 19:
@@ -347,7 +347,7 @@ CIRCULAR_CYCLE_LENGTHS: Dict[str, Dict[int, int]] = {
     # same convention as REGION_SHAPE slot 19.
 }
 
-#: [ROUND 10 / ITEM F] Rich classes registered by `perception.rich.b1_register`
+#: [ROUND 10 / ITEM F] Rich classes registered by `fixed_features.rich.b1_register`
 #: store BOTH their range and their cycle in the slot's OWN units (radians),
 #: not integer bin counts: each such slot spans exactly ONE full period, so the
 #: convention is `cycle == range`, NOT the integer-bin N/2 convention
@@ -721,7 +721,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("signed", "signed_polarity", -1.0, 1.0, 8,
               quantiser="lookup_key", keys=(0.0, 1.0, 2.0)),
     ),
-    # ENDSTOPPED (lenses/derived_base.py): the terminator orientation (24,
+    # ENDSTOPPED (fixed_features/derived_base.py): the terminator orientation (24,
     # circular over pi), the scale index (the emitter bins the INDEX over
     # [0, nsf - 1]; the graded axis carries the same fraction of the range),
     # the OPEN-SIDE (signed: -1 open toward -a, +1 open toward +a, 0 no end;
@@ -734,7 +734,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
               quantiser="lookup_key", keys=(0.0, 1.0, 2.0)),
         _slot("strength", "endstop_strength", 0.0, 1.0, 8),
     ),
-    # BORDER_OWNERSHIP (lenses/v2.py, the fragment path): the arc position,
+    # BORDER_OWNERSHIP (fixed_features/v2.py, the fragment path): the arc position,
     # the SIGNED ownership direction, the signed curvature, the strength and
     # [B5] the owner-direction unit vector (sign(signed) * left-normal), whose
     # components occupy slots 4-5 -- declared here so the graded population
@@ -747,7 +747,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("owner_nx", "owner_direction_x", -1.0, 1.0, 8),
         _slot("owner_ny", "owner_direction_y", -1.0, 1.0, 8),
     ),
-    # TEXTURE_BOUNDARY (lenses/v2.py, the FIELD arm -- the live one): the
+    # TEXTURE_BOUNDARY (fixed_features/v2.py, the FIELD arm -- the live one): the
     # arc position, the AXIAL orientation difference (24, circular over pi),
     # the log-scale-factor difference, the OPPONENT-CONTRAST DROP (the slot
     # the old layout mislabelled "log2_energy" over a [0, 3] span, while the
@@ -764,7 +764,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("conc_a", "opponent_concentration", 0.0, 1.0, 8),
         _slot("conc_b", "opponent_concentration", 0.0, 1.0, 8),
     ),
-    # COLOR_BOUNDARY (lenses/v2.py): the OPPONENT-COLOUR sibling of TEXTURE_BOUNDARY, with
+    # COLOR_BOUNDARY (fixed_features/v2.py): the OPPONENT-COLOUR sibling of TEXTURE_BOUNDARY, with
     # the same eight slots in the same units.  Every one of them is a colour measurement --
     # the direction and size of the opponent step across the boundary, the contrast drop,
     # the luminance distance and the two flanks' chromatic concentration -- so the class is
@@ -780,7 +780,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("conc_a", "opponent_concentration", 0.0, 1.0, 8),
         _slot("conc_b", "opponent_concentration", 0.0, 1.0, 8),
     ),
-    # SURFACE_PATCH (lenses/v4.py): the shape (the curvature-variance
+    # SURFACE_PATCH (fixed_features/v4.py): the shape (the curvature-variance
     # fraction), the luminance LEVEL, the hue (16, circular over 2pi), the
     # saturation LEVEL, the texture richness, the gradient magnitude (the
     # ownership field's strength) and the gradient side (its signed
@@ -796,7 +796,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("grad_mag", "ownership_strength", 0.0, 1.0, 8),
         _slot("grad_side", "signed_direction", 0.0, 1.0, 8),
     ),
-    # JUNCTION (lenses/v2.py): the degree (the arm count), the reference
+    # JUNCTION (fixed_features/v2.py): the degree (the arm count), the reference
     # orientation, the topology class, the NORMALISED gap spread, the four
     # arm gaps IN RADIANS, the arm support (the mean number of oriented
     # segments per arm), the arm sharpness (mean and min, both a doubled-
@@ -822,7 +822,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("arm_angle6", "pair_count", 0.0, 8.0, 8),
         _slot("arm_angle7", "pair_count", 0.0, 8.0, 8),
     ),
-    # CONTOUR (lenses/v2.py, derived_common._contour_slots): the arc length
+    # CONTOUR (fixed_features/v2.py, derived_common._contour_slots): the arc length
     # (in members), the mean AXIAL orientation (24, circular over pi), the
     # circular variance, the closure flag, the total turn (log compressed),
     # the corner count, the chirality (signed) and the 20-bin canonical
@@ -858,7 +858,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("polarity", "signed_polarity", -1.0, 1.0, 8,
               quantiser="lookup_key", keys=(0.0, 1.0, 2.0)),
     ),
-    # REGION_SHAPE (lenses/v4.py, B14 + B22): the 16 curvature-histogram
+    # REGION_SHAPE (fixed_features/v4.py, B14 + B22): the 16 curvature-histogram
     # slots (each the square-root of the normalised arc mass in that turn
     # bin, quantised to 8 levels), the area (the log10 of the region's area
     # as a fraction of the image), the elongation (the eigenvalue ratio,
@@ -874,7 +874,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
               quantiser="round"),
         _slot("fold", "fold_count", 0.0, 6.0, 6),
     ),
-    # CURVE_COMPLEX (lenses/v4.py, B.8): the contour count, the junction
+    # CURVE_COMPLEX (fixed_features/v4.py, B.8): the contour count, the junction
     # count, the spatial extent (the normalised span), the closure (the mean
     # closure flag), the eight curvature-template ENERGIES (each normalised
     # to [-1, 1] over the bundle's strongest template) and the twelve
@@ -897,7 +897,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot(f"arc_curv{i}", "signed_log_curvature", -1.0, 1.0, 9,
               quantiser="signed_log")
         for i in range(20)),
-    # ILLUSORY_CONTOUR (lenses/v4.py, B17): the completed orientation (the
+    # ILLUSORY_CONTOUR (fixed_features/v4.py, B17): the completed orientation (the
     # axial angle in radians), the gap length as a FRACTION of the maximum
     # illusory gap, and the completion strength.
     "ILLUSORY_CONTOUR": (

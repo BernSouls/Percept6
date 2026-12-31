@@ -517,7 +517,7 @@ INTERIOR_EDGE_SCALE_PCT: float = 90.0
 
 COCIRCULAR_MAX_PATH_ANGLE: float = math.pi / 6.0
 
-# [STAGE 7 / PHASE 7] `lenses/v2.py` reads JUNCTION_ARM_CLUSTER_TOL with a
+# [STAGE 7 / PHASE 7] `fixed_features/v2.py` reads JUNCTION_ARM_CLUSTER_TOL with a
 # fallback of pi/36 and NO declaration anywhere: the knob existed only in the
 # call site.  Declared at the value the fallback already supplied.
 JUNCTION_ARM_CLUSTER_TOL: float = math.pi / 36.0

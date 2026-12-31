@@ -37,6 +37,12 @@ _B1_SCHEMA_CACHE = {}  # C5 fix: cache by (nt, nsf)
 
 _B1_PREP_CACHE = {}    # per-bank prep, keyed on geometry + relevant params
 
+# [C2] bounded: the prep cache grew without limit across distinct bank
+# geometries; cap it with least-recently-used eviction (a MISS simply
+# recomputes the prep).  Pinned at 8 entries -- one per live geometry
+# is all the front end ever holds.
+_B1_PREP_CACHE_MAX = 8
+
 def _envelope_cov(env):
     """Second-moment covariance of a filter-envelope map (real values)."""
     kh, kw = env.shape
@@ -99,8 +105,9 @@ def _prepare_bank_b1(bank):
     # hung off the bank instance. A module-level dict keyed on the full geometry
     # + parameter key is equivalent (the key already encodes shape and every
     # constant that feeds the prep) and avoids the FrozenInstanceError.
-    c = _B1_PREP_CACHE.get(key)
+    c = _B1_PREP_CACHE.pop(key, None)
     if c is not None:
+        _B1_PREP_CACHE[key] = c          # re-insert: LRU touch
         return c
 
     nph = bank.kernels.shape[2]
@@ -158,6 +165,8 @@ def _prepare_bank_b1(bank):
              theta_w=W, valid_sf=(np.asarray(bank.sf) > 0), env=env,
              norm_wt=norm_wt, norm_ws=norm_ws, surround_sigma=surround_sigma)
     _B1_PREP_CACHE[key] = c
+    while len(_B1_PREP_CACHE) > _B1_PREP_CACHE_MAX:
+        _B1_PREP_CACHE.pop(next(iter(_B1_PREP_CACHE)))   # evict LRU
     return c
 
 def compute_responses_b1(bank, img, conv2d=None):

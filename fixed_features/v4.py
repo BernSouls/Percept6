@@ -1,4 +1,4 @@
-"""lenses/v4.py -- extracted from derived.py
+"""fixed_features/v4.py -- extracted from derived.py
 (Move 3.5).
 
 MOVE ONLY: whole top-level statements, verbatim.
@@ -405,7 +405,7 @@ def _symmetry_measurements(pts):
 def _region_shape_measurements(poly, observation, closed):
     """The CONTINUOUS measurements behind the REGION_SHAPE slots.
 
-    polyline_shape_descriptor (lenses/derived_common.py) returns
+    polyline_shape_descriptor (fixed_features/derived_common.py) returns
     only the BINS; the graded code needs the pre-quantisation values, so
     they are recomputed here from the SAME polyline with the SAME formulas
     (the curvature histogram, the shoelace area and the elongation

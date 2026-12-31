@@ -21,7 +21,7 @@ Determinism
 - direct convolution (scipy.ndimage.convolve, mode="reflect") for
   kernels at or below FFT_KERNEL_THRESHOLD; fftconvolve otherwise. BLAS
   threading is capped at the project's standard single-worker setting
-  (enforced at the top of perception.filters, inherited here).
+  (enforced at the top of fixed_features.filters, inherited here).
 
 Runtime note
 ------------
@@ -352,7 +352,7 @@ def _convolve_same(img: np.ndarray, kernel: np.ndarray) -> np.ndarray:
 
     Direct for small kernels (deterministic); fftconvolve for larger
     kernels, assuming single-threaded BLAS (set by the project
-    convention at perception.filters import time).
+    convention at fixed_features.filters import time).
     """
     # [U25 C6] A centred "same" result exists only for ODD sides; an even
     # kernel silently shifts the response by half a pixel.
@@ -1301,7 +1301,7 @@ def extract_peaks(
     # [A5#14] ONE wavelength reader (float64, list-safe) for every caller.
     median_wavelength = wavelength_mean = _median_wavelength(sfs)
     # [P1-7/P1-8] The bank's own spatial-frequency ladder is GEOMETRIC
-    # (perception/filters.py: geomspace(GABOR_SF_MIN/s, GABOR_SF_MAX/s,
+    # (fixed_features/filters.py: geomspace(GABOR_SF_MIN/s, GABOR_SF_MAX/s,
     # GABOR_N_SF)), so the continuous position of a frequency on that ladder
     # is its position in LOG2 frequency. The ladder's ends are the axis's
     # first and last bin CENTRES, so a frequency that IS a band lands

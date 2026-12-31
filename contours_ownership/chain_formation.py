@@ -49,7 +49,7 @@ Design decisions the spec left open (each is argued in the report):
   D3. End-stop at a sample = max over the spatial-frequency axis of the
       channel whose orientation is the axial mean of theta_A and theta_B.
       [A3#1, corrected] The bank's channel i is centred on ``i * pi /
-      n_theta`` (perception/filters.py builds ``bank.theta = k * pi /
+      n_theta`` (fixed_features/filters.py builds ``bank.theta = k * pi /
       n_theta`` and ``_channel_theta`` in contour_field.py asserts the same),
       so the NEAREST channel to an angle is ``round(theta * n_theta / pi)``,
       not its floor: floor() biased every channel choice half a bin low.
@@ -1071,7 +1071,7 @@ def continuous_orientations(
 
     `complex_` is the field's energy with shape (n_theta, n_sf, H, W) on a
     PI-PERIODIC axis: channel i is centred on ``i * pi / n_theta`` (see
-    perception/filters.py), so the doubled-angle mean below is a DIRECTION on
+    fixed_features/filters.py), so the doubled-angle mean below is a DIRECTION on
     the same pi-periodic axis, which is what the caller folds mod pi anyway.
 
     At a peak's coordinate the energy as a function of theta peaks around the

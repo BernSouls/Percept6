@@ -1,4 +1,4 @@
-"""perception/fragment_ownership.py -- [ROUND 10 / C] Per-flank fragment ownership.
+"""contours_ownership/fragment_ownership.py -- [ROUND 10 / C] Per-flank fragment ownership.
 
 WHAT THIS REPLACES
 ------------------

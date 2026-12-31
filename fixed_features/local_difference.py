@@ -9,7 +9,7 @@ nodes.
 THE OPERATION, and why each part of it is the right one:
 
   * CENTRE-SURROUND.  The difference is measured as a difference of Gaussians of
-    the local energy, exactly the retinal operation (`perception.filters.
+    the local energy, exactly the retinal operation (`fixed_features.filters.
     center_surround`): a zero-mean kernel, so a uniform field gives exactly 0
     (Kuffler 1953).  Dividing by the local mean (Weber) is what keeps the
     response to the SAME surface stable under a change of illumination (Turner et

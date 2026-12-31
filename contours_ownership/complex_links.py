@@ -19,7 +19,7 @@ section 4) reads no weight at all:
     unless a second junction is nearly as near); an end a junction holds is
     not available for a contour link.  A junction may hold any number of ends.
 
-Pure geometry: no graph, no state.  `lenses/v4.py` (CurveComplexLens) and
+Pure geometry: no graph, no state.  `fixed_features/v4.py` (CurveComplexLens) and
 `diagnostics/phase6_complex_rule.py` both call `group`.
 """
 from __future__ import annotations

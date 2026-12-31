@@ -114,10 +114,10 @@ def _memo_conv2d(bank, simple, src_img):
     """A `conv2d` for ``compute_responses_b1`` that REUSES an already
     computed raw Gabor triple.
 
-    [SPEED / TRAP 5] ``perception.rich.compute_responses_b1`` convolves the
-    bank on a plane; ``perception.filters.compute_responses`` convolves the
+    [SPEED / TRAP 5] ``fixed_features.rich.compute_responses_b1`` convolves the
+    bank on a plane; ``fixed_features.filters.compute_responses`` convolves the
     SAME bank on the SAME plane, with the SAME convolution routine
-    (``perception.filters._conv2d``) and the SAME kernels, so the two
+    (``fixed_features.filters._conv2d``) and the SAME kernels, so the two
     ``simple`` arrays are BIT-IDENTICAL.  Running the bank twice therefore
     buys nothing: this closure returns the already-computed plane for each
     kernel and removes one full bank pass (n_theta * n_sf * n_phase
