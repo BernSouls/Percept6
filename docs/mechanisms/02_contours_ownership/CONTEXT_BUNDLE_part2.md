@@ -1,4 +1,4 @@
-### `contours_ownership/chain_formation.py:1-2844`
+### `contours_ownership/chain_formation.py:1-2598`
 
 ```python
 """chain_formation.py -- Step A5 chain formation, standalone.
@@ -434,8 +434,9 @@ def _corner_links(
     # computed here in row blocks, so the peak footprint is O(block).
     #
     # VALUE IDENTITY: the per-pair arithmetic is identical (the same int64
-    # differences cast to float64, the same sqrt, the same squared distance
-    # taken from the ROUNDED distance, not from dx^2 + dy^2), and the
+    # differences cast to float64, the same sqrt, and -- since [A3#18] --
+    # the same exact dx^2 + dy^2 squared distance; only the dd<gap
+    # pre-filter still uses sqrt), and the
     # candidate pairs are produced in the same (i, j) lexicographic order
     # the flat N x N scan produced -- which the greedy corner acceptance
     # loop below is sensitive to.
@@ -604,7 +605,30 @@ def _endstopped_claims(
     energy_ok_flat = None
     if eg is not None:
         Eg = np.asarray(eg, dtype=np.float32)
+        # [A8/CO-R9] interior-percentile energy reference (mirrors
+        # contour_structure): a single border convolution artefact
+        # at Eg.max() previously raised the gate for the whole frame.
+        # The margin is the lowest-SF kernel support at this scale;
+        # percentile is P.CONTOUR_INTERIOR_PERCENTILE; falls back to
+        # the plain max when the interior carries nothing.
         gmax = float(Eg.max()) if Eg.size else 0.0
+        if Eg.ndim == 4 and Eg.size:
+            try:
+                from contours_ownership.contour_field import \
+                    front_end_scale as _fes
+                _fe = float(_fes(int(Eg.shape[-2]), int(Eg.shape[-1])))
+            except (ImportError, AttributeError, TypeError, ValueError):  # [C2/FF-21]
+                _fe = 1.0
+            _sf_min = P.GABOR_SF_MIN / max(_fe, 1e-6)
+            _sigma_min = P.GABOR_SIGMA_X_FRAC / max(_sf_min, 1e-6)
+            _marg = int(max(1, math.ceil(3.0 * _sigma_min)))
+            _marg = min(_marg, max(1, (min(H, W) - 1) // 2))
+            _interior = Eg[:, :, _marg:H - _marg, _marg:W - _marg]
+            if _interior.size:
+                _s_ref = float(np.percentile(
+                    _interior, P.CONTOUR_INTERIOR_PERCENTILE))
+                if _s_ref >= 1e-9:
+                    gmax = _s_ref
         if gmax > 1e-6:
             energy_ok = Eg >= P.ENDSTOP_ENERGY_FRAC * gmax
             energy_ok_flat = energy_ok.reshape(nt * nsf, H, W)
@@ -1104,9 +1128,10 @@ def continuous_orientations(
        integration grows with scale, so it selects the coarsest channel for
        every peak -- measured: `sf_idx == 0` for 95/95, 94/94 and 84/84
        on-contour peaks in box_over_box, cylinder_over_box and f_haze_a, i.e.
-       the index carries no information at all (B39, reported not fixed: it also
-       makes the peak's `sf`, `sf_cycles_per_px` and `sf_axis_pos` slots
-       constant).  The coarsest channel is also the most contaminated: at
+       the index carries no information at all (B39; the constant itself is
+       fixed at the source by [D2/CO-R3] -- `extract_peaks` now picks the
+       scale by normalised energy -- but this read still uses the median
+       channel for the gate-consistency reason in (2)).  The coarsest channel is also the most contaminated: at
        (43,92) on f_haze_a's far box top edge -- a HORIZONTAL contour -- the
        near box's vertical edge 14 px away is inside its support, and the
        integration argmax there is 112.5 deg against the energy argmax's 7.5
@@ -2223,278 +2248,6 @@ def _nearest_transversal(
     return best
 
 
-def _amodal_walk(g: Dict, tree: List[List[int]], start: int,
-                 limit: int):
-    """Walk a path component from ``start`` (a tip), at most
-    ``limit`` vertices.  At a branch the straightest continuation
-    wins, so the walk stays on the through-path."""
-    xl, yl = g["xl"], g["yl"]
-    seq = [int(start)]
-    prev = -1
-    cur = int(start)
-    while len(seq) < limit:
-        nbrs = [v for v in tree[cur] if v != prev and v not in seq]
-        if not nbrs:
-            break
-        if len(nbrs) > 1 and prev >= 0:
-            dx = float(xl[cur] - xl[prev])
-            dy = float(yl[cur] - yl[prev])
-            dn = math.hypot(dx, dy)
-
-            def _straight(v):
-                vx = float(xl[v] - xl[cur])
-                vy = float(yl[v] - yl[cur])
-                vn = math.hypot(vx, vy)
-                if dn < 1e-9 or vn < 1e-9:
-                    return -2.0
-                return (dx * vx + dy * vy) / (dn * vn)
-
-            nxt = max(sorted(nbrs), key=lambda v: (_straight(v), -v))
-        else:
-            nxt = nbrs[0]
-        prev, cur = cur, int(nxt)
-        seq.append(cur)
-    return seq
-
-
-def _amodal_tip_tangent(g: Dict, tree: List[List[int]], tip: int):
-    """Outward unit tangent at a path tip, measured 2-4 steps back
-    from the tip (``tip - seq[min(3, len-1)]``) so one noisy end
-    peak cannot swing the reading.  Returns ``(tangent, seq)`` with
-    ``seq`` the walked vertices (tip first); ``tangent`` is None
-    for a singleton/degenerate tip."""
-    xl, yl = g["xl"], g["yl"]
-    seq = _amodal_walk(g, tree, tip, 5)
-    if len(seq) < 2:
-        return None, seq
-    back = seq[min(3, len(seq) - 1)]
-    vx = float(xl[tip] - xl[back])
-    vy = float(yl[tip] - yl[back])
-    n = math.hypot(vx, vy)
-    if n < 1e-9:
-        return None, seq
-    return (vx / n, vy / n), seq
-
-
-def _amodal_piece_order(g: Dict, tree: List[List[int]],
-                        members: List[int], tip: int) -> List[int]:
-    """Whole-piece vertex order starting at ``tip`` (then along the
-    path).  Any member the walk cannot reach (a residual branch)
-    is appended in ascending order -- the flank polyline then still
-    covers every member."""
-    order = _amodal_walk(g, tree, tip, len(members) + 1)
-    seen = set(order)
-    order.extend(m for m in sorted(members) if m not in seen)
-    return order
-
-
-def _amodal_flank_tip(g: Dict, tree: List[List[int]],
-                      members: List[int], tip: int, wl: float,
-                      channels,
-                      tip_last: bool = True,
-                      ) -> Optional[Tuple[np.ndarray, np.ndarray]]:
-    """Mean (left, right) flank vectors near ``tip`` from
-    ``chain_flank_fields`` -- the owner-side texture/colour on each
-    side of the contour close to the gap.  ``tip_last`` presents
-    the piece far-end -> tip (last members = tip neighbourhood);
-    otherwise tip -> far-end (first members).  Bridge comparison
-    presents A into the gap and B out of it, so both pieces share
-    ONE traversal direction along the completed contour and their
-    left/right flanks are the same physical sides.
-    Returns None when the flank evidence is unmeasurable (no
-    channels, out-of-bounds samples, degenerate polyline): the
-    caller abstains rather than guessing."""
-    if channels is None:
-        return None
-    try:
-        import types as _types
-
-        import contracts._text as _P
-
-        from contours_ownership.chain_flanks import chain_flank_fields
-    except Exception:
-        return None
-    base = int(getattr(_P, "PEAK_ANCHOR_BASE", 1_000_000_000))
-    order = _amodal_piece_order(g, tree, members, tip)
-    presented = list(reversed(order)) if tip_last else list(order)
-    rho = tuple(("member", int(idx) + base) for idx in presented)
-    anchors = {
-        int(idx) + base: (float(g["xl"][idx]), float(g["yl"][idx]))
-        for idx in members
-    }
-    det = _types.SimpleNamespace(rho=rho)
-    try:
-        ff = chain_flank_fields(det, anchors, float(wl), channels)
-    except Exception:
-        return None
-    if not ff or not ff.get("members"):
-        return None
-    # [L13 audit fix] step back ONE member from the tip: the tip
-    # vertex sits on the occluder bar, so its flank samples are
-    # contaminated by the bar's own material.  >=4 members: the
-    # four members before the tip; ==3: the two before the tip;
-    # <=2: fall back to whatever members exist.
-    # [Audit fix 2] exclude the tip BY INDEX, not by blind slicing:
-    # chain_flank_fields skips unmeasurable members, so when the
-    # tip itself was skipped _all[-5:-1] / _all[1:5] would drop a
-    # good interior member instead.  Member "index" is the
-    # presented-order position (chain_flanks enumerates rho), and
-    # the tip sits at presented position len-1 (tip_last) or 0.
-    _all = ff["members"]
-    if len(_all) >= 3:
-        tip_pos = len(presented) - 1 if tip_last else 0
-        _near = [m for m in _all if m.get("index") != tip_pos] \
-            if all(isinstance(m, dict) for m in _all) else list(_all)
-        if _near:
-            mem = _near[-4:] if tip_last else _near[:4]
-        else:
-            mem = _all
-    else:
-        mem = _all
-    try:
-        _left_arr = np.asarray([m["left"] for m in mem], dtype=np.float64)
-        _right_arr = np.asarray([m["right"] for m in mem],
-                                 dtype=np.float64)
-    except Exception:
-        return None
-    if _left_arr.ndim != 2 or _right_arr.ndim != 2 \
-            or _left_arr.shape[1:] != (3,) or _right_arr.shape[1:] != (3,) \
-            or len(_left_arr) != len(_right_arr) or len(_left_arr) == 0:
-        return None
-    if not (np.isfinite(_left_arr).all() and np.isfinite(_right_arr).all()):
-        return None
-
-    # [Audit-2] the flank samples are (lum, o0, o1) -- chain_flanks'
-    # ChannelSampler.sample returns luminance in dim 0, NOT an axial
-    # angle.  All three dims are plain channel values: arithmetic
-    # mean on every dim.  (Treating luminance as an angle modulo pi
-    # averaged 0.05 and pi-0.05 -- two very different luminances --
-    # into a direction-like quantity neither flank had.)
-    left = np.mean(_left_arr, axis=0)
-    right = np.mean(_right_arr, axis=0)
-    return left, right
-
-
-def _amodal_flank_grade(la, ra, lb, rb):
-    """Owner-side flank agreement in [0, 1]: piece A's (left, right)
-    flank means vs piece B's, compared STRAIGHT -- the caller
-    orients both pieces along one completed-contour direction
-    (A into the gap, B out of it), so left/right already denote
-    the same physical sides.  (Trying a swapped assignment too
-    would make the grade blind to exactly the side-swap it exists
-    to catch.)  Per-dimension absolute differences are normalised
-    by the pooled std of the four flank values, so the grade is
-    scale-free.  Returns ``(grade, err, "straight")``, or None
-    when NO dimension is informative (all pooled stds < 1e-9: a
-    completely flat flank carries no owner-side evidence at all
-    -- the caller abstains; returning err 0 / grade 1 there would
-    silently fabricate perfect agreement from no measurement)."""
-    # [Audit-2] all three dims are plain channel values (lum, o0, o1):
-    # arithmetic differences normalised by the pooled std on every
-    # dim -- no axial wrapping anywhere.
-    errs = []
-    for d in range(3):
-        vals = [float(la[d]), float(ra[d]), float(lb[d]), float(rb[d])]
-        sd = float(np.std(vals))
-        if sd < 1e-9:
-            continue  # uninformative dimension: no evidence either way
-        errs.append(0.5 * (abs(vals[0] - vals[2])
-                           + abs(vals[1] - vals[3])) / sd)
-    if not errs:
-        return None
-    err = float(np.mean(errs))
-    return float(math.exp(-err)), err, "straight"
-
-
-def _amodal_t_junction_ok(t_junctions, pa, pb, radius: float) -> bool:
-    """Safe-tuple T-junction verify.  True iff well-formed
-    ``(stem, top, contact, confidence)`` records (the
-    ``_detect_t_junctions`` shape) place finite, positive-confidence
-    contacts within ``radius`` of BOTH bridge tips ``pa`` and
-    ``pb`` -- a single near-tip contact verifies nothing (the
-    hidden contour must vanish behind the bar at BOTH ends).
-
-    ``rec[1]`` (``top_region_idx``) semantics, verified against
-    ``perception/contour_structure.py:_detect_t_junctions`` and its
-    production caller ``perception/observation_2d.py``: it is an
-    index into ``Observation2D._regions`` -- hypercolumn regions
-    followed by ONE region per traced contour, each carrying that
-    contour's full ``boundary_polyline``.  One occluder bar is
-    therefore ONE top region: both stem contacts must share the
-    same ``top_region_idx``.
-
-    Split-bar escape (bar traced as two regions): FAILS CLOSED to
-    the shared-top rule unless BOTH contacts carry an explicit bar
-    tangent -- optional ``rec[4]`` in radians (the production
-    detector emits 4-tuples, so production always fails closed
-    here).  With tangents supplied at both tips, acceptance
-    requires each tangent TRANSVERSAL to the bridge chord
-    (``|sin(tan_top - chord_ang)| >= sin(60°)``; the sine is
-    pi-periodic, so axial and directed angles both work).
-    [Audit fix] the earlier contact-segment test was geometrically
-    impossible: a real split bar crossing at pa/pb has
-    cb - ca ≈ pb - pa, i.e. sin ≈ 0 -- it could only ever accept
-    non-bar configurations.  Malformed records are skipped, never
-    raised."""
-    if t_junctions is None:
-        return True
-    near_a = []   # (top_id, dist, tan_top|None) near pa
-    near_b = []
-    for rec in t_junctions:
-        try:
-            if not isinstance(rec, (tuple, list)) or len(rec) < 3:
-                continue
-            contact = rec[2]
-            conf = float(rec[3]) if len(rec) > 3 else 1.0
-            cx, cy = float(contact[0]), float(contact[1])
-        except (TypeError, ValueError, IndexError):
-            continue
-        if not (math.isfinite(cx) and math.isfinite(cy)
-                and math.isfinite(conf)) or conf <= 0.0:
-            continue
-        try:
-            top_id = rec[1]
-            hash(top_id)
-        except Exception:
-            top_id = None
-        tan_top = None
-        if len(rec) > 4:
-            try:
-                _tv = float(rec[4])
-                if math.isfinite(_tv):
-                    tan_top = _tv
-            except (TypeError, ValueError):
-                tan_top = None
-        da = math.hypot(cx - pa[0], cy - pa[1])
-        if da <= radius:
-            near_a.append((top_id, da, tan_top))
-        db = math.hypot(cx - pb[0], cy - pb[1])
-        if db <= radius:
-            near_b.append((top_id, db, tan_top))
-    if not near_a or not near_b:
-        return False
-    tops_a = {t for t, _d, _tan in near_a if t is not None}
-    tops_b = {t for t, _d, _tan in near_b if t is not None}
-    if tops_a & tops_b:
-        return True
-    # Split-bar fallback: requires explicit tangents at BOTH tips
-    # (nearest tangent-carrying contact per side), each transversal
-    # to the bridge chord.  No tangents -> fail closed.
-    tan_a = [z for z in near_a if z[2] is not None]
-    tan_b = [z for z in near_b if z[2] is not None]
-    if not tan_a or not tan_b:
-        return False
-    ux, uy = pb[0] - pa[0], pb[1] - pa[1]
-    if math.hypot(ux, uy) < 1e-9:
-        return False
-    chord_ang = math.atan2(uy, ux)
-    _sin60 = 0.8660254037844386
-    ta = min(tan_a, key=lambda z: z[1])[2]
-    tb = min(tan_b, key=lambda z: z[1])[2]
-    return (abs(math.sin(ta - chord_ang)) >= _sin60
-            and abs(math.sin(tb - chord_ang)) >= _sin60)
-
-
 def _find_bridges(
     g: Dict,
     tree: List[List[int]],
@@ -2504,8 +2257,6 @@ def _find_bridges(
     tj_min_angle: float,
     relat_tol: float,
     min_strength: float,
-    channels=None,
-    t_junctions=None,
 ):
     """Accepted occlusion bridges plus the candidates that were refused.
 
@@ -2550,3 +2301,236 @@ def _find_bridges(
             # The grade falloffs below use radius_pair, so a bar's
             # credit is relative to the reach it was actually found
             # within.  (Module note above: with tangent contamination
+            # at occluder boundaries, 0 accepted bridges remains the
+            # expected, non-fabricating outcome -- this widens the
+            # SEARCH, not the acceptance.)
+            radius_pair = max(radius, 0.5 * d + wl)
+            ta = _nearest_transversal(
+                g, tree, piece_of, ea, pa_id, th[ea], radius_pair, tj_min_angle
+            )
+            tb = _nearest_transversal(
+                g, tree, piece_of, eb, pb_id, th[eb], radius_pair, tj_min_angle
+            )
+            same_bar = bool(ta is not None and tb is not None and ta[3] == tb[3])
+            ca = (
+                0.0
+                if ta is None
+                else max(0.0, 1.0 - ta[0] / radius_pair)
+                * ((-ta[1] - tj_min_angle) / (math.pi / 2.0 - tj_min_angle))
+            )
+            cb = (
+                0.0
+                if tb is None
+                else max(0.0, 1.0 - tb[0] / radius_pair)
+                * ((-tb[1] - tj_min_angle) / (math.pi / 2.0 - tj_min_angle))
+            )
+            ca = min(1.0, max(0.0, ca))
+            cb = min(1.0, max(0.0, cb))
+            grade_rel = (
+                max(0.0, 1.0 - rel["err"] / relat_tol)
+                if math.isfinite(rel["err"])
+                else 0.0
+            )
+            # [A3#13] only form_chains_detailed sets g["curv"]; a direct
+            # _find_bridges caller raised KeyError.
+            curv = g.get("curv", {})
+            ka, kb = curv.get(ea, 0.0), curv.get(eb, 0.0)
+            if abs(ka) + abs(kb) > 1e-12:
+                grade_curv = 1.0 - abs(ka - kb) / (abs(ka) + abs(kb))
+            else:
+                grade_curv = 1.0
+            strength = grade_rel * ca * cb * grade_curv
+            reason = None
+            if not math.isfinite(rel["err"]) or rel["err"] > relat_tol:
+                reason = "not_relatable"
+            elif ta is None or tb is None:
+                reason = "no_transversal_bar"
+            elif not same_bar:
+                reason = "bar_differs"
+            elif strength < min_strength:
+                reason = "weak"
+            cands.append(
+                dict(
+                    a=int(ea),
+                    b=int(eb),
+                    piece_a=int(pa_id),
+                    piece_b=int(pb_id),
+                    d_px=float(d),
+                    d_wl=float(d / wl),
+                    relat_err=None
+                    if not math.isfinite(rel["err"])
+                    else float(rel["err"]),
+                    R_px=None if not math.isfinite(rel["R"]) else float(rel["R"]),
+                    bar_piece=None if not same_bar else int(ta[3]),
+                    bar_a=None
+                    if ta is None
+                    else [int(ta[2]), float(ta[0] / wl), math.degrees(-ta[1])],
+                    bar_b=None
+                    if tb is None
+                    else [int(tb[2]), float(tb[0] / wl), math.degrees(-tb[1])],
+                    grade_rel=float(grade_rel),
+                    grade_a=float(ca),
+                    grade_b=float(cb),
+                    grade_curv=float(grade_curv),
+                    strength=float(strength),
+                    accepted=reason is None,
+                    reason=reason,
+                )
+            )
+    # Deterministic greedy acceptance: strongest first, then (a, b). One
+    # bridge per end, so no vertex ever gains a second link.
+    cands.sort(key=lambda c: (-c["strength"], c["a"], c["b"]))
+    used: Set[int] = set()
+    accepted: List[Dict] = []
+    # [A3#4] "one bridge per end" does NOT prevent a cycle: two bridges can join
+    # the same pair of pieces, or three pieces can be joined in a loop. The
+    # resulting cyclic "forest" made `_subtree_adj` walk back into main and
+    # `_decompose_paths` recurse on essentially the same graph (RecursionError).
+    # A union-find over the PIECES refuses a bridge that would close a cycle.
+    puf: Dict[int, int] = {pid: pid for pid in pieces}
+
+    def pfind(x: int) -> int:
+        while puf[x] != x:
+            puf[x] = puf[puf[x]]
+            x = puf[x]
+        return x
+
+    for c in cands:
+        if not c["accepted"]:
+            continue
+        if c["a"] in used or c["b"] in used:
+            c["accepted"] = False
+            c["reason"] = "end_already_bridged"
+            continue
+        ra, rb = pfind(c["piece_a"]), pfind(c["piece_b"])
+        if ra == rb:
+            c["accepted"] = False
+            c["reason"] = "would_close_cycle"
+            continue
+        puf[max(ra, rb)] = min(ra, rb)
+        used.add(c["a"])
+        used.add(c["b"])
+        accepted.append(c)
+    accepted.sort(key=lambda c: (c["a"], c["b"]))
+    # [Part 4] amodal-bridge metadata sidecar DELETED (was opt-in
+    # ``enable_amodal_bridges``: candidates never merged into chains).
+    return accepted, cands
+
+
+def form_chains(
+    peaks: List[Dict],
+    endstopped_map,
+    median_wavelength: float,
+    chain_max_gap_factor: float = 2.0,
+    chain_angle_tol: float = 0.3,  # [M2] superseded by co-circularity
+    chain_endstop_max: float = CHAIN_ENDSTOP_MAX,
+    chain_min_peaks: int = 2,
+    orientations: Optional[np.ndarray] = None,
+    integration: Optional[np.ndarray] = None,
+    sfs: Optional[np.ndarray] = None,
+    link_support_min: float = LINK_SUPPORT_MIN,
+) -> List[Tuple[List[int], bool]]:
+    """Group peaks into chains. Returns (chain, is_ring) tuples, each chain
+    being a list of indices into ``peaks`` ordered along the chain. Chains
+    smaller than ``chain_min_peaks`` are dropped. Uses only peak["x"],
+    peak["y"], peak["theta"] (or ``orientations`` when supplied, which is
+    the same length and index-aligned with ``peaks``).
+
+    ``integration``/``sfs`` are the field's integration array and spatial
+    frequencies. When supplied, the link-support rule (LINK_SUPPORT_MIN) is
+    applied; when omitted, only the geometric, corner and end-stop rules
+    gate adjacency, which is the behaviour callers that have no field (unit
+    tests, synthetic peak lists) rely on.
+
+    ``endstopped_map`` is the R-D3 v2 evidence bundle:
+    ``(rel_best, side[, thetas])`` from
+    ``lenses.derived_common.endstopped_map_for(observation)`` —
+    the RAW pre-normalization energy plane and the map's open-side sign,
+    or a plain 4-D raw-energy array (side=None — the chord gate then never
+    rejects), or None (no evidence, nothing rejects). The chord gate
+    follows the R-D3 v2 amendment: matched-orientation evidence floored
+    against the channel's med + 3*MAD_raw with an eps_q backstop; only
+    samples within one chain spacing of an endpoint count; mid-chord
+    claims are ignored; a claim rejects only with its open side facing
+    along the chord toward the other endpoint; subtractive over rejections
+    only.
+
+    This is the ORDINARY path: no occlusion bridging. Junction separation
+    is the SAME structural split `form_chains_detailed` uses (U4/CH-1):
+    `_apply_junction_split` runs on the spanning tree before path
+    decomposition, so a stem terminating on a through-contour is released as
+    its own component rather than stitched into it. Nothing here bridges an
+    occluded gap."""
+    # [A2/CO-R5] reset BOTH ledgers at entry (matches
+    # form_chains_detailed): the n==0 early return below previously
+    # leaked the previous call's T-contacts across frames, and this
+    # path never reset LAST_BRIDGE_CANDIDATES (stale bridges survived
+    # a detailed->ordinary transition).
+    global LAST_BRIDGE_CANDIDATES, LAST_T_CONTACTS
+    LAST_BRIDGE_CANDIDATES = []
+    LAST_T_CONTACTS = []
+    g = _graph_components(
+        peaks,
+        endstopped_map,
+        median_wavelength,
+        chain_max_gap_factor,
+        chain_endstop_max,
+        orientations,
+        integration,
+        sfs,
+        link_support_min,
+    )
+    if g["n"] == 0:
+        return []
+    # [U4 / CH-1] One structural mechanism owns junction separation for BOTH
+    # entry points. Before this, the ordinary path applied a second, local
+    # >120-degree turn cutter inside `_chains_from`, which could not fire on a
+    # 90-degree T-junction and left the two entry points disagreeing.
+    tree, keys, _cuts, cut_keys = _apply_junction_split(g)
+    # [FIX-6/U3c] mint T-contacts from the cuts (transversality +
+    # support gated); reset on every call beside the bridge ledger.
+    LAST_T_CONTACTS = (_t_contacts_from_cuts(g, tree, _cuts)
+                       if _cuts else [])
+    g["t_contacts"] = LAST_T_CONTACTS
+    closure_keys = set(g.get("geo_keys", ())) - cut_keys
+    comps = _components_of(tree, g["n"], keep_isolated=True)
+    return _chains_from(
+        g, comps, tree, keys, chain_min_peaks, closure_keys=closure_keys
+    )
+
+
+def form_chains_detailed(
+    peaks: List[Dict],
+    endstopped_map,
+    median_wavelength: float,
+    chain_max_gap_factor: float = 2.0,
+    chain_angle_tol: float = 0.3,
+    chain_endstop_max: float = CHAIN_ENDSTOP_MAX,
+    chain_min_peaks: int = 2,
+    orientations: Optional[np.ndarray] = None,
+    integration: Optional[np.ndarray] = None,
+    sfs: Optional[np.ndarray] = None,
+    link_support_min: float = LINK_SUPPORT_MIN,
+    bridge: bool = True,
+    max_gap_factor: float = BRIDGE_MAX_GAP_FACTOR,
+    t_cross_wl: float = BRIDGE_T_CROSS_WL,
+    tj_min_angle: float = BRIDGE_TJ_MIN_ANGLE,
+    relat_tol: float = BRIDGE_RELAT_TOL,
+    min_strength: float = BRIDGE_MIN_STRENGTH,
+) -> Tuple[List[Tuple[List[int], bool]], List[Dict]]:
+    """Occlusion-aware chain formation: (chains, bridges).
+
+    The chains are the same peaks grouped into 1-D contours, with junction
+    branches released as their own contour and the two sides of an occluded
+    gap joined when, and only when, the evidence supports it. ``bridges`` is
+    the non-identity record of every accepted join (and, in ``diagnostics``
+    form, of every refused candidate, through `bridge_candidates`).
+
+    Identity is untouched: a bridge is a pair of PEAK INDICES plus measured
+    strengths, never part of a Detection's serialized content.
+
+    [Part 4] the L13 amodal-bridge metadata sidecar
+    (``enable_amodal_bridges``) is DELETED: it computed flank-matched
+    candidates that were stored in ``details["bridges"]`` and never
+    merged into contours -- zero effect on outputs, pure overhead.
+    """

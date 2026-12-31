@@ -790,7 +790,7 @@ def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.1
     return out, FormCueSummary(**flat, n_texture_order_edges=len(tex)), tuple(tex)
 ```
 
-### `channels_placemap/placemap.py:73-815` — def `build_place_map`
+### `channels_placemap/placemap.py:102-864` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -1118,19 +1118,39 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _shade_gx = np.where(_valid_h_er, _shade_gx, 0.0)
     _shade_gy = np.where(_valid_h_er, _shade_gy, 0.0)
     #: [D3c] frame measured shade floor over the POOLED gradient
-    #: field (box-pooled at support scale, hypot -- the same signed-
-    #: mean statistic a place's q is drawn from; a pixel-magnitude
-    #: floor at k=3 sits above every pooled q on textured frames and
-    #: would zero real object shading too).  Studio-backdrop shading
-    #: sits at this level and was amplified by _pm_scale into slot-30
-    #: claims on every background place; _readouts_for gates q
-    #: against it BEFORE amplification.
-    from fixed_features.noise_floor import measured_floor as _mfloor
-    from scipy.ndimage import uniform_filter as _ufilter
-    _psz = max(1, int(round(float(support_r))))
-    _pgx = _ufilter(_shade_gx, size=_psz, mode="nearest")
-    _pgy = _ufilter(_shade_gy, size=_psz, mode="nearest")
-    _shade_floor = float(_mfloor(np.hypot(_pgx, _pgy), 1.25)[2])
+    #: field (hypot of the signed-mean pooled components -- the
+    #: same signed-mean statistic a place's q is drawn from; a
+    #: pixel-magnitude floor at k=3 sits above every pooled q on
+    #: textured frames and would zero real object shading too).
+    #: Studio-backdrop shading sits at this level and was amplified
+    #: by _pm_scale into slot-30 claims on every background place;
+    #: _readouts_for gates q against it BEFORE amplification.
+    #: [H6] pooled with a support-radius DISK (the place-q
+    #: footprint), not the former support-side square box -- see
+    #: _shade_floor_disk.  k and the med+k*MAD form unchanged.
+    _shade_floor, _ = _shade_floor_disk(_shade_gx, _shade_gy, support_r)
+    #: [E2 re-check] floor-sweep verdict (mult x {0.5,0.75,1,1.5} on
+    #: the frame floor + F9_SHADE_Q_MIN, t=15): cats 14-18% of places
+    #: sit in the [0.75,1.0]x floor band vs 11-20% above it, and 0%
+    #: of cat3 places exceed 1.5x floor -- the floor DOES slice the
+    #: cat place-q distribution, because it is calibrated on
+    #: per-pixel pooled magnitudes while place q is |signed mean|
+    #: over the disk (|mean| <= mean|.|, strict exactly where fur
+    #: texture cancels).  White t15 is cleanly separated (69% above
+    #: 1.5x, 4% in-band).  NO k change: k=1.25 was already swept in
+    #: D3c (lower admits backdrop claims), and band directions are
+    #: partial-cancellation residuals -- unreliable by construction.
+    #: The structural remedy (floor aware of the place-q statistic)
+    #: was deferred (F4 record) and LANDED in H6 as disk pooling
+    #: (_shade_floor_disk): measured floor x1.18 white / x0.89 cat1,
+    #: frac(q>floor) white-build 0.75->0.68, cat1 0.21->0.27;
+    #: place-population floor agrees with disk floor to ~2-4%.
+    #: READOUT_SCALES["SURFACE"][30] (fit32 SD under the box floor)
+    #: is NOT refit here -- no fit protocol/dataset in tree; the
+    #: ~10-15% scale drift is recorded as carryover in DELTA H6.
+    #: F9_SHADE_Q_MIN (2e-3) never binds on
+    #: real frames (measured floors 0.50-1.34); it guards only the
+    #: blank-frame med=mad=0 case.
     #: [Part 4 extended + 1D.1] Lab opponent gradient fields
     #: (o1 = A, o2 = B) for the chromatic BOUNDARY/STRUCTURE contour
     #: modules: RAW (never constancy-corrected -- illuminant
@@ -1612,7 +1632,7 @@ CAUSE_MULTI = 5
 CAUSE_TEXTURE_ONLY = 3
 ```
 
-### `consensus/consensus.py:650-815` — def `compute_boundary_layers`
+### `consensus/consensus.py:704-880` — def `compute_boundary_layers`
 
 ```python
 def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
@@ -1733,7 +1753,14 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         # step stays luminance_only.
         lum_hi = g_lum_ >= cfg.lum_thr
         strength_ = np.clip(g_lum_ / cfg.lum_thr, 0.0, cap).astype(np.float64)
-        strength_ += np.clip(g_tex / cfg.texture_thr, 0.0, cap)
+        #: [G3/CF-10] luminance and texture are ONE cue group (same L*
+        #: channel -- see _type_maps comment above): within-group
+        #: strength is their MAX, not their sum.  Summing double-
+        #: counted a single channel's evidence at material steps
+        #: (energy contrast firing both terms).  Independent groups
+        #: (colour, motion) still add below.
+        strength_ = np.maximum(
+            strength_, np.clip(g_tex / cfg.texture_thr, 0.0, cap))
         if g_col is not None:
             strength_ += np.clip(g_col / cfg.chroma_thr, 0.0, cap)
         if g_mot is not None:
@@ -1770,7 +1797,11 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         available={"luminance": True, "colour": bool(is_colour),
                    "texture": True, "motion": g_mot is not None,
                    "motion_fb": bool(_motion_fb),
-                   "shadow": True},
+                   #: [G3/CF-7] greyscale shadow likelihood is
+                   #: identically zero (part1 zeroed on achromatic
+                   #: sides -- see _shadow_likelihood): report the
+                   #: cue unavailable instead of True.
+                   "shadow": bool(is_colour)},
         shadow=shadow,
         luminance_pre=g_lum_pre.astype(np.float32),
         colour_pre=None if g_col_pre is None
@@ -1965,7 +1996,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     return interior, signed
 ```
 
-### `figure/figure.py:119-224` — class `FigureConfig`
+### `figure/figure.py:118-224` — class `FigureConfig`
 
 ```python
 class FigureConfig:
@@ -2017,8 +2048,9 @@ class FigureConfig:
     colour_gate: float = 22.0
     texture_gate: float = 3.0
     # [Phase B/Addendum-4] disputed-admission third witness: when
-    # the colour claim and the texture claim DISAGREE on a frontier
-    # pixel (exactly one passes), the pixel is admitted only if
+    # the colour claim passes but the texture claim fails on a
+    # frontier pixel [G1/CF-1: texture-only disagreement no longer
+    # reaches the witness], the pixel is admitted only if
     # the enclosure wall measurement at the pixel says it sits on
     # the same side as the agreed core (enclosure >= this gate).
     # Both-pass admits as before; both-fail rejects.  texture_gate

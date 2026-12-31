@@ -1,3 +1,708 @@
+### `contracts/concept_graph.py:39-269` — class `ConceptGraph`
+
+```python
+class ConceptGraph:
+    """Store image pattern nodes, first-written geometry, and Binder edges."""
+
+    def __init__(self) -> None:
+        self._pattern_node_id_by_key: dict[tuple[str, bytes], int] = {}
+        self._pattern_node_key_by_id: dict[int, tuple[str, bytes]] = {}
+        self._pattern_node_signature: dict[int, TypedSignature] = {}
+        self._pattern_node_population_count: dict[int, int] = {}
+        self._pattern_node_anchor: dict[int, Any] = {}
+        self._pattern_node_position: dict[int, tuple[float, float]] = {}
+
+        self.edges: dict[tuple[int, int, EdgeType], Edge] = {}
+        self._outgoing: dict[int, set[tuple[int, EdgeType]]] = defaultdict(set)
+        self._incoming: dict[int, set[tuple[int, EdgeType]]] = defaultdict(set)
+        # Canonical adjacency order is independent of weights and parameters.
+        self._topo_version = 0
+        self._out_cache: dict[int, tuple[int, list[Edge]]] = {}
+        self._in_cache: dict[int, tuple[int, list[Edge]]] = {}
+
+    def get_or_create_pattern_node(
+        self,
+        lens_type: str,
+        signature_hash: bytes,
+        signature: TypedSignature | None = None,
+    ) -> int:
+        key = (lens_type, signature_hash)
+        nid = self._pattern_node_id_by_key.get(key)
+        if nid is not None:
+            if signature is not None:
+                self._accumulate_pattern_population(nid, signature)
+            return nid
+        nid = len(self._pattern_node_id_by_key)
+        self._pattern_node_id_by_key[key] = nid
+        self._pattern_node_key_by_id[nid] = key
+        if signature is not None:
+            self._pattern_node_signature[nid] = signature
+        return nid
+
+    def _accumulate_pattern_population(self, nid: int, signature: TypedSignature) -> None:
+        """Fold one writer's graded population into the node's posterior.
+
+        The node's BINS are first-write-wins (the identity); the population
+        is the running mean over the writers, so a pattern that many
+        observations agree on reads differently from one a single writer
+        asserted. Deterministic and order-independent in the limit: the mean
+        of the same set of writers is the same vector whatever order they
+        arrive in.
+        """
+        prev = self._pattern_node_signature.get(nid)
+        if prev is None:
+            self._pattern_node_signature[nid] = signature
+            self._pattern_node_population_count[nid] = 1
+            return
+        pop = getattr(signature, "population", None)
+        if not pop:
+            return
+        axes = get_population_axes(getattr(prev, "class_", "") or "")
+        if axes is None:
+            return
+        n_prev = float(self._pattern_node_population_count.get(nid, 1))
+        merged = merge_populations(getattr(prev, "population", ()) or (),
+                                   n_prev, pop, 1.0, axes)
+        if not merged:
+            return
+        self._pattern_node_signature[nid] = replace(
+            prev, population=merged)
+        self._pattern_node_population_count[nid] = int(n_prev) + 1
+
+    def get_pattern_node_signature(self, nid: int) -> tuple[str, bytes] | None:
+        return self._pattern_node_key_by_id.get(nid)
+
+    def get_pattern_node_full_signature(self, nid: int) -> TypedSignature | None:
+        return self._pattern_node_signature.get(nid)
+
+    def note_pattern_node_anchor(self, nid: int, anchor: Any) -> None:
+        """Record the anchor that first wrote this node."""
+        self._pattern_node_anchor.setdefault(nid, anchor)
+
+    def pattern_node_anchor_map(self) -> dict[int, Any]:
+        return dict(self._pattern_node_anchor)
+
+    def note_pattern_node_position(self, nid: int, position: Any) -> None:
+        """Keep the first available image position for the node."""
+        if nid not in self._pattern_node_position and position is not None and len(position) >= 2:
+            self._pattern_node_position[nid] = (float(position[0]), float(position[1]))
+
+    def pattern_node_position_map(self) -> dict[int, tuple[float, float]]:
+        return dict(self._pattern_node_position)
+
+    def pattern_node_position(self, nid: int) -> tuple[float, float] | None:
+        return self._pattern_node_position.get(nid)
+
+    def upsert_edge(
+        self,
+        src: int,
+        dst: int,
+        edge_type: EdgeType,
+        signal: float,
+        t: int,
+        params: EdgeParams | EdgeParamsMixture | None = None,
+    ) -> None:
+        """Binder write path. Records the raw signal for this step; the
+        weight EMA is applied by step_28_update_edges.
+
+        Self-loop guard (§3.4): only SELF_BINDER_TYPES may have src == dst.
+        """
+        if src == dst and edge_type not in SELF_BINDER_TYPES:
+            return
+        key = (src, dst, edge_type)
+        edge = self.edges.get(key)
+        if edge is None:
+            self.edges[key] = Edge(
+                parent=src,
+                child=dst,
+                weight=0.0,
+                edge_type=edge_type,
+                pending_signal=signal,
+                observed_at=t,
+                initialized=False,
+                params=params,
+            )
+            self._outgoing[src].add((dst, edge_type))
+            self._incoming[dst].add((src, edge_type))
+            self._topo_version += 1
+        else:
+            prev_t = edge.observed_at  # Capture previous observation step before update
+            if edge.observed_at == t:
+                edge.pending_signal = max(edge.pending_signal, signal)
+            else:
+                edge.pending_signal = signal
+            edge.observed_at = t
+
+            # [S3] Accumulate multimodal parameter distributions decaying strictly by time
+            if params is not None:
+                cur = edge.params
+                if cur is None:
+                    edge.params = params
+                elif isinstance(cur, EdgeParamsMixture):
+                    if isinstance(params, EdgeParamsMixture):
+                        for p, m in zip(params.protos, params.mass):
+                            cur.observe(p, t, weight=m * signal)
+                    else:
+                        cur.observe(params, t, weight=signal)
+                elif isinstance(cur, EdgeParams):
+                    mix = EdgeParamsMixture.from_point(cur, prev_t)
+                    if isinstance(params, EdgeParamsMixture):
+                        for p, m in zip(params.protos, params.mass):
+                            mix.observe(p, t, weight=m * signal)
+                    else:
+                        mix.observe(params, t, weight=signal)
+                    edge.params = mix
+
+    def get_outgoing_edges(
+        self, src: int, edge_type: EdgeType | None = None
+    ) -> list[Edge]:
+        cached = self._out_cache.get(src)
+        if cached is None or cached[0] != self._topo_version:
+            out = []
+            for dst, et in self._outgoing.get(src, set()):
+                e = self.edges.get((src, dst, et))
+                if e is not None:
+                    out.append(e)
+            # [DETERMINISM §9] canonical order (see _topo_version note):
+            # EdgeType hashes by Enum _name_ (a str), so raw set iteration
+            # is PYTHONHASHSEED-randomized; every consumer must see ONE
+            # order. Cached; rebuilt only on topology change.
+            out.sort(key=lambda e: (e.child, e.edge_type.value))
+            self._out_cache[src] = (self._topo_version, out)
+        else:
+            out = cached[1]
+        if edge_type is None:
+            return list(out)
+        return [e for e in out if e.edge_type == edge_type]
+
+    def get_incoming_edges(
+        self, dst: int, edge_type: EdgeType | None = None
+    ) -> list[Edge]:
+        cached = self._in_cache.get(dst)
+        if cached is None or cached[0] != self._topo_version:
+            out = []
+            for src, et in self._incoming.get(dst, set()):
+                e = self.edges.get((src, dst, et))
+                if e is not None:
+                    out.append(e)
+            # [DETERMINISM §9] canonical order; cached (see _topo_version).
+            out.sort(key=lambda e: (e.parent, e.edge_type.value))
+            self._in_cache[dst] = (self._topo_version, out)
+        else:
+            out = cached[1]
+        if edge_type is None:
+            return list(out)
+        return [e for e in out if e.edge_type == edge_type]
+
+    def _remove_edge(self, key: tuple[int, int, EdgeType]) -> None:
+        e = self.edges.pop(key, None)
+        if e is None:
+            return
+        self._topo_version += 1
+        s = self._outgoing.get(e.parent)
+        if s is not None:
+            s.discard((e.child, e.edge_type))
+            if not s:
+                self._outgoing.pop(e.parent, None)
+        s = self._incoming.get(e.child)
+        if s is not None:
+            s.discard((e.parent, e.edge_type))
+            if not s:
+                self._incoming.pop(e.child, None)
+
+    def step_28_update_edges(self, t: int) -> None:
+        """Commit Binder observations for t and age unobserved edges."""
+        beta_edge = P.BETA_W
+        to_remove = []
+        for key, edge in self.edges.items():
+            observed = edge.observed_at == t
+            edge.inactive_time = 0 if observed else edge.inactive_time + 1
+            signal = edge.pending_signal if observed else 0.0
+            if signal < 0.0:
+                signal = 0.0
+            elif signal > 1.0:
+                signal = 1.0
+            if not edge.initialized:
+                edge.weight = signal
+                edge.initialized = True
+            else:
+                edge.weight = beta_edge * edge.weight + (1.0 - beta_edge) * signal
+            if edge.inactive_time >= P.TAU_EDGE_INACTIVE:
+                to_remove.append(key)
+
+        for key in to_remove:
+            self._remove_edge(key)
+```
+
+### `contracts/digests.py:20-27` — def `settings_digest`
+
+```python
+def settings_digest() -> str:
+    """Hash the current values of the declared live production parameters."""
+    import contracts._text as P
+    import contracts._text as _text
+
+    names = sorted(name for name in vars(_text) if name.isupper() and not name.startswith("_"))
+    values = tuple((name, getattr(P, name)) for name in names)
+    return hashlib.sha256(repr(values).encode()).hexdigest()
+```
+
+### `contracts/digests.py:9-17` — def `source_digest`
+
+```python
+def source_digest(root: Path, names: Iterable[str]) -> str:
+    """Hash relative paths and normalized file contents in a stable order."""
+    h = hashlib.sha256()
+    for name in sorted(names):
+        path = root / name
+        data = path.read_bytes() if path.is_file() else b"<missing>"
+        h.update(name.encode() + b"\0")
+        h.update(hashlib.sha256(data.replace(b"\r\n", b"\n")).digest())
+    return h.hexdigest()
+```
+
+### `contracts/graph_types.py:18-77` — class `Subgraph`
+
+```python
+class Subgraph:
+    """Minimal structural representation for prediction scoping and
+    containment. Kept in this module so prediction does not depend on
+    mapper/consolidator structures before they exist."""
+
+    nodes: FrozenSet[int] = field(default_factory=frozenset)
+    edges: FrozenSet[Tuple[int, int, EdgeType]] = field(default_factory=frozenset)
+
+    # [C1] Optional per-edge structural arrangement parameters.
+    # Excluded from __eq__ so Subgraph equality still compares only
+    # structural content.
+    edge_params: Dict[Tuple[int, int, EdgeType], EdgeParams] = field(
+        default_factory=dict, compare=False
+    )
+
+    # [v32 CONTENT TIER] Optional edge weights for content-tier pooling:
+    # records how many instance edges collapsed into each content edge.
+    # Excluded from __eq__ so Subgraph equality still compares only
+    # structural content. NOTE: Subgraph is a non-frozen @dataclass, so
+    # __hash__ is already None and Subgraph is unhashable; this field
+    # changes nothing about that. Do not make Subgraph frozen to "fix"
+    # the field — that would change behavior for no consumer's benefit.
+    weights: Dict[Tuple[int, int, EdgeType], float] = field(
+        default_factory=dict, compare=False
+    )
+    # [v32.2 GRADED] Per-node weight / mass. Semantic shift mid-pipeline:
+    #   - At materialization: intersection consistency prior ∈ [0, 1].
+    #   - After _content_discriminative_filter: final mass.
+    # Fallback contract for readers:
+    #   - Empty dict → treat every element as mass 1.0.
+    #   - Non-empty dict, missing key → treat the element as mass 0.0.
+    node_weights: Dict[int, float] = field(
+        default_factory=dict, compare=False
+    )
+
+    # [V9 Track 2 — B.26 / B.11] Occupancy metadata: which 2D anchor each
+    # pattern node was built from, and the scene's T-junctions.
+    #
+    # compare=False is REQUIRED on both. Without it, Subgraph equality
+    # starts comparing occupancy, which silently invalidates every cached
+    # structural comparison downstream (mcs_score's memo, the
+    # consolidation buffer, map_all's _match_cache). The existing
+    # `weights` / `node_weights` fields set the precedent.
+    #
+    # Empty means "unknown", not "no anchors": consumers must treat an
+    # absent entry as missing data (the same fallback contract the
+    # node_weights docstring states) rather than as position (0, 0).
+    # Populated by B.26's registry; until then both stay at the default.
+    anchor_of_node: Dict[int, Tuple[float, float]] = field(
+        default_factory=dict, compare=False
+    )
+    t_junctions: FrozenSet = field(default=frozenset(), compare=False)
+
+    # Per-window graded signature overlay, excluded from graph identity. This
+    # never mutates the graph registry's coarse pattern-node signature.
+    signature_overrides: Dict[int, Any] = field(default_factory=dict, compare=False)
+    perceptual_prepared: bool = field(default=False, compare=False)
+
+    def is_empty(self) -> bool:
+        return not self.nodes and not self.edges
+```
+
+### `contracts/graph_types.py:113-141` — def `anchor_positions_for`
+
+```python
+def anchor_positions_for(
+    nodes,
+    *sources,
+) -> Dict[int, Tuple[float, float]]:
+    """[V9 Track 2 - B.26] node -> (x, y), from the first source that knows
+    the node.
+
+    Sources are either mappings (a parent Subgraph's `anchor_of_node`) or
+    single-node lookups (`ConceptGraph.pattern_node_position`). The lookup
+    form exists so the consolidation hot paths do not materialize a full
+    copy of the registry per candidate subgraph: `_minimize_core` rebuilds
+    a Subgraph for every node and edge it tries to remove.
+
+    Only nodes with known geometry appear in the result. A Subgraph over
+    nodes minted outside the Binder carries occupancy for the resolvable
+    subset and nothing else -- never a placeholder, and never (0, 0), which
+    would be indistinguishable from a real anchor at the origin.
+    """
+    out: Dict[int, Tuple[float, float]] = {}
+    for nid in nodes:
+        for src in sources:
+            if not src:
+                continue
+            getter = getattr(src, "get", None)
+            p = getter(nid) if getter is not None else src(nid)
+            if p is not None:
+                out[nid] = p
+                break
+    return out
+```
+
+### `contracts/graph_types.py:79-111` — def `edge_params_for`
+
+```python
+def edge_params_for(cg, edges) -> Dict[Tuple[int, int, Any], Any]:
+    """[Pass 24] Look up EdgeParams for `edges` in a ConceptGraph edge store.
+
+    Every Subgraph construction site must call this. `Subgraph.edge_params`
+    defaults to an empty dict, and `_mcs_accumulate` falls back to an
+    ungraded `param_sim` whenever BOTH query and core params are missing --
+    so an unpopulated Subgraph silently disables graded edge matching for
+    the whole classification path rather than raising.
+
+    DETERMINISM: `edges` is a frozenset whose members embed EdgeType enum
+    members, whose default hash is identity-based and therefore varies with
+    memory addresses between runs. Keys are therefore visited in a canonical
+    sorted order (by int endpoints then et.value), so that an undirected edge
+    present under both orientations always resolves the same way.
+    """
+    store = getattr(cg, "edges", None)
+    if not store:
+        return {}
+    ordered = sorted(
+        edges,
+        key=lambda e: (min(e[0], e[1]), max(e[0], e[1]),
+                       getattr(e[2], "value", 0)),
+    )
+    out: Dict[Tuple[int, int, Any], Any] = {}
+    for src, dst, et in ordered:
+        key = _canonical_edge_key(src, dst, et)
+        edge_obj = store.get(key) or store.get((src, dst, et))
+        if edge_obj is None:
+            continue
+        params = getattr(edge_obj, "params", None)
+        if params is not None:
+            out.setdefault(key, params)
+    return out
+```
+
+### `contracts/hashing.py:176-182` — def `_detection_sort_key`
+
+```python
+def _detection_sort_key(d: Detection) -> Tuple[Any, ...]:
+    return (
+        d.k,
+        _node_signature_hash(d.sigma),
+        serialize_value(d.alpha),
+        d.t,
+    )
+```
+
+### `contracts/hashing.py:184-190` — def `_node_signature_hash`
+
+```python
+def _node_signature_hash(sigma: TypedSignature) -> bytes:
+    """§4.13: OPAQUE → serialize_int(hash_value); CANONICAL → hash_128."""
+    if sigma.kind == "OPAQUE":
+        return serialize_int(sigma.hash_value)
+    if sigma.kind == "CANONICAL":
+        return hash_128(sigma.serialize())
+    raise ValueError(f"Unknown sigma kind: {sigma.kind}")
+```
+
+### `contracts/hashing.py:157-168` — def `clamp`
+
+```python
+def clamp(x: float, lo: float, hi: float) -> float:
+    # [A2] NaN-safe: max(lo, min(hi, nan)) == hi would fabricate a maximal
+    # reading from missing evidence.  NaN returns the lo bound (the
+    # neutral floor); +/-inf still saturate to hi/lo naturally.
+    # [FIX-2] WARNING for SIGNED callers: at lo=-1 the returned floor is
+    # bin 0 -- a maximal NEGATIVE vote.  Signed callers must
+    # math.isfinite-guard before clamping (see fixed_features/base.py
+    # _run_position / _run_orientation_gabor).
+    x = float(x)
+    if x != x:
+        return float(lo)
+    return max(lo, min(hi, x))
+```
+
+### `contracts/hashing.py:112-123` — def `hash_64`
+
+```python
+def hash_64(data: bytes) -> int:
+    """Canonical 64-bit unsigned little-endian SHA-256 slice.
+
+    Return range is [0, 2^64 - 1]. Note that Python's `hash()` builtin
+    operates on signed Py_hash_t (= signed 64-bit on all mainstream
+    platforms), so any cached value intended to be returned from
+    `__hash__` must be masked via `hash_64_signed` to fit [0, 2^63 - 1].
+
+    Used for: OPAQUE TypedSignature hash_value (§4.13), tie-breaker
+    hashes in the current architecture, and all legacy v30 callers.
+    """
+    return int.from_bytes(hashlib.sha256(data).digest()[:8], "little", signed=False)
+```
+
+### `contracts/hashing.py:125-133` — def `hash_64_signed`
+
+```python
+def hash_64_signed(data: bytes) -> int:
+    """64-bit hash masked to fit in Py_ssize_t (positive signed 64-bit).
+
+    Use this for any value that will be returned from `__hash__`. Using
+    the raw `hash_64` for that purpose causes silent truncation by
+    CPython's `PyLong_AsSsize_t`, breaking the contract
+    `hash(obj) == obj._hash_cache`.
+    """
+    return hash_64(data) & 0x7FFFFFFFFFFFFFFF
+```
+
+### `contracts/hashing.py:54-62` — def `serialize_bytes`
+
+```python
+def serialize_bytes(b: bytes) -> bytes:
+    """Length-prefixed byte-string serialization.
+
+    Note: serialize_bytes(b"") and serialize_int(0) produce identical bytes
+    (both are 8 zero bytes). Callers know which type they are passing; the
+    collision is theoretical. A future revision that requires type-tagged
+    serialization would need to add a tag to both functions consistently.
+    """
+    return serialize_int(len(b)) + b
+```
+
+### `contracts/hashing.py:34-52` — def `serialize_float`
+
+```python
+def serialize_float(x: float) -> bytes:
+    """Fixed-point float serialization at 1e-6 resolution.
+
+    Non-finite floats are rejected. The system's values are bounded, but
+    a defensive guard catches upstream NaN/inf at the boundary rather than
+    letting it propagate into a confusing failure inside math.floor.
+
+    Note: serialize_float(0.0) and serialize_int(0) produce identical bytes.
+    Callers know which type they are passing; the collision is theoretical.
+    A future revision that requires type-tagged serialization would need
+    to add a tag to both functions consistently.
+    """
+    if math.isnan(x) or math.isinf(x):
+        raise ValueError(f"Cannot serialize non-finite float: {x}")
+    if x >= 0:
+        scaled = math.floor(x * 1_000_000 + 0.5)
+    else:
+        scaled = math.ceil(x * 1_000_000 - 0.5)
+    return serialize_int(int(scaled))
+```
+
+### `contracts/hashing.py:18-32` — def `serialize_int`
+
+```python
+def serialize_int(x: int) -> bytes:
+    x = int(x)
+    cached = _SERIALIZE_INT_CACHE.get(x)
+    if cached is not None:
+        return cached
+    if -(2**63) <= x < 2**63:
+        data = struct.pack("<q", x)
+    elif 0 <= x < 2**64:
+        data = struct.pack("<Q", x)
+    else:
+        raise ValueError(f"Integer out of range for 64-bit serialization: {x}")
+    if len(_SERIALIZE_INT_CACHE) >= _SERIALIZE_INT_CACHE_MAX:
+        _SERIALIZE_INT_CACHE.clear()
+    _SERIALIZE_INT_CACHE[x] = data
+    return data
+```
+
+### `contracts/hashing.py:78-85` — def `serialize_set`
+
+```python
+def serialize_set(elems: List[bytes]) -> bytes:
+    """Length-prefixed, order-independent set serialization.
+
+    Elements are sorted lexicographically before joining, so set iteration
+    order does not affect the output. Length-prefixed for the same
+    ambiguity-elimination reason as serialize_tuple.
+    """
+    return serialize_int(len(elems)) + b"".join(sorted(elems))
+```
+
+### `contracts/hashing.py:64-76` — def `serialize_tuple`
+
+```python
+def serialize_tuple(elems: List[bytes]) -> bytes:
+    """Length-prefixed tuple serialization.
+
+    Output = serialize_int(len(elems)) + b"".join(elems). Unambiguous:
+    no two distinct lists of bytes can produce the same output. This
+    replaces the v30 scheme (empty -> b'\\x00', otherwise join), which had
+    a theoretical collision between the empty tuple and a singleton tuple
+    containing b'\\x00'.
+
+    Every tuple-derived hash in v31 uses this encoding. Do not change it
+    after v31 hashing is in production.
+    """
+    return serialize_int(len(elems)) + b"".join(elems)
+```
+
+### `contracts/hashing.py:87-110` — def `serialize_value`
+
+```python
+def serialize_value(value: Any) -> bytes:
+    """Universal deterministic serialization for heterogeneous role values."""
+    if isinstance(value, bool):
+        return serialize_int(1 if value else 0)
+    elif isinstance(value, int):
+        return serialize_int(value)
+    elif isinstance(value, float):
+        return serialize_float(value)
+    elif isinstance(value, str):
+        return serialize_bytes(value.encode("utf-8"))
+    elif isinstance(value, bytes):
+        return serialize_bytes(value)
+    elif hasattr(value, "serialize") and callable(value.serialize):
+        return value.serialize()
+    elif isinstance(value, tuple):
+        return serialize_tuple([serialize_value(v) for v in value])
+    elif isinstance(value, (set, frozenset)):
+        return serialize_set([serialize_value(v) for v in value])
+    elif isinstance(value, list):
+        return serialize_tuple([serialize_value(v) for v in value])
+    elif value is None:
+        return b"\x00"
+    else:
+        return serialize_bytes(f"{type(value).__name__}:{value}".encode("utf-8"))
+```
+
+### `contracts/junction_families.py:2-2` — const `JUNCTION_FAMILY_EXTENSIONS`
+
+```python
+JUNCTION_FAMILY_EXTENSIONS = ("L", "Arrow")
+```
+
+### `contracts/place_key.py:66-67` — def `is_place_lens`
+
+```python
+def is_place_lens(lens: str) -> bool:
+    return str(lens) in place_lenses()
+```
+
+### `contracts/place_key.py:57-63` — def `place_layer_on`
+
+```python
+def place_layer_on() -> bool:
+    """The dark flag."""
+    try:
+        import contracts._text as P
+    except ImportError:
+        return False
+    return bool(getattr(P, "FE_PLACE_LAYER", False))
+```
+
+### `contracts/place_key.py:94-107` — def `salted_sig_hash`
+
+```python
+def salted_sig_hash(lens: str, sig_hash: bytes, anchor: Any) -> bytes:
+    """The node key's second element, salted with the place's anchor.
+
+    Flag off, or a non-place lens, returns `sig_hash` UNCHANGED, so the default
+    graph cannot move.
+    """
+    if not place_layer_on() or not is_place_lens(lens):
+        return sig_hash
+    h = hashlib.sha256()
+    h.update(b"place|")
+    h.update(bytes(sig_hash))
+    h.update(b"|")
+    h.update(_anchor_bytes(anchor))
+    return h.digest()[:16]
+```
+
+### `contracts/place_key.py:115-127` — def `sig_hash_of`
+
+```python
+def sig_hash_of(det: Any) -> bytes:
+    """The salted signature hash for a DETECTION (the one call sites should use).
+
+    Every place that builds a `(lens, hash)` pair -- a mint, a lookup, a
+    presence set, an onset table -- must agree, or a salted node gets an
+    unsalted twin that nothing can find.  Measured: salting only the mint sites
+    made the graph LOSE its Orientation/Texture/Color/Boundary nodes entirely
+    (657 -> 496), because every downstream lookup was still unsalted.
+    """
+    from contracts.hashing import _node_signature_hash
+    lens = getattr(det, "k", "")
+    return salted_sig_hash(lens, _node_signature_hash(getattr(det, "sigma", None)),
+                           getattr(det, "alpha", None))
+```
+
+### `contracts/population.py:46-67` — class `PopAxis`
+
+```python
+class PopAxis:
+    """One tuning-curve axis of a population code.
+
+    name      : stable identifier (documentation + diagnostics)
+    n_bins    : number of tuning curves on the axis
+    circular  : True if the axis wraps (last bin adjacent to first)
+    sigma_bins: tuning width, in bins
+    weight    : contribution to the combined similarity (>= 0)
+    """
+    name: str
+    n_bins: int
+    circular: bool = False
+    sigma_bins: float = DEFAULT_SIGMA_BINS
+    weight: float = 1.0
+
+    def __post_init__(self):
+        if self.n_bins <= 0:
+            raise ValueError(f"PopAxis {self.name!r}: n_bins must be > 0")
+        if self.sigma_bins <= 0.0:
+            raise ValueError(f"PopAxis {self.name!r}: sigma_bins must be > 0")
+        if self.weight < 0.0:
+            raise ValueError(f"PopAxis {self.name!r}: weight must be >= 0")
+```
+
+### `contracts/population.py:195-215` — def `mixture_bins`
+
+```python
+def mixture_bins(center_bins_list: Sequence[float], axis: PopAxis,
+                 weights: Optional[Sequence[float]] = None) -> Tuple[float, ...]:
+    """A break-stable distribution: the normalised sum of member bumps.
+
+    Used for ensembles (a chain has a DISTRIBUTION of member orientations, not a
+    single mean). Weights default to uniform.
+    """
+    n = axis.n_bins
+    acc = [0.0] * n
+    if not center_bins_list:
+        return tuple(1.0 / n for _ in range(n))
+    if weights is None:
+        weights = [1.0] * len(center_bins_list)
+    for c, w in zip(center_bins_list, weights):
+        bump = soft_bump_bins(c, axis)
+        for j in range(n):
+            acc[j] += float(w) * bump[j]
+    total = sum(acc)
+    if total <= 0.0:
+        return tuple(1.0 / n for _ in range(n))
+    return tuple(a / total for a in acc)
+```
+
 ### `contracts/population.py:122-157` — def `population_centre_bins`
 
 ```python
@@ -1941,599 +2646,4 @@ from attention_memory.attention_cfg import get_attn
 from motion_ego_rigidity.ego_cohort import _ego_similarity_2d, _epoch_order, _founding_cohort
 from attention_memory.freeze_witnesses import freeze_enc_contrast, freeze_fg_motion_frac
 from attention_memory.provisional_seeds import provisional_seed_points
-```
-
-### caller `orchestrator/runner.py:183-211` (references `load_view`)
-
-```python
-                      descriptor_version: str = "v1",  # [Part 3] was "v2"
-                      prev_geoms: Optional[Mapping[str, Any]] = None,
-                      region: Optional[Sequence[float]] = None,
-                      support_radius: Optional[float] = None,
-                      live_ids: Any = None,
-                      interior_map: Optional[np.ndarray] = None,
-                      ego_sim: Any = None,
-                      prev_pm: Any = None,
-                      ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
-    """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
-
-    On the insufficient-candidates `ValueError` from
-    `build_place_map` (zero-Gabor population too small) returns
-    ``(None, prev_geoms, False)`` — an honest abstention the caller
-    must fall back from (e.g. a full `build_place_map`/`load_view`),
-    never a fabricated map.
-    """
-    view_input = tracked_view_input(prev_graph, image, positions,
-                                    live_ids=live_ids,
-                                    support_radius=support_radius,
-                                    ego_sim=ego_sim)
-    #: [Commit D/F17+F24] tracked-lane temporal inputs from the
-    #: previous map: per-place frame prior (nearest-anchor blend in
-    #: build_place_map) + border-gate hysteresis verdict.
-    _frame_prior = None
-    _prev_uniform = None
-    if prev_pm is not None:
-        try:
-            _pplaces = list(getattr(prev_pm, "places", ()) or ())
-```
-
-### caller `orchestrator/runner.py:545-573` (references `coverage`)
-
-```python
-        self.last_dorsal_scene = None
-        self.last_common_fate = None
-        self.ref2d_refreshes = 0
-        self._ref2d_age: Dict[str, int] = {}
-        self._cf_weights: Dict[str, float] = {}
-        self._track_age: Dict[Any, int] = {}
-        self._pred2d: Dict[Any, Tuple[float, float]] = {}
-        #: [Build Z3] loop-closing state (all opt-in, default OFF).
-        #: [Build Z4 opt-in] debug-loop fixes; ALL default False so
-        #: legacy behaviour is bit-identical.  cf spatial smoothing,
-        #: robust belief bbox, local-only ordinal edges, maintained
-        #  _ref2d population, motion-gated tracked places.
-        #: [Build Z5 opt-in] channel-geometry fixes (additive boundary
-        #: cues, typed STRUCTURE enumeration/selection, local COLOUR
-        #: step threshold, coverage-fill place pool).  Default OFF ->
-        #: legacy geometry emission bit-identical.
-        #: [Build Z7e] read-only F (figure) gain layer.  Default OFF:
-        #: Stage-1 behaviour above is bit-identical.  When ON, each
-        #: frame additionally computes B layers + a verified-seed F
-        #: region (cold matched anchors and/or verified-F temporal
-        #: persistence, both through figure.filter_seed_points) and
-        #: stores it on ``last_figure_region``.  F NEVER writes back
-        #: into the tracked map, evidence, or any raw channel map
-        #: (Roelfsema et al. 1998 gain-layer contract); depth order
-        #: from the real dorsal parallax cue modulates ownership
-        #: gain only (near != figure).
-        # [Build Z8d L10] cold-corroborated F_{t-1} exclusion from
-        # the ego background witness set (opt-in; default off =
-        # legacy bg_eff bit-for-bit).
-```
-
-### caller `scripts/inspect_channels.py:1-22` (references `load_view`)
-
-```python
-#!/usr/bin/env python3
-"""Build Z5 visual-layers audit (read-only): what the front-end lenses,
-nodes and the four segregated channels actually produce on cat1/cat5,
-and how zero-Gabor tracked rebuilds (t>0) differ from the full front-end
-(t=0) on the exact same frame.  Mirrors scripts/inspect_memory.py's
-runner setup exactly (enroll + Stage1Runner closed loop, strict 2D),
-with the five Z4 flags ON; additionally builds, per target frame, the
-FULL front-end place map (frontend.load_view + build_place_map) and a
-legacy ungated zero-Gabor tracked map for drift isolation.
-
-Outputs (docs/verification/xray_channels by default):
-  lenses_<tag>_t*.png        every DenseField map, large, with stats
-  nodes_<tag>_t*.png         dense/graph funnel + baseline-vs-Z4 places
-  channel_<ch>_<tag>_t*.png  per-channel reconstructions on the real image
-  t0_vs_tracked_<tag>_t*.png full vs zero-Gabor tracked, same frame
-  channel_stats.json         dead/flat/saturated + separation + drift
-  index.html
-Nothing here feeds back into production; no numbers are hidden.
-"""
-import argparse
-import datetime
-import json
-```
-
-### caller `scripts/inspect_channels.py:277-305` (references `load_view`)
-
-```python
-            cap["edges"], cap["kind_counts"] = geom_edges(
-                r.current_geoms, cap.get("idx_of", {}))
-        caps[t] = cap
-        print(f"[{tag}] capture t={t} fresh={cap['tracked_fresh']} "
-              f"belief={cap['belief']['active']}", flush=True)
-    return caps, view0, r
-
-
-def full_build(image, tag, t, tmpdir, z5=False):
-    import fixed_features.frontend as frontend
-    from channels_placemap.continuity import build_channel_geometries
-    from channels_placemap.placemap import build_place_map
-    pth = Path(tmpdir) / f"{tag}_full_{t}.png"
-    Image.fromarray(image).save(pth)
-    view = frontend.load_view(str(pth))
-    pm = build_place_map(str(pth), view_id=f"{tag}:full{t}", object_id=tag,
-                         descriptor_version="v1", view_input=view)  # [Part 3] was "v2"
-    #: [Part 4] sole path (z5 flag kept only for CLI compatibility).
-    geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields)
-    return view, pm, geoms
-
-
-_Z5_FLAG = False  # set by main() (--enable-z5); legacy_tracked honours it
-
-
-def _tracked_mode():
-    #: [Build Z7a] actual active tracked-build mode name for titles
-    #: (was a hardcoded "Z4 tracked map" even under --enable-z5).
-    #: [Build Z7b] every title/label derives from this single source
-```
-
-### caller `scripts/make_xray_z8b.py:383-411` (references `linear_grey`)
-
-```python
-            "radial_observable": bool(cue_rad.observable),
-            "radial_abstain": cue_rad.abstain_reason,
-            "radial_n_edges": len(cue_rad.ordinal_edges),
-            "radial_sign_correct": ok_r, "radial_sign_total": tot_r,
-            "yaw_ego_regime": obs_y.regime.name, "yaw_dorsal_abstain": cue_y.abstain_reason,
-            "yaw_edges": len(cue_y.ordinal_edges)}
-
-def render_l3_strip():
-    """[Build Z8a L3] clipped-white readout: COLOUR blind at the paw
-    (COLOUR[7]=1) while luminance validity keeps BOUNDARY[16]>0.05
-    at the rim and STRUCTURE nonzero."""
-    import types as _t
-    import channels_placemap.placemap as PM
-    import fixed_features.frontend as FE
-    from fixed_features.filters import linear_grey
-    h, w = 192, 256
-    rng = np.random.default_rng(11)
-    img = np.full((h, w, 3), 128, dtype=np.uint8)
-    img = np.clip(img.astype(float) + rng.normal(0, 6, (h, w, 1)), 0, 255).astype(np.uint8)
-    yy, xx = np.mgrid[0:h, 0:w]
-    blob = (xx-128)**2 + (yy-96)**2 <= 30**2
-    img[blob] = (255, 255, 255)
-    anchors, sigs, nodes = {}, {}, []; u = 0
-    for y in range(8, h-4, 8):
-        for x in range(8, w-4, 8):
-            anchors[u] = (float(x), float(y)); cls = "Corner" if (x+y) % 2 == 0 else "Blob"
-            sigs[u] = (cls, _t.SimpleNamespace(class_=cls.upper()))
-            nodes.append(_t.SimpleNamespace(x=float(x), y=float(y), activity=0.5, theta=0.2, coh=0.7, scale_index=0, chroma=(0.0, 0.0))); u += 1
-    field = _t.SimpleNamespace(nodes=tuple(nodes), maps={})
-```
-
-### caller `scripts/pc_eval_build_f.py:200-228` (references `load_view`)
-
-```python
-                                    if code_digests is not None
-                                    else _code_digests())))
-
-
-def load_or_build_places(cache_dir: Path, path: Path, label: str,
-                         variant: str, *, size: int,
-                         colour_constancy: Optional[str] = None,
-                         surface_lum_only: bool = True,
-                         descriptor_version: str = "v1") -> PM.PlaceMap:
-    key = _places_cache_key(label, variant, size, colour_constancy,
-                            surface_lum_only, descriptor_version)
-    fp = cache_dir / "maps" / (key + ".json")
-    if fp.exists():
-        return CT.PlaceMap.from_dict(json.loads(fp.read_text("utf-8")))
-    view = frontend.load_view(str(path))
-    pm = PM.build_place_map(
-        str(path), view_id="%s:%s" % (label, variant),
-        object_id="obj/%s" % label, view_input=view,
-        target=PLACE_MIN, colour_constancy=colour_constancy,
-        surface_lum_only=surface_lum_only,
-        descriptor_version=descriptor_version)
-    _json_write(fp, pm.to_dict())
-    return pm
-
-
-def load_or_build_view(cache_dir: Path, path: Path, label: str,
-                       variant: str, *, size: int,
-                       colour_constancy: Optional[str] = None,
-                       surface_lum_only: bool = True,
-```
-
-### caller `scripts/pc_eval_build_f.py:239-267` (references `load_view`)
-
-```python
-    #: survived continuity/perception edits).
-    key = _sha1(dict(label=label, variant=variant, size=size,
-                     edge_graph_mode="hybrid",
-                     colour_constancy=colour_constancy,
-                     surface_lum_only=bool(surface_lum_only),
-                     descriptor_version=descriptor_version,
-                     scales=scales, temps=temps,
-                     code_digests=_code_digests()))
-    fp = cache_dir / "geoms" / (key + ".json")
-    if fp.exists():
-        raw = json.loads(fp.read_text("utf-8"))
-        geoms = {ch: CT.ChannelGeometry.from_dict(raw["channels"][ch])
-                 for ch in CHANNELS}
-        return ViewGraph(pm, geoms)
-    view = frontend.load_view(str(path))
-    geoms = CON.build_channel_geometries(
-        pm, str(path), edge_graph_mode="hybrid", view_fields=view.fields)
-    _json_write(fp, {"channels": {ch: geoms[ch].to_dict()
-                                  for ch in CHANNELS}})
-    return ViewGraph(pm, geoms)
-
-
-def _apply_fit(fit: Dict[str, Any]) -> CAL.CalibratedLLRProfile:
-    scales = fit.get("scales", fit.get("READOUT_SCALES"))
-    temps = fit.get("temps", fit.get("READOUT_TEMPERATURE"))
-    for ch in CHANNELS:
-        floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
-        vals = []
-        for k, raw in enumerate(scales[ch]):
-```
-
-### caller `scripts/pc_eval_build_h.py:220-248` (references `load_view`)
-
-```python
-    if load_size is not None:
-        #: [Build P] resized pixels are different evidence: the key
-        #: must distinguish them (omitted when None so historical
-        #: cache keys -- and ETH-80 behaviour -- are untouched).
-        _d["load_size"] = int(load_size)
-    return _sha1(_d)
-
-
-def load_or_build_places(cache_dir: Path, path: Path, label: str,
-                         variant: str, *, size: int,
-                         colour_constancy: Optional[str] = None,
-                         surface_lum_only: bool = True,
-                         descriptor_version: str = "v1",
-                         load_size: Optional[int] = None) -> PM.PlaceMap:
-    #: [Build P] `load_size` (opt-in): resize pixels at load_view
-    #: time.  Default None = historical native-res path, so ETH-80
-    #: eval callers stay bit-identical; the CO3D adapter passes
-    #: load_size=size to bound native-res memory.
-    key = _places_cache_key(label, variant, size, colour_constancy,
-                            surface_lum_only, descriptor_version,
-                            load_size=load_size)
-    fp = cache_dir / "maps" / (key + ".json")
-    if fp.exists():
-        return CT.PlaceMap.from_dict(json.loads(fp.read_text("utf-8")))
-    view = frontend.load_view(str(path), size=load_size)
-    pm = PM.build_place_map(
-        str(path), view_id="%s:%s" % (label, variant),
-        object_id="obj/%s" % label, view_input=view,
-        target=PLACE_MIN, colour_constancy=colour_constancy,
-```
-
-### caller `scripts/pc_eval_build_h.py:274-302` (references `load_view`)
-
-```python
-               colour_constancy=colour_constancy,
-               surface_lum_only=bool(surface_lum_only),
-               descriptor_version=descriptor_version,
-               scales=scales, temps=temps,
-               code_digests=_code_digests())
-    if load_size is not None:
-        _gd["load_size"] = int(load_size)
-    key = _sha1(_gd)
-    fp = cache_dir / "geoms" / (key + ".json")
-    if fp.exists():
-        raw = json.loads(fp.read_text("utf-8"))
-        geoms = {ch: CT.ChannelGeometry.from_dict(raw["channels"][ch])
-                 for ch in CHANNELS}
-        return ViewGraph(pm, geoms)
-    view = frontend.load_view(str(path), size=load_size)
-    geoms = CON.build_channel_geometries(
-        pm, str(path), edge_graph_mode="hybrid", view_fields=view.fields)
-    _json_write(fp, {"channels": {ch: geoms[ch].to_dict()
-                                  for ch in CHANNELS}})
-    return ViewGraph(pm, geoms)
-
-
-def _apply_fit(fit: Dict[str, Any]) -> CAL.CalibratedLLRProfile:
-    scales = fit.get("scales", fit.get("READOUT_SCALES"))
-    temps = fit.get("temps", fit.get("READOUT_TEMPERATURE"))
-    for ch in CHANNELS:
-        floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
-        vals = []
-        for k, raw in enumerate(scales[ch]):
-```
-
-### caller `scripts/pc_eval_build_i.py:557-585` (references `load_view`)
-
-```python
-        with Image.open(src_path) as im:
-            arr = np.asarray(im.convert("RGB"))
-        B = arr.shape[0] // 4
-        blocks = [arr[i * B:(i + 1) * B, j * B:(j + 1) * B].copy()
-                  for i in range(4) for j in range(4)]
-        perm16 = rng.permutation(16)
-        arr2 = np.zeros_like(arr)
-        for dst, src_i in enumerate(perm16):
-            dy, dx = divmod(int(dst), 4)
-            arr2[dy * B:(dy + 1) * B, dx * B:(dx + 1) * B] = blocks[src_i]
-        perm_path = cache_dir / "images" / (
-            "eth_%s_%s_patchperm_128x128.png" % (cat, folder.name))
-        Image.fromarray(arr2).save(perm_path)
-        import fixed_features.frontend as FE
-        view = FE.load_view(str(perm_path))
-        pm_img = PM.build_place_map(
-            str(perm_path), view_id="%s:patchperm" % label,
-            object_id="obj/%s" % label, view_input=view,
-            target=PLACE_MIN, descriptor_version="v1",  # [Part 3] was "v2"
-            surface_lum_only=True)
-        pm_base = H.load_or_build_places(cache_dir, src_path, label,
-                                         "base", size=128,
-                                         descriptor_version="v1")  # [Part 3] was "v2"
-        entry = dict(label=label,
-                     bag=float(EV.bag_score(pm_base, pm_img)))
-        try:
-            res = COR.match_pair(pm_base, pm_img)
-        except Exception as exc:
-            entry.update(verify_accepted=False,
-```
-
-### caller `scripts/pc_eval_video.py:381-409` (references `load_view`)
-
-```python
-    X = Vt[-1]
-    if abs(X[3]) < 1e-12:
-        return None
-    return X[:3] / X[3]
-
-
-def _raw_place_maps(frames_sub, tag, tmp_root):
-    """Full place maps for the enrollment subset (deterministic ids)."""
-    d = Path(tmp_root) / f"{tag}_raw"
-    d.mkdir(parents=True, exist_ok=True)
-    pms, views = [], []
-    for i, fr in enumerate(frames_sub):
-        pth = d / f"raw{i}.png"
-        Image.fromarray(fr).save(pth)
-        view = frontend.load_view(str(pth))
-        pm = build_place_map(str(pth), view_id=f"{tag}:raw{i}", object_id=tag,
-                             descriptor_version="v1", view_input=view)  # [Part 3] was "v2"
-        pms.append(pm); views.append(view)
-    return pms, views
-
-
-def enroll_lifted(frames_sub, tag, tmp_root, R_list, Ps_sub=None,
-                  ring_dist=None, ring_focal=None, bsign=1.0,
-                  sigma_px=1.0, min_sin=0.15):
-    """Enroll frame0 with REAL orbit_depth depths fused into frame0.
-
-    Observations: direct pairs (0,j) + sequential pairs (i,i+1)
-    reframed to frame0 (bundle3d.reframe_depth) with identity chained
-    via match_pair alignments, fused with fuse_chained_points.
-```
-
-### caller `scripts/pc_eval_video.py:658-686` (references `load_view`)
-
-```python
-                              sigma_z=float(abs(b_t) * float(d.sigma_z)),
-                              rigidity_err=float(d.rigidity_err or 0.0),
-                              observable=True, reason="ok",
-                              frame_view_id=pm_prev.view_id))
-    diag["n_observable"] = len(out)
-    return out, diag
-
-
-def enroll(frames, tag, tmp_root):  # [Commit G2/F29] coverage_fill param removed (sole path)
-    """Stored object from frame 0 (no depth lift: observable_z False)."""
-    d = Path(tmp_root) / tag
-    d.mkdir(parents=True, exist_ok=True)
-    p0 = d / "frame0.png"
-    Image.fromarray(frames[0]).save(p0)
-    view = frontend.load_view(str(p0))
-    pm0 = build_place_map(str(p0), view_id="stored:0", object_id=tag,
-                          descriptor_version="v1", view_input=view)  # [Part 3] was "v2"
-    geoms0 = build_channel_geometries(pm0, str(p0), view_fields=view.fields)
-    stored = StoredObject(tag, (ViewGraph(pm0, geoms0),))
-    return stored, view
-
-
-def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
-                 seed=0, bg_disp_px=1.0, verbose=True, geom=None,
-                 extra_frames=None, extra_tag=None, lift_idx=(0, 1, 2, 3),
-                 causal=False):
-    from collections import Counter
-    diag = {"verify": [], "channels": [], "deform": []}
-    _vs, _cu, _dg = R.Stage1Runner._verify_staged, R._unified_channel_sum, DeformGraph.step
-```
-
-### caller `channels_placemap/continuity.py:339-367` (references `ViewFields`)
-
-```python
-                        int(math.ceil(JOINT_VALID_MIN_FRAC * d2.size)))
-            if int(_joint.sum()) < _need:
-                return 0.0
-            d2 = d2[_joint]
-    t = float(temp)
-    if kernel_mode == "legacy":
-        return float(math.exp(-float(np.mean(d2)) / t))
-    return float(np.mean(np.exp(-d2 / t)))
-
-
-def build_channel_geometries(pm: PlaceMap, path: str, *,
-                             top_k: int = TOP_K,
-                             kernel_mode: str = KERNEL_MODE,
-                             edge_graph_mode: str = "hybrid",
-                             view_fields: Optional[frontend.ViewFields] = None
-                             ) -> Dict[str, ChannelGeometry]:
-    """The four typed continuity graphs for one view.
-
-    [Part 4] ``emit_mode="top2"`` DELETED: each source Place keeps its
-    ``top_k`` strongest edges (``"hard"`` sole path; the top-2-per-kind
-    variant was never passed by the runner and only densified graphs).
-    ``kernel_mode`` (default ``per_dim``) selects the agreement kernel.
-    ``edge_graph_mode`` (default ``"hybrid"``): dense local spatial
-    neighbours (LOCAL_K) plus sparse typed long-range links to feature-similar
-    Places (LONG_RANGE_K); ``"all_pairs"`` scans every pair O(n^2) and
-    ``"knn"`` restricts candidates to k=8 nearest spatial neighbors.
-    [Part 4] STRUCTURE typing, additive-first BOUNDARY cue order and
-    the local colour-step threshold are the SOLE path (the opt-in
-    params and legacy fallbacks were deleted): typed STRUCTURE
-```
-
-### caller `channels_placemap/placemap.py:1-19` (references `load_view`)
-
-```python
-"""[M70 / Item 2] The master Place map: one shared map per view.
-
-Salient landmarks (corners / junctions / blobs / peaks) plus non-redundant
-sampling over the view's ACTIVE perception and dense-contrast structure --
-``frontend.load_view`` graph anchors and ``dense_field`` nodes, never a
-background-only scan and never an external mask.  Local patch support is
-``SUPPORT_FRAC`` (12.5%, spec 10-15%) of the perception-derived active object
-extent, pooled as polar rings x angular sectors in each Place's DIRECTED frame.
-
-Frame provenance (Directed Frame Rule): ``frame_angle`` and ``theta`` are the
-outward radial vector from the perception-derived centroid -- a directed axis
-by construction, canonical [0, 2*pi).  Two frame modes are selectable:
-``frame_mode="radial"`` (default, shipped behaviour) and
-``frame_mode="polarity_gated"`` (opt-in ablation: gradient polarity wins at
-EVERY radius when the local structure coherence clears the floor).
-
-Fovea hook (M70 v2 / section 7): ``region=(cx, cy, extent)`` restricts the
-active anchor population (and therefore ``object_frame``) to a disk of
-radius ``extent / 2`` around ``(cx, cy)``. ``region=None`` uses the full view.
-```
-
-### caller `channels_placemap/placemap.py:71-99` (references `ViewInput`)
-
-```python
-
-
-def build_place_map(path: str, *, view_id: str, object_id: str,
-                    target: int = PLACE_TARGET,
-                    region: Optional[Sequence[float]] = None,
-                    pool_mode: str = "area",
-                    frame_mode: str = "radial",
-                    boundary_orient_mode: str = "hist8_soft",
-                    boundary_flag_mode: str = "soft",
-                                        colour_constancy: Optional[str] = None,
-                    surface_lum_only: bool = True,
-                    frame_source: str = "anchors",
-                    structure_mode: str = "canonical_moments",
-                    descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
-                    view_input: Optional[frontend.ViewInput] = None,
-                    support_radius: Optional[float] = None,
-                    interior_map: Optional[np.ndarray] = None,
-                    # [Commit D/F17+F24] tracked-lane inputs (fresh builds
-                    # leave both None -> bit-identical legacy behaviour):
-                    prev_uniform_border: Optional[bool] = None,
-                    frame_prior=None) -> PlaceMap:
-    """One view image -> its shared Place map + four-slot readouts.
-
-    Sources are strictly
-    ``frontend.load_view``: graph anchors, signatures and dense measurements,
-    with no masks. A caller may supply that snapshot as ``view_input``.
-
-    Readout and region options:
-    * ``region`` -- fovea ROI ``(cx, cy, extent)``; only anchors inside it
-```
-
-### caller `channels_placemap/placemap.py:147-175` (references `load_view`)
-
-```python
-    if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
-        raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
-    #: [Part 3] v1 keeps the historical explicit default "none"
-    #: (the v2 border_illuminant default died with the v2 descriptor).
-    #: [1B.2 aligned photometry] ONE default policy for m70 COLOUR
-    #: and the v3 basis (_view_precompute): border-illuminant
-    #: correction whenever the shared uniform-border gate supports
-    #: it, raw Lab otherwise.  (Was "none" here vs unconditional
-    #: correction in v3 -- the same frame measured under two
-    #: photometries depending on the consumer.)
-    if colour_constancy is None:
-        colour_constancy = "border_illuminant"
-    if colour_constancy not in COLOUR_CONSTANCY_MODES:
-        raise ValueError("unknown colour_constancy %r" % (colour_constancy,))
-    view = frontend.load_view(path) if view_input is None else view_input
-    img, field, g = view.fields.image, view.fields.dense, view.graph
-    nodes = getattr(field, "nodes", ())
-    maps = dict(getattr(field, "maps", {}) or {})
-
-    # --- active structure (the ONLY populations anchors/coverage read) -------
-    anchors_u = getattr(g.subgraph, "anchor_of_node", {}) or {}
-    gids = sorted(int(u) for u in anchors_u)
-    graph_pts = np.asarray([(float(anchors_u[u][0]), float(anchors_u[u][1]))
-                            for u in gids], dtype=np.float64)
-    #: [v2.2] READ-ONLY side-car: positions of higher-tier detections that
-    #: are present in the graph/node_positions but have no anchor_of_node entry
-    #: (border ownership, contour peaks, corners, junctions, end-stopped,
-    #: colour/texture boundaries, region shape).  anchor_of_node is untouched.
-    _sc_ids, _sc_pts = _sidecar_positions(g)
-```
-
-### caller `channels_placemap/placemap_frame.py:5-33` (references `_rgb01`)
-
-```python
-(The b2_proposers frame-exclusion lives in build_place_map, which
-stays in the placemap.py facade.)
-"""
-from __future__ import annotations
-
-import math
-from typing import Any, Dict, List, Optional, Sequence, Tuple
-
-import numpy as np
-
-import fixed_features.frontend as frontend
-import contracts.contracts as CT
-from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
-from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _rgb01, _illuminant_valid_mask, _uniform_border_stats, _border_inlier_frac, _border_mask
-from channels_placemap.placemap_readouts import _sample
-#: [Commit G2/F31] public in_region lives in geometry.py (alias kept)
-from channels_placemap.geometry import in_region as _in_region
-
-
-def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
-                      ) -> Tuple[np.ndarray, bool]:
-    """Return ``(weight_map, uniform_border)`` for one RGB view.
-
-    The backdrop colour is the per-channel Lab median of the frame border.
-    The border must be UNIFORM (>= 90% of its pixels within 16 delta-E of that
-    median) before any background colour is trusted.  On a uniform border the
-    map is a soft ramp in [0, 1] on Lab distance from the backdrop: 0 = the
-    backdrop itself, 1 = clearly different (figure/interior).  On a cluttered
-```
-
-### caller `channels_placemap/placemap_frame.py:43-71` (references `srgb_to_linear`)
-
-```python
-    [Commit D/F24] ``prev_uniform`` (tracked lane only): HYSTERESIS --
-    when the border inlier fraction is within +/-0.05 of the 0.90
-    threshold, the previous verdict is kept instead of flip-flopping
-    frame to frame (which toggled colour_constancy + figure weighting
-    on borderline views).  ``None`` (fresh builds) = no hysteresis.
-    """
-    rgb = np.asarray(img)
-    h, w = int(rgb.shape[0]), int(rgb.shape[1])
-    if h < 4 or w < 4:
-        return np.ones((h, w), dtype=np.float64), False
-    L, A, B = _rgb_to_lab(rgb)
-    #: [Remediation R3/F6] SAME measurable-pixel restriction as
-    #: colour_fields' gate fallback: clipped/shadow border pixels
-    #: cannot swing the uniform verdict (one gate per view, F6).
-    from fixed_features.filters import srgb_to_linear as _s2l
-    _valid = _illuminant_valid_mask(_s2l(_rgb01(rgb)))
-    _inl, mL, mA, mB = _border_inlier_frac(L, A, B, _border_mask(h, w),
-                                           valid=_valid)
-    uniform = bool(_inl >= FIGURE_BORDER_INLIER_FRAC)
-    if prev_uniform is not None and abs(_inl - FIGURE_BORDER_INLIER_FRAC) < 0.05:
-        uniform = bool(prev_uniform)
-    if not uniform:
-        return np.ones((h, w), dtype=np.float64), False
-    d = np.sqrt((L - mL) ** 2 + (A - mA) ** 2 + (B - mB) ** 2)
-    p995 = float(np.percentile(d, 99.5)) if d.size else 0.0
-    hi = max(FIGURE_RAMP_MIN_HI, 0.6 * p995)
-    ramp = np.clip((d - FIGURE_RAMP_LO) / max(hi - FIGURE_RAMP_LO, 1e-6),
-                   0.0, 1.0)
-    return ramp, True
 ```

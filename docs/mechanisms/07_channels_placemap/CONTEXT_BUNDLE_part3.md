@@ -1,4 +1,4 @@
-### `channels_placemap/placemap_readouts.py:1-1669`
+### `channels_placemap/placemap_readouts.py:1-1691`
 
 ```python
 """Per-place channel readouts for the place map (extracted Step 3).
@@ -17,6 +17,7 @@ import numpy as np
 import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
+from contracts.registries import ABSENT
 from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
 from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, _snr_valid_mask
 #: [Commit G2/F33] shared Di Zenzo tail (channels_placemap/geometry.py)
@@ -1134,7 +1135,11 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         #: [Commit F/F9] absolute shade-magnitude floor for the
         #: direction slots (was q > 1e-12: pure noise got a
         #: full-length direction on every place).
-        if q >= _shade_floor_eff:
+        #: [E2] strict >: at q == floor the reading abstains
+        #: (slots 30-32), exactly mirroring slot 30's branch above
+        #: and the validity gates below -- previously the boundary
+        #: kept slot 30 valid-at-0.0 and set the direction.
+        if q > _shade_floor_eff:
             surface[n24 + 7] = lx / q
             surface[n24 + 8] = ly / q
 
@@ -1262,11 +1267,12 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         #: [Remediation R4] slot 30 is a shade reading: abstain
         #: whenever no shade field was supplied at all.
         _svalid[n24 + 6] = False
-    elif _shade_q < _shade_floor_eff:
-        #: [D3c] below the calibrated/measured floor the magnitude is
-        #: backdrop noise, not shading: slot 30 abstains with it.
+    elif _shade_q <= _shade_floor_eff:
+        #: [D3c] at/below the calibrated/measured floor the magnitude
+        #: is backdrop noise, not shading: slot 30 abstains with it.
+        #: [E2] <= (boundary abstains; see direction gate above).
         _svalid[n24 + 6] = False
-    if shade_grad is None or _shade_q < _shade_floor_eff:
+    if shade_grad is None or _shade_q <= _shade_floor_eff:
         _svalid[n24 + 7:n24 + 9] = False
 
     _tvalid = np.ones(STRUCTURE_DIM, dtype=bool)
@@ -1445,7 +1451,19 @@ def _graph_flags(g, near_ids: Sequence[int], *,
             counts["termination"] += 1
         if cls == "BORDER_OWNERSHIP":
             q = tuple(getattr(s[1], "quantized", ()) or ())
-            if len(q) >= 2:
+            #: [R5] abstention guard: the emitter writes ABSENT owner
+            #: slots (q[4]/q[5]) exactly when signed == 0.0 (no owner
+            #: side) -- such an emission decodes q[1] to the +0.125
+            #: bin-4 centre with an enclosure-gated strength weight
+            #: (slot 3 bins _z_conf = owner_prob), a fake positive
+            #: vote in the border_own mean.  Skip it entirely (sum
+            #: AND weight), mirroring the vector-slot guard below.
+            #: An ABSENT q[1] (legacy/corrupt) abstains too instead
+            #: of poisoning the mean at ~1e8 scale.  Legacy 4-slot
+            #: signatures carry no owner slots and decode as before.
+            if len(q) >= 2 and float(q[1]) != ABSENT and not (
+                    len(q) >= 6 and (float(q[4]) == ABSENT
+                                     or float(q[5]) == ABSENT)):
                 signed = (float(q[1]) + 0.5) / 8.0 * 2.0 - 1.0
                 strength = ((float(q[3]) + 0.5) / 8.0
                             if len(q) >= 4 else 1.0)
@@ -1454,7 +1472,11 @@ def _graph_flags(g, near_ids: Sequence[int], *,
                 #: [Commit E/F21] owner-direction vector (quantized
                 #: slots [4]/[5], 8-bin signed; absent on legacy
                 #: 4-slot signatures -> contributes nothing).
-                if len(q) >= 6:
+                #: [B3/FF-8] ABSENT owner slots (signed == 0.0: no
+                #: owner side) contribute NOTHING -- neither value nor
+                #: vec_w; decoding the -1e9 sentinel would poison the
+                #: mean by ~1e8 * strength.
+                if len(q) >= 6:  # both present (abstention guard above)
                     counts["bo_vx"] += (((float(q[4]) + 0.5) / 8.0
                                          * 2.0 - 1.0) * strength)
                     counts["bo_vy"] += (((float(q[5]) + 0.5) / 8.0

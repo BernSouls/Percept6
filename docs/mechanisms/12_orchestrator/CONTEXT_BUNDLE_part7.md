@@ -1,3 +1,345 @@
+### `motion_ego_rigidity/deform.py:108-397` — class `DeformGraph`
+
+```python
+class DeformGraph:
+    def __init__(self, projector, sigma_px=1.0, spacing_frac=0.4, k_skin=3, knn=4,
+                 sigma_edge=0.05, sigma_rot=0.1, sigma_move=0.2,
+                 cut=0.25, join=0.08, k_frames=5):
+        self.proj, self.sigma_px = projector, sigma_px
+        self.frac, self.k_skin, self.knn = spacing_frac, k_skin, knn
+        self.se, self.sr, self.sm = sigma_edge, sigma_rot, sigma_move
+        self.cut, self.join, self.k_frames = cut, join, k_frames
+        self.G = None
+
+    def build(self, points):
+        """Start an anchor epoch. Node layout and scales are frozen until the next build."""
+        ids = sorted(points, key=str)
+        X = np.array([points[i] for i in ids], float)
+        if len(X) < 2 or not np.isfinite(X).all():
+            raise ValueError("need >=2 points with real 3D positions")
+        r = np.linalg.norm(X - X.mean(0), axis=1)
+        self.spacing = self.frac * max(r.max(), 1e-9)
+        sel = [int(r.argmax())]
+        d = np.linalg.norm(X - X[sel[0]], axis=1)
+        while d.max() > self.spacing:                 # farthest point sampling
+            sel.append(int(d.argmax()))
+            d = np.minimum(d, np.linalg.norm(X - X[sel[-1]], axis=1))
+        self.G, self.Q = X[sel].copy(), X[sel].copy()
+        self.R = np.tile(np.eye(3), (len(sel), 1, 1))
+        self.rest = dict(zip(ids, X))
+        self.cut_set, self.count = set(), {}
+        self._reskin()
+
+    def add(self, pid, X_cam):
+        """Newborn attaches by CURRENT-frame (Q) distance -- see
+        [Build Q] note: nearest control node a = argmin ||Q - X_cam||
+        in the CURRENT deformed frame; rest position is
+        G[a] + R[a]^T (X - Q[a]).  A new control node is born only
+        if that rest position is > spacing from every existing
+        node.  After a hinge tear (cut_set), a newborn near the
+        tear therefore attaches to whichever side is currently
+        nearest in the camera frame, which need not be its
+        rest-space neighbour; add() before tearing (or accept the
+        camera-frame semantics).  Edge cases verified in
+        tests/test_build_q.py: M == 1 (single control node, no
+        edges) steps/predicts cleanly; len(E) == 0 (all edges cut)
+        degrades to prior-only motion for unsupported nodes.
+        """
+        X = np.asarray(X_cam, float)
+        if self.G is None or not np.isfinite(X).all():
+            raise ValueError("build first; newborns need a real 3D position")
+        a = int(np.linalg.norm(self.Q - X, axis=1).argmin())
+        rest = self.G[a] + self.R[a].T @ (X - self.Q[a])
+        self.rest[pid] = rest
+        if np.linalg.norm(self.G - rest, axis=1).min() > self.spacing:
+            self.G = np.vstack([self.G, rest])
+            self.Q = np.vstack([self.Q, X])
+            self.R = np.concatenate([self.R, self.R[a:a + 1]])
+        self._reskin()
+
+    def remove(self, ids):
+        for p in ids:
+            self.rest.pop(p, None)
+        self._reskin()
+
+    def predict(self, R, t):
+        self.Q = self.Q @ R.T + t
+        self.R = R @ self.R
+
+    def cut_by_labels(self, labels):
+        """[L15a] Instant, label-driven cuts.  ``labels`` maps track
+        id -> split label (e.g. 0/1 from a confirmed rigidity split).
+        Each labeled track votes for its primary control node
+        ``I[n, 0]`` (fallback: its highest-W skin entry when that
+        weight is zero).  [L15a audit fix] a node that received
+        ZERO primary votes additionally collects fallback votes
+        from labeled tracks whose skin weight ``W[n, k] > 0.1`` at
+        that node -- primary voters are never diluted.  A node's
+        label is the STRICT majority of its votes; a 50/50 node
+        (or a still-voteless node) abstains.
+        Every candidate edge whose endpoints carry differing strict
+        labels joins ``cut_set`` immediately (counters reset to 0)
+        and ``_reskin()`` runs once if anything was added.  The
+        strain-hysteresis join path in :meth:`step` is untouched:
+        a cut added here rejoins only through that same hysteresis.
+
+        Returns the number of edges NEWLY added to ``cut_set``
+        (0 when the graph is unbuilt/degenerate or labels empty).
+        """
+        if self.G is None or len(self.G) <= 1 or not labels:
+            return 0
+        ids = getattr(self, "ids", None)
+        if not ids:
+            return 0
+        votes = {}
+        for n, pid in enumerate(ids):
+            if pid not in labels:
+                continue
+            wrow = self.W[n]
+            if float(wrow[0]) > 0.0:
+                node = int(self.I[n, 0])
+            else:
+                # Highest-W fallback among this track's skin entries.
+                if not np.isfinite(wrow).any() or float(wrow.max()) <= 0.0:
+                    continue
+                node = int(self.I[n, int(np.argmax(wrow))])
+            if not (0 <= node < len(self.G)):
+                continue
+            votes.setdefault(node, {}).setdefault(
+                labels[pid], 0)
+            votes[node][labels[pid]] += 1
+        # [L15a audit fix] fallback votes for voteless nodes only:
+        # strong skin entries (W > 0.1) of labeled tracks whose
+        # primary node is elsewhere still evidence this node's
+        # allegiance, without diluting nodes that have primaries.
+        # (The primary-voted set is snapshotted first: fallback
+        # votes accumulate into `votes` itself.)
+        _primary_nodes = set(votes)
+        for n, pid in enumerate(ids):
+            if pid not in labels:
+                continue
+            wrow = self.W[n]
+            for k in range(wrow.shape[0]):
+                if float(wrow[k]) <= 0.1:
+                    continue
+                node = int(self.I[n, k])
+                if not (0 <= node < len(self.G)) \
+                        or node in _primary_nodes:
+                    continue
+                votes.setdefault(node, {}).setdefault(
+                    labels[pid], 0)
+                votes[node][labels[pid]] += 1
+        node_label = {}
+        for node, counts in votes.items():
+            total = sum(counts.values())
+            lab, cnt = max(counts.items(), key=lambda kv: kv[1])
+            if cnt * 2 > total:      # strict majority; 50/50 abstains
+                node_label[node] = lab
+        added = 0
+        for e in self._pairs():
+            i, j = e
+            if i not in node_label or j not in node_label:
+                continue
+            if node_label[i] == node_label[j]:
+                continue
+            self.count[e] = 0
+            if e not in self.cut_set:
+                self.cut_set.add(e)
+                added += 1
+        if added:
+            self._reskin()
+        return added
+
+    def _pairs(self):
+        """Candidate edges: kNN in REST space."""
+        M = len(self.G)
+        d = np.linalg.norm(self.G[:, None] - self.G[None], axis=2)
+        nb = np.argsort(d, axis=1)[:, 1:self.knn + 1]
+        return sorted({tuple(sorted((a, int(b)))) for a in range(M) for b in nb[a]})
+
+    def _edges(self):
+        return np.array([e for e in self._pairs() if e not in self.cut_set], int).reshape(-1, 2)
+
+    def _reskin(self):
+        M, E = len(self.G), self._edges()
+        A = coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(M, M))
+        label = connected_components(A, directed=False)[1]
+        self.ids = list(self.rest)
+        K = min(self.k_skin, M)
+        self.I = np.zeros((len(self.ids), K), int)
+        self.W = np.zeros((len(self.ids), K))
+        for n, pid in enumerate(self.ids):
+            d = np.linalg.norm(self.G - self.rest[pid], axis=1)
+            comp = np.flatnonzero(label == label[d.argmin()])
+            near = comp[np.argsort(d[comp])][:K]
+            w = np.exp(-(d[near] / self.spacing) ** 2) + 1e-12
+            self.I[n, :len(near)] = near
+            self.W[n, :len(near)] = w / w.sum()
+
+    def _points(self, R, Q, rows):
+        X = np.array([self.rest[self.ids[n]] for n in rows]).reshape(-1, 3)
+        I = self.I[rows]
+        Y = np.einsum("nkij,nkj->nki", R[I], X[:, None] - self.G[I]) + Q[I]
+        return (Y * self.W[rows][..., None]).sum(1)
+
+    def positions(self):
+        rows = np.arange(len(self.ids))
+        return dict(zip(self.ids, self._points(self.R, self.Q, rows)))
+
+    def step(self, obs, aniso_meta=None):
+        """obs: {id: (uv, weight)}. Returns (positions, info).
+
+        [L11; Part 4 sole path] ``aniso_meta`` maps track id ->
+        ``(theta, var_across, var_along, dim)`` (see
+        :func:`_aniso_params`).  When metadata is supplied the
+        per-observation data residual is projected onto the
+        keypoint's (normal, tangent) axes and scaled by
+        ``(sigma_n, sigma_t)`` -- still exactly 2 residual rows per
+        observation, so the sparsity pattern ``S`` below is unchanged.
+        Missing/invalid metadata falls back to the isotropic row for
+        that observation.  (The ``enable_anisotropic_kp`` flag is
+        deleted; meta presence is the switch.)"""
+        # [p6ext audit] the weight must be finite too: an inf/nan
+        # weight passed `> 0` and poisoned the sqrt-weighted solve.
+        o = np.array([n for n, p in enumerate(self.ids) if p in obs and obs[p][1] > 0
+                      and np.isfinite(obs[p][1])
+                      and np.isfinite(obs[p][0]).all()], int)
+        if len(o) == 0:
+            return self.positions(), dict(n_obs=0, prior_driven_frac=1.0)
+        uv = np.array([obs[self.ids[n]][0] for n in o], float)
+        sw = np.sqrt([obs[self.ids[n]][1] for n in o])[:, None]
+        M, G, Q0, R0 = len(self.G), self.G, self.Q.copy(), self.R.copy()
+        E = self._edges()
+        a, b = E[:, 0], E[:, 1]
+        length = np.maximum(np.linalg.norm(G[a] - G[b], axis=1), 1e-9)
+
+        def unpack(x):
+            x = x.reshape(M, 6)
+            return Rotation.from_rotvec(x[:, :3]).as_matrix() @ R0, Q0 + x[:, 3:], x
+
+        def arap(R, Q, i, j):
+            return np.einsum("eij,ej->ei", R[i], G[j] - G[i]) - (Q[j] - Q[i])
+
+        # [L11] per-observation anisotropy params (None = isotropic row).
+        _aniso = [None] * len(o)
+        if aniso_meta:  # [Part 4] meta presence is the switch
+            for r, n in enumerate(o):
+                _aniso[r] = _aniso_params(aniso_meta.get(self.ids[n]),
+                                          self.sigma_px)
+        _use_aniso = any(p is not None for p in _aniso)
+
+        def residual(x):
+            R, Q, d = unpack(x)
+            _res = self.proj.project(self._points(R, Q, o)) - uv
+            if _use_aniso:
+                _data = np.empty_like(_res)
+                for r, _p in enumerate(_aniso):
+                    _w = float(sw[r, 0])
+                    if _p is None:
+                        _data[r] = _res[r] * _w / self.sigma_px
+                    else:
+                        (_nx, _ny), (_tx, _ty), _sn, _st = _p
+                        _data[r, 0] = (_res[r, 0] * _nx
+                                       + _res[r, 1] * _ny) * _w / _sn
+                        _data[r, 1] = (_res[r, 0] * _tx
+                                       + _res[r, 1] * _ty) * _w / _st
+                out = [_data.ravel()]
+            else:
+                out = [(_res * sw / self.sigma_px).ravel()]
+            if len(E):
+                s = (self.se * length)[:, None]
+                rot = Rotation.from_matrix(R[a].transpose(0, 2, 1) @ R[b]).as_rotvec()
+                out.append(np.hstack([arap(R, Q, a, b) / s, arap(R, Q, b, a) / s,
+                                      rot / self.sr]).ravel())
+            out.append(np.hstack([d[:, :3] / self.sr, d[:, 3:] / (self.sm * self.spacing)]).ravel())
+            return np.concatenate(out)
+
+        S = lil_matrix((2 * len(o) + 9 * len(E) + 6 * M, 6 * M), dtype=int)
+        for r, n in enumerate(o):
+            for q in self.I[n][self.W[n] > 0]:
+                S[2 * r:2 * r + 2, 6 * q:6 * q + 6] = 1
+        base = 2 * len(o)
+        for r, e in enumerate(E):
+            for q in e:
+                S[base + 9 * r:base + 9 * r + 9, 6 * q:6 * q + 6] = 1
+        base += 9 * len(E)
+        for q in range(M):
+            S[base + 6 * q:base + 6 * q + 6, 6 * q:6 * q + 6] = 1
+
+        sol = least_squares(residual, np.zeros(6 * M), jac_sparsity=S, loss="huber",
+                            f_scale=1.5, max_nfev=25)
+        self.R, self.Q, _ = unpack(sol.x)
+
+        support = np.zeros(M, int)
+        for n in o:
+            support[self.I[n][self.W[n] > 0.1]] += 1
+        changed = False
+        for e in self._pairs():
+            i, j = e
+            if not (support[i] and support[j]):
+                continue                                  # unobserved: counter frozen
+            ln = max(np.linalg.norm(G[i] - G[j]), 1e-9)
+            strain = max(np.linalg.norm(arap(self.R, self.Q, [i], [j])),
+                         np.linalg.norm(arap(self.R, self.Q, [j], [i]))) / ln
+            flip = strain < self.join if e in self.cut_set else strain > self.cut
+            self.count[e] = self.count.get(e, 0) + 1 if flip else 0
+            if self.count[e] >= self.k_frames:
+                self.cut_set ^= {e}
+                self.count[e] = 0
+                changed = True
+        if changed:
+            self._reskin()
+        return self.positions(), dict(n_obs=len(o),
+                                      prior_driven_frac=float((support < 3).mean()))
+```
+
+### `motion_ego_rigidity/deform.py:82-105` — def `fit_similarity_2d`
+
+```python
+def fit_similarity_2d(src, dst, w=None):
+    """dst ~ s R src + t, or None if degenerate."""
+    src, dst = np.asarray(src, float), np.asarray(dst, float)
+    w = np.ones(len(src)) if w is None else np.asarray(w, float)
+    if len(src) < 2 or w.sum() <= 0:
+        return None
+    w = w / w.sum()
+    a, b = w @ src, w @ dst
+    X, Y = src - a, dst - b
+    var = w @ (X ** 2).sum(1)
+    if var < 1e-12:
+        return None
+    # [Build Z9.5 F19] degenerate collapsed dst (all points equal)
+    # carries no similarity: s would be 0 and every prediction
+    # collapses onto the dst centroid, poisoning pred_xy.
+    if float((Y ** 2).sum()) < 1e-12:
+        return None
+    U, S, Vt = np.linalg.svd((Y * w[:, None]).T @ X)
+    D = np.diag([1.0, np.sign(np.linalg.det(U @ Vt))])
+    R = U @ D @ Vt
+    s = np.trace(np.diag(S) @ D) / var
+    if not np.isfinite(s) or float(s) <= 1e-6:
+        return None
+    return s, R, b - s * R @ a
+```
+
+### `motion_ego_rigidity/ego.py:56-60` — class `EgoRegime`
+
+```python
+class EgoRegime(Enum):
+    STATIC = 1
+    PLANAR_2D = 2
+    TRANSLATION_PARALLAX = 3
+    UNOBSERVABLE = 4
+```
+
+### `motion_ego_rigidity/ego.py:6-8` — def `_spread`
+
+```python
+def _spread(p, wh, grid=3, cells=4):
+    c = np.clip((p / np.asarray(wh) * grid).astype(int), 0, grid - 1)
+    return len({tuple(x) for x in c}) >= cells
+```
+
 ### `motion_ego_rigidity/ego.py:153-223` — def `classify_ego_regime`
 
 ```python
@@ -2033,329 +2375,4 @@ def readout_matrices(pm, surface_lum_only=True):
                 m[i, :k] = v[:k]
         mats[ch] = m
     #: [Remediation R3/F10] flags derived from the REAL BOUNDARY
-```
-
-### caller `scripts/inspect_channels.py:171-199` (references `Stage1Runner`)
-
-```python
-            continue
-        counts[ch] = dict(Counter(e.kind for e in g.edges))
-        lst = []
-        for e in g.edges:
-            if e.a in idx_of and e.b in idx_of:
-                lst.append((idx_of[e.a], idx_of[e.b], e.kind, float(e.weight)))
-        out[ch] = lst
-    return out, counts
-
-
-def run_capture(tag, frames, targets, tmp_root, z5=False):
-    """Z4 closed-loop run; lightweight capture every frame, rich at targets."""
-    import pc_eval_video as PEV
-    from motion_ego_rigidity.accumulate import Evidence
-    from orchestrator.runner import Stage1Runner
-    _enr = {}  # [Commit G2/F29] coverage_fill kwarg removed (sole path)
-    stored, view0 = PEV.enroll(frames, tag, tmp_root, **_enr)
-    _z5kw = {}  # [Part 4] Z5 sole path
-    r = Stage1Runner(
-        [stored], llr_profile=PEV.harness_profile(),
-        enable_ego_gate=True, enable_rigidity_2d=True,
-        allow_ordinal_depth_edges=True, enable_top_down_feedback=True, **_z5kw)
-    r.controller.ports.accumulate_2d = Evidence(r._score)
-    tr = PEV.LKTracks()
-    tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
-    tmax = min(max(targets) + 1, len(frames) - 1)
-    caps = {}
-    for t in range(tmax + 1):
-        fr = frames[t]
-```
-
-### caller `scripts/inspect_memory.py:51-79` (references `Stage1Runner`)
-
-```python
-from PIL import Image
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import matplotlib  # noqa: E402
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.collections import LineCollection  # noqa: E402
-from matplotlib.patches import FancyArrowPatch, Polygon, Rectangle  # noqa: E402
-
-import pc_eval_video as PEV  # noqa: E402
-from motion_ego_rigidity.accumulate import Evidence
-from orchestrator.runner import Stage1Runner
-
-try:
-    from scipy.spatial import ConvexHull
-except Exception:  # pragma: no cover
-    ConvexHull = None
-
-DPI_FULL = 150
-CUE_COLORS = {"motion_parallax": "#4db8ff", "occlusion": "#ffb84d",
-              "texture_gradient": "#7dff6a"}
-COMP_COLORS = ["#ff6b6b", "#4db8ff", "#ffd166", "#7dff6a", "#c792ff",
-               "#ff9f43", "#54a0ff", "#5f27cd"]
-
-
-# ---------------------------------------------------------------- helpers
-```
-
-### caller `scripts/inspect_memory.py:1618-1646` (references `Stage1Runner`)
-
-```python
-        raise SystemExit(f"no frames decoded from {args.video}")
-    print(f"[{tag}] decoded {len(frames)} strided frames (file total {total_read})",
-          flush=True)
-    tmp_root = tempfile.mkdtemp(prefix="xray_")
-    _z5_enroll = {}  # [Commit G2/F29] coverage_fill kwarg removed (sole path)
-    stored, view0 = PEV.enroll(frames, tag, tmp_root, **_z5_enroll)
-    static = _extract_static(view0)
-    print(f"[{tag}] dense maps: {sorted(static['maps'])}; graph nodes="
-          f"{static['graph_n_nodes']} edges={len(static['graph_edges'])}", flush=True)
-    # exact closed_loop_on setup (ex-pc_eval_cues_video.py)
-    z4_kw = {}
-    if args.enable_z4 or args.enable_z5:
-        z4_kw = dict()
-    # [Part 4] enable_z5_fixes removed: Z5 bundle is unconditional.
-    runner = Stage1Runner(
-        [stored], llr_profile=PEV.harness_profile(),
-        enable_ego_gate=True, enable_rigidity_2d=True,
-        allow_ordinal_depth_edges=True, enable_top_down_feedback=True,
-        **z4_kw)
-    evidence2d = Evidence(runner._score)
-    runner.controller.ports.accumulate_2d = evidence2d
-    tracker = PEV.LKTracks()
-    tracker.seed_from_graph(view0.graph.subgraph.anchor_of_node)
-    grays = [PEV._track_gray(f) for f in frames]
-    tracks_by_t = [None] * len(frames)
-    for t in range(1, len(frames)):
-        tracks_by_t[t] = tracker.step(grays[t - 1], grays[t])
-
-    snaps, crashes = [], 0
-```
-
-### caller `scripts/make_traces_z8b.py:28-56` (references `Stage1Runner`)
-
-```python
-    if snap is not None:
-        SNAPS.setdefault(T['t'], []).append(snap)
-    return snap
-R.try_snapshot = _try_wrap
-
-WINDOWS = {'cat1': 59, 'cat5': 245, 'cat3': 101, 'white': 121}
-PATHS = {'cat1': 'cat1.mov', 'cat5': 'cat5.mov', 'cat3': 'cat3.mov',
-         'white': 'zds_32c2f85789855cc883a8483279c75f99.mp4'}
-
-def run(tag):
-    frames = load_frames(PATHS[tag], stride=1, width=128)
-    tmax = min(WINDOWS[tag], len(frames))
-    tmp = tempfile.mkdtemp(prefix=f'z8af_trace_{tag}_')
-    stored, view0 = PEV.enroll(frames, tag, tmp, )
-    from orchestrator.runner import Stage1Runner
-    r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
-                     enable_ego_gate=True, enable_rigidity_2d=True,
-                     allow_ordinal_depth_edges=True,
-                     enable_top_down_feedback=True,
-                     # [Build Z9 Part 0.1] production default: L10
-                     )  # [Part 4] L10 ego exclusion unconditional
-    r.controller.ports.accumulate_2d = Evidence(r._score)
-    tr = PEV.LKTracks(); tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
-    figs, verdicts, freeze_log, places_log = {}, {}, {}, {}
-    SNAPS.clear()
-    crashes = 0; t0 = time.time()
-    for t in range(tmax):
-        T['t'] = t
-        fr = frames[t]
-```
-
-### caller `scripts/make_traces_z95.py:1-28` (references `greedy_place_assignment`)
-
-```python
-"""[Phase A2] Z9.5 scoreboard trace generator (reconstructed protocol).
-
-Modeled on scripts/make_traces_z8b.py (identical runner flags,
-windows, enrollment, LK/bg-fg split) with the Z9.5 stage variants:
-  unp   unprompted (fg_mask=None)                      -> unp_{tag}.pkl
-  pro   prompted: corrected GT mask (nearest sampled GT
-        frame, docs/verification/iou_masks/<tag>/) as fg_mask
-        from t0 until slot-0 freeze (bank non-empty),
-        cap 60 frames, then unprompted                -> pro_{tag}.pkl
-  boff  unprompted with border appearance modes
-        monkeypatched OFF (witness absent)            -> boff_{tag}.pkl
-Env: Z95_TRACE_PREFIX (default /tmp/z95_traces/),
-     ABLATE=F1  legacy many-to-one unbounded nearest-place
-     assignment replacing greedy_place_assignment (F1 site
-     runner.py assignment only; lk prune kept -- see report).
-Usage: python scripts/make_traces_z95.py <mode> <tag> [...]
-"""
-import os
-import pickle
-import sys
-import tempfile
-import time
-import traceback
-
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_REPO = os.path.dirname(_HERE)
-sys.path.insert(0, _REPO)
-sys.path.insert(0, os.path.join(_REPO, 'scripts'))
-```
-
-### caller `scripts/make_traces_z95.py:42-70` (references `greedy_place_assignment`)
-
-```python
-    _fig.border_appearance_modes = lambda *a, **k: None
-
-if ABLATE == 'F1':
-    def _legacy_greedy(pred_pts, anchors, radius):
-        """Pre-F1 assignment: nearest anchor per row, many-to-one,
-        unbounded (radius ignored)."""
-        out = {}
-        if not len(anchors) or not len(pred_pts):
-            return out
-        A = np.asarray(anchors, float)
-        for k, pp in enumerate(pred_pts):
-            d = np.hypot(A[:, 0] - float(pp[0]), A[:, 1] - float(pp[1]))
-            out[k] = int(np.argmin(d))
-        return out
-    R.greedy_place_assignment = _legacy_greedy
-
-T = {'t': -1}
-SNAPS = {}
-_orig_try = R.try_snapshot
-
-
-def _try_wrap(pm, gated, cfg):
-    snap = _orig_try(pm, gated, cfg)
-    if snap is not None:
-        SNAPS.setdefault(T['t'], []).append(snap)
-    return snap
-
-
-R.try_snapshot = _try_wrap
-```
-
-### caller `scripts/make_traces_z95.py:93-121` (references `Stage1Runner`)
-
-```python
-            continue
-        m = cv2.resize(m, (shape[1], shape[0]),
-                       interpolation=cv2.INTER_NEAREST)
-        out[t] = m > 127
-    return out
-
-
-def run(tag):
-    frames = load_frames(PATHS[tag], stride=1, width=128)
-    tmax = min(WINDOWS[tag], len(frames))
-    gt = _gt_masks(tag, frames[0].shape[:2]) if MODE == 'pro' else {}
-    gt_ts = sorted(gt)
-    tmp = tempfile.mkdtemp(prefix=f'z95_trace_{MODE}_{tag}_')
-    stored, view0 = PEV.enroll(frames, tag, tmp, )
-    from orchestrator.runner import Stage1Runner
-    r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
-                     enable_ego_gate=True, enable_rigidity_2d=True,
-                     allow_ordinal_depth_edges=True,
-                     enable_top_down_feedback=True)
-    r.controller.ports.accumulate_2d = Evidence(r._score)
-    tr = PEV.LKTracks()
-    tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
-    figs, verdicts, freeze_log, places_log = {}, {}, {}, {}
-    SNAPS.clear()
-    crashes = 0
-    t0 = time.time()
-    frozen = False
-    for t in range(tmax):
-        T['t'] = t
-```
-
-### caller `scripts/pc_eval_video.py:1-15` (references `Stage1Runner`)
-
-```python
-"""Build T: real-sequence end-to-end driver for p6ext Stage1Runner.
-
-Runs the full stack (L0 ego -> L1 tracked placemap -> L2 Phase A/B ->
-L4 anchor port -> L5 Evidence, plus opt-in Stage-2 rigidity/seam and
-Stage-3 partgraph) over a real image sequence directory and writes a
-diagnostics JSON (per-frame L0-L6a traces + summary counters).
-
-Input honesty contract:
-- Tracks are REAL: pyramidal Lucas-Kanade (OpenCV) seeded from the
-  enrollment graph's anchor nodes, replenished with fresh Shi-Tomasi
-  features (negative ids, never colliding with graph node ids).
-- Background witnesses are REAL static-consensus tracks
-  (displacement <= bg_disp_px after >=2 frames); foreground is the
-  rest.  No GT masks, no GT poses, no GT depths are injected.
-- Depths are None (no depth sensor on these sequences): Stage-2
-```
-
-### caller `scripts/pc_eval_video.py:48-76` (references `Stage1Runner`)
-
-```python
-from PIL import Image
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-import similarity_scoring.calibration as CAL
-import fixed_features.frontend as frontend
-from channels_placemap.placemap import build_place_map
-from similarity_scoring.pipeline import StoredObject
-from similarity_scoring.recognition import ViewGraph
-from channels_placemap.continuity import build_channel_geometries
-from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
-import orchestrator.runner as R
-from orchestrator.runner import Stage1Runner
-from dataclasses import replace as _dc_replace  # noqa: E402
-from types import SimpleNamespace as _NS  # noqa: E402
-import motion_ego_rigidity.dorsal as _DOR
-import geometry_3d.bundle3d as _B3D
-import geometry_3d.camera_adapter as _CA
-from similarity_scoring.correspondence import match_pair as _match_pair
-from similarity_scoring.correspondence import NoCorrespondence as _NoCorr
-
-
-def harness_profile():
-    """Same construction as tests/dense_harness.profile() (the shared
-    synthetic-harness LLR profile), inlined so the driver needs no
-    test-suite imports."""
-    def curve(ch):
-```
-
-### caller `scripts/pc_eval_video.py:672-700` (references `Stage1Runner`)
-
-```python
-    view = frontend.load_view(str(p0))
-    pm0 = build_place_map(str(p0), view_id="stored:0", object_id=tag,
-                          descriptor_version="v1", view_input=view)  # [Part 3] was "v2"
-    geoms0 = build_channel_geometries(pm0, str(p0), view_fields=view.fields)
-    stored = StoredObject(tag, (ViewGraph(pm0, geoms0),))
-    return stored, view
-
-
-def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
-                 seed=0, bg_disp_px=1.0, verbose=True, geom=None,
-                 extra_frames=None, extra_tag=None, lift_idx=(0, 1, 2, 3),
-                 causal=False):
-    from collections import Counter
-    diag = {"verify": [], "channels": [], "deform": []}
-    _vs, _cu, _dg = R.Stage1Runner._verify_staged, R._unified_channel_sum, DeformGraph.step
-
-    def vs_wrap(self, cloud, corr, **kw):
-        r = _vs(self, cloud, corr, **kw)
-        diag["verify"].append({
-            "accepted": bool(r.accepted), "reason": r.reason,
-            "med": (None if r.median_residual_px is None
-                    else float(r.median_residual_px)),
-            "det": (None if r.pose is None else float(r.pose.det)),
-            "do": list(r.depth_order), "fdo": list(r.flipped_depth_order),
-            "nvis": int(r.n_visible), "nvis_m": int(r.n_visible_matched)})
-        return r
-
-    def cu_wrap(by_channel, fuse_channels, curves, combo, weights, conf):
-        s = _cu(by_channel, fuse_channels, curves, combo, weights, conf)
 ```

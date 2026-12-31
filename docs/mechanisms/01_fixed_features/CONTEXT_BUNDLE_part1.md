@@ -1,33 +1,33 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: 2e75ab03573f76ba480b02f2cde24ce7875bdac2  (commit date 2026-12-31)
+HEAD: e38c07160f24d1066402c51550e94b1ab4f33b9d  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
-- `contours_ownership/polar.py` (159 lines)
+- `contours_ownership/polar.py` (172 lines)
 - `fixed_features/__init__.py` (1 lines)
-- `fixed_features/_anchors.py` (203 lines)
-- `fixed_features/base.py` (2629 lines)
-- `fixed_features/build.py` (507 lines)
-- `fixed_features/cache.py` (112 lines)
-- `fixed_features/chain_lens.py` (475 lines)
-- `fixed_features/corner_lens.py` (270 lines)
-- `fixed_features/derived_base.py` (315 lines)
-- `fixed_features/derived_common.py` (1219 lines)
-- `fixed_features/filters.py` (495 lines)
+- `fixed_features/_anchors.py` (199 lines)
+- `fixed_features/base.py` (2620 lines)
+- `fixed_features/build.py` (526 lines)
+- `fixed_features/cache.py` (118 lines)
+- `fixed_features/chain_lens.py` (487 lines)
+- `fixed_features/corner_lens.py` (280 lines)
+- `fixed_features/derived_base.py` (323 lines)
+- `fixed_features/derived_common.py` (1244 lines)
+- `fixed_features/filters.py` (550 lines)
 - `fixed_features/frontend.py` (104 lines)
 - `fixed_features/higher.py` (191 lines)
-- `fixed_features/keypoints.py` (719 lines)
-- `fixed_features/local_difference.py` (685 lines)
+- `fixed_features/keypoints.py` (835 lines)
+- `fixed_features/local_difference.py` (723 lines)
 - `fixed_features/noise_floor.py` (47 lines)
-- `fixed_features/observation.py` (217 lines)
-- `fixed_features/observation_2d.py` (1619 lines)
-- `fixed_features/peak_lens.py` (129 lines)
-- `fixed_features/recipe.py` (33 lines)
-- `fixed_features/rich.py` (1459 lines)
-- `fixed_features/settle.py` (61 lines)
-- `fixed_features/v2.py` (2414 lines)
-- `fixed_features/v4.py` (1787 lines)
+- `fixed_features/observation.py` (232 lines)
+- `fixed_features/observation_2d.py` (1735 lines)
+- `fixed_features/peak_lens.py` (148 lines)
+- `fixed_features/recipe.py` (64 lines)
+- `fixed_features/rich.py` (1469 lines)
+- `fixed_features/settle.py` (78 lines)
+- `fixed_features/v2.py` (2525 lines)
+- `fixed_features/v4.py` (1836 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -185,211 +185,213 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 149: `ext:contracts/_text.py:JUNCTION_ARM_CLUSTER_TOL`
 - block 150: `ext:contracts/_text.py:JUNCTION_COLLINEAR_TOL`
 - block 151: `ext:contracts/_text.py:JUNCTION_FAMILY_SPLIT`
-- block 152: `ext:contracts/_text.py:JUNCTION_SATURATION_ARMS`
-- block 153: `ext:contracts/_text.py:JUNCTION_STAR_TOL`
-- block 154: `ext:contracts/_text.py:KAPPA_CHANNEL_THETA`
-- block 155: `ext:contracts/_text.py:KAPPA_CONTOUR_CONTINUITY`
-- block 156: `ext:contracts/_text.py:KAPPA_C_CHANNEL`
-- block 157: `ext:contracts/_text.py:KAPPA_ILLUSORY_MAX_GAP`
-- block 158: `ext:contracts/_text.py:KAPPA_JUNCTION_RADIUS`
-- block 159: `ext:contracts/_text.py:KAPPA_R_CHANNEL`
-- block 160: `ext:contracts/_text.py:KAPPA_SURROUND_SUPPRESS`
-- block 161: `ext:contracts/_text.py:KP_ANISOTROPY_RATIO`
-- block 162: `ext:contracts/_text.py:KP_GRADED_POPULATION`
-- block 163: `ext:contracts/_text.py:KP_GRADED_SIMILARITY`
-- block 164: `ext:contracts/_text.py:KP_GRADED_VARIANT`
-- block 165: `ext:contracts/_text.py:KP_NOISE_FLOOR_K`
-- block 166: `ext:contracts/_text.py:LENS_ANCHOR_RESOLUTION`
-- block 167: `ext:contracts/_text.py:LENS_AREA_FROM_SHAPE`
-- block 168: `ext:contracts/_text.py:LENS_POOL_NORMALIZE`
-- block 169: `ext:contracts/_text.py:LENS_POOL_PRIOR_MASS`
-- block 170: `ext:contracts/_text.py:LUM_ADAPT_A`
-- block 171: `ext:contracts/_text.py:LUM_ADAPT_FRAC`
-- block 172: `ext:contracts/_text.py:LUM_ADAPT_L0`
-- block 173: `ext:contracts/_text.py:MAX_M_PREV_SIZE`
-- block 174: `ext:contracts/_text.py:MIN_PYRAMID_DIM`
-- block 175: `ext:contracts/_text.py:OBSERVATION_RETINEX_ON_SPARSE`
-- block 176: `ext:contracts/_text.py:ORIENTATION_ANCHOR_FOLLOW_RF_RATIO`
-- block 177: `ext:contracts/_text.py:ORIENTATION_ANCHOR_RF_FRAC`
-- block 178: `ext:contracts/_text.py:ORIENTATION_ANCHOR_WINDOW_FRAC`
-- block 179: `ext:contracts/_text.py:ORIENTATION_ANGLE_RELATION_KAPPA`
-- block 180: `ext:contracts/_text.py:ORIENTATION_ANGLE_RELATION_SIGMA_THETA`
-- block 181: `ext:contracts/_text.py:ORIENTATION_C50`
-- block 182: `ext:contracts/_text.py:ORIENTATION_CONTRAST_BINS`
-- block 183: `ext:contracts/_text.py:ORIENTATION_ELONG_SKIP`
-- block 184: `ext:contracts/_text.py:ORIENTATION_GRADIENT_MIN`
-- block 185: `ext:contracts/_text.py:ORIENTATION_MIN_RESPONSE`
-- block 186: `ext:contracts/_text.py:ORIENTATION_N_CONTRAST`
-- block 187: `ext:contracts/_text.py:ORIENTATION_N_ELONG`
-- block 188: `ext:contracts/_text.py:ORIENTATION_N_THETA`
-- block 189: `ext:contracts/_text.py:ORIENTATION_PHASE_BINS`
-- block 190: `ext:contracts/_text.py:ORIENTATION_PIXEL_ANCHORS`
-- block 191: `ext:contracts/_text.py:ORIENTATION_RICH_MARGINAL_BINS`
-- block 192: `ext:contracts/_text.py:ORIENTATION_SEGMENT_ARC_MAX`
-- block 193: `ext:contracts/_text.py:ORIENTATION_SEGMENT_MAX_PER_REGION`
-- block 194: `ext:contracts/_text.py:ORIENTATION_SEGMENT_MIN_ARC`
-- block 195: `ext:contracts/_text.py:ORIENTATION_SEGMENT_MIN_POLYLINE`
-- block 196: `ext:contracts/_text.py:ORIENTATION_SEGMENT_N_ARC`
-- block 197: `ext:contracts/_text.py:ORIENTATION_SEGMENT_N_POS`
-- block 198: `ext:contracts/_text.py:ORIENTATION_SEGMENT_TARGET_N`
-- block 199: `ext:contracts/_text.py:ORIENTATION_SPINE_EXTRA`
-- block 200: `ext:contracts/_text.py:ORIENTATION_SPINE_WIRED`
-- block 201: `ext:contracts/_text.py:PEAK_ANCHOR_BASE`
-- block 202: `ext:contracts/_text.py:POLARITY_ON_THRESHOLD`
-- block 203: `ext:contracts/_text.py:PRESENCE_EMA_BETA`
-- block 204: `ext:contracts/_text.py:PYRAMID_N_LEVELS`
-- block 205: `ext:contracts/_text.py:Q_T`
-- block 206: `ext:contracts/_text.py:REGION_SHAPE_AREA_BINS`
-- block 207: `ext:contracts/_text.py:REGION_SHAPE_ASPECT_BINS`
-- block 208: `ext:contracts/_text.py:REGION_SHAPE_CURV_BINS`
-- block 209: `ext:contracts/_text.py:REGION_SHAPE_HIST_LEVELS`
-- block 210: `ext:contracts/_text.py:RETINAL_CENTER_SIGMA`
-- block 211: `ext:contracts/_text.py:RETINAL_SURROUND_MULT`
-- block 212: `ext:contracts/_text.py:RHO_CHANNEL_TARGET`
-- block 213: `ext:contracts/_text.py:SETTLE_MAX_ITERS`
-- block 214: `ext:contracts/_text.py:SETTLE_STABILITY_EPS`
-- block 215: `ext:contracts/_text.py:SIMPLE_CELL_GAIN`
-- block 216: `ext:contracts/_text.py:SIMPLE_PHASE_SNR_MIN`
-- block 217: `ext:contracts/_text.py:SIMPLE_SNR_FLOOR`
-- block 218: `ext:contracts/_text.py:SPATIAL_CELL_MIN`
-- block 219: `ext:contracts/_text.py:SPINE_IDENTITY_UNIFIED`
-- block 220: `ext:contracts/_text.py:SYM_AXIS_UNDEFINED_BIN`
-- block 221: `ext:contracts/_text.py:SYM_FOLD_THRESHOLD`
-- block 222: `ext:contracts/_text.py:SYM_ISOTROPIC_SPREAD`
-- block 223: `ext:contracts/_text.py:SYM_N_AXES`
-- block 224: `ext:contracts/_text.py:SYM_RESAMPLE_N`
-- block 225: `ext:contracts/_text.py:SYM_TAU`
-- block 226: `ext:contracts/_text.py:TEXTURE_BOUNDARY_GABOR`
-- block 227: `ext:contracts/_text.py:TEXTURE_MIN_WINDOW`
-- block 228: `ext:contracts/_text.py:THETA_ACT_FLOOR`
-- block 229: `ext:contracts/_text.py:THETA_ACT_MAX`
-- block 230: `ext:contracts/_text.py:THETA_CHANNEL_BASE_INIT`
-- block 231: `ext:contracts/_text.py:THETA_CHANNEL_MAX`
-- block 232: `ext:contracts/_text.py:THETA_CHANNEL_MIN`
-- block 233: `ext:contracts/_text.py:THETA_CONTOUR_EDGE`
-- block 234: `ext:contracts/_text.py:THETA_SURROUND_SUPPRESS`
-- block 235: `ext:contracts/_text.py:VIEWGRAPH_DROP_CLASSES`
-- block 236: `ext:contracts/concept_graph.py:ConceptGraph`
-- block 237: `ext:contracts/digests.py:settings_digest`
-- block 238: `ext:contracts/digests.py:source_digest`
-- block 239: `ext:contracts/graph_types.py:Subgraph`
-- block 240: `ext:contracts/graph_types.py:anchor_positions_for`
-- block 241: `ext:contracts/graph_types.py:edge_params_for`
-- block 242: `ext:contracts/hashing.py:_detection_sort_key`
-- block 243: `ext:contracts/hashing.py:_node_signature_hash`
-- block 244: `ext:contracts/hashing.py:clamp`
-- block 245: `ext:contracts/hashing.py:hash_64`
-- block 246: `ext:contracts/hashing.py:hash_64_signed`
-- block 247: `ext:contracts/hashing.py:serialize_bytes`
-- block 248: `ext:contracts/hashing.py:serialize_float`
-- block 249: `ext:contracts/hashing.py:serialize_int`
-- block 250: `ext:contracts/hashing.py:serialize_set`
-- block 251: `ext:contracts/hashing.py:serialize_tuple`
-- block 252: `ext:contracts/hashing.py:serialize_value`
-- block 253: `ext:contracts/junction_families.py:JUNCTION_FAMILY_EXTENSIONS`
-- block 254: `ext:contracts/place_key.py:is_place_lens`
-- block 255: `ext:contracts/place_key.py:place_layer_on`
-- block 256: `ext:contracts/place_key.py:salted_sig_hash`
-- block 257: `ext:contracts/place_key.py:sig_hash_of`
-- block 258: `ext:contracts/population.py:PopAxis`
-- block 259: `ext:contracts/population.py:mixture_bins`
-- block 260: `ext:contracts/population.py:population_centre_bins`
-- block 261: `ext:contracts/population.py:soft_bump_bins`
-- block 262: `ext:contracts/population.py:soft_bump_from_value`
-- block 263: `ext:contracts/quantize.py:_MAX_BINS`
-- block 264: `ext:contracts/quantize.py:_aang`
-- block 265: `ext:contracts/quantize.py:_opens_toward`
-- block 266: `ext:contracts/quantize.py:_q_linear_safe`
-- block 267: `ext:contracts/quantize.py:_q_signed`
-- block 268: `ext:contracts/quantize.py:_q_unsigned`
-- block 269: `ext:contracts/quantize.py:carrier_to_tangent`
-- block 270: `ext:contracts/quantize.py:q_linear`
-- block 271: `ext:contracts/registries.py:ABSENT`
-- block 272: `ext:contracts/registries.py:CIRCULAR_CYCLE_LENGTHS`
-- block 273: `ext:contracts/registries.py:CONSTITUTIONAL_RANGES`
-- block 274: `ext:contracts/registries.py:GABOR_NSF`
-- block 275: `ext:contracts/registries.py:GABOR_NT`
-- block 276: `ext:contracts/registries.py:POPULATION_AXES`
-- block 277: `ext:contracts/registries.py:POPULATION_SLOTS`
-- block 278: `ext:contracts/registries.py:SLOT_WEIGHT_PRIORS`
-- block 279: `ext:contracts/registries.py:_verify_circular_ranges`
-- block 280: `ext:contracts/registries.py:b1_class_name`
-- block 281: `ext:contracts/registries.py:b1_slot_layout`
-- block 282: `ext:contracts/registries.py:b4_class_name`
-- block 283: `ext:contracts/registries.py:get_population_axes`
-- block 284: `ext:contracts/registries.py:is_absent`
-- block 285: `ext:contracts/registries.py:population_axis`
-- block 286: `ext:contracts/registries.py:population_for_bins`
-- block 287: `ext:contracts/registries.py:population_for_slot_value`
-- block 288: `ext:contracts/registries.py:population_from_named_vectors`
-- block 289: `ext:contracts/registries.py:population_from_values`
-- block 290: `ext:contracts/registries.py:population_slot_vector`
-- block 291: `ext:contracts/registries.py:population_values_in_span`
-- block 292: `ext:contracts/registries.py:quantise`
-- block 293: `ext:contracts/registries.py:slot_axes`
-- block 294: `ext:contracts/registries.py:slot_spec`
-- block 295: `ext:contracts/schema.py:UNKNOWN`
-- block 296: `ext:contracts/slots.py:orientation_theta`
-- block 297: `ext:contracts/slots.py:orientation_theta_radians`
-- block 298: `ext:contracts/slots.py:slot_names`
-- block 299: `ext:contracts/slots.py:slot_slice`
-- block 300: `ext:contracts/slots.py:slot_value`
-- block 301: `ext:contracts/spatial.py:SpatialHash`
-- block 302: `ext:contracts/spatial.py:_pos_dist`
-- block 303: `ext:contracts/types.py:Detection`
-- block 304: `ext:contracts/types.py:EdgeType`
-- block 305: `ext:contracts/types.py:TypedSignature`
-- block 306: `ext:contracts/types.py:serialize_detection`
-- block 307: `ext:enclosure/interior_field.py:interior_field_for`
-- block 308: `ext:enclosure/interior_field.py:interior_weighted_sample`
-- block 309: `caller:orchestrator/runner.py:18`
-- block 310: `caller:orchestrator/runner.py:183`
-- block 311: `caller:orchestrator/runner.py:545`
-- block 312: `caller:scripts/inspect_channels.py:1`
-- block 313: `caller:scripts/inspect_channels.py:277`
-- block 314: `caller:scripts/make_xray_z8b.py:383`
-- block 315: `caller:scripts/pc_eval_build_f.py:200`
-- block 316: `caller:scripts/pc_eval_build_f.py:239`
-- block 317: `caller:scripts/pc_eval_build_h.py:220`
-- block 318: `caller:scripts/pc_eval_build_h.py:274`
-- block 319: `caller:scripts/pc_eval_build_i.py:557`
-- block 320: `caller:scripts/pc_eval_video.py:381`
-- block 321: `caller:scripts/pc_eval_video.py:658`
-- block 322: `caller:channels_placemap/continuity.py:339`
-- block 323: `caller:channels_placemap/placemap.py:1`
-- block 324: `caller:channels_placemap/placemap.py:71`
-- block 325: `caller:channels_placemap/placemap.py:147`
-- block 326: `caller:channels_placemap/placemap_frame.py:5`
-- block 327: `caller:channels_placemap/placemap_frame.py:43`
-- block 328: `caller:channels_placemap/placemap_frame.py:308`
-- block 329: `caller:channels_placemap/placemap_readouts.py:97`
-- block 330: `caller:channels_placemap/placemap_v2_precompute.py:61`
-- block 331: `caller:channels_placemap/placemap_v2_precompute.py:202`
-- block 332: `caller:channels_placemap/placemap_v2_precompute.py:287`
-- block 333: `caller:consensus/consensus.py:1`
-- block 334: `caller:consensus/consensus.py:70`
-- block 335: `caller:consensus/consensus.py:106`
-- block 336: `caller:contours_ownership/chain_flanks.py:124`
-- block 337: `caller:contours_ownership/chain_flanks.py:157`
-- block 338: `caller:contours_ownership/chain_flanks.py:263`
-- block 339: `caller:contours_ownership/contour_field.py:57`
-- block 340: `caller:contours_ownership/contour_field.py:270`
-- block 341: `caller:contours_ownership/contour_field.py:406`
-- block 342: `caller:contours_ownership/contour_structure.py:7`
-- block 343: `caller:contours_ownership/contour_structure.py:211`
-- block 344: `caller:contours_ownership/contour_structure.py:567`
-- block 345: `caller:contracts/m70_digests.py:1`
-- block 346: `caller:contracts/m70_digests.py:23`
-- block 347: `caller:diagnostics_eval/evaluation.py:424`
-- block 348: `caller:enclosure/interior_field.py:449`
-- block 349: `caller:enclosure/interior_field.py:490`
-- block 350: `caller:motion_ego_rigidity/tracking_view.py:4`
-- block 351: `caller:motion_ego_rigidity/tracking_view.py:52`
-- block 352: `caller:motion_ego_rigidity/tracking_view.py:447`
-- block 353: `caller:similarity_scoring/recognition.py:40`
-- block 354: `__PINS__`
+- block 152: `ext:contracts/_text.py:JUNCTION_GRAZE_TOL`
+- block 153: `ext:contracts/_text.py:JUNCTION_SATURATION_ARMS`
+- block 154: `ext:contracts/_text.py:JUNCTION_STAR_TOL`
+- block 155: `ext:contracts/_text.py:KAPPA_CHANNEL_THETA`
+- block 156: `ext:contracts/_text.py:KAPPA_CONTOUR_CONTINUITY`
+- block 157: `ext:contracts/_text.py:KAPPA_C_CHANNEL`
+- block 158: `ext:contracts/_text.py:KAPPA_ILLUSORY_MAX_GAP`
+- block 159: `ext:contracts/_text.py:KAPPA_JUNCTION_RADIUS`
+- block 160: `ext:contracts/_text.py:KAPPA_R_CHANNEL`
+- block 161: `ext:contracts/_text.py:KAPPA_SURROUND_SUPPRESS`
+- block 162: `ext:contracts/_text.py:KP_ANISOTROPY_RATIO`
+- block 163: `ext:contracts/_text.py:KP_GRADED_POPULATION`
+- block 164: `ext:contracts/_text.py:KP_GRADED_SIMILARITY`
+- block 165: `ext:contracts/_text.py:KP_GRADED_VARIANT`
+- block 166: `ext:contracts/_text.py:KP_NOISE_FLOOR_K`
+- block 167: `ext:contracts/_text.py:LENS_ANCHOR_RESOLUTION`
+- block 168: `ext:contracts/_text.py:LENS_AREA_FROM_SHAPE`
+- block 169: `ext:contracts/_text.py:LENS_POOL_NORMALIZE`
+- block 170: `ext:contracts/_text.py:LENS_POOL_PRIOR_MASS`
+- block 171: `ext:contracts/_text.py:LUM_ADAPT_A`
+- block 172: `ext:contracts/_text.py:LUM_ADAPT_FRAC`
+- block 173: `ext:contracts/_text.py:LUM_ADAPT_L0`
+- block 174: `ext:contracts/_text.py:MAX_M_PREV_SIZE`
+- block 175: `ext:contracts/_text.py:MIN_PYRAMID_DIM`
+- block 176: `ext:contracts/_text.py:OBSERVATION_RETINEX_ON_SPARSE`
+- block 177: `ext:contracts/_text.py:ORIENTATION_ANCHOR_FOLLOW_RF_RATIO`
+- block 178: `ext:contracts/_text.py:ORIENTATION_ANCHOR_RF_FRAC`
+- block 179: `ext:contracts/_text.py:ORIENTATION_ANCHOR_WINDOW_FRAC`
+- block 180: `ext:contracts/_text.py:ORIENTATION_ANGLE_RELATION_KAPPA`
+- block 181: `ext:contracts/_text.py:ORIENTATION_ANGLE_RELATION_SIGMA_THETA`
+- block 182: `ext:contracts/_text.py:ORIENTATION_C50`
+- block 183: `ext:contracts/_text.py:ORIENTATION_CONTRAST_BINS`
+- block 184: `ext:contracts/_text.py:ORIENTATION_ELONG_SKIP`
+- block 185: `ext:contracts/_text.py:ORIENTATION_GRADIENT_MIN`
+- block 186: `ext:contracts/_text.py:ORIENTATION_MIN_RESPONSE`
+- block 187: `ext:contracts/_text.py:ORIENTATION_N_CONTRAST`
+- block 188: `ext:contracts/_text.py:ORIENTATION_N_ELONG`
+- block 189: `ext:contracts/_text.py:ORIENTATION_N_THETA`
+- block 190: `ext:contracts/_text.py:ORIENTATION_PHASE_BINS`
+- block 191: `ext:contracts/_text.py:ORIENTATION_PIXEL_ANCHORS`
+- block 192: `ext:contracts/_text.py:ORIENTATION_RICH_MARGINAL_BINS`
+- block 193: `ext:contracts/_text.py:ORIENTATION_SEGMENT_ARC_MAX`
+- block 194: `ext:contracts/_text.py:ORIENTATION_SEGMENT_MAX_PER_REGION`
+- block 195: `ext:contracts/_text.py:ORIENTATION_SEGMENT_MIN_ARC`
+- block 196: `ext:contracts/_text.py:ORIENTATION_SEGMENT_MIN_POLYLINE`
+- block 197: `ext:contracts/_text.py:ORIENTATION_SEGMENT_N_ARC`
+- block 198: `ext:contracts/_text.py:ORIENTATION_SEGMENT_N_POS`
+- block 199: `ext:contracts/_text.py:ORIENTATION_SEGMENT_TARGET_N`
+- block 200: `ext:contracts/_text.py:ORIENTATION_SPINE_EXTRA`
+- block 201: `ext:contracts/_text.py:ORIENTATION_SPINE_WIRED`
+- block 202: `ext:contracts/_text.py:PEAK_ANCHOR_BASE`
+- block 203: `ext:contracts/_text.py:POLARITY_ON_THRESHOLD`
+- block 204: `ext:contracts/_text.py:PRESENCE_EMA_BETA`
+- block 205: `ext:contracts/_text.py:PYRAMID_N_LEVELS`
+- block 206: `ext:contracts/_text.py:Q_T`
+- block 207: `ext:contracts/_text.py:REGION_SHAPE_AREA_BINS`
+- block 208: `ext:contracts/_text.py:REGION_SHAPE_ASPECT_BINS`
+- block 209: `ext:contracts/_text.py:REGION_SHAPE_CURV_BINS`
+- block 210: `ext:contracts/_text.py:REGION_SHAPE_HIST_LEVELS`
+- block 211: `ext:contracts/_text.py:RETINAL_CENTER_SIGMA`
+- block 212: `ext:contracts/_text.py:RETINAL_SURROUND_MULT`
+- block 213: `ext:contracts/_text.py:RHO_CHANNEL_TARGET`
+- block 214: `ext:contracts/_text.py:SETTLE_MAX_ITERS`
+- block 215: `ext:contracts/_text.py:SETTLE_STABILITY_EPS`
+- block 216: `ext:contracts/_text.py:SIMPLE_CELL_GAIN`
+- block 217: `ext:contracts/_text.py:SIMPLE_PHASE_SNR_MIN`
+- block 218: `ext:contracts/_text.py:SIMPLE_SNR_FLOOR`
+- block 219: `ext:contracts/_text.py:SPATIAL_CELL_MIN`
+- block 220: `ext:contracts/_text.py:SPINE_IDENTITY_UNIFIED`
+- block 221: `ext:contracts/_text.py:SYM_AXIS_UNDEFINED_BIN`
+- block 222: `ext:contracts/_text.py:SYM_FOLD_THRESHOLD`
+- block 223: `ext:contracts/_text.py:SYM_ISOTROPIC_SPREAD`
+- block 224: `ext:contracts/_text.py:SYM_N_AXES`
+- block 225: `ext:contracts/_text.py:SYM_RESAMPLE_N`
+- block 226: `ext:contracts/_text.py:SYM_TAU`
+- block 227: `ext:contracts/_text.py:TEXTURE_BOUNDARY_GABOR`
+- block 228: `ext:contracts/_text.py:TEXTURE_MIN_WINDOW`
+- block 229: `ext:contracts/_text.py:THETA_ACT_FLOOR`
+- block 230: `ext:contracts/_text.py:THETA_ACT_MAX`
+- block 231: `ext:contracts/_text.py:THETA_CHANNEL_BASE_INIT`
+- block 232: `ext:contracts/_text.py:THETA_CHANNEL_MAX`
+- block 233: `ext:contracts/_text.py:THETA_CHANNEL_MIN`
+- block 234: `ext:contracts/_text.py:THETA_CONTOUR_EDGE`
+- block 235: `ext:contracts/_text.py:THETA_SURROUND_SUPPRESS`
+- block 236: `ext:contracts/_text.py:VIEWGRAPH_DROP_CLASSES`
+- block 237: `ext:contracts/_text.py:_INIT_FLAG_VALUES`
+- block 238: `ext:contracts/concept_graph.py:ConceptGraph`
+- block 239: `ext:contracts/digests.py:settings_digest`
+- block 240: `ext:contracts/digests.py:source_digest`
+- block 241: `ext:contracts/graph_types.py:Subgraph`
+- block 242: `ext:contracts/graph_types.py:anchor_positions_for`
+- block 243: `ext:contracts/graph_types.py:edge_params_for`
+- block 244: `ext:contracts/hashing.py:_detection_sort_key`
+- block 245: `ext:contracts/hashing.py:_node_signature_hash`
+- block 246: `ext:contracts/hashing.py:clamp`
+- block 247: `ext:contracts/hashing.py:hash_64`
+- block 248: `ext:contracts/hashing.py:hash_64_signed`
+- block 249: `ext:contracts/hashing.py:serialize_bytes`
+- block 250: `ext:contracts/hashing.py:serialize_float`
+- block 251: `ext:contracts/hashing.py:serialize_int`
+- block 252: `ext:contracts/hashing.py:serialize_set`
+- block 253: `ext:contracts/hashing.py:serialize_tuple`
+- block 254: `ext:contracts/hashing.py:serialize_value`
+- block 255: `ext:contracts/junction_families.py:JUNCTION_FAMILY_EXTENSIONS`
+- block 256: `ext:contracts/place_key.py:is_place_lens`
+- block 257: `ext:contracts/place_key.py:place_layer_on`
+- block 258: `ext:contracts/place_key.py:salted_sig_hash`
+- block 259: `ext:contracts/place_key.py:sig_hash_of`
+- block 260: `ext:contracts/population.py:PopAxis`
+- block 261: `ext:contracts/population.py:mixture_bins`
+- block 262: `ext:contracts/population.py:population_centre_bins`
+- block 263: `ext:contracts/population.py:soft_bump_bins`
+- block 264: `ext:contracts/population.py:soft_bump_from_value`
+- block 265: `ext:contracts/quantize.py:_MAX_BINS`
+- block 266: `ext:contracts/quantize.py:_aang`
+- block 267: `ext:contracts/quantize.py:_opens_toward`
+- block 268: `ext:contracts/quantize.py:_q_linear_safe`
+- block 269: `ext:contracts/quantize.py:_q_signed`
+- block 270: `ext:contracts/quantize.py:_q_unsigned`
+- block 271: `ext:contracts/quantize.py:carrier_to_tangent`
+- block 272: `ext:contracts/quantize.py:q_linear`
+- block 273: `ext:contracts/registries.py:ABSENT`
+- block 274: `ext:contracts/registries.py:CIRCULAR_CYCLE_LENGTHS`
+- block 275: `ext:contracts/registries.py:CONSTITUTIONAL_RANGES`
+- block 276: `ext:contracts/registries.py:GABOR_NSF`
+- block 277: `ext:contracts/registries.py:GABOR_NT`
+- block 278: `ext:contracts/registries.py:POPULATION_AXES`
+- block 279: `ext:contracts/registries.py:POPULATION_SLOTS`
+- block 280: `ext:contracts/registries.py:SLOT_WEIGHT_PRIORS`
+- block 281: `ext:contracts/registries.py:_verify_circular_ranges`
+- block 282: `ext:contracts/registries.py:b1_class_name`
+- block 283: `ext:contracts/registries.py:b1_slot_layout`
+- block 284: `ext:contracts/registries.py:b4_class_name`
+- block 285: `ext:contracts/registries.py:get_population_axes`
+- block 286: `ext:contracts/registries.py:is_absent`
+- block 287: `ext:contracts/registries.py:population_axis`
+- block 288: `ext:contracts/registries.py:population_for_bins`
+- block 289: `ext:contracts/registries.py:population_for_slot_value`
+- block 290: `ext:contracts/registries.py:population_from_named_vectors`
+- block 291: `ext:contracts/registries.py:population_from_values`
+- block 292: `ext:contracts/registries.py:population_slot_vector`
+- block 293: `ext:contracts/registries.py:population_values_in_span`
+- block 294: `ext:contracts/registries.py:quantise`
+- block 295: `ext:contracts/registries.py:slot_axes`
+- block 296: `ext:contracts/registries.py:slot_spec`
+- block 297: `ext:contracts/schema.py:UNKNOWN`
+- block 298: `ext:contracts/slots.py:orientation_theta`
+- block 299: `ext:contracts/slots.py:orientation_theta_radians`
+- block 300: `ext:contracts/slots.py:slot_names`
+- block 301: `ext:contracts/slots.py:slot_slice`
+- block 302: `ext:contracts/slots.py:slot_value`
+- block 303: `ext:contracts/spatial.py:SpatialHash`
+- block 304: `ext:contracts/spatial.py:_pos_dist`
+- block 305: `ext:contracts/types.py:Detection`
+- block 306: `ext:contracts/types.py:EdgeType`
+- block 307: `ext:contracts/types.py:TypedSignature`
+- block 308: `ext:contracts/types.py:serialize_detection`
+- block 309: `ext:enclosure/interior_field.py:interior_field_for`
+- block 310: `ext:enclosure/interior_field.py:interior_weighted_sample`
+- block 311: `caller:orchestrator/runner.py:18`
+- block 312: `caller:orchestrator/runner.py:183`
+- block 313: `caller:orchestrator/runner.py:545`
+- block 314: `caller:scripts/inspect_channels.py:1`
+- block 315: `caller:scripts/inspect_channels.py:277`
+- block 316: `caller:scripts/make_xray_z8b.py:383`
+- block 317: `caller:scripts/pc_eval_build_f.py:200`
+- block 318: `caller:scripts/pc_eval_build_f.py:239`
+- block 319: `caller:scripts/pc_eval_build_h.py:220`
+- block 320: `caller:scripts/pc_eval_build_h.py:274`
+- block 321: `caller:scripts/pc_eval_build_i.py:557`
+- block 322: `caller:scripts/pc_eval_video.py:381`
+- block 323: `caller:scripts/pc_eval_video.py:658`
+- block 324: `caller:channels_placemap/continuity.py:339`
+- block 325: `caller:channels_placemap/placemap.py:1`
+- block 326: `caller:channels_placemap/placemap.py:77`
+- block 327: `caller:channels_placemap/placemap.py:110`
+- block 328: `caller:channels_placemap/placemap_frame.py:5`
+- block 329: `caller:channels_placemap/placemap_frame.py:43`
+- block 330: `caller:channels_placemap/placemap_frame.py:308`
+- block 331: `caller:channels_placemap/placemap_readouts.py:98`
+- block 332: `caller:channels_placemap/placemap_v2_precompute.py:61`
+- block 333: `caller:channels_placemap/placemap_v2_precompute.py:202`
+- block 334: `caller:channels_placemap/placemap_v2_precompute.py:287`
+- block 335: `caller:consensus/consensus.py:1`
+- block 336: `caller:consensus/consensus.py:70`
+- block 337: `caller:consensus/consensus.py:110`
+- block 338: `caller:contours_ownership/chain_flanks.py:128`
+- block 339: `caller:contours_ownership/chain_flanks.py:161`
+- block 340: `caller:contours_ownership/chain_flanks.py:267`
+- block 341: `caller:contours_ownership/contour_field.py:57`
+- block 342: `caller:contours_ownership/contour_field.py:270`
+- block 343: `caller:contours_ownership/contour_field.py:406`
+- block 344: `caller:contours_ownership/contour_structure.py:7`
+- block 345: `caller:contours_ownership/contour_structure.py:116`
+- block 346: `caller:contours_ownership/contour_structure.py:494`
+- block 347: `caller:contracts/m70_digests.py:1`
+- block 348: `caller:contracts/m70_digests.py:23`
+- block 349: `caller:diagnostics_eval/evaluation.py:424`
+- block 350: `caller:enclosure/interior_field.py:449`
+- block 351: `caller:enclosure/interior_field.py:490`
+- block 352: `caller:motion_ego_rigidity/tracking_view.py:4`
+- block 353: `caller:motion_ego_rigidity/tracking_view.py:52`
+- block 354: `caller:motion_ego_rigidity/tracking_view.py:447`
+- block 355: `caller:similarity_scoring/recognition.py:40`
+- block 356: `__PINS__`
 
-### `contours_ownership/polar.py:1-159`
+### `contours_ownership/polar.py:1-172`
 
 ```python
 """Polar boundary fragments and outline measurements."""
@@ -483,7 +485,20 @@ def polar_boundary_fragments(contours, frag_frac=0.35, kappa_cap=8.0, min_points
                 points.append(points[0])
             polys.append((ci, points))
     pts = [p for _, pl in polys for p in pl]
-    if len(pts) < 2 * min_points:
+    # [D5/CO-R14 decision] The gate was a GLOBAL point count
+    # (< 2*min_points summed over ALL contours), which starved a
+    # small object entirely: one eligible 12-23pt contour produced
+    # zero fragments (measured: a 16pt closed ring -> []).  The
+    # per-contour min_points filter above and the R < 1e-6
+    # degeneracy gate below already bound what reaches here, so
+    # the global count gate is dropped -- any eligible contour
+    # fragments on its own scale.
+    # [R5/CO-14] NOTE: this is the CO-14 gate decision (the D5
+    # commit mislabelled it CO-R14).  The remaining CO-14 item --
+    # the GLOBAL (cx, cy, R) polar host frame, where a distant
+    # object shifts host polar bins -- is explicitly DEFERRED to
+    # F4; it is unchanged here.
+    if not polys:
         return [], {}
     cx, cy = center if center is not None else (sum(p[0] for p in pts)/len(pts),
                                                 sum(p[1] for p in pts)/len(pts))
@@ -561,7 +576,7 @@ def _axial_angle_diff(a: float, b: float) -> float:
 
 ```
 
-### `fixed_features/_anchors.py:1-203`
+### `fixed_features/_anchors.py:1-199`
 
 ```python
 """[M36/AUDIT-C2] ONE ANCHOR NAMESPACE PER LOOKUP.
@@ -763,9 +778,5 @@ def bo_for_region(region_anchor: Any,
     """The BorderOwnership row nearest a region-anchored detection."""
     pos = _position(anchor_positions, region_anchor)
     return nearest(list(bo_dets), pos, anchor_positions, name=name)
-
-
-def reset_counts() -> None:
-    ANCHOR_RESOLUTION.clear()
 
 ```

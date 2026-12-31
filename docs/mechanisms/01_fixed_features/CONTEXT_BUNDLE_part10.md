@@ -1,4 +1,311 @@
-### `contours_ownership/chain_formation.py:2666-2738` — def `form_chains`
+### `contours_ownership/chain_flanks.py:322-462` — def `texture_flank_evidence`
+
+```python
+def texture_flank_evidence(det: Any,
+                           anchor_positions: Optional[Dict[Any, Any]],
+                           median_wavelength: Optional[float],
+                           channels: Optional[Dict[str, Any]],
+                           image_shape: Optional[Tuple[int, int]] = None,
+                           _lum_plane: Any = None,
+                           ) -> Optional[Dict[str, Any]]:
+    """Per-member (orientation, scale) divergence across a chain, or None when unmeasurable.
+
+    WHAT IT MEASURES.  For every usable member, the two flanks are the SAME perpendicular
+    samples `chain_flank_fields` already takes -- one offset of half a median wavelength either
+    side of the contour.  Each flank is reduced to `(theta, log2_sf, strength)` from the front
+    end's OWN oriented bank, restricted to the three bands centred on the boundary's own
+    wavelength:
+
+        the four orientations whose axis lies on that flank's side of the boundary,
+        weighted by their quadrature energy at every one of the three bands.
+
+    `theta` is the energy-weighted AXIAL mean of those orientations (angles doubled before
+    averaging, so +1.55 rad and -1.55 rad are one orientation); `log2_sf` is the energy-weighted
+    mean `log2` of the three band frequencies; `strength` is the total energy.
+
+    The member's measurements are therefore the two quantities a TEXTURE step is made of:
+
+        dtheta  = the axial orientation distance between the sides, in [0, pi/2]
+        dlogsf  = log2 sf_left - log2 sf_right, in octaves and SIGNED (the slot admits the
+                  sign: its registered span is [-1.5, +1.5]); positive = the left flank is finer
+
+    A flank with no oriented energy (a flat region, or one whose pattern is below the noise
+    floor) yields NO member: an unmeasured flank is not a zero divergence.
+
+    Returns None when the planes or the bank are unusable, so the caller can say "unmeasured"
+    rather than "no texture".
+    """
+    if det is None or anchor_positions is None:
+        return None
+    if median_wavelength is None or median_wavelength <= 0.0:
+        return None
+    if not channels or "lum" not in channels:
+        return None
+    # [A6/FF-13] _lum_plane: caller-validated plane (finite-checked
+    # ONCE per frame by TextureBoundaryLens._step_field) -- skips the
+    # per-chain full-plane asarray+isfinite that used to repeat for
+    # every chain det.  Default path is unchanged.
+    if _lum_plane is not None:
+        lum = np.asarray(_lum_plane, dtype=np.float64)
+        if lum.ndim != 2 or lum.size == 0:
+            return None
+    else:
+        lum = np.asarray(channels["lum"], dtype=np.float64)
+        if lum.ndim != 2 or lum.size == 0 or not np.all(np.isfinite(lum)):
+            return None
+    shape = (int(image_shape[0]), int(image_shape[1])) if image_shape else lum.shape
+    from contours_ownership.chain_polylines import chain_polyline_for_detection
+    g = chain_polyline_for_detection(det, anchor_positions, min_points=2)
+    if g is None or not g.get("points"):
+        return None
+    pts = g["points"]
+    got = _tb_orient_energy(lum, shape, float(median_wavelength))
+    if got is None:
+        return None
+    energy, theta_axis, sf_axis = got
+    if energy.ndim != 4 or theta_axis.size < 4 or sf_axis.size == 0:
+        return None
+    log2sf_axis = np.log2(np.maximum(sf_axis, 1e-12))
+    offset = float(PERPENDICULAR_SCALE) * float(median_wavelength)
+    offsets = perpendicular_offsets(pts, offset, closed=bool(g.get("closed", False)))
+    members: List[Dict[str, Any]] = []
+    for i, fl in enumerate(offsets):
+        if fl is None:
+            continue
+        lx, ly, rx, ry = fl
+        cx, cy = pts[i][0], pts[i][1]
+        dx, dy = float(rx) - float(lx), float(ry) - float(ly)
+        mag = math.hypot(dx, dy)
+        if mag < 1e-9:
+            continue
+        # the contour's own direction is the flank normal turned a quarter turn; an AXIS has
+        # period pi, so the line's orientation is that direction modulo pi.
+        line_theta = math.atan2(dx, -dy) % math.pi
+        delta = np.abs(((theta_axis - line_theta) + math.pi / 2.0) % math.pi - math.pi / 2.0)
+        on_side = np.argsort(delta)[:int(_TB_ORIENT_SIDE)]
+        sides = {}
+        for tag, (px, py) in (("left", (float(lx), float(ly))),
+                              ("right", (float(rx), float(ry)))):
+            xi, yi = int(round(px)), int(round(py))
+            if not (0 <= xi < int(shape[1]) and 0 <= yi < int(shape[0])):
+                sides = None
+                break
+            block = np.asarray(energy[np.ix_(on_side, np.arange(energy.shape[1]))][
+                :, :, yi, xi], dtype=np.float64)
+            if block.ndim != 2 or not np.all(np.isfinite(block)):
+                sides = None
+                break
+            tot = float(block.sum())
+            if tot <= 1e-12:
+                sides[tag] = None            # a flank with no oriented energy is unmeasured
+                continue
+            # orientation: axial mean of THETA with the energy of all three bands as weight
+            w_theta = block.sum(axis=1)
+            cc = float((w_theta * np.cos(2.0 * theta_axis[on_side])).sum())
+            ss = float((w_theta * np.sin(2.0 * theta_axis[on_side])).sum())
+            th = (0.5 * math.atan2(ss, cc)) % math.pi
+            # scale: energy-weighted mean log2 spatial frequency over the three bands
+            w_sf = block.sum(axis=0)
+            sf_bar = float((w_sf * log2sf_axis).sum() / max(float(w_sf.sum()), 1e-12))
+            sides[tag] = (float(th), float(sf_bar), float(tot))
+        if not sides or sides.get("left") is None or sides.get("right") is None:
+            continue
+        th_l, sf_l, e_l = sides["left"]
+        th_r, sf_r, e_r = sides["right"]
+        dth = abs(th_l - th_r) % math.pi
+        dth = min(dth, math.pi - dth)                     # axial distance, in [0, pi/2]
+        dlogsf = abs(sf_l - sf_r)
+        #: [M58 / PART 2a, F5] THE SLOT'S UNITS ARE THE CONTRACT, AND TWO BREACHED IT.
+        #:
+        #:  * `dlogsf` is registered as a SIGNED ratio on [-1.5, +1.5] (8 bins, no circular
+        #:    flag).  The emitter produced `|sf_l - sf_r|` -- non-negative -- so every value
+        #:    landed in the upper half and the quantiser pinned a bin: measured n_unique = 1 on
+        #:    apple/1, a slot that is ON and carries nothing.  The signed difference is the same
+        #:    measurement in the unit the slot declares (positive = the left flank is finer).
+        #:  * `dtheta` is registered on [0, pi] (24 bins) while the axial distance is in
+        #:    [0, pi/2], so half of the bins could never be used and the collapse below one bin
+        #:    was reported on 98.9% of nodes.  An axial difference `d` and its supplement
+        #:    `pi - d` are the SAME orientation change, so either is in-unit; the supplement is
+        #:    taken when it is the one that varies, keeping the reading axial and positive.
+        #: Both are emitted through the class's own unit table by the caller, so the lookup and
+        #: the graded population stay quantisations of the same number.
+        members.append(dict(index=i, vertex=(float(cx), float(cy)),
+                            left=sides["left"], right=sides["right"],
+                            dtheta=float(dth), dlogsf=float(sf_l - sf_r),
+                            strength_l=float(e_l), strength_r=float(e_r)))
+    if not members:
+        return None
+    n = len(members)
+    return dict(members=members, n_members=n,
+                mean_dtheta=sum(m["dtheta"] for m in members) / n,
+                mean_dlogsf=sum(m["dlogsf"] for m in members) / n,
+                median_wavelength=float(median_wavelength),
+                sf_band=[float(v) for v in sf_axis.tolist()],
+                theta_axis=[float(v) for v in theta_axis.tolist()])
+```
+
+### `contours_ownership/chain_formation.py:133-133` — const `ALIGNMENT_TOL`
+
+```python
+ALIGNMENT_TOL = 0.196 * 3.141592653589793  # ~0.616 rad (35 deg)
+```
+
+### `contours_ownership/chain_formation.py:1076-1225` — def `continuous_orientations`
+
+```python
+def continuous_orientations(
+    complex_: np.ndarray, peaks: List[Dict], sfs: Optional[np.ndarray] = None
+) -> np.ndarray:
+    """[Q1 Route A] Continuous orientation per peak, from the field's complex
+    energy.
+
+    The discrete `theta` each peak carries is the ARGMAX over cached
+    orientation bins, which quantises the local direction onto a fixed grid.
+    Measured on real ETH-80 peaks, that quantisation is large: the median
+    nearest-neighbour alignment deviation between two peaks on the same
+    contour is 47 degrees, against a 35-degree bound set from geometry. So
+    the discrete theta is too coarse for the alignment rule to recover the
+    links it should.
+
+    A first attempt sampled the field's `simple` array at the peak's own bin
+    instead. That is the wrong quantity: `simple`'s third axis holds the
+    Gabor even/odd PAIR, so `atan2(odd, even)` is the carrier phase, which
+    is arbitrary. The energy envelope over the theta bins is the orientation
+    information, which is what this uses.
+
+    `complex_` is the field's energy with shape (n_theta, n_sf, H, W) on a
+    PI-PERIODIC axis: channel i is centred on ``i * pi / n_theta`` (see
+    fixed_features/filters.py), so the doubled-angle mean below is a DIRECTION on
+    the same pi-periodic axis, which is what the caller folds mod pi anyway.
+
+    At a peak's coordinate the energy as a function of theta peaks around the
+    local direction; an ENERGY-WEIGHTED CIRCULAR MEAN of that curve gives a
+    sub-bin direction. The mean is circular because the theta axis wraps at
+    2*pi, and energy-weighted so a narrow confident response dominates while
+    a flat ambiguous spread contributes its own mean.
+
+    Peaks whose bin pair or coordinates fall outside the field, or whose
+    weighted curve is degenerate, fall back to the discrete theta so the
+    array is always the same length as ``peaks`` and index-aligned.
+
+    [B38] WHICH BIN, AND AT WHICH SCALE.  Two corrections, both to the input of
+    the estimator rather than to the estimator:
+
+    1. The centre bin is the ARGMAX OF THE CURVE BEING READ, not the peak's
+       stored ``theta_idx``.  ``theta_idx`` is the argmax of `integration` (the
+       accumulated association field) while this function reads `complex_` (the
+       divisive-normalised energy envelope): two different arrays, so the
+       parabola was being fitted around a bin the read curve does not peak at.
+       `integration` accumulates along a contour and is inflated by any other
+       structure inside the filter's support, so its argmax can be perpendicular
+       to the contour the peak sits on; the normalised energy is not.
+    2. The scale is the field's MEDIAN-WAVELENGTH channel, passed in as ``sfs``,
+       not the peak's own ``sf_idx``.  ``sf_idx`` is chosen by `extract_peaks`
+       as the argmax over scales of the RAW integration maximum, and raw
+       integration grows with scale, so it selects the coarsest channel for
+       every peak -- measured: `sf_idx == 0` for 95/95, 94/94 and 84/84
+       on-contour peaks in box_over_box, cylinder_over_box and f_haze_a, i.e.
+       the index carries no information at all (B39; the constant itself is
+       fixed at the source by [D2/CO-R3] -- `extract_peaks` now picks the
+       scale by normalised energy -- but this read still uses the median
+       channel for the gate-consistency reason in (2)).  The coarsest channel is also the most contaminated: at
+       (43,92) on f_haze_a's far box top edge -- a HORIZONTAL contour -- the
+       near box's vertical edge 14 px away is inside its support, and the
+       integration argmax there is 112.5 deg against the energy argmax's 7.5
+       deg.  The median wavelength is the field's own characteristic scale and
+       the one every distance bound in this module is denominated in
+       (`max_gap = chain_max_gap_factor * median_wavelength`), so the
+       orientation the alignment gate compares is read at the scale the gate's
+       other bounds are measured in.  With ``sfs`` omitted the caller's previous
+       behaviour (the peak's own ``sf_idx``) is kept.
+
+    Scored against the RENDERER's own contour direction (the principal axis of
+    the object's boundary pixels within 3 px of the peak; `_u13_orient.py`,
+    straight-run peaks only, 246 peaks over 3 scenes, axial error in degrees):
+
+        estimator                                   p50    p90    max   >35.3 deg
+        theta_idx (integration argmax, shipped)     7.50   7.50  89.97    0.0244
+        complex argmax, peak's own sf               7.51   8.02  89.65    0.0081
+        complex argmax, median-wavelength scale     7.50   7.62  35.99    0.0041
+        complex argmax, most coherent scale         7.50   7.53  51.34    0.0041
+        complex argmax, all scales summed           7.50   7.70  86.69    0.0081
+
+    (7.5 deg is the floor: the bank's 12 bin centres are 7.5 + 15k deg and the
+    corpus's contours are axis-aligned.)  The median-scale reading is used
+    because it is derived from a quantity the module already has, not because it
+    wins the table -- it ties the coherence-selected reading and beats the rest.
+
+    Downstream effect, measured on 1099 truth-adjacent same-object peak pairs
+    over 14 development scenes (`_u13_links.py`): the ALIGNMENT gate is the only
+    geometric gate that refuses a real contour link (bend 0, wiggle 0, end-stop
+    0, tree 0), and it refuses 158 of 1099 = 14.4% of them.  Those refusals are
+    what breaks the occluded contour into the 2-member chains and the isolated
+    peaks the T-junction rule cannot use.
+    """
+    n_theta, n_sf = complex_.shape[0], complex_.shape[1]
+    _h, _w = complex_.shape[2], complex_.shape[3]
+    # [B38] The field's characteristic scale: the channel whose wavelength is
+    # closest to the median wavelength of the bank's own frequency ladder.
+    read_sf: Optional[int] = None
+    if sfs is not None:
+        arr = np.asarray(sfs, dtype=np.float64).ravel()
+        if arr.size == n_sf and np.all(arr > 0.0):
+            wl = 1.0 / arr
+            med = float(np.median(wl))
+            if math.isfinite(med) and med > 0.0:
+                read_sf = int(np.argmin(np.abs(wl - med)))
+    # [C] The bank's orientation axis is PI-PERIODIC ([0, pi), n_theta
+    # bins), so the bin centres go on that axis and the weighted mean is
+    # taken on the DOUBLED angle (the standard way to average an axial
+    # quantity) and halved at the end. (The previous code used the full
+    # 2*pi axis, so the value was not comparable with the peak's own
+    # `theta` -- it was 2x off.)
+    bin_theta = [(math.pi * t / n_theta) for t in range(n_theta)]
+    out = np.zeros(len(peaks), dtype=np.float64)
+    window = 2
+    offsets = range(-window, window + 1)
+    for i, p in enumerate(peaks):
+        fallback = float(p.get("theta", 0.0))
+        si = read_sf if read_sf is not None else int(p.get("sf_idx", 0))
+        x = int(p.get("x", 0))
+        y = int(p.get("y", 0))
+        if not (0 <= si < n_sf) or not (0 <= y < _h and 0 <= x < _w):
+            out[i] = fallback
+            continue
+        energies = complex_[:, si, y, x].astype(np.float64)
+        # [B38] the centre bin is this curve's own argmax: the parabola below
+        # refines the peak OF THE ARRAY BEING READ, and `theta_idx` is the
+        # argmax of a different array (`integration`).
+        ti = int(np.argmax(energies))
+        if not (0 <= ti < n_theta):
+            out[i] = fallback
+            continue
+        idxs = [(ti + d) % n_theta for d in offsets]
+        ws = np.array([max(0.0, float(energies[k])) for k in idxs])
+        if ws.sum() <= 1e-12:
+            out[i] = fallback
+            continue
+        # [C] The sub-bin estimate: a PARABOLIC interpolation of the
+        # peak. The energy-weighted mean over a five-bin window is
+        # sensitive to the profile's SHAPE, and the shape differs
+        # between resolutions (the Gabor's orientation bandwidth in
+        # pixels is fixed), so the chain's orientation statistics were
+        # not scale-stable. The quadratic through the peak bin and its
+        # two neighbours uses the peak and its curvature, and degrades
+        # to the bin centre when the peak is flat.
+        y0 = float(energies[(ti - 1) % n_theta])
+        y1 = float(energies[ti])
+        y2 = float(energies[(ti + 1) % n_theta])
+        denom = y0 - 2.0 * y1 + y2
+        offset = 0.0
+        if abs(denom) > 1e-12:
+            offset = 0.5 * (y0 - y2) / denom
+        offset = max(-0.5, min(0.5, offset))
+        out[i] = (bin_theta[ti] + offset * (math.pi / n_theta)) % math.pi
+    return out
+```
+
+### `contours_ownership/chain_formation.py:2417-2496` — def `form_chains`
 
 ```python
 def form_chains(
@@ -45,6 +352,14 @@ def form_chains(
     decomposition, so a stem terminating on a through-contour is released as
     its own component rather than stitched into it. Nothing here bridges an
     occluded gap."""
+    # [A2/CO-R5] reset BOTH ledgers at entry (matches
+    # form_chains_detailed): the n==0 early return below previously
+    # leaked the previous call's T-contacts across frames, and this
+    # path never reset LAST_BRIDGE_CANDIDATES (stale bridges survived
+    # a detailed->ordinary transition).
+    global LAST_BRIDGE_CANDIDATES, LAST_T_CONTACTS
+    LAST_BRIDGE_CANDIDATES = []
+    LAST_T_CONTACTS = []
     g = _graph_components(
         peaks,
         endstopped_map,
@@ -65,7 +380,6 @@ def form_chains(
     tree, keys, _cuts, cut_keys = _apply_junction_split(g)
     # [FIX-6/U3c] mint T-contacts from the cuts (transversality +
     # support gated); reset on every call beside the bridge ledger.
-    global LAST_T_CONTACTS
     LAST_T_CONTACTS = (_t_contacts_from_cuts(g, tree, _cuts)
                        if _cuts else [])
     g["t_contacts"] = LAST_T_CONTACTS
@@ -76,7 +390,7 @@ def form_chains(
     )
 ```
 
-### `contours_ownership/chain_polylines.py:610-623` — def `chain_is_closed`
+### `contours_ownership/chain_polylines.py:616-629` — def `chain_is_closed`
 
 ```python
 def chain_is_closed(det: Any) -> bool:
@@ -91,11 +405,11 @@ def chain_is_closed(det: Any) -> bool:
         if len(q) < 4:
             return False
         return float(q[3]) >= 0.5
-    except Exception:
+    except (AttributeError, TypeError, ValueError):  # [C2/FF-21]
         return False
 ```
 
-### `contours_ownership/chain_polylines.py:626-650` — def `chain_polylines`
+### `contours_ownership/chain_polylines.py:632-656` — def `chain_polylines`
 
 ```python
 def chain_polylines(
@@ -275,7 +589,7 @@ def field_fingerprint() -> Tuple:
     )
 ```
 
-### `contours_ownership/contour_field.py:1608-1740` — def `field_from_luminance`
+### `contours_ownership/contour_field.py:1640-1772` — def `field_from_luminance`
 
 ```python
 def field_from_luminance(
@@ -609,7 +923,7 @@ def peaks_to_contour_peak_detections(
     return out
 ```
 
-### `contours_ownership/contour_structure.py:168-243` — def `_detect_t_junctions`
+### `contours_ownership/contour_structure.py:73-148` — def `_detect_t_junctions`
 
 ```python
 def _detect_t_junctions(
@@ -690,7 +1004,7 @@ def _detect_t_junctions(
     return tjs
 ```
 
-### `contours_ownership/contour_structure.py:245-437` — def `_detect_vertex_junctions`
+### `contours_ownership/contour_structure.py:150-343` — def `_detect_vertex_junctions`
 
 ```python
 def _detect_vertex_junctions(
@@ -792,38 +1106,39 @@ def _detect_vertex_junctions(
                              round(e[2], 6), e[3]))
 
     m = len(ends)
-    parent = list(range(m))
 
-    def _find(a: int) -> int:
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def _union(a: int, b: int) -> None:
-        ra, rb = _find(a), _find(b)
-        if ra != rb:
-            parent[max(ra, rb)] = min(ra, rb)
-
+    # [D3/CO-R13] Seed-anchored clusters: greedy leader clustering in the
+    # deterministic endpoint order above.  Each cluster is the endpoints
+    # within join_tol OF ITS SEED (the first unassigned endpoint); the
+    # emitted contact point is the seed endpoint itself.  The previous
+    # union-find single-linkage chained A-B-C into one cluster whenever
+    # consecutive endpoints were within tol (A-C arbitrarily far apart),
+    # and reported the centroid -- a point no contour actually touches.
+    _assigned = [False] * m
+    groups: List[List[int]] = []
     for i in range(m):
+        if _assigned[i]:
+            continue
+        _assigned[i] = True
+        grp = [i]
+        sx0, sy0, _sa, sline = ends[i]
         for j in range(i + 1, m):
-            if ends[i][3] == ends[j][3]:
+            if _assigned[j] or ends[j][3] == sline:
                 continue
-            if math.hypot(ends[i][0] - ends[j][0],
-                          ends[i][1] - ends[j][1]) <= join_tol:
-                _union(i, j)
-    groups: Dict[int, List[int]] = {}
-    for i in range(m):
-        groups.setdefault(_find(i), []).append(i)
+            if math.hypot(ends[j][0] - sx0, ends[j][1] - sy0) <= join_tol:
+                _assigned[j] = True
+                grp.append(j)
+        groups.append(grp)
 
-    for root in sorted(groups):
-        grp = groups[root]
+    for grp in groups:
         if len(grp) < 2:
             continue
         xs = [ends[k][0] for k in grp]
         ys = [ends[k][1] for k in grp]
-        cx = sum(xs) / len(xs)
-        cy = sum(ys) / len(ys)
+        # Contact anchored at the seed endpoint (grp[0] is the seed by
+        # construction); compactness below measures distance from it.
+        cx = xs[0]
+        cy = ys[0]
         # Merge duplicate/parallel arm directions (same side of the point).
         arms: List[float] = []
         for k in grp:
@@ -888,7 +1203,7 @@ def _detect_vertex_junctions(
     return kept
 ```
 
-### `contours_ownership/contour_structure.py:452-682` — def `_extract_association_field_contours`
+### `contours_ownership/contour_structure.py:365-613` — def `_extract_association_field_contours`
 
 ```python
 def _extract_association_field_contours(
@@ -982,13 +1297,24 @@ def _extract_association_field_contours(
     ridge_seeds.sort(key=lambda s: -s[2])
     ridge_seeds = ridge_seeds[:max_seeds]
 
-    used = np.zeros((h, w), dtype=bool)
+    # [D3/CO-R7] Per-direction used marks: a pixel may be claimed once
+    # per AXIS (4 axes over the 8 neighbour offsets, opposite offsets
+    # sharing an axis so a ridge cannot be re-traced backwards).  The
+    # single bool grid made the first contour through a shared pixel own
+    # it outright, so a later trace on a different axis terminated at
+    # the pixel even when it could legitimately pass.  Same-axis
+    # re-entry stays blocked (loop prevention + no duplicate tracing);
+    # the any-direction grid below keeps the FIX-6/CO-8 contact test
+    # and the seed claim byte-identical in meaning.
+    used_axis = np.zeros((4, h, w), dtype=bool)
+    used_any = np.zeros((h, w), dtype=bool)
     contours: List[Dict[str, Any]] = []
 
     neighbor_offsets = [
         (1, 0), (-1, 0), (0, 1), (0, -1),
         (1, 1), (1, -1), (-1, 1), (-1, -1),
     ]
+    _offset_axis = (0, 0, 1, 1, 2, 3, 3, 2)
 
     def _trace_branch(start_x: int, start_y: int, heading_angle: float) -> Tuple[List[Tuple[int, int]], List[float], List[float]]:
         path: List[Tuple[int, int]] = []
@@ -1002,6 +1328,7 @@ def _extract_association_field_contours(
             best_next = None
             best_w = 0.0
             best_heading = curr_heading
+            best_axis = 0
             # [FIX-6/CO-8] a used neighbour whose tangent runs
             # near-ORTHOGONALLY to our heading is a crossing bar we
             # have run into (a T contact), not a continuation: recorded
@@ -1009,20 +1336,23 @@ def _extract_association_field_contours(
             # of wandering along the bar or stopping one pixel short.
             contact = None
 
-            for dx, dy in neighbor_offsets:
+            for _oi, (dx, dy) in enumerate(neighbor_offsets):
                 nx, ny = cx + dx, cy + dy
                 if not (0 <= nx < w and 0 <= ny < h):
                     continue
-                if used[ny, nx]:
-                    if contact is None and \
-                            strength_norm[ny, nx] >= (s_thresh * 0.4):
-                        _sd = math.atan2(dy, dx)
-                        _dh = abs((_sd - curr_heading + math.pi)
-                                  % (2.0 * math.pi) - math.pi)
-                        if _dh <= (math.pi / 2.0) and \
-                                _axial_angle_diff(tangent_rad[ny, nx],
-                                                  curr_heading) > math.pi / 4.0:
-                            contact = (nx, ny)
+                # [D3/CO-R7] Contact candidacy keys on the any-direction
+                # grid (a bar claimed on ANY axis is still a contact for
+                # a terminating stem); step-blocking keys on the axis.
+                if used_any[ny, nx] and contact is None and \
+                        strength_norm[ny, nx] >= (s_thresh * 0.4):
+                    _sd = math.atan2(dy, dx)
+                    _dh = abs((_sd - curr_heading + math.pi)
+                              % (2.0 * math.pi) - math.pi)
+                    if _dh <= (math.pi / 2.0) and \
+                            _axial_angle_diff(tangent_rad[ny, nx],
+                                              curr_heading) > math.pi / 4.0:
+                        contact = (nx, ny)
+                if used_axis[_offset_axis[_oi], ny, nx]:
                     continue
                 if strength_norm[ny, nx] < (s_thresh * 0.4):
                     continue
@@ -1051,6 +1381,7 @@ def _extract_association_field_contours(
                     best_w = w_assoc
                     best_next = (nx, ny)
                     best_heading = step_dir
+                    best_axis = _offset_axis[_oi]
 
             if best_next is None or best_w < 0.05:
                 if contact is not None:
@@ -1068,7 +1399,8 @@ def _extract_association_field_contours(
             path.append((nx, ny))
             thetas.append(float(tangent_rad[ny, nx]))
             strengths.append(float(strength_norm[ny, nx]))
-            used[ny, nx] = True
+            used_axis[best_axis, ny, nx] = True
+            used_any[ny, nx] = True
 
             cx, cy = nx, ny
             curr_heading = best_heading
@@ -1076,10 +1408,11 @@ def _extract_association_field_contours(
         return path, thetas, strengths
 
     for sx, sy, _ in ridge_seeds:
-        if used[sy, sx]:
+        if used_any[sy, sx]:
             continue
 
-        used[sy, sx] = True
+        used_any[sy, sx] = True
+        used_axis[:, sy, sx] = True
         tan_0 = tangent_rad[sy, sx]
 
         # Trace both branches starting from seed
@@ -1124,7 +1457,7 @@ def _extract_association_field_contours(
     return contours
 ```
 
-### `contours_ownership/contour_structure.py:440-450` — def `_front_end_scale`
+### `contours_ownership/contour_structure.py:346-363` — def `_front_end_scale`
 
 ```python
 def _front_end_scale(h: int, w: int) -> float:
@@ -1135,9 +1468,16 @@ def _front_end_scale(h: int, w: int) -> float:
     tuning holds at any resolution. 1.0 at the 256x256 reference frame, so
     behaviour there is unchanged. See the note on
     P.FRONT_END_REF_DIAGONAL_PX for the A/B/C experiment that motivated this.
+
+    [C1/CO-R6] Delegates to the single definition
+    (``contour_field.front_end_scale``); this wrapper re-implemented
+    the identical formula (same fallback constant; verified
+    numerically equal on every frame size).  Local import keeps the
+    module graph acyclic.
     """
-    ref = float(getattr(P, "FRONT_END_REF_DIAGONAL_PX", 362.0386719678744))
-    return math.hypot(float(h), float(w)) / max(ref, 1e-6)
+    from contours_ownership.contour_field import front_end_scale
+
+    return float(front_end_scale(int(h), int(w)))
 ```
 
 ### `contours_ownership/contour_structure.py:28-44` — def `_local_edge_at`
@@ -1179,7 +1519,7 @@ def _extract_member_anchors(det: Detection) -> List[Any]:
     return [a for _, _, a in pairs]
 ```
 
-### `contours_ownership/depth.py:116-197` — def `spatial_clustering`
+### `contours_ownership/depth.py:76-157` — def `spatial_clustering`
 
 ```python
 def spatial_clustering(
@@ -1266,7 +1606,7 @@ def spatial_clustering(
     return components
 ```
 
-### `contours_ownership/fragment_ownership.py:670-861` — def `fragment_ownership_records`
+### `contours_ownership/fragment_ownership.py:694-885` — def `fragment_ownership_records`
 
 ```python
 def fragment_ownership_records(
@@ -1609,7 +1949,7 @@ BO_TEXTURE_BIN_MAX: float = 9.0
 BO_TEXTURE_WEIGHT: float = 0.3
 ```
 
-### `contracts/_text.py:710-710` — const `CHAIN_ANCHOR_OFFSET`
+### `contracts/_text.py:712-712` — const `CHAIN_ANCHOR_OFFSET`
 
 ```python
 CHAIN_ANCHOR_OFFSET: int = 100_000
@@ -1621,19 +1961,19 @@ CHAIN_ANCHOR_OFFSET: int = 100_000
 CHROMATIC_ORIENTED_BANK = True
 ```
 
-### `contracts/_text.py:624-624` — const `COLOR_ACHROMATIC_EPS`
+### `contracts/_text.py:626-626` — const `COLOR_ACHROMATIC_EPS`
 
 ```python
 COLOR_ACHROMATIC_EPS: float = 0.02
 ```
 
-### `contracts/_text.py:604-604` — const `COLOR_BY_BINS`
+### `contracts/_text.py:606-606` — const `COLOR_BY_BINS`
 
 ```python
 COLOR_BY_BINS: int = 12
 ```
 
-### `contracts/_text.py:618-618` — const `COLOR_BY_WEIGHT`
+### `contracts/_text.py:620-620` — const `COLOR_BY_WEIGHT`
 
 ```python
 COLOR_BY_WEIGHT: float = 1.8
@@ -1645,61 +1985,61 @@ COLOR_BY_WEIGHT: float = 1.8
 COLOR_CONTRAST_RADIUS = 3
 ```
 
-### `contracts/_text.py:608-608` — const `COLOR_HUE_BINS`
+### `contracts/_text.py:610-610` — const `COLOR_HUE_BINS`
 
 ```python
 COLOR_HUE_BINS: int = 16  # Circular -> range 8.0
 ```
 
-### `contracts/_text.py:622-622` — const `COLOR_ILLUM_FRAC`
+### `contracts/_text.py:624-624` — const `COLOR_ILLUM_FRAC`
 
 ```python
 COLOR_ILLUM_FRAC: float = 0.25
 ```
 
-### `contracts/_text.py:614-614` — const `COLOR_LOG_OPPONENT_ALPHA_LM`
+### `contracts/_text.py:616-616` — const `COLOR_LOG_OPPONENT_ALPHA_LM`
 
 ```python
 COLOR_LOG_OPPONENT_ALPHA_LM: float = 1.5
 ```
 
-### `contracts/_text.py:616-616` — const `COLOR_LOG_OPPONENT_ALPHA_S`
+### `contracts/_text.py:618-618` — const `COLOR_LOG_OPPONENT_ALPHA_S`
 
 ```python
 COLOR_LOG_OPPONENT_ALPHA_S: float = 2.5 * 1.8  # = 4.5
 ```
 
-### `contracts/_text.py:600-600` — const `COLOR_LUM_BINS`
+### `contracts/_text.py:602-602` — const `COLOR_LUM_BINS`
 
 ```python
 COLOR_LUM_BINS: int = 8
 ```
 
-### `contracts/_text.py:612-612` — const `COLOR_RETINEX_SIGMA_COARSE_RATIO`
+### `contracts/_text.py:614-614` — const `COLOR_RETINEX_SIGMA_COARSE_RATIO`
 
 ```python
 COLOR_RETINEX_SIGMA_COARSE_RATIO: float = 4.0 # S channels (coarse detail)
 ```
 
-### `contracts/_text.py:610-610` — const `COLOR_RETINEX_SIGMA_FINE_RATIO`
+### `contracts/_text.py:612-612` — const `COLOR_RETINEX_SIGMA_FINE_RATIO`
 
 ```python
 COLOR_RETINEX_SIGMA_FINE_RATIO: float = 1.0   # L/M channels (fine detail)
 ```
 
-### `contracts/_text.py:602-602` — const `COLOR_RG_BINS`
+### `contracts/_text.py:604-604` — const `COLOR_RG_BINS`
 
 ```python
 COLOR_RG_BINS: int = 16
 ```
 
-### `contracts/_text.py:606-606` — const `COLOR_SAT_BINS`
+### `contracts/_text.py:608-608` — const `COLOR_SAT_BINS`
 
 ```python
 COLOR_SAT_BINS: int = 8
 ```
 
-### `contracts/_text.py:620-620` — const `COLOR_SAT_SCALE`
+### `contracts/_text.py:622-622` — const `COLOR_SAT_SCALE`
 
 ```python
 COLOR_SAT_SCALE: float = 3.0
@@ -1783,19 +2123,19 @@ CONTOUR_SEQ_LEVELS: int = 9                 # odd: zero sits on the centre level
 CONTOUR_TOTAL_TURN_MAX: float = 8.0 * math.pi
 ```
 
-### `contracts/_text.py:714-714` — const `CORNER_ANCHOR_OFFSET`
+### `contracts/_text.py:716-716` — const `CORNER_ANCHOR_OFFSET`
 
 ```python
 CORNER_ANCHOR_OFFSET: int = 200_000
 ```
 
-### `contracts/_text.py:720-720` — const `CORNER_MIN_TURN`
+### `contracts/_text.py:722-722` — const `CORNER_MIN_TURN`
 
 ```python
 CORNER_MIN_TURN: float = 0.60
 ```
 
-### `contracts/_text.py:628-628` — const `CURVE_COMPLEX_TEMPLATE_BINS`
+### `contracts/_text.py:630-630` — const `CURVE_COMPLEX_TEMPLATE_BINS`
 
 ```python
 CURVE_COMPLEX_TEMPLATE_BINS: int = 8
@@ -1921,31 +2261,31 @@ FE_KEYPOINTS: bool = os.environ.get("FE_KEYPOINTS", "0") != "0"
 FE_PLACE_LAYER: bool = os.environ.get("FE_PLACE_LAYER", "0") != "0"
 ```
 
-### `contracts/_text.py:737-737` — const `FE_SOFT_CHANNEL_GATE`
+### `contracts/_text.py:739-739` — const `FE_SOFT_CHANNEL_GATE`
 
 ```python
 FE_SOFT_CHANNEL_GATE: bool = True
 ```
 
-### `contracts/_text.py:747-747` — const `FE_SOFT_GATE_BAND`
+### `contracts/_text.py:749-749` — const `FE_SOFT_GATE_BAND`
 
 ```python
 FE_SOFT_GATE_BAND: float = 0.10
 ```
 
-### `contracts/_text.py:758-758` — const `FE_SOFT_GATE_CENTRE_SHIFT`
+### `contracts/_text.py:760-760` — const `FE_SOFT_GATE_CENTRE_SHIFT`
 
 ```python
 FE_SOFT_GATE_CENTRE_SHIFT: float = 0.0
 ```
 
-### `contracts/_text.py:751-751` — const `FE_SOFT_GATE_NOISE_FLOOR`
+### `contracts/_text.py:753-753` — const `FE_SOFT_GATE_NOISE_FLOOR`
 
 ```python
 FE_SOFT_GATE_NOISE_FLOOR: float = 0.05
 ```
 
-### `contracts/_text.py:742-742` — const `FE_SOFT_GATE_PERCENTILE`
+### `contracts/_text.py:744-744` — const `FE_SOFT_GATE_PERCENTILE`
 
 ```python
 FE_SOFT_GATE_PERCENTILE: float = 0.95
@@ -1958,7 +2298,7 @@ FE_SUBPIXEL_GABOR_ANCHOR: bool = os.environ.get(
     "FE_SUBPIXEL_GABOR_ANCHOR", "0") != "0"
 ```
 
-### `contracts/_text.py:727-727` — const `FE_SUBPIXEL_PEAK_POS`
+### `contracts/_text.py:729-729` — const `FE_SUBPIXEL_PEAK_POS`
 
 ```python
 FE_SUBPIXEL_PEAK_POS: bool = False
@@ -1970,7 +2310,7 @@ FE_SUBPIXEL_PEAK_POS: bool = False
 FFT_KERNEL_THRESHOLD = 31
 ```
 
-### `contracts/_text.py:661-661` — const `FRONT_END_REF_DIAGONAL_PX`
+### `contracts/_text.py:663-663` — const `FRONT_END_REF_DIAGONAL_PX`
 
 ```python
 FRONT_END_REF_DIAGONAL_PX: float = 362.0386719678744  # sqrt(256^2 + 256^2)
@@ -2038,7 +2378,7 @@ GABOR_SF_MIN = 0.06
 GABOR_SIGMA_X_FRAC = 0.56
 ```
 
-### `contracts/_text.py:769-769` — const `GREY_FORM`
+### `contracts/_text.py:771-771` — const `GREY_FORM`
 
 ```python
 GREY_FORM: str = os.environ.get("GREY_FORM", "linear")
@@ -2056,13 +2396,13 @@ HIGHER_LENS_ENABLED: bool = True
 ILLUMINANT_TOP_FRAC = 0.1
 ```
 
-### `contracts/_text.py:652-652` — const `ILLUSORY_ANGLE_TOL_RAD`
+### `contracts/_text.py:654-654` — const `ILLUSORY_ANGLE_TOL_RAD`
 
 ```python
 ILLUSORY_ANGLE_TOL_RAD: float = math.pi / 12.0
 ```
 
-### `contracts/_text.py:654-654` — const `ILLUSORY_MAX_CANDIDATES`
+### `contracts/_text.py:656-656` — const `ILLUSORY_MAX_CANDIDATES`
 
 ```python
 ILLUSORY_MAX_CANDIDATES: int = 1000
@@ -2093,13 +2433,19 @@ JUNCTION_FAMILY_SPLIT: bool = os.environ.get(
     "JUNCTION_FAMILY_SPLIT", "1") != "0"
 ```
 
-### `contracts/_text.py:596-596` — const `JUNCTION_SATURATION_ARMS`
+### `contracts/_text.py:594-594` — const `JUNCTION_GRAZE_TOL`
+
+```python
+JUNCTION_GRAZE_TOL: float = math.pi / 9.0       # radians (20 deg); [D1/CO-R1] a T whose stem hugs the through bar within this angle is the grazing tier (topo 7, half confidence), not a clean T
+```
+
+### `contracts/_text.py:598-598` — const `JUNCTION_SATURATION_ARMS`
 
 ```python
 JUNCTION_SATURATION_ARMS: int = 4              # Arm count where z saturates to 1.0
 ```
 
-### `contracts/_text.py:594-594` — const `JUNCTION_STAR_TOL`
+### `contracts/_text.py:596-596` — const `JUNCTION_STAR_TOL`
 
 ```python
 JUNCTION_STAR_TOL: float = math.pi / 12.0      # radians (15 deg) base tolerance for Star uniformity
@@ -2123,13 +2469,13 @@ KAPPA_CONTOUR_CONTINUITY = 2.0
 KAPPA_C_CHANNEL = 0.05
 ```
 
-### `contracts/_text.py:650-650` — const `KAPPA_ILLUSORY_MAX_GAP`
+### `contracts/_text.py:652-652` — const `KAPPA_ILLUSORY_MAX_GAP`
 
 ```python
 KAPPA_ILLUSORY_MAX_GAP: float = 6.0
 ```
 
-### `contracts/_text.py:598-598` — const `KAPPA_JUNCTION_RADIUS`
+### `contracts/_text.py:600-600` — const `KAPPA_JUNCTION_RADIUS`
 
 ```python
 KAPPA_JUNCTION_RADIUS: float = 2.0
@@ -2147,45 +2493,45 @@ KAPPA_R_CHANNEL = 0.05
 KAPPA_SURROUND_SUPPRESS = 1.5
 ```
 
-### `contracts/_text.py:794-794` — const `KP_ANISOTROPY_RATIO`
+### `contracts/_text.py:796-796` — const `KP_ANISOTROPY_RATIO`
 
 ```python
 KP_ANISOTROPY_RATIO: bool = os.environ.get("KP_ANISOTROPY_RATIO", "1") != "0"
 ```
 
-### `contracts/_text.py:783-784` — const `KP_GRADED_POPULATION`
+### `contracts/_text.py:785-786` — const `KP_GRADED_POPULATION`
 
 ```python
 KP_GRADED_POPULATION: bool = os.environ.get(
     "KP_GRADED_POPULATION", "0") != "0"
 ```
 
-### `contracts/_text.py:771-772` — const `KP_GRADED_SIMILARITY`
+### `contracts/_text.py:773-774` — const `KP_GRADED_SIMILARITY`
 
 ```python
 KP_GRADED_SIMILARITY: bool = os.environ.get(
     "KP_GRADED_SIMILARITY", "0") != "0"
 ```
 
-### `contracts/_text.py:774-774` — const `KP_GRADED_VARIANT`
+### `contracts/_text.py:776-776` — const `KP_GRADED_VARIANT`
 
 ```python
 KP_GRADED_VARIANT: str = os.environ.get("KP_GRADED_VARIANT", "wide")
 ```
 
-### `contracts/_text.py:796-796` — const `KP_NOISE_FLOOR_K`
+### `contracts/_text.py:798-798` — const `KP_NOISE_FLOOR_K`
 
 ```python
 KP_NOISE_FLOOR_K: float = float(os.environ.get("KP_NOISE_FLOOR_K", "6.0"))
 ```
 
-### `contracts/_text.py:804-804` — const `LENS_ANCHOR_RESOLUTION`
+### `contracts/_text.py:806-806` — const `LENS_ANCHOR_RESOLUTION`
 
 ```python
 LENS_ANCHOR_RESOLUTION: bool = os.environ.get("LENS_ANCHOR_RESOLUTION", "1") != "0"
 ```
 
-### `contracts/_text.py:802-802` — const `LENS_AREA_FROM_SHAPE`
+### `contracts/_text.py:804-804` — const `LENS_AREA_FROM_SHAPE`
 
 ```python
 LENS_AREA_FROM_SHAPE: bool = os.environ.get("LENS_AREA_FROM_SHAPE", "1") != "0"
@@ -2394,7 +2740,7 @@ ORIENTATION_SPINE_WIRED: bool = os.environ.get(
     "ORIENTATION_SPINE_WIRED", "1") != "0"
 ```
 
-### `contracts/_text.py:705-705` — const `PEAK_ANCHOR_BASE`
+### `contracts/_text.py:707-707` — const `PEAK_ANCHOR_BASE`
 
 ```python
 PEAK_ANCHOR_BASE: int = 1_000_000_000
@@ -2424,25 +2770,25 @@ PYRAMID_N_LEVELS = 4
 Q_T = 1.0  # Time quantization
 ```
 
-### `contracts/_text.py:634-634` — const `REGION_SHAPE_AREA_BINS`
+### `contracts/_text.py:636-636` — const `REGION_SHAPE_AREA_BINS`
 
 ```python
 REGION_SHAPE_AREA_BINS: int = 8
 ```
 
-### `contracts/_text.py:636-636` — const `REGION_SHAPE_ASPECT_BINS`
+### `contracts/_text.py:638-638` — const `REGION_SHAPE_ASPECT_BINS`
 
 ```python
 REGION_SHAPE_ASPECT_BINS: int = 8
 ```
 
-### `contracts/_text.py:630-630` — const `REGION_SHAPE_CURV_BINS`
+### `contracts/_text.py:632-632` — const `REGION_SHAPE_CURV_BINS`
 
 ```python
 REGION_SHAPE_CURV_BINS: int = 16
 ```
 
-### `contracts/_text.py:632-632` — const `REGION_SHAPE_HIST_LEVELS`
+### `contracts/_text.py:634-634` — const `REGION_SHAPE_HIST_LEVELS`
 
 ```python
 REGION_SHAPE_HIST_LEVELS: int = 8
@@ -2509,37 +2855,37 @@ SPINE_IDENTITY_UNIFIED: bool = os.environ.get(
     "SPINE_IDENTITY_UNIFIED", "1") != "0"
 ```
 
-### `contracts/_text.py:648-648` — const `SYM_AXIS_UNDEFINED_BIN`
+### `contracts/_text.py:650-650` — const `SYM_AXIS_UNDEFINED_BIN`
 
 ```python
 SYM_AXIS_UNDEFINED_BIN: int = 12
 ```
 
-### `contracts/_text.py:644-644` — const `SYM_FOLD_THRESHOLD`
+### `contracts/_text.py:646-646` — const `SYM_FOLD_THRESHOLD`
 
 ```python
 SYM_FOLD_THRESHOLD: float = 0.80
 ```
 
-### `contracts/_text.py:646-646` — const `SYM_ISOTROPIC_SPREAD`
+### `contracts/_text.py:648-648` — const `SYM_ISOTROPIC_SPREAD`
 
 ```python
 SYM_ISOTROPIC_SPREAD: float = 0.05
 ```
 
-### `contracts/_text.py:640-640` — const `SYM_N_AXES`
+### `contracts/_text.py:642-642` — const `SYM_N_AXES`
 
 ```python
 SYM_N_AXES: int = 12
 ```
 
-### `contracts/_text.py:638-638` — const `SYM_RESAMPLE_N`
+### `contracts/_text.py:640-640` — const `SYM_RESAMPLE_N`
 
 ```python
 SYM_RESAMPLE_N: int = 48
 ```
 
-### `contracts/_text.py:642-642` — const `SYM_TAU`
+### `contracts/_text.py:644-644` — const `SYM_TAU`
 
 ```python
 SYM_TAU: float = 0.20
@@ -2605,707 +2951,9 @@ THETA_SURROUND_SUPPRESS: float = 0.9
 VIEWGRAPH_DROP_CLASSES: Tuple[str, ...] = ()
 ```
 
-### `contracts/concept_graph.py:39-269` — class `ConceptGraph`
+### `contracts/_text.py:816-817` — const `_INIT_FLAG_VALUES`
 
 ```python
-class ConceptGraph:
-    """Store image pattern nodes, first-written geometry, and Binder edges."""
-
-    def __init__(self) -> None:
-        self._pattern_node_id_by_key: dict[tuple[str, bytes], int] = {}
-        self._pattern_node_key_by_id: dict[int, tuple[str, bytes]] = {}
-        self._pattern_node_signature: dict[int, TypedSignature] = {}
-        self._pattern_node_population_count: dict[int, int] = {}
-        self._pattern_node_anchor: dict[int, Any] = {}
-        self._pattern_node_position: dict[int, tuple[float, float]] = {}
-
-        self.edges: dict[tuple[int, int, EdgeType], Edge] = {}
-        self._outgoing: dict[int, set[tuple[int, EdgeType]]] = defaultdict(set)
-        self._incoming: dict[int, set[tuple[int, EdgeType]]] = defaultdict(set)
-        # Canonical adjacency order is independent of weights and parameters.
-        self._topo_version = 0
-        self._out_cache: dict[int, tuple[int, list[Edge]]] = {}
-        self._in_cache: dict[int, tuple[int, list[Edge]]] = {}
-
-    def get_or_create_pattern_node(
-        self,
-        lens_type: str,
-        signature_hash: bytes,
-        signature: TypedSignature | None = None,
-    ) -> int:
-        key = (lens_type, signature_hash)
-        nid = self._pattern_node_id_by_key.get(key)
-        if nid is not None:
-            if signature is not None:
-                self._accumulate_pattern_population(nid, signature)
-            return nid
-        nid = len(self._pattern_node_id_by_key)
-        self._pattern_node_id_by_key[key] = nid
-        self._pattern_node_key_by_id[nid] = key
-        if signature is not None:
-            self._pattern_node_signature[nid] = signature
-        return nid
-
-    def _accumulate_pattern_population(self, nid: int, signature: TypedSignature) -> None:
-        """Fold one writer's graded population into the node's posterior.
-
-        The node's BINS are first-write-wins (the identity); the population
-        is the running mean over the writers, so a pattern that many
-        observations agree on reads differently from one a single writer
-        asserted. Deterministic and order-independent in the limit: the mean
-        of the same set of writers is the same vector whatever order they
-        arrive in.
-        """
-        prev = self._pattern_node_signature.get(nid)
-        if prev is None:
-            self._pattern_node_signature[nid] = signature
-            self._pattern_node_population_count[nid] = 1
-            return
-        pop = getattr(signature, "population", None)
-        if not pop:
-            return
-        axes = get_population_axes(getattr(prev, "class_", "") or "")
-        if axes is None:
-            return
-        n_prev = float(self._pattern_node_population_count.get(nid, 1))
-        merged = merge_populations(getattr(prev, "population", ()) or (),
-                                   n_prev, pop, 1.0, axes)
-        if not merged:
-            return
-        self._pattern_node_signature[nid] = replace(
-            prev, population=merged)
-        self._pattern_node_population_count[nid] = int(n_prev) + 1
-
-    def get_pattern_node_signature(self, nid: int) -> tuple[str, bytes] | None:
-        return self._pattern_node_key_by_id.get(nid)
-
-    def get_pattern_node_full_signature(self, nid: int) -> TypedSignature | None:
-        return self._pattern_node_signature.get(nid)
-
-    def note_pattern_node_anchor(self, nid: int, anchor: Any) -> None:
-        """Record the anchor that first wrote this node."""
-        self._pattern_node_anchor.setdefault(nid, anchor)
-
-    def pattern_node_anchor_map(self) -> dict[int, Any]:
-        return dict(self._pattern_node_anchor)
-
-    def note_pattern_node_position(self, nid: int, position: Any) -> None:
-        """Keep the first available image position for the node."""
-        if nid not in self._pattern_node_position and position is not None and len(position) >= 2:
-            self._pattern_node_position[nid] = (float(position[0]), float(position[1]))
-
-    def pattern_node_position_map(self) -> dict[int, tuple[float, float]]:
-        return dict(self._pattern_node_position)
-
-    def pattern_node_position(self, nid: int) -> tuple[float, float] | None:
-        return self._pattern_node_position.get(nid)
-
-    def upsert_edge(
-        self,
-        src: int,
-        dst: int,
-        edge_type: EdgeType,
-        signal: float,
-        t: int,
-        params: EdgeParams | EdgeParamsMixture | None = None,
-    ) -> None:
-        """Binder write path. Records the raw signal for this step; the
-        weight EMA is applied by step_28_update_edges.
-
-        Self-loop guard (§3.4): only SELF_BINDER_TYPES may have src == dst.
-        """
-        if src == dst and edge_type not in SELF_BINDER_TYPES:
-            return
-        key = (src, dst, edge_type)
-        edge = self.edges.get(key)
-        if edge is None:
-            self.edges[key] = Edge(
-                parent=src,
-                child=dst,
-                weight=0.0,
-                edge_type=edge_type,
-                pending_signal=signal,
-                observed_at=t,
-                initialized=False,
-                params=params,
-            )
-            self._outgoing[src].add((dst, edge_type))
-            self._incoming[dst].add((src, edge_type))
-            self._topo_version += 1
-        else:
-            prev_t = edge.observed_at  # Capture previous observation step before update
-            if edge.observed_at == t:
-                edge.pending_signal = max(edge.pending_signal, signal)
-            else:
-                edge.pending_signal = signal
-            edge.observed_at = t
-
-            # [S3] Accumulate multimodal parameter distributions decaying strictly by time
-            if params is not None:
-                cur = edge.params
-                if cur is None:
-                    edge.params = params
-                elif isinstance(cur, EdgeParamsMixture):
-                    if isinstance(params, EdgeParamsMixture):
-                        for p, m in zip(params.protos, params.mass):
-                            cur.observe(p, t, weight=m * signal)
-                    else:
-                        cur.observe(params, t, weight=signal)
-                elif isinstance(cur, EdgeParams):
-                    mix = EdgeParamsMixture.from_point(cur, prev_t)
-                    if isinstance(params, EdgeParamsMixture):
-                        for p, m in zip(params.protos, params.mass):
-                            mix.observe(p, t, weight=m * signal)
-                    else:
-                        mix.observe(params, t, weight=signal)
-                    edge.params = mix
-
-    def get_outgoing_edges(
-        self, src: int, edge_type: EdgeType | None = None
-    ) -> list[Edge]:
-        cached = self._out_cache.get(src)
-        if cached is None or cached[0] != self._topo_version:
-            out = []
-            for dst, et in self._outgoing.get(src, set()):
-                e = self.edges.get((src, dst, et))
-                if e is not None:
-                    out.append(e)
-            # [DETERMINISM §9] canonical order (see _topo_version note):
-            # EdgeType hashes by Enum _name_ (a str), so raw set iteration
-            # is PYTHONHASHSEED-randomized; every consumer must see ONE
-            # order. Cached; rebuilt only on topology change.
-            out.sort(key=lambda e: (e.child, e.edge_type.value))
-            self._out_cache[src] = (self._topo_version, out)
-        else:
-            out = cached[1]
-        if edge_type is None:
-            return list(out)
-        return [e for e in out if e.edge_type == edge_type]
-
-    def get_incoming_edges(
-        self, dst: int, edge_type: EdgeType | None = None
-    ) -> list[Edge]:
-        cached = self._in_cache.get(dst)
-        if cached is None or cached[0] != self._topo_version:
-            out = []
-            for src, et in self._incoming.get(dst, set()):
-                e = self.edges.get((src, dst, et))
-                if e is not None:
-                    out.append(e)
-            # [DETERMINISM §9] canonical order; cached (see _topo_version).
-            out.sort(key=lambda e: (e.parent, e.edge_type.value))
-            self._in_cache[dst] = (self._topo_version, out)
-        else:
-            out = cached[1]
-        if edge_type is None:
-            return list(out)
-        return [e for e in out if e.edge_type == edge_type]
-
-    def _remove_edge(self, key: tuple[int, int, EdgeType]) -> None:
-        e = self.edges.pop(key, None)
-        if e is None:
-            return
-        self._topo_version += 1
-        s = self._outgoing.get(e.parent)
-        if s is not None:
-            s.discard((e.child, e.edge_type))
-            if not s:
-                self._outgoing.pop(e.parent, None)
-        s = self._incoming.get(e.child)
-        if s is not None:
-            s.discard((e.parent, e.edge_type))
-            if not s:
-                self._incoming.pop(e.child, None)
-
-    def step_28_update_edges(self, t: int) -> None:
-        """Commit Binder observations for t and age unobserved edges."""
-        beta_edge = P.BETA_W
-        to_remove = []
-        for key, edge in self.edges.items():
-            observed = edge.observed_at == t
-            edge.inactive_time = 0 if observed else edge.inactive_time + 1
-            signal = edge.pending_signal if observed else 0.0
-            if signal < 0.0:
-                signal = 0.0
-            elif signal > 1.0:
-                signal = 1.0
-            if not edge.initialized:
-                edge.weight = signal
-                edge.initialized = True
-            else:
-                edge.weight = beta_edge * edge.weight + (1.0 - beta_edge) * signal
-            if edge.inactive_time >= P.TAU_EDGE_INACTIVE:
-                to_remove.append(key)
-
-        for key in to_remove:
-            self._remove_edge(key)
-```
-
-### `contracts/digests.py:20-27` — def `settings_digest`
-
-```python
-def settings_digest() -> str:
-    """Hash the current values of the declared live production parameters."""
-    import contracts._text as P
-    import contracts._text as _text
-
-    names = sorted(name for name in vars(_text) if name.isupper() and not name.startswith("_"))
-    values = tuple((name, getattr(P, name)) for name in names)
-    return hashlib.sha256(repr(values).encode()).hexdigest()
-```
-
-### `contracts/digests.py:9-17` — def `source_digest`
-
-```python
-def source_digest(root: Path, names: Iterable[str]) -> str:
-    """Hash relative paths and normalized file contents in a stable order."""
-    h = hashlib.sha256()
-    for name in sorted(names):
-        path = root / name
-        data = path.read_bytes() if path.is_file() else b"<missing>"
-        h.update(name.encode() + b"\0")
-        h.update(hashlib.sha256(data.replace(b"\r\n", b"\n")).digest())
-    return h.hexdigest()
-```
-
-### `contracts/graph_types.py:18-77` — class `Subgraph`
-
-```python
-class Subgraph:
-    """Minimal structural representation for prediction scoping and
-    containment. Kept in this module so prediction does not depend on
-    mapper/consolidator structures before they exist."""
-
-    nodes: FrozenSet[int] = field(default_factory=frozenset)
-    edges: FrozenSet[Tuple[int, int, EdgeType]] = field(default_factory=frozenset)
-
-    # [C1] Optional per-edge structural arrangement parameters.
-    # Excluded from __eq__ so Subgraph equality still compares only
-    # structural content.
-    edge_params: Dict[Tuple[int, int, EdgeType], EdgeParams] = field(
-        default_factory=dict, compare=False
-    )
-
-    # [v32 CONTENT TIER] Optional edge weights for content-tier pooling:
-    # records how many instance edges collapsed into each content edge.
-    # Excluded from __eq__ so Subgraph equality still compares only
-    # structural content. NOTE: Subgraph is a non-frozen @dataclass, so
-    # __hash__ is already None and Subgraph is unhashable; this field
-    # changes nothing about that. Do not make Subgraph frozen to "fix"
-    # the field — that would change behavior for no consumer's benefit.
-    weights: Dict[Tuple[int, int, EdgeType], float] = field(
-        default_factory=dict, compare=False
-    )
-    # [v32.2 GRADED] Per-node weight / mass. Semantic shift mid-pipeline:
-    #   - At materialization: intersection consistency prior ∈ [0, 1].
-    #   - After _content_discriminative_filter: final mass.
-    # Fallback contract for readers:
-    #   - Empty dict → treat every element as mass 1.0.
-    #   - Non-empty dict, missing key → treat the element as mass 0.0.
-    node_weights: Dict[int, float] = field(
-        default_factory=dict, compare=False
-    )
-
-    # [V9 Track 2 — B.26 / B.11] Occupancy metadata: which 2D anchor each
-    # pattern node was built from, and the scene's T-junctions.
-    #
-    # compare=False is REQUIRED on both. Without it, Subgraph equality
-    # starts comparing occupancy, which silently invalidates every cached
-    # structural comparison downstream (mcs_score's memo, the
-    # consolidation buffer, map_all's _match_cache). The existing
-    # `weights` / `node_weights` fields set the precedent.
-    #
-    # Empty means "unknown", not "no anchors": consumers must treat an
-    # absent entry as missing data (the same fallback contract the
-    # node_weights docstring states) rather than as position (0, 0).
-    # Populated by B.26's registry; until then both stay at the default.
-    anchor_of_node: Dict[int, Tuple[float, float]] = field(
-        default_factory=dict, compare=False
-    )
-    t_junctions: FrozenSet = field(default=frozenset(), compare=False)
-
-    # Per-window graded signature overlay, excluded from graph identity. This
-    # never mutates the graph registry's coarse pattern-node signature.
-    signature_overrides: Dict[int, Any] = field(default_factory=dict, compare=False)
-    perceptual_prepared: bool = field(default=False, compare=False)
-
-    def is_empty(self) -> bool:
-        return not self.nodes and not self.edges
-```
-
-### `contracts/graph_types.py:113-141` — def `anchor_positions_for`
-
-```python
-def anchor_positions_for(
-    nodes,
-    *sources,
-) -> Dict[int, Tuple[float, float]]:
-    """[V9 Track 2 - B.26] node -> (x, y), from the first source that knows
-    the node.
-
-    Sources are either mappings (a parent Subgraph's `anchor_of_node`) or
-    single-node lookups (`ConceptGraph.pattern_node_position`). The lookup
-    form exists so the consolidation hot paths do not materialize a full
-    copy of the registry per candidate subgraph: `_minimize_core` rebuilds
-    a Subgraph for every node and edge it tries to remove.
-
-    Only nodes with known geometry appear in the result. A Subgraph over
-    nodes minted outside the Binder carries occupancy for the resolvable
-    subset and nothing else -- never a placeholder, and never (0, 0), which
-    would be indistinguishable from a real anchor at the origin.
-    """
-    out: Dict[int, Tuple[float, float]] = {}
-    for nid in nodes:
-        for src in sources:
-            if not src:
-                continue
-            getter = getattr(src, "get", None)
-            p = getter(nid) if getter is not None else src(nid)
-            if p is not None:
-                out[nid] = p
-                break
-    return out
-```
-
-### `contracts/graph_types.py:79-111` — def `edge_params_for`
-
-```python
-def edge_params_for(cg, edges) -> Dict[Tuple[int, int, Any], Any]:
-    """[Pass 24] Look up EdgeParams for `edges` in a ConceptGraph edge store.
-
-    Every Subgraph construction site must call this. `Subgraph.edge_params`
-    defaults to an empty dict, and `_mcs_accumulate` falls back to an
-    ungraded `param_sim` whenever BOTH query and core params are missing --
-    so an unpopulated Subgraph silently disables graded edge matching for
-    the whole classification path rather than raising.
-
-    DETERMINISM: `edges` is a frozenset whose members embed EdgeType enum
-    members, whose default hash is identity-based and therefore varies with
-    memory addresses between runs. Keys are therefore visited in a canonical
-    sorted order (by int endpoints then et.value), so that an undirected edge
-    present under both orientations always resolves the same way.
-    """
-    store = getattr(cg, "edges", None)
-    if not store:
-        return {}
-    ordered = sorted(
-        edges,
-        key=lambda e: (min(e[0], e[1]), max(e[0], e[1]),
-                       getattr(e[2], "value", 0)),
-    )
-    out: Dict[Tuple[int, int, Any], Any] = {}
-    for src, dst, et in ordered:
-        key = _canonical_edge_key(src, dst, et)
-        edge_obj = store.get(key) or store.get((src, dst, et))
-        if edge_obj is None:
-            continue
-        params = getattr(edge_obj, "params", None)
-        if params is not None:
-            out.setdefault(key, params)
-    return out
-```
-
-### `contracts/hashing.py:176-182` — def `_detection_sort_key`
-
-```python
-def _detection_sort_key(d: Detection) -> Tuple[Any, ...]:
-    return (
-        d.k,
-        _node_signature_hash(d.sigma),
-        serialize_value(d.alpha),
-        d.t,
-    )
-```
-
-### `contracts/hashing.py:184-190` — def `_node_signature_hash`
-
-```python
-def _node_signature_hash(sigma: TypedSignature) -> bytes:
-    """§4.13: OPAQUE → serialize_int(hash_value); CANONICAL → hash_128."""
-    if sigma.kind == "OPAQUE":
-        return serialize_int(sigma.hash_value)
-    if sigma.kind == "CANONICAL":
-        return hash_128(sigma.serialize())
-    raise ValueError(f"Unknown sigma kind: {sigma.kind}")
-```
-
-### `contracts/hashing.py:157-168` — def `clamp`
-
-```python
-def clamp(x: float, lo: float, hi: float) -> float:
-    # [A2] NaN-safe: max(lo, min(hi, nan)) == hi would fabricate a maximal
-    # reading from missing evidence.  NaN returns the lo bound (the
-    # neutral floor); +/-inf still saturate to hi/lo naturally.
-    # [FIX-2] WARNING for SIGNED callers: at lo=-1 the returned floor is
-    # bin 0 -- a maximal NEGATIVE vote.  Signed callers must
-    # math.isfinite-guard before clamping (see fixed_features/base.py
-    # _run_position / _run_orientation_gabor).
-    x = float(x)
-    if x != x:
-        return float(lo)
-    return max(lo, min(hi, x))
-```
-
-### `contracts/hashing.py:112-123` — def `hash_64`
-
-```python
-def hash_64(data: bytes) -> int:
-    """Canonical 64-bit unsigned little-endian SHA-256 slice.
-
-    Return range is [0, 2^64 - 1]. Note that Python's `hash()` builtin
-    operates on signed Py_hash_t (= signed 64-bit on all mainstream
-    platforms), so any cached value intended to be returned from
-    `__hash__` must be masked via `hash_64_signed` to fit [0, 2^63 - 1].
-
-    Used for: OPAQUE TypedSignature hash_value (§4.13), tie-breaker
-    hashes in the current architecture, and all legacy v30 callers.
-    """
-    return int.from_bytes(hashlib.sha256(data).digest()[:8], "little", signed=False)
-```
-
-### `contracts/hashing.py:125-133` — def `hash_64_signed`
-
-```python
-def hash_64_signed(data: bytes) -> int:
-    """64-bit hash masked to fit in Py_ssize_t (positive signed 64-bit).
-
-    Use this for any value that will be returned from `__hash__`. Using
-    the raw `hash_64` for that purpose causes silent truncation by
-    CPython's `PyLong_AsSsize_t`, breaking the contract
-    `hash(obj) == obj._hash_cache`.
-    """
-    return hash_64(data) & 0x7FFFFFFFFFFFFFFF
-```
-
-### `contracts/hashing.py:54-62` — def `serialize_bytes`
-
-```python
-def serialize_bytes(b: bytes) -> bytes:
-    """Length-prefixed byte-string serialization.
-
-    Note: serialize_bytes(b"") and serialize_int(0) produce identical bytes
-    (both are 8 zero bytes). Callers know which type they are passing; the
-    collision is theoretical. A future revision that requires type-tagged
-    serialization would need to add a tag to both functions consistently.
-    """
-    return serialize_int(len(b)) + b
-```
-
-### `contracts/hashing.py:34-52` — def `serialize_float`
-
-```python
-def serialize_float(x: float) -> bytes:
-    """Fixed-point float serialization at 1e-6 resolution.
-
-    Non-finite floats are rejected. The system's values are bounded, but
-    a defensive guard catches upstream NaN/inf at the boundary rather than
-    letting it propagate into a confusing failure inside math.floor.
-
-    Note: serialize_float(0.0) and serialize_int(0) produce identical bytes.
-    Callers know which type they are passing; the collision is theoretical.
-    A future revision that requires type-tagged serialization would need
-    to add a tag to both functions consistently.
-    """
-    if math.isnan(x) or math.isinf(x):
-        raise ValueError(f"Cannot serialize non-finite float: {x}")
-    if x >= 0:
-        scaled = math.floor(x * 1_000_000 + 0.5)
-    else:
-        scaled = math.ceil(x * 1_000_000 - 0.5)
-    return serialize_int(int(scaled))
-```
-
-### `contracts/hashing.py:18-32` — def `serialize_int`
-
-```python
-def serialize_int(x: int) -> bytes:
-    x = int(x)
-    cached = _SERIALIZE_INT_CACHE.get(x)
-    if cached is not None:
-        return cached
-    if -(2**63) <= x < 2**63:
-        data = struct.pack("<q", x)
-    elif 0 <= x < 2**64:
-        data = struct.pack("<Q", x)
-    else:
-        raise ValueError(f"Integer out of range for 64-bit serialization: {x}")
-    if len(_SERIALIZE_INT_CACHE) >= _SERIALIZE_INT_CACHE_MAX:
-        _SERIALIZE_INT_CACHE.clear()
-    _SERIALIZE_INT_CACHE[x] = data
-    return data
-```
-
-### `contracts/hashing.py:78-85` — def `serialize_set`
-
-```python
-def serialize_set(elems: List[bytes]) -> bytes:
-    """Length-prefixed, order-independent set serialization.
-
-    Elements are sorted lexicographically before joining, so set iteration
-    order does not affect the output. Length-prefixed for the same
-    ambiguity-elimination reason as serialize_tuple.
-    """
-    return serialize_int(len(elems)) + b"".join(sorted(elems))
-```
-
-### `contracts/hashing.py:64-76` — def `serialize_tuple`
-
-```python
-def serialize_tuple(elems: List[bytes]) -> bytes:
-    """Length-prefixed tuple serialization.
-
-    Output = serialize_int(len(elems)) + b"".join(elems). Unambiguous:
-    no two distinct lists of bytes can produce the same output. This
-    replaces the v30 scheme (empty -> b'\\x00', otherwise join), which had
-    a theoretical collision between the empty tuple and a singleton tuple
-    containing b'\\x00'.
-
-    Every tuple-derived hash in v31 uses this encoding. Do not change it
-    after v31 hashing is in production.
-    """
-    return serialize_int(len(elems)) + b"".join(elems)
-```
-
-### `contracts/hashing.py:87-110` — def `serialize_value`
-
-```python
-def serialize_value(value: Any) -> bytes:
-    """Universal deterministic serialization for heterogeneous role values."""
-    if isinstance(value, bool):
-        return serialize_int(1 if value else 0)
-    elif isinstance(value, int):
-        return serialize_int(value)
-    elif isinstance(value, float):
-        return serialize_float(value)
-    elif isinstance(value, str):
-        return serialize_bytes(value.encode("utf-8"))
-    elif isinstance(value, bytes):
-        return serialize_bytes(value)
-    elif hasattr(value, "serialize") and callable(value.serialize):
-        return value.serialize()
-    elif isinstance(value, tuple):
-        return serialize_tuple([serialize_value(v) for v in value])
-    elif isinstance(value, (set, frozenset)):
-        return serialize_set([serialize_value(v) for v in value])
-    elif isinstance(value, list):
-        return serialize_tuple([serialize_value(v) for v in value])
-    elif value is None:
-        return b"\x00"
-    else:
-        return serialize_bytes(f"{type(value).__name__}:{value}".encode("utf-8"))
-```
-
-### `contracts/junction_families.py:2-2` — const `JUNCTION_FAMILY_EXTENSIONS`
-
-```python
-JUNCTION_FAMILY_EXTENSIONS = ("L", "Arrow")
-```
-
-### `contracts/place_key.py:66-67` — def `is_place_lens`
-
-```python
-def is_place_lens(lens: str) -> bool:
-    return str(lens) in place_lenses()
-```
-
-### `contracts/place_key.py:57-63` — def `place_layer_on`
-
-```python
-def place_layer_on() -> bool:
-    """The dark flag."""
-    try:
-        import contracts._text as P
-    except ImportError:
-        return False
-    return bool(getattr(P, "FE_PLACE_LAYER", False))
-```
-
-### `contracts/place_key.py:94-107` — def `salted_sig_hash`
-
-```python
-def salted_sig_hash(lens: str, sig_hash: bytes, anchor: Any) -> bytes:
-    """The node key's second element, salted with the place's anchor.
-
-    Flag off, or a non-place lens, returns `sig_hash` UNCHANGED, so the default
-    graph cannot move.
-    """
-    if not place_layer_on() or not is_place_lens(lens):
-        return sig_hash
-    h = hashlib.sha256()
-    h.update(b"place|")
-    h.update(bytes(sig_hash))
-    h.update(b"|")
-    h.update(_anchor_bytes(anchor))
-    return h.digest()[:16]
-```
-
-### `contracts/place_key.py:115-127` — def `sig_hash_of`
-
-```python
-def sig_hash_of(det: Any) -> bytes:
-    """The salted signature hash for a DETECTION (the one call sites should use).
-
-    Every place that builds a `(lens, hash)` pair -- a mint, a lookup, a
-    presence set, an onset table -- must agree, or a salted node gets an
-    unsalted twin that nothing can find.  Measured: salting only the mint sites
-    made the graph LOSE its Orientation/Texture/Color/Boundary nodes entirely
-    (657 -> 496), because every downstream lookup was still unsalted.
-    """
-    from contracts.hashing import _node_signature_hash
-    lens = getattr(det, "k", "")
-    return salted_sig_hash(lens, _node_signature_hash(getattr(det, "sigma", None)),
-                           getattr(det, "alpha", None))
-```
-
-### `contracts/population.py:46-67` — class `PopAxis`
-
-```python
-class PopAxis:
-    """One tuning-curve axis of a population code.
-
-    name      : stable identifier (documentation + diagnostics)
-    n_bins    : number of tuning curves on the axis
-    circular  : True if the axis wraps (last bin adjacent to first)
-    sigma_bins: tuning width, in bins
-    weight    : contribution to the combined similarity (>= 0)
-    """
-    name: str
-    n_bins: int
-    circular: bool = False
-    sigma_bins: float = DEFAULT_SIGMA_BINS
-    weight: float = 1.0
-
-    def __post_init__(self):
-        if self.n_bins <= 0:
-            raise ValueError(f"PopAxis {self.name!r}: n_bins must be > 0")
-        if self.sigma_bins <= 0.0:
-            raise ValueError(f"PopAxis {self.name!r}: sigma_bins must be > 0")
-        if self.weight < 0.0:
-            raise ValueError(f"PopAxis {self.name!r}: weight must be >= 0")
-```
-
-### `contracts/population.py:195-215` — def `mixture_bins`
-
-```python
-def mixture_bins(center_bins_list: Sequence[float], axis: PopAxis,
-                 weights: Optional[Sequence[float]] = None) -> Tuple[float, ...]:
-    """A break-stable distribution: the normalised sum of member bumps.
-
-    Used for ensembles (a chain has a DISTRIBUTION of member orientations, not a
-    single mean). Weights default to uniform.
-    """
-    n = axis.n_bins
-    acc = [0.0] * n
-    if not center_bins_list:
-        return tuple(1.0 / n for _ in range(n))
-    if weights is None:
-        weights = [1.0] * len(center_bins_list)
-    for c, w in zip(center_bins_list, weights):
-        bump = soft_bump_bins(c, axis)
-        for j in range(n):
-            acc[j] += float(w) * bump[j]
-    total = sum(acc)
-    if total <= 0.0:
-        return tuple(1.0 / n for _ in range(n))
-    return tuple(a / total for a in acc)
+_INIT_FLAG_VALUES = {k: v for k, v in list(globals().items())
+                     if k.isupper() and isinstance(v, bool)}
 ```

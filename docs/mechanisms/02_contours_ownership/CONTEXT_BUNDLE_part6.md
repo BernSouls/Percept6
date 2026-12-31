@@ -1,207 +1,3 @@
-### `contracts/types.py:680-810` — class `Detection`
-
-```python
-class Detection:
-    """Frozen value object for lens/binder-emitted detections.
-
-    Deliberately NOT a @dataclass. The dataclass decorator's interaction
-    with class-body __hash__ / __eq__ has produced a tp_hash desync on
-    Python 3.11.9 where hash(d) dispatches to a slot wrapper instead of
-    the class-dict __hash__, silently bypassing the cached serialized
-    hash. An explicit class with __slots__ guarantees the declared
-    methods are the ones actually invoked by hash() and ==.
-    """
-
-    __slots__ = (
-        "k",
-        "source_layer",
-        "scale",
-        "sigma",
-        "alpha",
-        "z",
-        "t",
-        "rho",
-        "substrate_hash",
-        "_hash_cache",
-        "_curv_profile",
-        # [STAGE 6 / R1] a ContourFragment's own midpoint and chord direction.
-        # Carried like `_curv_profile`: not part of the signature, the
-        # equality or the hash, so the node is the same node.  Read by
-        # perception/attachment.py.
-        "_frag_mid",
-        "_frag_tangent",
-        "_frag_host_arc",
-        # [MISSION 6] A detection's OWN measured place position, in pixels.
-        #
-        # The node position used to be looked up in the step map by
-        # `d.alpha`, and for the tiling lenses that key is the REGION index,
-        # so every node took the region CENTROID.  A lens that measures a
-        # better position (the Gabor pixel anchor, the keypoint layer) had
-        # nowhere to put it.  Carried like `_frag_mid`: not part of the
-        # signature, equality or hash, so the node is the same node and a
-        # dark flag cannot move a single default bit.
-        "_place_pos",
-        # [L11] A keypoint detection's OWN anisotropy side-car:
-        # (theta_normal, var_across, var_along, dim) in the keypoint's
-        # frame.  Carried like `_place_pos`: not part of the signature,
-        # the equality or the hash, so the node is the same node and a
-        # dark flag cannot move a single default bit.  Read only by
-        # opt-in anisotropic-kp consumers (deform / correspondence /
-        # memory attention) as a measurement side-car.
-        "_kp_aniso",
-        # [M60-C / C3] The ORDER-ALONG-CHAIN successor of a Contour landmark.
-        #
-        # A contour chain is the grouping BACKBONE; the identity lives in the
-        # curvature landmarks ON it, and their ORDER along the chain is the one
-        # relation that says "this landmark precedes that one". Without it the
-        # binder can only relate contour pairs by proximity -- which is what
-        # CURVATURE_SIGN_CONTINUITY turned out to be doing (see C3), because the
-        # chirality gate it rests on is constant on this corpus and the gate
-        # therefore passes for every pair within 2R.
-        #
-        # Held WITHOUT duplicate mass: the value is the tuple
-        #     (member_ordinal, arc_offset_wavelengths, turn_radians, closed)
-        # for the successor member, and the successor is derived from `rho`'s
-        # own ordinals, so it adds ORDER and no new node. Carried like
-        # `_curv_profile`: not part of the signature, equality or hash, so the
-        # contour node is the same node and a dark flag moves no default bit.
-        "_chain_successor",
-    )
-
-    def __init__(
-        self,
-        k: str,
-        source_layer: int,
-        scale: int,
-        sigma: TypedSignature,
-        alpha: Any,
-        z: float,
-        t: int,
-        rho: Tuple[Tuple, ...],
-        substrate_hash: int = 0,
-    ):
-        object.__setattr__(self, "k", k)
-        object.__setattr__(self, "source_layer", source_layer)
-        object.__setattr__(self, "scale", scale)
-        object.__setattr__(self, "sigma", sigma)
-        object.__setattr__(self, "alpha", alpha)
-        object.__setattr__(self, "z", z)
-        object.__setattr__(self, "t", t)
-        object.__setattr__(self, "rho", rho)
-        object.__setattr__(self, "substrate_hash", substrate_hash)
-        object.__setattr__(self, "_curv_profile", None)
-        object.__setattr__(self, "_frag_mid", None)
-        object.__setattr__(self, "_frag_tangent", None)
-        object.__setattr__(self, "_frag_host_arc", None)
-        object.__setattr__(self, "_place_pos", None)
-        object.__setattr__(self, "_kp_aniso", None)
-        object.__setattr__(self, "_chain_successor", None)
-        object.__setattr__(
-            self, "_hash_cache", hash_64_signed(serialize_detection(self))
-        )
-
-    def __setattr__(self, name, value):
-        raise AttributeError(f"Detection is immutable; cannot set attribute {name!r}")
-
-    def __delattr__(self, name):
-        raise AttributeError(
-            f"Detection is immutable; cannot delete attribute {name!r}"
-        )
-
-    def __hash__(self) -> int:
-        return self._hash_cache
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Detection):
-            return NotImplemented
-        return (
-            self.k == other.k
-            and self.source_layer == other.source_layer
-            and self.scale == other.scale
-            and self.sigma == other.sigma
-            and self.alpha == other.alpha
-            and serialize_float(self.z) == serialize_float(other.z)
-            and self.t == other.t
-            and self.rho == other.rho
-            and self.substrate_hash == other.substrate_hash
-        )
-
-    def __repr__(self) -> str:
-        return (
-            f"Detection(k={self.k!r}, source_layer={self.source_layer}, "
-            f"scale={self.scale}, z={self.z}, t={self.t}, "
-            f"substrate_hash={self.substrate_hash})"
-        )
-```
-
-### `contracts/types.py:335-397` — class `TypedSignature`
-
-```python
-class TypedSignature:
-    kind: str
-    type_tag: str = ""
-    hash_value: int = 0
-    class_: str = ""
-    relation: str = ""
-    quantized: Tuple[float, ...] = ()
-    # [POPULATION CODING] Graded activity vectors, one per declared axis (see
-    # core/registries.POPULATION_AXES). Deliberately EXCLUDED from the byte
-    # serialization / hash / equality: the quantized bins are the coarse INDEX
-    # (node identity, edge extraction), while the population is the graded
-    # truth the similarity reads. Empty => bins-only (all legacy signatures).
-    population: Tuple[Tuple[float, ...], ...] = ()
-
-    def __post_init__(self):
-        b = _typed_signature_bytes(self)
-        object.__setattr__(self, "_bytes_cache", b)
-        object.__setattr__(self, "_hash_cache", hash_64_signed(b))
-
-    @staticmethod
-    def opaque(type_tag: str, hash_value: int) -> "TypedSignature":
-        return TypedSignature(kind="OPAQUE", type_tag=type_tag, hash_value=hash_value)
-
-    def __hash__(self) -> int:
-        return self._hash_cache
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, TypedSignature):
-            return False
-        if self.kind != other.kind:
-            return False
-        if self.kind == "CANONICAL":
-            return (
-                self.class_ == other.class_
-                and self.relation == other.relation
-                and self.quantized == other.quantized
-            )
-        return self.type_tag == other.type_tag and self.hash_value == other.hash_value
-
-    def serialize(self) -> bytes:
-        return self._bytes_cache
-
-    def compatible(self, other) -> bool:
-        """Structural compatibility (§A.6): CANONICAL signatures match on
-        class, relation, and quantized arity regardless of values."""
-        if self.kind == "CANONICAL" and getattr(other, "kind", None) == "CANONICAL":
-            return (
-                self.class_ == other.class_
-                and self.relation == other.relation
-                and len(self.quantized) == len(other.quantized)
-            )
-        return False
-
-    def similarity(self, other, context: Any = None) -> float:
-        """Phase A dispatcher: Gaussian (default) or legacy linear L1.
-
-        SIMILARITY_MODE is snapshotted at import (see _SIM_MODE). Both
-        branches preserve the §2.21.5 contract (OPAQUE hash equality,
-        CANONICAL class/relation/arity gate, unregistered class → 0.0).
-        """
-        base = _SIMILARITY_IMPL(self, other, context=context)
-        from contracts.graded_features import feature_similarity
-        return feature_similarity(self, other, base)
-```
-
 ### `enclosure/interior_field.py:472-541` — def `interior_field_for`
 
 ```python
@@ -309,7 +105,7 @@ def ownership_from_enclosure(field: Dict[str, np.ndarray],
     return float(max(-1.0, min(1.0, diff)))
 ```
 
-### `fixed_features/filters.py:362-431` — class `GaborBank`
+### `fixed_features/filters.py:412-481` — class `GaborBank`
 
 ```python
 class GaborBank:
@@ -384,7 +180,7 @@ class GaborBank:
         )
 ```
 
-### `fixed_features/filters.py:448-494` — def `compute_responses`
+### `fixed_features/filters.py:503-549` — def `compute_responses`
 
 ```python
 def compute_responses(bank, img):
@@ -474,7 +270,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
     if arr.ndim == 3 and arr.shape[-1] >= 3:
         rgb3 = arr[..., :3]
         if (rgb3.dtype == np.uint8 or np.issubdtype(rgb3.dtype, np.integer)
-                or (rgb3.size and float(np.asarray(rgb3).max()) > 1.5)):
+                or _max_gt_1p5(rgb3)):
             rgb3 = rgb3.astype(np.float32) / 255.0
         if linear_chroma:
             rgb3 = srgb_to_linear(np.clip(rgb3, 0.0, 1.0))
@@ -555,7 +351,7 @@ from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
 import numpy as np
-from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
+from scipy.ndimage import gaussian_filter, map_coordinates
 
 from channels_placemap.placemap_v2_precompute import _rgb_to_lab
 from contours_ownership.chain_flanks import planes_from_rgb
@@ -575,7 +371,7 @@ CAUSE_NAMES: Dict[int, str] = {
     CAUSE_COLOUR_ONLY: "colour_only",
 ```
 
-### caller `consensus/consensus.py:232-260` (references `planes_from_rgb`)
+### caller `consensus/consensus.py:238-266` (references `planes_from_rgb`)
 
 ```python
     arr = np.asarray(image)
@@ -802,18 +598,18 @@ N_GRADED_BINS = 8
 CORNER_FULL_ARM_WAVELENGTHS = 8.0
 ```
 
-### caller `fixed_features/corner_lens.py:166-194` (references `chain_is_closed`)
+### caller `fixed_features/corner_lens.py:176-204` (references `chain_is_closed`)
 
 ```python
-                       if len(r) >= 2 and r[0] == "member"]
-            pts: List[Tuple[float, float]] = []
-            ok = True
-            for m in members:
-                p = anchor_positions.get(m)
-                if p is None or len(p) < 2:
+                try:
+                    _px, _py = float(p[0]), float(p[1])
+                except (TypeError, ValueError):
                     ok = False
                     break
-                pts.append((float(p[0]), float(p[1])))
+                if not (math.isfinite(_px) and math.isfinite(_py)):
+                    ok = False
+                    break
+                pts.append((_px, _py))
             if not ok or len(pts) < 3:
                 continue
             self._candidates_evaluated += 1
@@ -836,7 +632,7 @@ CORNER_FULL_ARM_WAVELENGTHS = 8.0
             else:
 ```
 
-### caller `fixed_features/derived_base.py:132-160` (references `front_end_scale`)
+### caller `fixed_features/derived_base.py:133-161` (references `front_end_scale`)
 
 ```python
         # the BANK's kernel, and the bank is built at `_front_end_scale(h, w)` -- so the FLANK
@@ -856,7 +652,7 @@ CORNER_FULL_ARM_WAVELENGTHS = 8.0
             from contours_ownership.contour_field import front_end_scale as _fes
             _h, _w = int(Eg.shape[-2]), int(Eg.shape[-1])
             _fe_scale = float(_fes(_h, _w))
-        except Exception:                                        # pragma: no cover - defensive
+        except (ImportError, AttributeError, TypeError, ValueError):  # pragma: no cover - defensive  # [C2/FF-21]
             _fe_scale = 1.0
         # THE NMS WINDOW AND THE RIM ARE DIFFERENT KINDS OF QUANTITY.  The window is how
         # far apart on the OBJECT two terminations must be, so it is the flank length times
@@ -903,7 +699,7 @@ EPSILON = 1e-9
 # order in which the lenses ran, and the order in which their outputs were
 ```
 
-### caller `fixed_features/derived_common.py:859-887` (references `_pos_dist`)
+### caller `fixed_features/derived_common.py:837-865` (references `_pos_dist`)
 
 ```python
                 for j in grid.get(neighbor_cell, []):
@@ -937,7 +733,7 @@ def compute_endstopped_map(
     sfs: Sequence[float],
 ```
 
-### caller `fixed_features/derived_common.py:1027-1055` (references `_extract_member_anchors`)
+### caller `fixed_features/derived_common.py:1029-1057` (references `_extract_member_anchors`)
 
 ```python
     ("corner_n",     [ 0.0,  0.0,  1.0,  0.0,  0.0]),
@@ -955,23 +751,23 @@ def sample_curvature_profile(contour_det, anchor_positions, n=5):
     arc-length resampled to n points (menger curvature at interior points).
     """
     anchors = _extract_member_anchors(contour_det)
-    pts = [anchor_positions[a] for a in anchors if a in anchor_positions]
-    if len(pts) < 3:
-        return np.zeros(n, dtype=np.float32)
-    cum = [0.0]
-    for i in range(1, len(pts)):
-        cum.append(
-            cum[-1]
-            + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
-        )
-    total = cum[-1]
-    if total < 1e-6:
-        return np.zeros(n, dtype=np.float32)
-    sample_arcs = np.linspace(0, total, n)
-    sampled = []
+    # [B1/FF-1] role-tuple anchors vs id-keyed map: fall back to the
+    # unwrapped member anchor (same rule as v4._member_anchor,
+    # replicated here to avoid the v4<->derived_common cycle).
+    def _unwrap(_a):
+        if (isinstance(_a, tuple) and len(_a) == 4
+                and isinstance(_a[0], int) and isinstance(_a[1], int)
+                and isinstance(_a[2], int)):
+            return _a[0]
+        return _a
+    pts = []
+    for _a in anchors:
+        if _a in anchor_positions:
+            pts.append(anchor_positions[_a])
+        elif _unwrap(_a) in anchor_positions:
 ```
 
-### caller `fixed_features/keypoints.py:50-78` (references `front_end_scale`)
+### caller `fixed_features/keypoints.py:52-80` (references `front_end_scale`)
 
 ```python
 #: both survive.
@@ -992,7 +788,7 @@ def _front_end_scale_px(h: int, w: int) -> float:
         s = float(front_end_scale(int(h), int(w)))
         import math as _math
         return s if (_math.isfinite(s) and s > 0.0) else 1.0
-    except Exception:                                            # pragma: no cover - defensive
+    except (ImportError, AttributeError, TypeError, ValueError):  # pragma: no cover - defensive  # [C2/FF-21]
         return 1.0
 
 #: [M38 / F6] THE FRAME-ALIGNED VARIANCES SHIP.  The M36 fix (`across, along = vx, vy`) was
@@ -1000,12 +796,12 @@ def _front_end_scale_px(h: int, w: int) -> float:
 #: path ran the CONSTANT branch: `along = min(1, across + 4)` with `across <= 1` is 1.0 for every
 #: edge keypoint (0 of 2,218 below 1, measured in M36).  The flag's default is now ON, and the
 #: pair it emits is un-saturated and rotated into the keypoint's own frame (`_var_of`).
-_KP_RATIO = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "KP_ANISOTROPY_RATIO", True))
-
-#: [M38 / F6] THE NOISE FLOOR.  A per-image percentile always keeps the top (100 - q) % of a
+def _kp_ratio() -> bool:
+    # [A3] live read (see v2._lens_anchor_res).
+    return bool(getattr(P, "KP_ANISOTROPY_RATIO", True))
 ```
 
-### caller `fixed_features/keypoints.py:688-716` (references `_p`)
+### caller `fixed_features/keypoints.py:804-832` (references `_p`)
 
 ```python
     The position map is the part that makes the writer real: the binder looks a
@@ -1039,7 +835,7 @@ _KP_RATIO = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "KP_
         # core/types.py `_kp_aniso`), for opt-in anisotropic consumers.
 ```
 
-### caller `fixed_features/local_difference.py:174-202` (references `planes_from_rgb`)
+### caller `fixed_features/local_difference.py:189-217` (references `planes_from_rgb`)
 
 ```python
 @dataclass
@@ -1073,7 +869,41 @@ def _planes(rgb: Any, *, linear_chroma: bool = True) -> Dict[str, np.ndarray]:
 
 ```
 
-### caller `fixed_features/local_difference.py:484-512` (references `planes_from_rgb`)
+### caller `fixed_features/local_difference.py:332-360` (references `_front_end_scale`)
+
+```python
+    else:  # pragma: no cover - a single-channel frame still has a field
+        h, w = int(img.shape[0]), int(img.shape[1])
+    if border_mode not in ("nearest", "reflect"):
+        raise ValueError(f"unsupported dense field border mode: {border_mode!r}")
+    planes = _planes(img, linear_chroma=linear_chroma)
+    lum = _norm_planes_lum(planes["lum"])
+    #: [H1] RAW linear luminance for the act_col divisor ONLY (the
+    #: adapted `lum` above still feeds the Gabor/luminance path):
+    #: signed/lum is shading-invariant iff lum is the raw linear
+    #: plane (identical to opponent_channels[:,:,0] -- verified
+    #: exact across dtypes in tests/test_h1_actcol_parity.py).  The
+    #: adapted plane R = L/(L+L0+A*Lbar) compresses the shadow side
+    #: less than linear, breaking invariance (far ratio 0.22).
+    _lum_lin = linear_grey(img)
+    scale_fe = _front_end_scale(h, w)
+    bank = GaborBank.build_default(scale_fe)
+    resp = compute_responses(bank, lum)
+    energy_all = np.asarray(resp["complex"], dtype=np.float32)     # (nt, nsf, H, W)
+    import contracts._text as _P
+    #: [M58 / PART 2b, F4] THE ORIENTED CHROMATIC ENERGY IS KEPT AS ITS OWN TENSOR, not only
+    #: folded into the mask through `max()`.  Measured on apple1/000-000: a chromatic plane is the
+    #: maximum in 46.4% of (theta, band, y, x) cells, so the energy is there -- but every node's
+    #: OWN angle, coherence and energy slots were read from `theta_marg` built on the LUMINANCE
+    #: tensor, so a node that exists only because of an isoluminant colour edge reported the
+    #: luminance orientation of its neighbourhood (typically no oriented luminance structure at
+    #: all).  `energy_chroma` is the same (theta, band, H, W) shape so the two can be compared
+    #: per node, and it is None when the bank is off, so the off path is bit-identical.
+    energy_chroma = None
+    if bool(getattr(_P, "CHROMATIC_ORIENTED_BANK", False)) and img.ndim == 3:
+```
+
+### caller `fixed_features/local_difference.py:541-569` (references `planes_from_rgb`)
 
 ```python
         stats["scales"].append({
@@ -1094,17 +924,17 @@ def _norm_planes_lum(lum: Any) -> np.ndarray:
     may be 0..255.  The bank is scale-free, yet the Weber denominator is not: one
     convention keeps `_WEBER_EPS` meaningful."""
     a = np.asarray(lum, dtype=np.float32)
-    if float(a.max()) > 1.5:
-        a = a / 255.0
+    # [A7/FF-22a] empty-safe + NaN-safe scale decision (nanmax);
+    # float(a.max()) raised on empty planes and read False on any
+    # NaN pixel, leaving 0..255 planes unscaled.
+    if a.size:
+        import warnings as _w
+        with _w.catch_warnings():
+            _w.simplefilter("ignore")
+            _m = float(np.nanmax(a))
+        if _m > 1.5:
+            a = a / 255.0
     return np.clip(a, 0.0, 1.0).astype(np.float32)
-
-
-def bank_sigma(bank: Any, isf: int) -> float:
-    """The sigma, in px, of the bank's filters at one scale index."""
-    import contracts._text as P
-    sf = float(np.asarray(bank.sf, dtype=float)[int(isf)])
-    return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
-
 ```
 
 ### caller `fixed_features/observation_2d.py:9-37` (references `_detect_t_junctions`)
@@ -1130,7 +960,7 @@ from contours_ownership.contour_structure import (  # noqa: F401
     _front_end_scale,
     _local_edge_at,
 )
-from fixed_features.filters import GaborBank, _conv2d, color_constancy, color_contrast, compute_opponent_retinex, compute_responses, luminance_adapt, opponent_channels, split_on_off
+from fixed_features.filters import GaborBank, _conv2d, _max_gt_1p5, color_constancy, color_contrast, compute_opponent_retinex, compute_responses, luminance_adapt, opponent_channels, split_on_off
 from fixed_features.rich import _B1_SLOT_WEIGHTS_BY_CLASS, b1_region_signature, b1_register, b4_register, compute_responses_b1
 
 def _window_mean(arr: Any, y0: int, y1: int, x0: int, x1: int) -> Optional[float]:
@@ -1141,7 +971,7 @@ def _window_mean(arr: Any, y0: int, y1: int, x0: int, x1: int) -> Optional[float
     is a sample of noise (a texture, a highlight, an anti-aliasing step), and
 ```
 
-### caller `fixed_features/observation_2d.py:268-296` (references `front_end_scale`)
+### caller `fixed_features/observation_2d.py:297-325` (references `front_end_scale`)
 
 ```python
     window that is EITHER a constant (8 px) OR the region's own radius clipped at 32 px, on EVERY
@@ -1175,7 +1005,7 @@ def _window_mean(arr: Any, y0: int, y1: int, x0: int, x1: int) -> Optional[float
     # used to recompute v1_responses per node).
 ```
 
-### caller `fixed_features/observation_2d.py:327-355` (references `_front_end_scale`)
+### caller `fixed_features/observation_2d.py:357-385` (references `_front_end_scale`)
 
 ```python
                          chain by the chain's own flank offset.  The material beside a boundary
@@ -1205,8 +1035,8 @@ def _window_mean(arr: Any, y0: int, y1: int, x0: int, x1: int) -> Optional[float
         _sep = float(getattr(P, "CONTENT_KEYPOINT_SEP_PX", 8.0)) * fe
         _cap = int(getattr(P, "CONTENT_NODE_MAX_PER_KIND", 120))
         _kept: List[Tuple[float, float]] = []
-        for kp in sorted(_kp_detect(image), key=lambda q: -float(q.resp)):
-            if any(abs(float(kp.x) - a) <= _sep and abs(float(kp.y) - b) <= _sep
+        # [B5/FF-12] per-kind resp normalization before thinning (the
+        # _nms defect repeated here: raw resp units differ by kind,
 ```
 
 ### caller `fixed_features/peak_lens.py:1-29` (references `field_fingerprint`)
@@ -1231,21 +1061,39 @@ from contours_ownership.contour_peak import peaks_to_contour_peak_detections
 from fixed_features.derived_base import HigherLens
 
 
-def _field_key(lum: np.ndarray) -> Tuple:
+def _field_key(lum: np.ndarray, v1_triple: Any = None) -> Tuple:
     """(shape, content hash, parameter fingerprint) for the field cache.
 
     [BUG-03 / A6] The observation-attached cache must not hand a grayscale run
     the field built from a colour run (or vice versa), so the key folds in the
     exact input luminance, not just observation identity.
-    """
-    h = hashlib.blake2b(np.ascontiguousarray(lum).tobytes(), digest_size=16).digest()
-    return (lum.shape, h, field_fingerprint())
-
+    [A7/FF-22a] the V1 triple joins the key (identity + shapes): the
+    field keeps the triple's chromatic max-combine, so a cache built
+    from a luminance-only triple must not serve a chromatic-triple
+    caller (or vice versa) on the same luminance bytes.
 ```
 
-### caller `fixed_features/peak_lens.py:39-67` (references `front_end_scale`)
+### caller `fixed_features/peak_lens.py:32-60` (references `field_from_luminance`)
 
 ```python
+    _tfp = None
+    if v1_triple is not None:
+        try:
+            _tfp = (id(v1_triple),
+                    tuple(np.asarray(_t).shape for _t in v1_triple))
+        except (TypeError, AttributeError, ValueError):  # [C2/FF-21] shape reads on the triple
+            _tfp = (id(v1_triple), None)
+    return (lum.shape, h, field_fingerprint(), _tfp)
+
+
+def sfs_for_observation(observation: Any,
+                        lum_shape: Any = None) -> Optional[np.ndarray]:
+    """[A4] Spatial frequencies for a lens, from cached observation state.
+
+    SurfaceLens/TextureBoundaryLens used to call field_from_luminance
+    (a full field pass) just to read ``sfs``.  Read the observation's
+    cached contour field first, then its Gabor bank sfs; as a last
+    resort replicate contour_field's own geomspace ladder exactly
     (same constants and front_end_scale), so values are unchanged.
     """
     f = getattr(observation, "_contour_field_cache", None) \
@@ -1257,32 +1105,14 @@ def _field_key(lum: np.ndarray) -> Tuple:
     if sfs is not None:
         return np.asarray(sfs, dtype=np.float64)
     from contours_ownership import contour_field as _cf
-
-    scale = 1.0
-    if lum_shape is not None:
-        scale = float(_cf.front_end_scale(int(lum_shape[0]),
-                                          int(lum_shape[1])))
-    return np.geomspace(
-        _cf._GABOR_SF_MIN / max(scale, 1e-6),
-        _cf._GABOR_SF_MAX / max(scale, 1e-6),
-        _cf._GABOR_N_SF).astype(np.float64)
-
-
-def field_for_observation(observation: Any, luminance: Any = None) -> Optional[Dict]:
-    """Share one field per observation between V1 PeakLens and V2 ChainLens."""
-    cached = None
-    if observation is not None:
-        c = getattr(observation, "_contour_field_cache", None)
-        if isinstance(c, dict) and "peaks" in c and "endstop" in c:
-            cached = c
 ```
 
-### caller `fixed_features/peak_lens.py:78-106` (references `field_from_luminance`)
+### caller `fixed_features/peak_lens.py:97-125` (references `field_from_luminance`)
 
 ```python
-        if arr.ndim == 2:
-            lum = arr.astype(np.float32, copy=False)
-    key = _field_key(lum) if lum is not None else None
+    _triple_pre = getattr(observation, "_v1_triple", None) \
+        if observation is not None else None
+    key = _field_key(lum, _triple_pre) if lum is not None else None
     if cached is not None:
         cached_key = getattr(observation, "_contour_field_cache_key", None)
         # No key available (no luminance): trust the observation-scoped cache.
@@ -1311,13 +1141,9 @@ class PeakLens(HigherLens):
     def step(
 ```
 
-### caller `fixed_features/v2.py:2-30` (references `ownership_signed`)
+### caller `fixed_features/v2.py:6-34` (references `ownership_signed`)
 
 ```python
-(Move 3.5).
-
-MOVE ONLY: whole top-level statements, verbatim.
-"""
 from __future__ import annotations
 
 import numpy as np
@@ -1327,7 +1153,11 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import contracts._text as P
 
 import fixed_features._anchors as _anchors
-_LENS_ANCHOR_RES = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "LENS_ANCHOR_RESOLUTION", False))
+def _lens_anchor_res() -> bool:
+    # [A3] live read: settings_digest() hashes P live, so an
+    # import-time snapshot desynced behaviour from the digest
+    # whenever a harness flipped the flag at runtime.
+    return bool(getattr(P, "LENS_ANCHOR_RESOLUTION", False))
 from contours_ownership.ownership import ownership_signed
 from contracts.place_key import salted_sig_hash
 from contracts.hashing import _detection_sort_key, _node_signature_hash, clamp, serialize_tuple, serialize_value
@@ -1345,7 +1175,7 @@ from fixed_features.derived_base import (  # noqa: F401
 # [UNIT TABLE] The unit table of the classes this module emits, looked up BY
 ```
 
-### caller `fixed_features/v2.py:125-153` (references `chain_is_closed`)
+### caller `fixed_features/v2.py:136-164` (references `chain_is_closed`)
 
 ```python
                 # must not crash the gate.
@@ -1379,7 +1209,7 @@ from fixed_features.derived_base import (  # noqa: F401
             _base = int(P.PEAK_ANCHOR_BASE)
 ```
 
-### caller `fixed_features/v2.py:264-292` (references `fragment_ownership_records`)
+### caller `fixed_features/v2.py:275-303` (references `fragment_ownership_records`)
 
 ```python
     ) -> List[Detection]:
@@ -1413,16 +1243,16 @@ from fixed_features.derived_base import (  # noqa: F401
             vals = (r["arc"], r["signed"],
 ```
 
-### caller `fixed_features/v4.py:11-39` (references `field_from_luminance`)
+### caller `fixed_features/v4.py:15-43` (references `field_from_luminance`)
 
 ```python
-from collections import defaultdict
-from typing import Any, Dict, List, Optional, Set, Tuple
-import contracts._text as P
-
 import fixed_features._anchors as _anchors
 from fixed_features.v2 import edge_association_strength
-_LENS_ANCHOR_RES = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "LENS_ANCHOR_RESOLUTION", False))
+def _lens_anchor_res() -> bool:
+    # [A3] live read: settings_digest() hashes P live, so an
+    # import-time snapshot desynced behaviour from the digest
+    # whenever a harness flipped the flag at runtime.
+    return bool(getattr(P, "LENS_ANCHOR_RESOLUTION", False))
 from contracts.place_key import salted_sig_hash
 from contracts.hashing import _detection_sort_key, _node_signature_hash, clamp, hash_64, serialize_int, serialize_tuple, serialize_value
 from contracts.quantize import _aang, _opens_toward, carrier_to_tangent
@@ -1438,16 +1268,16 @@ from contours_ownership.depth import (  # noqa: F401
     _extract_member_anchors,
     spatial_clustering,
 )
-from fixed_features.derived_common import CURVATURE_TEMPLATES, _canonical_curvature_sequence, _chamfer, _resample_closed, polyline_shape_descriptor, contour_self_symmetry, match_templates, qi, qi_circ, sample_curvature_profile
+from fixed_features.derived_common import CURVATURE_TEMPLATES, _canonical_curvature_sequence, _chamfer, _resample_closed, _image_area, polyline_shape_descriptor, contour_self_symmetry, match_templates, qi, qi_circ, sample_curvature_profile  # [C2/FF-23] _image_area single-sourced here (was a verbatim twin in v4)
+from fixed_features._anchors import _typed_anchor_key as _member_anchor  # [C2/FF-23] single-sourced (was a verbatim twin in v4)
 from fixed_features.derived_base import (  # noqa: F401
     HigherLens,
 )
 
 # [UNIT TABLE] The unit tables of the classes this module emits, looked up BY
-# NAME, so the bins path and the graded population read the SAME declaration
 ```
 
-### caller `fixed_features/v4.py:515-543` (references `_p`)
+### caller `fixed_features/v4.py:514-542` (references `_p`)
 
 ```python
     try:
@@ -1481,7 +1311,7 @@ from fixed_features.derived_base import (  # noqa: F401
     _m = float(np.mean(vals))
 ```
 
-### caller `fixed_features/v4.py:576-604` (references `group`)
+### caller `fixed_features/v4.py:575-603` (references `group`)
 
 ```python
         anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]] = None,
@@ -1545,7 +1375,10 @@ from fixed_features.derived_base import (  # noqa: F401
 - `tests/test_commitE_ownership_vectors.py`: `test_F21_chord_test_classifies_canonical_geometry`, `test_F21_figure_weight_vector_projection`, `test_F21_graph_flags_aggregates_owner_vector`, `test_F21_place_vec_roundtrip_and_legacy_fallback`, `test_F21_v2_emit_appends_owner_direction_slots`
 - `tests/test_commitG_single_source.py`: `test_G_chain_min_polyline_single_source`, `test_G_live_default_behaviour_unchanged`
 - `tests/test_dorsal_seam_cut.py`: `test_hinge_link_overrides_seam_cut_for_that_pair_only`, `test_legacy_none_parity`, `test_seam_cut_stops_blind_merge_and_tags_provenance`, `test_seam_cut_validation`, `test_seam_keep_vote_cannot_create_or_remove_links`, `test_singleton_fragment_preserved_only_when_opted_in`, `test_spatial_singleton_fragment_tagged_under_preserve`
-- `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l13_amodal_metadata_only_and_gates`, `test_l13_flank_grade_dim0_is_luminance`, `test_l13_flank_tip_dim0_is_luminance_arithmetic_mean`, `test_l13_flank_tip_incoherent_values_do_not_abstain`, `test_l13_flank_tip_skipped_tip_member_keeps_all`, `test_l13_flank_tip_steps_back_one_member`, `test_l13_flat_flank_abstains_never_grade_one`, `test_l13_tangent_mismatch_rejects`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
+- `tests/test_h3b_par_enclosure.py`: `test_exterior_par_ridge_still_seals_outside_enclosure`, `test_interior_par_blob_no_longer_stalls_growth_inside_enclosure`
+- `tests/test_i1_strip_par_consistency.py`: `test_corroborated_ridge_blocks_growth_and_strip`, `test_hole_fill_par_px_inside_enclosure_retained`, `test_strip_agrees_with_waiver_growth_no_strip_inside_enclosure`
+- `tests/test_i3_enclosure_barrier.py`: `test_clean_control_encloses`, `test_gap_arc_degrades_enclosure`, `test_gap_sector_barrier_is_weak`, `test_striped_closed_annulus_encloses`
+- `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
 - `tests/test_l7_l8_l9_l15b_flags.py`: `test_all_new_flags_default_off`, `test_l15b_region_shape_shadow_attenuation`, `test_l15b_shadow_mean_accepts_array_points`, `test_l15b_surface_member_vertices_sampled`, `test_l15b_surface_shadow_attenuation`, `test_l7_age_once_per_call_and_permanence`, `test_l7_border_frac_veto_and_boundary`, `test_l7_enc_motion_or_rescue`, `test_l7_fg_motion_ego_compensation`, `test_l7_freeze_garbage_kwargs_never_raise`, `test_l7_frozen_guards_flagoff_freezes`, `test_l7_guard_parsers_reject_bool_and_inf`, `test_l7_hold_resets_veto_streak`, `test_l7_note_inert_when_flag_off`, `test_l7_periodic_reg_veto`, `test_l7_provisional_revocation_three_vetoes`, `test_l7_runner_freeze_helpers`, `test_l7_runner_tick_revokes_and_clears_z4_region`, `test_l7_static_tracks_do_not_rescue_low_enclosure`, `test_l7_step_frame_freeze_frame_not_aged`, `test_l8_build_place_map_descriptors_invariant`, `test_l8_interior_map_helper_contract`, `test_l8_nonfinite_interior_abstains`, `test_l8_place_figure_weight_cluttered`, `test_l8_reslice_child_passes_interior`, `test_l8_runner_info_floor`, `test_l8_step_frame_primary_build_passes_interior`, `test_l9_parts2d_live_resolution_in_motion_gate`, `test_l9_static_candidates_when_all_fg_lapsed`, `test_l9_static_readmit_blocked_unless_hold`, `test_l9_static_readmit_hold_admits_without_cold_effects`
 - `tests/test_lenses_audit_fixes.py`: `test_anchor_polarity_clamps_to_declared_span`, `test_anchor_polarity_non_finite_split_abstains`, `test_chain_clip_bin_rejects_bool_and_degenerate_span`, `test_contour_tangent_hairpin_one_sided_fallback`, `test_contour_tangent_is_local_and_ring_aware`, `test_contour_tangent_malformed_ordinal_skipped`, `test_contour_tangent_ring_matches_travel_members`, `test_contourlens_fg_gate_drops_u_contradicted_edge`, `test_contourlens_fg_gate_drops_v_only_contradicted_edge`, `test_contourlens_fg_gate_measures_from_bo_anchor_position`, `test_endstopped_argmax_ignores_low_energy_channels`, `test_endstopped_flat_plateau_emits_nothing`, `test_illusory_strength_is_clamped_before_bin_and_population`, `test_junction_lens_rejects_two_slot_rows`, `test_keypoint_nms_matches_reference_algorithm`, `test_keypoint_nms_non_positive_scales_do_not_produce_nan`, `test_open_polyline_endpoints_do_not_pollute_curvature_histogram`, `test_ownership_contradiction_helper`, `test_region_shape_fold_population_uses_bin_centre`, `test_surface_degraded_fallback_abstains_flat_on_absent_slots`, `test_surface_flank_none_hue_abstains_on_both_paths`, `test_surface_full_pooled_unpopulated_colour_still_governs`, `test_surface_partial_pooled_falls_back_per_axis_to_colour`, `test_surface_partial_pooled_unpopulated_colour_agrees_with_bins`, `test_surface_pooled_material_overrides_colour_in_bins`
 - `tests/test_m36_audit_fixes.py`: `test_anchor_bands_are_disjoint_and_the_lookups_missed`, `test_anchor_bytes_numpy_scalar_is_the_same_bytes`, `test_chain_and_region_anchors_resolve_through_their_producer`, `test_circularity_moves_with_shape`, `test_endstopped_claims_mask_low_energy_channels`, `test_filters_handle_grayscale_and_rgba_shapes`, `test_identical_population_scores_one`, `test_image_area_comes_from_the_frame_shape`, `test_keypoint_variances_are_the_two_axes`, `test_observation_and_dense_field_accept_grayscale`, `test_regularity_is_periodicity_not_brightness_or_smoothness`, `test_roughness_is_normalised_entropy_not_var_times_100`, `test_texture_contrast_is_not_a_two_valued_slot`, `test_texture_richness_guards_absent_and_nonfinite_slots`

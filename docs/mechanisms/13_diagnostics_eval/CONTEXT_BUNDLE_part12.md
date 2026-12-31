@@ -1,4 +1,4 @@
-### `orchestrator/runner.py:428-5512` — class `Stage1Runner`
+### `orchestrator/runner.py:428-5545` — class `Stage1Runner`
 
 ```python
 class Stage1Runner:
@@ -1800,12 +1800,24 @@ class Stage1Runner:
             return
         conf = float(b.confidence) * 0.7
         self._td_stale = int(getattr(self, "_td_stale", 0)) + 1
-        active = bool(conf >= 0.6 and self._td_stale < 3)
+        # [E1/D3d+] Decay NEVER starts activity -- it only continues
+        # or ends it.  Deriving `active` from the decayed confidence
+        # alone resurrected payload-free inactive beliefs (stored
+        # with a stale confidence) to active=True at 0.7x.
+        active = bool(b.active and conf >= 0.6 and self._td_stale < 3)
         if b.active and not active:
             self.top_down_decay_events += 1
+        # [E1/D3d+] Inactive => confidence 0.0, source "abstain": a
+        # decayed-to-inactive belief previously kept its 0.7x
+        # confidence and source, so the next decay pass read
+        # confidence > 0 and flipped it back to active=True
+        # (0.7 >= 0.6, stale < 3) -- a phantom-active belief carrying
+        # a real source and inflated confidence into every read.
         self.last_top_down_belief = TopDownBelief(
-            active=active, source=b.source, object_id=b.object_id,
-            confidence=float(np.clip(conf, 0.0, 1.0)),
+            active=active,
+            source=b.source if active else "abstain",
+            object_id=b.object_id,
+            confidence=float(np.clip(conf, 0.0, 1.0)) if active else 0.0,
             expected_fg_points=b.expected_fg_points if active else (),
             expected_fg_bbox=b.expected_fg_bbox if active else None,
             part_labels=dict(b.part_labels or {}) if active else {},
@@ -1887,14 +1899,28 @@ class Stage1Runner:
         # belief requires >= 16 points AFTER the keep (the n=8 floor
         # alone still admitted cat5 t9's 8-point blinds cluster,
         # x[105,112] y[77,90], carried back ever after).
-        active = bool(conf >= 0.6 and len(pts) >= 16)
+        # [E1/D3d+] Root-cause guard for the cat5-t9 blinds activation:
+        # conf's fg_frac denominator (len(weights_tid)) must itself be
+        # non-degenerate -- 4 weighted places all >= 0.5 read conf 1.0
+        # and an 8-point noise cluster then activated.  The pts>=16
+        # cluster-mass floor stays as shipped (verified at 79ba105):
+        # a scale-relative variant was considered and rejected --
+        # live-track counts do not scale cleanly with frame size in
+        # this runner, and any formula dipping below 16 at small
+        # frames re-admits the blinds class.  The denominator guard
+        # is frame-size free and targets the degeneracy directly.
+        active = bool(conf >= 0.6 and len(pts) >= 16
+                      and (not cf_ok or len(weights_tid) >= 16))
         labels = ({t: self._part_label_for_tid(t) for t in fg_tids}
                   if active else {})
+        # [E1/D3d+] Inactive => confidence 0.0, source "abstain" (see
+        # _decay_top_down): no reader may see a dead belief's stale
+        # evidence strength or source.
         self.last_top_down_belief = TopDownBelief(
-            active=active, source=source,
+            active=active, source=source if active else "abstain",
             object_id=(self._pm.object_id if self._pm is not None
                        else str(getattr(self, "_cur_part_id", "part"))),
-            confidence=float(np.clip(conf, 0.0, 1.0)),
+            confidence=float(np.clip(conf, 0.0, 1.0)) if active else 0.0,
             expected_fg_points=pts if active else (),
             expected_fg_bbox=bbox if active else None,
             part_labels=labels,
@@ -2197,42 +2223,3 @@ class Stage1Runner:
                 try:
                     _xy = (float(_p[0]), float(_p[1]))
                 except (TypeError, IndexError, ValueError):
-                    continue
-                if math.isfinite(_xy[0]) and math.isfinite(_xy[1]):
-                    _kps.append((_xy, _m))
-            self._kp_cache = (_ckey, _kps)
-        if not _kps:
-            return None
-        _obs_pts = []
-        for _tid, _obs in obs_uv.items():
-            try:
-                _uv = np.asarray(_obs[0], float).reshape(-1)
-            except (TypeError, ValueError):
-                continue
-            if _uv.size < 2 or not np.isfinite(_uv[:2]).all():
-                continue
-            _obs_pts.append((_tid, float(_uv[0]), float(_uv[1])))
-        if not _obs_pts:
-            return None
-        # Candidate pairs via cKDTree when available; distances are
-        # still computed with math.hypot on the stored coordinates,
-        # so the (dist, tid, ki) sort/tie-break is bit-identical to
-        # the brute-force enumeration.
-        _cand = None
-        try:
-            from scipy.spatial import cKDTree as _cKDT
-            _kp_arr = np.array([_xy for _xy, _m in _kps], float)
-            _obs_arr = np.array([(_x, _y) for _t, _x, _y in _obs_pts],
-                                float)
-            _raw = _cKDT(_kp_arr).query_ball_point(_obs_arr, _tol)
-            _cand = [(oi, ki) for oi, _kis in enumerate(_raw)
-                     for ki in _kis]
-        except (ImportError, ValueError, TypeError):
-            _cand = None
-        if _cand is None:
-            _cand = [(oi, ki)
-                     for oi, (_t, _x, _y) in enumerate(_obs_pts)
-                     for ki, (_xy, _m) in enumerate(_kps)
-                     if math.hypot(_x - _xy[0], _y - _xy[1]) <= _tol]
-        _triples = []
-        for _oi, _ki in _cand:

@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 2e75ab03573f76ba480b02f2cde24ce7875bdac2  (commit date 2026-12-31)
+HEAD: e38c07160f24d1066402c51550e94b1ab4f33b9d  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `consensus/__init__.py` (0 lines)
-- `consensus/consensus.py` (826 lines)
+- `consensus/consensus.py` (891 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -26,11 +26,11 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 12: `ext:fixed_features/local_difference.py:POOL_FRAC`
 - block 13: `ext:fixed_features/local_difference.py:SURROUND_FRAC`
 - block 14: `ext:fixed_features/local_difference.py:bank_sigma`
-- block 15: `caller:orchestrator/runner.py:2711`
-- block 16: `caller:orchestrator/runner.py:2783`
-- block 17: `caller:orchestrator/runner.py:2817`
-- block 18: `caller:scripts/inspect_channels.py:1029`
-- block 19: `caller:scripts/inspect_channels.py:1082`
+- block 15: `caller:orchestrator/runner.py:2737`
+- block 16: `caller:orchestrator/runner.py:2809`
+- block 17: `caller:orchestrator/runner.py:2843`
+- block 18: `caller:scripts/inspect_channels.py:1044`
+- block 19: `caller:scripts/inspect_channels.py:1097`
 - block 20: `caller:scripts/eval_figure_iou.py:52`
 - block 21: `caller:scripts/eval_figure_iou.py:109`
 - block 22: `caller:scripts/eval_figure_iou.py:367`
@@ -39,9 +39,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 25: `caller:enclosure/enclosure.py:13`
 - block 26: `caller:enclosure/enclosure.py:187`
 - block 27: `caller:enclosure/enclosure.py:236`
-- block 28: `caller:figure/figure.py:91`
-- block 29: `caller:figure/figure.py:686`
-- block 30: `caller:figure/figure.py:852`
+- block 28: `caller:figure/figure.py:90`
+- block 29: `caller:figure/figure.py:720`
+- block 30: `caller:figure/figure.py:886`
 - block 31: `__PINS__`
 
 ### `consensus/__init__.py:1-0`
@@ -50,7 +50,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `consensus/consensus.py:1-826`
+### `consensus/consensus.py:1-891`
 
 ```python
 """[Build Z7a→Z7b] Dense typed cross-channel boundary layer ``B(x,y)``.
@@ -132,7 +132,7 @@ from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
 import numpy as np
-from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
+from scipy.ndimage import gaussian_filter, map_coordinates
 
 from channels_placemap.placemap_v2_precompute import _rgb_to_lab
 from contours_ownership.chain_flanks import planes_from_rgb
@@ -155,7 +155,7 @@ CAUSE_NAMES: Dict[int, str] = {
     CAUSE_MULTI: "multi_cue",
 }
 
-_WEBER_EPS = 1e-3  # mirrors local_difference._WEBER_EPS
+_WEBER_EPS = 0.02  # mirrors local_difference._WEBER_EPS ([H5a] calibrated, see there)
 # [Build Z7g] physical linear-opponent denominator floor for
 # _activity_col_both.  Opponent channels are linear (roughly
 # [-0.5, 0.5]); +-1 uint8 JPEG ripples on a neutral wall are
@@ -171,7 +171,11 @@ _WEBER_EPS = 1e-3  # mirrors local_difference._WEBER_EPS
 # frames are unchanged; cat1 colour_hi falls 0.471 -> 0.383 at
 # 0.02 (reported in findings).  Shipped: 0.02 opponent units
 # (~5 uint8 levels of chroma).
-_COL_DENOM_FLOOR = 0.02
+# [G4/CF-5] the act_col planes are now NORMALIZED chromaticity
+# (signed/lum, see _activity_col_both), so the floor is in normalized
+# units: 0.05 ~= the old 0.02 raw at lum~0.4.  Ripple rejection
+# re-measured in probeG4 (achromatic +-1 LSB wall: colour_hi frac 0).
+_COL_DENOM_FLOOR = 0.05
 _BANK_CACHE: Dict[float, GaborBank] = {}
 
 
@@ -246,8 +250,10 @@ class BoundaryLayers:
     # cue maps and causes are unchanged; downstream F/ownership may
     # down-weight shadow-consistent edges.
     shadow: Optional[np.ndarray] = None
-    # [Build Z7d] pre-ridge-assignment activity maps (before the 5x5
-    # maximum_filter pooling that produces `luminance`/`colour`):
+    # [Build Z7d] pre-ridge-assignment activity maps (before the
+    # thin ridge assignment that produces `luminance`/`colour`;
+    # [G6] the retired 5x5 maximum_filter pooling and its import
+    # were removed -- assignment is _thin_ridge_assign since 6b):
     # crisp centre-surround flank peaks, exposed so downstream
     # consumers (F's enclosure barrier) can use a non-dilated edge
     # map through interior_field's own normalisation instead of the
@@ -356,7 +362,8 @@ def _bank(h: int, w: int) -> GaborBank:
 def _thin_ridge_assign(out: np.ndarray, gx: np.ndarray,
                        gy: np.ndarray) -> np.ndarray:
     """[Phase B/Addendum-6b] thin ridge assignment replacing the
-    isotropic 21-tap _RIDGE_POOL disk broadcast.  Bandpass flank
+    isotropic 21-tap disk broadcast (retired _RIDGE_POOL footprint,
+    deleted [G6]).  Bandpass flank
     peaks sit +-2-3 px from the ridge centreline (which nulls);
     the old disk max-pool broadcast those peaks to EVERY pixel
     within radius sqrt(5), merging distinct ridges along
@@ -367,7 +374,14 @@ def _thin_ridge_assign(out: np.ndarray, gx: np.ndarray,
     inherits its flank peaks, but assignment no longer widens
     isotropically or bridges diagonal neighbours off-axis.
     (An NMS variant was measured and rejected: it broke the
-    centreline-continuity contracts -- z7a/z7b 9 failures.)"""
+    centreline-continuity contracts -- z7a/z7b 9 failures.)
+    [G4/CF-9] re-measured before any rewrite: on noisy straight /
+    diagonal / curved flank-peak responses (production-style
+    smoothed gradient) centreline pixels inherit 0.83-0.91 of the
+    flank peak with <=0.014 median bleed >=4px off-axis -- the
+    mechanism works as designed; a perfectly symmetric synthetic
+    nulls the gradient at the centreline and misreads as failure
+    (degenerate fixture, not a production regime).  No rewrite."""
     _dirs = ((1, 0), (1, 1), (0, 1), (-1, 1),
              (-1, 0), (-1, -1), (0, -1), (1, -1))
     _ang = np.arctan2(gy, gx)
@@ -462,10 +476,12 @@ def _activity_lum_both(lum01: np.ndarray,
         dtype=np.float64)
     mode = _normaliser()
     out = np.zeros((h, w), np.float64)
+    _n_valid = 0
     for isf in scales:
         isf = int(isf)
         if isf < 0 or isf >= energy_all.shape[1]:
             continue
+        _n_valid += 1
         sigma = float(bank_sigma(bank, isf))
         pool = float(max(0.8, POOL_FRAC * sigma))
         pooled = gaussian_filter(energy_all[:, isf].sum(axis=0), pool,
@@ -477,6 +493,13 @@ def _activity_lum_both(lum01: np.ndarray,
                                    mode="reflect")
         out = np.maximum(out, np.abs(centre - surround)
                          / _denominator(surround, mode))
+    if _n_valid == 0:
+        # [G3/CF-8] all requested scales out of range: fail loudly
+        # instead of returning an all-zero activity map that downstream
+        # typing reads as "no luminance edges anywhere".
+        raise ValueError(
+            f"no valid activity scales in {tuple(scales)!r} for "
+            f"bank with {energy_all.shape[1]} sf bands")
     # Centre-surround differences are bandpass responses: they null
     # exactly on a step ridge and peak ±2-3 px either side (node
     # placement reads those flank maxima).  B types pixels, so the
@@ -518,38 +541,56 @@ def _activity_lum_both(lum01: np.ndarray,
     return _typed, out, _raw_pooled, _grp
 
 
-_RIDGE_POOL = (np.mgrid[-2:3, -2:3][0] ** 2
-               + np.mgrid[-2:3, -2:3][1] ** 2 <= 5)
-"""[Build Z7f] ridge-assignment pool footprint: radius-sqrt(5) disk
-(21 taps -- the 5x5 square minus its four (+-2, +-2) corners, the
-longest diagonal merges).  A 3x3 square measured as breaking
-centreline typing (flank peaks at +-2-3 px); this keeps the bridge
-with a smaller support than the audited 5x5 square.
-[Phase B/Addendum-6b] RETIRED as the assignment mechanism
-(replaced by _thin_ridge_assign directional sampling); kept only
-as the historical footprint record."""
+# [G6] the retired radius-sqrt(5) disk footprint (_RIDGE_POOL,
+# [Build Z7f]) was deleted: dead since [Phase B/Addendum-6b]
+# replaced the isotropic broadcast with _thin_ridge_assign.
+# Recorded here so the name's absence is not mistaken for an
+# oversight; the historical measurements live in git history.
 
 
 def _activity_col_both(opp: np.ndarray,
                        scales: Tuple[int, ...]) -> Tuple[np.ndarray, np.ndarray]:
     """(pooled, pre-pool) activity_col maps (see _activity_lum_both).
     Exact replica of dense_field's act_col branch (Gaussian-only, no
-    bank)."""
+    bank) -- including [G4/CF-5] normalized-chromaticity planes in
+    BOTH implementations (never fix one alone: they must measure the
+    same quantity)."""
     h, w = opp.shape[:2]
     bank = _bank(h, w)
     mode = _normaliser()
     out = np.zeros((h, w), np.float64)
+    _n_valid = 0
     for isf in scales:
         isf = int(isf)
         if isf < 0 or isf >= int(np.asarray(bank.sf).shape[0]):
             continue
+        _n_valid += 1
         sigma = float(bank_sigma(bank, isf))
         pool = float(max(0.8, POOL_FRAC * sigma))
         sc = max(0.6, CENTRE_FRAC * sigma)
         ss = max(1.2, SURROUND_FRAC * sigma)
         act = np.zeros((h, w), np.float64)
+        #: [G4/CF-5] normalized chromaticity: divide the signed
+        #: opponent planes by LOCAL luminance before the DoG.  The
+        #: raw signed DoG fires on pure multiplicative shading
+        #: (measured: g_col 0.29-0.34 at s=0.15-0.2 shadow seams,
+        #: crossing chroma_thr -> false colour group at cast
+        #: shadows); signed/lum is shading-invariant (linear
+        #: multiply scales numerator and divisor together), while
+        #: hue/material steps still step the normalized planes.
+        #: Divisor floored at 0.02 linear lum (~sRGB 39/255).
+        #: UNSMOOTHED per-pixel divisor: any smoothing smears the
+        #: quotient transition across the seam and dilutes the DoG
+        #: step response (measured: brown-on-blue centreline g_col
+        #: 0.2488 pool-wide / 0.2472 sigma=1 vs thr 0.25, pre-fix
+        #: raw 0.2706); per-pixel signed/lum is piecewise constant
+        #: with a clean step, shading-invariant exactly (both
+        #: planes scale by s per pixel), and the existing pool
+        #: smoothing downstream denoises it.
+        _lum_s = np.asarray(opp[:, :, 0], np.float64)
+        _den_lum = np.maximum(_lum_s, 0.02)
         for ch in (1, 2):
-            signed = np.asarray(opp[:, :, ch], np.float64)
+            signed = np.asarray(opp[:, :, ch], np.float64) / _den_lum
             psigned = gaussian_filter(signed, pool, mode="reflect")
             centre_s = gaussian_filter(psigned, sc, mode="reflect")
             surround_s = gaussian_filter(psigned, ss, mode="reflect")
@@ -557,12 +598,18 @@ def _activity_col_both(opp: np.ndarray,
             den_mag = gaussian_filter(mag, ss, mode="reflect")
             # [Build Z7g] neutral-chroma noise floor: the colour
             # denominator never drops below _COL_DENOM_FLOOR
-            # opponent units, so +-1-level JPEG chroma ripples on
-            # achromatic surfaces cannot reach chroma_thr.
+            # (normalized-chromaticity units since [G4/CF-5]), so
+            # +-1-level JPEG chroma ripples on achromatic surfaces
+            # cannot reach chroma_thr.
             _den = np.maximum(_denominator(den_mag, mode),
                               float(_COL_DENOM_FLOOR))
             act = np.maximum(act, np.abs(centre_s - surround_s) / _den)
         out = np.maximum(out, act)
+    if _n_valid == 0:
+        # [G3/CF-8] see _activity_lum_both.
+        raise ValueError(
+            f"no valid activity scales in {tuple(scales)!r} for "
+            f"bank with {int(np.asarray(bank.sf).shape[0])} sf bands")
     # Same thin ridge assignment as _activity_lum (bandpass null
     # at centre) [Phase B/Addendum-6b]; direction from the
     # smoothed response gradient.
@@ -603,8 +650,9 @@ def _shadow_likelihood(lum01: np.ndarray, opp: Optional[np.ndarray],
     * Part 1 — chromaticity ratio preserved across the edge: the
       normalised opponent direction (rg, by)/lum sampled just on the
       light and dark sides must agree in direction and magnitude.
-      Achromatic sides (both magnitudes ~0) carry no hue evidence and
-      pass vacuously — greyscale input measures Part 2 only.
+      Achromatic sides (both magnitudes ~0) carry no hue evidence
+      and zero Part 1 ([Build Z7f]), so greyscale input yields an
+      identically-zero shadow map (availability False, [G3/CF-7]).
     * Part 2 — uniform multiplicative attenuation on the darker side:
       log(lum_dark/lum_light) sampled at several offsets along the
       edge tangent must have low variance (and mean attenuation < 1).
@@ -699,6 +747,12 @@ def _shadow_likelihood(lum01: np.ndarray, opp: Optional[np.ndarray],
         0.0, 1.0)
     part2 = part2 * _att_ramp
     edge_gate = np.clip(g_lum / max(float(cfg.lum_thr), 1e-9), 0.0, 1.0)
+    # [G4/CF-6] the likelihood is already a conjunctive multi-witness
+    # product (chromaticity part1 x tangent-uniformity part2 x
+    # luminance-edge gate); measured recall on synthetic linear-
+    # multiply shadows (s=0.15..0.5, saturated materials) medians
+    # 0.66-0.94 at the seam with isolum/material controls at 0 --
+    # no further gating applied (probeG4).
     return (edge_gate * part1 * part2).astype(np.float32)
 
 
@@ -820,7 +874,14 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         # step stays luminance_only.
         lum_hi = g_lum_ >= cfg.lum_thr
         strength_ = np.clip(g_lum_ / cfg.lum_thr, 0.0, cap).astype(np.float64)
-        strength_ += np.clip(g_tex / cfg.texture_thr, 0.0, cap)
+        #: [G3/CF-10] luminance and texture are ONE cue group (same L*
+        #: channel -- see _type_maps comment above): within-group
+        #: strength is their MAX, not their sum.  Summing double-
+        #: counted a single channel's evidence at material steps
+        #: (energy contrast firing both terms).  Independent groups
+        #: (colour, motion) still add below.
+        strength_ = np.maximum(
+            strength_, np.clip(g_tex / cfg.texture_thr, 0.0, cap))
         if g_col is not None:
             strength_ += np.clip(g_col / cfg.chroma_thr, 0.0, cap)
         if g_mot is not None:
@@ -857,7 +918,11 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         available={"luminance": True, "colour": bool(is_colour),
                    "texture": True, "motion": g_mot is not None,
                    "motion_fb": bool(_motion_fb),
-                   "shadow": True},
+                   #: [G3/CF-7] greyscale shadow likelihood is
+                   #: identically zero (part1 zeroed on achromatic
+                   #: sides -- see _shadow_likelihood): report the
+                   #: cue unavailable instead of True.
+                   "shadow": bool(is_colour)},
         shadow=shadow,
         luminance_pre=g_lum_pre.astype(np.float32),
         colour_pre=None if g_col_pre is None
@@ -938,7 +1003,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     return _lab_from_linear(lin)
 ```
 
-### `contours_ownership/chain_flanks.py:126-165` — def `planes_from_rgb`
+### `contours_ownership/chain_flanks.py:130-169` — def `planes_from_rgb`
 
 ```python
 def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[str, Any]]:
@@ -989,7 +1054,7 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
 DENSE_NORMALISER: str = "local"
 ```
 
-### `fixed_features/filters.py:362-431` — class `GaborBank`
+### `fixed_features/filters.py:412-481` — class `GaborBank`
 
 ```python
 class GaborBank:
@@ -1064,7 +1129,7 @@ class GaborBank:
         )
 ```
 
-### `fixed_features/filters.py:448-494` — def `compute_responses`
+### `fixed_features/filters.py:503-549` — def `compute_responses`
 
 ```python
 def compute_responses(bank, img):
@@ -1131,7 +1196,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
     if arr.ndim == 3 and arr.shape[-1] >= 3:
         rgb3 = arr[..., :3]
         if (rgb3.dtype == np.uint8 or np.issubdtype(rgb3.dtype, np.integer)
-                or (rgb3.size and float(np.asarray(rgb3).max()) > 1.5)):
+                or _max_gt_1p5(rgb3)):
             rgb3 = rgb3.astype(np.float32) / 255.0
         if linear_chroma:
             rgb3 = srgb_to_linear(np.clip(rgb3, 0.0, 1.0))
@@ -1152,7 +1217,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
 CENTRE_FRAC: float = 0.5
 ```
 
-### `fixed_features/local_difference.py:111-111` — const `DENOM_FLOOR_FRAC`
+### `fixed_features/local_difference.py:126-126` — const `DENOM_FLOOR_FRAC`
 
 ```python
 DENOM_FLOOR_FRAC: float = 0.5
@@ -1170,7 +1235,7 @@ POOL_FRAC: float = 0.5
 SURROUND_FRAC: float = 1.5
 ```
 
-### `fixed_features/local_difference.py:507-511` — def `bank_sigma`
+### `fixed_features/local_difference.py:572-576` — def `bank_sigma`
 
 ```python
 def bank_sigma(bank: Any, isf: int) -> float:
@@ -1180,7 +1245,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
     return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
 ```
 
-### caller `orchestrator/runner.py:2711-2739` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2737-2765` (references `compute_boundary_layers`)
 
 ```python
             _claimed_t.add(tid3)
@@ -1214,7 +1279,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         return freeze_fg_motion_frac(
 ```
 
-### caller `orchestrator/runner.py:2783-2811` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2809-2837` (references `compute_boundary_layers`)
 
 ```python
         # [Part 4] figure gain unconditional; the RW/FB/log-ratio
@@ -1248,7 +1313,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
             a = np.asarray(a)
 ```
 
-### caller `orchestrator/runner.py:2817-2845` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2843-2871` (references `compute_boundary_layers`)
 
 ```python
             return np.clip(np.round(af), 0, 255).astype(np.uint8)
@@ -1282,7 +1347,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         if _pairs and pm is not None:
 ```
 
-### caller `scripts/inspect_channels.py:1029-1057` (references `CAUSE_COLOUR_ONLY`)
+### caller `scripts/inspect_channels.py:1044-1072` (references `CAUSE_COLOUR_ONLY`)
 
 ```python
                              for k in CHANNEL_KINDS[ch]}, cap=120)
@@ -1316,7 +1381,7 @@ def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
         flow = cv2.calcOpticalFlowFarneback(
 ```
 
-### caller `scripts/inspect_channels.py:1082-1110` (references `cause_summary`)
+### caller `scripts/inspect_channels.py:1097-1125` (references `cause_summary`)
 
 ```python
     fig, axes = plt.subplots(2, 4, figsize=(19, 10), dpi=170)
@@ -1622,15 +1687,15 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     the enclosure clipped to 1.0 across ~95% of real frames.
 ```
 
-### caller `figure/figure.py:91-119` (references `BoundaryLayers`)
+### caller `figure/figure.py:90-118` (references `BoundaryLayers`)
 
 ```python
+inside the figure.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Sequence, Tuple
-import warnings
 
 import numpy as np
 from scipy.ndimage import (binary_closing, binary_dilation,
@@ -1656,7 +1721,7 @@ _CAUSE_W = {
 class FigureConfig:
 ```
 
-### caller `figure/figure.py:686-714` (references `BoundaryLayers`)
+### caller `figure/figure.py:720-748` (references `BoundaryLayers`)
 
 ```python
     if len(kept_idx) < int(cfg.min_kept_points):
@@ -1690,7 +1755,7 @@ def _barrier_weight(layers: BoundaryLayers, cfg: FigureConfig,
         if m.any():
 ```
 
-### caller `figure/figure.py:852-880` (references `BoundaryLayers`)
+### caller `figure/figure.py:886-914` (references `BoundaryLayers`)
 
 ```python
         # dark uint8 frame with max <= 1 missed the > 1.5 test).
@@ -1733,7 +1798,12 @@ def build_figure(image, layers: BoundaryLayers, seeds,
 - `tests/test_build_u.py`: `test_border_texture_metric_separates_gradient_from_noise`, `test_featureless_border_refuses_dominant_promotion`, `test_legacy_caller_keeps_static_consensus`, `test_phaseb_steps_receive_observations`, `test_ring_cameras_proper_and_chiral`, `test_rq_decomposition_proper_rotation`, `test_slow_rotator_excluded_from_strict_witnesses`, `test_static_turntable_parallax_from_caller_pose`, `test_textured_border_still_promotes_dominant`
 - `tests/test_build_x.py`: `test_cov_ref_not_scaled_by_sigma`, `test_mask_place_map_helper_and_floor`, `test_phaseb_centered_depths_fall_back_to_ortho`, `test_refresh_2d_preserves_fg_mask_and_view_id`, `test_unobservable_hygiene_and_trust_bypass`
 - `tests/test_dorsal_seam_cut.py`: `test_hinge_link_overrides_seam_cut_for_that_pair_only`, `test_legacy_none_parity`, `test_seam_cut_stops_blind_merge_and_tags_provenance`, `test_seam_cut_validation`, `test_seam_keep_vote_cannot_create_or_remove_links`, `test_singleton_fragment_preserved_only_when_opted_in`, `test_spatial_singleton_fragment_tagged_under_preserve`
-- `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l13_amodal_metadata_only_and_gates`, `test_l13_flank_grade_dim0_is_luminance`, `test_l13_flank_tip_dim0_is_luminance_arithmetic_mean`, `test_l13_flank_tip_incoherent_values_do_not_abstain`, `test_l13_flank_tip_skipped_tip_member_keeps_all`, `test_l13_flank_tip_steps_back_one_member`, `test_l13_flat_flank_abstains_never_grade_one`, `test_l13_tangent_mismatch_rejects`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
+- `tests/test_h1_actcol_parity.py`: `test_achromatic_ripple_wall_quiet_both`, `test_dark_shadow_chromatic_ripple_contained`, `test_denominator_parity_all_modes`, `test_isoluminant_hue_step_fires_both`, `test_linear_grey_equals_opponent_lum_all_dtypes`, `test_normaliser_modes_agree`, `test_shadow_seam_invariant_in_both`
+- `tests/test_h3b_par_enclosure.py`: `test_exterior_par_ridge_still_seals_outside_enclosure`, `test_interior_par_blob_no_longer_stalls_growth_inside_enclosure`
+- `tests/test_h5a_actlum_parity.py`: `test_denominator_parity_all_modes`, `test_low_contrast_steps_still_fire_in_both`, `test_two_lsb_step_suppressed_in_dense_map`, `test_wall_ripple_quiet_in_both`, `test_weber_eps_constants_match_and_calibrated`
+- `tests/test_i1_strip_par_consistency.py`: `test_corroborated_ridge_blocks_growth_and_strip`, `test_hole_fill_par_px_inside_enclosure_retained`, `test_strip_agrees_with_waiver_growth_no_strip_inside_enclosure`
+- `tests/test_i3_enclosure_barrier.py`: `test_clean_control_encloses`, `test_gap_arc_degrades_enclosure`, `test_gap_sector_barrier_is_weak`, `test_striped_closed_annulus_encloses`
+- `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
 - `tests/test_l7_l8_l9_l15b_flags.py`: `test_all_new_flags_default_off`, `test_l15b_region_shape_shadow_attenuation`, `test_l15b_shadow_mean_accepts_array_points`, `test_l15b_surface_member_vertices_sampled`, `test_l15b_surface_shadow_attenuation`, `test_l7_age_once_per_call_and_permanence`, `test_l7_border_frac_veto_and_boundary`, `test_l7_enc_motion_or_rescue`, `test_l7_fg_motion_ego_compensation`, `test_l7_freeze_garbage_kwargs_never_raise`, `test_l7_frozen_guards_flagoff_freezes`, `test_l7_guard_parsers_reject_bool_and_inf`, `test_l7_hold_resets_veto_streak`, `test_l7_note_inert_when_flag_off`, `test_l7_periodic_reg_veto`, `test_l7_provisional_revocation_three_vetoes`, `test_l7_runner_freeze_helpers`, `test_l7_runner_tick_revokes_and_clears_z4_region`, `test_l7_static_tracks_do_not_rescue_low_enclosure`, `test_l7_step_frame_freeze_frame_not_aged`, `test_l8_build_place_map_descriptors_invariant`, `test_l8_interior_map_helper_contract`, `test_l8_nonfinite_interior_abstains`, `test_l8_place_figure_weight_cluttered`, `test_l8_reslice_child_passes_interior`, `test_l8_runner_info_floor`, `test_l8_step_frame_primary_build_passes_interior`, `test_l9_parts2d_live_resolution_in_motion_gate`, `test_l9_static_candidates_when_all_fg_lapsed`, `test_l9_static_readmit_blocked_unless_hold`, `test_l9_static_readmit_hold_admits_without_cold_effects`
 - `tests/test_lenses_audit_fixes.py`: `test_anchor_polarity_clamps_to_declared_span`, `test_anchor_polarity_non_finite_split_abstains`, `test_chain_clip_bin_rejects_bool_and_degenerate_span`, `test_contour_tangent_hairpin_one_sided_fallback`, `test_contour_tangent_is_local_and_ring_aware`, `test_contour_tangent_malformed_ordinal_skipped`, `test_contour_tangent_ring_matches_travel_members`, `test_contourlens_fg_gate_drops_u_contradicted_edge`, `test_contourlens_fg_gate_drops_v_only_contradicted_edge`, `test_contourlens_fg_gate_measures_from_bo_anchor_position`, `test_endstopped_argmax_ignores_low_energy_channels`, `test_endstopped_flat_plateau_emits_nothing`, `test_illusory_strength_is_clamped_before_bin_and_population`, `test_junction_lens_rejects_two_slot_rows`, `test_keypoint_nms_matches_reference_algorithm`, `test_keypoint_nms_non_positive_scales_do_not_produce_nan`, `test_open_polyline_endpoints_do_not_pollute_curvature_histogram`, `test_ownership_contradiction_helper`, `test_region_shape_fold_population_uses_bin_centre`, `test_surface_degraded_fallback_abstains_flat_on_absent_slots`, `test_surface_flank_none_hue_abstains_on_both_paths`, `test_surface_full_pooled_unpopulated_colour_still_governs`, `test_surface_partial_pooled_falls_back_per_axis_to_colour`, `test_surface_partial_pooled_unpopulated_colour_agrees_with_bins`, `test_surface_pooled_material_overrides_colour_in_bins`
 - `tests/test_m37_mission.py`: `test_b7b_colour_activity_sees_an_isoluminant_edge`, `test_d6_no_shipped_module_imports_the_harness`

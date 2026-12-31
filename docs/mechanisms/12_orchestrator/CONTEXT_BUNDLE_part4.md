@@ -1,3 +1,35 @@
+                        # [Build Z9.5 F15] population mode anchors
+                        # each track's ref at a different epoch;
+                        # pass the set-at labels so the test fits
+                        # ONE common-epoch cohort (legacy mode's
+                        # dict snapshot is single-epoch -> None).
+                        _epochs2d = None
+                        _setat_now = self._ref2d_set.get(_part, {})
+                        _epochs2d = [_setat_now.get(t, -1)
+                                     for t in _ids]
+                        self.last_rigidity_2d = rigidity_2d_test(
+                            _part,
+                            np.array([_ref[t] for t in _ids]).reshape(-1, 2),
+                            np.array([_now[t] for t in _ids]).reshape(-1, 2), _ids,
+                            self._persist2d.setdefault(_part, Persist(3)),
+                            dorsal_scene=_scene2d, place_to_tid=_p2t,
+                            epochs=_epochs2d)
+                        if self.last_rigidity_2d.split_ready:
+                            _lab = self.last_rigidity_2d.labels
+                            # [L15a Site A] instant deform-graph cut on
+                            # the confirmed 2D split.  ``_lab`` is keyed
+                            # by caller (LK) track ids; the deform graph
+                            # is keyed by TrackIDMap tids
+                            # (`_deform.build(rest)`, rest keyed by
+                            # ``self.tracks.register(...)``), so labels
+                            # are translated through the inverse of
+                            # ``_lk_by_track2d`` (TrackIDMap tid -> LK
+                            # tid).  This frame's Phase-B step already
+                            # ran above, so cuts take effect from the
+                            # NEXT step (t+1).  Opt-in; flag off is a
+                            # no-op and hysteresis cutting is unchanged.
+                            if getattr(self, "_deform", None) is not None:  # [Part 4] instant cut sole path
+                                try:
                                     _mapped = {
                                         _tk: _lab[_lk]
                                         for _tk, _lk in
@@ -1978,7 +2010,7 @@ def provisional_pop_is_flood(mask, kept_pts, link_radius):
     return flood, info
 ```
 
-### `attention_memory/provisional_seeds.py:78-236` — def `provisional_seed_points`
+### `attention_memory/provisional_seeds.py:77-276` — def `provisional_seed_points`
 
 ```python
 def provisional_seed_points(bg_tracks, enc_map, w, h):
@@ -2079,6 +2111,32 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                                             enc_map, w, h)
                                if enc_map is not None
                                else None)
+                # [H3c] enclosure-strong row count BEFORE the
+                # top-150 cap: the minority-union trigger below is
+                # documented ([Commit 3]) as "<1/3 of ALL
+                # enclosure-strong rows", but compared against the
+                # CAPPED sample (<=150), so a 132-point motion
+                # selection over 1129 strong rows (cat3 t25, 12%)
+                # never fired the union and motion-residual bias
+                # (rug LK residuals >=1.5px; torso p50 0.73px) went
+                # uncorrected.  Measure the minority uncapped.
+                _n_strong = 0
+                if enc_map is not None and _fin.any():
+                    _sx = np.clip(np.round(_cv[_fin][:, 0]).astype(int),
+                                  0, w - 1)
+                    _sy = np.clip(np.round(_cv[_fin][:, 1]).astype(int),
+                                  0, h - 1)
+                    _strong_rows = _cv[_fin][np.asarray(
+                        enc_map, float)[_sy, _sx] > 0.5]
+                    # [I4] count UNIQUE points, not raw track rows:
+                    # bg_tracks rows carry duplicated (prev, curr)
+                    # pairs (measured raw/unique 1.44-1.65x, cat5),
+                    # so the H3c "<1/3 of strong rows" trigger
+                    # compared a point count against an inflated
+                    # row count.
+                    _n_strong = len({(round(float(_r[0]), 6),
+                                      round(float(_r[1]), 6))
+                                     for _r in _strong_rows})
                 if enc_map is not None and len(_pts_p) >= 3:
                     # [Commit 3] decouple provisional support from
                     # the motion-defined fg split: cat1 t15's
@@ -2099,7 +2157,7 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                     # sufficient fg selection (>=1/3 of strong
                     # rows) is unchanged (legacy pins).
                     if len(_ranked_all) >= 3 \
-                            and len(_pts_p) * 3 < len(_ranked_all):
+                            and len(_pts_p) * 3 < _n_strong:
                         # [Commit A] deduplicate the union (fg rows are a
                         # subset of the all-rows ranking; duplicates
                         # inflated seed clusters downstream).
@@ -2131,6 +2189,21 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                     # judges enclosure on its own).
                     _pts_p = _motion_pts
                 if len(_pts_p):
+                    # [I4] order-preserving dedup of the returned
+                    # set: duplicated track rows otherwise survive
+                    # as duplicate seed points (cat3 t15: 51 kept,
+                    # 21 unique), inflating downstream cluster
+                    # sizes in the cold-start dominance test
+                    # without adding seed geometry.
+                    _seen = set()
+                    _keep = []
+                    for _ri, _row in enumerate(_pts_p):
+                        _key = (round(float(_row[0]), 6),
+                                round(float(_row[1]), 6))
+                        if _key not in _seen:
+                            _seen.add(_key)
+                            _keep.append(_ri)
+                    _pts_p = _pts_p[np.asarray(_keep, int)]
                     _inb = ((_pts_p[:, 0] >= 0)
                             & (_pts_p[:, 0] < w)
                             & (_pts_p[:, 1] >= 0)

@@ -1,4 +1,4 @@
-### `orchestrator/runner.py:1-5513`
+### `orchestrator/runner.py:1-5546`
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live
@@ -2227,12 +2227,24 @@ class Stage1Runner:
             return
         conf = float(b.confidence) * 0.7
         self._td_stale = int(getattr(self, "_td_stale", 0)) + 1
-        active = bool(conf >= 0.6 and self._td_stale < 3)
+        # [E1/D3d+] Decay NEVER starts activity -- it only continues
+        # or ends it.  Deriving `active` from the decayed confidence
+        # alone resurrected payload-free inactive beliefs (stored
+        # with a stale confidence) to active=True at 0.7x.
+        active = bool(b.active and conf >= 0.6 and self._td_stale < 3)
         if b.active and not active:
             self.top_down_decay_events += 1
+        # [E1/D3d+] Inactive => confidence 0.0, source "abstain": a
+        # decayed-to-inactive belief previously kept its 0.7x
+        # confidence and source, so the next decay pass read
+        # confidence > 0 and flipped it back to active=True
+        # (0.7 >= 0.6, stale < 3) -- a phantom-active belief carrying
+        # a real source and inflated confidence into every read.
         self.last_top_down_belief = TopDownBelief(
-            active=active, source=b.source, object_id=b.object_id,
-            confidence=float(np.clip(conf, 0.0, 1.0)),
+            active=active,
+            source=b.source if active else "abstain",
+            object_id=b.object_id,
+            confidence=float(np.clip(conf, 0.0, 1.0)) if active else 0.0,
             expected_fg_points=b.expected_fg_points if active else (),
             expected_fg_bbox=b.expected_fg_bbox if active else None,
             part_labels=dict(b.part_labels or {}) if active else {},
@@ -2251,20 +2263,3 @@ class Stage1Runner:
         cf_ok = bool(cf is not None and cf.observable)
         rig_ok = bool(rig is not None and rig.observable)
         confirmed = cf_ok or rig_ok
-        self._td_confirmed = bool(confirmed)
-        if not confirmed:
-            return
-        weights_tid = {}
-        if cf_ok:
-            p2t = getattr(self, "_last_place_to_tid", {}) or {}
-            for pid, w in (cf.place_weights or {}).items():
-                t = p2t.get(pid)
-                if t is not None:
-                    weights_tid[t] = float(w)
-        fg_tids = sorted([t for t, w in weights_tid.items() if w >= 0.5],
-                         key=str)
-        if not fg_tids:
-            fg_tids = list(getattr(self, "_positions2d", {}) or {})
-        pts = tuple(tuple(map(float, self._positions2d[t]))
-                    for t in fg_tids if t in self._positions2d)
-        if pts:  # [Part 4] robust belief bbox unconditional

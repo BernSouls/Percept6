@@ -1,3 +1,20 @@
+        self._td_confirmed = bool(confirmed)
+        if not confirmed:
+            return
+        weights_tid = {}
+        if cf_ok:
+            p2t = getattr(self, "_last_place_to_tid", {}) or {}
+            for pid, w in (cf.place_weights or {}).items():
+                t = p2t.get(pid)
+                if t is not None:
+                    weights_tid[t] = float(w)
+        fg_tids = sorted([t for t, w in weights_tid.items() if w >= 0.5],
+                         key=str)
+        if not fg_tids:
+            fg_tids = list(getattr(self, "_positions2d", {}) or {})
+        pts = tuple(tuple(map(float, self._positions2d[t]))
+                    for t in fg_tids if t in self._positions2d)
+        if pts:  # [Part 4] robust belief bbox unconditional
             # [Build Z4 opt-in] keep only the dominant connected
             # foreground cluster (stray high-weight background
             # tracks drop out) and trim the bbox robustly.
@@ -44,14 +61,28 @@
         # belief requires >= 16 points AFTER the keep (the n=8 floor
         # alone still admitted cat5 t9's 8-point blinds cluster,
         # x[105,112] y[77,90], carried back ever after).
-        active = bool(conf >= 0.6 and len(pts) >= 16)
+        # [E1/D3d+] Root-cause guard for the cat5-t9 blinds activation:
+        # conf's fg_frac denominator (len(weights_tid)) must itself be
+        # non-degenerate -- 4 weighted places all >= 0.5 read conf 1.0
+        # and an 8-point noise cluster then activated.  The pts>=16
+        # cluster-mass floor stays as shipped (verified at 79ba105):
+        # a scale-relative variant was considered and rejected --
+        # live-track counts do not scale cleanly with frame size in
+        # this runner, and any formula dipping below 16 at small
+        # frames re-admits the blinds class.  The denominator guard
+        # is frame-size free and targets the degeneracy directly.
+        active = bool(conf >= 0.6 and len(pts) >= 16
+                      and (not cf_ok or len(weights_tid) >= 16))
         labels = ({t: self._part_label_for_tid(t) for t in fg_tids}
                   if active else {})
+        # [E1/D3d+] Inactive => confidence 0.0, source "abstain" (see
+        # _decay_top_down): no reader may see a dead belief's stale
+        # evidence strength or source.
         self.last_top_down_belief = TopDownBelief(
-            active=active, source=source,
+            active=active, source=source if active else "abstain",
             object_id=(self._pm.object_id if self._pm is not None
                        else str(getattr(self, "_cur_part_id", "part"))),
-            confidence=float(np.clip(conf, 0.0, 1.0)),
+            confidence=float(np.clip(conf, 0.0, 1.0)) if active else 0.0,
             expected_fg_points=pts if active else (),
             expected_fg_bbox=bbox if active else None,
             part_labels=labels,
@@ -1076,6 +1107,13 @@
                 region.contour = np.zeros((_zh, _zw), bool)
                 region.abstain_reason = "coldstart_flood" if _is_flood \
                     else "coldstart_sparse"
+                #: [G1] contributions describe the PRE-CAP flooded mask;
+                #: relabel them so stats never read stale post-cap
+                #: values (e.g. enclosure_mean_in_mask of an emptied mask).
+                if region.contributions:
+                    region.contributions = {
+                        f"pre_cap_{k}": v
+                        for k, v in region.contributions.items()}
                 region.mask_pixels = 0
         if seed_source == "provisional":
             # [Phase B/Addendum-3] provisional pops are render-only:
@@ -2117,35 +2155,3 @@
                                     _dorsal.tracked(self._pm, _disp2d))
                             except Exception:
                                 _scene2d = None
-                        # [Build Z9.5 F15] population mode anchors
-                        # each track's ref at a different epoch;
-                        # pass the set-at labels so the test fits
-                        # ONE common-epoch cohort (legacy mode's
-                        # dict snapshot is single-epoch -> None).
-                        _epochs2d = None
-                        _setat_now = self._ref2d_set.get(_part, {})
-                        _epochs2d = [_setat_now.get(t, -1)
-                                     for t in _ids]
-                        self.last_rigidity_2d = rigidity_2d_test(
-                            _part,
-                            np.array([_ref[t] for t in _ids]).reshape(-1, 2),
-                            np.array([_now[t] for t in _ids]).reshape(-1, 2), _ids,
-                            self._persist2d.setdefault(_part, Persist(3)),
-                            dorsal_scene=_scene2d, place_to_tid=_p2t,
-                            epochs=_epochs2d)
-                        if self.last_rigidity_2d.split_ready:
-                            _lab = self.last_rigidity_2d.labels
-                            # [L15a Site A] instant deform-graph cut on
-                            # the confirmed 2D split.  ``_lab`` is keyed
-                            # by caller (LK) track ids; the deform graph
-                            # is keyed by TrackIDMap tids
-                            # (`_deform.build(rest)`, rest keyed by
-                            # ``self.tracks.register(...)``), so labels
-                            # are translated through the inverse of
-                            # ``_lk_by_track2d`` (TrackIDMap tid -> LK
-                            # tid).  This frame's Phase-B step already
-                            # ran above, so cuts take effect from the
-                            # NEXT step (t+1).  Opt-in; flag off is a
-                            # no-op and hysteresis cutting is unchanged.
-                            if getattr(self, "_deform", None) is not None:  # [Part 4] instant cut sole path
-                                try:

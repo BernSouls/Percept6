@@ -1,4 +1,4 @@
-### `fixed_features/derived_common.py:1-1219`
+### `fixed_features/derived_common.py:1-1244`
 
 ```python
 """fixed_features/derived_common.py -- shared constants and helpers for the derived lenses (Move 3.5, part 2)."""
@@ -79,7 +79,9 @@ JUNCTION_EMITTED_KINDS: Tuple[str, ...] = (
 ) + JUNCTION_FAMILY_KINDS + JUNCTION_FAMILY_EXTENSIONS
 
 
-_AREA_FROM_SHAPE = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "LENS_AREA_FROM_SHAPE", False))
+def _area_from_shape() -> bool:
+    # [A3] live read (see _lens_anchor_res).
+    return bool(getattr(P, "LENS_AREA_FROM_SHAPE", False))
 
 
 def _image_area(observation) -> float:
@@ -92,7 +94,7 @@ def _image_area(observation) -> float:
     comes from the shape; an observation with neither attribute still falls back to
     1.0 rather than raising.
     """
-    if not _AREA_FROM_SHAPE:
+    if not _area_from_shape():
         return float(getattr(observation, "image_area", 0.0)) or 1.0
     area = getattr(observation, "image_area", None)
     if area:
@@ -632,7 +634,12 @@ def _contour_measurements(bins: List[int], closed: bool,
     seq, canonical_total, curv = _canonical_curvature_measurements(
         mags, turns, x, periodic)
 
-    total = sum(mags) * unit
+    # [B6/FF-18] total bending is sum(|turn|) over the SIGNED turns
+    # (radians), not sum(mags)*unit: mags charges a half-cycle jump a
+    # pi turn while the turn model records it as 0.0 (axial identity:
+    # anti-parallel is the same orientation), so the proxy taxed
+    # every half-cycle flip pi radians of bending that never turned.
+    total = sum(abs(float(t)) for t in turns)
     total_bin = min(7, int(8.0 * math.log1p(total) / math.log1p(P.CONTOUR_TOTAL_TURN_MAX)))
     # [M60-C / STEP 2] THE CORNER THRESHOLD WAS IN THE WRONG UNITS, so `corners`
     # was ALWAYS 0.
@@ -712,14 +719,6 @@ def qi(v: float, n: int, lo: float = 0.0, hi: float = 1.0) -> float:
 def qi_circ(v: float, period: float, n: int) -> float:
     return float(int(((v % period) / period) * n) % n)
 
-def circ_mean_bin(bins: List[float], n: int) -> float:
-    if not bins:
-        return 0.0
-    s = sum(math.sin(2 * math.pi * (b + 0.5) / n) for b in bins)
-    c = sum(math.cos(2 * math.pi * (b + 0.5) / n) for b in bins)
-    ang = math.atan2(s, c) % (2 * math.pi)
-    return float(int((ang / (2 * math.pi)) * n) % n)
-
 def texture_richness(det: Optional[Detection]) -> float:
     # [C2] ONE implementation: rich.texture_richness is the guarded
     # accessor (ABSENT/non-finite slots read 0.0, divisor BO_TEXTURE_
@@ -775,27 +774,6 @@ def contour_self_symmetry(pts):
         if max(0.0, 1.0 - _chamfer(R @ Rk.T, R) / tol) >= P.SYM_FOLD_THRESHOLD:
             fold = k
     return float(qi(max(scores), 8)), float(axis_bin), float(fold - 1)
-
-def _point_in_poly(pt, poly) -> bool:
-    x, y = pt
-    inside = False
-    n = len(poly)
-    for i in range(n):
-        x1, y1 = poly[i]
-        x2, y2 = poly[(i + 1) % n]
-        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1 + 1e-12) + x1:
-            inside = not inside
-    return inside
-
-def reflection_symmetry(kappa, n_axes=8):
-    k = np.asarray(kappa, float)
-    if k.ndim != 1 or k.size < 2:
-        return [0.0] * n_axes
-    n = int(k.size)
-    den = float(k @ k) + 1e-12
-    idx = np.arange(n)
-    return [max(0.0, float(k @ k[(m - idx) % n]) / den)
-            for m in (np.arange(n_axes) * n // n_axes)]
 
 def _arm_tangent_stats(
     j: int,
@@ -939,6 +917,18 @@ def compute_endstopped_map(
     return rel_s, rel_d, side
 
 
+def _endstopped_fp(Eg, thetas, kappa):
+    """[A7/FF-22a] Parameter/content fingerprint for the endstopped-map
+    memo: (kappa, double-ratio, thetas, Eg shape/dtype/content hash).
+    The memo previously keyed on the observation alone, so a kappa /
+    bank / energy change silently reused the stale map."""
+    import hashlib as _hl
+    _a = np.ascontiguousarray(np.asarray(Eg))
+    return (float(kappa), float(P.ENDSTOP_DOUBLE_RATIO),
+            tuple(float(t) for t in thetas), _a.shape, _a.dtype.str,
+            _hl.blake2b(_a.tobytes(), digest_size=16).digest())
+
+
 def endstopped_map_for(observation):
     """[U30 R-D3] The endstopped evidence for the chord gate, once per
     observation, memoised on the observation.
@@ -964,14 +954,25 @@ def endstopped_map_for(observation):
     """
     if observation is None:
         return None
-    cached = getattr(observation, "_endstopped_map_cache", None)
-    if cached is not None:
-        return cached
     Eg = getattr(observation, "_gabor_complex", None)
     thetas = getattr(observation, "_gabor_thetas", None)
     sfs_l = getattr(observation, "_gabor_sfs", None)
+    cached = getattr(observation, "_endstopped_map_cache", None)
+    _fp = None
+    if cached is not None:
+        # [A7] honour the memo only when the fingerprint matches the
+        # current bank/energy/parameters (or cannot be computed
+        # because the observation no longer exposes them -- legacy
+        # trust path for region-built doubles).
+        if Eg is None or thetas is None:
+            return cached
+        _fp = _endstopped_fp(Eg, thetas, P.ENDSTOP_FLANK_KAPPA)
+        if getattr(observation, "_endstopped_map_fp", None) == _fp:
+            return cached
     if Eg is None or thetas is None or sfs_l is None:
         return None
+    if _fp is None:
+        _fp = _endstopped_fp(Eg, thetas, P.ENDSTOP_FLANK_KAPPA)
     rel_s, rel_d, side = compute_endstopped_map(
         Eg, thetas, sfs_l, kappa=P.ENDSTOP_FLANK_KAPPA)
     rel_best = np.where(rel_d >= P.ENDSTOP_DOUBLE_RATIO * rel_s,
@@ -981,6 +982,7 @@ def endstopped_map_for(observation):
            list(thetas),
            np.ascontiguousarray(Eg))
     try:
+        observation._endstopped_map_fp = _fp
         observation._endstopped_map_cache = out
         # [A4] the lens also needs the uncombined planes (strength is
         # their max, ends==0 their ratio test); stash them alongside
@@ -1042,7 +1044,21 @@ def sample_curvature_profile(contour_det, anchor_positions, n=5):
     arc-length resampled to n points (menger curvature at interior points).
     """
     anchors = _extract_member_anchors(contour_det)
-    pts = [anchor_positions[a] for a in anchors if a in anchor_positions]
+    # [B1/FF-1] role-tuple anchors vs id-keyed map: fall back to the
+    # unwrapped member anchor (same rule as v4._member_anchor,
+    # replicated here to avoid the v4<->derived_common cycle).
+    def _unwrap(_a):
+        if (isinstance(_a, tuple) and len(_a) == 4
+                and isinstance(_a[0], int) and isinstance(_a[1], int)
+                and isinstance(_a[2], int)):
+            return _a[0]
+        return _a
+    pts = []
+    for _a in anchors:
+        if _a in anchor_positions:
+            pts.append(anchor_positions[_a])
+        elif _unwrap(_a) in anchor_positions:
+            pts.append(anchor_positions[_unwrap(_a)])
     if len(pts) < 3:
         return np.zeros(n, dtype=np.float32)
     cum = [0.0]
@@ -1116,6 +1132,15 @@ def polyline_shape_descriptor(poly, observation, closed: bool = True):
     curvature encoding and whether the walk wraps. A closing edge is only
     real for a ring, so an open walk is not given spurious wrap turns.
     """
+    # [B6/FF-10] strip the trailing duplicate closing vertex of a ring
+    # (poly[-1] == poly[0], appended for closed chains upstream): kept,
+    # it manufactures two zero-vector turns at the seam (theta == 0
+    # with real arc weight in the curvature histogram) and
+    # double-counts the vertex in the centroid/eigen moments.
+    # Periodic indexing closes the ring without it.
+    if closed and len(poly) > 1 and poly[-1][0] == poly[0][0] \
+            and poly[-1][1] == poly[0][1]:
+        poly = poly[:-1]
     n_pts = len(poly)
     periodic = bool(closed) and n_pts >= 3
     raw_area_sum = 0.0
@@ -1223,7 +1248,7 @@ def polyline_shape_descriptor(poly, observation, closed: bool = True):
 
 ```
 
-### `fixed_features/filters.py:1-495`
+### `fixed_features/filters.py:1-550`
 
 ```python
 """Retinal, opponent-colour and oriented receptive-field filters."""
@@ -1314,7 +1339,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
     if arr.ndim == 3 and arr.shape[-1] >= 3:
         rgb3 = arr[..., :3]
         if (rgb3.dtype == np.uint8 or np.issubdtype(rgb3.dtype, np.integer)
-                or (rgb3.size and float(np.asarray(rgb3).max()) > 1.5)):
+                or _max_gt_1p5(rgb3)):
             rgb3 = rgb3.astype(np.float32) / 255.0
         if linear_chroma:
             rgb3 = srgb_to_linear(np.clip(rgb3, 0.0, 1.0))
@@ -1332,6 +1357,26 @@ def color_contrast(channel, radius):
     surround = gaussian_filter(channel, sigma=radius / 2.0, mode="reflect")
     return np.abs(channel - surround).astype(np.float32)
 
+def _max_gt_1p5(arr) -> bool:
+    """[A7/FF-22a] True when a float array's scale is 0..255, not [0, 1].
+
+    Empty arrays never need scaling; NaN pixels must not suppress it
+    (``float(arr.max())`` is NaN -> False, leaving a 0..255 frame
+    unscaled), so the max is taken with nanmax.  An all-NaN array
+    reads False (nothing to scale)."""
+    a = np.asarray(arr)
+    if a.size == 0:
+        return False
+    import warnings as _w
+    with _w.catch_warnings():
+        _w.simplefilter("ignore")
+        try:
+            m = float(np.nanmax(a))
+        except (ValueError, TypeError):
+            return False
+    return bool(m > 1.5)
+
+
 def _rgb01(rgb) -> np.ndarray:
     """[Build F3] ONE input-scale normalisation for the illuminant helpers.
 
@@ -1346,7 +1391,7 @@ def _rgb01(rgb) -> np.ndarray:
     if np.issubdtype(arr.dtype, np.integer):
         return arr.astype(np.float64) / 255.0
     arr = arr.astype(np.float64)
-    if arr.size and float(np.max(arr)) > 1.5:
+    if _max_gt_1p5(arr):
         arr = arr / 255.0
     return arr
 
@@ -1356,6 +1401,12 @@ def _linear_to_srgb(lin: np.ndarray) -> np.ndarray:
     lin = np.asarray(lin, dtype=np.float64)
     return np.where(lin <= 0.0031308, 12.92 * lin,
                     1.055 * np.power(np.clip(lin, 0.0, None), 1.0 / 2.4) - 0.055)
+
+
+#: [R5/FF-20] linear clip ceiling for illuminant candidacy --
+#: MUST match channels_placemap.placemap_v2_precompute.V2_CLIP_MAX
+#: (kept local: fixed_features does not import channels_placemap).
+_ILLUM_CLIP_MAX = 0.985
 
 
 def illuminant_estimate(rgb, top_frac):
@@ -1377,10 +1428,26 @@ def illuminant_estimate(rgb, top_frac):
     lum = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
            + lin[..., 2] * BT709_Y[2]).astype(np.float32)
 
-    flat = lum.flatten()
+    #: [R5/FF-20] clipped pixels (any linear channel >= the clip
+    #: ceiling, mirroring placemap_v2_precompute.V2_CLIP_MAX) are not
+    #: illuminant evidence: a saturated coloured specular highlight
+    #: otherwise wins the brightest-pixel selection and tints the
+    #: estimate.  placemap's border illuminant already excludes
+    #: them (_illuminant_valid_mask); the front-end estimate now
+    #: agrees.  k stays sized on the full frame and the pool is
+    #: filled by luminance rank, so highlight-free frames select
+    #: identically; an all-clipped frame falls back to the
+    #: unfiltered selection below.
+    _pool = lin.max(axis=-1) < _ILLUM_CLIP_MAX
+    if _pool.any():
+        flat = np.where(_pool, lum, -np.inf).flatten()
+    else:
+        flat = lum.flatten()
     k = max(1, int(len(flat) * top_frac))
     thresh = np.partition(flat, -k)[-k]
     mask = lum >= thresh
+    if _pool.any():
+        mask = mask & _pool
     if mask.sum() == 0:
         return np.ones(3, dtype=np.float32)
     mean_lin = lin[mask].mean(axis=0)
@@ -1400,6 +1467,14 @@ def color_constancy(rgb, top_frac):
     gamma-decodes again, so the round trip is consistent).  Integer
     dtypes and float arrays with max > 1.5 are normalised by the shared
     ``_rgb01`` helper.
+
+    [D5/FF-20] Alignment re-verified end-to-end (the Build F3 repair
+    above is the fix; no further change): the illuminant is estimated
+    in linear light and max-normalised, the division happens in
+    linear light, and the re-encoded sRGB feeds opponent_channels'
+    decode.  Measured: exact identity on neutral grey (max err 0.0),
+    and a warm cast is estimated at its linear illuminant and
+    corrected to neutral.
     """
     srgb = np.clip(_rgb01(_promote_rgb3(rgb)), 0.0, 1.0)
     illum = illuminant_estimate(srgb, top_frac).astype(np.float64)
@@ -1449,7 +1524,7 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
         a = a.astype(np.float64) / 255.0
     else:
         a = a.astype(np.float64)
-        if a.size and float(np.max(a)) > 1.5:
+        if _max_gt_1p5(a):
             a = a / 255.0
     a = np.clip(a, 0.0, 1.0)
     if a.ndim == 3 and a.shape[-1] >= 3:
@@ -1489,7 +1564,7 @@ def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0)
         _z = np.zeros(arr.shape[:2], dtype=np.float64)
         return {"lum_comp": _z, "rg_comp": _z.copy(), "by_comp": _z.copy(),
                 "sat_norm": _z.copy(), "hue": _z.copy()}
-    if arr.dtype == np.uint8 or np.issubdtype(arr.dtype, np.integer) or float(arr.max()) > 1.5:
+    if arr.dtype == np.uint8 or np.issubdtype(arr.dtype, np.integer) or _max_gt_1p5(arr):
         rgb_float = arr.astype(np.float64) / 255.0
     else:
         rgb_float = arr.astype(np.float64)
@@ -1667,9 +1742,14 @@ def _conv2d(img, kernel):
     non-comparable at the border. Pad manually first so both paths
     reflect-pad identically. Mirrors contour_field._convolve_same (FIX 3).
     """
-    if kernel.shape[0] <= P.FFT_KERNEL_THRESHOLD:
+    # [A7/FF-22a] BOTH dims gate the FFT path and pad independently:
+    # a non-square kernel took its padding from shape[0] alone and
+    # thresholded on rows only, misaligning the valid-mode output.
+    if (kernel.shape[0] <= P.FFT_KERNEL_THRESHOLD
+            and kernel.shape[1] <= P.FFT_KERNEL_THRESHOLD):
         return nd_convolve(img, kernel, mode="reflect").astype(np.float32)
-    ph = pw = int(kernel.shape[0]) // 2
+    ph = int(kernel.shape[0]) // 2
+    pw = int(kernel.shape[1]) // 2
     padded = np.pad(img, ((ph, ph), (pw, pw)), mode="symmetric")
     return fftconvolve(padded, kernel, mode="valid").astype(np.float32)
 
@@ -1902,14 +1982,14 @@ class HigherLensRunner:
         by_k = current_detections_by_k
         if name == "Peak":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None, {},
                 extraction_scale=extraction_scale,
                 observation=observation,
             )
         if name == "Chain":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None,
                 {"Orientation": by_k.get("Orientation", [])},
                 extraction_scale=extraction_scale,
@@ -1941,7 +2021,7 @@ class HigherLensRunner:
             )
         if name == "Contour":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None,
                 {
                     "Orientation": by_k.get("Orientation", []),
@@ -1955,7 +2035,7 @@ class HigherLensRunner:
             )
         if name == "Junction":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None,
                 {
                     "Orientation": by_k.get("Orientation", []),
@@ -1966,7 +2046,7 @@ class HigherLensRunner:
             )
         if name == "Corner":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None,
                 {"PEAK_CHAIN": list(by_k.get("PEAK_CHAIN", []))},
                 extraction_scale=extraction_scale,
@@ -1983,7 +2063,7 @@ class HigherLensRunner:
             )
         if name == "IllusoryContour":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None,
                 {
                     "EndStopped": by_k.get("EndStopped", []),
@@ -1993,7 +2073,7 @@ class HigherLensRunner:
             )
         if name == "CurveComplex":
             return lens.step(
-                t, self.concept_graph, self.signature_provider,
+                t, cg, self.signature_provider,
                 anchor_positions, None,
                 {
                     "Contour": by_k.get("Contour", []),

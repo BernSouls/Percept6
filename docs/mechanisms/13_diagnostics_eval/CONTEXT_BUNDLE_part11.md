@@ -1,3 +1,176 @@
+### `motion_ego_rigidity/dorsal.py:1174-1288` — def `motion_parallax_order`
+
+```python
+def motion_parallax_order(pm, field, global_motion, ego_regime, *, fg_weights=None,
+                          noise_px=0.5, k_sigma=2.5, max_pairs_per_node=4,
+                          gyro_omega=None) -> CueResult:
+    """`field` must be RAW image flow, not ego-compensated or residual flow."""
+    name, regime = "motion_parallax", _cue_regime(ego_regime)
+
+    def no(reason):
+        return _cue_abstain(name, reason, regime=regime)
+
+    if regime != "TRANSLATION_PARALLAX":
+        return no("no_translation_parallax")
+    if gyro_omega is not None and np.linalg.norm(gyro_omega) > 1e-3:
+        return no("rotation_compensation_needs_focal_length")
+    # [Build Z8a.1 #1] parallel-flow shortcut CLOSED.  The Z8a L1
+    # "verified-parallel" unlock (||R-I||_F < 0.02) was unsafe: a
+    # yaw rotation and a translation produce IDENTICAL flow on a
+    # near-frontal plane, and the ego fit's R is not an independent
+    # witness -- on the synthetic yaw case (128px translate+yaw,
+    # near subject centred) the near-parallel branch projected
+    # rho signs that INVERTED the true depth order.  The shortcut
+    # now stays OFF entirely: parallel flow without a gyro
+    # witness abstains "yaw_translation_ambiguity" honestly.  It
+    # may only reopen when an INDEPENDENT occlusion witness (an
+    # occlusion-order edge between the same pair of places)
+    # resolves the near side; when the two disagree the cue
+    # abstains (never an inverted edge).  Neighbouring places
+    # only -- cross-frame pairing of distant places is not a
+    # witness.
+    no_rotation = gyro_omega is not None
+
+    pos = {p.place_id: p.anchor for p in pm.places}
+    rows = [(s.place_id, pos[s.place_id], (s.vx, s.vy)) for s in field.samples
+            if s.place_id in pos and s.confidence > 0 and not s.normal_only
+            and np.isfinite([s.vx, s.vy]).all()
+            and (fg_weights or {}).get(s.place_id, 0.0) <= 0.5]
+    if len(rows) < 6:
+        return no("insufficient_static_points")
+    ids = [r[0] for r in rows]
+    P = np.array([r[1] for r in rows], float)
+    V = np.array([r[2] for r in rows], float)
+    speed = np.linalg.norm(V, axis=1)
+    fit = speed > 2 * noise_px
+    if fit.sum() < 6:
+        return no("insufficient_motion")
+
+    N = np.c_[-V[:, 1], V[:, 0]] / np.maximum(speed, 1e-9)[:, None]
+    sv = np.linalg.svd(N[fit], compute_uv=False)
+    foe = None
+    if sv[-1] / sv[0] >= 0.2:                        # flow lines meet at a finite FOE
+        use = fit.copy()
+        for _ in range(5):
+            #: [Audit] the IRLS inlier set can collapse onto near-
+            #: parallel normals (one flow direction survives): the FOE
+            #: lstsq is then rank-deficient.  Re-check the SVD rank on
+            #: the CURRENT inliers and stop with the previous foe.
+            _svu = np.linalg.svd(N[use], compute_uv=False)
+            if len(_svu) < 2 or _svu[0] <= 0 or _svu[-1] / _svu[0] < 0.2:
+                break
+            foe = np.linalg.lstsq(N[use], (N[use] * P[use]).sum(1), rcond=None)[0]
+            r = P - foe
+            dist = np.maximum(np.linalg.norm(r, axis=1), 1e-9)
+            radial = (V * r).sum(1) / dist
+            perp = np.linalg.norm(V - radial[:, None] * r / dist[:, None], axis=1)
+            inl = perp <= k_sigma * noise_px
+            use = inl & fit
+            if use.sum() < 6:
+                break
+        sign = np.sign(np.median(radial[use])) if use.any() else 0
+        bad = use.sum() < 6 or inl.mean() < 0.7 or np.mean(radial[use] * sign > 0) < 0.9
+        if bad:
+            return no("inconsistent_epipolar_flow" if no_rotation
+                      else "yaw_translation_ambiguity")
+        rho, sig = sign * radial / dist, noise_px / dist
+    else:
+        if not no_rotation:
+            return no("yaw_translation_ambiguity")
+        d = np.linalg.svd(V[fit], full_matrices=False)[2][0]
+        d = d if np.median(V[fit] @ d) > 0 else -d
+        rho = V @ d
+        #: [Audit] allow rho within noise of zero: a point whose flow
+        #: along d is a hair negative is parallel-flow-consistent, not
+        #: counter-flow evidence (the hard rho > 0 gate dropped valid
+        #: near-zero-depth-rate inliers).
+        inl = (np.linalg.norm(V - rho[:, None] * d, axis=1) <= k_sigma * noise_px) \
+            & (rho >= -k_sigma * noise_px)
+        if inl.mean() < 0.7:
+            return no("inconsistent_epipolar_flow")
+        sig = np.full(len(V), noise_px)
+
+    edges, degree, seen = [], np.zeros(len(ids), int), set()
+    good = np.flatnonzero(inl)
+    scale = max(float(np.abs(rho[good]).max()), 1e-12)
+    for i in good:
+        for j in good[np.argsort(np.linalg.norm(P[good] - P[i], axis=1))]:
+            if degree[i] >= max_pairs_per_node:
+                break
+            key = frozenset((i, j))
+            if i == j or key in seen or degree[j] >= max_pairs_per_node:
+                continue
+            z = abs(rho[i] - rho[j]) / np.hypot(sig[i], sig[j])
+            if z <= k_sigma:
+                continue
+            near, far = (i, j) if rho[i] > rho[j] else (j, i)
+            edges.append(OrdinalEdge(ids[near], ids[far], name,
+                                     float(min(1.0, z / (2 * k_sigma))),
+                                     float(abs(rho[i] - rho[j]) / scale)))
+            degree[i] += 1
+            degree[j] += 1
+            seen.add(key)
+    if not edges:
+        return no("no_significant_depth_separation")
+    return CueResult(name, True, float(inl.mean()), regime=regime,
+                     values={"foe_xy": None if foe is None else tuple(map(float, foe)),
+                             "n_static": int(inl.sum())},
+                     ordinal_edges=tuple(edges))
+```
+
+### `motion_ego_rigidity/dorsal.py:288-325` — def `tracked`
+
+```python
+def tracked(pm, source, alignment=None, *, confidence=None):
+    """Tracks: (vx,vy[,confidence]), dicts or get_velocity(id), or next map.
+    Optional confidence mapping keyed by (a,b) or a, parallel sequence, or callable(a,b).
+    """
+    pairs = dict(alignment.pairs) if alignment is not None else None
+    targets = {p.place_id: p for p in source.places} if hasattr(source, 'places') else None
+
+    def read(i, p):
+        k = p.place_id
+        try:
+            j = pairs[k] if pairs is not None else k
+            if targets is not None:
+                v = np.subtract(targets[j].anchor, p.anchor)
+            else:
+                v = source.get_velocity(k) if hasattr(source, 'get_velocity') else source[k]
+            if v is None:
+                return Flow(k)
+            if isinstance(v, dict):
+                v = (v['vx'], v['vy'], v.get('confidence', 1.))
+            if len(v) == 2 and not np.isscalar(v[0]):
+                v = (*v[0], v[1])
+            x, y, c = map(float, v if len(v) == 3 else (*v, 1.))
+            if confidence is not None:
+                if callable(confidence):
+                    c = confidence(k, j)
+                elif hasattr(confidence, 'get'):
+                    c = confidence.get((k, j), confidence.get(k, c))
+                else:
+                    c = confidence[i]
+            elif hasattr(source, 'get_confidence'):
+                c = source.get_confidence(k)
+            c = float(c)
+        except KeyError:
+            return Flow(k)
+        if not (isfinite(hypot(x, y)) and isfinite(c)):
+            return Flow(k, reason='nonfinite')
+        return Flow(k, x, y, confidence=c) if c > 0 else Flow(k, reason='zero_confidence')
+    return MotionField(tuple(read(i, p) for i, p in enumerate(pm.places)))
+```
+
+### `motion_ego_rigidity/ego.py:56-60` — class `EgoRegime`
+
+```python
+class EgoRegime(Enum):
+    STATIC = 1
+    PLANAR_2D = 2
+    TRANSLATION_PARALLAX = 3
+    UNOBSERVABLE = 4
+```
+
 ### `motion_ego_rigidity/ego.py:153-223` — def `classify_ego_regime`
 
 ```python

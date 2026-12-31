@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: 2e75ab03573f76ba480b02f2cde24ce7875bdac2  (commit date 2026-12-31)
+HEAD: e38c07160f24d1066402c51550e94b1ab4f33b9d  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `contracts/__init__.py` (0 lines)
-- `contracts/_text.py` (804 lines)
+- `contracts/_text.py` (817 lines)
 - `contracts/concept_graph.py` (269 lines)
 - `contracts/contracts.py` (953 lines)
 - `contracts/digests.py` (27 lines)
@@ -87,18 +87,18 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 53: `caller:channels_placemap/placemap_frame.py:151`
 - block 54: `caller:channels_placemap/placemap_frame.py:366`
 - block 55: `caller:channels_placemap/placemap_readouts.py:2`
-- block 56: `caller:channels_placemap/placemap_readouts.py:162`
-- block 57: `caller:channels_placemap/placemap_readouts.py:194`
+- block 56: `caller:channels_placemap/placemap_readouts.py:163`
+- block 57: `caller:channels_placemap/placemap_readouts.py:195`
 - block 58: `caller:channels_placemap/placemap_v2_precompute.py:3`
 - block 59: `caller:channels_placemap/placemap_v2_precompute.py:32`
 - block 60: `caller:channels_placemap/placemap_v2_precompute.py:67`
-- block 61: `caller:consensus/consensus.py:257`
-- block 62: `caller:contours_ownership/chain_formation.py:542`
-- block 63: `caller:contours_ownership/chain_formation.py:580`
-- block 64: `caller:contours_ownership/chain_formation.py:693`
+- block 61: `caller:consensus/consensus.py:263`
+- block 62: `caller:contours_ownership/chain_formation.py:543`
+- block 63: `caller:contours_ownership/chain_formation.py:581`
+- block 64: `caller:contours_ownership/chain_formation.py:612`
 - block 65: `caller:contours_ownership/chain_polylines.py:28`
 - block 66: `caller:contours_ownership/chain_polylines.py:210`
-- block 67: `caller:contours_ownership/chain_polylines.py:523`
+- block 67: `caller:contours_ownership/chain_polylines.py:529`
 - block 68: `caller:contours_ownership/contour_field.py:8`
 - block 69: `caller:contours_ownership/contour_field.py:39`
 - block 70: `caller:contours_ownership/contour_field.py:68`
@@ -106,11 +106,11 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 72: `caller:contours_ownership/contour_peak.py:27`
 - block 73: `caller:contours_ownership/contour_peak.py:57`
 - block 74: `caller:contours_ownership/contour_structure.py:4`
-- block 75: `caller:contours_ownership/contour_structure.py:167`
-- block 76: `caller:contours_ownership/contour_structure.py:214`
+- block 75: `caller:contours_ownership/contour_structure.py:72`
+- block 76: `caller:contours_ownership/contour_structure.py:119`
 - block 77: `caller:contours_ownership/depth.py:1`
-- block 78: `caller:contours_ownership/depth.py:49`
-- block 79: `caller:contours_ownership/depth.py:103`
+- block 78: `caller:contours_ownership/depth.py:63`
+- block 79: `caller:contours_ownership/depth.py:94`
 - block 80: `caller:contours_ownership/fragment_ownership.py:55`
 - block 81: `caller:contours_ownership/fragment_ownership.py:87`
 - block 82: `caller:contours_ownership/fragment_ownership.py:144`
@@ -124,8 +124,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 90: `caller:fixed_features/_anchors.py:1`
 - block 91: `caller:fixed_features/_anchors.py:33`
 - block 92: `caller:fixed_features/base.py:1`
-- block 93: `caller:fixed_features/base.py:41`
-- block 94: `caller:fixed_features/base.py:90`
+- block 93: `caller:fixed_features/base.py:28`
+- block 94: `caller:fixed_features/base.py:58`
 - block 95: `caller:fixed_features/build.py:14`
 - block 96: `caller:fixed_features/build.py:102`
 - block 97: `__PINS__`
@@ -136,7 +136,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `contracts/_text.py:1-804`
+### `contracts/_text.py:1-817`
 
 ```python
 """Runtime defaults for perception, graph binding and structural matching."""
@@ -732,6 +732,8 @@ ORIENTATION_C50: float = 0.5
 
 JUNCTION_COLLINEAR_TOL: float = math.pi / 6.0  # radians (30 deg) for T/X collinearity
 
+JUNCTION_GRAZE_TOL: float = math.pi / 9.0       # radians (20 deg); [D1/CO-R1] a T whose stem hugs the through bar within this angle is the grazing tier (topo 7, half confidence), not a clean T
+
 JUNCTION_STAR_TOL: float = math.pi / 12.0      # radians (15 deg) base tolerance for Star uniformity
 
 JUNCTION_SATURATION_ARMS: int = 4              # Arm count where z saturates to 1.0
@@ -943,6 +945,17 @@ INTERIOR_CHROMA_BARRIER: bool = os.environ.get("INTERIOR_CHROMA_BARRIER", "1") !
 LENS_AREA_FROM_SHAPE: bool = os.environ.get("LENS_AREA_FROM_SHAPE", "1") != "0"
 
 LENS_ANCHOR_RESOLUTION: bool = os.environ.get("LENS_ANCHOR_RESOLUTION", "1") != "0"
+
+
+#: [R3] Import-time snapshot of every bool flag's initial value,
+#: recorded at the end of this module's own execution -- before any
+#: harness mutation can happen.  fixed_features.recipe reads its
+#: override detection from here instead of re-deriving defaults from
+#: the environment: the env pattern is NOT uniform (several flags
+#: default True via env "1", some flags are floats), so guessing an
+#: init default from os.environ breaks silently on such keys.
+_INIT_FLAG_VALUES = {k: v for k, v in list(globals().items())
+                     if k.isupper() and isinstance(v, bool)}
 
 ```
 

@@ -73,6 +73,13 @@ tests/test_commitF_calibration.py
 tests/test_dorsal_seam_cut.py
 tests/test_extended_representations.py
 tests/test_graph_cache.py
+tests/test_h1_actcol_parity.py
+tests/test_h3b_par_enclosure.py
+tests/test_h5a_actlum_parity.py
+tests/test_h6_shade_floor.py
+tests/test_i1_strip_par_consistency.py
+tests/test_i3_enclosure_barrier.py
+tests/test_i4_provisional_dedup.py
 tests/test_inspect_channels_truth.py
 tests/test_l11_l13_l15a_flags.py
 tests/test_l7_l8_l9_l15b_flags.py
@@ -196,3 +203,4 @@ docs/mechanisms/01_fixed_features/CONTEXT_BUNDLE_part9.md
 docs/mechanisms/01_fixed_features/CONTEXT_BUNDLE_part10.md
 docs/mechanisms/01_fixed_features/CONTEXT_BUNDLE_part11.md
 docs/mechanisms/01_fixed_features/CONTEXT_BUNDLE_part12.md
+docs/mechanisms/01_fixed_features/CONTEXT_BUNDLE_part13.md

@@ -21,6 +21,9 @@ tests/test_commitB_selection_masks_scale.py
 tests/test_commitD_tracked_frames.py
 tests/test_commitE_ownership_vectors.py
 tests/test_dorsal_seam_cut.py
+tests/test_h3b_par_enclosure.py
+tests/test_i1_strip_par_consistency.py
+tests/test_i4_provisional_dedup.py
 tests/test_l11_l13_l15a_flags.py
 tests/test_l7_l8_l9_l15b_flags.py
 tests/test_lenses_audit_fixes.py
@@ -63,3 +66,4 @@ tests/test_z95_checkpoint3.py
 docs/mechanisms/05_figure/WIRING.md
 docs/mechanisms/05_figure/CONTEXT_BUNDLE_part1.md
 docs/mechanisms/05_figure/CONTEXT_BUNDLE_part2.md
+docs/mechanisms/05_figure/CONTEXT_BUNDLE_part3.md

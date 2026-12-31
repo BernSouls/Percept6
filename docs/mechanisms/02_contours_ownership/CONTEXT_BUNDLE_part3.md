@@ -1,231 +1,3 @@
-            # at occluder boundaries, 0 accepted bridges remains the
-            # expected, non-fabricating outcome -- this widens the
-            # SEARCH, not the acceptance.)
-            radius_pair = max(radius, 0.5 * d + wl)
-            ta = _nearest_transversal(
-                g, tree, piece_of, ea, pa_id, th[ea], radius_pair, tj_min_angle
-            )
-            tb = _nearest_transversal(
-                g, tree, piece_of, eb, pb_id, th[eb], radius_pair, tj_min_angle
-            )
-            same_bar = bool(ta is not None and tb is not None and ta[3] == tb[3])
-            ca = (
-                0.0
-                if ta is None
-                else max(0.0, 1.0 - ta[0] / radius_pair)
-                * ((-ta[1] - tj_min_angle) / (math.pi / 2.0 - tj_min_angle))
-            )
-            cb = (
-                0.0
-                if tb is None
-                else max(0.0, 1.0 - tb[0] / radius_pair)
-                * ((-tb[1] - tj_min_angle) / (math.pi / 2.0 - tj_min_angle))
-            )
-            ca = min(1.0, max(0.0, ca))
-            cb = min(1.0, max(0.0, cb))
-            grade_rel = (
-                max(0.0, 1.0 - rel["err"] / relat_tol)
-                if math.isfinite(rel["err"])
-                else 0.0
-            )
-            # [A3#13] only form_chains_detailed sets g["curv"]; a direct
-            # _find_bridges caller raised KeyError.
-            curv = g.get("curv", {})
-            ka, kb = curv.get(ea, 0.0), curv.get(eb, 0.0)
-            if abs(ka) + abs(kb) > 1e-12:
-                grade_curv = 1.0 - abs(ka - kb) / (abs(ka) + abs(kb))
-            else:
-                grade_curv = 1.0
-            strength = grade_rel * ca * cb * grade_curv
-            reason = None
-            if not math.isfinite(rel["err"]) or rel["err"] > relat_tol:
-                reason = "not_relatable"
-            elif ta is None or tb is None:
-                reason = "no_transversal_bar"
-            elif not same_bar:
-                reason = "bar_differs"
-            elif strength < min_strength:
-                reason = "weak"
-            cands.append(
-                dict(
-                    a=int(ea),
-                    b=int(eb),
-                    piece_a=int(pa_id),
-                    piece_b=int(pb_id),
-                    d_px=float(d),
-                    d_wl=float(d / wl),
-                    relat_err=None
-                    if not math.isfinite(rel["err"])
-                    else float(rel["err"]),
-                    R_px=None if not math.isfinite(rel["R"]) else float(rel["R"]),
-                    bar_piece=None if not same_bar else int(ta[3]),
-                    bar_a=None
-                    if ta is None
-                    else [int(ta[2]), float(ta[0] / wl), math.degrees(-ta[1])],
-                    bar_b=None
-                    if tb is None
-                    else [int(tb[2]), float(tb[0] / wl), math.degrees(-tb[1])],
-                    grade_rel=float(grade_rel),
-                    grade_a=float(ca),
-                    grade_b=float(cb),
-                    grade_curv=float(grade_curv),
-                    strength=float(strength),
-                    accepted=reason is None,
-                    reason=reason,
-                )
-            )
-    # Deterministic greedy acceptance: strongest first, then (a, b). One
-    # bridge per end, so no vertex ever gains a second link.
-    cands.sort(key=lambda c: (-c["strength"], c["a"], c["b"]))
-    used: Set[int] = set()
-    accepted: List[Dict] = []
-    # [A3#4] "one bridge per end" does NOT prevent a cycle: two bridges can join
-    # the same pair of pieces, or three pieces can be joined in a loop. The
-    # resulting cyclic "forest" made `_subtree_adj` walk back into main and
-    # `_decompose_paths` recurse on essentially the same graph (RecursionError).
-    # A union-find over the PIECES refuses a bridge that would close a cycle.
-    puf: Dict[int, int] = {pid: pid for pid in pieces}
-
-    def pfind(x: int) -> int:
-        while puf[x] != x:
-            puf[x] = puf[puf[x]]
-            x = puf[x]
-        return x
-
-    for c in cands:
-        if not c["accepted"]:
-            continue
-        if c["a"] in used or c["b"] in used:
-            c["accepted"] = False
-            c["reason"] = "end_already_bridged"
-            continue
-        ra, rb = pfind(c["piece_a"]), pfind(c["piece_b"])
-        if ra == rb:
-            c["accepted"] = False
-            c["reason"] = "would_close_cycle"
-            continue
-        puf[max(ra, rb)] = min(ra, rb)
-        used.add(c["a"])
-        used.add(c["b"])
-        accepted.append(c)
-    accepted.sort(key=lambda c: (c["a"], c["b"]))
-    # [Part 4] amodal-bridge metadata sidecar DELETED (was opt-in
-    # ``enable_amodal_bridges``: candidates never merged into chains).
-    return accepted, cands
-
-
-def form_chains(
-    peaks: List[Dict],
-    endstopped_map,
-    median_wavelength: float,
-    chain_max_gap_factor: float = 2.0,
-    chain_angle_tol: float = 0.3,  # [M2] superseded by co-circularity
-    chain_endstop_max: float = CHAIN_ENDSTOP_MAX,
-    chain_min_peaks: int = 2,
-    orientations: Optional[np.ndarray] = None,
-    integration: Optional[np.ndarray] = None,
-    sfs: Optional[np.ndarray] = None,
-    link_support_min: float = LINK_SUPPORT_MIN,
-) -> List[Tuple[List[int], bool]]:
-    """Group peaks into chains. Returns (chain, is_ring) tuples, each chain
-    being a list of indices into ``peaks`` ordered along the chain. Chains
-    smaller than ``chain_min_peaks`` are dropped. Uses only peak["x"],
-    peak["y"], peak["theta"] (or ``orientations`` when supplied, which is
-    the same length and index-aligned with ``peaks``).
-
-    ``integration``/``sfs`` are the field's integration array and spatial
-    frequencies. When supplied, the link-support rule (LINK_SUPPORT_MIN) is
-    applied; when omitted, only the geometric, corner and end-stop rules
-    gate adjacency, which is the behaviour callers that have no field (unit
-    tests, synthetic peak lists) rely on.
-
-    ``endstopped_map`` is the R-D3 v2 evidence bundle:
-    ``(rel_best, side[, thetas])`` from
-    ``lenses.derived_common.endstopped_map_for(observation)`` —
-    the RAW pre-normalization energy plane and the map's open-side sign,
-    or a plain 4-D raw-energy array (side=None — the chord gate then never
-    rejects), or None (no evidence, nothing rejects). The chord gate
-    follows the R-D3 v2 amendment: matched-orientation evidence floored
-    against the channel's med + 3*MAD_raw with an eps_q backstop; only
-    samples within one chain spacing of an endpoint count; mid-chord
-    claims are ignored; a claim rejects only with its open side facing
-    along the chord toward the other endpoint; subtractive over rejections
-    only.
-
-    This is the ORDINARY path: no occlusion bridging. Junction separation
-    is the SAME structural split `form_chains_detailed` uses (U4/CH-1):
-    `_apply_junction_split` runs on the spanning tree before path
-    decomposition, so a stem terminating on a through-contour is released as
-    its own component rather than stitched into it. Nothing here bridges an
-    occluded gap."""
-    g = _graph_components(
-        peaks,
-        endstopped_map,
-        median_wavelength,
-        chain_max_gap_factor,
-        chain_endstop_max,
-        orientations,
-        integration,
-        sfs,
-        link_support_min,
-    )
-    if g["n"] == 0:
-        return []
-    # [U4 / CH-1] One structural mechanism owns junction separation for BOTH
-    # entry points. Before this, the ordinary path applied a second, local
-    # >120-degree turn cutter inside `_chains_from`, which could not fire on a
-    # 90-degree T-junction and left the two entry points disagreeing.
-    tree, keys, _cuts, cut_keys = _apply_junction_split(g)
-    # [FIX-6/U3c] mint T-contacts from the cuts (transversality +
-    # support gated); reset on every call beside the bridge ledger.
-    global LAST_T_CONTACTS
-    LAST_T_CONTACTS = (_t_contacts_from_cuts(g, tree, _cuts)
-                       if _cuts else [])
-    g["t_contacts"] = LAST_T_CONTACTS
-    closure_keys = set(g.get("geo_keys", ())) - cut_keys
-    comps = _components_of(tree, g["n"], keep_isolated=True)
-    return _chains_from(
-        g, comps, tree, keys, chain_min_peaks, closure_keys=closure_keys
-    )
-
-
-def form_chains_detailed(
-    peaks: List[Dict],
-    endstopped_map,
-    median_wavelength: float,
-    chain_max_gap_factor: float = 2.0,
-    chain_angle_tol: float = 0.3,
-    chain_endstop_max: float = CHAIN_ENDSTOP_MAX,
-    chain_min_peaks: int = 2,
-    orientations: Optional[np.ndarray] = None,
-    integration: Optional[np.ndarray] = None,
-    sfs: Optional[np.ndarray] = None,
-    link_support_min: float = LINK_SUPPORT_MIN,
-    bridge: bool = True,
-    max_gap_factor: float = BRIDGE_MAX_GAP_FACTOR,
-    t_cross_wl: float = BRIDGE_T_CROSS_WL,
-    tj_min_angle: float = BRIDGE_TJ_MIN_ANGLE,
-    relat_tol: float = BRIDGE_RELAT_TOL,
-    min_strength: float = BRIDGE_MIN_STRENGTH,
-    channels=None,
-    t_junctions=None,
-) -> Tuple[List[Tuple[List[int], bool]], List[Dict]]:
-    """Occlusion-aware chain formation: (chains, bridges).
-
-    The chains are the same peaks grouped into 1-D contours, with junction
-    branches released as their own contour and the two sides of an occluded
-    gap joined when, and only when, the evidence supports it. ``bridges`` is
-    the non-identity record of every accepted join (and, in ``diagnostics``
-    form, of every refused candidate, through `bridge_candidates`).
-
-    Identity is untouched: a bridge is a pair of PEAK INDICES plus measured
-    strengths, never part of a Detection's serialized content.
-
-    [Part 4] the L13 amodal-bridge metadata sidecar
-    (``enable_amodal_bridges``) is DELETED: it computed flank-matched
-    candidates that were stored in ``details["bridges"]`` and never
-    merged into contours -- zero effect on outputs, pure overhead.
-    """
     # [A3#13] reset FIRST: an empty input returned without clearing the
     # previous call's candidates, so diagnostics showed stale bridges.
     global LAST_BRIDGE_CANDIDATES, LAST_T_CONTACTS
@@ -269,8 +41,6 @@ def form_chains_detailed(
             tj_min_angle,
             relat_tol,
             min_strength,
-            channels=channels,
-            t_junctions=t_junctions,
         )
         g["bridge_candidates"] = cands
         if bridge:
@@ -296,7 +66,7 @@ def form_chains_detailed(
 
 ```
 
-### `contours_ownership/chain_polylines.py:1-650`
+### `contours_ownership/chain_polylines.py:1-656`
 
 ```python
 """perception/chain_polylines.py -- [W1] Ordered polylines from PEAK_CHAINs.
@@ -720,7 +490,13 @@ def _order_ring_positions_uncached(
     for i in range(n):
         for j in neigh[i]:
             if i not in neigh[j]:
-                return None
+                # [D3/CO-R8] Asymmetry is exactly the uneven-sampling case
+                # the angular fallback exists for (its docstring: measured
+                # 37-member ring, 5 asymmetric vertices) -- route there
+                # instead of rejecting the ring outright.  The fallback
+                # only accepts demonstrably-simple rings, so this cannot
+                # invent an order the shape checks would refuse.
+                return _angular_ring_order(pts, indices)
 
     start = min(range(n), key=lambda k: (pts[k][0], pts[k][1], indices[k]))
     a, b = neigh[start]
@@ -920,7 +696,7 @@ def chain_is_closed(det: Any) -> bool:
         if len(q) < 4:
             return False
         return float(q[3]) >= 0.5
-    except Exception:
+    except (AttributeError, TypeError, ValueError):  # [C2/FF-21]
         return False
 
 
@@ -952,7 +728,7 @@ def chain_polylines(
 
 ```
 
-### `contours_ownership/complex_links.py:1-271`
+### `contours_ownership/complex_links.py:1-270`
 
 ```python
 """[STAGE 6 / R5] The CurveComplex link rule: one step of geometry.
@@ -1092,15 +868,14 @@ def group(
         # (gap_max + junction_margin)*scale px with its 3x3 block
         # covers exactly that reach: any point more than one cell
         # away on an axis is farther than the reach on that axis.
-        # Distances inside are computed identically to the full scan,
-        # and the scan order (grid cell-major) only matters through
-        # the strict `<` comparisons, which keep the same nearest /
-        # second-nearest VALUES regardless of order -- best_j can
-        # differ only on an exact distance tie between two junctions,
-        # where the full scan kept the lowest ji; the grid version
-        # keeps the first minimum encountered, then the same '<' rule
-        # applies.  (Tie-breaking between equidistant junctions is
-        # NOT preserved in general -- see the loop note below.)
+        # Distances inside are computed identically to the full scan.
+        # The scan order (grid cell-major) does not matter: the loop
+        # below carries an explicit `ji < best_j` tie-break, so the
+        # chosen junction is the lowest index among equidistant
+        # minima and best/second VALUES are order-independent --
+        # exact full-scan equivalence, ties included.  (An earlier
+        # version of this comment claimed tie-breaking was NOT
+        # preserved; that predated the tie-break rule. [F3])
         _reach = (gap_max + junction_margin) * scale
         _jgrid: Dict[Tuple[int, int], List[int]] = {}
         if _reach > 0.0:

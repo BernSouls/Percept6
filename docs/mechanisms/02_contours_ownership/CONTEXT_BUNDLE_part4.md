@@ -1,4 +1,4 @@
-### `contours_ownership/contour_field.py:1-1926`
+### `contours_ownership/contour_field.py:1-1958`
 
 ```python
 """perception/contour_field.py — Continuous V1/V2/V4 contour field.
@@ -1083,6 +1083,15 @@ def _sample_bilinear(
     field: np.ndarray, x: np.ndarray, y: np.ndarray,
 ) -> np.ndarray:
     H, W = field.shape
+    #: [G5/CF-15] scrub non-finite coords BEFORE the int cast:
+    #: floor(nan/inf).astype(int32) is undefined behaviour (INT_MIN
+    #: sentinels that clip() then maps arbitrarily) and nan weights
+    #: poisoned downstream fields.  nan -> 0, +inf -> far edge,
+    #: -inf -> 0; finite coords pass through bit-identical.
+    x = np.nan_to_num(np.asarray(x, float), nan=0.0,
+                      posinf=float(W - 1), neginf=0.0)
+    y = np.nan_to_num(np.asarray(y, float), nan=0.0,
+                      posinf=float(H - 1), neginf=0.0)
     x0 = np.floor(x).astype(np.int32)
     y0 = np.floor(y).astype(np.int32)
     x1 = np.clip(x0 + 1, 0, W - 1)
@@ -1464,13 +1473,36 @@ def extract_peaks(
 
     peaks: List[Dict] = []
     for v, y, x in all_peaks:
-        # [A5#14] ONE argmax over the (theta, sf) cell, so an exact tie breaks
-        # the way every other reader in this file breaks it (lowest theta
-        # first). The old per-sf loop preferred the smallest sf instead.
+        # [D2/CO-R3] The scale is chosen by NORMALIZED energy, not by the raw
+        # integration argmax: raw integration grows with wavelength, so a
+        # plain cell argmax landed on the coarsest channel (sf_idx == 0) for
+        # EVERY peak (measured 95/95, 94/94, 84/84 on-contour peaks; B39) and
+        # the peak's sf / sf_cycles_per_px / sf_axis_pos slots were constant.
+        # `complex_` is divisively normalised with a pool that spans scales
+        # (log-frequency Gaussian), so its per-scale maxima are cross-scale
+        # comparable: best_sf is their argmax, and the orientation is then
+        # the integration argmax within that scale's row (the row the
+        # coherence read below already uses). A degenerate normalised slice
+        # (shape mismatch, non-finite, all-zero) keeps the legacy cell
+        # argmax. Ties break to the lowest index, as before.
         _cell = integration[:, :, y, x]
-        best_theta, best_sf_here = (
-            int(i) for i in np.unravel_index(int(np.argmax(_cell)), _cell.shape)
-        )
+        best_sf_here = None
+        if complex_ is not None:
+            try:
+                _cslice = np.asarray(complex_)[:, :, y, x]
+            except (TypeError, IndexError, ValueError, AttributeError):
+                _cslice = None
+            if _cslice is not None and _cslice.shape == _cell.shape \
+                    and bool(np.all(np.isfinite(_cslice))):
+                _norm = _cslice.max(axis=0)
+                if _norm.size and float(_norm.max()) > 0.0:
+                    best_sf_here = int(np.argmax(_norm))
+        if best_sf_here is None:
+            best_theta, best_sf_here = (
+                int(i) for i in np.unravel_index(int(np.argmax(_cell)), _cell.shape)
+            )
+        else:
+            best_theta = int(np.argmax(_cell[:, best_sf_here]))
         # [U25 C9] the channel axis of THIS field, not the module default.
         theta_rad = _channel_theta(best_theta, n_theta)
 
@@ -1930,7 +1962,7 @@ if __name__ == "__main__":
 
 ```
 
-### `contours_ownership/contour_peak.py:1-417`
+### `contours_ownership/contour_peak.py:1-332`
 
 ```python
 """perception/contour_peak.py -- CONTOUR_PEAK detections from field peaks.
@@ -2262,91 +2294,6 @@ def peaks_to_contour_peak_detections(
             alpha=anchor,
             z=z,
             t=t,
-            rho=(("entity", anchor, 0, "+"),),
-        ))
-    return out
-
-
-def peaks_to_position_detections(
-    peaks: List[Dict],
-    anchor_allocator: Callable[[int, int], Any],
-    anchor_positions: Dict,
-    t: int = 0,
-) -> List[Detection]:
-    """One POSITION detection per peak, sharing the peak's anchor.
-
-    Layout matched from lenses/base.py:1495-1503 -- arity 3,
-    `(x_bin, y_bin, z_bin)`, each binned to 16 slots over a [-1, 1] normalised
-    frame by core/quantize.py:_q_signed:
-
-        sigma = TypedSignature(kind="CANONICAL", class_="POSITION",
-                               relation="OBJECT_CENTRIC_REL",
-                               quantized=(float(x_b), float(y_b), float(z_b)))
-
-    z_b is 7.5 -- the centre of the third slot's range, the same
-    "information absent" value the pipeline uses for unbinned depth slots
-    (see EDGE_OCCLUSION's stack_bin 8.0 convention). A peak carries no depth
-    channel, and a fabricated 0.0 would assert flatness the field never
-    measured.
-
-    Frame positions are normalised over a 256-px field (centre 127.5), which is
-    the size `field_from_luminance` was validated on. Callers working at other
-    sizes must normalise before calling.
-    """
-    ordered = sorted(
-        peaks,
-        key=lambda p: (int(p.get("y", 0)), int(p.get("x", 0))),
-    )
-
-    out: List[Detection] = []
-    for pk in ordered:
-        y = float(pk.get("y", 0))
-        x = float(pk.get("x", 0))
-        # [A3] share the live writer's int() site conversion (was
-        # round()): round() allocated a NEIGHBOURING anchor for the
-        # same peak, splitting one peak across two anchor identities.
-        anchor = anchor_allocator(int(y), int(x))
-        if anchor is None:
-            continue
-        # [P1-9] ONE ANCHOR COORDINATE ORDER: (x, y).
-        #
-        # The CONTOUR_PEAK writer above (`peaks_to_contour_peak_detections`)
-        # writes `anchor_positions[anchor] = (float(x), float(y))` -- the
-        # LIVE order, and the one every reader of the anchor map assumes
-        # (the position bins are normalised as x/127.5, y/127.5, and the
-        # figure-ground tier's flank sampling reads the same map). This
-        # writer used to write (y, x), so the two writers of the SAME
-        # anchor disagreed on the order: a reader that trusted the map
-        # would place the detection on the transposed pixel. The live
-        # order wins; this one is corrected to match.
-        # [A3] never clobber an existing entry: the CONTOUR_PEAK writer
-        # may already have recorded the sub-pixel position for this
-        # anchor (x_sub/y_sub), which is strictly more precise than
-        # this writer's raw (x, y).
-        anchor_positions.setdefault(anchor, (x, y))
-
-        # _q_signed(v, 16): (clamp(v,-1,1) + 1) / 2 * 16, capped at 15.
-        def _qs(v):
-            c = max(-1.0, min(1.0, v))
-            q = int(math.floor((c + 1.0) * 0.5 * 16.0))
-            return 15 if q >= 16 else q
-
-        sigma = TypedSignature(
-            kind="CANONICAL",
-            class_="POSITION",
-            relation="OBJECT_CENTRIC_REL",
-            quantized=(float(_qs(x / 127.5 - 1.0)),
-                       float(_qs(y / 127.5 - 1.0)),
-                       7.5),
-        )
-        out.append(Detection(
-            k="Position",
-            source_layer=0,
-            scale=0,
-            sigma=sigma,
-            alpha=anchor,
-            z=1.0,
-            t=int(t),  # [A3] threaded frame index (was hardcoded 0)
             rho=(("entity", anchor, 0, "+"),),
         ))
     return out

@@ -1,3 +1,42 @@
+        tr = np.array(part.get("t_ref", np.zeros(3)), float)
+        return Rr.T @ np.asarray(X, float) + (-Rr.T @ tr)
+
+    @staticmethod
+    def _world_to_frame(Pw: np.ndarray, part: Dict[str, Any]) -> np.ndarray:
+        Rr = np.array(part.get("R_ref", np.eye(3)), float)
+        tr = np.array(part.get("t_ref", np.zeros(3)), float)
+        return Rr @ (np.asarray(Pw, float) - (-Rr.T @ tr))
+
+    def _assemble_part_obs(self, records, part_id, R_cam_part, c_cam,
+                           parallax, ref_dist):
+        """Group step records by current part. Unpartitioned records go
+        to the primary part ('root'); children keep their pose inputs
+        verbatim so Phase A/B selection is unchanged.
+
+        [Build S] split children carry their OWN pinned
+        (R_cam_part, c_cam) = (R_ref, t_ref) into ViewBins -- the
+        frame-level extrinsic describes the root part, and feeding
+        it to children made their bins track the root's viewpoint.
+        Anchor-predicted Drift residuals ride along per track."""
+        groups: Dict[str, List] = {}
+        for rec in records:
+            groups.setdefault(self._track_part.get(rec[0], part_id), []).append(rec)
+        out = []
+        for pid, recs in groups.items():
+            info = {tid: w for tid, w, _r, _c in recs}
+            residual = {tid: r for tid, _w, r, _c in recs}
+            canon = {tid: c for tid, _w, _r, c in recs if c is not None}
+            _dbt = getattr(self, "_drift_by_tid", {}) or {}
+            # [Build Y] honour the Build X abstention: tids absent
+            # from _drift_by_tid (ego unobservable / no head place)
+            # stay ABSENT here.  The previous `else r` fallback
+            # silently reintroduced the post-L2 residual (already
+            # deform-absorbed), negating the abstention and
+            # understating drift on unobservable streaks.
+            # Drift.update iterates dict items, so absence ==
+            # abstention (keyframe.Drift contract).
+            drift = {tid: _dbt[tid] for tid, _w, _r, _c in recs
+                     if tid in _dbt}
             R_use, c_use, rd_use = R_cam_part, c_cam, ref_dist
             centry = self._parts.get(pid)
             if pid != part_id and centry is not None \

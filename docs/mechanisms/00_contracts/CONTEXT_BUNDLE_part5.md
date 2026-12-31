@@ -1406,13 +1406,13 @@ def frontend_source_digest(root: Path = ROOT) -> str:
     return source_digest(root, sources)
 ```
 
-### `fixed_features/recipe.py:30-33` — def `ensure_recipe`
+### `fixed_features/recipe.py:61-64` — def `ensure_recipe`
 
 ```python
 def ensure_recipe() -> None:
     """Initialize once; do not overwrite a harness's subsequent overrides."""
     if not _RECIPE_COOKED:
-        apply_recipe()
+        apply_recipe(force=False)
 ```
 
 ### caller `orchestrator/runner.py:1-17` (references `Evidence`)
@@ -2210,13 +2210,13 @@ from channels_placemap.placemap_v2_precompute import GRID_SCALE_INDEX, GRID_SITE
 from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX, CURVATURE_GRAD_MIN
 
 
-def build_place_map(path: str, *, view_id: str, object_id: str,
-                    target: int = PLACE_TARGET,
-                    region: Optional[Sequence[float]] = None,
-                    pool_mode: str = "area",
-                    frame_mode: str = "radial",
-                    boundary_orient_mode: str = "hist8_soft",
-                    boundary_flag_mode: str = "soft",
+def _shade_floor_disk(sgx, sgy, support_r):
+    """[H6] frame shade floor on the SAME statistic a place's q uses.
+
+    Place q (placemap_readouts._readouts_for) is |mean of the signed
+    shade gradient over the support disk| (polar-site quadrature,
+    per-site disk pooling).  The pre-H6 floor pooled with a SQUARE
+    box of side round(support_r) -- area support_r^2 vs the disk's
 ```
 
 ### caller `channels_placemap/placemap_frame.py:3-31` (references `COLOUR_CONSTANCY_MODES`)
@@ -2339,6 +2339,7 @@ import numpy as np
 import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
+from contracts.registries import ABSENT
 from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
 from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, _snr_valid_mask
 #: [Commit G2/F33] shared Di Zenzo tail (channels_placemap/geometry.py)
@@ -2352,10 +2353,9 @@ _JUNCTION_RAW = frozenset({"T", "TJUNCTION", "T-JUNCTION", "Y", "L",
                            "ARROW", "YJUNCTION", "LJUNCTION"})
 
 def _sig_family(sig) -> str:
-    """Family from a graph signature ``(Detection.k, TypedSignature)``.
 ```
 
-### caller `channels_placemap/placemap_readouts.py:162-190` (references `TWO_PI`)
+### caller `channels_placemap/placemap_readouts.py:163-191` (references `TWO_PI`)
 
 ```python
     if not len(wx):
@@ -2389,7 +2389,7 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
 
 ```
 
-### caller `channels_placemap/placemap_readouts.py:194-222` (references `TWO_PI`)
+### caller `channels_placemap/placemap_readouts.py:195-223` (references `TWO_PI`)
 
 ```python
     between polarity and radial -- a >45deg jump from noise).  Now
@@ -2525,7 +2525,7 @@ ORIENT_BINS: int = 8
 #: [AUDIT 3] T/Y/L/Arrow/RegionShape are junction/region structure, not
 ```
 
-### caller `consensus/consensus.py:257-285` (references `DENSE_NORMALISER`)
+### caller `consensus/consensus.py:263-291` (references `DENSE_NORMALISER`)
 
 ```python
     arr = np.asarray(flow, dtype=np.float64)
@@ -2559,7 +2559,7 @@ def _denominator(surround: np.ndarray, mode: str) -> np.ndarray:
         return np.maximum(surround, _WEBER_EPS)
 ```
 
-### caller `contours_ownership/chain_formation.py:542-570` (references `ENDSTOP_ENERGY_K`)
+### caller `contours_ownership/chain_formation.py:543-571` (references `ENDSTOP_ENERGY_K`)
 
 ```python
             np.zeros(0, dtype=np.int64),
@@ -2593,7 +2593,7 @@ def _raw_floor(plane: np.ndarray) -> Tuple[float, float, float]:
 
 ```
 
-### caller `contours_ownership/chain_formation.py:580-608` (references `ENDSTOP_FLANK_KAPPA`)
+### caller `contours_ownership/chain_formation.py:581-609` (references `ENDSTOP_FLANK_KAPPA`)
 
 ```python
     Mirrors EndStoppedLens.step exactly:
@@ -2620,45 +2620,45 @@ def _raw_floor(plane: np.ndarray) -> Tuple[float, float, float]:
     energy_ok_flat = None
     if eg is not None:
         Eg = np.asarray(eg, dtype=np.float32)
-        gmax = float(Eg.max()) if Eg.size else 0.0
+        # [A8/CO-R9] interior-percentile energy reference (mirrors
+        # contour_structure): a single border convolution artefact
+        # at Eg.max() previously raised the gate for the whole frame.
+        # The margin is the lowest-SF kernel support at this scale;
+        # percentile is P.CONTOUR_INTERIOR_PERCENTILE; falls back to
+```
+
+### caller `contours_ownership/chain_formation.py:612-640` (references `CONTOUR_INTERIOR_PERCENTILE`)
+
+```python
+        if Eg.ndim == 4 and Eg.size:
+            try:
+                from contours_ownership.contour_field import \
+                    front_end_scale as _fes
+                _fe = float(_fes(int(Eg.shape[-2]), int(Eg.shape[-1])))
+            except (ImportError, AttributeError, TypeError, ValueError):  # [C2/FF-21]
+                _fe = 1.0
+            _sf_min = P.GABOR_SF_MIN / max(_fe, 1e-6)
+            _sigma_min = P.GABOR_SIGMA_X_FRAC / max(_sf_min, 1e-6)
+            _marg = int(max(1, math.ceil(3.0 * _sigma_min)))
+            _marg = min(_marg, max(1, (min(H, W) - 1) // 2))
+            _interior = Eg[:, :, _marg:H - _marg, _marg:W - _marg]
+            if _interior.size:
+                _s_ref = float(np.percentile(
+                    _interior, P.CONTOUR_INTERIOR_PERCENTILE))
+                if _s_ref >= 1e-9:
+                    gmax = _s_ref
         if gmax > 1e-6:
             energy_ok = Eg >= P.ENDSTOP_ENERGY_FRAC * gmax
             energy_ok_flat = energy_ok.reshape(nt * nsf, H, W)
             mx = np.where(energy_ok, rel_best, -np.inf).max(axis=(0, 1))
-```
-
-### caller `contours_ownership/chain_formation.py:693-721` (references `ENDSTOP_EPS_Q`)
-
-```python
-        eg = None
-    if rel_best.ndim != 4:
-        raise ValueError(
-            "endstopped_map rel_best must be (n_theta, n_sf, H, W), "
-            "got shape %r" % (rel_best.shape,))
-    n_theta, nsf, H, W = rel_best.shape
-    if thetas is None:
-        thetas = np.array([float(it) * math.pi / float(n_theta)
-                           for it in range(n_theta)], dtype=np.float64)
-    # floors: med + k*MAD_raw per channel slice, eps_q backstop
-    floors = np.empty((n_theta, nsf), dtype=np.float64)
-    for it in range(n_theta):
-        for isf in range(nsf):
-            _m, _mad, _fl = _raw_floor(rel_best[it, isf])
-            floors[it, isf] = max(_fl, float(P.ENDSTOP_EPS_Q))
-    sp = float(spacing)
-    frac = (np.arange(_N_SAMPLES, dtype=np.float64) + 0.5) / _N_SAMPLES
-    # [R-D3 A5] the evidence is the LENS' OWN detections on the map: an
-    # (H, W) claim map, channel_flat+1 per floored NMS peak, floored on the
-    # claim's own channel; never an argmax over the raw plane, never the
-    # envelope of a straight edge.
-    claim_ch = None
-    if sides is not None:
-        claim_ch = _endstopped_claims(rel_best, eg, floors)
-    flat_rel = rel_best.reshape(n_theta * nsf, H, W)
-    flat_side = (sides.reshape(n_theta * nsf, H, W)
-                 if sides is not None else None)
-    flat_floors = floors.ravel()
-    ch_theta = np.repeat(np.asarray(thetas, dtype=np.float64), nsf)
+            mxf = ndimage.maximum_filter(mx, size=size)
+            pk = (mx >= mxf) & energy_ok.any(axis=(0, 1))
+        else:
+            pk = np.zeros((H, W), dtype=bool)
+    else:
+        mx = rel_best.max(axis=(0, 1))
+        mxf = ndimage.maximum_filter(mx, size=size)
+        pk = mx >= mxf
 ```
 
 ### caller `contours_ownership/chain_polylines.py:28-56` (references `CHAIN_MIN_POLYLINE`)

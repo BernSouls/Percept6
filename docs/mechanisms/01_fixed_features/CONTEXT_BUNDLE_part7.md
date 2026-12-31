@@ -1,4 +1,4 @@
-### `fixed_features/rich.py:1-1459`
+### `fixed_features/rich.py:1-1469`
 
 ```python
 """Per-region population measurements and texture readouts."""
@@ -979,11 +979,21 @@ def b1_region_signature(bank, F_lum, F_on, F_off, y0, y1, x0, x1,
     st["region_lum_mean"] = mean_lum
     st["region_lum_rms"] = float(std_lum / math.sqrt(mean_lum**2 + std_lum**2 + _TINY))
 
-    yy_img, xx_img = np.ogrid[0:H, 0:W]
-    dist_img = np.sqrt((xx_img - cx)**2 + (yy_img - cy)**2)
-    surround_mask = (dist_img >= 1.5 * radius_px) & (dist_img <= 2.5 * radius_px)
+    # [A6/FF-13] annulus measured on its own bounding-box slice:
+    # previously a full-frame ogrid distance map + a full
+    # (n_theta, n_sf, H, W) masked copy per region.  The annulus
+    # lies inside [c +- 2.5r], so the slice selects the identical
+    # pixel set (means are bit-identical; the Eg_sur sum groups
+    # differently and may differ by ~1 ulp -- diagnostic only).
+    _r_out = 2.5 * float(radius_px)
+    _sy0 = max(0, int(math.floor(cy - _r_out))); _sy1 = min(H, int(math.ceil(cy + _r_out)) + 1)
+    _sx0 = max(0, int(math.floor(cx - _r_out))); _sx1 = min(W, int(math.ceil(cx + _r_out)) + 1)
+    _yy, _xx = np.ogrid[_sy0:_sy1, _sx0:_sx1]
+    _dist = np.sqrt((_xx - cx)**2 + (_yy - cy)**2)
+    surround_mask = (_dist >= 1.5 * radius_px) & (_dist <= 2.5 * radius_px)
     if surround_mask.any():
-        Eg_sur = (Eg_map_full * surround_mask[None, None, :, :]).sum(axis=(2, 3))
+        Eg_sur = (Eg_map_full[:, :, _sy0:_sy1, _sx0:_sx1]
+                  * surround_mask[None, None, :, :]).sum(axis=(2, 3))
         tot_sur = Eg_sur.sum()
         if tot_sur > _TINY:
             Ev_sur = Eg_sur * valid[None, :]
@@ -1017,10 +1027,10 @@ def b1_region_signature(bank, F_lum, F_on, F_off, y0, y1, x0, x1,
             for k in range(nt_bins * 2):
                 st[f"surround_hist_{k}"] = float(min(max(sur_hist_flat[k], 0.0), 1.0))
 
-        st["surround_lum_mean"] = float(lum_full[surround_mask].mean())
+        st["surround_lum_mean"] = float(lum_full[_sy0:_sy1, _sx0:_sx1][surround_mask].mean())
         st["lum_mean_diff"] = float(st["region_lum_mean"] - st["surround_lum_mean"])
-        st["surround_on_mean"] = float(on_img[surround_mask].mean())
-        st["surround_off_mean"] = float(off_img[surround_mask].mean())
+        st["surround_on_mean"] = float(on_img[_sy0:_sy1, _sx0:_sx1][surround_mask].mean())
+        st["surround_off_mean"] = float(off_img[_sy0:_sy1, _sx0:_sx1][surround_mask].mean())
 
     # Boundary-interior ratio
     h_win = y1 - y0
@@ -1463,7 +1473,7 @@ def texture_richness(det: Any) -> float:
 
 ```
 
-### `fixed_features/settle.py:1-61`
+### `fixed_features/settle.py:1-78`
 
 ```python
 """Coarse-to-fine settling of image detections."""
@@ -1484,15 +1494,27 @@ class _FrameAnchors:
 class SettleLoop:
     """Refine fine-scale detections, updating presence once per presentation."""
 
-    def __init__(self):
+    def __init__(self, run_coarse_pass: bool = False):
         self.lenses = LensExecutor()
+        # [A6/FF-13] opt-in coarse pass (see step): default off.
+        self.run_coarse_pass = bool(run_coarse_pass)
         # [B4] the last step's settle outcome, recorded instead of leaving
         # convergence implicit in the iteration count nobody kept.
         self.converged: bool = False
         self.last_iterations: int = 0
 
     def step(self, t, obs, *, anchor_positions=None):
-        coarse_obs = obs.at_scale(P.PYRAMID_N_LEVELS - 1)
+        # [A6/FF-13] the coarse pass's detections were DISCARDED and
+        # its homeostasis isolated -- it only warmed lens caches at
+        # the price of a full second run_all over the coarse frame.
+        # Skipped by default; opt back in with run_coarse_pass=True.
+        # Kept unconditionally when SETTLE_MAX_ITERS < 1: then the
+        # fine loop never runs and the coarse pass is the only thing
+        # that sets LensExecutor.t (base.py run_all: self.t = t).
+        if not self.run_coarse_pass and P.SETTLE_MAX_ITERS >= 1:
+            coarse_obs = None
+        else:
+            coarse_obs = obs.at_scale(P.PYRAMID_N_LEVELS - 1)
         if coarse_obs is not obs and coarse_obs is not None:
             coarse_anchors = _FrameAnchors(range(coarse_obs.num_atoms()))
             # [B4] the coarse pass is now ISOLATED: update_homeostasis=False
@@ -1514,7 +1536,12 @@ class SettleLoop:
                 anchors, obs, t, update_homeostasis=iteration == 0,
                 anchor_positions=anchor_positions))
             self.last_iterations = iteration + 1
-            if iteration > 0 and 1.0 > threshold and _det_stability(prev_dets, detections) > threshold:
+            # [A7/FF-22a] the old `1.0 > threshold` conjunct made
+            # SETTLE_STABILITY_EPS <= 0 a silent never-converge trap
+            # (threshold >= 1 unreachable by any stability <= 1);
+            # stability > threshold already encodes that, so the
+            # conjunct is dropped -- behaviour identical, intent clear.
+            if iteration > 0 and _det_stability(prev_dets, detections) > threshold:
                 self.converged = True
                 break
             prev_dets = detections

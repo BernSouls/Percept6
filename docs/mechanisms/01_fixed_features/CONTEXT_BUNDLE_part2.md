@@ -1,4 +1,4 @@
-### `fixed_features/base.py:1-2629`
+### `fixed_features/base.py:1-2620`
 
 ```python
 """Image lens execution, homeostasis, and polarity measurements."""
@@ -21,38 +21,6 @@ import contracts._text as P
 from contracts.types import TypedSignature, Detection
 from contours_ownership.polar import polar_boundary_fragments
 from scipy.ndimage import gaussian_filter
-
-
-def _second_peak(e: np.ndarray, min_sep: int = 2) -> Tuple[int, int, float]:
-    """[AUDIT #13 FIX] Second LOCAL MAXIMUM at least `min_sep` bins away.
-    Returns (i1, i2, e2); e2 == 0.0 when no such peak exists.
-    """
-    n = len(e)
-    i1 = int(np.argmax(e))
-    best, j2 = 0.0, i1
-    for j in range(n):
-        if min(abs(j - i1), n - abs(j - i1)) < min_sep:
-            continue
-        if e[j] >= e[(j - 1) % n] and e[j] >= e[(j + 1) % n] and e[j] > best:
-            best, j2 = float(e[j]), j
-    return i1, j2, best
-
-
-def motion_energy_maps(
-    Ix: np.ndarray,
-    Iy: np.ndarray,
-    It: np.ndarray,
-    dirs: Sequence[float],
-    rf_sigma: float,
-) -> np.ndarray:
-    """[AUDIT #13 FIX] Direction-energy POPULATION accumulated over the RF."""
-    return np.stack([
-        gaussian_filter(
-            np.maximum(0.0, -(Ix * math.cos(a) + Iy * math.sin(a)) * It),
-            rf_sigma,
-        )
-        for a in dirs
-    ])
 
 
 EPSILON = P.EPSILON
@@ -611,7 +579,7 @@ def _gabor_pixel_anchor(obs: Any, u: int, it: int, isf: int
     try:
         if it < 0 or isf < 0 or it >= gx.shape[0] or isf >= gx.shape[1]:
             return None
-    except Exception:
+    except (TypeError, AttributeError):  # [C2/FF-21]
         return None
     chan = np.asarray(gx[it, isf], dtype=np.float32)
     if chan.ndim != 2:
@@ -679,7 +647,7 @@ def _gabor_pixel_anchor(obs: Any, u: int, it: int, isf: int
     try:
         rp = float(getattr(obs, "_regions", [{}] * (u + 1))[u]
                    .get("radius_px", 0.0) or 0.0)
-    except Exception:
+    except (AttributeError, TypeError):  # [C2/FF-21]
         rp = 0.0
     # [U26] The anchor must lie inside the region's OWN Voronoi tile.
     # `radius_px` is the (overlapping) receptive-field radius; the tile
@@ -739,7 +707,7 @@ def gabor_place_positions(obs: Any,
         return {}
     try:
         chan0 = np.asarray(gx[0, 0])
-    except Exception:
+    except (IndexError, TypeError, AttributeError):  # [C2/FF-21]
         return {}
     if chan0.ndim != 2:
         return {}
@@ -759,7 +727,7 @@ def gabor_place_positions(obs: Any,
                     v = float(np.abs(gx[it, isf][yi, xi]))
                     if best is None or v > best[0]:
                         best = (v, it, isf)
-        except Exception:
+        except (IndexError, TypeError, AttributeError, ValueError):  # [C2/FF-21]
             continue
         if best is None or best[0] <= 0.0:
             continue
@@ -1265,13 +1233,32 @@ class LensExecutor:
             if opp is None or len(opp) < 5:
                 continue
             lum_comp, rg_comp, by_comp, sat_norm, hue = opp
+            # [A7/FF-22a] per-anchor finite guards: a None/NaN opponent
+            # value (e.g. abstained hue stored as None, or a NaN plane
+            # pixel) must skip THIS anchor, not crash the lens or
+            # saturate a bin via _q_linear_safe's NaN clamp.
+            try:
+                lum_comp = float(lum_comp); rg_comp = float(rg_comp)
+                by_comp = float(by_comp); sat_norm = float(sat_norm)
+            except (TypeError, ValueError):
+                continue
+            if not (math.isfinite(lum_comp) and math.isfinite(rg_comp)
+                    and math.isfinite(by_comp) and math.isfinite(sat_norm)):
+                continue
+            try:
+                _hue_f = float(hue) if hue is not None else None
+            except (TypeError, ValueError):
+                _hue_f = None
+            if _hue_f is not None and not math.isfinite(_hue_f):
+                _hue_f = None
             lum_bin = _q_linear_safe(float(lum_comp), P.COLOR_LUM_BINS, -1.0, 1.0)
             rg_bin = _q_linear_safe(float(rg_comp), P.COLOR_RG_BINS, -1.0, 1.0)
             by_bin = _q_linear_safe(float(by_comp), P.COLOR_BY_BINS, -1.0, 1.0)
             sat_bin = _q_linear_safe(float(sat_norm), P.COLOR_SAT_BINS, 0.0, 1.0)
-            _achromatic = float(sat_norm) < _hue_sat_floor
+            _achromatic = (_hue_f is None
+                             or float(sat_norm) < _hue_sat_floor)
             hue_bin = (float(ABSENT) if _achromatic
-                       else _q_linear_safe(float(hue), P.COLOR_HUE_BINS, 0.0, 2 * math.pi))
+                       else _q_linear_safe(float(_hue_f), P.COLOR_HUE_BINS, 0.0, 2 * math.pi))
 
             color_bins.append((lum_bin, rg_bin, by_bin, sat_bin, hue_bin))
             # Continuous values feed the graded colour population: sub-bin
@@ -1280,7 +1267,7 @@ class LensExecutor:
             # achromatic hue abstains as None (see above).
             color_cont.append(
                 (float(lum_comp), float(rg_comp), float(by_comp),
-                 float(sat_norm), None if _achromatic else float(hue))
+                 float(sat_norm), None if _achromatic else float(_hue_f))
             )
             presence = max(self._presence_ema.get(u, 0.0), EPSILON)
             responses.append(presence * (1.0 + float(sat_norm)))
@@ -2472,6 +2459,3 @@ class PolarityLens:
             # [GRADED POPULATION] The polarity's SIGNED continuous value (the
             # magnitude-weighted mean of the even Gabor channel over its rms)
             # is the measurement; the 3-class categorical stays the LOOKUP
-            # KEY. The population carries the signed value, so two
-            # polarities that fall in the same class but at different
-            # strengths are no longer identical.

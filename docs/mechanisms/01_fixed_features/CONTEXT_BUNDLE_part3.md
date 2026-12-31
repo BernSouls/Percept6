@@ -1,3 +1,6 @@
+            # KEY. The population carries the signed value, so two
+            # polarities that fall in the same class but at different
+            # strengths are no longer identical.
             pop = population_from_values("POLARITY", (signed_polarity,))
             sigma = TypedSignature(
                 kind="CANONICAL",
@@ -54,11 +57,16 @@
             y1 = min(h - 1, y0 + 1)
             ax = fx - x0
             ay = fy - y0
-            even_plane = np.asarray(arr[:, :, 0, :, :], dtype=np.float64)
-            v = (even_plane[:, :, y0, x0] * (1.0 - ax) * (1.0 - ay)
-                 + even_plane[:, :, y0, x1] * ax * (1.0 - ay)
-                 + even_plane[:, :, y1, x0] * (1.0 - ax) * ay
-                 + even_plane[:, :, y1, x1] * ax * ay)
+            # [A6/FF-13] slice the 4 neighbour pixels BEFORE the
+            # float64 cast -- casting the whole (n_theta, n_sf, H, W)
+            # even plane per anchor allocated tens of MB for 4 pixels
+            # of actual use.  float32->float64 conversion is exact,
+            # so the bilinear result is bit-identical.
+            _ev = arr[:, :, 0]
+            v = (np.asarray(_ev[:, :, y0, x0], dtype=np.float64) * (1.0 - ax) * (1.0 - ay)
+                 + np.asarray(_ev[:, :, y0, x1], dtype=np.float64) * ax * (1.0 - ay)
+                 + np.asarray(_ev[:, :, y1, x0], dtype=np.float64) * (1.0 - ax) * ay
+                 + np.asarray(_ev[:, :, y1, x1], dtype=np.float64) * ax * ay)
             on = float(np.maximum(v, 0.0).sum())
             off = float(np.maximum(-v, 0.0).sum())
             return {"simple": v.reshape(1, v.size, 1), "on": on, "off": off,
@@ -153,10 +161,9 @@ def compute_polarity_bin(observation, u):
         return None
     return PolarityLens._anchor_polarity(g)
 
-
 ```
 
-### `fixed_features/build.py:1-507`
+### `fixed_features/build.py:1-526`
 
 ```python
 """Build one view graph without loading the episode or matching pipeline.
@@ -385,10 +392,17 @@ def build_graph(image: np.ndarray, name: str = "",
             #    `_ap` is the caller-owned map the GABOR runner writes its
             #    tuple anchors into.
             _ap = derive_anchor_positions(obs)
+            # [R2/A6 fix] snapshot BEFORE loop.step: step writes lens
+            # anchors (Peak/Chain/Corner/EndStopped) into _ap, and
+            # aliasing anchor_positions to _ap leaked them into the
+            # region-only map (returned in trace, read by the illusory
+            # inducer lookup).  derive is pure in obs, so the snapshot
+            # equals the pre-A6 fresh derive without recomputing
+            # gabor_place_positions.
+            anchor_positions = dict(_ap)
             D_raw = loop.step(t, obs, anchor_positions=_ap)
             _lens_positions = _ap
 
-            anchor_positions = derive_anchor_positions(obs)
             binder_positions = dict(anchor_positions)
             if _lens_positions:
                 binder_positions.update(_lens_positions)
@@ -457,7 +471,11 @@ def build_graph(image: np.ndarray, name: str = "",
                     out = host._run_higher_lens(
                         lens_name, t, cg, None,
                         (binder_positions if lens_name == "Junction"
-                         else (_merged_positions() if lens_name == "Contour"
+                         # [B1/FF-1] CurveComplex reads the same merged
+                         # map as Contour: its member/footprint anchors
+                         # are tier-registered CONTOUR_PEAK anchors that
+                         # the step map alone does not carry.
+                         else (_merged_positions() if lens_name in ("Contour", "CurveComplex")
                                else anchor_positions)),
                         by_k, extraction_scale, obs)
                     out = (out if not _HIGHER_LENS_OUTPUT_SORTED[lens_name]
@@ -476,7 +494,15 @@ def build_graph(image: np.ndarray, name: str = "",
                     if lens_name != "CurveComplex":
                         if lens_name == "Junction":
                             for d in out:
-                                if d.k != "Junction":
+                                # [B8/FF-22b] a junction family's "Corner"
+                                # kind must not enter by_k["Corner"]: that
+                                # bucket is CornerLens' kind (class CORNER);
+                                # these are class JUNCTION and already reach
+                                # readers via the "Junction" alias bucket
+                                # below.  Disambiguated at the bucket, not
+                                # the kind string (persisted graph vocab;
+                                # declarations never read "Corner").
+                                if d.k not in ("Junction", "Corner"):
                                     by_k[d.k].append(d)
                             by_k["Junction"].extend(junction_alias(out))
                         else:
@@ -669,7 +695,7 @@ def without_classes(graph: ImageGraph, classes: Sequence[str]) -> ImageGraph:
 
 ```
 
-### `fixed_features/cache.py:1-112`
+### `fixed_features/cache.py:1-118`
 
 ```python
 """Local graph cache keyed by image content, settings, and writer sources."""
@@ -769,8 +795,14 @@ def _copy_graph(graph: ImageGraph) -> ImageGraph:
     g.v1_dets = list(graph.v1_dets)
     if graph.subgraph is not None:
         sg = copy.copy(graph.subgraph)
-        if hasattr(sg, "edge_params"):
-            sg.edge_params = dict(graph.subgraph.edge_params)
+        # [A3] copy EVERY mutable Subgraph dict: previously only
+        # edge_params was copied, so caller mutation of weights /
+        # node_weights / anchor_of_node / signature_overrides on a
+        # returned graph silently corrupted the cached master.
+        for _fld in ("edge_params", "weights", "node_weights",
+                     "anchor_of_node", "signature_overrides"):
+            if hasattr(sg, _fld):
+                setattr(sg, _fld, dict(getattr(graph.subgraph, _fld)))
         g.subgraph = sg
     return g
 
@@ -787,7 +819,7 @@ def get_or_build(image: np.ndarray) -> ImageGraph:
 
 ```
 
-### `fixed_features/chain_lens.py:1-475`
+### `fixed_features/chain_lens.py:1-487`
 
 ```python
 """fixed_features/chain_lens.py -- [A5] ChainLens.
@@ -1003,6 +1035,13 @@ class ChainLens(HigherLens):
 
         peaks: List[Dict[str, Any]] = list(field.get("peaks") or [])
         if not peaks:
+            # [A2/CO-R5] no chains this frame -> no cut contacts for
+            # this observation (authoritative empty carry).
+            if observation is not None:
+                try:
+                    observation._t_contacts_from_cuts = []
+                except (AttributeError, TypeError):  # [C2/FF-21] setattr on a foreign observation object
+                    pass
             return []
 
         median_wl = self._median_wavelength(field)
@@ -1103,8 +1142,13 @@ class ChainLens(HigherLens):
                         _slot1_spec,
                         (mean_theta / math.pi) * N_THETA_BINS))
                 else:
+                    # [B6/FF-18] +1e-9 restored (dropped in bcb1a96):
+                    # the field emits channel angles EXACTLY on bin
+                    # boundaries; float dust just below a boundary
+                    # would floor into the bin underneath.
                     slot1 = float(int(math.floor(
-                        mean_theta * N_THETA_BINS / math.pi)) % N_THETA_BINS)
+                        mean_theta * N_THETA_BINS / math.pi + 1e-9))
+                        % N_THETA_BINS)
 
             # Slot 2: circular spread (0 = all members agree).
             slot2 = float(_circular_spread_bin(member_thetas))
@@ -1268,7 +1312,7 @@ if __name__ == "__main__":
 
 ```
 
-### `fixed_features/corner_lens.py:1-270`
+### `fixed_features/corner_lens.py:1-280`
 
 ```python
 """fixed_features/corner_lens.py -- [Phase 1] CornerLens.
@@ -1444,7 +1488,17 @@ class CornerLens(HigherLens):
                 if p is None or len(p) < 2:
                     ok = False
                     break
-                pts.append((float(p[0]), float(p[1])))
+                # [A7/FF-22a] a NaN/inf coordinate abstains the chain
+                # instead of poisoning every downstream turn angle.
+                try:
+                    _px, _py = float(p[0]), float(p[1])
+                except (TypeError, ValueError):
+                    ok = False
+                    break
+                if not (math.isfinite(_px) and math.isfinite(_py)):
+                    ok = False
+                    break
+                pts.append((_px, _py))
             if not ok or len(pts) < 3:
                 continue
             self._candidates_evaluated += 1
@@ -1544,7 +1598,7 @@ class CornerLens(HigherLens):
 
 ```
 
-### `fixed_features/derived_base.py:1-315`
+### `fixed_features/derived_base.py:1-323`
 
 ```python
 """fixed_features/derived_base.py -- extracted from derived.py
@@ -1569,6 +1623,7 @@ from contracts.quantize import (  # noqa: F401
     q_linear,
 )
 from fixed_features.derived_common import (  # noqa: F401
+    _endstopped_fp,
     compute_endstopped_map,
 )
 from contracts.types import (  # noqa: F401
@@ -1695,7 +1750,7 @@ class EndStoppedLens(HigherLens):
             from contours_ownership.contour_field import front_end_scale as _fes
             _h, _w = int(Eg.shape[-2]), int(Eg.shape[-1])
             _fe_scale = float(_fes(_h, _w))
-        except Exception:                                        # pragma: no cover - defensive
+        except (ImportError, AttributeError, TypeError, ValueError):  # pragma: no cover - defensive  # [C2/FF-21]
             _fe_scale = 1.0
         # THE NMS WINDOW AND THE RIM ARE DIFFERENT KINDS OF QUANTITY.  The window is how
         # far apart on the OBJECT two terminations must be, so it is the flank length times
@@ -1724,6 +1779,12 @@ class EndStoppedLens(HigherLens):
         # patched evidence never reached the lens.
         _rel = getattr(observation, "_endstopped_rel_cache", None)
         _cached = getattr(observation, "_endstopped_map_cache", None)
+        # [A7/FF-22a] memo honoured only on fingerprint match (same
+        # Eg/thetas/kappa/double-ratio the map was computed from).
+        _fp = _endstopped_fp(Eg, thetas, _kappa)
+        if getattr(observation, "_endstopped_map_fp", None) != _fp:
+            _rel = None
+            _cached = None
         if _rel is not None and _cached is not None:
             rel_best, side = _cached[0], _cached[1]
             rel_s, rel_d = _rel
@@ -1734,6 +1795,7 @@ class EndStoppedLens(HigherLens):
             rel_best = np.where(rel_d >= P.ENDSTOP_DOUBLE_RATIO * rel_s,
                                 rel_d, rel_s)
             try:
+                observation._endstopped_map_fp = _fp
                 observation._endstopped_rel_cache = (rel_s, rel_d)
                 observation._endstopped_map_cache = (
                     np.ascontiguousarray(rel_best),

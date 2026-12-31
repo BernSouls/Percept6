@@ -1,4 +1,4 @@
-### `fixed_features/keypoints.py:1-719`
+### `fixed_features/keypoints.py:1-835`
 
 ```python
 """MISSION 5 STAGE 3 -- the true-keypoint frame layer (DARK).
@@ -40,6 +40,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+import contracts._text as P
+
 #: Graph lens type registered for each detection kind.
 LENS_OF_KIND: Dict[str, str] = {
     "corner": "CornerPoint",
@@ -68,7 +70,7 @@ def _front_end_scale_px(h: int, w: int) -> float:
         s = float(front_end_scale(int(h), int(w)))
         import math as _math
         return s if (_math.isfinite(s) and s > 0.0) else 1.0
-    except Exception:                                            # pragma: no cover - defensive
+    except (ImportError, AttributeError, TypeError, ValueError):  # pragma: no cover - defensive  # [C2/FF-21]
         return 1.0
 
 #: [M38 / F6] THE FRAME-ALIGNED VARIANCES SHIP.  The M36 fix (`across, along = vx, vy`) was
@@ -76,7 +78,9 @@ def _front_end_scale_px(h: int, w: int) -> float:
 #: path ran the CONSTANT branch: `along = min(1, across + 4)` with `across <= 1` is 1.0 for every
 #: edge keypoint (0 of 2,218 below 1, measured in M36).  The flag's default is now ON, and the
 #: pair it emits is un-saturated and rotated into the keypoint's own frame (`_var_of`).
-_KP_RATIO = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "KP_ANISOTROPY_RATIO", True))
+def _kp_ratio() -> bool:
+    # [A3] live read (see v2._lens_anchor_res).
+    return bool(getattr(P, "KP_ANISOTROPY_RATIO", True))
 
 #: [M38 / F6] THE NOISE FLOOR.  A per-image percentile always keeps the top (100 - q) % of a
 #: response map, so a BLANK image -- where every response is the same noise -- still emitted its
@@ -95,7 +99,9 @@ _KP_RATIO = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "KP_
 #: `KP_NOISE_FLOOR_K` times that: an absolute, kernel-aware, image-aware level below which a
 #: response cannot be distinguished from noise.  A real image's percentile still dominates (the
 #: floor is the MAX of the two), so structured content is unaffected.
-_KP_NOISE_K = float(getattr(__import__("contracts._text", fromlist=["_text"]), "KP_NOISE_FLOOR_K", 6.0))
+def _kp_noise_k() -> float:
+    # [A3] live read (see v2._lens_anchor_res).
+    return float(getattr(P, "KP_NOISE_FLOOR_K", 6.0))
 
 #: [M38 / F6] HOW FAR ABOVE THAT SD THE NOISE ALONE REACHES -- measured, per response type, because
 #: the three maps are not the same statistic.  On a 160x160 frame of pure noise, over the four
@@ -105,23 +111,46 @@ _KP_NOISE_K = float(getattr(__import__("contracts._text", fromlist=["_text"]), "
 #: with margin rather than by a hair.  These are not tuning knobs: on a real image the percentile
 #: is far above every one of them (measured on 8 ETH-80 views: identical counts at K = 0, 6, 20),
 #: so the factor only ever decides what a *flat* frame emits.
-_KP_NOISE_TAIL = {"corner": 4.0, "blob": 1.6, "edge": 1.0}
+#: [B4/FF-4] RE-MEASURED under the corrected operators (actual-gradient
+#: impulse terms at the worst -- border -- position, composite LoG,
+#: Immerkaer 1.4826 sd): worst full-frame max/predicted over the F6
+#: explicit regime (160^2) AND the fe-scaled regimes (128^2, 64^2),
+#: 3 seeds each, is corner 7.36 / blob 5.04 / edge 4.39.  Floor factors
+#: (K=6 x tail) are 24 / 9.6 / 9.0 -- margins 3.3x / 1.9x / 2.1x over
+#: the worst observed.  Only the edge tail moved (1.0 -> 1.5, restoring
+#: the >=2x margin its 1.0 had lost when the border units shrank the
+#: predicted scale); corner/blob tails are unchanged.
+#: [R4] that frame-wide worst-position floor now floors ONLY the 1px
+#: border ring; the interior floors at the centre impulse term with
+#: separately calibrated tails (_KP_NOISE_TAIL_INTERIOR, _floor_map)
+#: -- measured border gain is confined to d=0 (d=1 energy 0.64x
+#: centre), so interior features are no longer suppressed by it.
+_KP_NOISE_TAIL = {"corner": 4.0, "blob": 1.6, "edge": 1.5}
+#: [R4] INTERIOR tails for the centre-unit floor (see _floor_map):
+#: calibrated on interior (d>=1) noise maxima / centre-predicted over
+#: RGB128 + gray160 x3 seeds: corner <= 99.5x (K*tail = 180 -> 1.8x
+#: margin; the quadratic Harris tail is shape/sigma dependent),
+#: blob <= 6.4x (factor 12 -> 1.9x), edge <= 9.1x (factor 18 -> 2.0x).
+#: The 1px border ring keeps the B4 worst-unit tails above unchanged.
+_KP_NOISE_TAIL_INTERIOR = {"corner": 30.0, "blob": 2.0, "edge": 3.0}
 
 
 def _noise_sd(g: np.ndarray) -> float:
-    """Immerkaer's noise estimate: `median(|laplacian|) * sqrt(pi/2) / 6`.
+    """Immerkaer's noise estimate: `median(|laplacian|) * 1.4826 / 6`.
 
-    The 3x3 Laplacian `[[1,-2,1],[-2,4,-2],[1,-2,1]]` has unit response to white noise of unit
-    variance, and the MAD-to-sigma factor for a zero-centred Gaussian is `sqrt(pi/2)`; the 6 is the
-    kernel's own `sqrt(sum(k^2))`.  Structure raises the median only where the structure covers the
-    whole frame, so an edge or a textured object does not inflate the estimate.
+    The 3x3 Laplacian `[[1,-2,1],[-2,4,-2],[1,-2,1]]` has `sqrt(sum(k^2))` = 6, and the
+    MAD-to-sigma factor for a zero-centred Gaussian MEDIAN is `1/0.6745 = 1.4826`
+    (the 0.75-quantile of |N(0,1)|).  [B4/FF-4] was `sqrt(pi/2)` = 1.2533 -- the
+    MEAN-absolute-deviation factor applied to a median, which understates sigma by
+    1.2533/1.4826 = 0.845x.  Structure raises the median only where the structure
+    covers the whole frame, so an edge or a textured object does not inflate it.
     """
     from scipy.ndimage import convolve
     if g.size < 9:
         return 0.0
     k = np.array([[1.0, -2.0, 1.0], [-2.0, 4.0, -2.0], [1.0, -2.0, 1.0]])
     r = convolve(g.astype(np.float64), k, mode="nearest")
-    return float(np.median(np.abs(r)) * np.sqrt(np.pi / 2.0) / 6.0)
+    return float(np.median(np.abs(r)) * 1.4826 / 6.0)
 
 
 #: [M39B / item 6d] THE IMPULSE TERMS ARE A PROPERTY OF THE FILTER, NOT OF THE IMAGE.  They used
@@ -133,13 +162,13 @@ _IMPULSE_TERMS: Dict[Tuple[str, Tuple[int, int], float], float] = {}
 _IMPULSE_CAP = 512
 
 
-def _impulse_terms(kind: str, shape: Tuple[int, int], sigma: float) -> float:
+def _impulse_pair(kind: str, shape: Tuple[int, int], sigma: float) -> Tuple[float, float]:
     """`v` (edge) / `sum(k^2)` (blob) / `v^2 (1-4 kappa^2)` (corner) -- the noise-free part.
 
     Returned for a NOISE_SD of 1; `_noise_response` applies the image's own power, exactly as the
     one-expression version did, so every float is the float it was before.
     """
-    from scipy.ndimage import gaussian_filter, gaussian_laplace
+    from scipy.ndimage import gaussian_filter, laplace
     key = (str(kind), (int(shape[0]), int(shape[1])), round(float(sigma), 12))
     got = _IMPULSE_TERMS.get(key)
     if got is not None:
@@ -147,22 +176,83 @@ def _impulse_terms(kind: str, shape: Tuple[int, int], sigma: float) -> float:
     h, w = shape
     n = max(9, int(h), int(w))
     imp = np.zeros((n, n))
-    imp[n // 2, n // 2] = 1.0
-    if kind == "blob":
-        k = -float(sigma) ** 2 * gaussian_laplace(imp, float(sigma), mode="nearest")
-        val = float(np.sum(k * k))
-    else:
-        bl = gaussian_filter(imp, float(sigma), mode="nearest")
-        v = float(np.sum(bl * bl)) / 2.0
-        val = v
+    # [B4/FF-4] impulse terms from the ACTUAL operators, at the WORST
+    # position (centre / edge-mid / corner): the border gain of
+    # np.gradient's one-sided edge differences and the nearest-
+    # extension blur shelf is far above the interior's (measured
+    # corner-position gradient energy 228x centre at sigma=4; blob
+    # energy 530x), and a centre-only impulse is blind to it -- every
+    # blank-frame keypoint the old floor leaked sat on the border
+    # (x=0 corners).  A frame-wide floor must cover the operator's
+    # worst position, so the term is the max over positions (the
+    # position energies are themselves the exact white-noise variance
+    # multipliers at those pixels for the linear kinds, and a
+    # conservative proxy for the quadratic corner scale).
+    _vals = []
+    for (_py, _px) in ((n // 2, n // 2), (0, n // 2), (0, 0)):
+        imp[:] = 0.0
+        imp[_py, _px] = 1.0
+        if kind == "blob":
+            # [B4/FF-4] the SAME composite the detector applies:
+            # laplace(gaussian_filter(..., mode="nearest")) -- NOT
+            # gaussian_laplace, whose derivative-kernel
+            # discretisation has a different norm.
+            k = -float(sigma) ** 2 * laplace(
+                gaussian_filter(imp, float(sigma), mode="nearest"))
+            _v = float(np.sum(k * k))
+        else:
+            bl = gaussian_filter(imp, float(sigma), mode="nearest")
+            _igy, _igx = np.gradient(bl)
+            _v = (float(np.sum(_igx * _igx))
+                  + float(np.sum(_igy * _igy))) / 2.0
+        _vals.append(_v)
+    val = max(_vals)
     if len(_IMPULSE_TERMS) > _IMPULSE_CAP:                    # pragma: no cover - bounded
         _IMPULSE_TERMS.clear()
-    _IMPULSE_TERMS[key] = val
-    return val
+    #: [R4] cache (centre, worst): centre floors the interior, worst
+    #: floors the 1px border ring (see _floor_map).
+    _IMPULSE_TERMS[key] = (_vals[0], val)
+    return (_vals[0], val)
+
+
+def _impulse_terms(kind: str, shape: Tuple[int, int], sigma: float) -> float:
+    """Worst-position impulse energy (B4 semantics, unchanged)."""
+    return _impulse_pair(kind, shape, sigma)[1]
+
+
+def _impulse_centre(kind: str, shape: Tuple[int, int], sigma: float) -> float:
+    """Centre-position impulse energy (the interior operator norm)."""
+    return _impulse_pair(kind, shape, sigma)[0]
+
+
+def _floor_map(kind: str, shape: Tuple[int, int], sigma: float,
+               kappa: float, noise_sd: float) -> np.ndarray:
+    """[R4] Border-aware absolute noise floor map.
+
+    Interior pixels (distance >= 1px from the border) floor at the
+    CENTRE impulse term with the interior tails; the outermost pixel
+    ring floors at the WORST-position term with the B4 tails.  The
+    border gain of np.gradient's one-sided differences and the
+    nearest-extension blur shelf is confined to that ring (measured
+    impulse energy at d=1 is 0.64x centre), so the worst-position
+    term -- correct for the ring -- no longer suppresses interior
+    features frame-wide (measured: interior blobs on cat1/cat3 up
+    ~25% vs the frame-wide worst floor; corners/edges unchanged)."""
+    cen = _noise_response(kind, shape, sigma, kappa, noise_sd,
+                          unit=_impulse_centre(kind, shape, sigma))
+    wst = _noise_response(kind, shape, sigma, kappa, noise_sd)
+    k = _kp_noise_k()
+    m = np.full((int(shape[0]), int(shape[1])),
+                k * _KP_NOISE_TAIL_INTERIOR[kind] * cen)
+    if m.size:
+        ring = k * _KP_NOISE_TAIL[kind] * wst
+        m[0, :] = ring; m[-1, :] = ring; m[:, 0] = ring; m[:, -1] = ring
+    return m
 
 
 def _noise_response(kind: str, shape: Tuple[int, int], sigma: float,
-                    kappa: float, noise_sd: float) -> float:
+                    kappa: float, noise_sd: float,
+                    unit: float = None) -> float:
     """The standard deviation of the response map when the image is ONLY noise.
 
     Everything here is the same filter the detector applies, run on an impulse to get its norm
@@ -180,7 +270,9 @@ def _noise_response(kind: str, shape: Tuple[int, int], sigma: float,
     the shipped one, term for term.
     """
     s2 = float(noise_sd) * float(noise_sd)
-    unit = _impulse_terms(kind, shape, sigma)
+    if unit is None:
+        unit = _impulse_terms(kind, shape, sigma)
+    unit = float(unit)
     if kind == "corner":
         return float(s2 * s2 * unit * unit * (1.0 - 4.0 * float(kappa) ** 2))
     if kind == "blob":
@@ -209,7 +301,7 @@ def _noise_floor(resp: np.ndarray) -> float:
         return float("inf")
     med = float(np.median(finite))
     mad = float(np.median(np.abs(finite - med)))
-    return med + _KP_NOISE_K * 1.4826 * mad
+    return med + _kp_noise_k() * 1.4826 * mad
 
 
 def _threshold(resp: np.ndarray, quantile: float, floor: float = 0.0) -> float:
@@ -222,8 +314,13 @@ def _threshold(resp: np.ndarray, quantile: float, floor: float = 0.0) -> float:
     finite = resp[np.isfinite(resp)]
     if finite.size == 0:
         return float("inf")
-    return max(float(np.percentile(finite, quantile)),
-               _noise_floor(resp) if _KP_NOISE_K < 0 else float(floor))
+    pct = float(np.percentile(finite, quantile))
+    if _kp_noise_k() < 0:
+        return max(pct, _noise_floor(resp))
+    #: [R4] floor may be a per-pixel map (border-aware floor, _floor_map)
+    if np.ndim(floor):
+        return np.maximum(pct, np.asarray(floor, float))
+    return max(pct, float(floor))
 
 
 @dataclass(frozen=True)
@@ -403,8 +500,22 @@ def _nms(points: List[Keypoint], min_sep: float) -> List[Keypoint]:
     def _log2_scale(_s: float) -> float:
         return math.log2(_s) if _s > 0.0 else float("-inf")
 
+    # [B5/FF-12] per-kind resp normalization BEFORE thinning: raw
+    # resp units differ by orders of magnitude across kinds (Harris
+    # ~1e-2, LoG ~1e0, gradient ~1e-1), so a raw cross-kind sort let
+    # every blob outrank every corner in a clash for no reason but
+    # units.  Each kind is divided by its own max |resp| (the same
+    # convention as the detection z in step_keypoints); within-kind
+    # order is unchanged, cross-kind clashes compare rel. strength.
+    _kmax: Dict[str, float] = {}
+    for _q in points:
+        _kmax[_q.kind] = max(_kmax.get(_q.kind, 0.0), abs(float(_q.resp)))
+    def _nms_key(q: Keypoint):
+        _m = _kmax.get(q.kind, 0.0)
+        _r = (float(q.resp) / _m) if _m > 0.0 else 0.0
+        return (-_r, q.kind, q.x, q.y, q.scale)
     keep: List[Tuple[Keypoint, float]] = []
-    for p in sorted(points, key=lambda q: (-q.resp, q.kind, q.x, q.y, q.scale)):
+    for p in sorted(points, key=_nms_key):
         _lp = _log2_scale(float(p.scale))
         clash = False
         for q, _lq in keep:
@@ -452,14 +563,14 @@ def detect(image: Any, sigmas: Sequence[float] = None,
         sigmas = tuple(float(s) * _fe for s in DEFAULT_SIGMAS)
     if min_sep is None:
         min_sep = float(MIN_SEPARATION_PX) * _fe
-    from scipy.ndimage import gaussian_laplace
+    from scipy.ndimage import laplace
     g = _gray(image)
     if g.ndim != 2 or min(g.shape) < 5:
         return []
     out: List[Keypoint] = []
     #: [M38 / F6] the image's own noise level, estimated ONCE from the unblurred grey: every floor
     #: below is this, pushed through the filter that produces the response.
-    if _KP_NOISE_K > 0.0:
+    if _kp_noise_k() > 0.0:
         #: [M39B / item 6d] per-image, by hash: the detector runs more than once per image in a
         #: pair, and the estimate is a pure function of the bytes.
         _ik = _image_key(g)
@@ -488,9 +599,12 @@ def detect(image: Any, sigmas: Sequence[float] = None,
             if finite.size == 0:
                 continue
             thr = _threshold(har, corner_quantile,
-                             _KP_NOISE_K * _KP_NOISE_TAIL["corner"] * _noise_response(
-                                 "corner", g.shape, sigma, harris_k, _s_noise))
-            if not np.isfinite(thr) or thr <= 0.0:
+                             _floor_map("corner", g.shape, sigma, harris_k,
+                                        _s_noise))
+            if np.ndim(thr):
+                if not np.all(np.isfinite(thr)) or float(np.max(thr)) <= 0.0:
+                    thr = float(np.max(finite)) * 0.5
+            elif not np.isfinite(thr) or thr <= 0.0:
                 thr = float(np.max(finite)) * 0.5
             for val, y, x in _local_maxima(har, thr, max_per_kind):
                 ox, vx, sx = _parabola_curv(float(har[y, x]), float(har[y, x - 1]),
@@ -508,14 +622,16 @@ def detect(image: Any, sigmas: Sequence[float] = None,
                                     fe_scale=float(_fe)))
 
         # --- blobs: LoG, sub-pixel from the LoG response
-        log = -float(sigma) ** 2 * gaussian_laplace(g, float(sigma),
-                                                    mode="nearest")
+        # [B4/FF-4] laplace(gaussian_filter(..., mode="nearest")) --
+        # gs IS that blur (see _blur), so the composite reuses it;
+        # the noise-floor impulse term measures this same operator.
+        log = -float(sigma) ** 2 * laplace(gs)
         alog = np.abs(log)
         finite = alog[np.isfinite(alog)]
         if finite.size:
             thr = _threshold(alog, blob_quantile,
-                             _KP_NOISE_K * _KP_NOISE_TAIL["blob"] * _noise_response(
-                                 "blob", g.shape, sigma, harris_k, _s_noise))
+                             _floor_map("blob", g.shape, sigma, harris_k,
+                                        _s_noise))
             for val, y, x in _local_maxima(alog, thr, max_per_kind):
                 ox, vx, sx = _parabola_curv(float(alog[y, x]), float(alog[y, x - 1]),
                                            float(alog[y, x + 1])) if 0 < x < g.shape[1] - 1 \
@@ -536,8 +652,8 @@ def detect(image: Any, sigmas: Sequence[float] = None,
         finite = mag[np.isfinite(mag)]
         if finite.size:
             thr = _threshold(mag, edge_quantile,
-                             _KP_NOISE_K * _KP_NOISE_TAIL["edge"] * _noise_response(
-                                 "edge", g.shape, sigma, harris_k, _s_noise))
+                             _floor_map("edge", g.shape, sigma, harris_k,
+                                        _s_noise))
             for val, y, x in _local_maxima(mag, thr, max_per_kind):
                 if not (0 < x < g.shape[1] - 1 and 0 < y < g.shape[0] - 1):
                     continue
@@ -549,7 +665,7 @@ def detect(image: Any, sigmas: Sequence[float] = None,
                                           float(jxy[y, x]))
                 # ACROSS the boundary is reliable, ALONG it is not: the
                 # variance is inflated along theta and tightened across it.
-                if _KP_RATIO:
+                if _kp_ratio():
                     # [M36/AUDIT-B3] THE TWO VARIANCES ARE THE TWO AXES, AND [M38 / F6] THEY ARE
                     # THE TWO AXES OF THE KEYPOINT'S OWN FRAME.  `0.5*(vx+vy)` with
                     # `min(1.0, across + 4.0)` was a constant (`along` was 1.0 for every keypoint:
@@ -723,7 +839,7 @@ def as_detections(image: Any, t: int = 0, **kw: Any) -> Tuple[List[Any], Dict[An
 
 ```
 
-### `fixed_features/local_difference.py:1-685`
+### `fixed_features/local_difference.py:1-723`
 
 ```python
 """[MISSION 36 / PART B] THE DENSE LOCAL-DIFFERENCE FIELD.
@@ -821,12 +937,27 @@ MIN_SPACING_FRAC: float = 1.5
 #: The pre-fix control: peaks only, no packing (kept so the report can name both).
 DENSE_PEAK_ONLY: bool = False
 #: Floor on the Weber denominator, in the same units as the pooled energy.
-_WEBER_EPS: float = 1e-3
+#: [H5a] calibrated 1e-3 -> 0.02 (both implementations, parity-tested in
+#: tests/test_h5a_actlum_parity.py): pooled-energy surround medians measure
+#: 0.027 (white t15) vs 0.8-1.2 (cats), so the 1e-3 floor never bound on
+#: real frames -- the effective floor was DENOM_FLOOR_FRAC*med (0.013 on
+#: white).  At 0.02: synthetic +-2LSB-class steps are suppressed
+#: (activity p95 0.157 < 0.25 thr) while +-4LSB steps still fire
+#: (p95 0.311 @128, 0.499 @48); white t15 consensus luminance_only drops
+#: 2560 -> 1695 (single-frame recompute) with cat frames bit-identical
+#: (medians >> floor).  0.04 was measured and rejected (kills the
+#: 4LSB@128 step, p95 0.156).
+_WEBER_EPS: float = 0.02
 #: [B7] Floor on the CHROMA denominator: opponent planes carry larger
 #: quantization noise than the luminance tensor, so the shared 1e-3
 #: Weber floor amplified flat-area chroma noise into fake colour
 #: activity; the chroma ratio floors at 0.015 instead.
-_CHROMA_DENOM_EPS: float = 0.015
+#: [G4/CF-5] act_col now runs on NORMALIZED chromaticity planes
+#: (signed/local-lum, shading-invariant -- see the act_col loop and
+#: the replica in consensus._activity_col_both; fix both or
+#: neither), so the floor is in normalized units: 0.05 ~= the old
+#: 0.015 raw at lum~0.3.  The value rides dense_settings_key.
+_CHROMA_DENOM_EPS: float = 0.05
 #: [M36/B1 FIX] THE DENOMINATOR'S FLOOR, as a fraction of the frame's MEDIAN
 #: surround energy at that scale.  Without it the Weber ratio divides by a
 #: surround that can be ~0 in a smooth area, and sensor noise is amplified into
@@ -928,12 +1059,7 @@ def _planes(rgb: Any, *, linear_chroma: bool = True) -> Dict[str, np.ndarray]:
             "by": np.asarray(opp[:, :, 2], dtype=np.float32)}
 
 
-def _front_end_scale(h: int, w: int) -> float:
-    """[B7] Unified with contours_ownership.contour_field.front_end_scale:
-    the frame-diagonal ratio versus the reference (1.0 at 256x256).  The
-    local min(h, w)/256 form diverged on every non-square frame."""
-    from contours_ownership.contour_field import front_end_scale
-    return float(front_end_scale(int(h), int(w)))
+from contours_ownership.contour_structure import _front_end_scale  # [C2/FF-23] single definition (delegates to contour_field.front_end_scale; was a verbatim twin)
 
 
 def _normaliser() -> str:
@@ -941,7 +1067,7 @@ def _normaliser() -> str:
     try:
         import contracts._text as P
         v = str(getattr(P, "DENSE_NORMALISER", "") or DENSE_NORMALISER)
-    except Exception:  # pragma: no cover
+    except (ImportError, AttributeError, TypeError, ValueError):  # pragma: no cover  # [C2/FF-21]
         v = DENSE_NORMALISER
     return v if v in ("local", "local_none", "global", "none") else DENSE_NORMALISER
 
@@ -1015,7 +1141,22 @@ def dense_settings_key() -> tuple:
             # changing either changes every dense field, so the cache
             # key must name them.
             float(getattr(P, "FRONT_END_REF_DIAGONAL_PX", 362.0386719678744)),
-            float(_CHROMA_DENOM_EPS))
+            float(_CHROMA_DENOM_EPS),
+            # [D4/FF-17] sigma slot scale-normalised + achromatic
+            # frames carry chroma=None: dense fields built before this
+            # differ, so the cache key must name the change.
+            "ff17-sigma-norm+grey-chroma-none",
+            # [G4/CF-5] act_col on normalized chromaticity
+            # (signed/local-lum) in dense_field AND its consensus
+            # replica: shading seams stop firing colour activity.
+            # [H1] the divisor is RAW LINEAR luminance (linear_grey)
+            # in both implementations -- the previous tag divided by
+            # the ADAPTED lum plane, which broke shading invariance
+            # (measured far ratio 0.22 vs 0.91) and replica parity.
+            # [H5a] the luminance Weber denominator floor is now
+            # _WEBER_EPS=0.02 (was 1e-3): value rides the key.
+            "cf5-norm-chroma-linear-lum-weber0.02",
+            float(_WEBER_EPS))
 
 
 def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
@@ -1027,7 +1168,7 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
     they were read from.  Pure function of the pixels and the parameters.
     """
     from scipy.ndimage import gaussian_filter
-    from fixed_features.filters import GaborBank, compute_responses
+    from fixed_features.filters import GaborBank, compute_responses, linear_grey
 
     img = np.asarray(rgb)
     if img.ndim == 3:
@@ -1038,6 +1179,14 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
         raise ValueError(f"unsupported dense field border mode: {border_mode!r}")
     planes = _planes(img, linear_chroma=linear_chroma)
     lum = _norm_planes_lum(planes["lum"])
+    #: [H1] RAW linear luminance for the act_col divisor ONLY (the
+    #: adapted `lum` above still feeds the Gabor/luminance path):
+    #: signed/lum is shading-invariant iff lum is the raw linear
+    #: plane (identical to opponent_channels[:,:,0] -- verified
+    #: exact across dtypes in tests/test_h1_actcol_parity.py).  The
+    #: adapted plane R = L/(L+L0+A*Lbar) compresses the shadow side
+    #: less than linear, breaking invariance (far ratio 0.22).
+    _lum_lin = linear_grey(img)
     scale_fe = _front_end_scale(h, w)
     bank = GaborBank.build_default(scale_fe)
     resp = compute_responses(bank, lum)
@@ -1057,6 +1206,16 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
         _rg_c = np.asarray(compute_responses(bank, np.asarray(planes["rg"], dtype=np.float32))["complex"], dtype=np.float32)
         _by_c = np.asarray(compute_responses(bank, np.asarray(planes["by"], dtype=np.float32))["complex"], dtype=np.float32)
         energy_chroma = np.maximum(_rg_c, _by_c)
+        # [D4/FF-17] An achromatic 3-channel frame (R==G==B) has exactly
+        # zero opponent planes, hence an exactly-zero chromatic tensor:
+        # every node's chroma would read (0.0, 0.0) -- an unmeasured
+        # slot pretending to be a value (the same class as the bank-off
+        # None).  A uniform tint is likewise orientation-free (Gabor
+        # responses vanish).  Gate on the tensor itself: no chromatic
+        # oriented energy anywhere -> no chroma measurement.  Node
+        # placement (act_col) reads the planes directly, unaffected.
+        if float(np.max(energy_chroma)) <= 0.0:
+            energy_chroma = None
         #: [Build F3 / #5 DECOUPLING] `energy_chroma` is NEVER folded into
         #: `energy_all` any more: `energy_all` here is the purely
         #: luminance tensor driving `DenseNode.theta` / `DenseNode.coh`
@@ -1113,8 +1272,18 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
         # DENOMINATOR still measures the local amount of colour present (|channel|), so a
         # colourless area cannot be amplified by the ratio.
         act_col = np.zeros_like(act_lum)
+        #: [G4/CF-5] normalized chromaticity planes (signed/local
+        #: luminance): raw signed DoG fires on pure multiplicative
+        #: shading (measured g_col 0.29-0.34 at s=0.15-0.2 shadow
+        #: seams in the consensus replica).  Divisor = per-pixel lum
+        #: floored at 0.02 (unsmoothed: smoothing smears the quotient
+        #: transition and dilutes the seam DoG -- see replica).
+        #: Replica: consensus._activity_col_both.
+        _lum_s = _lum_lin
+        _den_lum = np.maximum(_lum_s, 0.02)
         for key in ("rg", "by"):
-            signed = np.asarray(planes[key], dtype=np.float32)
+            signed = (np.asarray(planes[key], dtype=np.float32)
+                      / _den_lum.astype(np.float32))
             psigned = gaussian_filter(signed, sigma=pool, mode=border_mode)
             centre_s = gaussian_filter(psigned, sigma=max(0.6, CENTRE_FRAC * sigma), mode=border_mode)
             surround_s = gaussian_filter(psigned, sigma=max(1.2, SURROUND_FRAC * sigma),
@@ -1125,7 +1294,7 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
             mag = gaussian_filter(np.abs(signed), sigma=pool, mode=border_mode)
             den_mag = gaussian_filter(mag, sigma=max(1.2, SURROUND_FRAC * sigma), mode=border_mode)
             _gc = float(np.median(den_mag))
-            # [B7] chroma denominators floor at _CHROMA_DENOM_EPS (0.015),
+            # [B7] chroma denominators floor at _CHROMA_DENOM_EPS (0.05),
             # not the shared luminance _WEBER_EPS -- see the constant.
             if _normaliser() == "global":
                 cden = np.full_like(den_mag, max(_gc, _CHROMA_DENOM_EPS))
@@ -1193,7 +1362,11 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
                 _norm01(float(lum_s[y, x])),                     # lum          (0..1)
                 float(np.clip(rg_s[y, x], -1.0, 1.0)),           # rg           (-1..1)
                 float(np.clip(by_s[y, x], -1.0, 1.0)),           # by           (-1..1)
-                _norm01(float(np.log2(max(sigma, 1e-3)) / 5.0)),  # sigma        (log2 px over 2^5)
+                # [D4/FF-17] sigma normalised by the front-end scale:
+                # the bank is built at scale_fe, so raw sigma_px grows
+                # with frame size and this slot drifted by log2(scale_fe)
+                # between resolutions of the same scene.
+                _norm01(float(np.log2(max(sigma / max(scale_fe, 1e-9), 1e-3)) / 5.0)),  # sigma (log2 ref-scale px over 2^5)
             )
             nodes.append(DenseNode(
                 x=float(x), y=float(y), scale_index=isf, sigma_px=float(sigma),
@@ -1227,8 +1400,16 @@ def _norm_planes_lum(lum: Any) -> np.ndarray:
     may be 0..255.  The bank is scale-free, yet the Weber denominator is not: one
     convention keeps `_WEBER_EPS` meaningful."""
     a = np.asarray(lum, dtype=np.float32)
-    if float(a.max()) > 1.5:
-        a = a / 255.0
+    # [A7/FF-22a] empty-safe + NaN-safe scale decision (nanmax);
+    # float(a.max()) raised on empty planes and read False on any
+    # NaN pixel, leaving 0..255 planes unscaled.
+    if a.size:
+        import warnings as _w
+        with _w.catch_warnings():
+            _w.simplefilter("ignore")
+            _m = float(np.nanmax(a))
+        if _m > 1.5:
+            a = a / 255.0
     return np.clip(a, 0.0, 1.0).astype(np.float32)
 
 
@@ -1289,33 +1470,6 @@ def object_mask(rgb: Any, tol: float = 18.0) -> np.ndarray:
     if m.mean() < 0.02:                      # a frame whose border is not background
         m = d > float(np.percentile(d, 75.0))
     return m
-
-
-def object_coverage(field_: DenseField, rgb: Any) -> float:
-    """The share of OBJECT pixels inside some node's support (B4)."""
-    img = np.asarray(rgb)
-    h, w = int(img.shape[0]), int(img.shape[1])
-    mask = object_mask(img)
-    if not mask.any():
-        return float("nan")
-    cover = np.zeros((h, w), dtype=bool)
-    yy, xx = np.mgrid[0:h, 0:w]
-    for n in field_.nodes:
-        cover |= ((yy - n.y) ** 2 + (xx - n.x) ** 2) <= float(n.support_px) ** 2
-    return float((cover & mask).sum()) / float(mask.sum())
-
-
-def content_variation(rgb: Any) -> float:
-    """A measure of the IMAGE's own content variation, for B4's correlation.
-
-    The mean absolute Laplacian of the luminance, in [0, 1]: a uniform frame is 0,
-    a textured one is large.  Computed from the pixels, independent of the field,
-    so it is a genuine external regressor rather than a restatement of the node
-    count.
-    """
-    from scipy.ndimage import laplace
-    lum = _norm_planes_lum(_planes(rgb)["lum"])
-    return float(np.abs(laplace(lum, mode="reflect")).mean())
 
 
 def content_matrix(field_: DenseField) -> np.ndarray:
@@ -1467,7 +1621,7 @@ def measured_floor(x: np.ndarray, k: float) -> Tuple[float, float, float]:
 
 ```
 
-### `fixed_features/observation.py:1-217`
+### `fixed_features/observation.py:1-232`
 
 ```python
 """Observation geometry, V1 suppression, and bound graph readout."""
@@ -1525,18 +1679,25 @@ def surround_suppress(
     """
     if not anchor_positions:
         return dets
-    if extraction_scale <= 0.0:
+    # [A7/FF-22a] NaN scale must not reach int(floor(pos/NaN)).
+    try:
+        _es = float(extraction_scale)
+    except (TypeError, ValueError):
         return dets
+    if not (math.isfinite(_es) and _es > 0.0):
+        return dets
+    extraction_scale = _es
     sample_pos = next(iter(anchor_positions.values()), None)
-    if sample_pos is None:
+    if sample_pos is None or len(sample_pos) < 1:
         return dets
     # [B1] suppression is planar: fix the grid at 2 dims.  The old
     # dims-from-first-entry (up to 3) aborted the WHOLE suppression
     # whenever the map mixed 2D and 3D positions (any(len < dims));
     # _pos_dist already handles mixed lengths via min(len, 3).
     dims = min(2, len(sample_pos))
-    if any(len(p) < dims for p in anchor_positions.values()):
-        return dets
+    # [A7/FF-22a] ONE short/malformed anchor no longer aborts
+    # suppression for the whole frame: such detections are kept
+    # unsuppressed individually (per-det check below).
     radius = P.KAPPA_SURROUND_SUPPRESS * extraction_scale
     by_k: Dict[str, List[Detection]] = defaultdict(list)
     for d in sorted(dets, key=_detection_sort_key):
@@ -1561,7 +1722,15 @@ def surround_suppress(
                 pos = tuple(float(v) for v in _pp)
             else:
                 pos = _anchor_pos(d.alpha, anchor_positions)
-            if pos is None:
+            # [A7] skip THIS det on short/non-finite positions
+            # instead of aborting the frame's suppression.
+            try:
+                _pos_ok = (pos is not None and len(pos) >= dims
+                           and all(math.isfinite(float(pos[i]))
+                                   for i in range(dims)))
+            except (TypeError, ValueError, IndexError):
+                _pos_ok = False
+            if not _pos_ok:
                 kept.add(d)
                 continue
             cell = tuple(

@@ -1,19 +1,19 @@
 # CONTEXT BUNDLE — 02_contours_ownership
 
-HEAD: 2e75ab03573f76ba480b02f2cde24ce7875bdac2  (commit date 2026-12-31)
+HEAD: e38c07160f24d1066402c51550e94b1ab4f33b9d  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `contours_ownership/__init__.py` (0 lines)
-- `contours_ownership/chain_flanks.py` (650 lines)
-- `contours_ownership/chain_formation.py` (2844 lines)
-- `contours_ownership/chain_polylines.py` (650 lines)
-- `contours_ownership/complex_links.py` (271 lines)
-- `contours_ownership/contour_field.py` (1926 lines)
-- `contours_ownership/contour_peak.py` (417 lines)
-- `contours_ownership/contour_structure.py` (786 lines)
-- `contours_ownership/depth.py` (364 lines)
-- `contours_ownership/fragment_ownership.py` (861 lines)
+- `contours_ownership/chain_flanks.py` (664 lines)
+- `contours_ownership/chain_formation.py` (2598 lines)
+- `contours_ownership/chain_polylines.py` (656 lines)
+- `contours_ownership/complex_links.py` (270 lines)
+- `contours_ownership/contour_field.py` (1958 lines)
+- `contours_ownership/contour_peak.py` (332 lines)
+- `contours_ownership/contour_structure.py` (665 lines)
+- `contours_ownership/depth.py` (280 lines)
+- `contours_ownership/fragment_ownership.py` (885 lines)
 - `contours_ownership/ownership.py` (268 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
@@ -119,35 +119,36 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 96: `ext:fixed_features/noise_floor.py:measured_floor`
 - block 97: `caller:consensus/consensus.py:3`
 - block 98: `caller:consensus/consensus.py:69`
-- block 99: `caller:consensus/consensus.py:232`
+- block 99: `caller:consensus/consensus.py:238`
 - block 100: `caller:enclosure/enclosure.py:9`
 - block 101: `caller:enclosure/enclosure.py:253`
 - block 102: `caller:fixed_features/chain_lens.py:1`
 - block 103: `caller:fixed_features/chain_lens.py:34`
 - block 104: `caller:fixed_features/chain_lens.py:120`
 - block 105: `caller:fixed_features/corner_lens.py:25`
-- block 106: `caller:fixed_features/corner_lens.py:166`
-- block 107: `caller:fixed_features/derived_base.py:132`
+- block 106: `caller:fixed_features/corner_lens.py:176`
+- block 107: `caller:fixed_features/derived_base.py:133`
 - block 108: `caller:fixed_features/derived_common.py:1`
-- block 109: `caller:fixed_features/derived_common.py:859`
-- block 110: `caller:fixed_features/derived_common.py:1027`
-- block 111: `caller:fixed_features/keypoints.py:50`
-- block 112: `caller:fixed_features/keypoints.py:688`
-- block 113: `caller:fixed_features/local_difference.py:174`
-- block 114: `caller:fixed_features/local_difference.py:484`
-- block 115: `caller:fixed_features/observation_2d.py:9`
-- block 116: `caller:fixed_features/observation_2d.py:268`
-- block 117: `caller:fixed_features/observation_2d.py:327`
-- block 118: `caller:fixed_features/peak_lens.py:1`
-- block 119: `caller:fixed_features/peak_lens.py:39`
-- block 120: `caller:fixed_features/peak_lens.py:78`
-- block 121: `caller:fixed_features/v2.py:2`
-- block 122: `caller:fixed_features/v2.py:125`
-- block 123: `caller:fixed_features/v2.py:264`
-- block 124: `caller:fixed_features/v4.py:11`
-- block 125: `caller:fixed_features/v4.py:515`
-- block 126: `caller:fixed_features/v4.py:576`
-- block 127: `__PINS__`
+- block 109: `caller:fixed_features/derived_common.py:837`
+- block 110: `caller:fixed_features/derived_common.py:1029`
+- block 111: `caller:fixed_features/keypoints.py:52`
+- block 112: `caller:fixed_features/keypoints.py:804`
+- block 113: `caller:fixed_features/local_difference.py:189`
+- block 114: `caller:fixed_features/local_difference.py:332`
+- block 115: `caller:fixed_features/local_difference.py:541`
+- block 116: `caller:fixed_features/observation_2d.py:9`
+- block 117: `caller:fixed_features/observation_2d.py:297`
+- block 118: `caller:fixed_features/observation_2d.py:357`
+- block 119: `caller:fixed_features/peak_lens.py:1`
+- block 120: `caller:fixed_features/peak_lens.py:32`
+- block 121: `caller:fixed_features/peak_lens.py:97`
+- block 122: `caller:fixed_features/v2.py:6`
+- block 123: `caller:fixed_features/v2.py:136`
+- block 124: `caller:fixed_features/v2.py:275`
+- block 125: `caller:fixed_features/v4.py:15`
+- block 126: `caller:fixed_features/v4.py:514`
+- block 127: `caller:fixed_features/v4.py:575`
+- block 128: `__PINS__`
 
 ### `contours_ownership/__init__.py:1-0`
 
@@ -155,7 +156,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `contours_ownership/chain_flanks.py:1-650`
+### `contours_ownership/chain_flanks.py:1-664`
 
 ```python
 """perception/chain_flanks.py -- [Slice 2] Per-member flank fields on chains.
@@ -230,7 +231,11 @@ def _tb_cache_key(lum_plane: np.ndarray, image_shape: Tuple[int, int],
     arr = np.asarray(lum_plane)
     import hashlib as _hashlib
     digest = _hashlib.blake2b(arr.tobytes(), digest_size=16).digest()
-    return ((arr.shape, arr.dtype.str, float(wavelength_px)), digest)
+    # [A1/CO-R4] image_shape keys the cache too: _tb_bank builds the
+    # Gabor bank from _front_end_scale(image_shape), so identical
+    # plane bytes under a different declared shape must not collide.
+    return ((arr.shape, arr.dtype.str, float(wavelength_px),
+             tuple(image_shape)), digest)
 
 # perpendicular offset as a multiple of the median wavelength. Using the
 # wavelength keeps the flank separation matched to the contour's own scale
@@ -480,6 +485,7 @@ def texture_flank_evidence(det: Any,
                            median_wavelength: Optional[float],
                            channels: Optional[Dict[str, Any]],
                            image_shape: Optional[Tuple[int, int]] = None,
+                           _lum_plane: Any = None,
                            ) -> Optional[Dict[str, Any]]:
     """Per-member (orientation, scale) divergence across a chain, or None when unmeasurable.
 
@@ -514,9 +520,18 @@ def texture_flank_evidence(det: Any,
         return None
     if not channels or "lum" not in channels:
         return None
-    lum = np.asarray(channels["lum"], dtype=np.float64)
-    if lum.ndim != 2 or lum.size == 0 or not np.all(np.isfinite(lum)):
-        return None
+    # [A6/FF-13] _lum_plane: caller-validated plane (finite-checked
+    # ONCE per frame by TextureBoundaryLens._step_field) -- skips the
+    # per-chain full-plane asarray+isfinite that used to repeat for
+    # every chain det.  Default path is unchanged.
+    if _lum_plane is not None:
+        lum = np.asarray(_lum_plane, dtype=np.float64)
+        if lum.ndim != 2 or lum.size == 0:
+            return None
+    else:
+        lum = np.asarray(channels["lum"], dtype=np.float64)
+        if lum.ndim != 2 or lum.size == 0 or not np.all(np.isfinite(lum)):
+            return None
     shape = (int(image_shape[0]), int(image_shape[1])) if image_shape else lum.shape
     from contours_ownership.chain_polylines import chain_polyline_for_detection
     g = chain_polyline_for_detection(det, anchor_positions, min_points=2)

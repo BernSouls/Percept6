@@ -493,13 +493,19 @@ READOUT_TEMPERATURE: Dict[str, float] = {
 STRUCTURE_SYM_SLOTS: Tuple[int, ...] = (0, 3, 4)
 ```
 
-### `fixed_features/filters.py:209-209` — const `BT709_Y`
+### `contracts/registries.py:35-35` — const `ABSENT`
+
+```python
+ABSENT: float = -1.0e9
+```
+
+### `fixed_features/filters.py:259-259` — const `BT709_Y`
 
 ```python
 BT709_Y = np.array([0.2126, 0.7152, 0.0722], dtype=np.float64)
 ```
 
-### `fixed_features/filters.py:185-189` — const `M_srgb_to_xyz`
+### `fixed_features/filters.py:235-239` — const `M_srgb_to_xyz`
 
 ```python
 M_srgb_to_xyz = np.array([
@@ -509,7 +515,7 @@ M_srgb_to_xyz = np.array([
 ], dtype=np.float64)
 ```
 
-### `fixed_features/filters.py:252-327` — def `compute_opponent_retinex`
+### `fixed_features/filters.py:302-377` — def `compute_opponent_retinex`
 
 ```python
 def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0) -> dict:
@@ -524,7 +530,7 @@ def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0)
         _z = np.zeros(arr.shape[:2], dtype=np.float64)
         return {"lum_comp": _z, "rg_comp": _z.copy(), "by_comp": _z.copy(),
                 "sat_norm": _z.copy(), "hue": _z.copy()}
-    if arr.dtype == np.uint8 or np.issubdtype(arr.dtype, np.integer) or float(arr.max()) > 1.5:
+    if arr.dtype == np.uint8 or np.issubdtype(arr.dtype, np.integer) or _max_gt_1p5(arr):
         rgb_float = arr.astype(np.float64) / 255.0
     else:
         rgb_float = arr.astype(np.float64)
@@ -590,7 +596,7 @@ def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0)
     }
 ```
 
-### `fixed_features/filters.py:212-249` — def `linear_grey`
+### `fixed_features/filters.py:262-299` — def `linear_grey`
 
 ```python
 def linear_grey(rgb: np.ndarray) -> np.ndarray:
@@ -605,7 +611,7 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
         a = a.astype(np.float64) / 255.0
     else:
         a = a.astype(np.float64)
-        if a.size and float(np.max(a)) > 1.5:
+        if _max_gt_1p5(a):
             a = a / 255.0
     a = np.clip(a, 0.0, 1.0)
     if a.ndim == 3 and a.shape[-1] >= 3:
@@ -633,7 +639,7 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
     return np.asarray(y, dtype=np.float32)
 ```
 
-### `fixed_features/filters.py:197-199` — def `srgb_to_linear`
+### `fixed_features/filters.py:247-249` — def `srgb_to_linear`
 
 ```python
 def srgb_to_linear(c: np.ndarray) -> np.ndarray:
@@ -1499,7 +1505,7 @@ from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
 import numpy as np
-from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
+from scipy.ndimage import gaussian_filter, map_coordinates
 
 from channels_placemap.placemap_v2_precompute import _rgb_to_lab
 from contours_ownership.chain_flanks import planes_from_rgb
@@ -1518,7 +1524,7 @@ CAUSE_NAMES: Dict[int, str] = {
     CAUSE_LUMINANCE_ONLY: "luminance_only",
 ```
 
-### caller `consensus/consensus.py:661-689` (references `_rgb_to_lab`)
+### caller `consensus/consensus.py:715-743` (references `_rgb_to_lab`)
 
 ```python
     unverifiable at the border ([Phase B/Addendum-6]); when None
@@ -1654,16 +1660,16 @@ def scene(seed):
     for _ in range(14):
 ```
 
-### caller `figure/figure.py:90-118` (references `_rgb_to_lab`)
+### caller `figure/figure.py:89-117` (references `_rgb_to_lab`)
 
 ```python
+``place_capture_rate`` only *reports* how many sampled places fall
 inside the figure.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Sequence, Tuple
-import warnings
 
 import numpy as np
 from scipy.ndimage import (binary_closing, binary_dilation,
@@ -1688,7 +1694,7 @@ _CAUSE_W = {
 @dataclass(frozen=True)
 ```
 
-### caller `figure/figure.py:818-846` (references `_rgb_to_lab`)
+### caller `figure/figure.py:852-880` (references `_rgb_to_lab`)
 
 ```python
             0.0)
@@ -1722,7 +1728,7 @@ def _lab_of(image) -> Optional[np.ndarray]:
 def _norm01_lum(a) -> Optional[np.ndarray]:
 ```
 
-### caller `figure/figure.py:886-914` (references `_rgb_to_lab`)
+### caller `figure/figure.py:920-948` (references `_rgb_to_lab`)
 
 ```python
     ``enclosure``: optional precomputed [0,1] dense enclosure map

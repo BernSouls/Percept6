@@ -1,4 +1,4 @@
-### `fixed_features/observation_2d.py:1-1619`
+### `fixed_features/observation_2d.py:1-1735`
 
 ```python
 """Image observation, receptive-field responses and measured anchors."""
@@ -29,7 +29,7 @@ from contours_ownership.contour_structure import (  # noqa: F401
     _front_end_scale,
     _local_edge_at,
 )
-from fixed_features.filters import GaborBank, _conv2d, color_constancy, color_contrast, compute_opponent_retinex, compute_responses, luminance_adapt, opponent_channels, split_on_off
+from fixed_features.filters import GaborBank, _conv2d, _max_gt_1p5, color_constancy, color_contrast, compute_opponent_retinex, compute_responses, luminance_adapt, opponent_channels, split_on_off
 from fixed_features.rich import _B1_SLOT_WEIGHTS_BY_CLASS, b1_region_signature, b1_register, b4_register, compute_responses_b1
 
 def _window_mean(arr: Any, y0: int, y1: int, x0: int, x1: int) -> Optional[float]:
@@ -257,6 +257,35 @@ def _polyline_shape_invariants(pts, is_closed: bool) -> Dict[str, float]:
     }
 
 
+def _boundary_sample_xy(r: Dict[str, Any], h: int, w: int) -> Tuple[int, int]:
+    """[A4/FF-6] Per-pixel sample point for gabor_simple/gabor_phase.
+
+    Boundary regions sample at the contour's ARC-LENGTH MIDPOINT
+    (FIX-6/FF-14.2): for a curved or closed contour the centroid can
+    sit off-contour entirely (a ring's centre is background), so a
+    centroid read describes the hole, not the contour.  Everything
+    else falls back to the clipped centroid pixel.  Shared by the
+    rich and rich=False paths so both read the same point."""
+    sx = int(np.clip(round(float(r["centroid"][0])), 0, w - 1))
+    sy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
+    if r.get("is_boundary", False):
+        poly = r.get("boundary_polyline") or []
+        if len(poly) >= 2:
+            segs = [math.hypot(float(poly[k + 1][0]) - float(poly[k][0]),
+                               float(poly[k + 1][1]) - float(poly[k][1]))
+                    for k in range(len(poly) - 1)]
+            tot = sum(segs)
+            if tot > 1e-9:
+                acc = 0.0
+                for k, sl in enumerate(segs):
+                    if acc + sl >= 0.5 * tot:
+                        sx = int(np.clip(round(float(poly[k][0])), 0, w - 1))
+                        sy = int(np.clip(round(float(poly[k][1])), 0, h - 1))
+                        break
+                    acc += sl
+    return sx, sy
+
+
 def content_window_at(
     image: Any,
     x: float,
@@ -310,7 +339,8 @@ def content_window_at(
     return (y0, y1, x0, x1)
 
 
-def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]] = None
+def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]] = None,
+                            energy_map: Any = None
                             ) -> List[Dict[str, Any]]:
     """[M57 / 3.10] THE POINTS THE ON/OFF AND TEXTURE POPULATIONS ARE MEASURED AT.
 
@@ -354,7 +384,18 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
         _sep = float(getattr(P, "CONTENT_KEYPOINT_SEP_PX", 8.0)) * fe
         _cap = int(getattr(P, "CONTENT_NODE_MAX_PER_KIND", 120))
         _kept: List[Tuple[float, float]] = []
-        for kp in sorted(_kp_detect(image), key=lambda q: -float(q.resp)):
+        # [B5/FF-12] per-kind resp normalization before thinning (the
+        # _nms defect repeated here: raw resp units differ by kind,
+        # so blobs hogged the greedy material quota).
+        _kps = _kp_detect(image)
+        _kmax: Dict[str, float] = {}
+        for _q in _kps:
+            _kmax[_q.kind] = max(_kmax.get(_q.kind, 0.0),
+                                 abs(float(_q.resp)))
+        def _kp_key(q):
+            _m = _kmax.get(q.kind, 0.0)
+            return -(float(q.resp) / _m) if _m > 0.0 else 0.0
+        for kp in sorted(_kps, key=_kp_key):
             if any(abs(float(kp.x) - a) <= _sep and abs(float(kp.y) - b) <= _sep
                    for a, b in _kept):
                 continue
@@ -369,6 +410,21 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
         pass
 
     # ---- 2. chain flanks ----------------------------------------------------
+    # [B5/FF-12] the bank wavelength: median of the Gabor ladder
+    # (the same geomspace fallback sfs_for_observation replicates).
+    # c_info dicts carry NO per-chain wavelength/scale key.
+    _bank_wl = 8.0
+    try:
+        from contours_ownership import contour_field as _cf
+        _fe_bank = float(_cf.front_end_scale(h, w))
+        _sfs = np.geomspace(_cf._GABOR_SF_MIN / max(_fe_bank, 1e-6),
+                            _cf._GABOR_SF_MAX / max(_fe_bank, 1e-6),
+                            int(_cf._GABOR_N_SF))
+        _wl = float(np.median(1.0 / np.maximum(_sfs, 1e-9)))
+        if math.isfinite(_wl) and _wl > 0.0:
+            _bank_wl = _wl
+    except (AttributeError, TypeError, ValueError):  # [C2/FF-21] bank-ladder reads
+        pass
     if contours:
         for c_info in contours:
             poly = c_info.get("polyline") or ()
@@ -384,7 +440,17 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
             if norm <= 1e-9:
                 continue
             nx, ny = -ty / norm, tx / norm
-            rad = float(c_info.get("radius_px", 8.0) or 8.0)
+            # [B5/FF-12] c_info carries {polyline, theta_profile,
+            # strength_profile, length, is_closed} ONLY -- the old
+            # reads of "radius_px"/"major_axis_angle" never existed,
+            # so .get defaults silently pinned scale=8.0 and
+            # theta=0.0 on EVERY chain_flank point.  Scale is the
+            # bank wavelength (above); theta is the chain tangent
+            # at the midpoint vertex (theta_profile is per-vertex,
+            # aligned with polyline).
+            rad = _bank_wl
+            _th = c_info.get("theta_profile") or ()
+            _theta = float(_th[mid]) if mid < len(_th) else 0.0
             off = max(float(P.TEXTURE_MIN_WINDOW) * fe,
                       float(getattr(P, "PERPENDICULAR_SCALE", 1.0)) * rad * 0.25)
             for sgn in (1.0, -1.0):
@@ -393,8 +459,7 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
                 if not (1 <= px <= w - 2 and 1 <= py <= h - 2):
                     continue
                 pts.append(dict(kind="chain_flank", xy=(px, py),
-                                scale=float(rad), theta=float(c_info.get(
-                                    "major_axis_angle", 0.0) or 0.0),
+                                scale=float(rad), theta=float(_theta),
                                 radius_px=off))
 
     # ---- 3. dense nodes: content-driven seeding, NO LATTICE ------------------
@@ -414,7 +479,11 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
     # peaks, and an empty region emits none because there is no peak there.  Two bounds remain and
     # both are safety, not structure: `CONTENT_NODE_MAX_PER_KIND` caps a frame, and
     # `CONTENT_NODE_MIN_SEP_PX` keeps two seeds from being the same sample twice.
-    energy = _local_energy_map(image)
+    # [A6/FF-13] energy_map supplied by the caller (computed ONCE
+    # per from_image on corrected_rgb) -- previously this ran the
+    # 60-conv V1 bank, and the rich window loop then ran it AGAIN on
+    # the identical plane.
+    energy = energy_map if energy_map is not None else _local_energy_map(image)
     if energy is not None and energy.size:
         frac = float(getattr(P, "CONTENT_CELL_ENERGY_FRAC", 0.30))
         # "NO CONTENT" IS A PROPERTY OF THE FRAME'S OWN DISTRIBUTION, not of a global maximum --
@@ -477,7 +546,7 @@ def _local_energy_map(image: Any) -> Optional[np.ndarray]:
             a2 = arr
             if a2.dtype == np.uint8 or np.issubdtype(a2.dtype, np.integer):
                 a2 = a2.astype(np.float32) / 255.0
-            elif a2.size and float(a2.max()) > 1.5:
+            elif a2.size and _max_gt_1p5(a2):
                 a2 = a2.astype(np.float32) / 255.0
             from fixed_features.filters import luminance_adapt
             lum = luminance_adapt(a2.astype(np.float32, copy=False))
@@ -971,6 +1040,35 @@ class Observation2D:
         responses: ``get_gabor_responses`` returns None for them.
         """
         h, w = raw_image.shape[:2]
+        # [D5/FF-14.3] The canonical uint8 frame, captured BEFORE the
+        # float normalisation below rebinds raw_image: build.py's
+        # keypoint layer reads obs.image_u8 when present (and the
+        # builder's own float `image` argument otherwise, which need
+        # not be the frame this observation was built from).
+        # Integer inputs are already 0..255; float inputs follow
+        # linear_grey's convention ([0,1] scaled up, >1.5 read as
+        # 0..255).  Region-built observations (from_regions) carry no
+        # image and keep the attribute ABSENT, so hasattr stays the
+        # correct discriminator there.
+        _a8 = np.asarray(raw_image)
+        if _a8.dtype == np.uint8:
+            _image_u8 = _a8.copy()
+        elif np.issubdtype(_a8.dtype, np.integer):
+            _image_u8 = np.clip(_a8, 0, 255).astype(np.uint8)
+        else:
+            _f8 = _a8.astype(np.float64)
+            #: [R1] finite-safe scale decision: np.max propagates NaN
+            #: (NaN > 1.5 is False), which silently skipped the /255
+            #: scaling and then warned on the cast -- the exact bug
+            #: A7 removed elsewhere.  Judge scale from finite values
+            #: only; scrub non-finite before clip/cast.
+            _fin8 = _f8[np.isfinite(_f8)]
+            if _fin8.size and float(np.max(_fin8)) > 1.5:
+                _f8 = _f8 / 255.0
+            _image_u8 = np.clip(
+                np.rint(np.nan_to_num(_f8, nan=0.0, posinf=255.0,
+                                      neginf=0.0) * 255.0),
+                0, 255).astype(np.uint8)
         # [U30 D5a] The contract, in its exact form: INTEGER/8-integer
         # input images are normalised to float32 in [0, 1] exactly the way
         # opponent_channels and illuminant_estimate do it (/255). Float
@@ -1120,7 +1218,16 @@ class Observation2D:
         # a coarse content partition, WITH NO NODE WHERE THERE IS NO ENERGY.  Each node carries
         # the window its own content measured (`content_window_at`), and the populations below
         # are measured on that window and weighted toward the node's own sub-pixel position.
-        content_nodes = content_anchored_points(corrected_rgb, contours)
+        # [A6/FF-13] ONE summed-energy bank on corrected_rgb per
+        # from_image, shared by content_anchored_points, the rich
+        # window loop and the rich=False sampling loop below.
+        # (Reusing complex_.sum instead would NOT be bit-identical:
+        # complex_ ran on the RAW luminance, this map on the
+        # colour-corrected plane -- equal only at exactly neutral
+        # illuminant, so the exact-once sharing is used.)
+        _energy_corr = _local_energy_map(corrected_rgb)
+        content_nodes = content_anchored_points(
+            corrected_rgb, contours, energy_map=_energy_corr)
         hypercolumn_regions: List[Dict[str, Any]] = []
         for _p in content_nodes:
             _y0, _y1, _x0, _x1 = _p["window"]
@@ -1223,7 +1330,6 @@ class Observation2D:
             # corrected_rgb every content_window_at below reads); the
             # per-node radius probe reuses it instead of recomputing
             # the bank per region.
-            _energy_corr = _local_energy_map(corrected_rgb)
             for r in all_regions:
                 # [M57 / 3.10] THE WINDOW IS THE NODE'S OWN MEASUREMENT, NOT A CONSTANT BOX.
                 # A content node carries the window its own multi-scale energy measured
@@ -1262,24 +1368,13 @@ class Observation2D:
                 # or closed contour the centroid can sit off-contour
                 # entirely (a ring's centre is background), so the old
                 # (cy, cx) read described the hole, not the contour.
-                _sx, _sy = cx, cy
-                if r.get("is_boundary", False):
-                    _poly = r.get("boundary_polyline") or []
-                    if len(_poly) >= 2:
-                        _segs = [math.hypot(
-                            float(_poly[k + 1][0]) - float(_poly[k][0]),
-                            float(_poly[k + 1][1]) - float(_poly[k][1]))
-                            for k in range(len(_poly) - 1)]
-                        _tot = sum(_segs)
-                        if _tot > 1e-9:
-                            _acc = 0.0
-                            for _k, _sl in enumerate(_segs):
-                                if _acc + _sl >= 0.5 * _tot:
-                                    _sx = int(np.clip(round(float(_poly[_k][0])), 0, w - 1))
-                                    _sy = int(np.clip(round(float(_poly[_k][1])), 0, h - 1))
-                                    break
-                                _acc += _sl
-                r["gabor_simple"] = simple[:, :, :, _sy, _sx].copy()
+                # [A4/FF-6] shared midpoint sampler; simple cells are
+                # the LUMINANCE planes (simple_lum), not the
+                # chromatically merged `simple` (rebound under
+                # CHROMATIC_ORIENTED_BANK -- rg/by must not leak
+                # into the ON/OFF simple store).
+                _sx, _sy = _boundary_sample_xy(r, h, w)
+                r["gabor_simple"] = (simple_lum if simple_lum is not None else simple)[:, :, :, _sy, _sx].copy()
                 r["gabor_phase"] = phase[:, :, _sy, _sx].copy()
                 r["gabor_complex_pooled"] = complex_pooled[:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
                 r["gabor_complex_on"] = _on_resp["complex"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
@@ -1323,8 +1418,15 @@ class Observation2D:
                     float(retinex_res["sat_norm"][cy, cx]),
                     float(retinex_res["hue"][cy, cx]),
                 )
+                # [A7/FF-22a] hue (slot 4) PRESERVES the circular-mean
+                # abstention: _ret[4] is None for achromatic windows,
+                # and the point fallback would fabricate atan2(noise)
+                # hue.  Slots 0-3 keep the point fallback (consumers
+                # require floats there -- see base._run_color).
                 r["opponent_retinex"] = tuple(
-                    _ret_point[_k] if _ret[_k] is None else float(_ret[_k])
+                    (None if _ret[4] is None else float(_ret[4])) if _k == 4
+                    else (_ret_point[_k] if _ret[_k] is None
+                          else float(_ret[_k]))
                     for _k in range(5))
                 _corr = [
                     _window_mean(corrected_opp[..., _k], y0, y1, x0, x1)
@@ -1430,8 +1532,15 @@ class Observation2D:
                     float(retinex_res["sat_norm"][cy, cx]),
                     float(retinex_res["hue"][cy, cx]),
                 )
+                # [A7/FF-22a] hue (slot 4) PRESERVES the circular-mean
+                # abstention: _ret[4] is None for achromatic windows,
+                # and the point fallback would fabricate atan2(noise)
+                # hue.  Slots 0-3 keep the point fallback (consumers
+                # require floats there -- see base._run_color).
                 r["opponent_retinex"] = tuple(
-                    _ret_point[_k] if _ret[_k] is None else float(_ret[_k])
+                    (None if _ret[4] is None else float(_ret[4])) if _k == 4
+                    else (_ret_point[_k] if _ret[_k] is None
+                          else float(_ret[_k]))
                     for _k in range(5))
 
         # [M60 / AUDIT A2] LIGHTWEIGHT PER-ANCHOR QUADRATURE ON rich=False.
@@ -1452,24 +1561,30 @@ class Observation2D:
             # simple_lum is (n_theta, n_sf, 2, H, W); complex_/phase are
             # (n_theta, n_sf, H, W).
             _n_theta, _n_sf = complex_.shape[0], complex_.shape[1]
+            # [A6/FF-13] _energy_corr is the shared map computed
+            # above (no second bank here).
+            # [A4/FF-6] SAME sampling/windowing as the rich path:
+            # arc-length midpoint for boundary regions (not the
+            # off-contour centroid of a ring) and content_window_at /
+            # the node's own content_window -- the fixed
+            # min(max(8, radius), 32) box is gone.
             for r in all_regions:
                 if "gabor_simple" in r:
                     continue
-                _cx = int(round(clamp(r["centroid"][0], 0, w - 1)))
-                _cy = int(round(clamp(r["centroid"][1], 0, h - 1)))
-                # [Audit] same honouring as the rich path: the node's
-                # own content window when present, fixed box otherwise.
                 _cw = r.get("content_window")
                 if _cw is not None:
                     _y0, _y1, _x0, _x1 = (int(_cw[0]), int(_cw[1]),
                                           int(_cw[2]), int(_cw[3]))
                 else:
-                    _win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
-                    _y0, _y1 = max(0, _cy - _win), min(h, _cy + _win + 1)
-                    _x0, _x1 = max(0, _cx - _win), min(w, _cx + _win + 1)
+                    _y0, _y1, _x0, _x1 = content_window_at(
+                        corrected_rgb, float(r["centroid"][0]),
+                        float(r["centroid"][1]), float(r["radius_px"]),
+                        is_boundary=bool(r.get("is_boundary", False)),
+                        energy_map=_energy_corr)
                 _slice = complex_[:, :, _y0:_y1, _x0:_x1]
-                r["gabor_simple"] = simple_lum[:, :, :, _cy, _cx].copy()
-                r["gabor_phase"] = phase[:, :, _cy, _cx].copy()
+                _sx, _sy = _boundary_sample_xy(r, h, w)
+                r["gabor_simple"] = simple_lum[:, :, :, _sy, _sx].copy()
+                r["gabor_phase"] = phase[:, :, _sy, _sx].copy()
                 r["gabor_complex"] = (
                     _slice.mean(axis=(2, 3)).astype(np.float32)
                     if _slice.size > 0
@@ -1496,6 +1611,7 @@ class Observation2D:
 
         obj = cls(all_regions, (h, w), contours=contours)
         obj._raw_image = raw_image
+        obj.image_u8 = _image_u8  # [D5/FF-14.3] canonical uint8 frame
         # [M60 / AUDIT A1] The V1 triple travels WITH the observation.
         #
         # The module-level `_V1_RESPONSE_CACHE` is a one-entry dict that clears
@@ -1623,7 +1739,7 @@ def _bilinear_resize(img, nh, nw):
 
 ```
 
-### `fixed_features/peak_lens.py:1-129`
+### `fixed_features/peak_lens.py:1-148`
 
 ```python
 """V1 peak lens. Owns the contour-field cache and emits CONTOUR_PEAK only.
@@ -1645,15 +1761,26 @@ from contours_ownership.contour_peak import peaks_to_contour_peak_detections
 from fixed_features.derived_base import HigherLens
 
 
-def _field_key(lum: np.ndarray) -> Tuple:
+def _field_key(lum: np.ndarray, v1_triple: Any = None) -> Tuple:
     """(shape, content hash, parameter fingerprint) for the field cache.
 
     [BUG-03 / A6] The observation-attached cache must not hand a grayscale run
     the field built from a colour run (or vice versa), so the key folds in the
     exact input luminance, not just observation identity.
+    [A7/FF-22a] the V1 triple joins the key (identity + shapes): the
+    field keeps the triple's chromatic max-combine, so a cache built
+    from a luminance-only triple must not serve a chromatic-triple
+    caller (or vice versa) on the same luminance bytes.
     """
     h = hashlib.blake2b(np.ascontiguousarray(lum).tobytes(), digest_size=16).digest()
-    return (lum.shape, h, field_fingerprint())
+    _tfp = None
+    if v1_triple is not None:
+        try:
+            _tfp = (id(v1_triple),
+                    tuple(np.asarray(_t).shape for _t in v1_triple))
+        except (TypeError, AttributeError, ValueError):  # [C2/FF-21] shape reads on the triple
+            _tfp = (id(v1_triple), None)
+    return (lum.shape, h, field_fingerprint(), _tfp)
 
 
 def sfs_for_observation(observation: Any,
@@ -1700,12 +1827,20 @@ def field_for_observation(observation: Any, luminance: Any = None) -> Optional[D
     lum = None
     if luminance is not None:
         arr = np.asarray(luminance)
+        # [A7/FF-22a] uint8 frames scale to [0, 1] HERE, once: the
+        # 2-D path below used to astype(float32) the raw 0..255
+        # values (a differently-scaled field), and float [0, 1]
+        # arrays are NOT touched (no max-based guessing).
+        if arr.dtype == np.uint8:
+            arr = arr.astype(np.float32) / 255.0
         if arr.ndim == 3:
             from fixed_features.filters import luminance_adapt, opponent_channels
             arr = luminance_adapt(opponent_channels(arr.astype(np.float32))[..., 0])
         if arr.ndim == 2:
             lum = arr.astype(np.float32, copy=False)
-    key = _field_key(lum) if lum is not None else None
+    _triple_pre = getattr(observation, "_v1_triple", None) \
+        if observation is not None else None
+    key = _field_key(lum, _triple_pre) if lum is not None else None
     if cached is not None:
         cached_key = getattr(observation, "_contour_field_cache_key", None)
         # No key available (no luminance): trust the observation-scoped cache.
@@ -1758,10 +1893,11 @@ class PeakLens(HigherLens):
 
 ```
 
-### `fixed_features/recipe.py:1-33`
+### `fixed_features/recipe.py:1-64`
 
 ```python
 """Default switches for the graph writer, shared across image entry points."""
+import os
 
 GRAPH_RECIPE = {
     "FE_KEYPOINTS": True,
@@ -1776,16 +1912,46 @@ RECIPE_KEYPOINT_CLASS = "wide"
 _RECIPE_COOKED = False
 
 
-def apply_recipe() -> None:
-    """Set and register perception defaults, without setting matcher flags."""
+def _text_init_default(name: str):
+    """The value contracts._text assigned at import -- anything else
+    present at first ensure_recipe() time is an explicit harness
+    override.  [R3] Read from _text's import-time snapshot
+    (_INIT_FLAG_VALUES) when available: the env pattern is not
+    uniform (default-True flags and float flags exist), so
+    re-deriving from os.environ guesses wrong on such keys.  The env
+    recomputation remains only as a fallback for names the snapshot
+    does not carry (non-bool flags)."""
+    import contracts._text as P
+    snap = getattr(P, "_INIT_FLAG_VALUES", None)
+    if snap is not None and name in snap:
+        return snap[name]
+    if name == "FE_SUBPIXEL_PEAK_POS":
+        return False
+    return os.environ.get(name, "0") != "0"
+
+
+def apply_recipe(force: bool = True) -> None:
+    """Set and register perception defaults, without setting matcher flags.
+
+    [A3] force=False (the ensure_recipe path) preserves any recipe key
+    a harness explicitly overrode before the first ensure: key_for()
+    calls ensure_recipe(), which previously clobbered such overrides
+    silently whenever _RECIPE_COOKED was still False."""
     import contracts._text as P
     import contracts.keypoint_classes as KPC
 
     global _RECIPE_COOKED
     for name, value in (GRAPH_RECIPE | RECIPE_EXTRA).items():
+        if not force and getattr(P, name, None) != _text_init_default(name):
+            continue
         setattr(P, name, value)
-    KPC.unregister()
-    KPC.register(RECIPE_KEYPOINT_CLASS)
+    #: [R3] force=False must not clobber an explicit KPC variant
+    #: registration: once any variant (key != "population") is in
+    #: REGISTRATIONS the harness owns that choice.  Population install
+    #: is orthogonal and idempotent, so it always runs.
+    if force or not any(k != "population" for k in KPC.REGISTRATIONS):
+        KPC.unregister()
+        KPC.register(RECIPE_KEYPOINT_CLASS)
     KPC.register_population()
     _RECIPE_COOKED = True
 
@@ -1793,6 +1959,6 @@ def apply_recipe() -> None:
 def ensure_recipe() -> None:
     """Initialize once; do not overwrite a harness's subsequent overrides."""
     if not _RECIPE_COOKED:
-        apply_recipe()
+        apply_recipe(force=False)
 
 ```

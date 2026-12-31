@@ -1,4 +1,4 @@
-### `fixed_features/v2.py:1-2414`
+### `fixed_features/v2.py:1-2525`
 
 ```python
 """fixed_features/v2.py -- extracted from derived.py
@@ -15,7 +15,11 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import contracts._text as P
 
 import fixed_features._anchors as _anchors
-_LENS_ANCHOR_RES = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "LENS_ANCHOR_RESOLUTION", False))
+def _lens_anchor_res() -> bool:
+    # [A3] live read: settings_digest() hashes P live, so an
+    # import-time snapshot desynced behaviour from the digest
+    # whenever a harness flipped the flag at runtime.
+    return bool(getattr(P, "LENS_ANCHOR_RESOLUTION", False))
 from contours_ownership.ownership import ownership_signed
 from contracts.place_key import salted_sig_hash
 from contracts.hashing import _detection_sort_key, _node_signature_hash, clamp, serialize_tuple, serialize_value
@@ -35,6 +39,13 @@ from fixed_features.derived_base import (  # noqa: F401
 # the SAME declaration of every quantity: its unit, its span, its level count
 # and its quantiser. core.registries.POPULATION_SLOTS is that table.
 _JUNCTION_SPEC = {s.name: s for s in POPULATION_SLOTS["JUNCTION"]}
+
+#: [D1/CO-R1] Presence-strength scale of the grazing-tangency T tier
+#: (topo 7): a stem that hugs the through bar is a real T geometrically,
+#: but its contact is ill-localised along the bar, so it emits at half
+#: the arm-count presence of a clean T. Tier membership is machine-
+#: readable in the topo slot (7 within the declared [0, 8) range).
+_GRAZING_T_Z_SCALE = 0.5
 _TEXTURE_BOUNDARY_SPEC = {
     s.name: s for s in POPULATION_SLOTS["TEXTURE_BOUNDARY"]}
 #: [M57 / B3.3] the COLOUR role's unit table: the same eight slots, the same units, so the
@@ -308,19 +319,47 @@ class BorderOwnershipLens(HigherLens):
             #: tanh of a zero turn) has NO owner side -- emit the zero
             #: vector, never a full-strength +normal.  _q_signed(0)
             #: decodes to +0.125/component (8-bin centres cannot hit
-            #: exact 0); strength=|signed|=0 weights it to nothing in
-            #: _graph_flags and projections stay below the 0.15 gates.
+            #: exact 0).  [B3/FF-8] slots 4/5 carry ABSENT here
+            #: (structural abstention); the graded axes carry None.
+            # [B3/FF-8] signed == 0.0 -> ABSENT owner vector (slots
+            # 4/5): there is NO owner side, and the legacy (0,0)
+            # quantised to bin 4/4 (a +45 deg decode of +0.125 per
+            # component) whose only silence mechanism was the
+            # strength==|signed|==0.0 weight.  ABSENT makes the
+            # abstention structural in the signature itself.
             _sgn = (0.0 if signed == 0.0
                     else (1.0 if signed > 0 else -1.0))
             # [B5] the bins are quantise()d through the class' unit table and
             # the graded population carries the SAME six continuous values,
             # so lookup key and population name one measurement set --
             # including the owner vector the population used to drop.
-            # Guard: signed == 0.0 keeps slots[3] (the strength bin) at 0.0,
-            # because strength stays |signed|-based; the calibrated
-            # owner_prob routes to z only (below), never into slot 3.
+            # [B3/CO-R2] CHOICE: slot 3 (strength bin) and the graded
+            # strength value both read _z_conf -- the ENCLOSURE-GATED
+            # calibrated confidence (owner_prob when |enclosure| >
+            # _BO_ENCLOSURE_EPS and finite, else |signed|).  r["strength"]
+            # is |signed| (fragment_ownership:865), so the ungated
+            # reading is unchanged; the gated reading now agrees with
+            # detection z instead of leaving the calibration z-only.
+            # NEVER raw owner_prob into slot 3.
             _owner = (_sgn * float(_nrm[0]), _sgn * float(_nrm[1]))
             _bo_spec = _BORDER_OWNERSHIP_SPEC
+            # [B3/CO-R2] enclosure-gated calibrated confidence, hoisted
+            # BEFORE the slots so slot 3 can bin it.  [B5] owner_prob
+            # (fitted on |enclosure|) when the enclosure cue measured
+            # something; |signed| when it did not (~0 enclosure, where
+            # owner_prob is just sigmoid(intercept), a constant).
+            _enc = abs(float(r.get("enclosure", 0.0)))
+            _op = r.get("owner_prob")
+            # [A7/FF-22a] finite-guard BEFORE any binning/min/max: a NaN
+            # owner_prob falls back to |signed|, never propagates.
+            _z_conf = abs(signed)
+            if _op is not None and _enc > _BO_ENCLOSURE_EPS:
+                try:
+                    _op_f = float(_op)
+                except (TypeError, ValueError):
+                    _op_f = float("nan")
+                if math.isfinite(_op_f):
+                    _z_conf = _op_f
             slots = (
                 float(quantise(_bo_spec["arc"], float(r["arc"]))),
                 float(quantise(_bo_spec["signed_dir"], signed)),
@@ -328,24 +367,22 @@ class BorderOwnershipLens(HigherLens):
                 # fabricated centre bin and never a float(None) crash.
                 float(ABSENT) if _curv is None else float(
                     quantise(_bo_spec["curvature"], float(_curv))),
-                float(quantise(_bo_spec["strength"],
-                               float(r["strength"]))),
-                float(quantise(_bo_spec["owner_nx"], _owner[0])),
-                float(quantise(_bo_spec["owner_ny"], _owner[1])),
+                # [B3/CO-R2] bins the enclosure-gated _z_conf (== |
+                # signed| ungated, so only gated reads move).
+                float(quantise(_bo_spec["strength"], _z_conf)),
+                # [B3/FF-8] ABSENT on signed == 0.0 (see above);
+                # the graded axes carry None below.
+                float(ABSENT) if signed == 0.0 else float(
+                    quantise(_bo_spec["owner_nx"], _owner[0])),
+                float(ABSENT) if signed == 0.0 else float(
+                    quantise(_bo_spec["owner_ny"], _owner[1])),
             )
-            _bo_pop = population_from_values(
-                "BORDER_OWNERSHIP",
-                (float(r["arc"]), signed, _curv,
-                 float(r["strength"]), _owner[0], _owner[1]))
-            # [B5] z is the CALIBRATED confidence: owner_prob (fitted on
-            # |enclosure|) when the enclosure cue actually measured
-            # something; |signed| when it did not (~0 enclosure, where
-            # owner_prob is just sigmoid(intercept), a constant).
-            _enc = abs(float(r.get("enclosure", 0.0)))
-            _op = r.get("owner_prob")
-            _z_conf = (float(_op) if (_op is not None
-                                      and _enc > _BO_ENCLOSURE_EPS)
-                       else abs(signed))
+            # [B3/FF-8] population also abstains on signed == 0.0:
+            # per-slot None (never a manufactured (0,0) vector).
+            _bo_vals = (float(r["arc"]), signed, _curv, _z_conf,
+                        None if signed == 0.0 else _owner[0],
+                        None if signed == 0.0 else _owner[1])
+            _bo_pop = population_from_values("BORDER_OWNERSHIP", _bo_vals)
             rho: Tuple[Tuple[str, Any, int, str], ...] = (
                 ("entity", r["alpha"], 0, "+"),
                 ("vertex", int(r["vertex"]), 0, "+"),
@@ -705,7 +742,7 @@ def _local_continuity_edges(inst_det, anchor_positions, extraction_scale):
             continue
         try:
             theta = float(orientation_theta_radians(det.sigma))
-        except Exception:
+        except (AttributeError, TypeError, ValueError, KeyError):  # [C2/FF-21] slot-read helper
             continue
         if not (math.isfinite(theta) and math.isfinite(float(p[0]))
                 and math.isfinite(float(p[1]))):
@@ -919,7 +956,7 @@ class ContourLens(HigherLens):
                 return False
             pos_src = anchor_positions[a_src]
             pos_other = anchor_positions[a_other]
-            if _LENS_ANCHOR_RES:
+            if _lens_anchor_res():
                 # [M36/AUDIT-C2] `a_src` is an ORIENTATION anchor (a
                 # region id); `bo_by_anchor` is keyed by CONTOUR_PEAK
                 # anchors (1e9 + i), so the direct lookup below is
@@ -1043,6 +1080,11 @@ class ContourLens(HigherLens):
                     (float(anchor_positions[a][0]), float(anchor_positions[a][1]))
                     for a in member_anchors
                 ]
+                # [A7/FF-22a] non-finite geometry abstains to the
+                # uniform-spacing fallback instead of NaN turns.
+                if not all(math.isfinite(_x) and math.isfinite(_y)
+                           for _x, _y in pts):
+                    pts = None
 
             # [GRADED POPULATION] The CONTINUOUS contour measurements, in
             # the order the CONTOUR graded layout declares
@@ -1311,8 +1353,12 @@ def _dlogsf(brighter: Any, darker: Any) -> float:
     DESIGN, so it cannot also be signed. The caller therefore has to pick the
     flanks by luminance (see `_step_field`), not by `lum_diff`'s sign.
     """
-    return math.log(max(float(brighter), _LUM_FLOOR)
-                    / max(float(darker), _LUM_FLOOR))
+    # [B8/FF-22b] log2 (OCTAVES), not natural log: the dlogsf slot
+    # family is octave-denominated (texture path's _compute_subbin is
+    # log2; _TB_DLOGSF_FLOOR is "a quarter of an octave"), so ln fed
+    # the colour slot values 0.693x the registered unit.
+    return math.log2(max(float(brighter), _LUM_FLOOR)
+                     / max(float(darker), _LUM_FLOOR))
 
 
 def _canonical_tolerances(step_c: Any, step_k: Any) -> Tuple[float, float]:
@@ -1383,7 +1429,9 @@ def junction_family(topo: int, n_arms: int) -> str:
     Corner  exactly two boundary arms meet at a non-collinear angle
             (the boundary turns; nothing continues through)
     T       exactly three arms meet and one PAIR is collinear: one
-            boundary continues through, a third terminates against it
+            boundary continues through, a third terminates against it.
+            Topo 7 is the grazing tier of the same family (the stem
+            hugs the through bar; emitted at reduced presence).
     Y       exactly three arms meet, no pair collinear, every gap
             <= pi: three boundary segments meet at a common point
     ======  ==========================================================
@@ -1399,6 +1447,8 @@ def junction_family(topo: int, n_arms: int) -> str:
         return "Corner"
     if n_arms == 3 and t == 2:
         return "T"
+    if n_arms == 3 and t == 7:
+        return "T"  # [D1/CO-R1] grazing-tangency tier (half presence)
     if n_arms == 3 and t == 3:
         return "Y"
     return JUNCTION_RESIDUAL_KIND
@@ -1793,6 +1843,21 @@ class JunctionLens(HigherLens):
             concept_graph, orient_dets, det_to_nid, anchor_positions,
             junction_radius, grid
         )
+        # [B2/FF-7] geometric continuity fallback: build_graph mints
+        # no ORIENTATION_CONTINUITY edges, so the collector above
+        # returns all-empty and arm support starved (the same gap
+        # FIX-5 closed for ContourLens).  Derive neighbours from the
+        # local geometric continuity pairs, radius-filtered.
+        if not any(CONTINUITY_NBR.values()):
+            for _i, _j in _local_continuity_edges(
+                    orient_dets, anchor_positions, extraction_scale):
+                _pi = anchor_positions.get(orient_dets[_i].alpha)
+                _pj = anchor_positions.get(orient_dets[_j].alpha)
+                if (not _pi or not _pj or len(_pi) < 2 or len(_pj) < 2):
+                    continue
+                if _pos_dist(_pi, _pj) <= junction_radius:
+                    CONTINUITY_NBR[_i].add(_j)
+                    CONTINUITY_NBR[_j].add(_i)
 
         visited: Set[int] = set()
         components: List[Set[int]] = []
@@ -1819,10 +1884,27 @@ class JunctionLens(HigherLens):
             # [A4#2] EVERY hub candidate, not one per component.
             accepted_hubs: List[Tuple[float, float]] = []
             for hub_idx in _hub_order(G_j, comp):
-                hub_neighbors = sorted(G_j[hub_idx])
+                # [B2/FF-7] never nominate a smooth-curve interior
+                # node (degree 0 in the pattern graph) as a hub.
+                if len(G_j.get(hub_idx, ())) < 1:
+                    continue
                 hub_pos = anchor_positions.get(orient_dets[hub_idx].alpha)
                 if not hub_pos or len(hub_pos) < 2:
                     continue
+                # [B2/FF-7] candidate arms stay G_j[hub] (pattern
+                # neighbours).  DEVIATION from the literal B2 union,
+                # measured on synthetic T/Y/X/square through
+                # build_graph: unioning continuity neighbours (with
+                # or without raw local segments) manufactured false
+                # T x4 at square corners (a mid-edge hub sees both
+                # along-edge bearings + the turning edge), while the
+                # T fixture was already detected pre-change.  The
+                # continuity fallback above still feeds
+                # _arm_tangent_stats: arm_support/sharp bins went
+                # 1/ABSENT -> 7/7 on the T fixture.  Y->Y and
+                # X->topo4 remain hub-offset-limited (pre-existing;
+                # pre-change Y emitted no 3-arm junction at all).
+                hub_neighbors = sorted(G_j[hub_idx])
 
                 pairs: List[Tuple[float, Any, int, float]] = []
                 seen_anchors: Set[Any] = set()
@@ -1899,6 +1981,14 @@ class JunctionLens(HigherLens):
                     tol = P.JUNCTION_COLLINEAR_TOL
                     if any(abs(g - math.pi) < tol for g in gaps):
                         topo = 2
+                        # [D1/CO-R1] grazing tangency: the stem arm runs
+                        # alongside one arm of the through pair (the
+                        # smallest gap is within the graze tol of zero),
+                        # so the contact is near-tangent to the bar
+                        # rather than terminating across it. Same T
+                        # geometry, separate lower-confidence tier.
+                        if min(gaps) <= float(P.JUNCTION_GRAZE_TOL):
+                            topo = 7
                     elif max(gaps) > math.pi + tol:
                         topo = 6
                     else:
@@ -1922,6 +2012,19 @@ class JunctionLens(HigherLens):
 
                 if _is_pass_through(topo, n_ang):
                     continue
+                # [B2/FF-7] a 3+ arm "junction" whose arms all point
+                # within pi/6 of one bearing is a thick blob edge,
+                # not a junction: require at least one arm pair
+                # separated by >= pi/6 (directed bearing difference).
+                if n_ang >= 3:
+                    _max_pair = 0.0
+                    for _ia in range(n_ang):
+                        for _ib in range(_ia + 1, n_ang):
+                            _dth = abs(angles[_ia] - angles[_ib]) % (2 * math.pi)
+                            _dth = min(_dth, 2 * math.pi - _dth)
+                            _max_pair = max(_max_pair, _dth)
+                    if _max_pair < math.pi / 6.0:
+                        continue
                 # [A4#2] a pass-through must not suppress a real junction, so
                 # the radius test runs only AFTER it is ruled out.
                 if any(_pos_dist(hub_pos, q) <= junction_radius
@@ -2037,6 +2140,9 @@ class JunctionLens(HigherLens):
                     if j in det_to_nid:
                         rho.append(("member_node", (det_to_nid[j],), i, "+"))
 
+                _z_junction = min(1.0, max(0.0, n_ang / max(float(P.JUNCTION_SATURATION_ARMS), 1e-9)))
+                if topo == 7:
+                    _z_junction *= _GRAZING_T_Z_SCALE
                 emitted.append(Detection(
                     k=node_kind,
                     source_layer=1,
@@ -2055,7 +2161,7 @@ class JunctionLens(HigherLens):
                         population=_jn_pop,
                     ),
                     alpha=hub_anchor,
-                    z=min(1.0, max(0.0, n_ang / max(float(P.JUNCTION_SATURATION_ARMS), 1e-9))),
+                    z=_z_junction,
                     t=t,
                 rho=tuple(rho),
                 ))
@@ -2077,7 +2183,7 @@ class TextureBoundaryLens(HigherLens):
     _skipped_bad_input = 0
     _field_errors = 0
     _skipped_nonfinite = 0
-    _skipped_luminance_explained = 0
+    _emitted_zero_confidence = 0
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -2086,7 +2192,7 @@ class TextureBoundaryLens(HigherLens):
         self._skipped_bad_input = 0
         self._field_errors = 0
         self._skipped_nonfinite = 0
-        self._skipped_luminance_explained = 0
+        self._emitted_zero_confidence = 0
         #: [M57 / B3.3] pairs whose flanks showed no measured step in texture OR in colour.
         self._skipped_no_measured_step = 0
 
@@ -2180,7 +2286,8 @@ class TextureBoundaryLens(HigherLens):
         if not (math.isfinite(med_wl) and med_wl > 0.0):
             self._field_errors += 1
             return []
-        from contours_ownership.chain_flanks import chain_flank_fields
+        from contours_ownership.chain_flanks import (
+            chain_flank_fields, texture_flank_evidence)
         chain_dets = list((current_detections or {}).get("PEAK_CHAIN", []))
         if not chain_dets:
             return []
@@ -2206,10 +2313,10 @@ class TextureBoundaryLens(HigherLens):
                 # either side), which is what the class name claims.  The colour measurements
                 # are KEPT in slots 3-5 so nothing downstream loses information; slots 1-2
                 # (dtheta, dlogsf) and the confidence now carry the texture measurement.
-                from contours_ownership.chain_flanks import texture_flank_evidence
                 _tex = texture_flank_evidence(
                     det, anchor_positions, med_wl, channels,
-                    image_shape=(int(rgb.shape[0]), int(rgb.shape[1])))
+                    image_shape=(int(rgb.shape[0]), int(rgb.shape[1])),
+                    _lum_plane=lum_plane)
             _tex_by_index = {int(m['index']): m for m in (_tex or {}).get('members', [])}
             for m in fl['members']:
                 lum_l, o0_l, o1_l = m['left']
@@ -2288,94 +2395,3 @@ class TextureBoundaryLens(HigherLens):
                 # so a colour-only boundary is a colour boundary (it is NOT a texture
                 # boundary with a colour number inside it) and a texture-only boundary is a
                 # texture boundary with a measured divergence, which is what the class name
-                # says.  A texture that carries no measurable flank energy has no texture
-                # step and therefore cannot win the comparison: an unmeasured flank is not a
-                # zero divergence (see `texture_flank_evidence`).
-                _color_step = min(1.0, max(d_contrast, d_ori))
-                # [M57 / B3.3] THE TEXTURE STEP IS A DIVERGENCE, NOT A NOISE LEVEL.  A
-                # divergence is measured only when it is above what an UNCHANGED texture
-                # produces: two flanks of one grating, and of ONE noise field shared by the
-                # two perpendicular samples, differ by a few hundredths of a radian and of an
-                # octave.  Taking any nonzero divergence as "a texture step" re-declared
-                # that jitter a boundary (measured: 0.017 rad against an opponent step of
-                # 0.35, i.e. 5% of it, was being called the boundary).  The floors are the
-                # floors `texture_flank_evidence` declares -- 6 degrees of axial orientation
-                # and a quarter of an octave of scale -- so a divergence is measured exactly
-                # when it is larger than the agreement of two identically textured flanks.
-                if _tm is not None:
-                    _dor = (max(0.0, float(_tm['dtheta']) - _TB_DTHETA_FLOOR)
-                            / (math.pi / 2.0 - _TB_DTHETA_FLOOR))
-                    #: [M58 / PART 2a, F5] `dlogsf` is now emitted SIGNED (its registered slot is
-                    #: a ratio on [-1.5, +1.5], which a magnitude can never use below zero).  The
-                    #: ROLE GATE is about the size of the divergence, so it takes the magnitude
-                    #: here -- the sign belongs to the slot, not to the decision.
-                    _dsf = (max(0.0, abs(float(_tm['dlogsf'])) - _TB_DLOGSF_FLOOR)
-                            / (1.5 - _TB_DLOGSF_FLOOR))
-                    _tex_step = min(1.0, max(min(1.0, _dor), min(1.0, _dsf)))
-                else:
-                    _tex_step = 0.0
-                # A pair whose flanks show NO measured TEXTURE step is not a texture
-                # boundary, whatever its colour does: naming it one is exactly the confusion
-                # this repair removes, so it is counted and left to the colour role below.
-                # (A genuinely flat pair -- no texture step and no colour step -- is counted
-                # and skipped by the colour role in turn; neither name is earned.)
-                _is_texture = _tm is not None and _tex_step > 0.0
-                _cls = "TEXTURE_BOUNDARY" if _is_texture else "COLOR_BOUNDARY"
-                # [B2] slots 1-2 of a COLOR boundary are the OPPONENT step
-                # (direction and luminance ratio of the colour difference),
-                # not whatever texture measurement happened to be available:
-                # a texture measurement below its measurement floor (or an
-                # unmeasured flank) used to overwrite both slots with ~0 for
-                # a boundary whose class is COLOUR, so the colour step's own
-                # (dtheta, dlogsf) never reached the signature.
-                if not _is_texture:
-                    dtheta = math.atan2(o1_l - o1_r, o0_l - o0_r) % math.pi
-                    dlogsf = _dlogsf(la, lb)
-                #: the verdict, kept on the lens for diagnostics and for the test that pins the
-                #: decision (a reader cannot recover it from the emitted kind alone without
-                #: re-deriving both steps).
-                self._last_role_decision = {"is_texture": bool(_is_texture),
-                                            "tex_step": float(_tex_step),
-                                            "color_step": float(_color_step),
-                                            "dtheta": float(dtheta),
-                                            "dlogsf": float(dlogsf),
-                                            "d_ori": float(d_ori),
-                                            "d_contrast": float(d_contrast)}
-                _spec = _TEXTURE_BOUNDARY_SPEC if _is_texture else _COLOR_BOUNDARY_SPEC
-                _values = (frac, dtheta, dlogsf, d_contrast, d_ori, lum_dist,
-                           conc_a, conc_b)
-                _pop = population_from_values(_cls, _values)
-                # [CONFIDENCE] z is a CONFIDENCE in [0, 1], the CONTINUOUS step this role was
-                # chosen for, attenuated by the factor that says how much of it the luminance
-                # alone already explains.
-                if not _is_texture and _color_step <= 0.0:
-                    # no measured texture step AND no measured colour step: this pair is not a
-                    # boundary this lens can name.  Emitting it as a colour boundary would be
-                    # the same mislabelling in the other direction.
-                    self._skipped_no_measured_step += 1
-                    continue
-                if _is_texture:
-                    z_conf = _texture_confidence(_tex_step, lum_dist)
-                else:
-                    # [A4#15] the colour arm keeps its own attenuation; z=0 is a
-                    # LOW-CONFIDENCE colour edge, not a cull (see the note below).
-                    z_conf = _texture_confidence(_color_step, lum_dist)
-                if z_conf <= 0.0:
-                    self._skipped_luminance_explained += 1
-                _det = Detection(
-                    k="TextureBoundary" if _is_texture else "ColorBoundary",
-                    source_layer=1,
-                    scale=0,
-                    sigma=TypedSignature(
-                        kind="CANONICAL", class_=_cls,
-                        relation=("TEXTURE_STEP" if _is_texture
-                                  else "COLOUR_STEP"),
-                        quantized=tuple(
-                            float(quantise(_spec[_name], _val))
-                            for _name, _val in zip(
-                                ("arc_pos", "dtheta", "dlogsf", "d_contrast",
-                                 "d_ori", "lum_dist", "conc_a", "conc_b"),
-                                _values)
-                        ),
-                        population=_pop,
-                    ),

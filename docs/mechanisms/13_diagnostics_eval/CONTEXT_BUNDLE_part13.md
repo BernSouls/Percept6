@@ -1,3 +1,42 @@
+                    continue
+                if math.isfinite(_xy[0]) and math.isfinite(_xy[1]):
+                    _kps.append((_xy, _m))
+            self._kp_cache = (_ckey, _kps)
+        if not _kps:
+            return None
+        _obs_pts = []
+        for _tid, _obs in obs_uv.items():
+            try:
+                _uv = np.asarray(_obs[0], float).reshape(-1)
+            except (TypeError, ValueError):
+                continue
+            if _uv.size < 2 or not np.isfinite(_uv[:2]).all():
+                continue
+            _obs_pts.append((_tid, float(_uv[0]), float(_uv[1])))
+        if not _obs_pts:
+            return None
+        # Candidate pairs via cKDTree when available; distances are
+        # still computed with math.hypot on the stored coordinates,
+        # so the (dist, tid, ki) sort/tie-break is bit-identical to
+        # the brute-force enumeration.
+        _cand = None
+        try:
+            from scipy.spatial import cKDTree as _cKDT
+            _kp_arr = np.array([_xy for _xy, _m in _kps], float)
+            _obs_arr = np.array([(_x, _y) for _t, _x, _y in _obs_pts],
+                                float)
+            _raw = _cKDT(_kp_arr).query_ball_point(_obs_arr, _tol)
+            _cand = [(oi, ki) for oi, _kis in enumerate(_raw)
+                     for ki in _kis]
+        except (ImportError, ValueError, TypeError):
+            _cand = None
+        if _cand is None:
+            _cand = [(oi, ki)
+                     for oi, (_t, _x, _y) in enumerate(_obs_pts)
+                     for ki, (_xy, _m) in enumerate(_kps)
+                     if math.hypot(_x - _xy[0], _y - _xy[1]) <= _tol]
+        _triples = []
+        for _oi, _ki in _cand:
             _tid, _x, _y = _obs_pts[_oi]
             _xy = _kps[_ki][0]
             _dist = float(math.hypot(_x - _xy[0], _y - _xy[1]))
@@ -681,6 +720,13 @@
                 region.contour = np.zeros((_zh, _zw), bool)
                 region.abstain_reason = "coldstart_flood" if _is_flood \
                     else "coldstart_sparse"
+                #: [G1] contributions describe the PRE-CAP flooded mask;
+                #: relabel them so stats never read stale post-cap
+                #: values (e.g. enclosure_mean_in_mask of an emptied mask).
+                if region.contributions:
+                    region.contributions = {
+                        f"pre_cap_{k}": v
+                        for k, v in region.contributions.items()}
                 region.mask_pixels = 0
         if seed_source == "provisional":
             # [Phase B/Addendum-3] provisional pops are render-only:
@@ -2055,42 +2101,3 @@
     @staticmethod
     def _frame_to_world(X: np.ndarray, part: Dict[str, Any]) -> np.ndarray:
         Rr = np.array(part.get("R_ref", np.eye(3)), float)
-        tr = np.array(part.get("t_ref", np.zeros(3)), float)
-        return Rr.T @ np.asarray(X, float) + (-Rr.T @ tr)
-
-    @staticmethod
-    def _world_to_frame(Pw: np.ndarray, part: Dict[str, Any]) -> np.ndarray:
-        Rr = np.array(part.get("R_ref", np.eye(3)), float)
-        tr = np.array(part.get("t_ref", np.zeros(3)), float)
-        return Rr @ (np.asarray(Pw, float) - (-Rr.T @ tr))
-
-    def _assemble_part_obs(self, records, part_id, R_cam_part, c_cam,
-                           parallax, ref_dist):
-        """Group step records by current part. Unpartitioned records go
-        to the primary part ('root'); children keep their pose inputs
-        verbatim so Phase A/B selection is unchanged.
-
-        [Build S] split children carry their OWN pinned
-        (R_cam_part, c_cam) = (R_ref, t_ref) into ViewBins -- the
-        frame-level extrinsic describes the root part, and feeding
-        it to children made their bins track the root's viewpoint.
-        Anchor-predicted Drift residuals ride along per track."""
-        groups: Dict[str, List] = {}
-        for rec in records:
-            groups.setdefault(self._track_part.get(rec[0], part_id), []).append(rec)
-        out = []
-        for pid, recs in groups.items():
-            info = {tid: w for tid, w, _r, _c in recs}
-            residual = {tid: r for tid, _w, r, _c in recs}
-            canon = {tid: c for tid, _w, _r, c in recs if c is not None}
-            _dbt = getattr(self, "_drift_by_tid", {}) or {}
-            # [Build Y] honour the Build X abstention: tids absent
-            # from _drift_by_tid (ego unobservable / no head place)
-            # stay ABSENT here.  The previous `else r` fallback
-            # silently reintroduced the post-L2 residual (already
-            # deform-absorbed), negating the abstention and
-            # understating drift on unobservable streaks.
-            # Drift.update iterates dict items, so absence ==
-            # abstention (keyframe.Drift contract).
-            drift = {tid: _dbt[tid] for tid, _w, _r, _c in recs
-                     if tid in _dbt}

@@ -1,4 +1,4 @@
-### `channels_placemap/placemap.py:73-815` — def `build_place_map`
+### `channels_placemap/placemap.py:102-864` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -326,19 +326,39 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _shade_gx = np.where(_valid_h_er, _shade_gx, 0.0)
     _shade_gy = np.where(_valid_h_er, _shade_gy, 0.0)
     #: [D3c] frame measured shade floor over the POOLED gradient
-    #: field (box-pooled at support scale, hypot -- the same signed-
-    #: mean statistic a place's q is drawn from; a pixel-magnitude
-    #: floor at k=3 sits above every pooled q on textured frames and
-    #: would zero real object shading too).  Studio-backdrop shading
-    #: sits at this level and was amplified by _pm_scale into slot-30
-    #: claims on every background place; _readouts_for gates q
-    #: against it BEFORE amplification.
-    from fixed_features.noise_floor import measured_floor as _mfloor
-    from scipy.ndimage import uniform_filter as _ufilter
-    _psz = max(1, int(round(float(support_r))))
-    _pgx = _ufilter(_shade_gx, size=_psz, mode="nearest")
-    _pgy = _ufilter(_shade_gy, size=_psz, mode="nearest")
-    _shade_floor = float(_mfloor(np.hypot(_pgx, _pgy), 1.25)[2])
+    #: field (hypot of the signed-mean pooled components -- the
+    #: same signed-mean statistic a place's q is drawn from; a
+    #: pixel-magnitude floor at k=3 sits above every pooled q on
+    #: textured frames and would zero real object shading too).
+    #: Studio-backdrop shading sits at this level and was amplified
+    #: by _pm_scale into slot-30 claims on every background place;
+    #: _readouts_for gates q against it BEFORE amplification.
+    #: [H6] pooled with a support-radius DISK (the place-q
+    #: footprint), not the former support-side square box -- see
+    #: _shade_floor_disk.  k and the med+k*MAD form unchanged.
+    _shade_floor, _ = _shade_floor_disk(_shade_gx, _shade_gy, support_r)
+    #: [E2 re-check] floor-sweep verdict (mult x {0.5,0.75,1,1.5} on
+    #: the frame floor + F9_SHADE_Q_MIN, t=15): cats 14-18% of places
+    #: sit in the [0.75,1.0]x floor band vs 11-20% above it, and 0%
+    #: of cat3 places exceed 1.5x floor -- the floor DOES slice the
+    #: cat place-q distribution, because it is calibrated on
+    #: per-pixel pooled magnitudes while place q is |signed mean|
+    #: over the disk (|mean| <= mean|.|, strict exactly where fur
+    #: texture cancels).  White t15 is cleanly separated (69% above
+    #: 1.5x, 4% in-band).  NO k change: k=1.25 was already swept in
+    #: D3c (lower admits backdrop claims), and band directions are
+    #: partial-cancellation residuals -- unreliable by construction.
+    #: The structural remedy (floor aware of the place-q statistic)
+    #: was deferred (F4 record) and LANDED in H6 as disk pooling
+    #: (_shade_floor_disk): measured floor x1.18 white / x0.89 cat1,
+    #: frac(q>floor) white-build 0.75->0.68, cat1 0.21->0.27;
+    #: place-population floor agrees with disk floor to ~2-4%.
+    #: READOUT_SCALES["SURFACE"][30] (fit32 SD under the box floor)
+    #: is NOT refit here -- no fit protocol/dataset in tree; the
+    #: ~10-15% scale drift is recorded as carryover in DELTA H6.
+    #: F9_SHADE_Q_MIN (2e-3) never binds on
+    #: real frames (measured floors 0.50-1.34); it guards only the
+    #: blank-frame med=mad=0 case.
     #: [Part 4 extended + 1D.1] Lab opponent gradient fields
     #: (o1 = A, o2 = B) for the chromatic BOUNDARY/STRUCTURE contour
     #: modules: RAW (never constancy-corrected -- illuminant
@@ -2451,38 +2471,4 @@ def fit_form_curve(form: str, d_pos: Sequence[Optional[float]],
     t = float(temperature)
     if not (math.isfinite(t) and t > 0.0):
         raise ValueError("temperature must be finite > 0, got %r" % (t,))
-```
-
-### caller `motion_ego_rigidity/dorsal.py:1438-1466` (references `CommonFateSocket`)
-
-```python
-
-
-def _residual_field(pm, disp):
-    return MotionField(tuple(
-        Flow(p.place_id, float(disp[p.place_id][0]), float(disp[p.place_id][1]),
-             coherence=1.0, confidence=1.0, state="measured")
-        if p.place_id in disp else Flow(p.place_id, reason="unmatched")
-        for p in pm.places))
-
-
-def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
-                           ego_transform=None, prev_fg_weights=None, tolerance_px=0.75,
-                           min_fg_speed_px=0.75, rigidity_floor=None,
-                           field_builder=None):
-    """Returns (CueResult, Scene | None, CommonFateSocket | None).
-    ego_transform=None means identity; only pass None for a static camera."""
-    from similarity_scoring.salience import CommonFateSocket
-
-    name, held = "common_fate", dict(prev_fg_weights or {})
-    s, R, t = ego_transform or (1.0, np.eye(2), np.zeros(2))
-    disp = {}
-    for p in pm.places:
-        tid = place_to_tid.get(p.place_id)
-        if tid in prev_xy_by_tid and tid in cur_xy_by_tid:
-            d = np.asarray(cur_xy_by_tid[tid], float) - (
-                s * R @ np.asarray(prev_xy_by_tid[tid], float) + t)
-            if np.isfinite(d).all():
-                disp[p.place_id] = d
-    if len(disp) < 4:
 ```

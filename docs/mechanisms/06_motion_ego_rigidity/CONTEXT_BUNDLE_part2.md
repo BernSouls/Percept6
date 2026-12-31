@@ -1900,7 +1900,7 @@ def size_ratio(parent_scale: float, child_scale: float,
     return None
 ```
 
-### `fixed_features/local_difference.py:175-182` — class `DenseField`
+### `fixed_features/local_difference.py:190-197` — class `DenseField`
 
 ```python
 class DenseField:
