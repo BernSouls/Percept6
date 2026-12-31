@@ -656,7 +656,12 @@ def panel_nodes(view, pm_full, cap, stats_out, tag, t, outdir):
     in_core = np.zeros(len(g_anch), bool)
     if len(g_anch):
         in_core = np.hypot(g_anch[:, 0] - cx, g_anch[:, 1] - cy) <= core_r
-    bbox = cap["belief"]["bbox"]
+    # [H4b] use the CARRIED-BACK bbox (bbox_used, computed by main()
+    # via bbox_at(t) for every panel incl. figure) -- the raw
+    # cap["belief"]["bbox"] is None whenever expected_fg_bbox is None
+    # at t (cat3/cat5/white t15), which silently drew no box and
+    # reported in-bbox=0 in the funnel stats.
+    bbox = cap["belief"].get("bbox_used", cap["belief"].get("bbox"))
     def in_bbox(xy):
         if not bbox or not len(xy):
             return np.zeros(len(xy), bool)
@@ -674,6 +679,8 @@ def panel_nodes(view, pm_full, cap, stats_out, tag, t, outdir):
         "z4_places": int(len(z4_anch)),
         "z4_places_in_bbox": int(in_bbox(z4_anch).sum()),
         "belief_bbox": bbox,
+        "belief_bbox_raw": cap["belief"].get("bbox"),
+        "belief_bbox_from_t": cap["belief"].get("bbox_from_t"),
     }
     dense_xy = np.array([(float(n.x), float(n.y)) for n in field.nodes],
                         float).reshape(-1, 2)
@@ -787,9 +794,17 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
     _bbox_rect(ax, bbox)
     _oob_markers(ax, anch, img)
     leg = [f"{k}={int((flags[k] > 0.2).sum())}" for k in
-           ("t_junction", "vertex_junction", "termination", "border_own",
+           ("t_junction", "vertex_junction", "termination",
             "corner", "junction") if k in flags]
-    fig_txt = "flags>0.2: " + (", ".join(leg) if leg else "none")
+    # [H4b] border_own is SIGNED in [-1,+1] (green ring >0.2, red ring
+    # <-0.2 above): the uniform >0.2 count hid every negative site
+    # (white reported border_own=4 vs 92 border_ownership edges).
+    # Report the sign split explicitly.
+    if "border_own" in flags:
+        _bo = flags["border_own"]
+        leg.append(f"bo+={int((_bo > 0.2).sum())}")
+        leg.append(f"bo-={int((_bo < -0.2).sum())}")
+    fig_txt = "flags: " + (", ".join(leg) if leg else "none")
     # [Z5-fix] the banner is Figure-positioned (below the suptitle) so
     # a long flag list can never overflow the left subplot again.
     # [Build Z6] wrapped to two lines max: the single-line banner
@@ -1397,6 +1412,13 @@ def main():
             stats["cat_vs_bg"][f"{tag}_t{t:04d}"] = {
                 "bbox": bbox, "bbox_from_t": bbox_t,
                 **separation_report(full_m["mats"], inside)}
+            # [H4b] signed boundary-flag counts (bo+/bo- split for
+            # border_own; pos/neg for every flag, full + z4 builds).
+            stats.setdefault("boundary_flags", {})[f"{tag}_t{t:04d}"] = {
+                _src: {k: {"pos": int((np.asarray(v, float) > 0.2).sum()),
+                           "neg": int((np.asarray(v, float) < -0.2).sum())}
+                       for k, v in _fm["flags"].items()}
+                for _src, _fm in (("full", full_m), ("z4", z4))}
             # --- drift full vs tracked (Z4 + legacy)
             rad = float(pm_full.support_radius)
             pairs_z4 = match_places(full_m["anchors"], z4["anchors"], rad)

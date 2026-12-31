@@ -200,3 +200,19 @@ wing anchors RAISES anisotropy to 0.890 at t15: the wing is not the
 cause (2705 pairs pass |d_r|<=0.05; the mirror term is never
 evaluated). By-design honest abstention on a near-isotropic web
 cloud. No code change in H4a.
+
+## H4b — inspect_channels reporting bugs (FIX)
+
+1. `panel_nodes` read raw `cap["belief"]["bbox"]` (None whenever
+   expected_fg_bbox is None at t) instead of the carried-back
+   `bbox_used` main() computes for every other panel: no magenta
+   box and in-bbox=0 in funnel stats. Now uses bbox_used and
+   reports belief_bbox_raw + belief_bbox_from_t honestly.
+   Live check (white t10): raw None, carried from t6, funnel
+   in-bbox 61 (full) / 107 (z4) instead of 0.
+2. BOUNDARY legend counted every flag as `>0.2`, hiding all
+   negative border_own sites. Legend now splits bo+/bo−, and
+   stats gain `boundary_flags` (pos/neg counts per flag, full+z4).
+   Live check (white t10 z4): bo+ = 4, bo− = 64 (old legend
+   showed only "border_own=4"). R5 signed==0 ABSENT guard untouched.
+Cache: NO (reporting only); Schema: stats JSON additive only.
