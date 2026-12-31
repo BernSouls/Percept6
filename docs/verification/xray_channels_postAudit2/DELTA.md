@@ -598,3 +598,64 @@ failure -- do not chase via cap/gate tuning; (3) any future
 barrier candidate must pass the new fixture's clean/striped/gap
 cases AND show no enc>0.85 component growth on closed controls
 (the closing failure mode).
+
+## I4 -- provisional-seed starvation re-eval: dedup fix, dominance untouched
+
+Context. Two named cases: cat3_t0015 (starve rescue) and
+cat5_t0051 (insufficient_seeds).  Probed live (wrapped
+provisional_seed_points + build_figure over full captures):
+
+cat3*15 is NOT starving under current code: capture frac 0.4383,
+seed_info n_cand 150 / survivors 51 / one cluster kept 51.  The
+H3c uncapped minority trigger + Phase 3.2(c) starve rescue are
+active (fg_fin 0-4 on the rescue calls, 150 pts returned), but
+the returned set carried 36-40 duplicate points (cat5 rescue
+calls 23-50): cat3*15 kept 51 seed points of which only 21 are
+unique; cat5*15 kept 96 / 73 unique.  Duplicates originate in
+bg_tracks rows themselves (duplicated (prev,curr) pairs) and
+survive the seed filter, inflating cluster sizes in the
+cold-start dominance test without adding geometry.  Same wart in
+the H3c trigger: _n_strong counted raw _cv[_fin] rows
+(provisional_seeds.py:185-191) vs the dedup count at 1.44-1.65x
+(cat5: 1158 raw vs 807 unique; 1257 vs 843).
+
+cat5*51 abstention is NOT provisional starvation (provisional
+supply 88-240 pts/frame throughout): seeds came from the tracked
+bank (provisional_seeds=0), 49 candidates -> 14 survivors in
+clusters [6,4,3,1]; top share 6/14=0.43 <= dominance_min 0.5 ->
+no_dominant_cluster -> insufficient_seeds.  The split is
+genuinely ambiguous (no equal-top tie either); neighbouring
+frames recover immediately ([15,9,2] ok at 0.58 share).  No
+evidence justifies relaxing dominance_min for one frame: rule
+left untouched.
+
+Fix ([I4] in provisional_seeds.py): (1) _n_strong counts UNIQUE
+enclosure-strong points; (2) provisional_seed_points returns an
+order-preserving deduplicated set (round-6 keys, same as the
+Commit-A union dedup).  Fixture tests/test_i4_provisional_dedup.py
+(2 passed; both failed pre-fix): fallback return has no
+duplicates; minority trigger uses the unique count (4 motion pts
+vs 9 unique / 34 raw strong -> no union).
+
+A/B validation (full captures post-fix vs pre-fix pickles, all
+four tags): masks BIT-IDENTICAL on all six frames (cat1*15
+0.3831, cat3*15 0.4383, cat3*25 0.4108, cat5*15 0.5536 single
+cluster -- no fragmentation, white*15 0.1842, white*30 0.2686 --
+white within +-0.02 trivially, delta 0).  Only seed_info counts
+change to honest unique counts (cat3*15 cand 150->111, surv
+51->21, clusters [51]->[21]; cat5*15 cand 150->100, surv
+96->73; cat5*51 unchanged [6,4,3,1] abstain).  Adjacent suites:
+test_h3c_provisional_coverage + test_phaseB_tracked_view + new
+fixture = 12 passed.
+
+**Verdict (I4):** dedup adopted; cluster dominance unchanged.
+**Flagged follow-ups:** (1) cat5*51-class split-survivor
+abstentions ([6,4,3,1] of 14) recur on this clip -- resolving
+them needs evidence beyond share (e.g. which cluster coincides
+with the warped belief/temporal neighbour), a fixture-first
+separate item; do not lower dominance_min globally.  (2)
+bg_tracks row duplication itself (why (prev,curr) pairs repeat)
+is upstream of this fix and uninvestigated here.
+
+Cache: YES (seed_info counts in persisted capture records shift
+to unique counts; all masks bit-identical).  Schema: NO.

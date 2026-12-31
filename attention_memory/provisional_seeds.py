@@ -187,8 +187,17 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                                   0, w - 1)
                     _sy = np.clip(np.round(_cv[_fin][:, 1]).astype(int),
                                   0, h - 1)
-                    _n_strong = int((np.asarray(enc_map, float)[_sy, _sx]
-                                     > 0.5).sum())
+                    _strong_rows = _cv[_fin][np.asarray(
+                        enc_map, float)[_sy, _sx] > 0.5]
+                    # [I4] count UNIQUE points, not raw track rows:
+                    # bg_tracks rows carry duplicated (prev, curr)
+                    # pairs (measured raw/unique 1.44-1.65x, cat5),
+                    # so the H3c "<1/3 of strong rows" trigger
+                    # compared a point count against an inflated
+                    # row count.
+                    _n_strong = len({(round(float(_r[0]), 6),
+                                      round(float(_r[1]), 6))
+                                     for _r in _strong_rows})
                 if enc_map is not None and len(_pts_p) >= 3:
                     # [Commit 3] decouple provisional support from
                     # the motion-defined fg split: cat1 t15's
@@ -241,6 +250,21 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                     # judges enclosure on its own).
                     _pts_p = _motion_pts
                 if len(_pts_p):
+                    # [I4] order-preserving dedup of the returned
+                    # set: duplicated track rows otherwise survive
+                    # as duplicate seed points (cat3 t15: 51 kept,
+                    # 21 unique), inflating downstream cluster
+                    # sizes in the cold-start dominance test
+                    # without adding seed geometry.
+                    _seen = set()
+                    _keep = []
+                    for _ri, _row in enumerate(_pts_p):
+                        _key = (round(float(_row[0]), 6),
+                                round(float(_row[1]), 6))
+                        if _key not in _seen:
+                            _seen.add(_key)
+                            _keep.append(_ri)
+                    _pts_p = _pts_p[np.asarray(_keep, int)]
                     _inb = ((_pts_p[:, 0] >= 0)
                             & (_pts_p[:, 0] < w)
                             & (_pts_p[:, 1] >= 0)
