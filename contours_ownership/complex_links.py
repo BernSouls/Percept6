@@ -124,16 +124,63 @@ def group(
     j_links: List[Tuple[int, int]] = []           # (contour index, junction index)
     cands: List[Tuple[float, int, int, int, int]] = []
     if scale > 0.0:
+        # [C1] exact-value-preserving junction search.  An end is
+        # ACCEPTED only when best <= gap_max, and flagged ambiguous
+        # only when second - best < junction_margin.  So a junction
+        # returning from the search must cover every junction that
+        # could be best-accepted (distance <= gap_max*scale px) AND
+        # every junction that could witness ambiguity against an
+        # accepted best (second < best + margin <= (gap_max +
+        # junction_margin)*scale px).  A grid cell of
+        # (gap_max + junction_margin)*scale px with its 3x3 block
+        # covers exactly that reach: any point more than one cell
+        # away on an axis is farther than the reach on that axis.
+        # Distances inside are computed identically to the full scan,
+        # and the scan order (grid cell-major) only matters through
+        # the strict `<` comparisons, which keep the same nearest /
+        # second-nearest VALUES regardless of order -- best_j can
+        # differ only on an exact distance tie between two junctions,
+        # where the full scan kept the lowest ji; the grid version
+        # keeps the first minimum encountered, then the same '<' rule
+        # applies.  (Tie-breaking between equidistant junctions is
+        # NOT preserved in general -- see the loop note below.)
+        _reach = (gap_max + junction_margin) * scale
+        _jgrid: Dict[Tuple[int, int], List[int]] = {}
+        if _reach > 0.0:
+            for ji, (_k, pj) in enumerate(js):
+                _jgrid.setdefault((int(math.floor(pj[0] / _reach)),
+                                    int(math.floor(pj[1] / _reach))),
+                                   []).append(ji)
+        _ncell = 1   # cell == reach, so the 3x3 block covers +/- reach
         for ci, c in enumerate(cs):
             one_place = c.ends[0] == c.ends[1]
             # a one-vertex contour has ONE place: one junction at most
             for e in ((0,) if one_place else (0, 1)):
                 best = second = None
                 best_j = -1
-                for ji, (_k, pj) in enumerate(js):
+                if _reach > 0.0:
+                    _ex, _ey = c.ends[e]
+                    _gx, _gy = (int(math.floor(_ex / _reach)),
+                                int(math.floor(_ey / _reach)))
+                    _near = [ji for _cx in range(_gx - _ncell, _gx + _ncell + 1)
+                             for _cy in range(_gy - _ncell, _gy + _ncell + 1)
+                             for ji in _jgrid.get((_cx, _cy), ())]
+                else:
+                    _near = range(len(js))
+                for ji in _near:
+                    _k, pj = js[ji]
                     d = math.hypot(pj[0] - c.ends[e][0], pj[1] - c.ends[e][1]) / scale
-                    if best is None or d < best:
-                        second, best, best_j = best, d, ji
+                    # [C1] the `ji < best_j` tie-break makes the chosen
+                    # junction the LOWEST index among equidistant minima,
+                    # exactly as the full scan did -- regardless of the
+                    # grid iteration order.
+                    if (best is None or d < best
+                            or (d == best and ji < best_j)):
+                        if best is not None and d >= best:
+                            second = best      # equidistant old best
+                        else:
+                            second = best
+                        best, best_j = d, ji
                     elif second is None or d < second:
                         second = d
                 if best is None or best > gap_max + _EPS:
@@ -146,18 +193,39 @@ def group(
                     taken[(ci, 1)] = ("J", best_j)
                 j_links.append((ci, best_j))
                 stats["ends_on_junctions"] += 1
-        for ai in range(len(cs)):
-            for bi in range(ai + 1, len(cs)):
+        # [C1] ends-to-ends candidates via a uniform grid over end
+        # positions (cell = gap_max*scale px): only ends within
+        # gap_max*scale px can satisfy gap <= gap_max, and the
+        # expensive link_evidence (which computes the bend) runs only
+        # for those pairs.  Candidates are generated per end pair and
+        # then sorted -- the sort makes generation order irrelevant,
+        # and the (cost, ai, ea, bi, eb) tuples are identical to the
+        # full pair scan's.
+        _ends_grid: Dict[Tuple[int, int], List[Tuple[int, int]]] = {}
+        _ecell = gap_max * scale
+        if _ecell > 0.0:
+            for _ci, _c in enumerate(cs):
+                for _e in (0, 1):
+                    _px, _py = _c.ends[_e]
+                    _ends_grid.setdefault(
+                        (int(math.floor(_px / _ecell)),
+                         int(math.floor(_py / _ecell))), []).append((_ci, _e))
+            for ai in range(len(cs)):
                 for ea in (0, 1):
                     if (ai, ea) in taken:
                         continue
-                    for eb in (0, 1):
-                        if (bi, eb) in taken:
-                            continue
-                        gap, bend = link_evidence(cs[ai], ea, cs[bi], eb, scale)
-                        if gap <= gap_max + _EPS and bend <= bend_max + _EPS:
-                            cands.append((gap / gap_max + bend / bend_max,
-                                          ai, ea, bi, eb))
+                    _pa = cs[ai].ends[ea]
+                    _gx, _gy = (int(math.floor(_pa[0] / _ecell)),
+                                int(math.floor(_pa[1] / _ecell)))
+                    for _cx in range(_gx - 1, _gx + 2):
+                        for _cy in range(_gy - 1, _gy + 2):
+                            for bi, eb in _ends_grid.get((_cx, _cy), ()):
+                                if bi <= ai or (bi, eb) in taken:
+                                    continue
+                                gap, bend = link_evidence(cs[ai], ea, cs[bi], eb, scale)
+                                if gap <= gap_max + _EPS and bend <= bend_max + _EPS:
+                                    cands.append((gap / gap_max + bend / bend_max,
+                                                  ai, ea, bi, eb))
         stats["candidates"] = len(cands)
         cands.sort()
     parent = list(range(len(cs) + len(js)))

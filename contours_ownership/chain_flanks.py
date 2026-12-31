@@ -53,6 +53,29 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import contracts._text as P
 
+# [C1] content-hash-keyed LRU for _tb_orient_energy, keyed by the
+# CONTENT of the luminance plane -- never id(lum) (an array's id is
+# reused after free, and its bytes can change under the same id).  The
+# key is (shape, wavelength, a cheap block-hash of the plane bytes):
+# the whole plane is walked once per call to hash it, which is still
+# far cheaper than the bank convolution it replaces.  Bounded to 4
+# entries; eviction is least-recently-used.
+_TB_ENERGY_CACHE: Dict[Any, Any] = {}
+_TB_CACHE_MAX = 4
+
+
+def _tb_cache_key(lum_plane: np.ndarray, image_shape: Tuple[int, int],
+                  wavelength_px: float) -> Any:
+    arr = np.asarray(lum_plane)
+    # block-hash: view the bytes as uint8 and fold in 4096-byte blocks
+    flat = arr.tobytes()
+    n = len(flat) or 1
+    h = (arr.shape, float(wavelength_px), n)
+    step = max(1, n // 4096)
+    import hashlib as _hashlib
+    digest = _hashlib.blake2b(flat[::step], digest_size=16).digest()
+    return (h, digest)
+
 # perpendicular offset as a multiple of the median wavelength. Using the
 # wavelength keeps the flank separation matched to the contour's own scale
 # instead of a fixed pixel count, which would either cross into the
@@ -273,16 +296,27 @@ def _tb_orient_energy(lum_plane: np.ndarray, image_shape: Tuple[int, int],
     """((n_theta, n_sf, H, W) quadrature energy, theta axis, sf axis) in the boundary's band."""
     import numpy as _np
     from fixed_features.filters import compute_responses, GaborBank
+    # [C1] content-keyed LRU (see _tb_cache_key): a HIT returns the
+    # identical tuple computed this process for the same plane bytes.
+    _key = _tb_cache_key(lum_plane, image_shape, wavelength_px)
+    _hit = _TB_ENERGY_CACHE.get(_key)
+    if _hit is not None:
+        _TB_ENERGY_CACHE[_key] = _TB_ENERGY_CACHE.pop(_key)   # touch (LRU)
+        return _hit
     try:
         full, lo, hi = _tb_bank(image_shape, wavelength_px)
         bank = GaborBank(kernels=full.kernels[:, lo:hi], theta=full.theta,
                          sf=full.sf[lo:hi])
         r = compute_responses(bank, _np.asarray(lum_plane, dtype=_np.float32))
-        return (_np.asarray(r["complex"], dtype=_np.float64),
-                _np.asarray(full.theta, dtype=_np.float64),
-                _np.asarray(full.sf[lo:hi], dtype=_np.float64))
+        out = (_np.asarray(r["complex"], dtype=_np.float64),
+               _np.asarray(full.theta, dtype=_np.float64),
+               _np.asarray(full.sf[lo:hi], dtype=_np.float64))
     except Exception:                                            # pragma: no cover - defensive
         return None
+    _TB_ENERGY_CACHE[_key] = out
+    while len(_TB_ENERGY_CACHE) > _TB_CACHE_MAX:
+        _TB_ENERGY_CACHE.pop(next(iter(_TB_ENERGY_CACHE)))
+    return out
 
 
 def texture_flank_evidence(det: Any,

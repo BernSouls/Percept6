@@ -538,6 +538,25 @@ def _pair_edges(fragments: List[Dict[str, Any]]) -> None:
     radius_scale = float(P.BO_PARTNER_RADIUS_SCALE)
     exclude = int(P.BO_PARTNER_EXCLUDE_NEIGHBOURS)
 
+    # [C1] uniform-grid candidate pruning (exact-value-preserving).  The
+    # candidate search only ever needs the fragment CLOSEST to the
+    # owner-side target within `radius`, so candidates are bucketed by
+    # their own positions on a grid of cell = max radius over eligible
+    # fragments: any fragment outside the 3x3 cells around the target
+    # lies beyond `radius` (two cells away on an axis is more than one
+    # cell width -- hence more than `radius` -- from the target on that
+    # axis alone; see the loop comment below).
+    _elig = [f for f in fragments if abs(f["signed"]) >= _AMBIGUOUS]
+    _grid_cell = 0.0
+    for f in _elig:
+        _grid_cell = max(_grid_cell, radius_scale * float(f["offset"]))
+    _grid: Dict[Tuple[int, int], List[Dict[str, Any]]] = {}
+    if _grid_cell > 0.0:
+        for f in _elig:
+            _grid.setdefault(
+                (int(math.floor(f["pos"][0] / _grid_cell)),
+                 int(math.floor(f["pos"][1] / _grid_cell))), []).append(f)
+
     # [F2c] each chain's own sampling step, from its consecutive members
     rows_of: Dict[Any, List[Dict[str, Any]]] = {}
     for f in fragments:
@@ -569,11 +588,26 @@ def _pair_edges(fragments: List[Dict[str, Any]]) -> None:
         best_d = None
         best_g = None
         best_key = None
-        for j, g in enumerate(fragments):
-            if j == i:
+        # [C1] candidate set: the 3x3 grid cells around the target.  Any
+        # fragment within `radius` of (tx, ty) lies in a cell differing
+        # from the target's cell by at most one per axis, because the
+        # cell width is >= every eligible fragment's radius (cell =
+        # max radius): a point two cells away on an axis is more than
+        # one cell width -- hence more than `radius` -- from the target
+        # on that axis alone.  Iterated in the original fragment order
+        # so tie-breaking is unchanged.
+        if _grid_cell > 0.0:
+            _tc = (int(math.floor(tx / _grid_cell)),
+                   int(math.floor(ty / _grid_cell)))
+            _cand_ids = {id(g) for _ci in range(_tc[0] - 1, _tc[0] + 2)
+                         for _cj in range(_tc[1] - 1, _tc[1] + 2)
+                         for g in _grid.get((_ci, _cj), ())}
+            _cand = [g for g in fragments if id(g) in _cand_ids]
+        else:
+            _cand = fragments
+        for g in _cand:
+            if g is f:
                 continue
-            if abs(g["signed"]) < _AMBIGUOUS:
-                continue        # [F2d] no owner side -> cannot be a flank
             d_self = math.hypot(g["pos"][0] - f["pos"][0],
                                 g["pos"][1] - f["pos"][1])
             if g["chain"] == f["chain"]:

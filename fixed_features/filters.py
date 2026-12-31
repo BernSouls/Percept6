@@ -463,7 +463,32 @@ def compute_responses(bank, img):
     for it in range(nt):
         for isf in range(nsf):
             for ip in range(nph):
-                simple[it, isf, ip] = _conv2d(img, bank.kernels[it, isf, ip])
+                # [C1] crop convolution support: each padded kernel's
+                # exactly-zero flanks are trimmed before convolving,
+                # then the cropped response is placed back at the SAME
+                # centre (response[h][w] is the centred 'same' output,
+                # so trimming symmetric zero flanks changes nothing --
+                # the zero rows/cols contribute nothing either path).
+                # Only when the padded offsets are EQUAL on both sides
+                # (the bank's own construction centres each spec) is
+                # the crop applied; asymmetric supports fall back to
+                # the full padded kernel.
+                _k = bank.kernels[it, isf, ip]
+                _kh, _kw = _k.shape
+                _nzr = np.nonzero(np.any(_k != 0.0, axis=1))[0]
+                _nzc = np.nonzero(np.any(_k != 0.0, axis=0))[0]
+                _crop = None
+                if _nzr.size and _nzc.size:
+                    _r0, _r1 = int(_nzr[0]), int(_nzr[-1]) + 1
+                    _c0, _c1 = int(_nzc[0]), int(_nzc[-1]) + 1
+                    if (_r0 == _kh - _r1 and _c0 == _kw - _c1
+                            and (_r1 - _r0) % 2 == 1 and (_c1 - _c0) % 2 == 1):
+                        _crop = (_r0, _r1, _c0, _c1)
+                if _crop is not None:
+                    _r0, _r1, _c0, _c1 = _crop
+                    simple[it, isf, ip] = _conv2d(img, _k[_r0:_r1, _c0:_c1])
+                else:
+                    simple[it, isf, ip] = _conv2d(img, _k)
     complex_ = np.sqrt(simple[:, :, 0] ** 2 + simple[:, :, 1] ** 2)
     phase = np.arctan2(simple[:, :, 1], simple[:, :, 0])
     return {"simple": simple, "complex": complex_, "phase": phase}

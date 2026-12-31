@@ -139,8 +139,24 @@ def spatial_clustering(
         if unpositioned == "singleton":
             return [[d] for d in dets]
         return []
+    # [C1] uniform-grid neighbour search (exact-value-preserving): a
+    # detection within `radius` of a query point lies in the query
+    # point's cell or an adjacent one (cell = radius).  Component
+    # MEMBERSHIP is identical to the full scan; the member ORDER is
+    # re-sorted to the original `dets` order before returning, so the
+    # output lists are byte-identical to the full-scan version.
     components: List[List[Detection]] = []
     assigned: Set[Detection] = set()
+    _grid: Dict[Tuple[int, int], List[Detection]] = {}
+    if radius > 0.0:
+        for d in dets:
+            _p = anchor_positions.get(d.alpha)
+            if _p is None or len(_p) < 2:
+                continue
+            _grid.setdefault(
+                (int(math.floor(_p[0] / radius)),
+                 int(math.floor(_p[1] / radius))), []).append(d)
+    _order = {id(d): k for k, d in enumerate(dets)}
     for d in dets:
         if d in assigned:
             continue
@@ -158,7 +174,15 @@ def spatial_clustering(
             p_curr = anchor_positions.get(curr.alpha)
             if p_curr is None or len(p_curr) < 2:
                 continue
-            for other in dets:
+            if radius > 0.0:
+                _gx, _gy = (int(math.floor(p_curr[0] / radius)),
+                            int(math.floor(p_curr[1] / radius)))
+                _near = [o for _cx in range(_gx - 1, _gx + 2)
+                         for _cy in range(_gy - 1, _gy + 2)
+                         for o in _grid.get((_cx, _cy), ())]
+            else:
+                _near = dets
+            for other in _near:
                 if other in assigned:
                     continue
                 p_other = anchor_positions.get(other.alpha)
@@ -168,6 +192,7 @@ def spatial_clustering(
                     comp.append(other)
                     assigned.add(other)
                     stack.append(other)
+        comp.sort(key=lambda z: _order[id(z)])
         components.append(comp)
     return components
 
