@@ -375,3 +375,62 @@ stale relative to H1-H6. Regeneration is out of H6 scope (noted
 for H7 carryovers).
 
 Cache: NO; Schema: NO; BASIS_VERSION v7 unchanged.
+
+## I1a — H3b waiver audit: cat1_t0015 leak/strip localisation (report-only)
+
+Method: instrumented fork of figure.py (recording hooks only,
+mask bit-identical to prod on all 66 calls) during live captures
+cat1/cat3 {15}, white {15,30}. Audit numbers verified against
+H7 stats (mask 0.3831, dispute 3475, par_stripped 882,
+par_frontier_vetoes 27297, bbox [0,25,127,150]).
+
+**cat1·15** (_par_eroded EMPTY, par_hard=2135, corr=10899):
+- leak (mask & enc<0.15) = **515 px** (audit said 398 under the
+  older 53-seed replay; live run has 87 seeds post-H3c). 395/515
+  at x>95; 489/515 are >10px from any seed (only 7 within 3px);
+  median luminance 106 vs mask median 68 (bright exterior).
+  par_hard fraction on leak px = **0.00** — the leak is NOT
+  parallax-mediated; it is colour/texture growth admissions into
+  the bright blanket/floor at right. Exterior, not torso.
+- stripped = 882 (filled_pre & ~post-strip). 631 of those are in
+  `region` anyway → strip is a no-op for them (mask = region |
+  added). Truly removed: 251 px, of which 240 are <=10px from
+  seeds (torso-adjacent fill) and 202 have enc>0.85. The strip
+  mostly removes torso fill additions that growth (under the
+  H3b waiver) had already admitted — the mismatched holes.
+- waiver-dependent region px (par_hard & enc>0.85 & ~eroded &
+  ~corr, admitted): 478. Disarmed-in-mask par_hard px: 578, of
+  which 543 within 10px of seeds, 0 at x>95. The waiver's
+  admissions concentrate on the torso — H3b's recovery is real
+  and localised; it does not explain the rightward leak.
+
+**cat3·15** (eroded empty, par_hard=567, corr=11397): leak 272
+(matches H3d exactly; all >10px from seeds; par_hard frac 0.00).
+enc>0.85 × par_hard in final mask = **11 px** (all >10px from
+seeds) — the waiver disarms a depth edge on cat3 by only 11px;
+cat3's leak is the H3d enclosure-component problem, not the
+waiver. Strip total 15px (4 truly removed).
+
+**white·30** (eroded EMPTY too, par_hard=1639, corr=6560): leak
+2px. Mask par_hard 263 (226 enc>0.85). Stripped 463, truly
+removed 200 — all <=10px from seeds (torso fill). Waiver-strip
+would remove 403. white·15: no parallax that frame.
+
+**Root inconsistency (confirmed):** growth inside-definition =
+`_par_eroded | enc>0.85` (figure.py:1668) but strip uses
+`~_par_eroded | _par_corr` only (1795-1800). On coldstart frames
+eroded is empty, so strip removes ALL uncorroborated par_hard
+filled px — including 202 enc>0.85 torso px on cat1·15 that
+growth deliberately admitted — while `mask = region | added`
+unions region back, leaving the strip to fragment only the
+fill additions (251 truly-removed torso px).
+
+**I1b fix direction (fixture-gated):** strip uses the SAME
+inside-definition as growth (`_par_eroded | enc>0.85`), keeping
+par_corr blocking both paths. Predicted: cat1·15 strip 882→403,
+mask ~unchanged (478 rescued px already in mask via region;
+only seed-connectivity of rescued components can add px);
+cat3·15 strip 15→1; white·30 strip 463→403. The 515px cat1
+leak is par-independent — deferred to I3 (enclosure barrier).
+
+Cache: NO (report-only); Schema: NO.
