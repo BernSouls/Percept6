@@ -295,7 +295,11 @@ def dense_settings_key() -> tuple:
             # [G4/CF-5] act_col on normalized chromaticity
             # (signed/local-lum) in dense_field AND its consensus
             # replica: shading seams stop firing colour activity.
-            "cf5-norm-chroma")
+            # [H1] the divisor is RAW LINEAR luminance (linear_grey)
+            # in both implementations -- the previous tag divided by
+            # the ADAPTED lum plane, which broke shading invariance
+            # (measured far ratio 0.22 vs 0.91) and replica parity.
+            "cf5-norm-chroma-linear-lum")
 
 
 def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
@@ -307,7 +311,7 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
     they were read from.  Pure function of the pixels and the parameters.
     """
     from scipy.ndimage import gaussian_filter
-    from fixed_features.filters import GaborBank, compute_responses
+    from fixed_features.filters import GaborBank, compute_responses, linear_grey
 
     img = np.asarray(rgb)
     if img.ndim == 3:
@@ -318,6 +322,14 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
         raise ValueError(f"unsupported dense field border mode: {border_mode!r}")
     planes = _planes(img, linear_chroma=linear_chroma)
     lum = _norm_planes_lum(planes["lum"])
+    #: [H1] RAW linear luminance for the act_col divisor ONLY (the
+    #: adapted `lum` above still feeds the Gabor/luminance path):
+    #: signed/lum is shading-invariant iff lum is the raw linear
+    #: plane (identical to opponent_channels[:,:,0] -- verified
+    #: exact across dtypes in tests/test_h1_actcol_parity.py).  The
+    #: adapted plane R = L/(L+L0+A*Lbar) compresses the shadow side
+    #: less than linear, breaking invariance (far ratio 0.22).
+    _lum_lin = linear_grey(img)
     scale_fe = _front_end_scale(h, w)
     bank = GaborBank.build_default(scale_fe)
     resp = compute_responses(bank, lum)
@@ -410,7 +422,7 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
         #: floored at 0.02 (unsmoothed: smoothing smears the quotient
         #: transition and dilutes the seam DoG -- see replica).
         #: Replica: consensus._activity_col_both.
-        _lum_s = lum
+        _lum_s = _lum_lin
         _den_lum = np.maximum(_lum_s, 0.02)
         for key in ("rg", "by"):
             signed = (np.asarray(planes[key], dtype=np.float32)
