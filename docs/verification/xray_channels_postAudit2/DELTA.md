@@ -94,3 +94,39 @@ enclosure still seals (<0.02 crossing). Regression: figure suites
 `test_screened_poisson_enclosure_no_midline_cliff`,
 `test_screened_poisson_probe_table`). Cache: NO (growth arbitration
 only); Schema: NO; BASIS_VERSION v7.
+
+## H3c — cat3 provisional seeds: minority-union trigger measured against capped sample (FIX, partial-by-design)
+
+Mechanism (recorded cat3 tracks): t25 motion selection (residual
+>=1.5px) concentrates on the top rug/floor band; torso fg residual
+p50 0.73px. The 132-pt selection is 12% of 1129 enclosure-strong
+rows -- a minority under the documented [Commit 3] rule -- but the
+trigger compared against the top-150-capped ranking (132*3 !< 150),
+so the union never fired. Fix: compare against the uncapped
+enclosure-strong count (`_n_strong`).
+
+Replay curve (filter+figure sim, recorded inputs; baseline V0):
+
+| frame | kept | torso-band frac | mask | capture150 | leak015 |
+|---|---|---|---|---|---|
+| cat3·15 | 51→51 | 0.00→0.00 | 0.4382→0.4382 | 0.580 | 272 |
+| cat3·25 | 65→92 | 0.00→0.92 | 0.4458→0.4108 | 0.533→0.507 | 604→610 |
+| cat1·15 | 53→80 | — | 0.3651→0.3745 | 0.407→0.427 | 398→455 |
+| cat1·26 | 51→75 | — | 0.3985→0.4051 | 0.413→0.420 | 450→504 |
+| white·15 | 64→111 | — | 0.1799→0.1842 | 0.607→0.613 | 0 |
+| cat5·15 | 96→96 | — | 0.5536→0.5536 | 0.647 raw | 2308 |
+
+White control ✓ (+0.006 ≤ ±0.02). Residual (documented, not fixed
+here): cat3·15 takes the starve-rescue path (fg split yields 4
+tracks); its top-150-by-enclosure ranking is a diffusion-saturation
+contest won by the rug corner (threshold enc 0.989; 342 torso rows
+at enc>0.9 below cut). Per-cell-capped diverse ranking was measured
+and REJECTED: every setting fragments cold-start dominance on
+cat5·15 (kept=0, no_dominant_cluster) -- cat5·15 takes the same
+starve path, so diversity cannot be scoped to cat3. The t15 seed
+placement waits on the H3d enclosure behaviour (the rug corner's
+enc≈1.0 is itself the leak). Synthetic fixture
+`tests/test_h3c_provisional_coverage.py` (fails pre-fix, passes
+post-fix). Suites: provisional/starve/commit3/commitA 14 passed;
+1 failure (`test_panel_surface_labels...`) verified pre-existing by
+cp-toggle. Cache: NO; Schema: NO; BASIS_VERSION v7.

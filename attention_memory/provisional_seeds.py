@@ -74,7 +74,6 @@ def _enc_ranked_rows(rows, enc_map, w, h):
         rows = rows[np.argsort(-_ev)[:150]]
     return rows.copy()
 
-
 def provisional_seed_points(bg_tracks, enc_map, w, h):
     """Motion-proposed provisional seed points for cold start.
 
@@ -173,6 +172,23 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                                             enc_map, w, h)
                                if enc_map is not None
                                else None)
+                # [H3c] enclosure-strong row count BEFORE the
+                # top-150 cap: the minority-union trigger below is
+                # documented ([Commit 3]) as "<1/3 of ALL
+                # enclosure-strong rows", but compared against the
+                # CAPPED sample (<=150), so a 132-point motion
+                # selection over 1129 strong rows (cat3 t25, 12%)
+                # never fired the union and motion-residual bias
+                # (rug LK residuals >=1.5px; torso p50 0.73px) went
+                # uncorrected.  Measure the minority uncapped.
+                _n_strong = 0
+                if enc_map is not None and _fin.any():
+                    _sx = np.clip(np.round(_cv[_fin][:, 0]).astype(int),
+                                  0, w - 1)
+                    _sy = np.clip(np.round(_cv[_fin][:, 1]).astype(int),
+                                  0, h - 1)
+                    _n_strong = int((np.asarray(enc_map, float)[_sy, _sx]
+                                     > 0.5).sum())
                 if enc_map is not None and len(_pts_p) >= 3:
                     # [Commit 3] decouple provisional support from
                     # the motion-defined fg split: cat1 t15's
@@ -193,7 +209,7 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                     # sufficient fg selection (>=1/3 of strong
                     # rows) is unchanged (legacy pins).
                     if len(_ranked_all) >= 3 \
-                            and len(_pts_p) * 3 < len(_ranked_all):
+                            and len(_pts_p) * 3 < _n_strong:
                         # [Commit A] deduplicate the union (fg rows are a
                         # subset of the all-rows ranking; duplicates
                         # inflated seed clusters downstream).
