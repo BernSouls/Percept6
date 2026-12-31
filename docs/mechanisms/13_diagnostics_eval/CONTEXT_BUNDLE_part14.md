@@ -1,3 +1,36 @@
+                _Rr = np.array(centry["R_ref"], float)
+                _tr = np.array(centry.get("t_ref", np.zeros(3)), float)
+                if _Rcur is not None:
+                    _R0 = np.array(_Rcur, float) @ _Rr.T
+                    _t0 = (np.zeros(3) if _tcur is None
+                           else np.array(_tcur, float) - _R0 @ _tr)
+                    R_use, c_use = _R0, _t0
+                    _cn = float(np.linalg.norm(_t0))
+                    rd_use = _cn if _cn > 1e-9 else ref_dist
+                else:
+                    R_use = _Rr
+                    c_use = _tr
+                    _cn = float(np.linalg.norm(c_use))
+                    rd_use = _cn if _cn > 1e-9 else None
+            # [Build V] per-part caller-pose parallax: a split
+            # child's anchor origin is its own (reset on ITS
+            # acceptance), not the root frame's.
+            par_use = parallax
+            if pid != part_id:
+                _ad = getattr(self, "_par_R_anchor", None)
+                _anch_c = _ad.get(pid) if isinstance(_ad, dict) else None
+                _Rc2 = getattr(self, "_cur_R", None)
+                if _anch_c is not None and _Rc2 is not None \
+                        and self._valid_rotation(_Rc2):
+                    par_use = self._rot_angle(_Rc2, _anch_c)
+            out.append(PartObs(part_id=pid, info=info, residual_px=residual,
+                               R_cam_part=R_use, c_cam=c_use,
+                               canon=canon, parents={}, J_new=None,
+                               parallax_rad=par_use, ref_dist=rd_use,
+                               drift_residual_px=drift))
+        return out
+
+    # ================= [Build S Stage 3] =================
     # Part-relational graph matching over CONFIRMED Stage-2 parts'
     # frozen canonical 3D clouds.  Geometry only -- no appearance,
     # no L5 stacking: scores land in stage3_scores/stage3_log and

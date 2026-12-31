@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 12_orchestrator
 
-HEAD: 50e093e0c997840b3b52dd488c590a675def9b07  (commit date 2026-12-31)
+HEAD: 78abe38f853d6968c1deb3e1ad15b2ae8c332a9f  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `orchestrator/__init__.py` (0 lines)
-- `orchestrator/runner.py` (5451 lines)
+- `orchestrator/runner.py` (5484 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 

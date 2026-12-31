@@ -165,6 +165,30 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                         _pts_p = _rows.copy()
                     else:
                         _pts_p = _rows.copy()
+                if enc_map is not None and len(_pts_p) >= 3:
+                    # [Commit 3] decouple provisional support from
+                    # the motion-defined fg split: cat1 t15's
+                    # split labels only the moving head/front paw
+                    # fg (the still body tracks ride the dominant
+                    # background motion), so an fg-only selection
+                    # seeds a head-sized pop (mask_frac 0.067,
+                    # capture 0.33) while the enclosure-strong
+                    # body tracks go unseeded.  When the fg
+                    # selection is a small minority (<1/3) of ALL
+                    # enclosure-strong rows, union the ranked
+                    # all-rows set in -- still the STRICT >0.5
+                    # enclosure bar, still top-150 ranked, and
+                    # the runner's seed filter + cold-start
+                    # flood gate downstream re-judge every point
+                    # (the measured 79% flood was the UNRANKED
+                    # all-rows dump, which stays rejected).  A
+                    # sufficient fg selection (>=1/3 of strong
+                    # rows) is unchanged (legacy pins).
+                    _ranked_all = _enc_ranked_rows(
+                        _cv[_fin], enc_map, w, h)
+                    if len(_ranked_all) >= 3 \
+                            and len(_pts_p) * 3 < len(_ranked_all):
+                        _pts_p = np.vstack([_pts_p, _ranked_all])
                 if len(_pts_p) < 3 and enc_map is not None:
                     # [Phase 3.2(c)] starve rescue: the fg identity
                     # can be empty while tracks exist (split

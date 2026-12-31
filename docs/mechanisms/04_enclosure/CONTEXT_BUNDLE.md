@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: 50e093e0c997840b3b52dd488c590a675def9b07  (commit date 2026-12-31)
+HEAD: 78abe38f853d6968c1deb3e1ad15b2ae8c332a9f  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -32,9 +32,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 17: `ext:contracts/_text.py:INTERIOR_WORK_SIZE`
 - block 18: `ext:fixed_features/filters.py:luminance_adapt`
 - block 19: `ext:fixed_features/filters.py:opponent_channels`
-- block 20: `caller:orchestrator/runner.py:1577`
-- block 21: `caller:orchestrator/runner.py:2652`
-- block 22: `caller:orchestrator/runner.py:2724`
+- block 20: `caller:orchestrator/runner.py:1610`
+- block 21: `caller:orchestrator/runner.py:2685`
+- block 22: `caller:orchestrator/runner.py:2757`
 - block 23: `caller:scripts/eval_figure_iou.py:55`
 - block 24: `caller:scripts/eval_figure_iou.py:119`
 - block 25: `caller:scripts/make_xray_z8b.py:20`
@@ -1124,7 +1124,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
     ).astype(np.float32)
 ```
 
-### caller `orchestrator/runner.py:1577-1605` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:1610-1638` (references `_enclosure_map`)
 
 ```python
             _r2 = 0.5 * float(_extent)
@@ -1158,7 +1158,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             _img = getattr(self, "_image", None)
 ```
 
-### caller `orchestrator/runner.py:2652-2680` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:2685-2713` (references `_enclosure_map`)
 
 ```python
             _claimed_n.add(_bn)
@@ -1192,7 +1192,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             snap, prev_pos, cur_pos, getattr(self, "_last_ego_T", None))
 ```
 
-### caller `orchestrator/runner.py:2724-2752` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:2757-2785` (references `_enclosure_map`)
 
 ```python
         # sidecar companions are DELETED (dead/metadata-only or a
@@ -1675,6 +1675,7 @@ def _region_shape_measurements(poly, observation, closed):
 - `tests/test_build_f3_audit_fixes.py`: `test_bent_beam_arc_not_beaten_by_s_bend`, `test_border_illuminant_abstains_on_black_border`, `test_bundle3d_accepts_v1_rejects_v2`, `test_color_constancy_linear_light_and_scale_unified`, `test_dense_field_luminance_orientation_is_chroma_free`, `test_extra_agreement_allowlist`, `test_f3b_proposal_matrix_ignores_masked_colour`, `test_f3b_vote_conflict_denominator_excludes_removed_colour`, `test_field_cache_key_uses_all_triple_components`, `test_motif_similarity_v1_and_fails_loud_on_mixed`, `test_pc_eval_motif_llr_symmetric_pairing`, `test_pc_eval_vote_conflict_raw_and_cache_keys`, `test_rgb_to_lab_scale_normalisation_is_unified`, `test_sample_lab_masks_invalid_pixels`, `test_selective_clip_thresholds_are_linear`, `test_surface_activity_is_pure_log_difference_no_floor`, `test_texture_barrier_absolute_floor`, `test_view_precompute_equivalence_and_speed`, `test_w_cross_has_no_w_th_factor`
 - `tests/test_build_g_warp_orbit.py`: `test_binder_module_is_deleted_and_unimported`, `test_bounded_local_warp_deleted`, `test_build_graph_mints_without_binder_edges`, `test_folded_attribute_never_claims_a_position`, `test_match_pair_orbit_wiring_and_graceful_abstention`, `test_orbit_depth_abstains_on_degenerate_view_change`, `test_orbit_depth_abstains_on_rigidity_violation`, `test_orbit_depth_recovers_depth_on_v1`
 - `tests/test_build_x.py`: `test_cov_ref_not_scaled_by_sigma`, `test_mask_place_map_helper_and_floor`, `test_phaseb_centered_depths_fall_back_to_ortho`, `test_refresh_2d_preserves_fg_mask_and_view_id`, `test_unobservable_hygiene_and_trust_bypass`
+- `tests/test_commit3_support_decoupling.py`: `test_gate_support_count_recorded`, `test_gate_support_union_widens_region_past_mover`, `test_provisional_fg_minority_unions_enclosure_strong_rows`, `test_provisional_fg_sufficient_stays_fg_only`
 - `tests/test_dorsal_seam_cut.py`: `test_hinge_link_overrides_seam_cut_for_that_pair_only`, `test_legacy_none_parity`, `test_seam_cut_stops_blind_merge_and_tags_provenance`, `test_seam_cut_validation`, `test_seam_keep_vote_cannot_create_or_remove_links`, `test_singleton_fragment_preserved_only_when_opted_in`, `test_spatial_singleton_fragment_tagged_under_preserve`
 - `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l13_amodal_metadata_only_and_gates`, `test_l13_flank_grade_dim0_is_luminance`, `test_l13_flank_tip_dim0_is_luminance_arithmetic_mean`, `test_l13_flank_tip_incoherent_values_do_not_abstain`, `test_l13_flank_tip_skipped_tip_member_keeps_all`, `test_l13_flank_tip_steps_back_one_member`, `test_l13_flat_flank_abstains_never_grade_one`, `test_l13_tangent_mismatch_rejects`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
 - `tests/test_l7_l8_l9_l15b_flags.py`: `test_all_new_flags_default_off`, `test_l15b_region_shape_shadow_attenuation`, `test_l15b_shadow_mean_accepts_array_points`, `test_l15b_surface_member_vertices_sampled`, `test_l15b_surface_shadow_attenuation`, `test_l7_age_once_per_call_and_permanence`, `test_l7_border_frac_veto_and_boundary`, `test_l7_enc_motion_or_rescue`, `test_l7_fg_motion_ego_compensation`, `test_l7_freeze_garbage_kwargs_never_raise`, `test_l7_frozen_guards_flagoff_freezes`, `test_l7_guard_parsers_reject_bool_and_inf`, `test_l7_hold_resets_veto_streak`, `test_l7_note_inert_when_flag_off`, `test_l7_periodic_reg_veto`, `test_l7_provisional_revocation_three_vetoes`, `test_l7_runner_freeze_helpers`, `test_l7_runner_tick_revokes_and_clears_z4_region`, `test_l7_static_tracks_do_not_rescue_low_enclosure`, `test_l7_step_frame_freeze_frame_not_aged`, `test_l8_build_place_map_descriptors_invariant`, `test_l8_interior_map_helper_contract`, `test_l8_nonfinite_interior_abstains`, `test_l8_place_figure_weight_cluttered`, `test_l8_reslice_child_passes_interior`, `test_l8_runner_info_floor`, `test_l8_step_frame_primary_build_passes_interior`, `test_l9_parts2d_live_resolution_in_motion_gate`, `test_l9_static_candidates_when_all_fg_lapsed`, `test_l9_static_readmit_blocked_unless_hold`, `test_l9_static_readmit_hold_admits_without_cold_effects`

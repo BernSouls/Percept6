@@ -1,3 +1,30 @@
+                                    # [Build Z3] register pose-less
+                                    # child parts + Stage-3 matching
+                                    # strictly 2D-vs-2D (scores only
+                                    # in stage3_2d_*, never Evidence).
+                                    self._register_split_2d(
+                                        _part, _lab, _ids, _now)
+                                    _prev_g2d = getattr(
+                                        self, "_prev_graph_2d", None)
+                                    if _is_2d_graph(_prev_g2d) \
+                                            and _is_2d_graph(_g2d):
+                                        try:
+                                            _sc2, _pr2 = _partgraph.match(
+                                                _prev_g2d, _g2d,
+                                                float(getattr(
+                                                    self, "stage3_z", 0.0)),
+                                                gamma=float(getattr(
+                                                    self, "stage3_gamma",
+                                                    1.0)))
+                                            self.stage3_2d_scores[_part] = \
+                                                float(_sc2)
+                                            self.stage3_log.append({
+                                                "kind": "stage3_2d",
+                                                "part": _part,
+                                                "score": float(_sc2),
+                                                "pairs": [[int(a), int(b)]
+                                                          for a, b in _pr2],
+                                                "view": getattr(
                                                     self, "_cur_view_id",
                                                     None)})
                                         except Exception:
@@ -1928,7 +1955,7 @@ def provisional_pop_is_flood(mask, kept_pts, link_radius):
     return flood, info
 ```
 
-### `attention_memory/provisional_seeds.py:78-196` — def `provisional_seed_points`
+### `attention_memory/provisional_seeds.py:78-220` — def `provisional_seed_points`
 
 ```python
 def provisional_seed_points(bg_tracks, enc_map, w, h):
@@ -2021,6 +2048,30 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                         _pts_p = _rows.copy()
                     else:
                         _pts_p = _rows.copy()
+                if enc_map is not None and len(_pts_p) >= 3:
+                    # [Commit 3] decouple provisional support from
+                    # the motion-defined fg split: cat1 t15's
+                    # split labels only the moving head/front paw
+                    # fg (the still body tracks ride the dominant
+                    # background motion), so an fg-only selection
+                    # seeds a head-sized pop (mask_frac 0.067,
+                    # capture 0.33) while the enclosure-strong
+                    # body tracks go unseeded.  When the fg
+                    # selection is a small minority (<1/3) of ALL
+                    # enclosure-strong rows, union the ranked
+                    # all-rows set in -- still the STRICT >0.5
+                    # enclosure bar, still top-150 ranked, and
+                    # the runner's seed filter + cold-start
+                    # flood gate downstream re-judge every point
+                    # (the measured 79% flood was the UNRANKED
+                    # all-rows dump, which stays rejected).  A
+                    # sufficient fg selection (>=1/3 of strong
+                    # rows) is unchanged (legacy pins).
+                    _ranked_all = _enc_ranked_rows(
+                        _cv[_fin], enc_map, w, h)
+                    if len(_ranked_all) >= 3 \
+                            and len(_pts_p) * 3 < len(_ranked_all):
+                        _pts_p = np.vstack([_pts_p, _ranked_all])
                 if len(_pts_p) < 3 and enc_map is not None:
                     # [Phase 3.2(c)] starve rescue: the fg identity
                     # can be empty while tracks exist (split

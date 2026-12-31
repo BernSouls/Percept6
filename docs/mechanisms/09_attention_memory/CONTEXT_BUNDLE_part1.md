@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 09_attention_memory
 
-HEAD: 50e093e0c997840b3b52dd488c590a675def9b07  (commit date 2026-12-31)
+HEAD: 78abe38f853d6968c1deb3e1ad15b2ae8c332a9f  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -11,7 +11,7 @@ HEAD: 50e093e0c997840b3b52dd488c590a675def9b07  (commit date 2026-12-31)
 - `attention_memory/freeze_witnesses.py` (159 lines)
 - `attention_memory/memory_attention.py` (1202 lines)
 - `attention_memory/partgraph.py` (160 lines)
-- `attention_memory/provisional_seeds.py` (196 lines)
+- `attention_memory/provisional_seeds.py` (220 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -1920,7 +1920,7 @@ def build_2d(clouds_2d, plane_ratio=0.2) -> Graph:
 
 ```
 
-### `attention_memory/provisional_seeds.py:1-196`
+### `attention_memory/provisional_seeds.py:1-220`
 
 ```python
 """Pre-bank provisional seed proposals (extracted from runner).
@@ -2090,6 +2090,30 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                         _pts_p = _rows.copy()
                     else:
                         _pts_p = _rows.copy()
+                if enc_map is not None and len(_pts_p) >= 3:
+                    # [Commit 3] decouple provisional support from
+                    # the motion-defined fg split: cat1 t15's
+                    # split labels only the moving head/front paw
+                    # fg (the still body tracks ride the dominant
+                    # background motion), so an fg-only selection
+                    # seeds a head-sized pop (mask_frac 0.067,
+                    # capture 0.33) while the enclosure-strong
+                    # body tracks go unseeded.  When the fg
+                    # selection is a small minority (<1/3) of ALL
+                    # enclosure-strong rows, union the ranked
+                    # all-rows set in -- still the STRICT >0.5
+                    # enclosure bar, still top-150 ranked, and
+                    # the runner's seed filter + cold-start
+                    # flood gate downstream re-judge every point
+                    # (the measured 79% flood was the UNRANKED
+                    # all-rows dump, which stays rejected).  A
+                    # sufficient fg selection (>=1/3 of strong
+                    # rows) is unchanged (legacy pins).
+                    _ranked_all = _enc_ranked_rows(
+                        _cv[_fin], enc_map, w, h)
+                    if len(_ranked_all) >= 3 \
+                            and len(_pts_p) * 3 < len(_ranked_all):
+                        _pts_p = np.vstack([_pts_p, _ranked_all])
                 if len(_pts_p) < 3 and enc_map is not None:
                     # [Phase 3.2(c)] starve rescue: the fg identity
                     # can be empty while tracks exist (split

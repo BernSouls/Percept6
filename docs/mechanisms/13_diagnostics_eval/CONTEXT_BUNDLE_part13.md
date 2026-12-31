@@ -1,3 +1,43 @@
+    def _phaseb_assign(self, rest, node_cur, prev_by_node, sr):
+        """Global 1-to-1 Phase-B observation assignment [Build V].
+
+        Every (dist, tid, node) triple within the support radius
+        competes nearest-first; each living node is claimed by at
+        most one graph track and each track gets at most one node.
+        (Build U's per-track greedy scan let several Places collapse
+        onto one surviving track; the pre-U single-nearest rule
+        starved Phase B when the nearest node was a dead
+        replenishment track.)  Returns {tid: (cur_xy_row, 1.0)}."""
+        obs_uv: Dict[str, Tuple[np.ndarray, float]] = {}
+        if not prev_by_node:
+            return obs_uv
+        _triples = []
+        for tid3 in rest:
+            _hp3 = getattr(self, "_head_place_by_tid", {}).get(tid3)
+            if _hp3 is None:
+                continue
+            _a3 = np.asarray(_hp3.anchor, float)
+            for _nid, _pxy in prev_by_node.items():
+                if _nid not in node_cur:
+                    continue
+                _bd = float(np.hypot(_pxy[0] - _a3[0], _pxy[1] - _a3[1]))
+                if sr > 0 and _bd >= sr:
+                    continue
+                _triples.append((_bd, tid3, _nid))
+        _triples.sort(key=lambda _x: _x[0])
+        _claimed_t: set = set()
+        _claimed_n: set = set()
+        for _bd, tid3, _bn in _triples:
+            if tid3 in _claimed_t or _bn in _claimed_n:
+                continue
+            obs_uv[tid3] = (node_cur[_bn], 1.0)
+            _claimed_t.add(tid3)
+            _claimed_n.add(_bn)
+        return obs_uv
+
+    # ------------------------------------------------------------- one frame
+    def _frame_enc_map(self, arr):
+        """[Build Z8d L7] this frame's enclosure map, computed
         once and cached identity-keyed on the frame array (the
         freeze witness and _update_figure_gain share it within
         the frame; a new frame array always misses).  Raw layers
@@ -2049,36 +2089,3 @@
                 # fallback.
                 _Rcur = getattr(self, "_cur_R", None)
                 _tcur = getattr(self, "_cur_t", None)
-                _Rr = np.array(centry["R_ref"], float)
-                _tr = np.array(centry.get("t_ref", np.zeros(3)), float)
-                if _Rcur is not None:
-                    _R0 = np.array(_Rcur, float) @ _Rr.T
-                    _t0 = (np.zeros(3) if _tcur is None
-                           else np.array(_tcur, float) - _R0 @ _tr)
-                    R_use, c_use = _R0, _t0
-                    _cn = float(np.linalg.norm(_t0))
-                    rd_use = _cn if _cn > 1e-9 else ref_dist
-                else:
-                    R_use = _Rr
-                    c_use = _tr
-                    _cn = float(np.linalg.norm(c_use))
-                    rd_use = _cn if _cn > 1e-9 else None
-            # [Build V] per-part caller-pose parallax: a split
-            # child's anchor origin is its own (reset on ITS
-            # acceptance), not the root frame's.
-            par_use = parallax
-            if pid != part_id:
-                _ad = getattr(self, "_par_R_anchor", None)
-                _anch_c = _ad.get(pid) if isinstance(_ad, dict) else None
-                _Rc2 = getattr(self, "_cur_R", None)
-                if _anch_c is not None and _Rc2 is not None \
-                        and self._valid_rotation(_Rc2):
-                    par_use = self._rot_angle(_Rc2, _anch_c)
-            out.append(PartObs(part_id=pid, info=info, residual_px=residual,
-                               R_cam_part=R_use, c_cam=c_use,
-                               canon=canon, parents={}, J_new=None,
-                               parallax_rad=par_use, ref_dist=rd_use,
-                               drift_residual_px=drift))
-        return out
-
-    # ================= [Build S Stage 3] =================

@@ -1,4 +1,4 @@
-### `orchestrator/runner.py:411-5450` — class `Stage1Runner`
+### `orchestrator/runner.py:411-5483` — class `Stage1Runner`
 
 ```python
 class Stage1Runner:
@@ -1060,6 +1060,39 @@ class Stage1Runner:
             _matched = _attn.matched_anchors(_snap)
             if _matched is not None and len(_matched):
                 arr = np.vstack([arr, _matched])
+        #: [Commit 3] object-support union: motion proposes the
+        #: region, but the aperture statistics must not be
+        #: cropped to the moving part alone (cat1 stopped at
+        #: x~81px native while the head/paw moved: belief points
+        #: cluster on the mover and the r90 disk clips the still
+        #: body out of the place frame).  Union in the previous
+        #: frame's bank-matched static witness points
+        #: (``_static_matched_pts``: bank-matched places inside
+        #: the warped F_{t-1} belief -- still-object support
+        #: verified against memory, never motion evidence and
+        #: never a figure-mask echo: echoing the prior mask
+        #: measurably amplified its flood frames into the gate
+        #: on cat1 t54, so the mask itself is NOT read here).
+        #: This branch still requires an active belief above,
+        #: the memory veto below still rejects contradicted
+        #: proposals, and the extent growth cap still bounds
+        #: aperture blow-up (no place flooding: PLACE_TARGET is
+        #: unchanged, only the disk statistics widen).  Pre-bank
+        #: (no static witness yet) this adds nothing -- honest.
+        _sup_pts = []
+        _sm_pts = getattr(self, "_static_matched_pts", None)
+        if _sm_pts is not None:
+            try:
+                _sm_arr = np.asarray(_sm_pts, float).reshape(-1, 2)
+            except Exception:
+                _sm_arr = np.zeros((0, 2))
+            if len(_sm_arr):
+                _sm_arr = _sm_arr[np.isfinite(_sm_arr).all(axis=1)]
+                _sup_pts.extend(
+                    (float(_x), float(_y)) for _x, _y in _sm_arr)
+        self._gate_support_pts = int(len(_sup_pts))
+        if len(_sup_pts) >= 4:
+            arr = np.vstack([arr, np.asarray(_sup_pts, float)])
         #: [Build Z5 border-strip rejection] camera pans drag
         #: blanket/floor tracks along the frame edges; those
         #: outliers inflate the r90 aperture (observed vertical
@@ -2208,43 +2241,3 @@ class Stage1Runner:
             _out[_tid] = _kps[_ki][1]
         return _out or None
 
-    def _phaseb_assign(self, rest, node_cur, prev_by_node, sr):
-        """Global 1-to-1 Phase-B observation assignment [Build V].
-
-        Every (dist, tid, node) triple within the support radius
-        competes nearest-first; each living node is claimed by at
-        most one graph track and each track gets at most one node.
-        (Build U's per-track greedy scan let several Places collapse
-        onto one surviving track; the pre-U single-nearest rule
-        starved Phase B when the nearest node was a dead
-        replenishment track.)  Returns {tid: (cur_xy_row, 1.0)}."""
-        obs_uv: Dict[str, Tuple[np.ndarray, float]] = {}
-        if not prev_by_node:
-            return obs_uv
-        _triples = []
-        for tid3 in rest:
-            _hp3 = getattr(self, "_head_place_by_tid", {}).get(tid3)
-            if _hp3 is None:
-                continue
-            _a3 = np.asarray(_hp3.anchor, float)
-            for _nid, _pxy in prev_by_node.items():
-                if _nid not in node_cur:
-                    continue
-                _bd = float(np.hypot(_pxy[0] - _a3[0], _pxy[1] - _a3[1]))
-                if sr > 0 and _bd >= sr:
-                    continue
-                _triples.append((_bd, tid3, _nid))
-        _triples.sort(key=lambda _x: _x[0])
-        _claimed_t: set = set()
-        _claimed_n: set = set()
-        for _bd, tid3, _bn in _triples:
-            if tid3 in _claimed_t or _bn in _claimed_n:
-                continue
-            obs_uv[tid3] = (node_cur[_bn], 1.0)
-            _claimed_t.add(tid3)
-            _claimed_n.add(_bn)
-        return obs_uv
-
-    # ------------------------------------------------------------- one frame
-    def _frame_enc_map(self, arr):
-        """[Build Z8d L7] this frame's enclosure map, computed

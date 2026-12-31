@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 50e093e0c997840b3b52dd488c590a675def9b07  (commit date 2026-12-31)
+HEAD: 78abe38f853d6968c1deb3e1ad15b2ae8c332a9f  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -24,8 +24,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 10: `ext:consensus/consensus.py:CAUSE_TEXTURE_ONLY`
 - block 11: `ext:enclosure/enclosure.py:_enclosure_map`
 - block 12: `caller:orchestrator/runner.py:534`
-- block 13: `caller:orchestrator/runner.py:2699`
-- block 14: `caller:orchestrator/runner.py:2763`
+- block 13: `caller:orchestrator/runner.py:2732`
+- block 14: `caller:orchestrator/runner.py:2796`
 - block 15: `caller:scripts/inspect_channels.py:1107`
 - block 16: `caller:scripts/inspect_channels.py:1146`
 - block 17: `caller:scripts/inspect_channels.py:1194`

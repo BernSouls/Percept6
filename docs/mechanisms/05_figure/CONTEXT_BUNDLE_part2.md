@@ -32,7 +32,7 @@
         #:    are never mutated).  The correspondence/memory APIs
 ```
 
-### caller `orchestrator/runner.py:2699-2727` (references `filter_seed_points`)
+### caller `orchestrator/runner.py:2732-2760` (references `filter_seed_points`)
 
 ```python
         if _attn is None:
@@ -66,7 +66,7 @@
         # front (before every early return): it is re-added below
 ```
 
-### caller `orchestrator/runner.py:2763-2791` (references `_fuse_gain`)
+### caller `orchestrator/runner.py:2796-2824` (references `_fuse_gain`)
 
 ```python
                 if np.ndim(prev) == 3 else _to_u8(prev)

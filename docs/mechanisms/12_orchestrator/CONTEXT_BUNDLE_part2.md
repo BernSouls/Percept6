@@ -1,4 +1,4 @@
-### `orchestrator/runner.py:1-5451`
+### `orchestrator/runner.py:1-5484`
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live
@@ -1470,6 +1470,39 @@ class Stage1Runner:
             _matched = _attn.matched_anchors(_snap)
             if _matched is not None and len(_matched):
                 arr = np.vstack([arr, _matched])
+        #: [Commit 3] object-support union: motion proposes the
+        #: region, but the aperture statistics must not be
+        #: cropped to the moving part alone (cat1 stopped at
+        #: x~81px native while the head/paw moved: belief points
+        #: cluster on the mover and the r90 disk clips the still
+        #: body out of the place frame).  Union in the previous
+        #: frame's bank-matched static witness points
+        #: (``_static_matched_pts``: bank-matched places inside
+        #: the warped F_{t-1} belief -- still-object support
+        #: verified against memory, never motion evidence and
+        #: never a figure-mask echo: echoing the prior mask
+        #: measurably amplified its flood frames into the gate
+        #: on cat1 t54, so the mask itself is NOT read here).
+        #: This branch still requires an active belief above,
+        #: the memory veto below still rejects contradicted
+        #: proposals, and the extent growth cap still bounds
+        #: aperture blow-up (no place flooding: PLACE_TARGET is
+        #: unchanged, only the disk statistics widen).  Pre-bank
+        #: (no static witness yet) this adds nothing -- honest.
+        _sup_pts = []
+        _sm_pts = getattr(self, "_static_matched_pts", None)
+        if _sm_pts is not None:
+            try:
+                _sm_arr = np.asarray(_sm_pts, float).reshape(-1, 2)
+            except Exception:
+                _sm_arr = np.zeros((0, 2))
+            if len(_sm_arr):
+                _sm_arr = _sm_arr[np.isfinite(_sm_arr).all(axis=1)]
+                _sup_pts.extend(
+                    (float(_x), float(_y)) for _x, _y in _sm_arr)
+        self._gate_support_pts = int(len(_sup_pts))
+        if len(_sup_pts) >= 4:
+            arr = np.vstack([arr, np.asarray(_sup_pts, float)])
         #: [Build Z5 border-strip rejection] camera pans drag
         #: blanket/floor tracks along the frame edges; those
         #: outliers inflate the r90 aperture (observed vertical
@@ -2231,42 +2264,3 @@ class Stage1Runner:
             arr = np.array(pts, float)
             if len(arr) >= 20:  # [Part 4] percentile trim unconditional
                 _lo = np.percentile(arr, 5, axis=0)
-                _hi = np.percentile(arr, 95, axis=0)
-                bbox = (float(_lo[0]), float(_lo[1]),
-                        float(_hi[0]), float(_hi[1]))
-            else:
-                bbox = (float(arr[:, 0].min()), float(arr[:, 1].min()),
-                        float(arr[:, 0].max()), float(arr[:, 1].max()))
-        conf = 0.0
-        if cf_ok:
-            fg_frac = (sum(1 for w in weights_tid.values() if w >= 0.5)
-                       / max(len(weights_tid), 1))
-            conf = max(float(cf.confidence), float(fg_frac))
-        # [p6ext audit] LIVE evidence only: n_total counts archived
-        # segments too, so an emptied live log still claimed
-        # 3d_verified on stale history.
-        if getattr(self, "evidence", None) is not None \
-                and len(getattr(self.evidence, "log", ()) or ()) > 0:
-            source = "3d_verified"
-            conf = max(conf, 0.85)
-        elif cf_ok:
-            source = "2d_common_fate"
-        else:
-            source = "abstain"
-            conf = 0.0
-        active = bool(conf >= 0.6 and pts)
-        labels = ({t: self._part_label_for_tid(t) for t in fg_tids}
-                  if active else {})
-        self.last_top_down_belief = TopDownBelief(
-            active=active, source=source,
-            object_id=(self._pm.object_id if self._pm is not None
-                       else str(getattr(self, "_cur_part_id", "part"))),
-            confidence=float(np.clip(conf, 0.0, 1.0)),
-            expected_fg_points=pts if active else (),
-            expected_fg_bbox=bbox if active else None,
-            part_labels=labels,
-            suppress_from_ego=tuple(fg_tids) if active else ())
-        self._td_stale = 0
-
-    # --------------------------------------- [Build Z3] internal video depth
-    def _video_depth_build(self):

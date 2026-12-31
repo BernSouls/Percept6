@@ -1,3 +1,42 @@
+                _hi = np.percentile(arr, 95, axis=0)
+                bbox = (float(_lo[0]), float(_lo[1]),
+                        float(_hi[0]), float(_hi[1]))
+            else:
+                bbox = (float(arr[:, 0].min()), float(arr[:, 1].min()),
+                        float(arr[:, 0].max()), float(arr[:, 1].max()))
+        conf = 0.0
+        if cf_ok:
+            fg_frac = (sum(1 for w in weights_tid.values() if w >= 0.5)
+                       / max(len(weights_tid), 1))
+            conf = max(float(cf.confidence), float(fg_frac))
+        # [p6ext audit] LIVE evidence only: n_total counts archived
+        # segments too, so an emptied live log still claimed
+        # 3d_verified on stale history.
+        if getattr(self, "evidence", None) is not None \
+                and len(getattr(self.evidence, "log", ()) or ()) > 0:
+            source = "3d_verified"
+            conf = max(conf, 0.85)
+        elif cf_ok:
+            source = "2d_common_fate"
+        else:
+            source = "abstain"
+            conf = 0.0
+        active = bool(conf >= 0.6 and pts)
+        labels = ({t: self._part_label_for_tid(t) for t in fg_tids}
+                  if active else {})
+        self.last_top_down_belief = TopDownBelief(
+            active=active, source=source,
+            object_id=(self._pm.object_id if self._pm is not None
+                       else str(getattr(self, "_cur_part_id", "part"))),
+            confidence=float(np.clip(conf, 0.0, 1.0)),
+            expected_fg_points=pts if active else (),
+            expected_fg_bbox=bbox if active else None,
+            part_labels=labels,
+            suppress_from_ego=tuple(fg_tids) if active else ())
+        self._td_stale = 0
+
+    # --------------------------------------- [Build Z3] internal video depth
+    def _video_depth_build(self):
         """End-of-frame internal lifting for the NEXT frame.
 
         Window of the last <=3 current PlaceMaps with real caller
@@ -2108,30 +2147,3 @@
                                     _g2d = None
                                 self.last_graph_2d = _g2d
                                 if _g2d is not None:
-                                    # [Build Z3] register pose-less
-                                    # child parts + Stage-3 matching
-                                    # strictly 2D-vs-2D (scores only
-                                    # in stage3_2d_*, never Evidence).
-                                    self._register_split_2d(
-                                        _part, _lab, _ids, _now)
-                                    _prev_g2d = getattr(
-                                        self, "_prev_graph_2d", None)
-                                    if _is_2d_graph(_prev_g2d) \
-                                            and _is_2d_graph(_g2d):
-                                        try:
-                                            _sc2, _pr2 = _partgraph.match(
-                                                _prev_g2d, _g2d,
-                                                float(getattr(
-                                                    self, "stage3_z", 0.0)),
-                                                gamma=float(getattr(
-                                                    self, "stage3_gamma",
-                                                    1.0)))
-                                            self.stage3_2d_scores[_part] = \
-                                                float(_sc2)
-                                            self.stage3_log.append({
-                                                "kind": "stage3_2d",
-                                                "part": _part,
-                                                "score": float(_sc2),
-                                                "pairs": [[int(a), int(b)]
-                                                          for a, b in _pr2],
-                                                "view": getattr(

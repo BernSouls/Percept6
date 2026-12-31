@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 50e093e0c997840b3b52dd488c590a675def9b07  (commit date 2026-12-31)
+HEAD: 78abe38f853d6968c1deb3e1ad15b2ae8c332a9f  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -26,9 +26,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 12: `ext:fixed_features/local_difference.py:POOL_FRAC`
 - block 13: `ext:fixed_features/local_difference.py:SURROUND_FRAC`
 - block 14: `ext:fixed_features/local_difference.py:bank_sigma`
-- block 15: `caller:orchestrator/runner.py:2651`
-- block 16: `caller:orchestrator/runner.py:2723`
-- block 17: `caller:orchestrator/runner.py:2757`
+- block 15: `caller:orchestrator/runner.py:2684`
+- block 16: `caller:orchestrator/runner.py:2756`
+- block 17: `caller:orchestrator/runner.py:2790`
 - block 18: `caller:scripts/inspect_channels.py:995`
 - block 19: `caller:scripts/inspect_channels.py:1048`
 - block 20: `caller:scripts/eval_figure_iou.py:52`
@@ -1149,7 +1149,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
     return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
 ```
 
-### caller `orchestrator/runner.py:2651-2679` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2684-2712` (references `compute_boundary_layers`)
 
 ```python
             _claimed_t.add(tid3)
@@ -1183,7 +1183,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         return freeze_fg_motion_frac(
 ```
 
-### caller `orchestrator/runner.py:2723-2751` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2756-2784` (references `compute_boundary_layers`)
 
 ```python
         # [Part 4] figure gain unconditional; the RW/FB/log-ratio
@@ -1217,7 +1217,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
             a = np.asarray(a)
 ```
 
-### caller `orchestrator/runner.py:2757-2785` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2790-2818` (references `compute_boundary_layers`)
 
 ```python
             return np.clip(np.round(af), 0, 255).astype(np.uint8)

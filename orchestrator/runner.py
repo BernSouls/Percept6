@@ -1467,6 +1467,39 @@ class Stage1Runner:
             _matched = _attn.matched_anchors(_snap)
             if _matched is not None and len(_matched):
                 arr = np.vstack([arr, _matched])
+        #: [Commit 3] object-support union: motion proposes the
+        #: region, but the aperture statistics must not be
+        #: cropped to the moving part alone (cat1 stopped at
+        #: x~81px native while the head/paw moved: belief points
+        #: cluster on the mover and the r90 disk clips the still
+        #: body out of the place frame).  Union in the previous
+        #: frame's bank-matched static witness points
+        #: (``_static_matched_pts``: bank-matched places inside
+        #: the warped F_{t-1} belief -- still-object support
+        #: verified against memory, never motion evidence and
+        #: never a figure-mask echo: echoing the prior mask
+        #: measurably amplified its flood frames into the gate
+        #: on cat1 t54, so the mask itself is NOT read here).
+        #: This branch still requires an active belief above,
+        #: the memory veto below still rejects contradicted
+        #: proposals, and the extent growth cap still bounds
+        #: aperture blow-up (no place flooding: PLACE_TARGET is
+        #: unchanged, only the disk statistics widen).  Pre-bank
+        #: (no static witness yet) this adds nothing -- honest.
+        _sup_pts = []
+        _sm_pts = getattr(self, "_static_matched_pts", None)
+        if _sm_pts is not None:
+            try:
+                _sm_arr = np.asarray(_sm_pts, float).reshape(-1, 2)
+            except Exception:
+                _sm_arr = np.zeros((0, 2))
+            if len(_sm_arr):
+                _sm_arr = _sm_arr[np.isfinite(_sm_arr).all(axis=1)]
+                _sup_pts.extend(
+                    (float(_x), float(_y)) for _x, _y in _sm_arr)
+        self._gate_support_pts = int(len(_sup_pts))
+        if len(_sup_pts) >= 4:
+            arr = np.vstack([arr, np.asarray(_sup_pts, float)])
         #: [Build Z5 border-strip rejection] camera pans drag
         #: blanket/floor tracks along the frame edges; those
         #: outliers inflate the r90 aperture (observed vertical
