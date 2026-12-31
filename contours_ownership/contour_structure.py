@@ -246,38 +246,39 @@ def _detect_vertex_junctions(
                              round(e[2], 6), e[3]))
 
     m = len(ends)
-    parent = list(range(m))
 
-    def _find(a: int) -> int:
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def _union(a: int, b: int) -> None:
-        ra, rb = _find(a), _find(b)
-        if ra != rb:
-            parent[max(ra, rb)] = min(ra, rb)
-
+    # [D3/CO-R13] Seed-anchored clusters: greedy leader clustering in the
+    # deterministic endpoint order above.  Each cluster is the endpoints
+    # within join_tol OF ITS SEED (the first unassigned endpoint); the
+    # emitted contact point is the seed endpoint itself.  The previous
+    # union-find single-linkage chained A-B-C into one cluster whenever
+    # consecutive endpoints were within tol (A-C arbitrarily far apart),
+    # and reported the centroid -- a point no contour actually touches.
+    _assigned = [False] * m
+    groups: List[List[int]] = []
     for i in range(m):
+        if _assigned[i]:
+            continue
+        _assigned[i] = True
+        grp = [i]
+        sx0, sy0, _sa, sline = ends[i]
         for j in range(i + 1, m):
-            if ends[i][3] == ends[j][3]:
+            if _assigned[j] or ends[j][3] == sline:
                 continue
-            if math.hypot(ends[i][0] - ends[j][0],
-                          ends[i][1] - ends[j][1]) <= join_tol:
-                _union(i, j)
-    groups: Dict[int, List[int]] = {}
-    for i in range(m):
-        groups.setdefault(_find(i), []).append(i)
+            if math.hypot(ends[j][0] - sx0, ends[j][1] - sy0) <= join_tol:
+                _assigned[j] = True
+                grp.append(j)
+        groups.append(grp)
 
-    for root in sorted(groups):
-        grp = groups[root]
+    for grp in groups:
         if len(grp) < 2:
             continue
         xs = [ends[k][0] for k in grp]
         ys = [ends[k][1] for k in grp]
-        cx = sum(xs) / len(xs)
-        cy = sum(ys) / len(ys)
+        # Contact anchored at the seed endpoint (grp[0] is the seed by
+        # construction); compactness below measures distance from it.
+        cx = xs[0]
+        cy = ys[0]
         # Merge duplicate/parallel arm directions (same side of the point).
         arms: List[float] = []
         for k in grp:
@@ -452,13 +453,24 @@ def _extract_association_field_contours(
     ridge_seeds.sort(key=lambda s: -s[2])
     ridge_seeds = ridge_seeds[:max_seeds]
 
-    used = np.zeros((h, w), dtype=bool)
+    # [D3/CO-R7] Per-direction used marks: a pixel may be claimed once
+    # per AXIS (4 axes over the 8 neighbour offsets, opposite offsets
+    # sharing an axis so a ridge cannot be re-traced backwards).  The
+    # single bool grid made the first contour through a shared pixel own
+    # it outright, so a later trace on a different axis terminated at
+    # the pixel even when it could legitimately pass.  Same-axis
+    # re-entry stays blocked (loop prevention + no duplicate tracing);
+    # the any-direction grid below keeps the FIX-6/CO-8 contact test
+    # and the seed claim byte-identical in meaning.
+    used_axis = np.zeros((4, h, w), dtype=bool)
+    used_any = np.zeros((h, w), dtype=bool)
     contours: List[Dict[str, Any]] = []
 
     neighbor_offsets = [
         (1, 0), (-1, 0), (0, 1), (0, -1),
         (1, 1), (1, -1), (-1, 1), (-1, -1),
     ]
+    _offset_axis = (0, 0, 1, 1, 2, 3, 3, 2)
 
     def _trace_branch(start_x: int, start_y: int, heading_angle: float) -> Tuple[List[Tuple[int, int]], List[float], List[float]]:
         path: List[Tuple[int, int]] = []
@@ -472,6 +484,7 @@ def _extract_association_field_contours(
             best_next = None
             best_w = 0.0
             best_heading = curr_heading
+            best_axis = 0
             # [FIX-6/CO-8] a used neighbour whose tangent runs
             # near-ORTHOGONALLY to our heading is a crossing bar we
             # have run into (a T contact), not a continuation: recorded
@@ -479,20 +492,23 @@ def _extract_association_field_contours(
             # of wandering along the bar or stopping one pixel short.
             contact = None
 
-            for dx, dy in neighbor_offsets:
+            for _oi, (dx, dy) in enumerate(neighbor_offsets):
                 nx, ny = cx + dx, cy + dy
                 if not (0 <= nx < w and 0 <= ny < h):
                     continue
-                if used[ny, nx]:
-                    if contact is None and \
-                            strength_norm[ny, nx] >= (s_thresh * 0.4):
-                        _sd = math.atan2(dy, dx)
-                        _dh = abs((_sd - curr_heading + math.pi)
-                                  % (2.0 * math.pi) - math.pi)
-                        if _dh <= (math.pi / 2.0) and \
-                                _axial_angle_diff(tangent_rad[ny, nx],
-                                                  curr_heading) > math.pi / 4.0:
-                            contact = (nx, ny)
+                # [D3/CO-R7] Contact candidacy keys on the any-direction
+                # grid (a bar claimed on ANY axis is still a contact for
+                # a terminating stem); step-blocking keys on the axis.
+                if used_any[ny, nx] and contact is None and \
+                        strength_norm[ny, nx] >= (s_thresh * 0.4):
+                    _sd = math.atan2(dy, dx)
+                    _dh = abs((_sd - curr_heading + math.pi)
+                              % (2.0 * math.pi) - math.pi)
+                    if _dh <= (math.pi / 2.0) and \
+                            _axial_angle_diff(tangent_rad[ny, nx],
+                                              curr_heading) > math.pi / 4.0:
+                        contact = (nx, ny)
+                if used_axis[_offset_axis[_oi], ny, nx]:
                     continue
                 if strength_norm[ny, nx] < (s_thresh * 0.4):
                     continue
@@ -521,6 +537,7 @@ def _extract_association_field_contours(
                     best_w = w_assoc
                     best_next = (nx, ny)
                     best_heading = step_dir
+                    best_axis = _offset_axis[_oi]
 
             if best_next is None or best_w < 0.05:
                 if contact is not None:
@@ -538,7 +555,8 @@ def _extract_association_field_contours(
             path.append((nx, ny))
             thetas.append(float(tangent_rad[ny, nx]))
             strengths.append(float(strength_norm[ny, nx]))
-            used[ny, nx] = True
+            used_axis[best_axis, ny, nx] = True
+            used_any[ny, nx] = True
 
             cx, cy = nx, ny
             curr_heading = best_heading
@@ -546,10 +564,11 @@ def _extract_association_field_contours(
         return path, thetas, strengths
 
     for sx, sy, _ in ridge_seeds:
-        if used[sy, sx]:
+        if used_any[sy, sx]:
             continue
 
-        used[sy, sx] = True
+        used_any[sy, sx] = True
+        used_axis[:, sy, sx] = True
         tan_0 = tangent_rad[sy, sx]
 
         # Trace both branches starting from seed

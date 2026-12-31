@@ -419,7 +419,13 @@ def _order_ring_positions_uncached(
     for i in range(n):
         for j in neigh[i]:
             if i not in neigh[j]:
-                return None
+                # [D3/CO-R8] Asymmetry is exactly the uneven-sampling case
+                # the angular fallback exists for (its docstring: measured
+                # 37-member ring, 5 asymmetric vertices) -- route there
+                # instead of rejecting the ring outright.  The fallback
+                # only accepts demonstrably-simple rings, so this cannot
+                # invent an order the shape checks would refuse.
+                return _angular_ring_order(pts, indices)
 
     start = min(range(n), key=lambda k: (pts[k][0], pts[k][1], indices[k]))
     a, b = neigh[start]
