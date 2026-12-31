@@ -636,6 +636,12 @@ def _pair_edges(fragments: List[Dict[str, Any]]) -> None:
         for g in _cand:
             if g is f:
                 continue
+            # [A8/CO-R11] explicit candidate eligibility: the grid
+            # path only buckets eligible fragments, but the
+            # _grid_cell == 0 fallback iterates ALL fragments --
+            # an ambiguous candidate must never be chosen there.
+            if abs(g["signed"]) < _AMBIGUOUS:
+                continue
             d_self = math.hypot(g["pos"][0] - f["pos"][0],
                                 g["pos"][1] - f["pos"][1])
             if g["chain"] == f["chain"]:

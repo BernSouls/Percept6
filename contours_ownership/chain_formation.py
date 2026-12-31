@@ -601,7 +601,30 @@ def _endstopped_claims(
     energy_ok_flat = None
     if eg is not None:
         Eg = np.asarray(eg, dtype=np.float32)
+        # [A8/CO-R9] interior-percentile energy reference (mirrors
+        # contour_structure): a single border convolution artefact
+        # at Eg.max() previously raised the gate for the whole frame.
+        # The margin is the lowest-SF kernel support at this scale;
+        # percentile is P.CONTOUR_INTERIOR_PERCENTILE; falls back to
+        # the plain max when the interior carries nothing.
         gmax = float(Eg.max()) if Eg.size else 0.0
+        if Eg.ndim == 4 and Eg.size:
+            try:
+                from contours_ownership.contour_field import \
+                    front_end_scale as _fes
+                _fe = float(_fes(int(Eg.shape[-2]), int(Eg.shape[-1])))
+            except Exception:
+                _fe = 1.0
+            _sf_min = P.GABOR_SF_MIN / max(_fe, 1e-6)
+            _sigma_min = P.GABOR_SIGMA_X_FRAC / max(_sf_min, 1e-6)
+            _marg = int(max(1, math.ceil(3.0 * _sigma_min)))
+            _marg = min(_marg, max(1, (min(H, W) - 1) // 2))
+            _interior = Eg[:, :, _marg:H - _marg, _marg:W - _marg]
+            if _interior.size:
+                _s_ref = float(np.percentile(
+                    _interior, P.CONTOUR_INTERIOR_PERCENTILE))
+                if _s_ref >= 1e-9:
+                    gmax = _s_ref
         if gmax > 1e-6:
             energy_ok = Eg >= P.ENDSTOP_ENERGY_FRAC * gmax
             energy_ok_flat = energy_ok.reshape(nt * nsf, H, W)
