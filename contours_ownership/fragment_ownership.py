@@ -277,6 +277,14 @@ def _median_wavelength(observation: Any) -> Optional[float]:
     return wl
 
 
+def _clamp_signed(v: Any) -> float:
+    """Clamp to [-1, 1]; non-finite input abstains to neutral 0.0 [A2]."""
+    fv = float(v)
+    if not math.isfinite(fv):
+        return 0.0
+    return max(-1.0, min(1.0, fv))
+
+
 def _enclosure_cue(field: Optional[Dict[str, np.ndarray]],
                    point: Tuple[float, float],
                    normal: Tuple[float, float]) -> Optional[float]:
@@ -299,6 +307,11 @@ def _enclosure_cue(field: Optional[Dict[str, np.ndarray]],
     for k, scale in enumerate(probes):
         probe = float(P.INTERIOR_PROBE_PX) * float(scale)
         v = ownership_from_enclosure(field, point, normal, probe=probe)
+        # [A2] non-finite probe values abstain (their weight leaves the
+        # denominator too); all probes non-finite -> None non-vote
+        # below, never a fabricated +1.0 from clamping NaN.
+        if v is None or not math.isfinite(float(v)):
+            continue
         w = 1.0 / (k + 1.0)
         num += w * float(v)
         den += w
@@ -381,6 +394,9 @@ def _t_junction_cue(point: Tuple[float, float],
             continue
         side = (jx - point[0]) * nx + (jy - point[1]) * ny
         val = max(-1.0, min(1.0, side / (d + 1e-9))) * math.exp(-d / radius)
+        # [A2] non-finite geometry abstains instead of clamping to +1.
+        if not math.isfinite(val):
+            continue
         if best is None or abs(val) > abs(best):
             best = val
     return best
@@ -686,19 +702,21 @@ def fragment_ownership_records(
     records: List[Dict[str, Any]] = []
     for f in fragments:
         n = max(1, f["n_chain"])
-        signed = max(-1.0, min(1.0, float(f["signed"])))
+        # [A2] non-finite record values abstain to the neutral 0.0
+        # instead of clamping to +1.0 (a fabricated strong vote).
+        signed = _clamp_signed(f["signed"])
         records.append(dict(
             alpha=f["alpha"],
             partner=f["partner"],
             neighbor=f["neighbor"],
             signed=signed,
-            curvature=max(-1.0, min(1.0, float(f["curv"]))),
+            curvature=_clamp_signed(f["curv"]),
             arc=(f["index"] + 0.5) / n,
             strength=abs(signed),
             vertex=int(f["index"]),
             pos=(float(f["pos"][0]), float(f["pos"][1])),
             normal=(float(f["normal"][0]), float(f["normal"][1])),
-            turn=max(-1.0, min(1.0, float(f["curv"]))),
+            turn=_clamp_signed(f["curv"]),
             chain=f["chain"],
             n_chain=n,
             closed=bool(f["closed"]),

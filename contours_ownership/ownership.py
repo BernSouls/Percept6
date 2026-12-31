@@ -103,7 +103,12 @@ def ownership_logodds(
         v = cues.get(name)
         if v is None:
             continue
-        v = max(-0.999, min(0.999, float(v)))
+        fv = float(v)
+        # [A2] non-finite cues abstain (mirror depth.py): clamping a
+        # NaN would fabricate a maximal +/-0.999 vote.
+        if not math.isfinite(fv):
+            continue
+        v = max(-0.999, min(0.999, fv))
         total += float(w) * math.log((1.0 + v) / (1.0 - v))
     return float(total)
 
@@ -160,9 +165,15 @@ def combine_ownership_logodds(
         v = cues.get(name)
         if v is None:
             continue
-        v = max(-0.999, min(0.999, float(v)))
+        fv = float(v)
+        # [A2] non-finite cues abstain; all cues skipped -> 0.0 non-vote.
+        if not math.isfinite(fv):
+            continue
+        v = max(-0.999, min(0.999, fv))
         lo = math.log((1.0 + v) / (1.0 - v))
         total += float(w) * lo
+    if not math.isfinite(total):
+        return 0.0
     return max(-1.0, min(1.0, math.tanh(total)))
 
 
@@ -216,8 +227,10 @@ def combine_ownership_cues(
     evidence does not dilute the ones that do.  With no voting cue at all the
     result is 0.0 (a non-vote).
     """
+    # [A2] non-finite cues abstain like None (never clamp NaN to +1.0).
     votes = [max(-1.0, min(1.0, float(v)))
-             for v in cues.values() if v is not None]
+             for v in cues.values()
+             if v is not None and math.isfinite(float(v))]
     if not votes:
         return 0.0
     return float(sum(votes) / len(votes))

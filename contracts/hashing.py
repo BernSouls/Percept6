@@ -155,6 +155,12 @@ def hash_128(data: bytes) -> bytes:
     return hashlib.sha256(data).digest()[:16]
 
 def clamp(x: float, lo: float, hi: float) -> float:
+    # [A2] NaN-safe: max(lo, min(hi, nan)) == hi would fabricate a maximal
+    # reading from missing evidence.  NaN returns the lo bound (the
+    # neutral floor); +/-inf still saturate to hi/lo naturally.
+    x = float(x)
+    if x != x:
+        return float(lo)
     return max(lo, min(hi, x))
 
 def heaviside(x: float) -> int:

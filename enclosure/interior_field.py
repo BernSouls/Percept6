@@ -368,7 +368,13 @@ def ownership_from_enclosure(field: Dict[str, np.ndarray],
     nx, ny = nx / nrm, ny / nrm
     plus = _bilinear(interior, y + ny * p, x + nx * p)
     minus = _bilinear(interior, y - ny * p, x - nx * p)
-    return float(max(-1.0, min(1.0, (plus - minus) * 2.0)))
+    diff = (plus - minus) * 2.0
+    # [A2] propagate non-finite evidence as NaN instead of clamping it
+    # to a fabricated +1.0 vote; the sole caller (_enclosure_cue)
+    # abstains per-probe on non-finite values.
+    if not math.isfinite(diff):
+        return float("nan")
+    return float(max(-1.0, min(1.0, diff)))
 
 
 def interior_weighted_sample(
