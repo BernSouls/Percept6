@@ -736,8 +736,10 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
     anch, B = pm_z4["anchors"], pm_z4["mats"]["BOUNDARY"]
     r = pm_z4["support"]
     fig, axes = plt.subplots(2, 2, figsize=(16, 11), dpi=170)
-    fig.suptitle(f"{tag} t={t}: BOUNDARY (58 = v1: [0:24] 3 rings x 8 sector grad densities + [24:31] corner/junction/border_own/curvature/t_junc/vertex/termination + [31:39] axial hist8 + [39:58] extended chroma/curvature-moments/entropy — READOUT_DIMS_V1) — {_tracked_mode()}",
-                 fontsize=14)
+    fig.suptitle(f"{tag} t={t}: BOUNDARY (58 = v1: [0:24] 3 rings x 8 sector grad densities\n"
+                 f"+ [24:31] corner/junction/border_own/curvature/t_junc/vertex/termination + [31:39] axial hist8\n"
+                 f"+ [39:58] extended chroma/curvature-moments/entropy — READOUT_DIMS_V1) — {_tracked_mode()}",
+                 fontsize=12)
     ax = axes[0, 0]
     _base(ax, img, "oriented sticks (3 rings x 8 sectors at production "
                    "sector centers (k+0.5)*45deg) + edge flags")
@@ -903,8 +905,9 @@ def panel_surface(pm_z4, edges, counts, bbox, tag, t, outdir):
               "(surface_lum_only=True)") if _lum else (
               "[26] mean activity + [27] mean coherence "
               "(surface_lum_only=False)")
-    fig.suptitle(f"{tag} t={t}: SURFACE (33 = v1: [0:24] sector dense activity + [24] roughness + [25] isotropy + {_s2627} + [28,29] canonical fold + [30:33] shading gradient — READOUT_DIMS_V1) — {_tracked_mode()}",
-                 fontsize=13)
+    fig.suptitle(f"{tag} t={t}: SURFACE (33 = v1: [0:24] sector dense activity + [24] roughness + [25] isotropy\n"
+                 f"+ {_s2627} + [28,29] canonical fold + [30:33] shading gradient — READOUT_DIMS_V1) — {_tracked_mode()}",
+                 fontsize=12)
     _heat(axes[0, 0], anch, S[:, 26], img,
           "mean activity [26]")
     _heat(axes[0, 1], anch, S[:, 24], img, "roughness [24]")
@@ -912,7 +915,7 @@ def panel_surface(pm_z4, edges, counts, bbox, tag, t, outdir):
     _heat(axes[0, 3], anch, S[:, 27], img,
           "tensor strength [27] (lum-only)" if _lum else "mean coherence [27]")
     ax = axes[1, 0]
-    _base(ax, img, "canonical fold sticks: frame_angle + 0.5*atan2([29],[28]), len \u221d strength")
+    _base(ax, img, "canonical fold sticks\nframe_angle + 0.5*atan2([29],[28]), len \u221d strength")
     fold = np.hypot(S[:, 28], S[:, 29])
     for i in range(len(anch)):
         if fold[i] <= 0.02:
@@ -925,7 +928,7 @@ def panel_surface(pm_z4, edges, counts, bbox, tag, t, outdir):
                 color="#ffcc00", lw=1.1, alpha=0.9)
     _bbox_rect(ax, bbox)
     ax = axes[1, 1]
-    _base(ax, img, "shading gradient arrows: frame_angle + atan2([32],[31]), len \u221d mag [30]")
+    _base(ax, img, "shading gradient arrows\nframe_angle + atan2([32],[31]), len \u221d mag [30]")
     for i in range(len(anch)):
         if S[i, 30] <= 0.02:
             continue
