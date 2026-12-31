@@ -813,23 +813,33 @@ class LensExecutor:
         """Measure one presentation, optionally updating anchor presence."""
         self.t = t
         # [B4] propagate the switch to every emission/manual update below.
+        # [FIX-3] try/finally restore: an exception mid-pass must not
+        # leave homeostasis permanently disabled for later passes; the
+        # previous flag value (the caller's steady state) is restored.
+        _prev_homeo = bool(getattr(self, "_homeostasis_enabled", True))
         self._homeostasis_enabled = bool(update_homeostasis)
+        try:
+            if update_homeostasis:
+                self._update_presence(S_t, t)
 
-        if update_homeostasis:
-            self._update_presence(S_t, t)
+            detections: Set[Detection] = set()
+            detections.update(self._run_boundary(S_t, obs))
+            detections.update(self._run_contour_fragments(S_t, obs))
+            detections.update(self._run_color(S_t, obs))
+            detections.update(self._run_texture(S_t, obs))
+            detections.update(self._run_position(S_t, obs))
+            detections.update(self._run_onset(S_t))
+            detections.update(self._run_orientation(S_t, obs, anchor_positions))
+            detections.update(self._run_orientation_pol(S_t, obs))
 
-        detections: Set[Detection] = set()
-        detections.update(self._run_boundary(S_t, obs))
-        detections.update(self._run_contour_fragments(S_t, obs))
-        detections.update(self._run_color(S_t, obs))
-        detections.update(self._run_texture(S_t, obs))
-        detections.update(self._run_position(S_t, obs))
-        detections.update(self._run_onset(S_t))
-        detections.update(self._run_orientation(S_t, obs, anchor_positions))
-        detections.update(self._run_orientation_pol(S_t, obs))
-
-        self._first_step = False
-        return detections
+            # [FIX-3] only a homeostasis-updating pass may consume the
+            # first-step state; a coarse settle pass (False) must not
+            # flip it (presence EMA init reads it on the next real pass).
+            if update_homeostasis:
+                self._first_step = False
+            return detections
+        finally:
+            self._homeostasis_enabled = _prev_homeo
 
     # -------------------------------------------------------------------------
     def reset(self) -> None:
