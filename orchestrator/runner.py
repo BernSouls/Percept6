@@ -2303,7 +2303,13 @@ class Stage1Runner:
         else:
             source = "abstain"
             conf = 0.0
-        active = bool(conf >= 0.6 and pts)
+        # [D3d] minimum support: a handful of scattered tracks with a
+        # degenerate fg_frac denominator (4 weighted places, all >= 0.5
+        # -> conf 1.0) activated a belief whose bbox was 3-4 noise
+        # points (cat5 t8-t12: bbox on the blinds, conf 1.0, pts=4).
+        # _robust_fg_keep itself refuses to cluster below n=8; the
+        # belief now requires the same floor AFTER the keep.
+        active = bool(conf >= 0.6 and len(pts) >= 8)
         labels = ({t: self._part_label_for_tid(t) for t in fg_tids}
                   if active else {})
         self.last_top_down_belief = TopDownBelief(
