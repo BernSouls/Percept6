@@ -2018,6 +2018,13 @@ class TextureBoundaryLens(HigherLens):
         if rgb is None:
             return []
         rgb = np.asarray(rgb)
+        # [B2] a 2-D grey plane is a legitimate input (grey views have no
+        # colour bands): promote it to three identical bands instead of
+        # discarding the whole field arm.  planes_from_rgb then yields
+        # zero opponent planes and a real luminance plane, so luminance /
+        # texture steps are measured and only colour steps abstain.
+        if rgb.ndim == 2:
+            rgb = np.repeat(rgb[..., None], 3, axis=2)
         # [A4#9] say WHY, and require an image: a caller passing a 2-D plane
         # named `luminance` silently emitted nothing, and a 2-band plane read
         # shape[2] as 2.
@@ -2192,6 +2199,16 @@ class TextureBoundaryLens(HigherLens):
                 # and skipped by the colour role in turn; neither name is earned.)
                 _is_texture = _tm is not None and _tex_step > 0.0
                 _cls = "TEXTURE_BOUNDARY" if _is_texture else "COLOR_BOUNDARY"
+                # [B2] slots 1-2 of a COLOR boundary are the OPPONENT step
+                # (direction and luminance ratio of the colour difference),
+                # not whatever texture measurement happened to be available:
+                # a texture measurement below its measurement floor (or an
+                # unmeasured flank) used to overwrite both slots with ~0 for
+                # a boundary whose class is COLOUR, so the colour step's own
+                # (dtheta, dlogsf) never reached the signature.
+                if not _is_texture:
+                    dtheta = math.atan2(o1_l - o1_r, o0_l - o0_r) % math.pi
+                    dlogsf = _dlogsf(la, lb)
                 #: the verdict, kept on the lens for diagnostics and for the test that pins the
                 #: decision (a reader cannot recover it from the emitted kind alone without
                 #: re-deriving both steps).
@@ -2223,7 +2240,7 @@ class TextureBoundaryLens(HigherLens):
                     z_conf = _texture_confidence(_color_step, lum_dist)
                 if z_conf <= 0.0:
                     self._skipped_luminance_explained += 1
-                emitted.append(Detection(
+                _det = Detection(
                     k="TextureBoundary" if _is_texture else "ColorBoundary",
                     source_layer=1,
                     scale=0,
@@ -2245,7 +2262,23 @@ class TextureBoundaryLens(HigherLens):
                     t=t,
                     rho=(("entity", anchor, 0, "+"),
                          ("vertex", vidx, 0, "+")),
-                ))
+                )
+                # [B2] the vertex's own place, on the detection AND in the
+                # anchor map under the emitted alpha: without either, these
+                # detections were invisible to surround suppression (B1) and
+                # to every other position consumer of later steps.
+                _vx = m.get('vertex')
+                if _vx is not None:
+                    try:
+                        _place = (float(_vx[0]), float(_vx[1]))
+                    except (TypeError, IndexError, ValueError):
+                        _place = None
+                    if _place is not None and all(
+                            math.isfinite(v) for v in _place):
+                        object.__setattr__(_det, "_place_pos", _place)
+                        if anchor_positions is not None:
+                            anchor_positions[(anchor, int(vidx))] = _place
+                emitted.append(_det)
         self._emitted_total += len(emitted)
         return emitted
 
