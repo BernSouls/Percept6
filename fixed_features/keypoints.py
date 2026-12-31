@@ -37,6 +37,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+import contracts._text as P
+
 #: Graph lens type registered for each detection kind.
 LENS_OF_KIND: Dict[str, str] = {
     "corner": "CornerPoint",
@@ -73,7 +75,9 @@ def _front_end_scale_px(h: int, w: int) -> float:
 #: path ran the CONSTANT branch: `along = min(1, across + 4)` with `across <= 1` is 1.0 for every
 #: edge keypoint (0 of 2,218 below 1, measured in M36).  The flag's default is now ON, and the
 #: pair it emits is un-saturated and rotated into the keypoint's own frame (`_var_of`).
-_KP_RATIO = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "KP_ANISOTROPY_RATIO", True))
+def _kp_ratio() -> bool:
+    # [A3] live read (see v2._lens_anchor_res).
+    return bool(getattr(P, "KP_ANISOTROPY_RATIO", True))
 
 #: [M38 / F6] THE NOISE FLOOR.  A per-image percentile always keeps the top (100 - q) % of a
 #: response map, so a BLANK image -- where every response is the same noise -- still emitted its
@@ -92,7 +96,9 @@ _KP_RATIO = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "KP_
 #: `KP_NOISE_FLOOR_K` times that: an absolute, kernel-aware, image-aware level below which a
 #: response cannot be distinguished from noise.  A real image's percentile still dominates (the
 #: floor is the MAX of the two), so structured content is unaffected.
-_KP_NOISE_K = float(getattr(__import__("contracts._text", fromlist=["_text"]), "KP_NOISE_FLOOR_K", 6.0))
+def _kp_noise_k() -> float:
+    # [A3] live read (see v2._lens_anchor_res).
+    return float(getattr(P, "KP_NOISE_FLOOR_K", 6.0))
 
 #: [M38 / F6] HOW FAR ABOVE THAT SD THE NOISE ALONE REACHES -- measured, per response type, because
 #: the three maps are not the same statistic.  On a 160x160 frame of pure noise, over the four
@@ -206,7 +212,7 @@ def _noise_floor(resp: np.ndarray) -> float:
         return float("inf")
     med = float(np.median(finite))
     mad = float(np.median(np.abs(finite - med)))
-    return med + _KP_NOISE_K * 1.4826 * mad
+    return med + _kp_noise_k() * 1.4826 * mad
 
 
 def _threshold(resp: np.ndarray, quantile: float, floor: float = 0.0) -> float:
@@ -220,7 +226,7 @@ def _threshold(resp: np.ndarray, quantile: float, floor: float = 0.0) -> float:
     if finite.size == 0:
         return float("inf")
     return max(float(np.percentile(finite, quantile)),
-               _noise_floor(resp) if _KP_NOISE_K < 0 else float(floor))
+               _noise_floor(resp) if _kp_noise_k() < 0 else float(floor))
 
 
 @dataclass(frozen=True)
@@ -456,7 +462,7 @@ def detect(image: Any, sigmas: Sequence[float] = None,
     out: List[Keypoint] = []
     #: [M38 / F6] the image's own noise level, estimated ONCE from the unblurred grey: every floor
     #: below is this, pushed through the filter that produces the response.
-    if _KP_NOISE_K > 0.0:
+    if _kp_noise_k() > 0.0:
         #: [M39B / item 6d] per-image, by hash: the detector runs more than once per image in a
         #: pair, and the estimate is a pure function of the bytes.
         _ik = _image_key(g)
@@ -485,7 +491,7 @@ def detect(image: Any, sigmas: Sequence[float] = None,
             if finite.size == 0:
                 continue
             thr = _threshold(har, corner_quantile,
-                             _KP_NOISE_K * _KP_NOISE_TAIL["corner"] * _noise_response(
+                             _kp_noise_k() * _KP_NOISE_TAIL["corner"] * _noise_response(
                                  "corner", g.shape, sigma, harris_k, _s_noise))
             if not np.isfinite(thr) or thr <= 0.0:
                 thr = float(np.max(finite)) * 0.5
@@ -511,7 +517,7 @@ def detect(image: Any, sigmas: Sequence[float] = None,
         finite = alog[np.isfinite(alog)]
         if finite.size:
             thr = _threshold(alog, blob_quantile,
-                             _KP_NOISE_K * _KP_NOISE_TAIL["blob"] * _noise_response(
+                             _kp_noise_k() * _KP_NOISE_TAIL["blob"] * _noise_response(
                                  "blob", g.shape, sigma, harris_k, _s_noise))
             for val, y, x in _local_maxima(alog, thr, max_per_kind):
                 ox, vx, sx = _parabola_curv(float(alog[y, x]), float(alog[y, x - 1]),
@@ -533,7 +539,7 @@ def detect(image: Any, sigmas: Sequence[float] = None,
         finite = mag[np.isfinite(mag)]
         if finite.size:
             thr = _threshold(mag, edge_quantile,
-                             _KP_NOISE_K * _KP_NOISE_TAIL["edge"] * _noise_response(
+                             _kp_noise_k() * _KP_NOISE_TAIL["edge"] * _noise_response(
                                  "edge", g.shape, sigma, harris_k, _s_noise))
             for val, y, x in _local_maxima(mag, thr, max_per_kind):
                 if not (0 < x < g.shape[1] - 1 and 0 < y < g.shape[0] - 1):
@@ -546,7 +552,7 @@ def detect(image: Any, sigmas: Sequence[float] = None,
                                           float(jxy[y, x]))
                 # ACROSS the boundary is reliable, ALONG it is not: the
                 # variance is inflated along theta and tightened across it.
-                if _KP_RATIO:
+                if _kp_ratio():
                     # [M36/AUDIT-B3] THE TWO VARIANCES ARE THE TWO AXES, AND [M38 / F6] THEY ARE
                     # THE TWO AXES OF THE KEYPOINT'S OWN FRAME.  `0.5*(vx+vy)` with
                     # `min(1.0, across + 4.0)` was a constant (`along` was 1.0 for every keypoint:

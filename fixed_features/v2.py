@@ -12,7 +12,11 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import contracts._text as P
 
 import fixed_features._anchors as _anchors
-_LENS_ANCHOR_RES = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "LENS_ANCHOR_RESOLUTION", False))
+def _lens_anchor_res() -> bool:
+    # [A3] live read: settings_digest() hashes P live, so an
+    # import-time snapshot desynced behaviour from the digest
+    # whenever a harness flipped the flag at runtime.
+    return bool(getattr(P, "LENS_ANCHOR_RESOLUTION", False))
 from contours_ownership.ownership import ownership_signed
 from contracts.place_key import salted_sig_hash
 from contracts.hashing import _detection_sort_key, _node_signature_hash, clamp, serialize_tuple, serialize_value
@@ -916,7 +920,7 @@ class ContourLens(HigherLens):
                 return False
             pos_src = anchor_positions[a_src]
             pos_other = anchor_positions[a_other]
-            if _LENS_ANCHOR_RES:
+            if _lens_anchor_res():
                 # [M36/AUDIT-C2] `a_src` is an ORIENTATION anchor (a
                 # region id); `bo_by_anchor` is keyed by CONTOUR_PEAK
                 # anchors (1e9 + i), so the direct lookup below is

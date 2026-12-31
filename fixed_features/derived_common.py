@@ -76,7 +76,9 @@ JUNCTION_EMITTED_KINDS: Tuple[str, ...] = (
 ) + JUNCTION_FAMILY_KINDS + JUNCTION_FAMILY_EXTENSIONS
 
 
-_AREA_FROM_SHAPE = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "LENS_AREA_FROM_SHAPE", False))
+def _area_from_shape() -> bool:
+    # [A3] live read (see _lens_anchor_res).
+    return bool(getattr(P, "LENS_AREA_FROM_SHAPE", False))
 
 
 def _image_area(observation) -> float:
@@ -89,7 +91,7 @@ def _image_area(observation) -> float:
     comes from the shape; an observation with neither attribute still falls back to
     1.0 rather than raising.
     """
-    if not _AREA_FROM_SHAPE:
+    if not _area_from_shape():
         return float(getattr(observation, "image_area", 0.0)) or 1.0
     area = getattr(observation, "image_area", None)
     if area:

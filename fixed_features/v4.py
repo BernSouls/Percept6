@@ -14,7 +14,11 @@ import contracts._text as P
 
 import fixed_features._anchors as _anchors
 from fixed_features.v2 import edge_association_strength
-_LENS_ANCHOR_RES = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "LENS_ANCHOR_RESOLUTION", False))
+def _lens_anchor_res() -> bool:
+    # [A3] live read: settings_digest() hashes P live, so an
+    # import-time snapshot desynced behaviour from the digest
+    # whenever a harness flipped the flag at runtime.
+    return bool(getattr(P, "LENS_ANCHOR_RESOLUTION", False))
 from contracts.place_key import salted_sig_hash
 from contracts.hashing import _detection_sort_key, _node_signature_hash, clamp, hash_64, serialize_int, serialize_tuple, serialize_value
 from contracts.quantize import _aang, _opens_toward, carrier_to_tangent
@@ -47,7 +51,9 @@ _REGION_SHAPE_SPEC = {s.name: s for s in POPULATION_SLOTS["REGION_SHAPE"]}
 _ILLUSORY_SPEC = {s.name: s for s in POPULATION_SLOTS["ILLUSORY_CONTOUR"]}
 
 
-_AREA_FROM_SHAPE = bool(getattr(__import__("contracts._text", fromlist=["_text"]), "LENS_AREA_FROM_SHAPE", False))
+def _area_from_shape() -> bool:
+    # [A3] live read (see _lens_anchor_res).
+    return bool(getattr(P, "LENS_AREA_FROM_SHAPE", False))
 
 
 def _image_area(observation) -> float:
@@ -60,7 +66,7 @@ def _image_area(observation) -> float:
     comes from the shape; an observation with neither attribute still falls back to
     1.0 rather than raising.
     """
-    if not _AREA_FROM_SHAPE:
+    if not _area_from_shape():
         return float(getattr(observation, "image_area", 0.0)) or 1.0
     area = getattr(observation, "image_area", None)
     if area:
@@ -700,7 +706,7 @@ class SurfaceLens(HigherLens):
                             flank = fld
                     except (ValueError, TypeError, KeyError, FloatingPointError):
                         flank = None
-                if _LENS_ANCHOR_RES:
+                if _lens_anchor_res():
                     # [M36/AUDIT-C2] EACH LOOKUP GOES THROUGH ITS PRODUCER'S BAND.
                     # `anchor` is a PEAK_CHAIN anchor (1e9 + 1e5 + k); `bo_by` is
                     # keyed by CONTOUR_PEAK anchors (1e9 + i) and `color_by`/

@@ -95,8 +95,14 @@ def _copy_graph(graph: ImageGraph) -> ImageGraph:
     g.v1_dets = list(graph.v1_dets)
     if graph.subgraph is not None:
         sg = copy.copy(graph.subgraph)
-        if hasattr(sg, "edge_params"):
-            sg.edge_params = dict(graph.subgraph.edge_params)
+        # [A3] copy EVERY mutable Subgraph dict: previously only
+        # edge_params was copied, so caller mutation of weights /
+        # node_weights / anchor_of_node / signature_overrides on a
+        # returned graph silently corrupted the cached master.
+        for _fld in ("edge_params", "weights", "node_weights",
+                     "anchor_of_node", "signature_overrides"):
+            if hasattr(sg, _fld):
+                setattr(sg, _fld, dict(getattr(graph.subgraph, _fld)))
         g.subgraph = sg
     return g
 
