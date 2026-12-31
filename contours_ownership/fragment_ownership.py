@@ -377,6 +377,13 @@ def _t_junctions(observation: Any,
                 continue
         return pts
     if observation is None:
+        # [FIX-6/U3c] no observation: fall back to the T-contacts minted
+        # by the chain-formation cuts of the most recent call.
+        try:
+            from contours_ownership.chain_formation import LAST_T_CONTACTS
+            pts.extend((float(x), float(y)) for x, y in LAST_T_CONTACTS)
+        except Exception:
+            pass
         return pts
     g = getattr(observation, "get_t_junctions", None)
     if callable(g):
@@ -392,6 +399,15 @@ def _t_junctions(observation: Any,
                 pts.append((float(cp[0]), float(cp[1])))
             except (TypeError, IndexError, ValueError):
                 continue
+    if not pts:
+        # [FIX-6/U3c] the observation carries no T-junction records:
+        # fall back to the contacts minted from chain-formation cuts
+        # (transversality + support gated there).
+        try:
+            from contours_ownership.chain_formation import LAST_T_CONTACTS
+            pts.extend((float(x), float(y)) for x, y in LAST_T_CONTACTS)
+        except Exception:
+            pass
     return pts
 
 

@@ -166,15 +166,30 @@ def _moore_neighbor_trace(
     return trace
 
 def _detect_t_junctions(
-    regions: List[Dict[str, Any]],
+    regions: List[Dict[str, Any]], *, scale: float = 1.0
 ) -> List[Tuple[int, int, Tuple[float, float], float]]:
     """[v9] Geometric T-junction detection. Returns
-    [(stem_region_idx, top_region_idx, contact_point, confidence)]."""
+    [(stem_region_idx, top_region_idx, contact_point, confidence)].
+
+    [FIX-6/CO-19] pixel-denominated thresholds (max gap, min foreign arc)
+    scale with the front-end scale -- at 512px the old unscaled 6px gap /
+    10px arc demanded a far tighter contact than the same physical
+    junction at 256px.  Closed stems are skipped: a closed polyline has
+    no endpoint, so it cannot terminate on a bar (its "ends" are the
+    same point twice)."""
+    sc = max(float(scale), 1e-3)
+    max_gap = P.T_JUNCTION_MAX_GAP * sc
+    min_arc = P.T_JUNCTION_MIN_FOREIGN_ARC * sc
     tjs: List[Tuple[int, int, Tuple[float, float], float]] = []
     for i, r_stem in enumerate(regions):
         poly_stem = r_stem.get("boundary_polyline", [])
         if not poly_stem or len(poly_stem) < 2:
             continue
+        if bool(r_stem.get("is_closed", False)) or (
+                len(poly_stem) >= 2
+                and math.hypot(float(poly_stem[0][0]) - float(poly_stem[-1][0]),
+                               float(poly_stem[0][1]) - float(poly_stem[-1][1])) <= 1e-6):
+            continue        # closed stem: no endpoint to terminate on a bar
         for is_start in (True, False):
             pt = poly_stem[0] if is_start else poly_stem[-1]
             tan_stem_in = _tangent_at(poly_stem, at_start=is_start)
@@ -186,7 +201,7 @@ def _detect_t_junctions(
                 if not poly_top or len(poly_top) < 2:
                     continue
                 top_arc = _polyline_arc_length(poly_top)
-                if top_arc < P.T_JUNCTION_MIN_FOREIGN_ARC:
+                if top_arc < min_arc:
                     continue
                 best_d = float("inf")
                 best_idx = -1
@@ -197,7 +212,7 @@ def _detect_t_junctions(
                     if dd < best_d:
                         best_d = dd
                         best_idx = k
-                if best_d > P.T_JUNCTION_MAX_GAP:
+                if best_d > max_gap:
                     continue
                 lo = max(0, best_idx - 3)
                 hi = min(len(poly_top) - 1, best_idx + 3)
@@ -212,10 +227,10 @@ def _detect_t_junctions(
                 perp_dev = abs(ang - math.pi / 2.0)
                 if perp_dev > P.T_JUNCTION_MAX_PERP_DEV:
                     continue
-                gap_conf = 1.0 - best_d / P.T_JUNCTION_MAX_GAP
+                gap_conf = 1.0 - best_d / max_gap
                 perp_conf = 1.0 - perp_dev / P.T_JUNCTION_MAX_PERP_DEV
                 len_conf = min(
-                    1.0, top_arc / (2.0 * P.T_JUNCTION_MIN_FOREIGN_ARC)
+                    1.0, top_arc / (2.0 * min_arc)
                 )
                 confidence = gap_conf * perp_conf * len_conf
                 if confidence < P.OCCLUSION_MIN_CONFIDENCE:
@@ -390,6 +405,14 @@ def _detect_vertex_junctions(
             if any(abs(g - math.pi) < collinear_tol for g in gaps):
                 continue
             balance = min(gaps) / (2.0 * math.pi / 3.0)
+            # [FIX-6/CO-20] balance floor: at balance -> 0 the conf
+            # formula gives 0.4 * compact_factor >= 0.4 * 0.75 = 0.30
+            # == min_conf -- a degenerate 3-arm cluster (two arms nearly
+            # coincident) passed the 3-arm gate for free.  Require the
+            # tightest angular gap to span at least a quarter of the
+            # ideal 120deg before this counts as a 3-arm vertex.
+            if balance < 0.25:
+                continue
             conf = min(1.0, 0.4 + 0.6 * balance) * compact_factor
             if max(gaps) > math.pi + collinear_tol:
                 subtype = "ARROW"
@@ -537,10 +560,27 @@ def _extract_association_field_contours(
             best_next = None
             best_w = 0.0
             best_heading = curr_heading
+            # [FIX-6/CO-8] a used neighbour whose tangent runs
+            # near-ORTHOGONALLY to our heading is a crossing bar we
+            # have run into (a T contact), not a continuation: recorded
+            # so the trace can terminate ON that contact pixel instead
+            # of wandering along the bar or stopping one pixel short.
+            contact = None
 
             for dx, dy in neighbor_offsets:
                 nx, ny = cx + dx, cy + dy
-                if not (0 <= nx < w and 0 <= ny < h) or used[ny, nx]:
+                if not (0 <= nx < w and 0 <= ny < h):
+                    continue
+                if used[ny, nx]:
+                    if contact is None and \
+                            strength_norm[ny, nx] >= (s_thresh * 0.4):
+                        _sd = math.atan2(dy, dx)
+                        _dh = abs((_sd - curr_heading + math.pi)
+                                  % (2.0 * math.pi) - math.pi)
+                        if _dh <= (math.pi / 2.0) and \
+                                _axial_angle_diff(tangent_rad[ny, nx],
+                                                  curr_heading) > math.pi / 4.0:
+                            contact = (nx, ny)
                     continue
                 if strength_norm[ny, nx] < (s_thresh * 0.4):
                     continue
@@ -571,6 +611,15 @@ def _extract_association_field_contours(
                     best_heading = step_dir
 
             if best_next is None or best_w < 0.05:
+                if contact is not None:
+                    # [FIX-6/CO-8] terminate ON the bar contact pixel:
+                    # the stem's endpoint touches the through-contour
+                    # (a T-contact).  Not marked used -- it belongs to
+                    # the bar's own trace.
+                    _nx, _ny = contact
+                    path.append((_nx, _ny))
+                    thetas.append(float(tangent_rad[_ny, _nx]))
+                    strengths.append(float(strength_norm[_ny, _nx]))
                 break
 
             nx, ny = best_next

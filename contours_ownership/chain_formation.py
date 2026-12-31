@@ -1898,6 +1898,14 @@ BRIDGE_MIN_STRENGTH = 0.30
 # read by chain formation itself and never enters a Detection or an identity.
 LAST_BRIDGE_CANDIDATES: List[Dict] = []
 
+# [FIX-6/U3c] T-contact points minted from _split_branches cuts by the
+# last form_chains / form_chains_detailed call (junction-vertex
+# positions, gated by transversality + branch support -- see
+# _t_contacts_from_cuts).  fragment_ownership reads these as occlusion
+# contact evidence when the observation carries no T-junction records
+# of its own.  Reset at every entry point, beside LAST_BRIDGE_CANDIDATES.
+LAST_T_CONTACTS: List[Tuple[float, float]] = []
+
 
 def _apply_junction_split(g: Dict):
     """[U3] Structural junction split on the spanning tree.
@@ -1920,6 +1928,64 @@ def _apply_junction_split(g: Dict):
         cut_keys.add(int(c["junction"]) * n + int(c["branch"]))
         cut_keys.add(int(c["branch"]) * n + int(c["junction"]))
     return tree, keys, cuts, cut_keys
+
+
+def _t_contacts_from_cuts(g: Dict, tree: List[List[int]],
+                          cuts: List[Dict]) -> List[Tuple[float, float]]:
+    """[FIX-6/U3c] T-contact points minted from junction-split cuts.
+
+    A cut stem terminating on the through-contour IS a T-contact at the
+    junction vertex -- but only under evidence, gated two ways:
+
+    * TRANSVERSALITY: the stem direction (junction -> branch) must cross
+      the through chord near-orthogonally, |sin| >= sin(60deg).  (The
+      split's own D2 gate admits sin > 0.574; a contact claim is
+      stronger evidence than a split, so the bar is higher.)
+    * SUPPORT: the released branch piece (its post-cut component) must
+      hold >= 3 peaks -- a lone vertex is a spur, not a stem.
+
+    Returns contact points (x, y) at the junction vertices, sorted.
+    """
+    xl, yl = g["xl"], g["yl"]
+    sin60 = 0.8660254037844386
+    # post-cut component sizes (support of each released branch piece)
+    comp_of: Dict[int, int] = {}
+    comp_size: Dict[int, int] = {}
+    for root, members in _components_of(tree, g["n"], keep_isolated=True).items():
+        comp_size[root] = len(members)
+        for m in members:
+            comp_of[m] = root
+    contacts: List[Tuple[float, float]] = []
+    for c in cuts:
+        v = int(c["junction"]); u = int(c["branch"])
+        if comp_size.get(comp_of.get(u, -1), 0) < 3:
+            continue                    # support floor: spur, not a stem
+        through = c.get("through") or []
+        if len(through) < 2:
+            continue
+        a, b = int(through[0]), int(through[1])
+        # through chord direction (difference of unit edge vectors)
+        tax, tay = xl[a] - xl[v], yl[a] - yl[v]
+        tbx, tby = xl[b] - xl[v], yl[b] - yl[v]
+        na = math.hypot(tax, tay); nb = math.hypot(tbx, tby)
+        if na < 1e-9 or nb < 1e-9:
+            continue
+        chx = tax / na - tbx / nb
+        chy = tay / na - tby / nb
+        cn = math.hypot(chx, chy)
+        if cn < 1e-9:
+            continue
+        chx, chy = chx / cn, chy / cn
+        sx, sy = xl[u] - xl[v], yl[u] - yl[v]
+        sn = math.hypot(sx, sy)
+        if sn < 1e-9:
+            continue
+        sinang = abs(sx / sn * chy - sy / sn * chx)
+        if sinang < sin60:
+            continue                    # not transversal: no contact claim
+        contacts.append((float(xl[v]), float(yl[v])))
+    contacts.sort()
+    return contacts
 
 
 def _axial(x: float) -> float:
@@ -2659,6 +2725,12 @@ def form_chains(
     # >120-degree turn cutter inside `_chains_from`, which could not fire on a
     # 90-degree T-junction and left the two entry points disagreeing.
     tree, keys, _cuts, cut_keys = _apply_junction_split(g)
+    # [FIX-6/U3c] mint T-contacts from the cuts (transversality +
+    # support gated); reset on every call beside the bridge ledger.
+    global LAST_T_CONTACTS
+    LAST_T_CONTACTS = (_t_contacts_from_cuts(g, tree, _cuts)
+                       if _cuts else [])
+    g["t_contacts"] = LAST_T_CONTACTS
     closure_keys = set(g.get("geo_keys", ())) - cut_keys
     comps = _components_of(tree, g["n"], keep_isolated=True)
     return _chains_from(
@@ -2705,8 +2777,9 @@ def form_chains_detailed(
     """
     # [A3#13] reset FIRST: an empty input returned without clearing the
     # previous call's candidates, so diagnostics showed stale bridges.
-    global LAST_BRIDGE_CANDIDATES
+    global LAST_BRIDGE_CANDIDATES, LAST_T_CONTACTS
     LAST_BRIDGE_CANDIDATES = []
+    LAST_T_CONTACTS = []
     g = _graph_components(
         peaks,
         endstopped_map,
@@ -2729,6 +2802,10 @@ def form_chains_detailed(
     # used to live inside `_chains_from` is gone; it could not fire on a
     # 90-degree T-junction and made the two entry points disagree.
     tree, keys, cuts, cut_keys = _apply_junction_split(g)
+    # [FIX-6/U3c] mint T-contacts on the pure split tree, before any
+    # bridge edges are appended below.
+    LAST_T_CONTACTS = _t_contacts_from_cuts(g, tree, cuts) if cuts else []
+    g["t_contacts"] = LAST_T_CONTACTS
     accepted: List[Dict] = []
     cands: List[Dict] = []
     if bridge:

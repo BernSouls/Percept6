@@ -658,7 +658,9 @@ class Observation2D:
                             )
 
         # [v9] T-junction detection on the final region list.
-        self._t_junctions = _detect_t_junctions(self._regions)
+        # [FIX-6/CO-19] pixel thresholds scale with the frame.
+        self._t_junctions = _detect_t_junctions(
+            self._regions, scale=self._fe_scale)
         # [Build C1] 3D-vertex / corner junction subtypes (Y/L/ARROW) from the
         # same observation-owned contour geometry.
         self._vertex_junctions = _detect_vertex_junctions(
@@ -1251,8 +1253,31 @@ class Observation2D:
                 #: rich._regularity_periodicity (L5c).
                 r["gabor_complex"] = window_slice.mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros((len(bank.theta), len(bank.sf)), dtype=np.float32)
 
-                r["gabor_simple"] = simple[:, :, :, cy, cx].copy()
-                r["gabor_phase"] = phase[:, :, cy, cx].copy()
+                # [FIX-6/FF-14.2] per-pixel planes (simple/phase) sample
+                # at the contour's ARC-LENGTH MIDPOINT for boundary
+                # regions, not the interior centroid pixel: for a curved
+                # or closed contour the centroid can sit off-contour
+                # entirely (a ring's centre is background), so the old
+                # (cy, cx) read described the hole, not the contour.
+                _sx, _sy = cx, cy
+                if r.get("is_boundary", False):
+                    _poly = r.get("boundary_polyline") or []
+                    if len(_poly) >= 2:
+                        _segs = [math.hypot(
+                            float(_poly[k + 1][0]) - float(_poly[k][0]),
+                            float(_poly[k + 1][1]) - float(_poly[k][1]))
+                            for k in range(len(_poly) - 1)]
+                        _tot = sum(_segs)
+                        if _tot > 1e-9:
+                            _acc = 0.0
+                            for _k, _sl in enumerate(_segs):
+                                if _acc + _sl >= 0.5 * _tot:
+                                    _sx = int(np.clip(round(float(_poly[_k][0])), 0, w - 1))
+                                    _sy = int(np.clip(round(float(_poly[_k][1])), 0, h - 1))
+                                    break
+                                _acc += _sl
+                r["gabor_simple"] = simple[:, :, :, _sy, _sx].copy()
+                r["gabor_phase"] = phase[:, :, _sy, _sx].copy()
                 r["gabor_complex_pooled"] = complex_pooled[:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
                 r["gabor_complex_on"] = _on_resp["complex"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
                 r["gabor_complex_off"] = _off_resp["complex"][:, :, y0:y1, x0:x1].mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros_like(r["gabor_complex"])
