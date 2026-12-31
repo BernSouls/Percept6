@@ -57,7 +57,25 @@ def _fields(encoded: bytes, settings_key: tuple,
         rgb = np.asarray(source.convert("RGB"), dtype=np.uint8)
     if size is not None:
         rgb = _resize_width(rgb, int(size))
-    return ViewFields(rgb, dense_field(rgb))
+    fields = ViewFields(rgb, dense_field(rgb))
+    #: [A1] the LRU master must be immutable: no caller mutates dense
+    #: maps in place (verified by grep), so write-protect the shared
+    #: arrays once; load_fields copies the containers per call.
+    fields.image.setflags(write=False)
+    for _arr in fields.dense.maps.values():
+        if isinstance(_arr, np.ndarray):
+            _arr.setflags(write=False)
+    return fields
+
+
+def _copy_fields(fields: ViewFields) -> ViewFields:
+    """Container copy of cached fields (arrays shared, read-only)."""
+    import copy as _copy
+
+    dense = _copy.copy(fields.dense)
+    dense.maps = dict(fields.dense.maps)
+    dense.stats = dict(fields.dense.stats)
+    return ViewFields(fields.image, dense)
 
 
 def load_fields(path: str | Path, size: int | None = None) -> ViewFields:
@@ -69,7 +87,8 @@ def load_fields(path: str | Path, size: int | None = None) -> ViewFields:
     places) lives in the resized frame consistently.  `size=None`
     (default) or an image already at `size` px wide is
     bit-identical to the historical native-res path."""
-    return _fields(Path(path).read_bytes(), dense_settings_key(), size)
+    return _copy_fields(_fields(Path(path).read_bytes(),
+                                 dense_settings_key(), size))
 
 
 def load_view(path: str | Path, size: int | None = None) -> ViewInput:

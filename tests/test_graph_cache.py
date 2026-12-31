@@ -18,7 +18,13 @@ def test_graph_cache_reuses_identical_pixels_and_invalidates_inputs(tmp_path, mo
     monkeypatch.setattr(cache, "build_graph", build)
     pixels = np.zeros((4, 5, 3), dtype=np.uint8)
     first = cache.get_or_build(pixels)
-    assert cache.get_or_build(pixels.copy()) is first
+    second = cache.get_or_build(pixels.copy())
+    #: [A1] cached masters never escape: equal content, distinct object,
+    #: and mutating a returned graph does not leak into the next hit.
+    assert second is not first
+    assert second.name == first.name
+    first.node_positions[999] = (1.0, 1.0)
+    assert 999 not in cache.get_or_build(pixels.copy()).node_positions
     cache._read_or_build.cache_clear()
     assert cache.get_or_build(pixels).name == first.name
     assert len(builds) == 1  # disk hit, not just the in-process cache
@@ -34,7 +40,7 @@ def test_graph_cache_reuses_identical_pixels_and_invalidates_inputs(tmp_path, mo
 
 
 def test_graph_source_identity_ignores_matching_code(tmp_path):
-    graph = tmp_path / "graph"
+    graph = tmp_path / "fixed_features"
     graph.mkdir()
     writer = graph / "build.py"
     writer.write_bytes(b"v = 1\n")
@@ -63,5 +69,8 @@ def test_graph_cache_normalizes_strided_pixels(tmp_path, monkeypatch):
         return ImageGraph(name, None, {}, {})
 
     monkeypatch.setattr(cache, "build_graph", build)
-    assert cache.get_or_build(strided) is cache.get_or_build(contiguous)
+    a = cache.get_or_build(strided)
+    b = cache.get_or_build(contiguous)
+    assert a is not b  # [A1] copies, equal content
+    assert a.name == b.name
     assert len(builds) == 1

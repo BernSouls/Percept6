@@ -1,6 +1,7 @@
 """Local graph cache keyed by image content, settings, and writer sources."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import os
 import pickle
@@ -16,8 +17,12 @@ from fixed_features.recipe import ensure_recipe
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_DIR = Path(os.environ.get("PERCEPT_GRAPH_CACHE", ROOT / ".cache" / "graphcache"))
-_SOURCE_DIRS = ("core", "perception", "lenses", "graph", "dynamics", "parameters")
-_SOURCE_FILES = ("concept_graph.py",)
+#: [A1] writer-relevant source dirs (post-flatten layout).  The
+#: pre-flatten names hashed only "<missing>" placeholders, so the
+#: frontend digest never moved when writer code changed and stale
+#: cached graphs survived code edits.
+_SOURCE_DIRS = ("fixed_features", "contours_ownership", "enclosure", "contracts")
+_SOURCE_FILES: tuple = ()
 
 
 def frontend_source_digest(root: Path = ROOT) -> str:
@@ -71,8 +76,37 @@ def _read_or_build(cache_dir: Path, key: str, shape: tuple[int, ...],
     return graph
 
 
+def _copy_graph(graph: ImageGraph) -> ImageGraph:
+    """Shallow-copy a cached graph's top-level mutable containers.
+
+    [A1] The LRU/disk master must never escape: callers (load_view's
+    without_classes, placemap, tests) were free to mutate the shared
+    object's dicts/lists in place.  Scalars and the frozen-set
+    subgraph structure are shared; every dict/list field is copied
+    (det_counts one level deep), as is subgraph.edge_params."""
+    g = copy.copy(graph)
+    g.sigs = dict(graph.sigs)
+    g.node_anchor = dict(graph.node_anchor)
+    g.node_positions = dict(graph.node_positions)
+    g.det_counts = {k: dict(v) for k, v in graph.det_counts.items()}
+    g.skipped_lenses = list(graph.skipped_lenses)
+    g.t_junction_positions = list(graph.t_junction_positions)
+    g.vertex_junction_positions = list(graph.vertex_junction_positions)
+    g.v1_dets = list(graph.v1_dets)
+    if graph.subgraph is not None:
+        sg = copy.copy(graph.subgraph)
+        if hasattr(sg, "edge_params"):
+            sg.edge_params = dict(graph.subgraph.edge_params)
+        g.subgraph = sg
+    return g
+
+
 def get_or_build(image: np.ndarray) -> ImageGraph:
-    """Return a cached graph or build it from the supplied image."""
+    """Return a cached graph or build it from the supplied image.
+
+    [A1] Always returns a container copy; the cached master object
+    stays pristine (identity ``is`` is no longer guaranteed)."""
     image = np.ascontiguousarray(image)
-    return _read_or_build(Path(CACHE_DIR), key_for(image), image.shape,
-                          image.dtype.str, image.tobytes())
+    return _copy_graph(_read_or_build(Path(CACHE_DIR), key_for(image),
+                                      image.shape, image.dtype.str,
+                                      image.tobytes()))

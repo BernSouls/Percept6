@@ -209,7 +209,7 @@ def test_provenance_carries_source_and_settings_digests_and_verify_refuses_stale
     with pytest.raises(ValueError, match="stale M70"):
         D.verify(stamped, tmp_path, repo_root=tmp_path)
     #: the frontend closure moves on its own source bytes too
-    fe = tmp_path / "perception" / "local_difference.py"
+    fe = tmp_path / "fixed_features" / "local_difference.py"
     fe.parent.mkdir()
     fe.write_text("v = 1\n")
     stamped2 = D.provenance(tmp_path, repo_root=tmp_path)
