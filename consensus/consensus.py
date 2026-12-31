@@ -100,7 +100,7 @@ CAUSE_NAMES: Dict[int, str] = {
     CAUSE_MULTI: "multi_cue",
 }
 
-_WEBER_EPS = 1e-3  # mirrors local_difference._WEBER_EPS
+_WEBER_EPS = 0.02  # mirrors local_difference._WEBER_EPS ([H5a] calibrated, see there)
 # [Build Z7g] physical linear-opponent denominator floor for
 # _activity_col_both.  Opponent channels are linear (roughly
 # [-0.5, 0.5]); +-1 uint8 JPEG ripples on a neutral wall are

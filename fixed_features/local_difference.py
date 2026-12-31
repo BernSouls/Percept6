@@ -93,7 +93,17 @@ MIN_SPACING_FRAC: float = 1.5
 #: The pre-fix control: peaks only, no packing (kept so the report can name both).
 DENSE_PEAK_ONLY: bool = False
 #: Floor on the Weber denominator, in the same units as the pooled energy.
-_WEBER_EPS: float = 1e-3
+#: [H5a] calibrated 1e-3 -> 0.02 (both implementations, parity-tested in
+#: tests/test_h5a_actlum_parity.py): pooled-energy surround medians measure
+#: 0.027 (white t15) vs 0.8-1.2 (cats), so the 1e-3 floor never bound on
+#: real frames -- the effective floor was DENOM_FLOOR_FRAC*med (0.013 on
+#: white).  At 0.02: synthetic +-2LSB-class steps are suppressed
+#: (activity p95 0.157 < 0.25 thr) while +-4LSB steps still fire
+#: (p95 0.311 @128, 0.499 @48); white t15 consensus luminance_only drops
+#: 2560 -> 1695 (single-frame recompute) with cat frames bit-identical
+#: (medians >> floor).  0.04 was measured and rejected (kills the
+#: 4LSB@128 step, p95 0.156).
+_WEBER_EPS: float = 0.02
 #: [B7] Floor on the CHROMA denominator: opponent planes carry larger
 #: quantization noise than the luminance tensor, so the shared 1e-3
 #: Weber floor amplified flat-area chroma noise into fake colour
@@ -299,7 +309,10 @@ def dense_settings_key() -> tuple:
             # in both implementations -- the previous tag divided by
             # the ADAPTED lum plane, which broke shading invariance
             # (measured far ratio 0.22 vs 0.91) and replica parity.
-            "cf5-norm-chroma-linear-lum")
+            # [H5a] the luminance Weber denominator floor is now
+            # _WEBER_EPS=0.02 (was 1e-3): value rides the key.
+            "cf5-norm-chroma-linear-lum-weber0.02",
+            float(_WEBER_EPS))
 
 
 def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
@@ -437,7 +450,7 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
             mag = gaussian_filter(np.abs(signed), sigma=pool, mode=border_mode)
             den_mag = gaussian_filter(mag, sigma=max(1.2, SURROUND_FRAC * sigma), mode=border_mode)
             _gc = float(np.median(den_mag))
-            # [B7] chroma denominators floor at _CHROMA_DENOM_EPS (0.015),
+            # [B7] chroma denominators floor at _CHROMA_DENOM_EPS (0.05),
             # not the shared luminance _WEBER_EPS -- see the constant.
             if _normaliser() == "global":
                 cden = np.full_like(den_mag, max(_gc, _CHROMA_DENOM_EPS))

@@ -64,7 +64,12 @@ def test_b4_content_driven_on_fixtures():
     fixtures = LD.selftest_contrast()
     assert fixtures["uniform"]["n_nodes"] == 0
     assert fixtures["noise"]["n_nodes"] > 100
-    assert fixtures["gradient"]["n_nodes"] > 100
+    # [H5a] a pure smooth gradient is weak content: with the physical
+    # Weber floor (0.02) it mints 29 nodes (was 975 at eps=1e-3, when
+    # smooth ramps fired like texture -- the behaviour H5a removes).
+    # The B4 ordering (uniform < gradient << noise) is the contract.
+    assert 0 < fixtures["gradient"]["n_nodes"] \
+        < fixtures["noise"]["n_nodes"]
     assert fixtures["noise"]["coverage"] > 0.2
 
 

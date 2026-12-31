@@ -216,3 +216,30 @@ cloud. No code change in H4a.
    Live check (white t10 z4): bo+ = 4, bo− = 64 (old legend
    showed only "border_own=4"). R5 signed==0 ABSENT guard untouched.
 Cache: NO (reporting only); Schema: stats JSON additive only.
+
+## H5a — physical act_lum floor _WEBER_EPS 1e-3 → 0.02 (both impls; FIX)
+
+Calibration (measured): pooled-energy surround medians are 0.027
+(white s2) vs 0.8–1.2 (cats), so the 1e-3 floor never bound on real
+frames -- the effective floor was 0.5·med. Sweep (dense_field):
+eps 0.02 suppresses ±2LSB-class steps (lum2 p95 0.157<0.25) while
+Δ4 steps still fire (p95 0.311@128, 0.499@48; Δ8 0.463); 0.04 kills
+Δ4@128 (0.156) -- rejected. Consensus single-frame recompute:
+white t15 luminance_only 2560→1695 (−34%) at 0.02, cat1/cat3
+bit-identical; white t30 unaffected (larger medians).
+
+Gate (dense_field, eps 1e-3→0.02): only white·15 moves (lum2
+frac>0.25 0.1912→0.1833, s2 nodes 415→394); cat1·15/26, cat3·15/25,
+cat5·15/51, white·30 bit-identical. Live runner white capture
+(cp-toggle vs pre-floor code): t15 0.613=0.613, t30 0.827=0.827 --
+hard control ✓ (figure path does not read act_lum directly).
+
+Changes: `_WEBER_EPS = 0.02` in local_difference + consensus
+(mirrored), value rides dense_settings_key (tag
+`cf5-norm-chroma-linear-lum-weber0.02`); stale "(0.015)" chroma
+comment corrected to 0.05. New `tests/test_h5a_actlum_parity.py`
+(5 tests: constants, denominator parity ×4 modes exact, wall quiet
+both, steps fire both). B4 gradient expectation updated (975→29
+nodes by design; ordering uniform<gradient<<noise preserved).
+Suites: m36/m58/z7c/h1/h5a/z7a 42 passed. Cache: YES (dense key);
+Schema: NO; BASIS_VERSION v7 unchanged.
