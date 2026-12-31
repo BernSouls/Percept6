@@ -58,7 +58,11 @@ def surround_suppress(
     sample_pos = next(iter(anchor_positions.values()), None)
     if sample_pos is None:
         return dets
-    dims = min(3, len(sample_pos))
+    # [B1] suppression is planar: fix the grid at 2 dims.  The old
+    # dims-from-first-entry (up to 3) aborted the WHOLE suppression
+    # whenever the map mixed 2D and 3D positions (any(len < dims));
+    # _pos_dist already handles mixed lengths via min(len, 3).
+    dims = min(2, len(sample_pos))
     if any(len(p) < dims for p in anchor_positions.values()):
         return dets
     radius = P.KAPPA_SURROUND_SUPPRESS * extraction_scale
@@ -76,7 +80,15 @@ def surround_suppress(
         ] = defaultdict(list)
         cell_size = radius
         for d in group_sorted:
-            pos = _anchor_pos(d.alpha, anchor_positions)
+            # [B1] a detection's own recorded place wins over the
+            # anchor map: fragments sharing one parent anchor would
+            # otherwise all resolve to the anchor's single position
+            # (mutual distance 0) and suppress each other.
+            _pp = getattr(d, "_place_pos", None)
+            if _pp is not None and len(_pp) >= 2:
+                pos = tuple(float(v) for v in _pp)
+            else:
+                pos = _anchor_pos(d.alpha, anchor_positions)
             if pos is None:
                 kept.add(d)
                 continue

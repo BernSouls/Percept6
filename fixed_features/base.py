@@ -1127,6 +1127,12 @@ class LensExecutor:
             # the node is the same node) for the attachment relation to read.
             object.__setattr__(_fd, "_frag_mid",
                                (float(f["mid"][0]), float(f["mid"][1])))
+            # [B1] the fragment's own place for surround suppression:
+            # without it every fragment of one contour resolves to the
+            # shared parent anchor position and fragments suppress
+            # each other at distance 0.
+            object.__setattr__(_fd, "_place_pos",
+                               (float(f["mid"][0]), float(f["mid"][1])))
             object.__setattr__(_fd, "_frag_host_arc",
                                (float(f["host_arc_start"]), float(f["host_arc_end"])))
             if f.get("tangent") is not None:
