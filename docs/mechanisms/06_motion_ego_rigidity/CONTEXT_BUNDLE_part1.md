@@ -1,13 +1,13 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: ef997bf831059a173b2128068918b9855e195190  (commit date 2026-12-31)
+HEAD: 3c5ddd21538ef6d36f5e5939f36301f3b168251c  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `motion_ego_rigidity/__init__.py` (0 lines)
 - `motion_ego_rigidity/accumulate.py` (57 lines)
 - `motion_ego_rigidity/deform.py` (397 lines)
-- `motion_ego_rigidity/dorsal.py` (1521 lines)
+- `motion_ego_rigidity/dorsal.py` (1545 lines)
 - `motion_ego_rigidity/ego.py` (275 lines)
 - `motion_ego_rigidity/ego_cohort.py` (83 lines)
 - `motion_ego_rigidity/fg_split.py` (182 lines)
@@ -52,7 +52,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 27: `caller:orchestrator/runner.py:1`
 - block 28: `caller:orchestrator/runner.py:20`
 - block 29: `caller:orchestrator/runner.py:83`
-- block 30: `caller:scripts/inspect_channels.py:154`
+- block 30: `caller:scripts/inspect_channels.py:170`
 - block 31: `caller:scripts/inspect_memory.py:1`
 - block 32: `caller:scripts/inspect_memory.py:50`
 - block 33: `caller:scripts/inspect_memory.py:1625`
@@ -552,7 +552,7 @@ class DeformGraph:
                                       prior_driven_frac=float((support < 3).mean()))
 ```
 
-### `motion_ego_rigidity/dorsal.py:1-1521`
+### `motion_ego_rigidity/dorsal.py:1-1545`
 
 ```python
 """Stateless dorsal perception. Image x right, y down; time in frames."""
@@ -1895,7 +1895,31 @@ def occlusion_order_cue(pm, boundary_geom=None, *, scene=None, track_ages=None,
                         bo_sign=None, young_age=2, max_edge_px=None) -> CueResult:
     name = "occlusion"
     places = {p.place_id: p for p in pm.places}
-    flags = {i: dict(p.edge_flags) for i, p in places.items()}
+    #: [Remediation R3/F10] flags read from the REAL v1 readout slots
+    #: (boundary[26] border_own, [28] t_junction, [30] termination):
+    #: Place.edge_flags is never populated by the map builder, so
+    #: the old edge_flags read made junction()/border_own reads
+    #: silently 0.0 on every real map and this cue always abstained.
+    #: Explicit edge_flags entries remain as a legacy fallback when
+    #: the readout slot is absent/zero (synthetic callers).
+    _rods = {r.place_id: r for r in pm.readouts}
+    flags = {}
+    for _i, _p in places.items():
+        _rod = _rods.get(_i)
+        _b = getattr(_rod, "boundary", None) if _rod is not None else None
+        if _b is None:
+            _b = ()
+        _ef = dict(_p.edge_flags)
+        _f = {}
+        for _nm, _idx in (("t_junction", 28), ("termination", 30),
+                          ("border_own", 26)):
+            _v = float(_b[_idx]) if len(_b) > _idx else 0.0
+            if _v == 0.0 and _nm in _ef:
+                _v = float(_ef[_nm])
+            _f[_nm] = _v
+        for _k, _v in _ef.items():
+            _f.setdefault(_k, float(_v))
+        flags[_i] = _f
     found = {}
 
     def add(near, far, conf):

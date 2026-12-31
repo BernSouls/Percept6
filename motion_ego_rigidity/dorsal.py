@@ -1338,7 +1338,31 @@ def occlusion_order_cue(pm, boundary_geom=None, *, scene=None, track_ages=None,
                         bo_sign=None, young_age=2, max_edge_px=None) -> CueResult:
     name = "occlusion"
     places = {p.place_id: p for p in pm.places}
-    flags = {i: dict(p.edge_flags) for i, p in places.items()}
+    #: [Remediation R3/F10] flags read from the REAL v1 readout slots
+    #: (boundary[26] border_own, [28] t_junction, [30] termination):
+    #: Place.edge_flags is never populated by the map builder, so
+    #: the old edge_flags read made junction()/border_own reads
+    #: silently 0.0 on every real map and this cue always abstained.
+    #: Explicit edge_flags entries remain as a legacy fallback when
+    #: the readout slot is absent/zero (synthetic callers).
+    _rods = {r.place_id: r for r in pm.readouts}
+    flags = {}
+    for _i, _p in places.items():
+        _rod = _rods.get(_i)
+        _b = getattr(_rod, "boundary", None) if _rod is not None else None
+        if _b is None:
+            _b = ()
+        _ef = dict(_p.edge_flags)
+        _f = {}
+        for _nm, _idx in (("t_junction", 28), ("termination", 30),
+                          ("border_own", 26)):
+            _v = float(_b[_idx]) if len(_b) > _idx else 0.0
+            if _v == 0.0 and _nm in _ef:
+                _v = float(_ef[_nm])
+            _f[_nm] = _v
+        for _k, _v in _ef.items():
+            _f.setdefault(_k, float(_v))
+        flags[_i] = _f
     found = {}
 
     def add(near, far, conf):

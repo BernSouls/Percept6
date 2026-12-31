@@ -1,3 +1,54 @@
+### `figure/figure.py:350-395` — def `border_appearance_modes`
+
+```python
+def border_appearance_modes(lab_img, shape, cfg=None):
+    """[Build Z8a.1 #6] dominant frame-border appearance modes.
+
+    Greedy cover of the border-strip Lab pixels of ``lab_img``
+    (HxWx3): repeatedly take the median of the remainder, keep its
+    inliers within ``border_app_gate``; a mode is recorded when its
+    share of the whole strip reaches ``border_mode_min_share``.
+    Returns a list of (median Lab (3,), share) or None when the
+    strip is degenerate.  Shared by the production runner and the
+    IoU evaluator so the witness sees identical inputs."""
+    cfg = cfg or SeedFilterConfig()
+    arr = np.asarray(lab_img, float)
+    if arr.ndim != 3 or arr.shape[2] != 3:
+        return None
+    h, w = int(shape[0]), int(shape[1])
+    if arr.shape[:2] != (h, w):
+        return None
+    sw = max(1, int(round(float(cfg.border_frac) * w)))
+    sh = max(1, int(round(float(cfg.border_frac) * h)))
+    # [Build Z8d Part 1 #3a] mask assembly (corners counted once;
+    # the old concatenation double-counted the four corners across
+    # the top/bottom and left/right strips, biasing mode shares).
+    _smask = np.zeros((h, w), bool)
+    _smask[:sh] = True
+    _smask[-sh:] = True
+    _smask[:, :sw] = True
+    _smask[:, -sw:] = True
+    strip = arr[_smask]
+    total = len(strip)
+    if total < 8:
+        return None
+    modes = []
+    rem = strip
+    for _ in range(4):
+        if len(rem) < max(8, 0.05 * total):
+            break
+        med = np.median(rem, axis=0)
+        d = np.sqrt(((rem - med[None, :]) ** 2).sum(axis=1))
+        inl = d <= float(cfg.border_app_gate)
+        if float(inl.mean()) < 0.05:
+            break
+        share = float(inl.mean()) * (len(rem) / max(total, 1))
+        if share >= float(cfg.border_mode_min_share):
+            modes.append((np.median(rem[inl], axis=0), share))
+        rem = rem[~inl]
+    return modes or None
+```
+
 ### `figure/figure.py:866-1754` — def `build_figure`
 
 ```python
@@ -2333,46 +2384,4 @@ class KeyframeController:
             self.reset()
             self.ports.reinit(why)
         return why
-```
-
-### `motion_ego_rigidity/keyframe.py:122-136` — class `PartObs`
-
-```python
-class PartObs:
-    part_id: str
-    info: Dict[str, float]                  # persistent track id -> quality in [0,1]
-    residual_px: Dict[str, np.ndarray] = field(default_factory=dict)
-    R_cam_part: Optional[np.ndarray] = None
-    c_cam: Optional[np.ndarray] = None
-    canon: Dict[str, np.ndarray] = field(default_factory=dict)   # id -> part-frame xyz
-    parents: Dict[str, str] = field(default_factory=dict)        # newborn -> parent
-    J_new: Optional[np.ndarray] = None      # (2m,6)
-    parallax_rad: float = 0.0
-    ref_dist: Optional[float] = None
-    #: [Build S] anchor-predicted residuals for Drift (obs minus the
-    #: rigid prediction from anchor geometry -- see Drift).  None
-    #: falls back to residual_px (legacy callers/tests).
-    drift_residual_px: Optional[Dict[str, np.ndarray]] = None
-```
-
-### `motion_ego_rigidity/keyframe.py:166-172` — class `Ports`
-
-```python
-class Ports:
-    anchor: Callable        # (PartObs, reasons, allow_3d) -> AnchorResult
-    accumulate: Callable    # (part_id, bin_key, {track_id: quality})
-    reinit: Callable        # (reason); must also reset the L5 evidence
-    # [Build Z hook] opt-in SEPARATE 2D evidence sink (its own
-    # Evidence instance); never mixed into 3D ACCEPTED totals.
-    accumulate_2d: Optional[Callable] = None
-```
-
-### `motion_ego_rigidity/keyframe.py:15-19` — class `Status`
-
-```python
-class Status(Enum):
-    ACCEPTED = 1
-    REJECTED = 2
-    ABSTAINED = 3       # not enough to judge
-    REFRESHED_2D = 4    # 2D keyframe refresh; no L5
 ```

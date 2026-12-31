@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: ef997bf831059a173b2128068918b9855e195190  (commit date 2026-12-31)
+HEAD: 3c5ddd21538ef6d36f5e5939f36301f3b168251c  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -345,7 +345,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 309: `caller:orchestrator/runner.py:184`
 - block 310: `caller:orchestrator/runner.py:547`
 - block 311: `caller:scripts/inspect_channels.py:1`
-- block 312: `caller:scripts/inspect_channels.py:263`
+- block 312: `caller:scripts/inspect_channels.py:279`
 - block 313: `caller:scripts/make_xray_z8b.py:383`
 - block 314: `caller:scripts/pc_eval_build_f.py:200`
 - block 315: `caller:scripts/pc_eval_build_f.py:239`
@@ -358,33 +358,35 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 322: `caller:channels_placemap/placemap.py:1`
 - block 323: `caller:channels_placemap/placemap.py:71`
 - block 324: `caller:channels_placemap/placemap.py:148`
-- block 325: `caller:channels_placemap/placemap_frame.py:320`
-- block 326: `caller:channels_placemap/placemap_readouts.py:78`
-- block 327: `caller:channels_placemap/placemap_v2_precompute.py:60`
-- block 328: `caller:channels_placemap/placemap_v2_precompute.py:187`
-- block 329: `caller:channels_placemap/placemap_v2_precompute.py:277`
-- block 330: `caller:consensus/consensus.py:1`
-- block 331: `caller:consensus/consensus.py:70`
-- block 332: `caller:consensus/consensus.py:106`
-- block 333: `caller:contours_ownership/chain_flanks.py:105`
-- block 334: `caller:contours_ownership/chain_flanks.py:138`
-- block 335: `caller:contours_ownership/chain_flanks.py:230`
-- block 336: `caller:contours_ownership/contour_field.py:57`
-- block 337: `caller:contours_ownership/contour_field.py:270`
-- block 338: `caller:contours_ownership/contour_field.py:406`
-- block 339: `caller:contours_ownership/contour_structure.py:7`
-- block 340: `caller:contours_ownership/contour_structure.py:196`
-- block 341: `caller:contours_ownership/contour_structure.py:544`
-- block 342: `caller:contracts/m70_digests.py:1`
-- block 343: `caller:contracts/m70_digests.py:23`
-- block 344: `caller:diagnostics_eval/evaluation.py:424`
-- block 345: `caller:enclosure/interior_field.py:443`
-- block 346: `caller:enclosure/interior_field.py:484`
-- block 347: `caller:motion_ego_rigidity/tracking_view.py:4`
-- block 348: `caller:motion_ego_rigidity/tracking_view.py:52`
-- block 349: `caller:motion_ego_rigidity/tracking_view.py:447`
-- block 350: `caller:similarity_scoring/recognition.py:40`
-- block 351: `__PINS__`
+- block 325: `caller:channels_placemap/placemap_frame.py:5`
+- block 326: `caller:channels_placemap/placemap_frame.py:41`
+- block 327: `caller:channels_placemap/placemap_frame.py:326`
+- block 328: `caller:channels_placemap/placemap_readouts.py:78`
+- block 329: `caller:channels_placemap/placemap_v2_precompute.py:60`
+- block 330: `caller:channels_placemap/placemap_v2_precompute.py:202`
+- block 331: `caller:channels_placemap/placemap_v2_precompute.py:292`
+- block 332: `caller:consensus/consensus.py:1`
+- block 333: `caller:consensus/consensus.py:70`
+- block 334: `caller:consensus/consensus.py:106`
+- block 335: `caller:contours_ownership/chain_flanks.py:105`
+- block 336: `caller:contours_ownership/chain_flanks.py:138`
+- block 337: `caller:contours_ownership/chain_flanks.py:230`
+- block 338: `caller:contours_ownership/contour_field.py:57`
+- block 339: `caller:contours_ownership/contour_field.py:270`
+- block 340: `caller:contours_ownership/contour_field.py:406`
+- block 341: `caller:contours_ownership/contour_structure.py:7`
+- block 342: `caller:contours_ownership/contour_structure.py:196`
+- block 343: `caller:contours_ownership/contour_structure.py:544`
+- block 344: `caller:contracts/m70_digests.py:1`
+- block 345: `caller:contracts/m70_digests.py:23`
+- block 346: `caller:diagnostics_eval/evaluation.py:424`
+- block 347: `caller:enclosure/interior_field.py:443`
+- block 348: `caller:enclosure/interior_field.py:484`
+- block 349: `caller:motion_ego_rigidity/tracking_view.py:4`
+- block 350: `caller:motion_ego_rigidity/tracking_view.py:52`
+- block 351: `caller:motion_ego_rigidity/tracking_view.py:447`
+- block 352: `caller:similarity_scoring/recognition.py:40`
+- block 353: `__PINS__`
 
 ### `contours_ownership/polar.py:1-159`
 

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: ef997bf831059a173b2128068918b9855e195190  (commit date 2026-12-31)
+HEAD: 3c5ddd21538ef6d36f5e5939f36301f3b168251c  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -63,7 +63,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 29: `caller:orchestrator/runner.py:77`
 - block 30: `caller:scripts/inspect_channels.py:28`
 - block 31: `caller:scripts/inspect_channels.py:105`
-- block 32: `caller:scripts/inspect_channels.py:138`
+- block 32: `caller:scripts/inspect_channels.py:154`
 - block 33: `caller:scripts/make_xray_z8b.py:293`
 - block 34: `caller:scripts/make_xray_z8b.py:337`
 - block 35: `caller:scripts/pc_eval_build_f.py:1`
@@ -82,8 +82,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 48: `caller:channels_placemap/placemap.py:16`
 - block 49: `caller:channels_placemap/placemap.py:51`
 - block 50: `caller:channels_placemap/placemap_frame.py:3`
-- block 51: `caller:channels_placemap/placemap_frame.py:143`
-- block 52: `caller:channels_placemap/placemap_frame.py:378`
+- block 51: `caller:channels_placemap/placemap_frame.py:149`
+- block 52: `caller:channels_placemap/placemap_frame.py:384`
 - block 53: `caller:channels_placemap/placemap_readouts.py:2`
 - block 54: `caller:channels_placemap/placemap_readouts.py:143`
 - block 55: `caller:channels_placemap/placemap_readouts.py:175`

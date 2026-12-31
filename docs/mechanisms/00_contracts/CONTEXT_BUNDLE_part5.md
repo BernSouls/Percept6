@@ -1565,15 +1565,15 @@ def readout_matrices(pm, surface_lum_only=True):
             if k:
                 m[i, :k] = v[:k]
         mats[ch] = m
-    flag_names = sorted({k for p in pm.places for k, _ in p.edge_flags})
-    flags = {name: np.array(
-        [dict(p.edge_flags).get(name, 0.0) for p in pm.places], float)
-        for name in flag_names}
-    return {
-        "mats": mats,
+    #: [Remediation R3/F10] flags derived from the REAL BOUNDARY
+    #: readout slots (edge_flags is never populated by the builder,
+    #: so the X-ray flag markers silently never fired); any extra
+    #: legacy edge_flags names keep their old behaviour.
+    _BND_FLAG_SLOTS = {"corner": 24, "junction": 25, "border_own": 26,
+                       "t_junction": 28, "vertex_junction": 29,
 ```
 
-### caller `scripts/inspect_channels.py:138-166` (references `CHANNELS`)
+### caller `scripts/inspect_channels.py:154-182` (references `CHANNELS`)
 
 ```python
         "fw": np.array([p.figure_weight for p in pm.places], float),
@@ -2170,7 +2170,7 @@ import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
 from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _uniform_border_stats, _border_inlier_frac, _border_mask
+from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _rgb01, _illuminant_valid_mask, _uniform_border_stats, _border_inlier_frac, _border_mask
 from channels_placemap.placemap_readouts import _sample
 
 
@@ -2185,7 +2185,7 @@ def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
     backdrop itself, 1 = clearly different (figure/interior).  On a cluttered
 ```
 
-### caller `channels_placemap/placemap_frame.py:143-171` (references `Place`)
+### caller `channels_placemap/placemap_frame.py:149-177` (references `Place`)
 
 ```python
     r = np.linalg.norm(pts - c, axis=1)
@@ -2219,7 +2219,7 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
     descriptors or edge weights.
 ```
 
-### caller `channels_placemap/placemap_frame.py:378-406` (references `PlaceMap`)
+### caller `channels_placemap/placemap_frame.py:384-412` (references `PlaceMap`)
 
 ```python
         centroid, _extent, core_r = object_frame(frame_pts2)
@@ -2693,38 +2693,4 @@ def chain_polyline_for_detection(
       length      total Euclidean path length
 
     Computing this once keeps the five Shape lenses from recomputing the
-```
-
-### caller `contours_ownership/contour_field.py:8-36` (references `FFT_KERNEL_THRESHOLD`)
-
-```python
-
-This module is standalone. It returns numpy arrays and a list of peak
-dicts. It does not emit Detection objects, does not touch the graph,
-does not import from binder / mapper / cores / distributor / the old
-contours module. Peak-to-Detection conversion is Stage 2.
-
-Determinism
------------
-- float32 throughout; Python floats are cast to np.float32 before any
-  array arithmetic.
-- integer-pixel shifts only; `int(round(k * cos(theta)))` is IEEE-754
-  deterministic on the same input.
-- sorted iteration for every tie-break.
-- direct convolution (scipy.ndimage.convolve, mode="reflect") for
-  kernels at or below FFT_KERNEL_THRESHOLD; fftconvolve otherwise. BLAS
-  threading is capped at the project's standard single-worker setting
-  (enforced at the top of perception.filters, inherited here).
-
-Runtime note
-------------
-The beam integration is a shift-and-sum over integer offsets along
-each orientation. O(n_theta * n_sf * K) numpy slice operations, K =
-int(3 * wavelength). No dense O(N^2) pair loop. Measured runtime is
-reported by the diagnostics block at the bottom of this file.
-
-Documented approximations
--------------------------
-1. AF angular tolerance (|theta_p - theta_q| < 0.35 rad) is applied
-   by treating each orientation channel independently. A fractional
 ```

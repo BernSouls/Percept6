@@ -169,7 +169,7 @@ def _border_mask(h: int, w: int) -> np.ndarray:
 
 
 def _border_inlier_frac(L: np.ndarray, A: np.ndarray, B: np.ndarray,
-                        border: np.ndarray
+                        border: np.ndarray, valid: np.ndarray = None
                         ) -> Tuple[float, float, float, float]:
     """[Commit D/F24] (border inlier fraction, median Lab) over a
     precomputed border mask -- the evidence behind the uniform gate,
@@ -178,7 +178,22 @@ def _border_inlier_frac(L: np.ndarray, A: np.ndarray, B: np.ndarray,
     (the background reference colour): if the object touches every
     border the median/inlier describe the object, not the backdrop,
     and the gate's verdict must not be trusted -- cluttered verdicts
-    abstain downstream (raw Lab, all-ones figure map)."""
+    abstain downstream (raw Lab, all-ones figure map).
+    [Remediation R3] ``valid`` restricts the sample to measurable
+    pixels with the same <50% abstention as _uniform_border_stats
+    (inlier 0.0 -> cluttered verdict): figure_weight_map previously
+    read the gate over ALL border pixels, so a clipped-white border
+    (uniform at the clip ceiling) could force a uniform verdict --
+    and with it illuminant gains -- on a thin valid sliver.
+    ``None`` keeps the legacy all-border-pixels behaviour
+    bit-identical for existing callers."""
+    if valid is not None:
+        _vm = np.asarray(valid, dtype=bool)
+        if _vm.shape == border.shape:
+            sample = border & _vm
+            if int(sample.sum()) < max(8, 0.5 * float(border.sum())):
+                return 0.0, 0.0, 0.0, 0.0
+            border = sample
     bL, bA, bB = L[border], A[border], B[border]
     mL, mA, mB = float(np.median(bL)), float(np.median(bA)), float(np.median(bB))
     bd = np.sqrt((bL - mL) ** 2 + (bA - mA) ** 2 + (bB - mB) ** 2)

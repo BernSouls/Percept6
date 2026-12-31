@@ -1732,7 +1732,7 @@ import datetime
 import json
 ```
 
-### caller `scripts/inspect_channels.py:263-291` (references `load_view`)
+### caller `scripts/inspect_channels.py:279-307` (references `load_view`)
 
 ```python
             cap["edges"], cap["kind_counts"] = geom_edges(
@@ -2164,7 +2164,75 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _sc_ids, _sc_pts = _sidecar_positions(g)
 ```
 
-### caller `channels_placemap/placemap_frame.py:320-348` (references `load_view`)
+### caller `channels_placemap/placemap_frame.py:5-33` (references `_rgb01`)
+
+```python
+(The b2_proposers frame-exclusion lives in build_place_map, which
+stays in the placemap.py facade.)
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+import fixed_features.frontend as frontend
+import contracts.contracts as CT
+from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
+from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
+from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _rgb01, _illuminant_valid_mask, _uniform_border_stats, _border_inlier_frac, _border_mask
+from channels_placemap.placemap_readouts import _sample
+
+
+def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
+                      ) -> Tuple[np.ndarray, bool]:
+    """Return ``(weight_map, uniform_border)`` for one RGB view.
+
+    The backdrop colour is the per-channel Lab median of the frame border.
+    The border must be UNIFORM (>= 90% of its pixels within 16 delta-E of that
+    median) before any background colour is trusted.  On a uniform border the
+    map is a soft ramp in [0, 1] on Lab distance from the backdrop: 0 = the
+    backdrop itself, 1 = clearly different (figure/interior).  On a cluttered
+    or non-uniform border the map is all ones (abstain, weight == 1.0).
+
+```
+
+### caller `channels_placemap/placemap_frame.py:41-69` (references `srgb_to_linear`)
+
+```python
+    [Commit D/F24] ``prev_uniform`` (tracked lane only): HYSTERESIS --
+    when the border inlier fraction is within +/-0.05 of the 0.90
+    threshold, the previous verdict is kept instead of flip-flopping
+    frame to frame (which toggled colour_constancy + figure weighting
+    on borderline views).  ``None`` (fresh builds) = no hysteresis.
+    """
+    rgb = np.asarray(img)
+    h, w = int(rgb.shape[0]), int(rgb.shape[1])
+    if h < 4 or w < 4:
+        return np.ones((h, w), dtype=np.float64), False
+    L, A, B = _rgb_to_lab(rgb)
+    #: [Remediation R3/F6] SAME measurable-pixel restriction as
+    #: colour_fields' gate fallback: clipped/shadow border pixels
+    #: cannot swing the uniform verdict (one gate per view, F6).
+    from fixed_features.filters import srgb_to_linear as _s2l
+    _valid = _illuminant_valid_mask(_s2l(_rgb01(rgb)))
+    _inl, mL, mA, mB = _border_inlier_frac(L, A, B, _border_mask(h, w),
+                                           valid=_valid)
+    uniform = bool(_inl >= FIGURE_BORDER_INLIER_FRAC)
+    if prev_uniform is not None and abs(_inl - FIGURE_BORDER_INLIER_FRAC) < 0.05:
+        uniform = bool(prev_uniform)
+    if not uniform:
+        return np.ones((h, w), dtype=np.float64), False
+    d = np.sqrt((L - mL) ** 2 + (A - mA) ** 2 + (B - mB) ** 2)
+    p995 = float(np.percentile(d, 99.5)) if d.size else 0.0
+    hi = max(FIGURE_RAMP_MIN_HI, 0.6 * p995)
+    ramp = np.clip((d - FIGURE_RAMP_LO) / max(hi - FIGURE_RAMP_LO, 1e-6),
+                   0.0, 1.0)
+    return ramp, True
+```
+
+### caller `channels_placemap/placemap_frame.py:326-354` (references `load_view`)
 
 ```python
     ax = np.asarray([a[0] for a in acc_xy])
@@ -2266,7 +2334,7 @@ RGH_FLOOR: float = 0.05
 ISOTROPY_SHRINK: float = 3.0
 ```
 
-### caller `channels_placemap/placemap_v2_precompute.py:187-215` (references `srgb_to_linear`)
+### caller `channels_placemap/placemap_v2_precompute.py:202-230` (references `srgb_to_linear`)
 
 ```python
 
@@ -2300,7 +2368,7 @@ def _snr_valid_mask(grey, rgb=None):
 
 ```
 
-### caller `channels_placemap/placemap_v2_precompute.py:277-305` (references `M_srgb_to_xyz`)
+### caller `channels_placemap/placemap_v2_precompute.py:292-320` (references `M_srgb_to_xyz`)
 
 ```python
     means = border.mean(axis=0)
@@ -2426,106 +2494,4 @@ class ConsensusConfig:
     texture_offset: int = 4       # two-sided sampling offset (px)
     motion_sigma: float = 1.0     # flow smoothing before gradient (px)
     lum_thr: float = 0.25         # activity_lum ratio (== DENSE_TAU)
-```
-
-### caller `contours_ownership/chain_flanks.py:105-133` (references `luminance_adapt`)
-
-```python
-
-
-def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[str, Any]]:
-    #: [Build L / #13 audit] the ``linear_chroma=False`` default is
-    #: DELIBERATE: the lens consumers (lenses/v2.py, lenses/v4.py) and
-    #: tests/test_m57_surface_hue.py call this with the default and
-    #: were built on gamma-coded opponent channels, while
-    #: local_difference._planes passes ``linear_chroma=True``
-    #: explicitly.  Flipping the default here would silently change
-    #: every lens flank plane; consumers that want linear chroma must
-    #: say so (as local_difference does).
-    """The front-end planes, from ONE luminance path, for every flank consumer.
-
-    Before this existed, chain geometry came from
-    `luminance_adapt(opponent_channels(rgb)[..., 0])` while the flank
-    samplers read `compute_opponent_retinex(rgb)['lum_comp']`. Measured
-    directly, those two planes differ by up to 0.95 in absolute value
-    (retinex mean -0.06 / min -0.53 / max 0.87; adapted mean 0.48 / range
-    0.40-0.60). A flank therefore had its contrast measured on a plane the
-    chain it belongs to was never derived from.
-
-    Both now use the SAME adapted luminance, so a flank's two samples and
-    the contour linking them live on one plane. The opponent channels stay
-    raw and signed: `luminance_adapt` is a Weber-regime divisive transform
-    defined for luminance, and applying it to a signed red-green axis would
-    map it into [0,1) and destroy the sign that ownership is computed from.
-    """
-    if rgb is None:
-        return None
-```
-
-### caller `contours_ownership/chain_flanks.py:138-166` (references `compute_opponent_retinex`)
-
-```python
-        a = a.astype(np.float32) / 255.0
-    from fixed_features.filters import luminance_adapt, opponent_channels
-    opp = opponent_channels(a.astype(np.float32), linear_chroma=linear_chroma)
-    lum = luminance_adapt(opp[..., 0])
-    if np.asarray(lum).ndim != 2 or np.asarray(lum).size == 0:
-        return None
-    return {"lum": np.asarray(lum, dtype=np.float64),
-            "rg": np.asarray(opp[..., 1], dtype=np.float64),
-            "by": np.asarray(opp[..., 2], dtype=np.float64)}
-
-
-class ChannelSampler:
-    """Nearest-pixel sampling of the channels that already exist.
-
-    `channels` is the dict from `compute_opponent_retinex`-style extraction:
-    a luminance plane plus opponent planes. Sampling is nearest-pixel with
-    strict bounds: outside the plane yields FLANK_OUT_OF_BOUNDS so the caller
-    can skip the flank instead of reading a border pixel.
-    """
-
-    def __init__(self, channels: Optional[Dict[str, Any]],
-                 image_shape: Optional[Tuple[int, int]] = None):
-        self.lum = None
-        self.opp = None
-        self.h = self.w = 0
-        if channels:
-            # planes_from_rgb layout first (lum / rg / by); then the
-            # compute_opponent_retinex layout (lum_comp / rg_comp / by_comp)
-            # so an older caller still resolves.
-```
-
-### caller `contours_ownership/chain_flanks.py:230-258` (references `GaborBank`)
-
-```python
-# described by a direction (the energy-weighted axial mean of the two orientations that straddle
-# that side) and a strength, which is exactly the pair a texture step is made of.
-
-#: How many orientations each side owns: the four bins nearest its side of the boundary line.
-_TB_ORIENT_SIDE = 4
-
-
-def _tb_bank(image_shape: Tuple[int, int], wavelength_px: float):
-    """A three-band quadrature bank centred on the boundary's own wavelength.
-
-    The middle band is the front end's own band nearest `1 / wavelength_px`; its two neighbours
-    give the side's scale a measured spread instead of a constant.  Returned with the whole
-    bank's geometry so every caller reads the same `theta` and `sf` vectors.
-    """
-    from fixed_features.filters import GaborBank
-    from fixed_features.observation_2d import _front_end_scale
-    import numpy as _np
-    h, w = int(image_shape[0]), int(image_shape[1])
-    full = GaborBank.build_default(_front_end_scale(h, w))
-    sf = 1.0 / max(float(wavelength_px), 1e-6)
-    i = int(_np.argmin(_np.abs(_np.log(_np.maximum(full.sf, 1e-12) / sf))))
-    lo = max(0, min(int(len(full.sf)) - 3, i - 1))
-    hi = min(int(len(full.sf)), lo + 3)
-    lo = max(0, hi - 3)
-    return full, lo, hi
-
-
-def _tb_orient_energy(lum_plane: np.ndarray, image_shape: Tuple[int, int],
-                      wavelength_px: float):
 ```

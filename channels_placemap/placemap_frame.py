@@ -16,7 +16,7 @@ import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
 from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _uniform_border_stats, _border_inlier_frac, _border_mask
+from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _rgb01, _illuminant_valid_mask, _uniform_border_stats, _border_inlier_frac, _border_mask
 from channels_placemap.placemap_readouts import _sample
 
 
@@ -49,7 +49,13 @@ def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
     if h < 4 or w < 4:
         return np.ones((h, w), dtype=np.float64), False
     L, A, B = _rgb_to_lab(rgb)
-    _inl, mL, mA, mB = _border_inlier_frac(L, A, B, _border_mask(h, w))
+    #: [Remediation R3/F6] SAME measurable-pixel restriction as
+    #: colour_fields' gate fallback: clipped/shadow border pixels
+    #: cannot swing the uniform verdict (one gate per view, F6).
+    from fixed_features.filters import srgb_to_linear as _s2l
+    _valid = _illuminant_valid_mask(_s2l(_rgb01(rgb)))
+    _inl, mL, mA, mB = _border_inlier_frac(L, A, B, _border_mask(h, w),
+                                           valid=_valid)
     uniform = bool(_inl >= FIGURE_BORDER_INLIER_FRAC)
     if prev_uniform is not None and abs(_inl - FIGURE_BORDER_INLIER_FRAC) < 0.05:
         uniform = bool(prev_uniform)

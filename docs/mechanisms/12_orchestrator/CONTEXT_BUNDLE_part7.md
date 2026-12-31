@@ -1,3 +1,45 @@
+### `motion_ego_rigidity/keyframe.py:122-136` — class `PartObs`
+
+```python
+class PartObs:
+    part_id: str
+    info: Dict[str, float]                  # persistent track id -> quality in [0,1]
+    residual_px: Dict[str, np.ndarray] = field(default_factory=dict)
+    R_cam_part: Optional[np.ndarray] = None
+    c_cam: Optional[np.ndarray] = None
+    canon: Dict[str, np.ndarray] = field(default_factory=dict)   # id -> part-frame xyz
+    parents: Dict[str, str] = field(default_factory=dict)        # newborn -> parent
+    J_new: Optional[np.ndarray] = None      # (2m,6)
+    parallax_rad: float = 0.0
+    ref_dist: Optional[float] = None
+    #: [Build S] anchor-predicted residuals for Drift (obs minus the
+    #: rigid prediction from anchor geometry -- see Drift).  None
+    #: falls back to residual_px (legacy callers/tests).
+    drift_residual_px: Optional[Dict[str, np.ndarray]] = None
+```
+
+### `motion_ego_rigidity/keyframe.py:166-172` — class `Ports`
+
+```python
+class Ports:
+    anchor: Callable        # (PartObs, reasons, allow_3d) -> AnchorResult
+    accumulate: Callable    # (part_id, bin_key, {track_id: quality})
+    reinit: Callable        # (reason); must also reset the L5 evidence
+    # [Build Z hook] opt-in SEPARATE 2D evidence sink (its own
+    # Evidence instance); never mixed into 3D ACCEPTED totals.
+    accumulate_2d: Optional[Callable] = None
+```
+
+### `motion_ego_rigidity/keyframe.py:15-19` — class `Status`
+
+```python
+class Status(Enum):
+    ACCEPTED = 1
+    REJECTED = 2
+    ABSTAINED = 3       # not enough to judge
+    REFRESHED_2D = 4    # 2D keyframe refresh; no L5
+```
+
 ### `motion_ego_rigidity/keyframe.py:146-162` — class `TopDownBelief`
 
 ```python
@@ -1683,10 +1725,10 @@ def readout_matrices(pm, surface_lum_only=True):
             if k:
                 m[i, :k] = v[:k]
         mats[ch] = m
-    flag_names = sorted({k for p in pm.places for k, _ in p.edge_flags})
+    #: [Remediation R3/F10] flags derived from the REAL BOUNDARY
 ```
 
-### caller `scripts/inspect_channels.py:155-183` (references `Stage1Runner`)
+### caller `scripts/inspect_channels.py:171-199` (references `Stage1Runner`)
 
 ```python
             continue

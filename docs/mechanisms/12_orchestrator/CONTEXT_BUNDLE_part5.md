@@ -665,7 +665,7 @@ def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.1
     return out, FormCueSummary(**flat, n_texture_order_edges=len(tex)), tuple(tex)
 ```
 
-### `channels_placemap/placemap.py:73-776` — def `build_place_map`
+### `channels_placemap/placemap.py:73-802` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -958,8 +958,26 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         #: max(grey_bg, 0.05-floor) was ~1/0.05 = 20x almost everywhere.
         act_map = surface_activity_map(grey_sm, support_r, gaussian=_gfilter, valid=_valid_lum_h)
     coarse_sigma = max(1.0, 0.5 * float(support_r))
-    coarse_L = _gfilter(L_map, sigma=coarse_sigma)
-    coarse_chroma = _gfilter(np.hypot(A_map, B_map), sigma=coarse_sigma)
+    #: [Remediation R3/F20] coarse fields are masked-normalized-conv
+    #: smoothed over valid_col (shadow/clip pixels cannot bleed into
+    #: coarse L*/chroma identities); validity computed here (moved
+    #: up from below -- same definitions as _view_precompute).
+    _vc_raw_c, _lin_c = _snr_valid_mask(grey, img)
+    valid_col_c = (_vc_raw_c & (grey > V2_SHADOW_MIN)
+                   & (grey < V2_CLIP_MAX))
+    _coarse_den = _gfilter(valid_col_c.astype(np.float64),
+                           sigma=coarse_sigma)
+
+    def _masked_coarse(_vals):
+        _num = _gfilter(np.where(valid_col_c, _vals, 0.0),
+                        sigma=coarse_sigma)
+        return np.where(_coarse_den > 1e-8,
+                        _num / np.maximum(_coarse_den, 1e-8), _vals)
+
+    coarse_L = _masked_coarse(np.asarray(L_map, dtype=np.float64))
+    coarse_chroma = _masked_coarse(
+        np.hypot(np.asarray(A_map, dtype=np.float64),
+                 np.asarray(B_map, dtype=np.float64)))
     #: [Build F] smooth-shading gradient is ALWAYS raw luminance.
     #: [Commit B/F20] normalized-convolution smoothing over the
     #: luminance-valid mask (shadow/clip pixels cannot bleed into
@@ -969,6 +987,12 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     shade_L = np.where(_sh_den > 1e-8,
                        _sh_num / np.maximum(_sh_den, 1e-8), raw_L)
     _shade_gy, _shade_gx = np.gradient(shade_L)
+    #: [Remediation R3/F20] shade gradients gated on the ERODED
+    #: luminance-valid mask (same treatment as the Hessians above):
+    #: differentiating across the valid/invalid boundary otherwise
+    #: manufactures shading direction along every mask border.
+    _shade_gx = np.where(_valid_h_er, _shade_gx, 0.0)
+    _shade_gy = np.where(_valid_h_er, _shade_gy, 0.0)
     #: [Part 4 extended + 1D.1] Lab opponent gradient fields
     #: (o1 = A, o2 = B) for the chromatic BOUNDARY/STRUCTURE contour
     #: modules: RAW (never constancy-corrected -- illuminant
@@ -981,13 +1005,15 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: pixels into every disk.  ``valid``/``valid_col`` follow the
     #: _view_precompute definitions exactly (lum validity waives
     #: the upper clip; valid_col stays strict [S2.2-6]).
-    _vc_raw, _lin = _snr_valid_mask(grey, img)
+    #: [Remediation R3] reuse the identical validity call made
+    #: above for the coarse fields (same grey/img inputs).
+    _vc_raw, _lin = _vc_raw_c, _lin_c
     valid = (grey > V2_SHADOW_MIN) & (grey <= 1.0)
     #: [S2.2-6] valid_col strictly intersects the luminance range
     #: unconditionally -- identical definition to _view_precompute
     #: (the former uniform-border waiver was a no-op: grey <=
     #: max channel, so _vc_raw already implies grey < V2_CLIP_MAX).
-    valid_col = _vc_raw & (grey > V2_SHADOW_MIN) & (grey < V2_CLIP_MAX)
+    valid_col = valid_col_c  #: identical expression, computed above
     _sig_c = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
     _den_c = _gfilter(valid_col.astype(np.float64), sigma=_sig_c)
 
@@ -1374,7 +1400,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     border_uniform=bool(uniform_border))
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:320-370` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:335-385` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
@@ -2193,55 +2219,4 @@ def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
             0.0)
     lo = np.clip(lo, -30.0, 30.0)
     return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
-```
-
-### `figure/figure.py:350-395` — def `border_appearance_modes`
-
-```python
-def border_appearance_modes(lab_img, shape, cfg=None):
-    """[Build Z8a.1 #6] dominant frame-border appearance modes.
-
-    Greedy cover of the border-strip Lab pixels of ``lab_img``
-    (HxWx3): repeatedly take the median of the remainder, keep its
-    inliers within ``border_app_gate``; a mode is recorded when its
-    share of the whole strip reaches ``border_mode_min_share``.
-    Returns a list of (median Lab (3,), share) or None when the
-    strip is degenerate.  Shared by the production runner and the
-    IoU evaluator so the witness sees identical inputs."""
-    cfg = cfg or SeedFilterConfig()
-    arr = np.asarray(lab_img, float)
-    if arr.ndim != 3 or arr.shape[2] != 3:
-        return None
-    h, w = int(shape[0]), int(shape[1])
-    if arr.shape[:2] != (h, w):
-        return None
-    sw = max(1, int(round(float(cfg.border_frac) * w)))
-    sh = max(1, int(round(float(cfg.border_frac) * h)))
-    # [Build Z8d Part 1 #3a] mask assembly (corners counted once;
-    # the old concatenation double-counted the four corners across
-    # the top/bottom and left/right strips, biasing mode shares).
-    _smask = np.zeros((h, w), bool)
-    _smask[:sh] = True
-    _smask[-sh:] = True
-    _smask[:, :sw] = True
-    _smask[:, -sw:] = True
-    strip = arr[_smask]
-    total = len(strip)
-    if total < 8:
-        return None
-    modes = []
-    rem = strip
-    for _ in range(4):
-        if len(rem) < max(8, 0.05 * total):
-            break
-        med = np.median(rem, axis=0)
-        d = np.sqrt(((rem - med[None, :]) ** 2).sum(axis=1))
-        inl = d <= float(cfg.border_app_gate)
-        if float(inl.mean()) < 0.05:
-            break
-        share = float(inl.mean()) * (len(rem) / max(total, 1))
-        if share >= float(cfg.border_mode_min_share):
-            modes.append((np.median(rem[inl], axis=0), share))
-        rem = rem[~inl]
-    return modes or None
 ```

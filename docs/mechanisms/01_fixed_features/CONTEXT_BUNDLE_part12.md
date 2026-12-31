@@ -1,3 +1,105 @@
+### caller `contours_ownership/chain_flanks.py:105-133` (references `luminance_adapt`)
+
+```python
+
+
+def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[str, Any]]:
+    #: [Build L / #13 audit] the ``linear_chroma=False`` default is
+    #: DELIBERATE: the lens consumers (lenses/v2.py, lenses/v4.py) and
+    #: tests/test_m57_surface_hue.py call this with the default and
+    #: were built on gamma-coded opponent channels, while
+    #: local_difference._planes passes ``linear_chroma=True``
+    #: explicitly.  Flipping the default here would silently change
+    #: every lens flank plane; consumers that want linear chroma must
+    #: say so (as local_difference does).
+    """The front-end planes, from ONE luminance path, for every flank consumer.
+
+    Before this existed, chain geometry came from
+    `luminance_adapt(opponent_channels(rgb)[..., 0])` while the flank
+    samplers read `compute_opponent_retinex(rgb)['lum_comp']`. Measured
+    directly, those two planes differ by up to 0.95 in absolute value
+    (retinex mean -0.06 / min -0.53 / max 0.87; adapted mean 0.48 / range
+    0.40-0.60). A flank therefore had its contrast measured on a plane the
+    chain it belongs to was never derived from.
+
+    Both now use the SAME adapted luminance, so a flank's two samples and
+    the contour linking them live on one plane. The opponent channels stay
+    raw and signed: `luminance_adapt` is a Weber-regime divisive transform
+    defined for luminance, and applying it to a signed red-green axis would
+    map it into [0,1) and destroy the sign that ownership is computed from.
+    """
+    if rgb is None:
+        return None
+```
+
+### caller `contours_ownership/chain_flanks.py:138-166` (references `compute_opponent_retinex`)
+
+```python
+        a = a.astype(np.float32) / 255.0
+    from fixed_features.filters import luminance_adapt, opponent_channels
+    opp = opponent_channels(a.astype(np.float32), linear_chroma=linear_chroma)
+    lum = luminance_adapt(opp[..., 0])
+    if np.asarray(lum).ndim != 2 or np.asarray(lum).size == 0:
+        return None
+    return {"lum": np.asarray(lum, dtype=np.float64),
+            "rg": np.asarray(opp[..., 1], dtype=np.float64),
+            "by": np.asarray(opp[..., 2], dtype=np.float64)}
+
+
+class ChannelSampler:
+    """Nearest-pixel sampling of the channels that already exist.
+
+    `channels` is the dict from `compute_opponent_retinex`-style extraction:
+    a luminance plane plus opponent planes. Sampling is nearest-pixel with
+    strict bounds: outside the plane yields FLANK_OUT_OF_BOUNDS so the caller
+    can skip the flank instead of reading a border pixel.
+    """
+
+    def __init__(self, channels: Optional[Dict[str, Any]],
+                 image_shape: Optional[Tuple[int, int]] = None):
+        self.lum = None
+        self.opp = None
+        self.h = self.w = 0
+        if channels:
+            # planes_from_rgb layout first (lum / rg / by); then the
+            # compute_opponent_retinex layout (lum_comp / rg_comp / by_comp)
+            # so an older caller still resolves.
+```
+
+### caller `contours_ownership/chain_flanks.py:230-258` (references `GaborBank`)
+
+```python
+# described by a direction (the energy-weighted axial mean of the two orientations that straddle
+# that side) and a strength, which is exactly the pair a texture step is made of.
+
+#: How many orientations each side owns: the four bins nearest its side of the boundary line.
+_TB_ORIENT_SIDE = 4
+
+
+def _tb_bank(image_shape: Tuple[int, int], wavelength_px: float):
+    """A three-band quadrature bank centred on the boundary's own wavelength.
+
+    The middle band is the front end's own band nearest `1 / wavelength_px`; its two neighbours
+    give the side's scale a measured spread instead of a constant.  Returned with the whole
+    bank's geometry so every caller reads the same `theta` and `sf` vectors.
+    """
+    from fixed_features.filters import GaborBank
+    from fixed_features.observation_2d import _front_end_scale
+    import numpy as _np
+    h, w = int(image_shape[0]), int(image_shape[1])
+    full = GaborBank.build_default(_front_end_scale(h, w))
+    sf = 1.0 / max(float(wavelength_px), 1e-6)
+    i = int(_np.argmin(_np.abs(_np.log(_np.maximum(full.sf, 1e-12) / sf))))
+    lo = max(0, min(int(len(full.sf)) - 3, i - 1))
+    hi = min(int(len(full.sf)), lo + 3)
+    lo = max(0, hi - 3)
+    return full, lo, hi
+
+
+def _tb_orient_energy(lum_plane: np.ndarray, image_shape: Tuple[int, int],
+                      wavelength_px: float):
+```
+
 ### caller `contours_ownership/contour_field.py:57-85` (references `GaborBank`)
 
 ```python
@@ -614,6 +716,7 @@ def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
 - `tests/test_phaseE_bootstrap.py`: `test_bc_option_a_ratio_separates_shape_over_scale`, `test_bc_option_b_floor_abstains_dim_pairs`, `test_bc_ratio_basics`, `test_exact_budget_large_n_matches_quantile_approx`, `test_exact_budget_small_n_reconciles_test_boundary`, `test_option_b_at_least_as_wide_as_a`, `test_stem_prefixed_rec_keys_distinct`
 - `tests/test_remediationR1_readouts.py`: `test_R1_F15_sweep_continuous_antipodal_and_generic`, `test_R1_F16_den_floor_rejects_flat_noise`, `test_R1_F16_slot51_sign_matches_slot27_both_contrasts`, `test_R1_F23_graph_flags_dedup_signature_sidecar`
 - `tests/test_remediationR2_f21_serial.py`: `test_R2_chord_test_symmetric_no_orthogonal_false_fire`, `test_R2_continuity_dist_extent_gapn_support`, `test_R2_graph_flags_vec_denominator_vec_only`, `test_R2_place_figure_weight_uniform_clip_and_abstain`, `test_R2_placemap_serialization_roundtrip`, `test_R2_v2_zero_signed_emits_zero_vector`
+- `tests/test_remediationR3_validity_flags.py`: `test_f10_dorsal_occlusion_reads_readout_slots`, `test_f10_inspect_flags_from_readout_slots`, `test_f20_coarse_chroma_masked`, `test_f20_shade_gradient_abstains_deep_invalid`, `test_f6_border_inlier_abstains_without_valid_pixels`, `test_f6_figure_weight_map_valid_only_border`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
 - `tests/test_tracking_identity_commit2.py`: `test_bg_identity_kd_fallback_degrades_with_drift`, `test_bg_identity_persistent_ids_exact`, `test_lktracks_cap_raised_to_enrollment`, `test_runner_bg_ids_contract_and_glue`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`

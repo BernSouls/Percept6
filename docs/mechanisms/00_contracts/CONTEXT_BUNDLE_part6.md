@@ -1,3 +1,37 @@
+### caller `contours_ownership/contour_field.py:8-36` (references `FFT_KERNEL_THRESHOLD`)
+
+```python
+
+This module is standalone. It returns numpy arrays and a list of peak
+dicts. It does not emit Detection objects, does not touch the graph,
+does not import from binder / mapper / cores / distributor / the old
+contours module. Peak-to-Detection conversion is Stage 2.
+
+Determinism
+-----------
+- float32 throughout; Python floats are cast to np.float32 before any
+  array arithmetic.
+- integer-pixel shifts only; `int(round(k * cos(theta)))` is IEEE-754
+  deterministic on the same input.
+- sorted iteration for every tie-break.
+- direct convolution (scipy.ndimage.convolve, mode="reflect") for
+  kernels at or below FFT_KERNEL_THRESHOLD; fftconvolve otherwise. BLAS
+  threading is capped at the project's standard single-worker setting
+  (enforced at the top of perception.filters, inherited here).
+
+Runtime note
+------------
+The beam integration is a shift-and-sum over integer offsets along
+each orientation. O(n_theta * n_sf * K) numpy slice operations, K =
+int(3 * wavelength). No dense O(N^2) pair loop. Measured runtime is
+reported by the diagnostics block at the bottom of this file.
+
+Documented approximations
+-------------------------
+1. AF angular tolerance (|theta_p - theta_q| < 0.35 rad) is applied
+   by treating each orientation channel independently. A fractional
+```
+
 ### caller `contours_ownership/contour_field.py:39-67` (references `PEAK_MIN_INTEGRATION_ABS`)
 
 ```python
@@ -1120,6 +1154,7 @@ def _read_or_build(cache_dir: Path, key: str, shape: tuple[int, ...],
 - `tests/test_phaseE_bootstrap.py`: `test_bc_option_a_ratio_separates_shape_over_scale`, `test_bc_option_b_floor_abstains_dim_pairs`, `test_bc_ratio_basics`, `test_exact_budget_large_n_matches_quantile_approx`, `test_exact_budget_small_n_reconciles_test_boundary`, `test_option_b_at_least_as_wide_as_a`, `test_stem_prefixed_rec_keys_distinct`
 - `tests/test_remediationR1_readouts.py`: `test_R1_F15_sweep_continuous_antipodal_and_generic`, `test_R1_F16_den_floor_rejects_flat_noise`, `test_R1_F16_slot51_sign_matches_slot27_both_contrasts`, `test_R1_F23_graph_flags_dedup_signature_sidecar`
 - `tests/test_remediationR2_f21_serial.py`: `test_R2_chord_test_symmetric_no_orthogonal_false_fire`, `test_R2_continuity_dist_extent_gapn_support`, `test_R2_graph_flags_vec_denominator_vec_only`, `test_R2_place_figure_weight_uniform_clip_and_abstain`, `test_R2_placemap_serialization_roundtrip`, `test_R2_v2_zero_signed_emits_zero_vector`
+- `tests/test_remediationR3_validity_flags.py`: `test_f10_dorsal_occlusion_reads_readout_slots`, `test_f10_inspect_flags_from_readout_slots`, `test_f20_coarse_chroma_masked`, `test_f20_shade_gradient_abstains_deep_invalid`, `test_f6_border_inlier_abstains_without_valid_pixels`, `test_f6_figure_weight_map_valid_only_border`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
 - `tests/test_tracking_identity_commit2.py`: `test_bg_identity_kd_fallback_degrades_with_drift`, `test_bg_identity_persistent_ids_exact`, `test_lktracks_cap_raised_to_enrollment`, `test_runner_bg_ids_contract_and_glue`
 - `tests/test_tracking_view_stale_wipe.py`: `test_explicit_keep_ids_still_wins`, `test_stale_prune_keeps_new_nodes_dataclass_graph`, `test_stale_prune_keeps_new_nodes_namespace_graph`

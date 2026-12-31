@@ -74,6 +74,7 @@ tests/test_m70_v2_v22_synthetic.py
 tests/test_m70_wiring_smoke.py
 tests/test_phaseB_figure.py
 tests/test_phaseE_bootstrap.py
+tests/test_remediationR3_validity_flags.py
 tests/test_rw_fb_logratio_flags.py
 tests/test_tracking_identity_commit2.py
 tests/test_wiring_contracts.py

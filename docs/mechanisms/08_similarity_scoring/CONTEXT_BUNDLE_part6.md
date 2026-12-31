@@ -1,3 +1,37 @@
+### caller `motion_ego_rigidity/dorsal.py:1483-1511` (references `CommonFateSocket`)
+
+```python
+    disp = _sm
+    speed = {i: float(np.linalg.norm(d)) for i, d in disp.items()}
+    if sum(v >= min_fg_speed_px for v in speed.values()) < 2:
+        reason = "static_object_hold" if held else "no_independent_motion"
+        return _cue_abstain(name, reason, place_weights=held), None, None
+
+    scene = analyze(pm, (field_builder or _residual_field)(pm, disp), tolerance=tolerance_px,
+                    rigidity_floor=rigidity_floor)
+    weights = {i: 0.9 * w for i, w in held.items()}
+    for i, v in speed.items():
+        now = float(np.clip(v / min_fg_speed_px - 0.5, 0.0, 1.0))
+        weights[i] = max(now, weights.get(i, 0.0))
+    result = CueResult(name, True, float(len(disp) / len(pm.places)), place_weights=weights,
+                       values={"ego_assumed_static": ego_transform is None})
+    return result, scene, CommonFateSocket.from_scene(scene)
+
+
+def _reaches(graph, start, goal):
+    stack, seen = [start], set()
+    while stack:
+        u = stack.pop()
+        if u == goal:
+            return True
+        if u not in seen:
+            seen.add(u)
+            stack.extend(graph.get(u, ()))
+    return False
+
+
+```
+
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/dense_harness.py`: (helpers)

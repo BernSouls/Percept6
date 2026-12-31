@@ -1,4 +1,4 @@
-### `channels_placemap/placemap.py:73-776` — def `build_place_map`
+### `channels_placemap/placemap.py:73-802` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -291,8 +291,26 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         #: max(grey_bg, 0.05-floor) was ~1/0.05 = 20x almost everywhere.
         act_map = surface_activity_map(grey_sm, support_r, gaussian=_gfilter, valid=_valid_lum_h)
     coarse_sigma = max(1.0, 0.5 * float(support_r))
-    coarse_L = _gfilter(L_map, sigma=coarse_sigma)
-    coarse_chroma = _gfilter(np.hypot(A_map, B_map), sigma=coarse_sigma)
+    #: [Remediation R3/F20] coarse fields are masked-normalized-conv
+    #: smoothed over valid_col (shadow/clip pixels cannot bleed into
+    #: coarse L*/chroma identities); validity computed here (moved
+    #: up from below -- same definitions as _view_precompute).
+    _vc_raw_c, _lin_c = _snr_valid_mask(grey, img)
+    valid_col_c = (_vc_raw_c & (grey > V2_SHADOW_MIN)
+                   & (grey < V2_CLIP_MAX))
+    _coarse_den = _gfilter(valid_col_c.astype(np.float64),
+                           sigma=coarse_sigma)
+
+    def _masked_coarse(_vals):
+        _num = _gfilter(np.where(valid_col_c, _vals, 0.0),
+                        sigma=coarse_sigma)
+        return np.where(_coarse_den > 1e-8,
+                        _num / np.maximum(_coarse_den, 1e-8), _vals)
+
+    coarse_L = _masked_coarse(np.asarray(L_map, dtype=np.float64))
+    coarse_chroma = _masked_coarse(
+        np.hypot(np.asarray(A_map, dtype=np.float64),
+                 np.asarray(B_map, dtype=np.float64)))
     #: [Build F] smooth-shading gradient is ALWAYS raw luminance.
     #: [Commit B/F20] normalized-convolution smoothing over the
     #: luminance-valid mask (shadow/clip pixels cannot bleed into
@@ -302,6 +320,12 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     shade_L = np.where(_sh_den > 1e-8,
                        _sh_num / np.maximum(_sh_den, 1e-8), raw_L)
     _shade_gy, _shade_gx = np.gradient(shade_L)
+    #: [Remediation R3/F20] shade gradients gated on the ERODED
+    #: luminance-valid mask (same treatment as the Hessians above):
+    #: differentiating across the valid/invalid boundary otherwise
+    #: manufactures shading direction along every mask border.
+    _shade_gx = np.where(_valid_h_er, _shade_gx, 0.0)
+    _shade_gy = np.where(_valid_h_er, _shade_gy, 0.0)
     #: [Part 4 extended + 1D.1] Lab opponent gradient fields
     #: (o1 = A, o2 = B) for the chromatic BOUNDARY/STRUCTURE contour
     #: modules: RAW (never constancy-corrected -- illuminant
@@ -314,13 +338,15 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: pixels into every disk.  ``valid``/``valid_col`` follow the
     #: _view_precompute definitions exactly (lum validity waives
     #: the upper clip; valid_col stays strict [S2.2-6]).
-    _vc_raw, _lin = _snr_valid_mask(grey, img)
+    #: [Remediation R3] reuse the identical validity call made
+    #: above for the coarse fields (same grey/img inputs).
+    _vc_raw, _lin = _vc_raw_c, _lin_c
     valid = (grey > V2_SHADOW_MIN) & (grey <= 1.0)
     #: [S2.2-6] valid_col strictly intersects the luminance range
     #: unconditionally -- identical definition to _view_precompute
     #: (the former uniform-border waiver was a no-op: grey <=
     #: max channel, so _vc_raw already implies grey < V2_CLIP_MAX).
-    valid_col = _vc_raw & (grey > V2_SHADOW_MIN) & (grey < V2_CLIP_MAX)
+    valid_col = valid_col_c  #: identical expression, computed above
     _sig_c = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
     _den_c = _gfilter(valid_col.astype(np.float64), sigma=_sig_c)
 
@@ -804,7 +830,7 @@ SECTOR_CENTERS: Tuple[float, ...] = tuple(
     (j + 0.5) * TWO_PI / N_SECTORS for j in range(N_SECTORS))       # (j+0.5)*45deg
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:320-370` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:335-385` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
@@ -860,7 +886,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     return _lab_from_linear(lin)
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:428-581` — def `_view_precompute`
+### `channels_placemap/placemap_v2_precompute.py:443-596` — def `_view_precompute`
 
 ```python
 def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:

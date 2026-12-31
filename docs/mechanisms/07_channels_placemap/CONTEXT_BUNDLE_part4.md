@@ -546,7 +546,7 @@ def readout_matrices(pm, surface_lum_only=True):
             if k:
                 m[i, :k] = v[:k]
         mats[ch] = m
-    flag_names = sorted({k for p in pm.places for k, _ in p.edge_flags})
+    #: [Remediation R3/F10] flags derived from the REAL BOUNDARY
 ```
 
 ### caller `scripts/build_atoms_fit.py:44-72` (references `smoothed_grey_grad`)

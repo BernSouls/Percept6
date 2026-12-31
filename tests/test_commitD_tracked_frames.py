@@ -61,8 +61,11 @@ def test_F15_antipodal_midpoint_perpendicular_slerp():
 # ------------------------------------------------------------------ F24
 def test_F24_border_gate_hysteresis_band():
     img = np.full((40, 40, 3), 200, dtype=np.uint8)
-    img[0, :] = 255                       # ~8% of border pixels far outliers
-    img[0, :24] = 255
+    #: [Remediation R3/F6] outliers must be VALID pixels (white 255 is
+    #: clipped -> excluded from the gate sample post-F6, which would
+    #: push the inlier fraction to 1.0 and out of the hysteresis band)
+    img[0, :] = 60                        # ~8% of border pixels far outliers
+    img[0, :24] = 60
     img[0, 24:] = 200
     # border (bw=2): 304 px, 24 outliers -> inlier ~0.92 (inside band)
     _, v_none = figure_weight_map(img)
@@ -125,10 +128,14 @@ def _synthetic_img(cluttered=False):
     obj = ((xx - 48) ** 2 + (yy - 48) ** 2) <= 30 ** 2
     img[obj] = (60, 120, 180)
     if cluttered:
-        img[0, :] = (0, 0, 0)
-        img[-1, :] = (255, 255, 255)
-        img[:, 0] = (0, 0, 0)
-        img[:, -1] = (255, 255, 255)
+        #: [Remediation R3/F6] clutter colours must be VALID pixels:
+        #: pure black/white are shadow/clip-invalid and are excluded
+        #: from the border gate sample post-F6 (the measurable border
+        #: then reads uniform and the cluttered path is not taken).
+        img[0, :] = (180, 40, 40)
+        img[-1, :] = (40, 80, 200)
+        img[:, 0] = (180, 40, 40)
+        img[:, -1] = (40, 80, 200)
     return img
 
 

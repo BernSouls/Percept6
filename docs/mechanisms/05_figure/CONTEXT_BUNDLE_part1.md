@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: ef997bf831059a173b2128068918b9855e195190  (commit date 2026-12-31)
+HEAD: 3c5ddd21538ef6d36f5e5939f36301f3b168251c  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -26,9 +26,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 12: `caller:orchestrator/runner.py:553`
 - block 13: `caller:orchestrator/runner.py:2753`
 - block 14: `caller:orchestrator/runner.py:2817`
-- block 15: `caller:scripts/inspect_channels.py:1127`
-- block 16: `caller:scripts/inspect_channels.py:1166`
-- block 17: `caller:scripts/inspect_channels.py:1214`
+- block 15: `caller:scripts/inspect_channels.py:1143`
+- block 16: `caller:scripts/inspect_channels.py:1182`
+- block 17: `caller:scripts/inspect_channels.py:1230`
 - block 18: `caller:scripts/eval_figure_iou.py:15`
 - block 19: `caller:scripts/eval_figure_iou.py:53`
 - block 20: `caller:scripts/eval_figure_iou.py:108`
@@ -2140,7 +2140,7 @@ def rasterize_depth_order(cue, places, shape,
 
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:320-370` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:335-385` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,

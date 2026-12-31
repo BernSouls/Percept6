@@ -919,25 +919,25 @@ class MultiScaleV3:
 
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:192-192` — const `V2_SHADOW_CONF`
+### `channels_placemap/placemap_v2_precompute.py:207-207` — const `V2_SHADOW_CONF`
 
 ```python
 V2_SHADOW_CONF = 0.01          # SNR confidence half-saturation luminance
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:193-193` — const `V2_SNR_ABSTAIN`
+### `channels_placemap/placemap_v2_precompute.py:208-208` — const `V2_SNR_ABSTAIN`
 
 ```python
 V2_SNR_ABSTAIN = 0.20          # confidence below this abstains chroma
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:194-194` — const `V2_VALID_FRAC_MIN`
+### `channels_placemap/placemap_v2_precompute.py:209-209` — const `V2_VALID_FRAC_MIN`
 
 ```python
 V2_VALID_FRAC_MIN = 0.50       # usable-pixel fraction below this abstains
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:428-581` — def `_view_precompute`
+### `channels_placemap/placemap_v2_precompute.py:443-596` — def `_view_precompute`
 
 ```python
 def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:

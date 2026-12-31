@@ -125,10 +125,26 @@ def readout_matrices(pm, surface_lum_only=True):
             if k:
                 m[i, :k] = v[:k]
         mats[ch] = m
-    flag_names = sorted({k for p in pm.places for k, _ in p.edge_flags})
-    flags = {name: np.array(
-        [dict(p.edge_flags).get(name, 0.0) for p in pm.places], float)
-        for name in flag_names}
+    #: [Remediation R3/F10] flags derived from the REAL BOUNDARY
+    #: readout slots (edge_flags is never populated by the builder,
+    #: so the X-ray flag markers silently never fired); any extra
+    #: legacy edge_flags names keep their old behaviour.
+    _BND_FLAG_SLOTS = {"corner": 24, "junction": 25, "border_own": 26,
+                       "t_junction": 28, "vertex_junction": 29,
+                       "termination": 30}
+    flags = {}
+    for _nm, _idx in _BND_FLAG_SLOTS.items():
+        _col = []
+        for _p in pm.places:
+            _rod = rods.get(_p.place_id)
+            _b = getattr(_rod, "boundary", None) if _rod is not None else None
+            _col.append(float(_b[_idx])
+                        if (_b is not None and len(_b) > _idx) else 0.0)
+        flags[_nm] = np.array(_col, float)
+    for _nm in sorted({k for p in pm.places for k, _ in p.edge_flags}
+                      - set(flags)):
+        flags[_nm] = np.array(
+            [dict(p.edge_flags).get(_nm, 0.0) for p in pm.places], float)
     return {
         "mats": mats,
         "anchors": np.array([p.anchor for p in pm.places], float).reshape(-1, 2),
