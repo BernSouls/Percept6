@@ -1,4 +1,4 @@
-### `channels_placemap/placemap_readouts.py:1-1395`
+### `channels_placemap/placemap_readouts.py:1-1554`
 
 ```python
 """Per-place channel readouts for the place map (extracted Step 3).
@@ -87,6 +87,23 @@ def isophote_curvature(gx: float, gy: float, gxx: float, gxy: float,
     kappa = num / (g2 ** 1.5 + 1e-12) * float(scale)
     return float(5.0 * math.tanh(abs(kappa) / 5.0)
                  * (1.0 if kappa >= 0 else -1.0))
+
+
+#: [Commit F/F9] absolute energy floors, calibrated on flat+-1/+-3
+#: noise vs textured/cat1 places (flat mean smoothed log-grey grad
+#: mag p99 ~4.5e-4 vs textured p1 ~7.6e-3; shade q flat p99 ~7e-4
+#: vs textured p50 ~0.017; Di Zenzo mag_c cat1 p1 ~1.25e-3).
+#: Below these, normalized quantities (histograms, ratios,
+#: entropies, directions) abstain (zeros + invalid mask) instead of
+#: normalizing pure noise to unit length / full direction.
+F9_LUM_MEAN_MAG_MIN = 2e-3        #: mean |grad log-grey| (disk/ring)
+F9_CHROMA_MEAN_MAG_MIN = 0.04     #: mean opponent grad mag (Lab units)
+F9_CHROMA_HIST_MEAN_MIN = 5e-4    #: mean Di Zenzo mag_c (Lab/100 units)
+F9_SHADE_Q_MIN = 2e-3             #: pooled shade-gradient magnitude
+F9_RESID_VAR_MIN = 4e-4           #: mean resid^2 of detrended grey profile
+F9_COLOUR_SHARE_DEN_MIN = 1.0     #: |dL| + dAB contrast (Lab units)
+F9_E_LUM_MIN = 4e-6               #: lum energy density floor (log-ratio)
+F9_E_CHR_MIN = 4e-4               #: logopp chroma energy density floor
 
 
 def smoothed_grey_grad(img, support_r):
@@ -340,7 +357,7 @@ def _gabor_wavelengths(r: float) -> Tuple[float, float]:
 def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
                        chroma_grad=None, hess=None,
                        valid=None, valid_col=None,
-                       logopp_grad=None) -> np.ndarray:
+                       logopp_grad=None, want_valid: bool = False):
     """[Part 4 extended BOUNDARY module] 19 appended slots (see
     contracts.READOUT_DIMS_V1 note): chroma-only axial hist8,
     log(E_chroma/E_lum), weighted isophote-curvature moments
@@ -370,20 +387,27 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
     direction is what the hist8 bins; dimensionless log energy is
     what the ratio compares against e_lum)."""
     out = np.zeros(19, dtype=np.float64)
+    #: [Commit F/F9] per-slot validity mask (returned only when
+    #: want_valid; legacy callers keep the plain array).
+    _valid19 = np.zeros(19, dtype=bool)
+
+    def _done():
+        return (out, _valid19) if want_valid else out
+
     if gx is None or gy is None:
-        return out
+        return _done()
     h, w = gx.shape[:2]
     r = max(float(support_r), 0.5)
     xa = max(0, int(math.floor(x0 - r))); xb = min(w, int(math.ceil(x0 + r)) + 1)
     ya = max(0, int(math.floor(y0 - r))); yb = min(h, int(math.ceil(y0 + r)) + 1)
     if xb <= xa or yb <= ya:
-        return out
+        return _done()
     yy, xx = np.mgrid[ya:yb, xa:xb]
     dxm = (xx - x0).astype(np.float64); dym = (yy - y0).astype(np.float64)
     rad = np.hypot(dxm, dym)
     disk = rad <= r
     if not disk.any():
-        return out
+        return _done()
     #: [1D.1 coverage gating] a disk mostly off-frame or mostly
     #: invalid luminance measures the image border, not the place:
     #: abstain (zeros) below 50% coverage (mirrors the atoms-side
@@ -392,16 +416,16 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
     #: so this changes densities/gates, not the weighted moments).
     _n_disk = int(disk.sum())
     if _n_disk < 0.5 * math.pi * r * r:
-        return out
+        return _done()
     mask = disk
     if valid is not None:
         _vm = np.asarray(valid[ya:yb, xa:xb], dtype=bool)
         if _vm.shape == disk.shape:
             mask = disk & _vm
             if int(mask.sum()) < 0.5 * _n_disk:
-                return out
+                return _done()
     if not mask.any():
-        return out
+        return _done()
     gxm = np.asarray(gx[ya:yb, xa:xb], dtype=np.float64)[mask]
     gym = np.asarray(gy[ya:yb, xa:xb], dtype=np.float64)[mask]
     dxs = dxm[mask]; dys = dym[mask]; rads = rad[mask]
@@ -417,6 +441,7 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
     #: the disk.
     e_lum = float(np.sum(mag * mag)) / max(int(mask.sum()), 1)
     e_chr = 0.0
+    _chr_e_floor = F9_CHROMA_HIST_MEAN_MIN ** 2
     _chroma_ok = False
     if chroma_grad is not None:
         cmask = disk
@@ -437,7 +462,11 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
             e_chr = (float(np.sum(mag_c * mag_c))
                      / max(int(cmask.sum()), 1))
             tot_c = float(mag_c.sum())
-            if tot_c > 1e-12:
+            #: [Commit F/F9] absolute mean-magnitude floor (was
+            #: 1e-12 on the sum): noise chroma normalized to a
+            #: full unit histogram before this gate.
+            if tot_c / max(int(cmask.sum()), 1) >= F9_CHROMA_HIST_MEAN_MIN:
+                _valid19[0:8] = True
                 ang_c = (0.5 * np.arctan2(2.0 * jxy, jxx - jyy) - float(phi)) % math.pi
                 idx = np.clip((ang_c / math.pi * 8).astype(np.int64), 0, 7)
                 out[0:8] = np.bincount(idx, weights=mag_c, minlength=8) / tot_c
@@ -449,10 +478,19 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
                for f in logopp_grad]
         if _lo and all(_a.size == int(cmask.sum()) for _a in _lo):
             e_chr = float(sum(float(np.mean(_a * _a)) for _a in _lo))
-    if _chroma_ok:
+            _chr_e_floor = F9_E_CHR_MIN
+    #: [Commit F/F9] absolute energy floors: the ratio abstains
+    #: only when BOTH energies are noise-level (it saturated to
+    #: -6 on flat patches: noise/noise).  A pure-chroma signal
+    #: (isoluminant edge, e_lum ~ 0 but e_chr large) still fires
+    #: -- it is signal, not noise.  The chroma floor follows the
+    #: units of whichever chroma energy was computed (logopp
+    #: dimensionless vs legacy Lab/100).
+    if _chroma_ok and (e_lum >= F9_E_LUM_MIN or e_chr >= _chr_e_floor):
         _floor = 1e-9 * (e_lum + e_chr) + 1e-18
         out[8] = float(np.clip(math.log((e_chr + _floor) / (e_lum + _floor)),
                                -6.0, 6.0))
+        _valid19[8] = True
     # --- weighted isophote curvature moments ------------------------
     if hess is not None:
         _gxx, _gxy, _gyy = [np.asarray(f[ya:yb, xa:xb],
@@ -498,8 +536,12 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
                     float(np.sum(wk * (kk - mean) ** 2) / sw), 0.0)))
                 out[11] = float(np.sum(wk[np.abs(kk) > 2.0]) / sw)
                 out[12] = float(mean / meanabs) if meanabs > 1e-12 else 0.0
-    if tot <= 1e-12:
-        return out
+                _valid19[9:13] = True
+    #: [Commit F/F9] absolute mean-magnitude floor over the lum
+    #: population (was 1e-12 on the sum): entropy/harmonic/polarity
+    #: below this are noise statistics dressed as measurements.
+    if tot / max(int(mask.sum()), 1) < F9_LUM_MEAN_MAG_MIN:
+        return _done()
     # --- lum orientation entropy + 2nd-harmonic energy --------------
     ang = np.arctan2(gym, gxm)
     ang_ax = (ang - float(phi)) % math.pi
@@ -508,12 +550,15 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
     nz = hist[hist > 1e-15]
     out[13] = float(-np.sum(nz * np.log(nz)) / math.log(8.0)) if len(nz) else 0.0
     out[14] = float(abs(np.sum(mag * np.exp(4j * ang))) / tot)
+    _valid19[13] = True
+    _valid19[14] = True
     # --- signed normal polarity (directed) --------------------------
     inner = rads > 1e-9
     if inner.any():
         cosrel = ((gxm[inner] * dxs[inner] + gym[inner] * dys[inner])
                   / np.maximum(mag[inner] * rads[inner], 1e-15))
         out[15] = float(np.sum(mag[inner] * cosrel) / tot)
+        _valid19[15] = True
     # --- normal textural phase --------------------------------------
     jxx_m = float(np.mean(gxm * gxm)); jyy_m = float(np.mean(gym * gym))
     jxy_m = float(np.mean(gxm * gym))
@@ -531,11 +576,16 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
         except np.linalg.LinAlgError:
             resid = prof - float(np.mean(prof))
         den = float(np.sum(resid * resid))
-        if den > 1e-15:
+        #: [Commit F/F9] absolute resid-variance floor (was
+        #: den > 1e-15, passed by any detrended noise): below it
+        #: the profile carries no measurable texture phase.
+        if den / max(len(resid), 1) >= F9_RESID_VAR_MIN:
             out[16] = float(np.clip(
                 float(np.sum(resid[:-1] * resid[1:])) / den, -1.0, 1.0))
+            _valid19[16] = True
             sabs = float(np.sum(np.abs(resid)))
             if sabs > 1e-15:
+                _valid19[17:19] = True
                 #: [1D.1+S2.2-5] wavelengths tied to support_r via
                 #: _gabor_wavelengths (4/8 px at r=10, Nyquist floor
                 #: 2 px): fixed pixel wavelengths measured a
@@ -545,13 +595,13 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
                     _ph = np.exp(-2j * math.pi * tt / _lam)
                     out[_slot] = float(np.clip(
                         abs(np.sum(resid * _ph)) / sabs, 0.0, 1.0))
-    return out
+    return _done()
 
 
 def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
                         chroma_grad, grad_mag, energy_scale,
                         img_shape, valid=None,
-                        valid_col=None) -> np.ndarray:
+                        valid_col=None, want_valid: bool = False):
     """[Part 4 extended STRUCTURE module] 22 appended slots: contour
     tangent orientation hist (3 rings x 4 axial bins, landmark-sampled
     luminance gradient tangents), chromatic contour hists for the two
@@ -564,6 +614,8 @@ def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
     genuinely valid annulus pixels instead of merely in-frame ones,
     and the chromatic hists sample only valid_col landmarks."""
     out = np.zeros(22, dtype=np.float64)
+    #: [Commit F/F9] per-slot validity (returned only when want_valid).
+    _valid22 = np.zeros(22, dtype=bool)
     r = max(float(support_r), 0.5)
     if loc is not None and len(loc) and gx is not None and gy is not None:
         lx = np.asarray(loc[:, 0], dtype=np.float64)
@@ -609,10 +661,16 @@ def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
             if (_lum_mean > 1e-12
                     and float(np.mean(_rm)) < 0.02 * _lum_mean):
                 continue
+            #: [Commit F/F9] absolute floor on top of the relative
+            #: one: a noise-only place passes relative floors
+            #: trivially (its own mean IS the noise level).
+            if float(np.mean(_rm)) < F9_LUM_MEAN_MAG_MIN:
+                continue
             s_w = float(_rm.sum())
             if s_w > 1e-12:
                 out[ri * 4:(ri + 1) * 4] = (np.bincount(
                     tb[sel], weights=_rm, minlength=4) / s_w)
+                _valid22[ri * 4:(ri + 1) * 4] = True
         if chroma_grad is not None:
             #: [1D.3] chromatic hists sample valid_col landmarks
             #: only (clipped/shadow landmarks carry no chroma).
@@ -630,10 +688,14 @@ def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
                 if (_cmean > 1e-12
                         and float(np.mean(_mm)) < 0.02 * _cmean):
                     continue
+                #: [Commit F/F9] absolute floor (Lab-grad units).
+                if float(np.mean(_mm)) < F9_CHROMA_MEAN_MAG_MIN:
+                    continue
                 s_w = float(_mm.sum())
                 if s_w > 1e-12:
                     out[_off:_off + 4] = (np.bincount(
                         _b[_lsel], weights=_mm, minlength=4) / s_w)
+                    _valid22[_off:_off + 4] = True
     # annulus valid fraction + energy
     h_img, w_img = img_shape[:2]
     xa = int(math.floor(x0 - r)); xb = int(math.ceil(x0 + r)) + 1
@@ -642,6 +704,7 @@ def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
     rho = np.hypot(xx - x0, yy - y0)
     ann = (rho > (2.0 / 3.0) * r) & (rho <= r)
     if ann.any():
+        _valid22[20] = True
         in_frame = (ann & (xx >= 0) & (xx < w_img)
                     & (yy >= 0) & (yy < h_img))
         #: [1D.3] out[20] counts GENUINELY valid annulus pixels
@@ -672,7 +735,9 @@ def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
             _gm = np.asarray(grad_mag, dtype=np.float64)
             _xv = xx[_vmask]; _yv = yy[_vmask]
             out[21] = float(np.mean(_gm[_yv, _xv])) * float(energy_scale)
-    return out
+            _valid22[21] = True
+    #: [Commit F/F9] want_valid returns (out, mask); default plain array.
+    return (out, _valid22) if want_valid else out
 
 
 def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
@@ -717,6 +782,19 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                                nan=0.0)
         return np.where(_off, 0.0, _v)
 
+    #: [Commit F/F9] per-site validity for the emitted slot masks:
+    #: off-frame polar sites and sites with pooled validity < 0.5
+    #: carry no measurement (their pooled value is the 0.0 absent
+    #: sentinel by construction in _pool).
+    _off24 = ((xs < 0.0) | (xs > grey.shape[1] - 1.0)
+              | (ys < 0.0) | (ys > grey.shape[0] - 1.0))
+    _pv24 = (_pool(np.asarray(valid, dtype=np.float64))
+             if valid is not None else None)
+    _pvc24 = (_pool(np.asarray(valid_col, dtype=np.float64))
+              if valid_col is not None else None)
+    _site_lum_ok = ~_off24 if _pv24 is None else (~_off24 & (_pv24 >= 0.5))
+    _site_col_ok = ~_off24 if _pvc24 is None else (~_off24 & (_pvc24 >= 0.5))
+
     # BOUNDARY: 24 sector gradient densities + corner + junction + SIGNED
     # figure-side border ownership + the stored scale-normalized curvature.
     boundary = np.zeros(BOUNDARY_DIM, dtype=np.float64)
@@ -753,16 +831,19 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     boundary[n24 + 6] = flags["termination"]
     #: [v2.2] 8-bin axial oriented-energy histogram (slots 31..38), rotated
     #: into the Place's directed frame exactly like the polar sectors.
-    boundary[n24 + 7:n24 + 7 + ORIENT_BINS] = _oriented_energy_hist(
+    _oh, _orient_ok = _oriented_energy_hist(
         gx, gy, x0, y0, support_r, phi=phi, mode=boundary_orient_mode)
+    boundary[n24 + 7:n24 + 7 + ORIENT_BINS] = _oh
     #: [Part 4 extended] BOUNDARY module appended at slot 39 (see
     #: _boundary_extended): chroma hist8 + logratio + curvature
     #: moments + entropy/harmonic/polarity/phase.
     _bx = n24 + 7 + ORIENT_BINS
-    boundary[_bx:_bx + 19] = _boundary_extended(
+    _bx_out, _bx_valid = _boundary_extended(
         gx, gy, grey, x0, y0, support_r, phi,
         chroma_grad=chroma_grad, hess=hess,
-        valid=valid, valid_col=valid_col, logopp_grad=logopp_grad)
+        valid=valid, valid_col=valid_col, logopp_grad=logopp_grad,
+        want_valid=True)
+    boundary[_bx:_bx + 19] = _bx_out
 
     # COLOUR: interleaved [a0,b0,a1,b1,...] sector pairs (24 x 2 = 48) +
     # nearest dense chroma-EDGE orientation AXIALLY encoded (cos 2theta,
@@ -843,6 +924,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         return _s if int(_s.sum()) >= 0.5 * max(int(_m.sum()), 1) else None
 
     _sel_in, _sel_out = _sel(_inner), _sel(_outer)
+    _c59_ok = False
     if (_sel_in is not None and _sel_out is not None
             and _sel_in.any() and _sel_out.any()):
         if raw_lab is not None:
@@ -861,7 +943,11 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         colour[n48 + 9] = _dL / 100.0
         colour[n48 + 10] = _dAB / 100.0
         _den = abs(_dL) + _dAB
-        colour[n48 + 11] = float(_dAB / _den) if _den > 1e-9 else 0.0
+        #: [Commit F/F9] absolute contrast floor for the share
+        #: ratio: below 1 Lab unit total contrast the share is a
+        #: noise/noise ratio (was den > 1e-9, passed by any noise).
+        _c59_ok = _den >= F9_COLOUR_SHARE_DEN_MIN
+        colour[n48 + 11] = float(_dAB / _den) if _c59_ok else 0.0
     #: [1D.5a] edge-sided oriented chroma contrast at slot 60: split
     #: the polar sites by the dominant gradient NORMAL at the place
     #: (pooled structure tensor over the disk sites), then the Lab
@@ -877,6 +963,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     #: still orients the split; the luminance-only tensor abstained
     #: on exactly those edges.  Lab-grad fallback when no
     #: log-opponent fields are threaded.
+    _c60_ok = False
     if gx is not None and gy is not None:
         _gx2 = np.asarray(gx, dtype=np.float64)
         _gy2 = np.asarray(gy, dtype=np.float64)
@@ -927,6 +1014,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                                  float(np.mean(_b2[_sm]))])
                 colour[n48 + 12] = float(
                     np.linalg.norm(_vp - _vm2)) / 100.0
+                _c60_ok = True
 
     # SURFACE: 24 sector dense-activity + roughness + isotropy + mean
     # activity + mean coh + mean cos2phi + mean sin2phi (M4: slot names as
@@ -998,6 +1086,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
 
     # SURFACE [v2.2]: smooth-shading gradient magnitude + direction in the
     # Place's directed frame (slots 30..32), from the coarse L* gradient.
+    _shade_q = 0.0
     if shade_grad is not None:
         sgx, sgy = shade_grad
         mx = float(np.mean(_pool(np.asarray(sgx, dtype=np.float64))))
@@ -1006,8 +1095,12 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         lx = mx * cf + my * sf
         ly = -mx * sf + my * cf
         q = math.hypot(lx, ly)
+        _shade_q = q
         surface[n24 + 6] = q * _pm_scale  # [Commit B/F14] per-place scale, not view extent
-        if q > 1e-12:
+        #: [Commit F/F9] absolute shade-magnitude floor for the
+        #: direction slots (was q > 1e-12: pure noise got a
+        #: full-length direction on every place).
+        if q >= F9_SHADE_Q_MIN:
             surface[n24 + 7] = lx / q
             surface[n24 + 8] = ly / q
 
@@ -1058,17 +1151,80 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     #: [Part 4 extended] STRUCTURE module appended at slot 7 (tangent
     #: hist 3x4 + opponent contour hists 4+4 + annulus valid/energy).
     _sxl = loc if len(loc_all) else loc_all
-    structure[7:29] = _structure_extended(
+    _sx_out, _sx_valid = _structure_extended(
         _sxl,
         (np.linalg.norm(_sxl - np.array([x0, y0]), axis=1)
          if len(_sxl) else np.zeros(0)),
         x0, y0, support_r, phi, gx, gy, chroma_grad, grad_mag,
         #: [Commit B/F14] per-place energy scale (was view extent)
         _pm_scale, grey.shape,
-        valid=valid, valid_col=valid_col)
+        valid=valid, valid_col=valid_col, want_valid=True)
+    structure[7:29] = _sx_out
+    #: [Commit F/F9] per-slot validity masks (see
+    #: contracts.PlaceReadouts).  True = measured, False = abstained.
+    _bvalid = np.ones(BOUNDARY_DIM, dtype=bool)
+    _bvalid[:n24] = _site_lum_ok
+    if gx is not None and gy is not None:
+        _amx = float(_sample(np.asarray(gx, dtype=np.float64),
+                             np.array([x0]), np.array([y0]))[0])
+        _amy = float(_sample(np.asarray(gy, dtype=np.float64),
+                             np.array([x0]), np.array([y0]))[0])
+        #: slot 27's calibrated grad floor, mirrored from the
+        #: placemap call site (isophote_curvature grad_min)
+        _gmin27 = min(0.02, CURVATURE_GRAD_MIN
+                      * max(1.0, (32.0 / max(float(support_r), 1e-6)) ** 2))
+        if math.hypot(_amx, _amy) < _gmin27:
+            _bvalid[n24 + 3] = False
+    else:
+        _bvalid[n24 + 3] = False
+    _bvalid[n24 + 7:n24 + 7 + ORIENT_BINS] = bool(_orient_ok)
+    _bvalid[_bx:_bx + 19] = _bx_valid
+
+    _cvalid = np.ones(COLOUR_DIM, dtype=bool)
+    _cvalid[0:n48:2] = _site_col_ok
+    _cvalid[1:n48:2] = _site_col_ok
+    _col_ok_frac = (float(np.mean(_pvc24 >= 0.5))
+                    if _pvc24 is not None else 1.0)
+    if chroma_grad is None or _col_ok_frac < 0.5:
+        _cvalid[n48:n48 + 3] = False
+    if _col_ok_frac < 0.5:
+        #: whole-channel abstention (mirrors continuity's F4 rule:
+        #: <50% colour-valid support carries no colour identity)
+        _cvalid[:] = False
+    elif valid_col is not None:
+        _avc = float(_sample(np.asarray(valid_col, dtype=np.float64),
+                             np.array([x0]), np.array([y0]))[0])
+        if _avc < 0.5:
+            _cvalid[n48 + 3:n48 + 6] = False
+    if _sel_in is None or _sel_out is None:
+        _cvalid[n48 + 9:n48 + 12] = False
+    elif not _c59_ok:
+        _cvalid[n48 + 11] = False
+    if not _c60_ok:
+        _cvalid[n48 + 12] = False
+
+    _svalid = np.ones(SURFACE_DIM, dtype=bool)
+    _svalid[:n24] = _site_lum_ok
+    if float(np.mean(_site_lum_ok)) < 0.5:
+        _svalid[n24:n24 + 6] = False
+    if shade_grad is None or _shade_q < F9_SHADE_Q_MIN:
+        _svalid[n24 + 7:n24 + 9] = False
+
+    _tvalid = np.ones(STRUCTURE_DIM, dtype=bool)
+    _tvalid[3] = n_total_view >= 1
+    _tvalid[4] = len(loc) >= 3
+    _rad_ok_n = int(np.count_nonzero(rad_ok))
+    _tvalid[5] = _rad_ok_n >= 2
+    _tvalid[6] = _rad_ok_n >= 2
+    _tvalid[7:29] = _sx_valid
+
     return PlaceReadouts(place_id=place.place_id, boundary=tuple(boundary),
                          colour=tuple(colour), surface=tuple(surface),
-                         structure=tuple(structure))
+                         structure=tuple(structure),
+                         boundary_valid=tuple(_bvalid),
+                         colour_valid=tuple(_cvalid),
+                         surface_valid=tuple(_svalid),
+                         structure_valid=tuple(_tvalid))
 
 
 def _near_mask(pts: np.ndarray, x: float, y: float, r: float) -> np.ndarray:
@@ -1316,7 +1472,7 @@ def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
     """
     out = np.zeros(int(n_bins), dtype=np.float64)
     if gx is None or gy is None:
-        return out
+        return out, False
     h, w = gx.shape[:2]
     r = max(float(support_r), 0.5)
     x0 = max(0, int(math.floor(x - r)))
@@ -1324,29 +1480,32 @@ def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
     y0 = max(0, int(math.floor(y - r)))
     y1 = min(h, int(math.ceil(y + r)) + 1)
     if x1 <= x0 or y1 <= y0:
-        return out
+        return out, False
     yy, xx = np.mgrid[y0:y1, x0:x1]
     mask = (xx - x) ** 2 + (yy - y) ** 2 <= r * r
     if not mask.any():
-        return out
+        return out, False
     gxm = np.asarray(gx[y0:y1, x0:x1], dtype=np.float64)[mask]
     gym = np.asarray(gy[y0:y1, x0:x1], dtype=np.float64)[mask]
     mag = np.hypot(gxm, gym)
     total = float(mag.sum())
-    if total <= 1e-12:
-        return out
+    #: [Commit F/F9] absolute mean-magnitude floor (was 1e-12 on the
+    #: SUM, which any noise passes): below it the normalized
+    #: histogram would be pure noise scaled to sum 1.
+    if total / max(int(mask.sum()), 1) < F9_LUM_MEAN_MAG_MIN:
+        return out, False
     if mode == "fourier":
         ang = np.arctan2(gym, gxm) % math.pi
         for k in range(1, min(5, int(n_bins) + 1)):
             c_k = float(np.sum(mag * np.cos(2.0 * k * ang)))
             s_k = float(np.sum(mag * np.sin(2.0 * k * ang)))
             out[k - 1] = math.hypot(c_k, s_k) / total
-        return out
+        return out, True
     ang = (np.arctan2(gym, gxm) - float(phi)) % math.pi
     idx = np.clip((ang / math.pi * int(n_bins)).astype(np.int64),
                   0, int(n_bins) - 1)
     hist = np.bincount(idx, weights=mag, minlength=int(n_bins)).astype(float)
-    return hist / total
+    return hist / total, True
 
 
 def _pooled_chroma_orientation(chroma_grad, xs, ys, valid_col=None
@@ -2015,7 +2174,7 @@ CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__
 COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
 ```
 
-### `contracts/contracts.py:575-621` — class `ChannelGeometry`
+### `contracts/contracts.py:614-660` — class `ChannelGeometry`
 
 ```python
 class ChannelGeometry:
@@ -2067,7 +2226,7 @@ class ChannelGeometry:
                    edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
 ```
 
-### `contracts/contracts.py:521-571` — class `GeometryEdge`
+### `contracts/contracts.py:560-610` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -2133,140 +2292,4 @@ KERNEL_MODE: str = "per_dim"
 
 ```python
 KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
-```
-
-### `contracts/contracts.py:336-466` — class `Place`
-
-```python
-class Place:
-    """One local Patch-Place in one view (Item 2's unit of shared identity)."""
-    place_id: str
-    view_id: str                    # f"{object_id}:{view_index}"
-    object_id: str
-    landmark: str                   # one of LANDMARK_FAMILIES
-    anchor: Tuple[float, float]     # pixel (x, y) in the view image
-    centroid: Tuple[float, float]   # perception-derived object centroid (pixel)
-    extent: float                   # active-object extent scale (px), > 0
-    frame_angle: float              # DIRECTED frame axis, canonical [0, 2*pi)
-    r_norm: float                   # object-centered radius, r/extent, >= 0
-    theta: float                    # object-centered angle in the directed frame, [0, 2*pi)
-    curvature_norm: float           # scale-normalized supporting curvature
-    n_rings: int                    # polar rings in the patch support
-    n_sectors: int                  # angular sectors per ring
-    #: [v2 / future fovea+3D hook] optional depth slot for the planned
-    #: motion-grouped sparse constellation (x, y, z, sigma_z).  Defaults are
-    #: inert 0.0: no 2D readout reads them yet, and no 3D machinery exists.
-    #:
-    #: [M70 Pack 1] ``observable_z`` is the observability gate for those
-    #: slots.  HAZARD: ``z = 0.0`` alone is a SENTINEL for "never lifted",
-    #: never a measurement of zero depth -- a reader MUST gate on
-    #: ``observable_z`` (set True only by a lift whose Depth.observable was
-    #: True) before trusting ``z`` / ``sigma_z``.  The default False keeps
-    #: every pre-Pack-1 dict / JSON / frozen artifact loading unchanged
-    #: (``from_dict`` reads the key with a False fallback, schema unchanged).
-    z: float = 0.0
-    sigma_z: float = 0.0
-    observable_z: bool = False
-    #: [Build A2] mask-free soft figure-ground weight in [0, 1].  1.0 means
-    #: the figure gate abstained (cluttered / non-uniform backdrop) or the
-    #: Place is fully figure; 0.0 means backdrop. Never a hard delete.
-    figure_weight: float = 1.0
-    #: [Build F2] boundary side-car flags carried on the Place for v2 edges
-    #: (corner/junction/border_own/t_junction/vertex_junction/termination).
-    #: Empty for v1 so the v1 serialized schema is byte-identical.
-    edge_flags: Tuple[Tuple[str, float], ...] = ()
-    #: [Commit E/F21] mean border-ownership OWNER-DIRECTION vector
-    #: (unit-ish; magnitude = strength-weighted coherence, (0,0) =
-    #: absent).  The scalar BOUNDARY[26] keeps its legacy slot; this
-    #: vector is the geometric quantity the chord tests consume.
-    #: Serialized with a (0,0) fallback for older artifacts.
-    border_own_vec: Tuple[float, float] = (0.0, 0.0)
-
-    def __post_init__(self) -> None:
-        for name in ("place_id", "view_id", "object_id"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        if self.landmark not in LANDMARK_FAMILIES:
-            raise ValueError("landmark %r not in %r" % (self.landmark, LANDMARK_FAMILIES))
-        object.__setattr__(self, "anchor", _f2(self.anchor, "anchor"))
-        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
-        object.__setattr__(self, "border_own_vec",
-                           _f2(self.border_own_vec, "border_own_vec"))
-        ext = _finite(self.extent, "extent")
-        if ext <= 0.0:
-            raise ValueError("extent must be > 0, got %r" % (ext,))
-        object.__setattr__(self, "extent", ext)
-        object.__setattr__(self, "frame_angle", _mod2pi(self.frame_angle, "frame_angle"))
-        r = _finite(self.r_norm, "r_norm")
-        if r < 0.0:
-            raise ValueError("r_norm must be >= 0, got %r" % (r,))
-        object.__setattr__(self, "r_norm", r)
-        object.__setattr__(self, "theta", _mod2pi(self.theta, "theta"))
-        object.__setattr__(self, "curvature_norm", _finite(self.curvature_norm,
-                                                           "curvature_norm"))
-        z = _finite(self.z, "z")
-        sz = _finite(self.sigma_z, "sigma_z")
-        if sz < 0.0:
-            raise ValueError("sigma_z must be >= 0, got %r" % (sz,))
-        object.__setattr__(self, "z", z)
-        object.__setattr__(self, "sigma_z", sz)
-        if not isinstance(self.observable_z, bool):
-            raise ValueError("observable_z must be a JSON boolean")
-        if self.observable_z and (not math.isfinite(z) or not math.isfinite(sz)
-                                  or sz <= 0.0):
-            raise ValueError("observable depth requires finite z and sigma_z > 0")
-        fw = _finite(self.figure_weight, "figure_weight")
-        if fw < 0.0 or fw > 1.0:
-            raise ValueError("figure_weight must be in [0, 1], got %r" % (fw,))
-        object.__setattr__(self, "figure_weight", fw)
-        flags = tuple((str(k), _finite(v, "edge_flags"))
-                      for k, v in (self.edge_flags or ()))
-        object.__setattr__(self, "edge_flags", flags)
-        for name in ("n_rings", "n_sectors"):
-            n = int(getattr(self, name))
-            if n < 1:
-                raise ValueError("%s must be >= 1, got %r" % (name, getattr(self, name)))
-            object.__setattr__(self, name, n)
-
-    def to_dict(self) -> Dict[str, Any]:
-        out = {
-            "schema": SCHEMA_PLACE, "place_id": self.place_id, "view_id": self.view_id,
-            "object_id": self.object_id, "landmark": self.landmark,
-            "anchor": list(self.anchor), "centroid": list(self.centroid),
-            "extent": self.extent, "frame_angle": self.frame_angle,
-            "r_norm": self.r_norm, "theta": self.theta,
-            "curvature_norm": self.curvature_norm,
-            "n_rings": self.n_rings, "n_sectors": self.n_sectors,
-            "z": self.z, "sigma_z": self.sigma_z,
-            "observable_z": self.observable_z,
-            "figure_weight": self.figure_weight,
-            "border_own_vec": list(self.border_own_vec),
-        }
-        #: v1 keeps the exact old serialization; v2 side-car flags are added
-        #: only when present (atomic v2 metadata, no v1 schema break).
-        if self.edge_flags:
-            out["edge_flags"] = [[k, float(v)] for k, v in self.edge_flags]
-        return out
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "Place":
-        _schema(d, SCHEMA_PLACE)
-        return cls(place_id=d["place_id"], view_id=d["view_id"], object_id=d["object_id"],
-                   landmark=d["landmark"], anchor=tuple(d["anchor"]),
-                   centroid=tuple(d["centroid"]), extent=d["extent"],
-                   frame_angle=d["frame_angle"], r_norm=d["r_norm"], theta=d["theta"],
-                   curvature_norm=d["curvature_norm"], n_rings=int(d["n_rings"]),
-                   n_sectors=int(d["n_sectors"]), z=float(d.get("z", 0.0)),
-                   sigma_z=float(d.get("sigma_z", 0.0)),
-                   #: Older schema-v3 artifacts may omit this field.
-                   observable_z=(d.get("observable_z", False)
-                                 if isinstance(d.get("observable_z", False), bool)
-                                 else (_ for _ in ()).throw(ValueError(
-                                     "observable_z must be a JSON boolean"))),
-                   figure_weight=float(d.get("figure_weight", 1.0)),
-                   edge_flags=tuple((str(k), float(v)) for k, v in
-                                    (d.get("edge_flags") or ())),
-                   border_own_vec=tuple(d.get("border_own_vec")
-                                        or (0.0, 0.0)))
 ```

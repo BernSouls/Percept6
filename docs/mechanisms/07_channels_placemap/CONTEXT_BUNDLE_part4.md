@@ -1,4 +1,140 @@
-### `contracts/contracts.py:789-899` — class `PlaceMap`
+### `contracts/contracts.py:336-466` — class `Place`
+
+```python
+class Place:
+    """One local Patch-Place in one view (Item 2's unit of shared identity)."""
+    place_id: str
+    view_id: str                    # f"{object_id}:{view_index}"
+    object_id: str
+    landmark: str                   # one of LANDMARK_FAMILIES
+    anchor: Tuple[float, float]     # pixel (x, y) in the view image
+    centroid: Tuple[float, float]   # perception-derived object centroid (pixel)
+    extent: float                   # active-object extent scale (px), > 0
+    frame_angle: float              # DIRECTED frame axis, canonical [0, 2*pi)
+    r_norm: float                   # object-centered radius, r/extent, >= 0
+    theta: float                    # object-centered angle in the directed frame, [0, 2*pi)
+    curvature_norm: float           # scale-normalized supporting curvature
+    n_rings: int                    # polar rings in the patch support
+    n_sectors: int                  # angular sectors per ring
+    #: [v2 / future fovea+3D hook] optional depth slot for the planned
+    #: motion-grouped sparse constellation (x, y, z, sigma_z).  Defaults are
+    #: inert 0.0: no 2D readout reads them yet, and no 3D machinery exists.
+    #:
+    #: [M70 Pack 1] ``observable_z`` is the observability gate for those
+    #: slots.  HAZARD: ``z = 0.0`` alone is a SENTINEL for "never lifted",
+    #: never a measurement of zero depth -- a reader MUST gate on
+    #: ``observable_z`` (set True only by a lift whose Depth.observable was
+    #: True) before trusting ``z`` / ``sigma_z``.  The default False keeps
+    #: every pre-Pack-1 dict / JSON / frozen artifact loading unchanged
+    #: (``from_dict`` reads the key with a False fallback, schema unchanged).
+    z: float = 0.0
+    sigma_z: float = 0.0
+    observable_z: bool = False
+    #: [Build A2] mask-free soft figure-ground weight in [0, 1].  1.0 means
+    #: the figure gate abstained (cluttered / non-uniform backdrop) or the
+    #: Place is fully figure; 0.0 means backdrop. Never a hard delete.
+    figure_weight: float = 1.0
+    #: [Build F2] boundary side-car flags carried on the Place for v2 edges
+    #: (corner/junction/border_own/t_junction/vertex_junction/termination).
+    #: Empty for v1 so the v1 serialized schema is byte-identical.
+    edge_flags: Tuple[Tuple[str, float], ...] = ()
+    #: [Commit E/F21] mean border-ownership OWNER-DIRECTION vector
+    #: (unit-ish; magnitude = strength-weighted coherence, (0,0) =
+    #: absent).  The scalar BOUNDARY[26] keeps its legacy slot; this
+    #: vector is the geometric quantity the chord tests consume.
+    #: Serialized with a (0,0) fallback for older artifacts.
+    border_own_vec: Tuple[float, float] = (0.0, 0.0)
+
+    def __post_init__(self) -> None:
+        for name in ("place_id", "view_id", "object_id"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        if self.landmark not in LANDMARK_FAMILIES:
+            raise ValueError("landmark %r not in %r" % (self.landmark, LANDMARK_FAMILIES))
+        object.__setattr__(self, "anchor", _f2(self.anchor, "anchor"))
+        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
+        object.__setattr__(self, "border_own_vec",
+                           _f2(self.border_own_vec, "border_own_vec"))
+        ext = _finite(self.extent, "extent")
+        if ext <= 0.0:
+            raise ValueError("extent must be > 0, got %r" % (ext,))
+        object.__setattr__(self, "extent", ext)
+        object.__setattr__(self, "frame_angle", _mod2pi(self.frame_angle, "frame_angle"))
+        r = _finite(self.r_norm, "r_norm")
+        if r < 0.0:
+            raise ValueError("r_norm must be >= 0, got %r" % (r,))
+        object.__setattr__(self, "r_norm", r)
+        object.__setattr__(self, "theta", _mod2pi(self.theta, "theta"))
+        object.__setattr__(self, "curvature_norm", _finite(self.curvature_norm,
+                                                           "curvature_norm"))
+        z = _finite(self.z, "z")
+        sz = _finite(self.sigma_z, "sigma_z")
+        if sz < 0.0:
+            raise ValueError("sigma_z must be >= 0, got %r" % (sz,))
+        object.__setattr__(self, "z", z)
+        object.__setattr__(self, "sigma_z", sz)
+        if not isinstance(self.observable_z, bool):
+            raise ValueError("observable_z must be a JSON boolean")
+        if self.observable_z and (not math.isfinite(z) or not math.isfinite(sz)
+                                  or sz <= 0.0):
+            raise ValueError("observable depth requires finite z and sigma_z > 0")
+        fw = _finite(self.figure_weight, "figure_weight")
+        if fw < 0.0 or fw > 1.0:
+            raise ValueError("figure_weight must be in [0, 1], got %r" % (fw,))
+        object.__setattr__(self, "figure_weight", fw)
+        flags = tuple((str(k), _finite(v, "edge_flags"))
+                      for k, v in (self.edge_flags or ()))
+        object.__setattr__(self, "edge_flags", flags)
+        for name in ("n_rings", "n_sectors"):
+            n = int(getattr(self, name))
+            if n < 1:
+                raise ValueError("%s must be >= 1, got %r" % (name, getattr(self, name)))
+            object.__setattr__(self, name, n)
+
+    def to_dict(self) -> Dict[str, Any]:
+        out = {
+            "schema": SCHEMA_PLACE, "place_id": self.place_id, "view_id": self.view_id,
+            "object_id": self.object_id, "landmark": self.landmark,
+            "anchor": list(self.anchor), "centroid": list(self.centroid),
+            "extent": self.extent, "frame_angle": self.frame_angle,
+            "r_norm": self.r_norm, "theta": self.theta,
+            "curvature_norm": self.curvature_norm,
+            "n_rings": self.n_rings, "n_sectors": self.n_sectors,
+            "z": self.z, "sigma_z": self.sigma_z,
+            "observable_z": self.observable_z,
+            "figure_weight": self.figure_weight,
+            "border_own_vec": list(self.border_own_vec),
+        }
+        #: v1 keeps the exact old serialization; v2 side-car flags are added
+        #: only when present (atomic v2 metadata, no v1 schema break).
+        if self.edge_flags:
+            out["edge_flags"] = [[k, float(v)] for k, v in self.edge_flags]
+        return out
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "Place":
+        _schema(d, SCHEMA_PLACE)
+        return cls(place_id=d["place_id"], view_id=d["view_id"], object_id=d["object_id"],
+                   landmark=d["landmark"], anchor=tuple(d["anchor"]),
+                   centroid=tuple(d["centroid"]), extent=d["extent"],
+                   frame_angle=d["frame_angle"], r_norm=d["r_norm"], theta=d["theta"],
+                   curvature_norm=d["curvature_norm"], n_rings=int(d["n_rings"]),
+                   n_sectors=int(d["n_sectors"]), z=float(d.get("z", 0.0)),
+                   sigma_z=float(d.get("sigma_z", 0.0)),
+                   #: Older schema-v3 artifacts may omit this field.
+                   observable_z=(d.get("observable_z", False)
+                                 if isinstance(d.get("observable_z", False), bool)
+                                 else (_ for _ in ()).throw(ValueError(
+                                     "observable_z must be a JSON boolean"))),
+                   figure_weight=float(d.get("figure_weight", 1.0)),
+                   edge_flags=tuple((str(k), float(v)) for k, v in
+                                    (d.get("edge_flags") or ())),
+                   border_own_vec=tuple(d.get("border_own_vec")
+                                        or (0.0, 0.0)))
+```
+
+### `contracts/contracts.py:828-938` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -114,7 +250,7 @@ class PlaceMap:
                    border_uniform=bool(d.get("border_uniform", False)))
 ```
 
-### `contracts/contracts.py:470-517` — class `PlaceReadouts`
+### `contracts/contracts.py:470-556` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -124,6 +260,15 @@ class PlaceReadouts:
     colour: Tuple[float, ...]
     surface: Tuple[float, ...]
     structure: Tuple[float, ...]
+    #: [Commit F/F9] per-slot validity masks aligned to the channel
+    #: vectors above: True = measured, False = abstained (clipped /
+    #: missing / low-support / zero-energy -- never conflated with a
+    #: measured 0.0).  None = legacy/unmasked readout; agreement
+    #: consumers treat None rows as all-valid.
+    boundary_valid: Optional[Tuple[bool, ...]] = None
+    colour_valid: Optional[Tuple[bool, ...]] = None
+    surface_valid: Optional[Tuple[bool, ...]] = None
+    structure_valid: Optional[Tuple[bool, ...]] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.place_id, str) or not self.place_id:
@@ -132,6 +277,12 @@ class PlaceReadouts:
         object.__setattr__(self, "colour", _flist(self.colour, "colour"))
         object.__setattr__(self, "surface", _flist(self.surface, "surface"))
         object.__setattr__(self, "structure", _flist(self.structure, "structure"))
+        for _mn in ("boundary_valid", "colour_valid", "surface_valid",
+                    "structure_valid"):
+            _mv = getattr(self, _mn)
+            if _mv is not None:
+                object.__setattr__(self, _mn,
+                                   tuple(bool(_x) for _x in _mv))
 
     def channel(self, name: str) -> Tuple[float, ...]:
         """The one separable readout vector for ``name`` (no cross-channel view)."""
@@ -144,15 +295,39 @@ class PlaceReadouts:
         return {c: len(getattr(self, c.lower())) for c in CHANNELS}
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_READOUTS, "place_id": self.place_id,
-                **{c.lower(): list(getattr(self, c.lower())) for c in CHANNELS}}
+        #: [Commit F/F9] validity masks serialize alongside their
+        #: vectors when present (absent key = legacy unmasked readout).
+        _d: Dict[str, Any] = {"schema": SCHEMA_READOUTS,
+                              "place_id": self.place_id,
+                              **{c.lower(): list(getattr(self, c.lower()))
+                                 for c in CHANNELS}}
+        for _c in CHANNELS:
+            _mv = getattr(self, _c.lower() + "_valid")
+            if _mv is not None:
+                _d[_c.lower() + "_valid"] = list(_mv)
+        return _d
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "PlaceReadouts":
         _schema(d, SCHEMA_READOUTS)
+        def _mask(_ch: str):
+            _mv = d.get(_ch.lower() + "_valid")
+            if _mv is None:
+                return None
+            _vec = d.get(_ch.lower(), ())
+            if len(_mv) != len(_vec):
+                raise ValueError(
+                    "PlaceReadouts %s_valid length %d != %s length %d"
+                    % (_ch.lower(), len(_mv), _ch.lower(), len(_vec)))
+            return tuple(bool(_x) for _x in _mv)
+
         out = cls(place_id=d["place_id"], boundary=tuple(d.get("boundary", ())),
                   colour=tuple(d.get("colour", ())), surface=tuple(d.get("surface", ())),
-                  structure=tuple(d.get("structure", ())))
+                  structure=tuple(d.get("structure", ())),
+                  boundary_valid=_mask("BOUNDARY"),
+                  colour_valid=_mask("COLOUR"),
+                  surface_valid=_mask("SURFACE"),
+                  structure_valid=_mask("STRUCTURE"))
         #: [Finding B] deserialization must not silently default missing /
         #: short vectors to (): the channel contract is READOUT_DIMS and
         #: [Build F] also accepts the clean v2 descriptor layout.

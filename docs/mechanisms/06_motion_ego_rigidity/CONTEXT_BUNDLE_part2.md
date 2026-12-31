@@ -1384,7 +1384,7 @@ PLACE_MIN: int = 100
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:521-571` — class `GeometryEdge`
+### `contracts/contracts.py:560-610` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -1576,7 +1576,7 @@ class Place:
                                         or (0.0, 0.0)))
 ```
 
-### `contracts/contracts.py:789-899` — class `PlaceMap`
+### `contracts/contracts.py:828-938` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1692,7 +1692,7 @@ class PlaceMap:
                    border_uniform=bool(d.get("border_uniform", False)))
 ```
 
-### `contracts/contracts.py:470-517` — class `PlaceReadouts`
+### `contracts/contracts.py:470-556` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -1702,6 +1702,15 @@ class PlaceReadouts:
     colour: Tuple[float, ...]
     surface: Tuple[float, ...]
     structure: Tuple[float, ...]
+    #: [Commit F/F9] per-slot validity masks aligned to the channel
+    #: vectors above: True = measured, False = abstained (clipped /
+    #: missing / low-support / zero-energy -- never conflated with a
+    #: measured 0.0).  None = legacy/unmasked readout; agreement
+    #: consumers treat None rows as all-valid.
+    boundary_valid: Optional[Tuple[bool, ...]] = None
+    colour_valid: Optional[Tuple[bool, ...]] = None
+    surface_valid: Optional[Tuple[bool, ...]] = None
+    structure_valid: Optional[Tuple[bool, ...]] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.place_id, str) or not self.place_id:
@@ -1710,6 +1719,12 @@ class PlaceReadouts:
         object.__setattr__(self, "colour", _flist(self.colour, "colour"))
         object.__setattr__(self, "surface", _flist(self.surface, "surface"))
         object.__setattr__(self, "structure", _flist(self.structure, "structure"))
+        for _mn in ("boundary_valid", "colour_valid", "surface_valid",
+                    "structure_valid"):
+            _mv = getattr(self, _mn)
+            if _mv is not None:
+                object.__setattr__(self, _mn,
+                                   tuple(bool(_x) for _x in _mv))
 
     def channel(self, name: str) -> Tuple[float, ...]:
         """The one separable readout vector for ``name`` (no cross-channel view)."""
@@ -1722,15 +1737,39 @@ class PlaceReadouts:
         return {c: len(getattr(self, c.lower())) for c in CHANNELS}
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_READOUTS, "place_id": self.place_id,
-                **{c.lower(): list(getattr(self, c.lower())) for c in CHANNELS}}
+        #: [Commit F/F9] validity masks serialize alongside their
+        #: vectors when present (absent key = legacy unmasked readout).
+        _d: Dict[str, Any] = {"schema": SCHEMA_READOUTS,
+                              "place_id": self.place_id,
+                              **{c.lower(): list(getattr(self, c.lower()))
+                                 for c in CHANNELS}}
+        for _c in CHANNELS:
+            _mv = getattr(self, _c.lower() + "_valid")
+            if _mv is not None:
+                _d[_c.lower() + "_valid"] = list(_mv)
+        return _d
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "PlaceReadouts":
         _schema(d, SCHEMA_READOUTS)
+        def _mask(_ch: str):
+            _mv = d.get(_ch.lower() + "_valid")
+            if _mv is None:
+                return None
+            _vec = d.get(_ch.lower(), ())
+            if len(_mv) != len(_vec):
+                raise ValueError(
+                    "PlaceReadouts %s_valid length %d != %s length %d"
+                    % (_ch.lower(), len(_mv), _ch.lower(), len(_vec)))
+            return tuple(bool(_x) for _x in _mv)
+
         out = cls(place_id=d["place_id"], boundary=tuple(d.get("boundary", ())),
                   colour=tuple(d.get("colour", ())), surface=tuple(d.get("surface", ())),
-                  structure=tuple(d.get("structure", ())))
+                  structure=tuple(d.get("structure", ())),
+                  boundary_valid=_mask("BOUNDARY"),
+                  colour_valid=_mask("COLOUR"),
+                  surface_valid=_mask("SURFACE"),
+                  structure_valid=_mask("STRUCTURE"))
         #: [Finding B] deserialization must not silently default missing /
         #: short vectors to (): the channel contract is READOUT_DIMS and
         #: [Build F] also accepts the clean v2 descriptor layout.
@@ -1745,7 +1784,7 @@ class PlaceReadouts:
         return out
 ```
 
-### `contracts/contracts.py:646-730` — class `SharedAlignment`
+### `contracts/contracts.py:685-769` — class `SharedAlignment`
 
 ```python
 class SharedAlignment:
@@ -2592,60 +2631,4 @@ def _load_ring(cache_dir, folder, label, tag, *, geoms):
     if geoms:
         return H.load_or_build_view(cache_dir, f128, label, variant,
                                     size=128, descriptor_version="v1")  # [Part 3] was "v2"
-```
-
-### caller `scripts/pc_eval_video.py:1-17` (references `tracked`)
-
-```python
-"""Build T: real-sequence end-to-end driver for p6ext Stage1Runner.
-
-Runs the full stack (L0 ego -> L1 tracked placemap -> L2 Phase A/B ->
-L4 anchor port -> L5 Evidence, plus opt-in Stage-2 rigidity/seam and
-Stage-3 partgraph) over a real image sequence directory and writes a
-diagnostics JSON (per-frame L0-L6a traces + summary counters).
-
-Input honesty contract:
-- Tracks are REAL: pyramidal Lucas-Kanade (OpenCV) seeded from the
-  enrollment graph's anchor nodes, replenished with fresh Shi-Tomasi
-  features (negative ids, never colliding with graph node ids).
-- Background witnesses are REAL static-consensus tracks
-  (displacement <= bg_disp_px after >=2 frames); foreground is the
-  rest.  No GT masks, no GT poses, no GT depths are injected.
-- Depths are None (no depth sensor on these sequences): Stage-2
-  enrollment therefore abstains (`observable_z` unknown) on real
-  photos; Stage-3 abstains with <2 confirmed parts.  Dynamics of
-```
-
-### caller `scripts/pc_eval_video.py:45-73` (references `DeformGraph`)
-
-```python
-import cv2
-cv2.setNumThreads(1)  # [Build Z7a determinism] threaded LK/flow reductions are scheduling-dependent; single-thread for reproducible traces
-import numpy as np
-from PIL import Image
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-import similarity_scoring.calibration as CAL
-import fixed_features.frontend as frontend
-from channels_placemap.placemap import build_place_map
-from similarity_scoring.pipeline import StoredObject
-from similarity_scoring.recognition import ViewGraph
-from channels_placemap.continuity import build_channel_geometries
-from motion_ego_rigidity.deform import DeformGraph, fit_similarity_2d
-from motion_ego_rigidity.fg_split import _spread_cells, split_bg_fg
-import orchestrator.runner as R
-from orchestrator.runner import Stage1Runner
-from dataclasses import replace as _dc_replace  # noqa: E402
-from types import SimpleNamespace as _NS  # noqa: E402
-import motion_ego_rigidity.dorsal as _DOR
-import geometry_3d.bundle3d as _B3D
-import geometry_3d.camera_adapter as _CA
-from similarity_scoring.correspondence import match_pair as _match_pair
-from similarity_scoring.correspondence import NoCorrespondence as _NoCorr
-
-
-def harness_profile():
-    """Same construction as tests/dense_harness.profile() (the shared
 ```

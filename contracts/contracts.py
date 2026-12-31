@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, Mapping, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 
@@ -474,6 +474,15 @@ class PlaceReadouts:
     colour: Tuple[float, ...]
     surface: Tuple[float, ...]
     structure: Tuple[float, ...]
+    #: [Commit F/F9] per-slot validity masks aligned to the channel
+    #: vectors above: True = measured, False = abstained (clipped /
+    #: missing / low-support / zero-energy -- never conflated with a
+    #: measured 0.0).  None = legacy/unmasked readout; agreement
+    #: consumers treat None rows as all-valid.
+    boundary_valid: Optional[Tuple[bool, ...]] = None
+    colour_valid: Optional[Tuple[bool, ...]] = None
+    surface_valid: Optional[Tuple[bool, ...]] = None
+    structure_valid: Optional[Tuple[bool, ...]] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.place_id, str) or not self.place_id:
@@ -482,6 +491,12 @@ class PlaceReadouts:
         object.__setattr__(self, "colour", _flist(self.colour, "colour"))
         object.__setattr__(self, "surface", _flist(self.surface, "surface"))
         object.__setattr__(self, "structure", _flist(self.structure, "structure"))
+        for _mn in ("boundary_valid", "colour_valid", "surface_valid",
+                    "structure_valid"):
+            _mv = getattr(self, _mn)
+            if _mv is not None:
+                object.__setattr__(self, _mn,
+                                   tuple(bool(_x) for _x in _mv))
 
     def channel(self, name: str) -> Tuple[float, ...]:
         """The one separable readout vector for ``name`` (no cross-channel view)."""
@@ -494,15 +509,39 @@ class PlaceReadouts:
         return {c: len(getattr(self, c.lower())) for c in CHANNELS}
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_READOUTS, "place_id": self.place_id,
-                **{c.lower(): list(getattr(self, c.lower())) for c in CHANNELS}}
+        #: [Commit F/F9] validity masks serialize alongside their
+        #: vectors when present (absent key = legacy unmasked readout).
+        _d: Dict[str, Any] = {"schema": SCHEMA_READOUTS,
+                              "place_id": self.place_id,
+                              **{c.lower(): list(getattr(self, c.lower()))
+                                 for c in CHANNELS}}
+        for _c in CHANNELS:
+            _mv = getattr(self, _c.lower() + "_valid")
+            if _mv is not None:
+                _d[_c.lower() + "_valid"] = list(_mv)
+        return _d
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "PlaceReadouts":
         _schema(d, SCHEMA_READOUTS)
+        def _mask(_ch: str):
+            _mv = d.get(_ch.lower() + "_valid")
+            if _mv is None:
+                return None
+            _vec = d.get(_ch.lower(), ())
+            if len(_mv) != len(_vec):
+                raise ValueError(
+                    "PlaceReadouts %s_valid length %d != %s length %d"
+                    % (_ch.lower(), len(_mv), _ch.lower(), len(_vec)))
+            return tuple(bool(_x) for _x in _mv)
+
         out = cls(place_id=d["place_id"], boundary=tuple(d.get("boundary", ())),
                   colour=tuple(d.get("colour", ())), surface=tuple(d.get("surface", ())),
-                  structure=tuple(d.get("structure", ())))
+                  structure=tuple(d.get("structure", ())),
+                  boundary_valid=_mask("BOUNDARY"),
+                  colour_valid=_mask("COLOUR"),
+                  surface_valid=_mask("SURFACE"),
+                  structure_valid=_mask("STRUCTURE"))
         #: [Finding B] deserialization must not silently default missing /
         #: short vectors to (): the channel contract is READOUT_DIMS and
         #: [Build F] also accepts the clean v2 descriptor layout.

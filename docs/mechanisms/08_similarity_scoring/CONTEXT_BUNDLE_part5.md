@@ -768,7 +768,7 @@ CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__
 COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
 ```
 
-### `contracts/contracts.py:575-621` — class `ChannelGeometry`
+### `contracts/contracts.py:614-660` — class `ChannelGeometry`
 
 ```python
 class ChannelGeometry:
@@ -820,7 +820,7 @@ class ChannelGeometry:
                    edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
 ```
 
-### `contracts/contracts.py:521-571` — class `GeometryEdge`
+### `contracts/contracts.py:560-610` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -888,7 +888,7 @@ KERNEL_MODE: str = "per_dim"
 KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
 ```
 
-### `contracts/contracts.py:789-899` — class `PlaceMap`
+### `contracts/contracts.py:828-938` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1029,7 +1029,7 @@ READOUT_TEMPERATURE: Dict[str, float] = {
 }
 ```
 
-### `contracts/contracts.py:646-730` — class `SharedAlignment`
+### `contracts/contracts.py:685-769` — class `SharedAlignment`
 
 ```python
 class SharedAlignment:

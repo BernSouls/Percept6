@@ -2038,13 +2038,13 @@ def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
     diag = {"verify": [], "channels": [], "deform": []}
 ```
 
-### caller `channels_placemap/continuity.py:296-324` (references `ViewFields`)
+### caller `channels_placemap/continuity.py:338-366` (references `ViewFields`)
 
 ```python
-        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
-    aa = np.asarray(a, dtype=np.float64)
-    bb = np.asarray(b, dtype=np.float64)
-    d2 = (aa - bb) ** 2
+                        int(math.ceil(JOINT_VALID_MIN_FRAC * d2.size)))
+            if int(_joint.sum()) < _need:
+                return 0.0
+            d2 = d2[_joint]
     t = float(temp)
     if kernel_mode == "legacy":
         return float(math.exp(-float(np.mean(d2)) / t))
@@ -2266,18 +2266,18 @@ def active_anchors(path: str,
         frame_pts2 = graph_pts
 ```
 
-### caller `channels_placemap/placemap_readouts.py:78-106` (references `linear_grey`)
+### caller `channels_placemap/placemap_readouts.py:95-123` (references `linear_grey`)
 
 ```python
-    g2 = float(gx) * float(gx) + float(gy) * float(gy)
-    if coherence < coherence_min or g2 <= max(float(grad_min), 0.0) ** 2:
-        return 0.0
-    num = -((float(gy) ** 2) * float(gxx)
-            - 2.0 * float(gx) * float(gy) * float(gxy)
-            + (float(gx) ** 2) * float(gyy))
-    kappa = num / (g2 ** 1.5 + 1e-12) * float(scale)
-    return float(5.0 * math.tanh(abs(kappa) / 5.0)
-                 * (1.0 if kappa >= 0 else -1.0))
+#: normalizing pure noise to unit length / full direction.
+F9_LUM_MEAN_MAG_MIN = 2e-3        #: mean |grad log-grey| (disk/ring)
+F9_CHROMA_MEAN_MAG_MIN = 0.04     #: mean opponent grad mag (Lab units)
+F9_CHROMA_HIST_MEAN_MIN = 5e-4    #: mean Di Zenzo mag_c (Lab/100 units)
+F9_SHADE_Q_MIN = 2e-3             #: pooled shade-gradient magnitude
+F9_RESID_VAR_MIN = 4e-4           #: mean resid^2 of detrended grey profile
+F9_COLOUR_SHARE_DEN_MIN = 1.0     #: |dL| + dAB contrast (Lab units)
+F9_E_LUM_MIN = 4e-6               #: lum energy density floor (log-ratio)
+F9_E_CHR_MIN = 4e-4               #: logopp chroma energy density floor
 
 
 def smoothed_grey_grad(img, support_r):

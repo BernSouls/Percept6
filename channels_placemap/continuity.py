@@ -33,6 +33,13 @@ import numpy as np
 import fixed_features.frontend as frontend
 from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, PlaceReadouts
 
+#: [Commit F/F9] joint-valid agreement coverage floor: a pair whose
+#: jointly-valid feature dims fall below BOTH the absolute count
+#: and the fraction abstains (agreement 0.0) instead of averaging a
+#: handful of possibly coincidental dims into a confident score.
+JOINT_VALID_MIN_FRAC = 0.25
+JOINT_VALID_MIN_DIMS = 3
+
 TWO_PI = 2.0 * math.pi
 
 #: [v2.1] absolute physical minimums for step decisions (Lab units and
@@ -241,7 +248,8 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str,
 
 def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0,
          kernel_mode: str = KERNEL_MODE,
-         abstain: Optional[np.ndarray] = None) -> float:
+         abstain: Optional[np.ndarray] = None,
+         valid_rows: Optional[np.ndarray] = None) -> float:
     """Readout agreement in (0, 1].
 
     ``kernel_mode`` (default ``per_dim``): ``mean_d exp(-dz_d^2 / T)`` --
@@ -254,6 +262,14 @@ def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0,
     neutral 0.0 (never a fabricated 1.0 "match" of two zero rows), and
     the caller (edge weight) collapses to zero weight.  The mean is over
     non-abstained rows only in any caller-side aggregation.
+
+    [Commit F/F9] ``valid_rows`` ([n x full-width] bool, aligned
+    with ``z`` BEFORE feature slicing) restricts the kernel mean to
+    JOINTLY VALID feature dims (see dim_agreement); below the
+    coverage floor the pair abstains (0.0) -- two all-invalid
+    places never score as a perfect match on their shared sentinel
+    zeros (Test Gap #2).  ``valid_rows=None`` keeps the legacy
+    all-dims behaviour bit-identical.
     """
     if abstain is not None and len(abstain) > max(i, j) and (
             bool(abstain[i]) or bool(abstain[j])):
@@ -264,7 +280,13 @@ def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0,
     #: at feature width (or synthetic/test rows of any other width)
     #: pass through untouched.
     _zs = _slice_feature_rows(z)
-    return dim_agreement(_zs[i], _zs[j], temp, kernel_mode)
+    if valid_rows is None:
+        return dim_agreement(_zs[i], _zs[j], temp, kernel_mode)
+    #: [Commit F/F9] slice validity rows with the SAME feature
+    #: slicing as z (full-width masks in, feature-width masks out).
+    _vs = _slice_feature_rows(np.asarray(valid_rows, dtype=np.float64))
+    return dim_agreement(_zs[i], _zs[j], temp, kernel_mode,
+                         valid_a=_vs[i] > 0, valid_b=_vs[j] > 0)
 
 
 def _slice_feature_rows(z):
@@ -287,16 +309,36 @@ def _slice_feature_rows(z):
 
 
 def dim_agreement(a, b, temp: float = 1.0,
-                  kernel_mode: str = KERNEL_MODE) -> float:
+                  kernel_mode: str = KERNEL_MODE,
+                  valid_a=None, valid_b=None) -> float:
     """[v2.1] ONE agreement kernel for vectors ``a``, ``b`` (already
     scale-normalized).  ``per_dim``: bounded mean of per-dimension
     Gaussians ``mean_d exp(-dz_d^2 / T)``.  ``legacy``: the old
-    ``exp(-mean_d dz_d^2 / T)``."""
+    ``exp(-mean_d dz_d^2 / T)``.
+
+    [Commit F/F9] ``valid_a``/``valid_b`` (bool per-dim masks aligned
+    with ``a``/``b``) restrict the mean to JOINTLY VALID dims and
+    abstain (0.0) below the coverage floor (JOINT_VALID_MIN_DIMS
+    absolute AND JOINT_VALID_MIN_FRAC of the compared dims).
+    Mismatched-length masks are ignored (defensive legacy path);
+    both None keeps the pre-F9 value bit-identical."""
     if kernel_mode not in KERNEL_MODES:
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     aa = np.asarray(a, dtype=np.float64)
     bb = np.asarray(b, dtype=np.float64)
     d2 = (aa - bb) ** 2
+    if valid_a is not None or valid_b is not None:
+        _va = (np.asarray(valid_a, dtype=bool) if valid_a is not None
+               else np.ones(d2.shape, dtype=bool))
+        _vb = (np.asarray(valid_b, dtype=bool) if valid_b is not None
+               else np.ones(d2.shape, dtype=bool))
+        if _va.shape == d2.shape and _vb.shape == d2.shape:
+            _joint = _va & _vb
+            _need = max(JOINT_VALID_MIN_DIMS,
+                        int(math.ceil(JOINT_VALID_MIN_FRAC * d2.size)))
+            if int(_joint.sum()) < _need:
+                return 0.0
+            d2 = d2[_joint]
     t = float(temp)
     if kernel_mode == "legacy":
         return float(math.exp(-float(np.mean(d2)) / t))
@@ -487,6 +529,25 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                        for r in pm.readouts], dtype=np.float64)
     z_by_ch = {"BOUNDARY": z_bnd, "COLOUR": z_col,
                 "SURFACE": z_srf, "STRUCTURE": z_str}
+    #: [Commit F/F9] per-channel validity matrices ([n x full-width]
+    #: bool, aligned with z_by_ch BEFORE feature slicing) from the
+    #: emitted per-slot masks; a channel is None when NO readout
+    #: carries masks (legacy maps keep the row-abstain path only).
+    #: Missing/short masks count as all-valid rows (legacy
+    #: synthetic/sidecar readouts).
+    def _valid_matrix(_ch):
+        _rows = [getattr(_r, _ch.lower() + "_valid", None)
+                 for _r in pm.readouts]
+        if all(_v is None for _v in _rows):
+            return None
+        _w = int(z_by_ch[_ch].shape[1])
+        _m = np.ones((n, _w), dtype=bool)
+        for _i, _v in enumerate(_rows):
+            if _v is not None and len(_v) == _w:
+                _m[_i] = np.asarray(_v, dtype=bool)
+        return _m
+
+    valid_by_ch = {ch: _valid_matrix(ch) for ch in CHANNELS}
     #: [v2.2] true bilateral mirror axis of the view (principal axis of the
     #: object-centered Place cloud); used by STRUCTURE bilateral_symmetry.
     mirror_alpha = _estimate_mirror_axis(anchors, pm.centroid)
@@ -694,13 +755,15 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                    z_bnd, kernel_mode, term=term, t_junc=t_junc,
                                    vertex_junc=vertex_junc,
                                    border_own=border_own,
-                                   border_vec=own_vec)
+                                   border_vec=own_vec,
+                                   valid_rows=valid_by_ch["BOUNDARY"])
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
                                  kernel_mode, abstain=abst,
                                  valid_col=_pc.get("valid_col")
-                                 if isinstance(_pc, dict) else None)
+                                 if isinstance(_pc, dict) else None,
+                                 valid_rows=valid_by_ch["COLOUR"])
                 elif ch == "SURFACE":
                     #: [Build O] NO abstain= here: `abst` is COLOUR's
                     #: mask (COLOUR slot 7) and must never suppress
@@ -708,12 +771,14 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     #: only on its own non-finite readout data (_agr).
                     _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
                                   rough, act, near_th, near_coh, med_rgh,
-                                  med_acd, kernel_mode)
+                                  med_acd, kernel_mode,
+                                  valid_rows=valid_by_ch["SURFACE"])
                 else:
                     _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
                                     thetas, z_str, kernel_mode,
                                     mirror_alpha=mirror_alpha,
-                                    typed=True)
+                                    typed=True,
+                                    valid_rows=valid_by_ch["STRUCTURE"])
 
     #: [Build A3] store geometric continuity and photometric continuity
     #: SEPARATELY on every edge (extra fields), never only as one coupled
@@ -726,7 +791,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             geom_c = geometry_only_weight(tmp_edge)
             photo_c = _agr(z_by_ch[ch], i, j,
                            READOUT_TEMPERATURE[ch], kernel_mode,
-                           abstain=abst if ch == "COLOUR" else None)
+                           abstain=abst if ch == "COLOUR" else None,
+                           valid_rows=valid_by_ch.get(ch))
             ex = tuple((k, v) for k, v in extra
                        if k not in ("geom_continuity", "photo_continuity",
                                     "long_range", "figure_weight"))
@@ -993,7 +1059,8 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
 def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                    junc, curv, z_bnd, kernel_mode: str = KERNEL_MODE,
                    term=None, t_junc=None, border_own=None, vertex_junc=None,
-                   temp: Optional[float] = None, border_vec=None) -> None:
+                   temp: Optional[float] = None, border_vec=None,
+                   valid_rows=None) -> None:
     """BOUNDARY typed edge (v2.1).
 
     Order: true pairwise continuity geometry FIRST (collinear / cocircular /
@@ -1014,7 +1081,7 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
     turn = _axial_diff(ta, tb)
     decay = math.exp(-gap_n)
     _t = READOUT_TEMPERATURE["BOUNDARY"] if temp is None else float(temp)
-    agr_b = _agr(z_bnd, i, j, _t, kernel_mode)
+    agr_b = _agr(z_bnd, i, j, _t, kernel_mode, valid_rows=valid_rows)
     g_coh = min(float(coh[i]), float(coh[j]))
 
     def _additive_cues() -> None:
@@ -1188,7 +1255,7 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
                  B_map, z_col, thr_dE,
                  kernel_mode: str = KERNEL_MODE,
                  temp: Optional[float] = None,
-                 abstain=None, valid_col=None) -> None:
+                 abstain=None, valid_col=None, valid_rows=None) -> None:
     """Emit COLOUR continuity (v1 full-Lab dL/dAB split).
 
     [Part 3] the v2 chroma-only mode (``chroma_only=True``, [a*, b*]
@@ -1202,7 +1269,8 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
         return
     if not (np.all(np.isfinite(labs[i])) and np.all(np.isfinite(labs[j]))):
         return
-    agr = _agr(z_col, i, j, _t, kernel_mode, abstain=abstain)
+    agr = _agr(z_col, i, j, _t, kernel_mode, abstain=abstain,
+               valid_rows=valid_rows)
     dL = abs(float(labs[j][0] - labs[i][0]))
     dAB = float(math.hypot(labs[j][1] - labs[i][1],
                            labs[j][2] - labs[i][2]))
@@ -1303,9 +1371,10 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
                   near_th, near_coh, thr_rgh, thr_acd,
                   kernel_mode: str = KERNEL_MODE,
                   temp: Optional[float] = None,
-                  abstain=None) -> None:
+                  abstain=None, valid_rows=None) -> None:
     _t = READOUT_TEMPERATURE["SURFACE"] if temp is None else float(temp)
-    agr = _agr(z_srf, i, j, _t, kernel_mode, abstain=abstain)
+    agr = _agr(z_srf, i, j, _t, kernel_mode, abstain=abstain,
+               valid_rows=valid_rows)
     decay = math.exp(-gap_n)
     if abs(rough[i] - rough[j]) > thr_rgh:
         dr = abs(rough[i] - rough[j])
@@ -1440,9 +1509,9 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
                     kernel_mode: str = KERNEL_MODE, *,
                     mirror_alpha: float = 0.0,
                     temp: Optional[float] = None,
-                    typed: bool = False) -> None:
+                    typed: bool = False, valid_rows=None) -> None:
     _t = READOUT_TEMPERATURE["STRUCTURE"] if temp is None else float(temp)
-    agr = _agr(z_str, i, j, _t, kernel_mode)
+    agr = _agr(z_str, i, j, _t, kernel_mode, valid_rows=valid_rows)
     decay = math.exp(-gap_n)
     d_r = float(rs[j] - rs[i])
     d_th = _wrap_signed_pi(thetas[i], thetas[j])

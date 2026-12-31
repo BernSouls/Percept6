@@ -2014,22 +2014,22 @@ import numpy as np
 import fixed_features.frontend as frontend
 from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, PlaceReadouts
 
+#: [Commit F/F9] joint-valid agreement coverage floor: a pair whose
+#: jointly-valid feature dims fall below BOTH the absolute count
+#: and the fraction abstains (agreement 0.0) instead of averaging a
+#: handful of possibly coincidental dims into a confident score.
+JOINT_VALID_MIN_FRAC = 0.25
+JOINT_VALID_MIN_DIMS = 3
+
 TWO_PI = 2.0 * math.pi
 
 #: [v2.1] absolute physical minimums for step decisions (Lab units and
 #: activity/roughness units).  The view-internal 75th percentile is kept
 #: only as an adaptive upper part; these floors stop a uniform object from
 #: turning sensor noise into a full-strength step kind.
-COLOUR_STEP_MIN_LAB: float = 8.0
-SURFACE_ROUGH_STEP_MIN: float = 0.10
-SURFACE_ACT_STEP_MIN: float = 0.05
-#: [Build O audit] v2 step floors are the PURE absolute thresholds (no
-#: p75 replacement -- see the v2 branch below), so they must sit inside
-#: the measured v2 log-DoG difference distribution.  Measured on cached
-#: ETH-80 v2 maps: |dRough| med 0.052 / p75 0.099 (the shared 0.10 sits
 ```
 
-### caller `channels_placemap/continuity.py:144-172` (references `TWO_PI`)
+### caller `channels_placemap/continuity.py:151-179` (references `TWO_PI`)
 
 ```python
 #: designation + sampling for the cross-view discrimination gate.
@@ -2287,7 +2287,7 @@ def _sig_family(sig) -> str:
     [Build A3] Junction/vertex detections carry their subtype in ``k`` (T,
 ```
 
-### caller `channels_placemap/placemap_readouts.py:143-171` (references `TWO_PI`)
+### caller `channels_placemap/placemap_readouts.py:160-188` (references `TWO_PI`)
 
 ```python
     if not len(wx):
@@ -2321,7 +2321,7 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
 
 ```
 
-### caller `channels_placemap/placemap_readouts.py:175-203` (references `TWO_PI`)
+### caller `channels_placemap/placemap_readouts.py:192-220` (references `TWO_PI`)
 
 ```python
     between polarity and radial -- a >45deg jump from noise).  Now

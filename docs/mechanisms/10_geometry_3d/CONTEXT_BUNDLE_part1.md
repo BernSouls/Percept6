@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 10_geometry_3d
 
-HEAD: 28f2137757b0e1759a93e91c52094b6444cb7d90  (commit date 2026-12-31)
+HEAD: dd4b7b8b5a560c0da170c2051bc64b7286f51015  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -2023,7 +2023,7 @@ def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:470-517` — class `PlaceReadouts`
+### `contracts/contracts.py:470-556` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -2033,6 +2033,15 @@ class PlaceReadouts:
     colour: Tuple[float, ...]
     surface: Tuple[float, ...]
     structure: Tuple[float, ...]
+    #: [Commit F/F9] per-slot validity masks aligned to the channel
+    #: vectors above: True = measured, False = abstained (clipped /
+    #: missing / low-support / zero-energy -- never conflated with a
+    #: measured 0.0).  None = legacy/unmasked readout; agreement
+    #: consumers treat None rows as all-valid.
+    boundary_valid: Optional[Tuple[bool, ...]] = None
+    colour_valid: Optional[Tuple[bool, ...]] = None
+    surface_valid: Optional[Tuple[bool, ...]] = None
+    structure_valid: Optional[Tuple[bool, ...]] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.place_id, str) or not self.place_id:
@@ -2041,6 +2050,12 @@ class PlaceReadouts:
         object.__setattr__(self, "colour", _flist(self.colour, "colour"))
         object.__setattr__(self, "surface", _flist(self.surface, "surface"))
         object.__setattr__(self, "structure", _flist(self.structure, "structure"))
+        for _mn in ("boundary_valid", "colour_valid", "surface_valid",
+                    "structure_valid"):
+            _mv = getattr(self, _mn)
+            if _mv is not None:
+                object.__setattr__(self, _mn,
+                                   tuple(bool(_x) for _x in _mv))
 
     def channel(self, name: str) -> Tuple[float, ...]:
         """The one separable readout vector for ``name`` (no cross-channel view)."""
@@ -2053,15 +2068,39 @@ class PlaceReadouts:
         return {c: len(getattr(self, c.lower())) for c in CHANNELS}
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_READOUTS, "place_id": self.place_id,
-                **{c.lower(): list(getattr(self, c.lower())) for c in CHANNELS}}
+        #: [Commit F/F9] validity masks serialize alongside their
+        #: vectors when present (absent key = legacy unmasked readout).
+        _d: Dict[str, Any] = {"schema": SCHEMA_READOUTS,
+                              "place_id": self.place_id,
+                              **{c.lower(): list(getattr(self, c.lower()))
+                                 for c in CHANNELS}}
+        for _c in CHANNELS:
+            _mv = getattr(self, _c.lower() + "_valid")
+            if _mv is not None:
+                _d[_c.lower() + "_valid"] = list(_mv)
+        return _d
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "PlaceReadouts":
         _schema(d, SCHEMA_READOUTS)
+        def _mask(_ch: str):
+            _mv = d.get(_ch.lower() + "_valid")
+            if _mv is None:
+                return None
+            _vec = d.get(_ch.lower(), ())
+            if len(_mv) != len(_vec):
+                raise ValueError(
+                    "PlaceReadouts %s_valid length %d != %s length %d"
+                    % (_ch.lower(), len(_mv), _ch.lower(), len(_vec)))
+            return tuple(bool(_x) for _x in _mv)
+
         out = cls(place_id=d["place_id"], boundary=tuple(d.get("boundary", ())),
                   colour=tuple(d.get("colour", ())), surface=tuple(d.get("surface", ())),
-                  structure=tuple(d.get("structure", ())))
+                  structure=tuple(d.get("structure", ())),
+                  boundary_valid=_mask("BOUNDARY"),
+                  colour_valid=_mask("COLOUR"),
+                  surface_valid=_mask("SURFACE"),
+                  structure_valid=_mask("STRUCTURE"))
         #: [Finding B] deserialization must not silently default missing /
         #: short vectors to (): the channel contract is READOUT_DIMS and
         #: [Build F] also accepts the clean v2 descriptor layout.
@@ -2705,38 +2744,4 @@ def epipolar_band(anchor_a, pm_a, pm_b, view_a, view_b, **kwargs):
     _scale = (_eb / _ea) if (_ea > 0 and _eb > 0) else 1.0
     return bundle3d.epipolar_search_band(
         anchor_a, pm_a.centroid, pm_b.centroid, view_a, view_b,
-```
-
-### caller `motion_ego_rigidity/dorsal.py:562-590` (references `CameraPose`)
-
-```python
-            return Depth(k, frame_view_id=place_map.view_id)
-        disparity = -(f.vx*bx+f.vy*by)/B
-        if disparity <= 3*cam.noise_px:
-            return Depth(k, reason='weak_disparity', frame_view_id=place_map.view_id)
-        if abs(f.vx*by-f.vy*bx)/B > 3*cam.noise_px:
-            return Depth(k, reason='high_cross_error', frame_view_id=place_map.view_id)
-        z = cam.focal_px*B/disparity
-        return Depth(k, z, z*cam.noise_px/disparity, observable=True, reason='ok',
-                         frame_view_id=place_map.view_id)
-    return _lift(place_map, tuple(map(lift, motion_field.samples)))
-
-
-def _view(view):
-    #: [Build M] explicit camera pose / raw SO(3) matrix (opaque IDs
-    #: only via CameraPose); tag/tuple path below is verbatim legacy.
-    if not isinstance(view, str):
-        try:
-            from geometry_3d.camera_adapter import CameraPose as _CP
-            from geometry_3d.camera_adapter import validate_rotation
-        except Exception:
-            _CP = None
-        if _CP is not None and isinstance(view, _CP):
-            return np.asarray(view.R, dtype=float)
-        try:
-            _arr = np.asarray(view, dtype=float)
-        except (ValueError, TypeError):
-            _arr = None
-        if _arr is not None and _arr.shape == (3, 3):
-            if _CP is None:
 ```

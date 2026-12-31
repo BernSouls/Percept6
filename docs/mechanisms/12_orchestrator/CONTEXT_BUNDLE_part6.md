@@ -1,3 +1,61 @@
+### `figure/figure.py:774-826` — def `_fuse_gain`
+
+```python
+def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
+               depth_order: Optional[np.ndarray],
+               weights: Tuple[Tuple[str, float], ...]) -> np.ndarray:
+    """Per-pixel border-ownership gain fusion (read-only layer).
+
+    ``enclosure`` in [0, 1] (dense interior field), ``growth`` in
+    [0, 1] (soft F-consistency region, 1 inside the grown mask),
+    ``depth_order`` signed [-1, 1] or None.  Output prob in [0, 1].
+
+    [Build Z7f audit fix] the previous symmetric log-odds fusion
+    let a saturated enclosure (``enc=1.0`` -> +7.60) exactly cancel
+    an absent figure (``cons=-1`` -> -7.60), painting the whole
+    enclosed background at prob 0.50 (the orange glow), and let
+    ``enc=0.0`` (-7.60) punch holes through grown interior.  The
+    corrected fusion treats the three cues by their actual type:
+
+    - ``consistency`` (from ``growth``) is the bipolar backbone,
+      clipped to [-0.95, +0.95] before logit -- bounded evidence,
+      so no single cue can veto the grown region;
+    - ``enclosure`` is UNIPOLAR positive support: clipped to
+      [0, 0.85] and scaled by 2 (max +1.7 logit at weight 1), never
+      negative -- an unenclosed interior pixel loses nothing, and
+      an enclosed exterior gains nothing once the growth gate
+      (``growth > 0.01``) is off;
+    - ``depth_order`` modulates only where growth already exists
+      (``growth > 0.05``), preserving ``near != figure``.
+
+    Exterior plateau (growth 0, enclosure 1) now reads
+    sigmoid(-2.94) ~= 0.05; grown interior at enclosure 0 reads
+    sigmoid(+2.94) ~= 0.95.  Unknown weight names are skipped;
+    ``None`` depth order abstains on that cue.  Vectorised;
+    scalar-reference parity is unit-tested (< 1e-6)."""
+    wmap = dict(weights)
+    enc = np.clip(np.asarray(enclosure, np.float64), 0.0, 1.0)
+    gro = np.clip(np.asarray(growth, np.float64), 0.0, 1.0)
+    cons = np.clip(2.0 * gro - 1.0, -0.95, 0.95)
+    lo = np.zeros(enc.shape, np.float64)
+    if "consistency" in wmap:
+        lo = lo + float(wmap["consistency"]) \
+            * np.log((1.0 + cons) / (1.0 - cons))
+    if "enclosure" in wmap:
+        lo = lo + np.where(
+            gro > 0.01,
+            float(wmap["enclosure"]) * np.clip(enc, 0.0, 0.85) * 2.0,
+            0.0)
+    if depth_order is not None and "parallax" in wmap:
+        lo = lo + np.where(
+            gro > 0.05,
+            float(wmap["parallax"])
+            * np.clip(np.asarray(depth_order, np.float64), -1.0, 1.0),
+            0.0)
+    lo = np.clip(lo, -30.0, 30.0)
+    return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
+```
+
 ### `figure/figure.py:350-395` — def `border_appearance_modes`
 
 ```python
@@ -2284,104 +2342,4 @@ def _founding_cohort(tids, epochs, founded_at, min_n=8):
 class AnchorResult:
     status: Status
     anchored_ids: tuple = ()
-```
-
-### `motion_ego_rigidity/keyframe.py:175-269` — class `KeyframeController`
-
-```python
-class KeyframeController:
-    def __init__(self, ports, sigma_px, patch_radius, P0=None, tau_res=1.0, tau_mi=0.5,
-                 min_parallax=np.radians(2), cooldown=3, max_reject=5):
-        self.ports, self.sigma = ports, sigma_px
-        self.P0 = np.eye(6) if P0 is None else P0
-        self.tau_res, self.tau_mi = tau_res, tau_mi
-        self.min_parallax, self.cooldown, self.max_reject = min_parallax, cooldown, max_reject
-        self.bins, self.patches = ViewBins(), PatchMap(patch_radius)
-        self.ledger, self.life, self.live = NoveltyLedger(), Lifecycle(), Liveness()
-        self.reset()
-
-    def reset(self):
-        for x in (self.bins, self.patches, self.ledger, self.live):
-            x.reset()
-        self.life = Lifecycle(self.life.ttl)
-        self.drift, self.pose, self.wait, self.rejects = {}, {}, {}, {}
-
-    def _patch_info(self, o):
-        info, members = {}, {}
-        for pid, q in o.info.items():
-            if pid in o.canon:
-                k = self.patches.key(o.part_id, o.canon[pid])
-                if k is not None and np.isfinite(q):
-                    info[k] = max(q, info.get(k, 0.0))
-                    members.setdefault(k, []).append(pid)
-        return info, members
-
-    def step(self, parts):
-        tracked = {p for o in parts for p in o.info}
-        gone = self.life.tick(tracked)
-        for d in self.drift.values():
-            d.forget(gone)
-
-        for o in parts:
-            p = o.part_id
-            for pid in o.info:
-                if pid not in self.life.state:
-                    self.life.born(pid, o.parents.get(pid))
-            key, settled = None, False
-            if o.R_cam_part is not None and o.c_cam is not None:
-                key, settled = self.bins.observe(p, o.R_cam_part, o.c_cam, o.ref_dist)
-            drift = self.drift.setdefault(p, Drift())
-            pose = self.pose.setdefault(p, PoseInfo(self.P0))
-            info, members = self._patch_info(o)
-            novel = self.ledger.novel(p, key, info) if settled else set()
-
-            reasons = []
-            _dres = getattr(o, "drift_residual_px", None)
-            if drift.update(_dres if _dres is not None
-                            else o.residual_px) >= self.tau_res * self.sigma:
-                reasons.append("drift")
-            if pose.mi(o.J_new, self.sigma) >= self.tau_mi:
-                reasons.append("information")
-            if novel:
-                reasons.append("novel_view")
-            if self.wait.get(p, 0) > 0:
-                self.wait[p] -= 1
-                continue
-            if not reasons:
-                continue
-
-            res = self.ports.anchor(o, reasons, o.parallax_rad >= self.min_parallax)
-            if res.status is Status.ACCEPTED:
-                self.rejects[p] = 0
-                self.life.anchor(res.anchored_ids)
-                drift.m.clear()
-                pose.commit(o.J_new, self.sigma)
-                if novel:
-                    ids = {i: o.info[i] for k in novel for i in members[k]}
-                    self.ports.accumulate(p, key, ids)
-                    self.ledger.commit(p, key, info, novel)
-            elif res.status is Status.REFRESHED_2D:
-                drift.m.clear()
-                self.live.alive()
-                # [Build Z hook] opt-in 2D sink: log novel-view info
-                # WITHOUT ledger/pose commit, so a later 3D anchor
-                # may still count this view.  The same view may be
-                # logged repeatedly -- treat as a log, not evidence.
-                if novel and self.ports.accumulate_2d:
-                    self.ports.accumulate_2d(
-                        p, key, {i: o.info[i] for k in novel for i in members[k]})
-            else:
-                self.wait[p] = self.cooldown
-                if res.status is Status.REJECTED:
-                    self.rejects[p] = self.rejects.get(p, 0) + 1
-
-        st = [self.life.state[i] for i in tracked]
-        failing = sum(len(o.info) for o in parts
-                      if self.rejects.get(o.part_id, 0) >= self.max_reject)
-        why = self.live.update(st.count(Birth.ANCHORED), st.count(Birth.UNATTACHED),
-                               len(tracked), failing / max(len(tracked), 1))
-        if why:
-            self.reset()
-            self.ports.reinit(why)
-        return why
 ```

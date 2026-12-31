@@ -1,3 +1,37 @@
+### caller `motion_ego_rigidity/dorsal.py:562-590` (references `CameraPose`)
+
+```python
+            return Depth(k, frame_view_id=place_map.view_id)
+        disparity = -(f.vx*bx+f.vy*by)/B
+        if disparity <= 3*cam.noise_px:
+            return Depth(k, reason='weak_disparity', frame_view_id=place_map.view_id)
+        if abs(f.vx*by-f.vy*bx)/B > 3*cam.noise_px:
+            return Depth(k, reason='high_cross_error', frame_view_id=place_map.view_id)
+        z = cam.focal_px*B/disparity
+        return Depth(k, z, z*cam.noise_px/disparity, observable=True, reason='ok',
+                         frame_view_id=place_map.view_id)
+    return _lift(place_map, tuple(map(lift, motion_field.samples)))
+
+
+def _view(view):
+    #: [Build M] explicit camera pose / raw SO(3) matrix (opaque IDs
+    #: only via CameraPose); tag/tuple path below is verbatim legacy.
+    if not isinstance(view, str):
+        try:
+            from geometry_3d.camera_adapter import CameraPose as _CP
+            from geometry_3d.camera_adapter import validate_rotation
+        except Exception:
+            _CP = None
+        if _CP is not None and isinstance(view, _CP):
+            return np.asarray(view.R, dtype=float)
+        try:
+            _arr = np.asarray(view, dtype=float)
+        except (ValueError, TypeError):
+            _arr = None
+        if _arr is not None and _arr.shape == (3, 3):
+            if _CP is None:
+```
+
 ### caller `motion_ego_rigidity/dorsal.py:601-629` (references `CameraPose`)
 
 ```python

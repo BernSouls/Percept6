@@ -211,12 +211,17 @@ def test_boundary_extended_valid_col_gates_chroma_slots():
 
 
 def test_boundary_extended_log_ratio_scale_invariant():
-    # [1D.1] out[8] is a density log-ratio with a RELATIVE floor:
-    # scaling all gradient fields by 100x must not move it.  The old
+    # [1D.1] out[8] is a density log-ratio: scaling all gradient
+    # fields must not move it (above the noise floor).  The old
     # absolute 1e-12 floor saturated the ratio at tiny energies.
+    # [Commit F/F9] deliberate update: the ratio now ALSO carries
+    # calibrated ABSOLUTE energy floors (both-sides-below -> abstain
+    # 0.0), so the 1e-4 scaling (energy x1e-8, deep in the noise
+    # floor) abstains by design; the invariance is pinned at 0.1x
+    # scaling (base e_lum ~6e-3 -> scaled ~6e-5, above the floor).
     grey, gx, gy, chroma, hess, _A, _B = _fields()
-    small = tuple(f * 1e-4 for f in chroma)
-    o_small = _boundary_extended(gx * 1e-4, gy * 1e-4, grey,
+    small = tuple(f * 0.1 for f in chroma)
+    o_small = _boundary_extended(gx * 0.1, gy * 0.1, grey,
                                     20.0, 20.0, 10.0, 0.0,
                                     chroma_grad=small, hess=None)
     o_big = _boundary_extended(gx, gy, grey, 20.0, 20.0, 10.0, 0.0,

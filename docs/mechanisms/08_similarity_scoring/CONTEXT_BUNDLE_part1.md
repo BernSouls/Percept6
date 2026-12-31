@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 08_similarity_scoring
 
-HEAD: 28f2137757b0e1759a93e91c52094b6444cb7d90  (commit date 2026-12-31)
+HEAD: dd4b7b8b5a560c0da170c2051bc64b7286f51015  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 

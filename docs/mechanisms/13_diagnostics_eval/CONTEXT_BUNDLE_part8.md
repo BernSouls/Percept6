@@ -1600,7 +1600,7 @@ class MemoryAttention:
         return cand.anchors[ps.cand_idx[sel]], pair_cos[sel]
 ```
 
-### `channels_placemap/continuity.py:306-831` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:348-897` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1787,6 +1787,25 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                        for r in pm.readouts], dtype=np.float64)
     z_by_ch = {"BOUNDARY": z_bnd, "COLOUR": z_col,
                 "SURFACE": z_srf, "STRUCTURE": z_str}
+    #: [Commit F/F9] per-channel validity matrices ([n x full-width]
+    #: bool, aligned with z_by_ch BEFORE feature slicing) from the
+    #: emitted per-slot masks; a channel is None when NO readout
+    #: carries masks (legacy maps keep the row-abstain path only).
+    #: Missing/short masks count as all-valid rows (legacy
+    #: synthetic/sidecar readouts).
+    def _valid_matrix(_ch):
+        _rows = [getattr(_r, _ch.lower() + "_valid", None)
+                 for _r in pm.readouts]
+        if all(_v is None for _v in _rows):
+            return None
+        _w = int(z_by_ch[_ch].shape[1])
+        _m = np.ones((n, _w), dtype=bool)
+        for _i, _v in enumerate(_rows):
+            if _v is not None and len(_v) == _w:
+                _m[_i] = np.asarray(_v, dtype=bool)
+        return _m
+
+    valid_by_ch = {ch: _valid_matrix(ch) for ch in CHANNELS}
     #: [v2.2] true bilateral mirror axis of the view (principal axis of the
     #: object-centered Place cloud); used by STRUCTURE bilateral_symmetry.
     mirror_alpha = _estimate_mirror_axis(anchors, pm.centroid)
@@ -1994,13 +2013,15 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                    z_bnd, kernel_mode, term=term, t_junc=t_junc,
                                    vertex_junc=vertex_junc,
                                    border_own=border_own,
-                                   border_vec=own_vec)
+                                   border_vec=own_vec,
+                                   valid_rows=valid_by_ch["BOUNDARY"])
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
                                  kernel_mode, abstain=abst,
                                  valid_col=_pc.get("valid_col")
-                                 if isinstance(_pc, dict) else None)
+                                 if isinstance(_pc, dict) else None,
+                                 valid_rows=valid_by_ch["COLOUR"])
                 elif ch == "SURFACE":
                     #: [Build O] NO abstain= here: `abst` is COLOUR's
                     #: mask (COLOUR slot 7) and must never suppress
@@ -2008,12 +2029,14 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     #: only on its own non-finite readout data (_agr).
                     _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
                                   rough, act, near_th, near_coh, med_rgh,
-                                  med_acd, kernel_mode)
+                                  med_acd, kernel_mode,
+                                  valid_rows=valid_by_ch["SURFACE"])
                 else:
                     _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
                                     thetas, z_str, kernel_mode,
                                     mirror_alpha=mirror_alpha,
-                                    typed=True)
+                                    typed=True,
+                                    valid_rows=valid_by_ch["STRUCTURE"])
 
     #: [Build A3] store geometric continuity and photometric continuity
     #: SEPARATELY on every edge (extra fields), never only as one coupled
@@ -2026,7 +2049,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             geom_c = geometry_only_weight(tmp_edge)
             photo_c = _agr(z_by_ch[ch], i, j,
                            READOUT_TEMPERATURE[ch], kernel_mode,
-                           abstain=abst if ch == "COLOUR" else None)
+                           abstain=abst if ch == "COLOUR" else None,
+                           valid_rows=valid_by_ch.get(ch))
             ex = tuple((k, v) for k, v in extra
                        if k not in ("geom_continuity", "photo_continuity",
                                     "long_range", "figure_weight"))

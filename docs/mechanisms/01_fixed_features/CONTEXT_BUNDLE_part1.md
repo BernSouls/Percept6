@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: 28f2137757b0e1759a93e91c52094b6444cb7d90  (commit date 2026-12-31)
+HEAD: dd4b7b8b5a560c0da170c2051bc64b7286f51015  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -354,14 +354,14 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 318: `caller:scripts/pc_eval_build_i.py:557`
 - block 319: `caller:scripts/pc_eval_video.py:381`
 - block 320: `caller:scripts/pc_eval_video.py:658`
-- block 321: `caller:channels_placemap/continuity.py:296`
+- block 321: `caller:channels_placemap/continuity.py:338`
 - block 322: `caller:channels_placemap/placemap.py:1`
 - block 323: `caller:channels_placemap/placemap.py:71`
 - block 324: `caller:channels_placemap/placemap.py:148`
 - block 325: `caller:channels_placemap/placemap_frame.py:5`
 - block 326: `caller:channels_placemap/placemap_frame.py:41`
 - block 327: `caller:channels_placemap/placemap_frame.py:326`
-- block 328: `caller:channels_placemap/placemap_readouts.py:78`
+- block 328: `caller:channels_placemap/placemap_readouts.py:95`
 - block 329: `caller:channels_placemap/placemap_v2_precompute.py:60`
 - block 330: `caller:channels_placemap/placemap_v2_precompute.py:202`
 - block 331: `caller:channels_placemap/placemap_v2_precompute.py:292`

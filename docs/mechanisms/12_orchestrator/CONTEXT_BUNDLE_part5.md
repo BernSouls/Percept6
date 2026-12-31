@@ -1,4 +1,4 @@
-### `channels_placemap/continuity.py:306-831` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:348-897` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -185,6 +185,25 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                        for r in pm.readouts], dtype=np.float64)
     z_by_ch = {"BOUNDARY": z_bnd, "COLOUR": z_col,
                 "SURFACE": z_srf, "STRUCTURE": z_str}
+    #: [Commit F/F9] per-channel validity matrices ([n x full-width]
+    #: bool, aligned with z_by_ch BEFORE feature slicing) from the
+    #: emitted per-slot masks; a channel is None when NO readout
+    #: carries masks (legacy maps keep the row-abstain path only).
+    #: Missing/short masks count as all-valid rows (legacy
+    #: synthetic/sidecar readouts).
+    def _valid_matrix(_ch):
+        _rows = [getattr(_r, _ch.lower() + "_valid", None)
+                 for _r in pm.readouts]
+        if all(_v is None for _v in _rows):
+            return None
+        _w = int(z_by_ch[_ch].shape[1])
+        _m = np.ones((n, _w), dtype=bool)
+        for _i, _v in enumerate(_rows):
+            if _v is not None and len(_v) == _w:
+                _m[_i] = np.asarray(_v, dtype=bool)
+        return _m
+
+    valid_by_ch = {ch: _valid_matrix(ch) for ch in CHANNELS}
     #: [v2.2] true bilateral mirror axis of the view (principal axis of the
     #: object-centered Place cloud); used by STRUCTURE bilateral_symmetry.
     mirror_alpha = _estimate_mirror_axis(anchors, pm.centroid)
@@ -392,13 +411,15 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                    z_bnd, kernel_mode, term=term, t_junc=t_junc,
                                    vertex_junc=vertex_junc,
                                    border_own=border_own,
-                                   border_vec=own_vec)
+                                   border_vec=own_vec,
+                                   valid_rows=valid_by_ch["BOUNDARY"])
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
                                  kernel_mode, abstain=abst,
                                  valid_col=_pc.get("valid_col")
-                                 if isinstance(_pc, dict) else None)
+                                 if isinstance(_pc, dict) else None,
+                                 valid_rows=valid_by_ch["COLOUR"])
                 elif ch == "SURFACE":
                     #: [Build O] NO abstain= here: `abst` is COLOUR's
                     #: mask (COLOUR slot 7) and must never suppress
@@ -406,12 +427,14 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     #: only on its own non-finite readout data (_agr).
                     _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
                                   rough, act, near_th, near_coh, med_rgh,
-                                  med_acd, kernel_mode)
+                                  med_acd, kernel_mode,
+                                  valid_rows=valid_by_ch["SURFACE"])
                 else:
                     _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
                                     thetas, z_str, kernel_mode,
                                     mirror_alpha=mirror_alpha,
-                                    typed=True)
+                                    typed=True,
+                                    valid_rows=valid_by_ch["STRUCTURE"])
 
     #: [Build A3] store geometric continuity and photometric continuity
     #: SEPARATELY on every edge (extra fields), never only as one coupled
@@ -424,7 +447,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             geom_c = geometry_only_weight(tmp_edge)
             photo_c = _agr(z_by_ch[ch], i, j,
                            READOUT_TEMPERATURE[ch], kernel_mode,
-                           abstain=abst if ch == "COLOUR" else None)
+                           abstain=abst if ch == "COLOUR" else None,
+                           valid_rows=valid_by_ch.get(ch))
             ex = tuple((k, v) for k, v in extra
                        if k not in ("geom_continuity", "photo_continuity",
                                     "long_range", "figure_weight"))
@@ -529,7 +553,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `channels_placemap/continuity.py:1673-1803` — def `extract_form_cues`
+### `channels_placemap/continuity.py:1742-1872` — def `extract_form_cues`
 
 ```python
 def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.15,
@@ -1651,7 +1675,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:789-899` — class `PlaceMap`
+### `contracts/contracts.py:828-938` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -2161,62 +2185,4 @@ class TemporalFigurePersistence:
             self.clear()
             return False
         return True
-```
-
-### `figure/figure.py:774-826` — def `_fuse_gain`
-
-```python
-def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
-               depth_order: Optional[np.ndarray],
-               weights: Tuple[Tuple[str, float], ...]) -> np.ndarray:
-    """Per-pixel border-ownership gain fusion (read-only layer).
-
-    ``enclosure`` in [0, 1] (dense interior field), ``growth`` in
-    [0, 1] (soft F-consistency region, 1 inside the grown mask),
-    ``depth_order`` signed [-1, 1] or None.  Output prob in [0, 1].
-
-    [Build Z7f audit fix] the previous symmetric log-odds fusion
-    let a saturated enclosure (``enc=1.0`` -> +7.60) exactly cancel
-    an absent figure (``cons=-1`` -> -7.60), painting the whole
-    enclosed background at prob 0.50 (the orange glow), and let
-    ``enc=0.0`` (-7.60) punch holes through grown interior.  The
-    corrected fusion treats the three cues by their actual type:
-
-    - ``consistency`` (from ``growth``) is the bipolar backbone,
-      clipped to [-0.95, +0.95] before logit -- bounded evidence,
-      so no single cue can veto the grown region;
-    - ``enclosure`` is UNIPOLAR positive support: clipped to
-      [0, 0.85] and scaled by 2 (max +1.7 logit at weight 1), never
-      negative -- an unenclosed interior pixel loses nothing, and
-      an enclosed exterior gains nothing once the growth gate
-      (``growth > 0.01``) is off;
-    - ``depth_order`` modulates only where growth already exists
-      (``growth > 0.05``), preserving ``near != figure``.
-
-    Exterior plateau (growth 0, enclosure 1) now reads
-    sigmoid(-2.94) ~= 0.05; grown interior at enclosure 0 reads
-    sigmoid(+2.94) ~= 0.95.  Unknown weight names are skipped;
-    ``None`` depth order abstains on that cue.  Vectorised;
-    scalar-reference parity is unit-tested (< 1e-6)."""
-    wmap = dict(weights)
-    enc = np.clip(np.asarray(enclosure, np.float64), 0.0, 1.0)
-    gro = np.clip(np.asarray(growth, np.float64), 0.0, 1.0)
-    cons = np.clip(2.0 * gro - 1.0, -0.95, 0.95)
-    lo = np.zeros(enc.shape, np.float64)
-    if "consistency" in wmap:
-        lo = lo + float(wmap["consistency"]) \
-            * np.log((1.0 + cons) / (1.0 - cons))
-    if "enclosure" in wmap:
-        lo = lo + np.where(
-            gro > 0.01,
-            float(wmap["enclosure"]) * np.clip(enc, 0.0, 0.85) * 2.0,
-            0.0)
-    if depth_order is not None and "parallax" in wmap:
-        lo = lo + np.where(
-            gro > 0.05,
-            float(wmap["parallax"])
-            * np.clip(np.asarray(depth_order, np.float64), -1.0, 1.0),
-            0.0)
-    lo = np.clip(lo, -30.0, 30.0)
-    return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
 ```

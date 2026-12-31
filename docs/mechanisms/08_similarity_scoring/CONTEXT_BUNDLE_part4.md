@@ -1158,7 +1158,7 @@ VALID = validity_mask
 
 ```
 
-### `channels_placemap/continuity.py:98-111` — const `KIND_FAMILY`
+### `channels_placemap/continuity.py:105-118` — const `KIND_FAMILY`
 
 ```python
 KIND_FAMILY: Dict[str, str] = {
@@ -1177,13 +1177,13 @@ KIND_FAMILY: Dict[str, str] = {
 }
 ```
 
-### `channels_placemap/continuity.py:143-143` — const `W_MIN`
+### `channels_placemap/continuity.py:150-150` — const `W_MIN`
 
 ```python
 W_MIN: float = 0.05
 ```
 
-### `channels_placemap/continuity.py:217-239` — def `_normed`
+### `channels_placemap/continuity.py:224-246` — def `_normed`
 
 ```python
 def _normed(readouts: Sequence[PlaceReadouts], channel: str,
@@ -1211,14 +1211,14 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str,
                             dtype=np.float64)
 ```
 
-### `channels_placemap/continuity.py:157-158` — def `_wrap`
+### `channels_placemap/continuity.py:164-165` — def `_wrap`
 
 ```python
 def _wrap(a: float) -> float:
     return a % TWO_PI
 ```
 
-### `channels_placemap/continuity.py:167-169` — def `_wrap_signed_pi`
+### `channels_placemap/continuity.py:174-176` — def `_wrap_signed_pi`
 
 ```python
 def _wrap_signed_pi(a: float, b: float) -> float:
@@ -1226,7 +1226,7 @@ def _wrap_signed_pi(a: float, b: float) -> float:
     return (b - a + math.pi) % TWO_PI - math.pi
 ```
 
-### `channels_placemap/continuity.py:306-831` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:348-897` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1413,6 +1413,25 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                        for r in pm.readouts], dtype=np.float64)
     z_by_ch = {"BOUNDARY": z_bnd, "COLOUR": z_col,
                 "SURFACE": z_srf, "STRUCTURE": z_str}
+    #: [Commit F/F9] per-channel validity matrices ([n x full-width]
+    #: bool, aligned with z_by_ch BEFORE feature slicing) from the
+    #: emitted per-slot masks; a channel is None when NO readout
+    #: carries masks (legacy maps keep the row-abstain path only).
+    #: Missing/short masks count as all-valid rows (legacy
+    #: synthetic/sidecar readouts).
+    def _valid_matrix(_ch):
+        _rows = [getattr(_r, _ch.lower() + "_valid", None)
+                 for _r in pm.readouts]
+        if all(_v is None for _v in _rows):
+            return None
+        _w = int(z_by_ch[_ch].shape[1])
+        _m = np.ones((n, _w), dtype=bool)
+        for _i, _v in enumerate(_rows):
+            if _v is not None and len(_v) == _w:
+                _m[_i] = np.asarray(_v, dtype=bool)
+        return _m
+
+    valid_by_ch = {ch: _valid_matrix(ch) for ch in CHANNELS}
     #: [v2.2] true bilateral mirror axis of the view (principal axis of the
     #: object-centered Place cloud); used by STRUCTURE bilateral_symmetry.
     mirror_alpha = _estimate_mirror_axis(anchors, pm.centroid)
@@ -1620,13 +1639,15 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                    z_bnd, kernel_mode, term=term, t_junc=t_junc,
                                    vertex_junc=vertex_junc,
                                    border_own=border_own,
-                                   border_vec=own_vec)
+                                   border_vec=own_vec,
+                                   valid_rows=valid_by_ch["BOUNDARY"])
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
                                  kernel_mode, abstain=abst,
                                  valid_col=_pc.get("valid_col")
-                                 if isinstance(_pc, dict) else None)
+                                 if isinstance(_pc, dict) else None,
+                                 valid_rows=valid_by_ch["COLOUR"])
                 elif ch == "SURFACE":
                     #: [Build O] NO abstain= here: `abst` is COLOUR's
                     #: mask (COLOUR slot 7) and must never suppress
@@ -1634,12 +1655,14 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     #: only on its own non-finite readout data (_agr).
                     _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
                                   rough, act, near_th, near_coh, med_rgh,
-                                  med_acd, kernel_mode)
+                                  med_acd, kernel_mode,
+                                  valid_rows=valid_by_ch["SURFACE"])
                 else:
                     _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
                                     thetas, z_str, kernel_mode,
                                     mirror_alpha=mirror_alpha,
-                                    typed=True)
+                                    typed=True,
+                                    valid_rows=valid_by_ch["STRUCTURE"])
 
     #: [Build A3] store geometric continuity and photometric continuity
     #: SEPARATELY on every edge (extra fields), never only as one coupled
@@ -1652,7 +1675,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             geom_c = geometry_only_weight(tmp_edge)
             photo_c = _agr(z_by_ch[ch], i, j,
                            READOUT_TEMPERATURE[ch], kernel_mode,
-                           abstain=abst if ch == "COLOUR" else None)
+                           abstain=abst if ch == "COLOUR" else None,
+                           valid_rows=valid_by_ch.get(ch))
             ex = tuple((k, v) for k, v in extra
                        if k not in ("geom_continuity", "photo_continuity",
                                     "long_range", "figure_weight"))
@@ -1757,27 +1781,47 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `channels_placemap/continuity.py:289-303` — def `dim_agreement`
+### `channels_placemap/continuity.py:311-345` — def `dim_agreement`
 
 ```python
 def dim_agreement(a, b, temp: float = 1.0,
-                  kernel_mode: str = KERNEL_MODE) -> float:
+                  kernel_mode: str = KERNEL_MODE,
+                  valid_a=None, valid_b=None) -> float:
     """[v2.1] ONE agreement kernel for vectors ``a``, ``b`` (already
     scale-normalized).  ``per_dim``: bounded mean of per-dimension
     Gaussians ``mean_d exp(-dz_d^2 / T)``.  ``legacy``: the old
-    ``exp(-mean_d dz_d^2 / T)``."""
+    ``exp(-mean_d dz_d^2 / T)``.
+
+    [Commit F/F9] ``valid_a``/``valid_b`` (bool per-dim masks aligned
+    with ``a``/``b``) restrict the mean to JOINTLY VALID dims and
+    abstain (0.0) below the coverage floor (JOINT_VALID_MIN_DIMS
+    absolute AND JOINT_VALID_MIN_FRAC of the compared dims).
+    Mismatched-length masks are ignored (defensive legacy path);
+    both None keeps the pre-F9 value bit-identical."""
     if kernel_mode not in KERNEL_MODES:
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     aa = np.asarray(a, dtype=np.float64)
     bb = np.asarray(b, dtype=np.float64)
     d2 = (aa - bb) ** 2
+    if valid_a is not None or valid_b is not None:
+        _va = (np.asarray(valid_a, dtype=bool) if valid_a is not None
+               else np.ones(d2.shape, dtype=bool))
+        _vb = (np.asarray(valid_b, dtype=bool) if valid_b is not None
+               else np.ones(d2.shape, dtype=bool))
+        if _va.shape == d2.shape and _vb.shape == d2.shape:
+            _joint = _va & _vb
+            _need = max(JOINT_VALID_MIN_DIMS,
+                        int(math.ceil(JOINT_VALID_MIN_FRAC * d2.size)))
+            if int(_joint.sum()) < _need:
+                return 0.0
+            d2 = d2[_joint]
     t = float(temp)
     if kernel_mode == "legacy":
         return float(math.exp(-float(np.mean(d2)) / t))
     return float(np.mean(np.exp(-d2 / t)))
 ```
 
-### `channels_placemap/continuity.py:945-990` — def `geometry_only_weight`
+### `channels_placemap/continuity.py:1011-1056` — def `geometry_only_weight`
 
 ```python
 def geometry_only_weight(edge: GeometryEdge) -> float:
@@ -1828,7 +1872,7 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
     return float(max(0.0, min(1.0, decay * out)))
 ```
 
-### `channels_placemap/continuity.py:128-138` — def `kind_affinity`
+### `channels_placemap/continuity.py:135-145` — def `kind_affinity`
 
 ```python
 def kind_affinity(kind_a: str, kind_b: str) -> float:
