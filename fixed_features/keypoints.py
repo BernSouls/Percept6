@@ -117,7 +117,19 @@ def _kp_noise_k() -> float:
 #: the worst observed.  Only the edge tail moved (1.0 -> 1.5, restoring
 #: the >=2x margin its 1.0 had lost when the border units shrank the
 #: predicted scale); corner/blob tails are unchanged.
+#: [R4] that frame-wide worst-position floor now floors ONLY the 1px
+#: border ring; the interior floors at the centre impulse term with
+#: separately calibrated tails (_KP_NOISE_TAIL_INTERIOR, _floor_map)
+#: -- measured border gain is confined to d=0 (d=1 energy 0.64x
+#: centre), so interior features are no longer suppressed by it.
 _KP_NOISE_TAIL = {"corner": 4.0, "blob": 1.6, "edge": 1.5}
+#: [R4] INTERIOR tails for the centre-unit floor (see _floor_map):
+#: calibrated on interior (d>=1) noise maxima / centre-predicted over
+#: RGB128 + gray160 x3 seeds: corner <= 99.5x (K*tail = 180 -> 1.8x
+#: margin; the quadratic Harris tail is shape/sigma dependent),
+#: blob <= 6.4x (factor 12 -> 1.9x), edge <= 9.1x (factor 18 -> 2.0x).
+#: The 1px border ring keeps the B4 worst-unit tails above unchanged.
+_KP_NOISE_TAIL_INTERIOR = {"corner": 30.0, "blob": 2.0, "edge": 3.0}
 
 
 def _noise_sd(g: np.ndarray) -> float:
@@ -147,7 +159,7 @@ _IMPULSE_TERMS: Dict[Tuple[str, Tuple[int, int], float], float] = {}
 _IMPULSE_CAP = 512
 
 
-def _impulse_terms(kind: str, shape: Tuple[int, int], sigma: float) -> float:
+def _impulse_pair(kind: str, shape: Tuple[int, int], sigma: float) -> Tuple[float, float]:
     """`v` (edge) / `sum(k^2)` (blob) / `v^2 (1-4 kappa^2)` (corner) -- the noise-free part.
 
     Returned for a NOISE_SD of 1; `_noise_response` applies the image's own power, exactly as the
@@ -173,7 +185,7 @@ def _impulse_terms(kind: str, shape: Tuple[int, int], sigma: float) -> float:
     # position energies are themselves the exact white-noise variance
     # multipliers at those pixels for the linear kinds, and a
     # conservative proxy for the quadratic corner scale).
-    val = 0.0
+    _vals = []
     for (_py, _px) in ((n // 2, n // 2), (0, n // 2), (0, 0)):
         imp[:] = 0.0
         imp[_py, _px] = 1.0
@@ -190,15 +202,54 @@ def _impulse_terms(kind: str, shape: Tuple[int, int], sigma: float) -> float:
             _igy, _igx = np.gradient(bl)
             _v = (float(np.sum(_igx * _igx))
                   + float(np.sum(_igy * _igy))) / 2.0
-        val = max(val, _v)
+        _vals.append(_v)
+    val = max(_vals)
     if len(_IMPULSE_TERMS) > _IMPULSE_CAP:                    # pragma: no cover - bounded
         _IMPULSE_TERMS.clear()
-    _IMPULSE_TERMS[key] = val
-    return val
+    #: [R4] cache (centre, worst): centre floors the interior, worst
+    #: floors the 1px border ring (see _floor_map).
+    _IMPULSE_TERMS[key] = (_vals[0], val)
+    return (_vals[0], val)
+
+
+def _impulse_terms(kind: str, shape: Tuple[int, int], sigma: float) -> float:
+    """Worst-position impulse energy (B4 semantics, unchanged)."""
+    return _impulse_pair(kind, shape, sigma)[1]
+
+
+def _impulse_centre(kind: str, shape: Tuple[int, int], sigma: float) -> float:
+    """Centre-position impulse energy (the interior operator norm)."""
+    return _impulse_pair(kind, shape, sigma)[0]
+
+
+def _floor_map(kind: str, shape: Tuple[int, int], sigma: float,
+               kappa: float, noise_sd: float) -> np.ndarray:
+    """[R4] Border-aware absolute noise floor map.
+
+    Interior pixels (distance >= 1px from the border) floor at the
+    CENTRE impulse term with the interior tails; the outermost pixel
+    ring floors at the WORST-position term with the B4 tails.  The
+    border gain of np.gradient's one-sided differences and the
+    nearest-extension blur shelf is confined to that ring (measured
+    impulse energy at d=1 is 0.64x centre), so the worst-position
+    term -- correct for the ring -- no longer suppresses interior
+    features frame-wide (measured: interior blobs on cat1/cat3 up
+    ~25% vs the frame-wide worst floor; corners/edges unchanged)."""
+    cen = _noise_response(kind, shape, sigma, kappa, noise_sd,
+                          unit=_impulse_centre(kind, shape, sigma))
+    wst = _noise_response(kind, shape, sigma, kappa, noise_sd)
+    k = _kp_noise_k()
+    m = np.full((int(shape[0]), int(shape[1])),
+                k * _KP_NOISE_TAIL_INTERIOR[kind] * cen)
+    if m.size:
+        ring = k * _KP_NOISE_TAIL[kind] * wst
+        m[0, :] = ring; m[-1, :] = ring; m[:, 0] = ring; m[:, -1] = ring
+    return m
 
 
 def _noise_response(kind: str, shape: Tuple[int, int], sigma: float,
-                    kappa: float, noise_sd: float) -> float:
+                    kappa: float, noise_sd: float,
+                    unit: float = None) -> float:
     """The standard deviation of the response map when the image is ONLY noise.
 
     Everything here is the same filter the detector applies, run on an impulse to get its norm
@@ -216,7 +267,9 @@ def _noise_response(kind: str, shape: Tuple[int, int], sigma: float,
     the shipped one, term for term.
     """
     s2 = float(noise_sd) * float(noise_sd)
-    unit = _impulse_terms(kind, shape, sigma)
+    if unit is None:
+        unit = _impulse_terms(kind, shape, sigma)
+    unit = float(unit)
     if kind == "corner":
         return float(s2 * s2 * unit * unit * (1.0 - 4.0 * float(kappa) ** 2))
     if kind == "blob":
@@ -258,8 +311,13 @@ def _threshold(resp: np.ndarray, quantile: float, floor: float = 0.0) -> float:
     finite = resp[np.isfinite(resp)]
     if finite.size == 0:
         return float("inf")
-    return max(float(np.percentile(finite, quantile)),
-               _noise_floor(resp) if _kp_noise_k() < 0 else float(floor))
+    pct = float(np.percentile(finite, quantile))
+    if _kp_noise_k() < 0:
+        return max(pct, _noise_floor(resp))
+    #: [R4] floor may be a per-pixel map (border-aware floor, _floor_map)
+    if np.ndim(floor):
+        return np.maximum(pct, np.asarray(floor, float))
+    return max(pct, float(floor))
 
 
 @dataclass(frozen=True)
@@ -538,9 +596,12 @@ def detect(image: Any, sigmas: Sequence[float] = None,
             if finite.size == 0:
                 continue
             thr = _threshold(har, corner_quantile,
-                             _kp_noise_k() * _KP_NOISE_TAIL["corner"] * _noise_response(
-                                 "corner", g.shape, sigma, harris_k, _s_noise))
-            if not np.isfinite(thr) or thr <= 0.0:
+                             _floor_map("corner", g.shape, sigma, harris_k,
+                                        _s_noise))
+            if np.ndim(thr):
+                if not np.all(np.isfinite(thr)) or float(np.max(thr)) <= 0.0:
+                    thr = float(np.max(finite)) * 0.5
+            elif not np.isfinite(thr) or thr <= 0.0:
                 thr = float(np.max(finite)) * 0.5
             for val, y, x in _local_maxima(har, thr, max_per_kind):
                 ox, vx, sx = _parabola_curv(float(har[y, x]), float(har[y, x - 1]),
@@ -566,8 +627,8 @@ def detect(image: Any, sigmas: Sequence[float] = None,
         finite = alog[np.isfinite(alog)]
         if finite.size:
             thr = _threshold(alog, blob_quantile,
-                             _kp_noise_k() * _KP_NOISE_TAIL["blob"] * _noise_response(
-                                 "blob", g.shape, sigma, harris_k, _s_noise))
+                             _floor_map("blob", g.shape, sigma, harris_k,
+                                        _s_noise))
             for val, y, x in _local_maxima(alog, thr, max_per_kind):
                 ox, vx, sx = _parabola_curv(float(alog[y, x]), float(alog[y, x - 1]),
                                            float(alog[y, x + 1])) if 0 < x < g.shape[1] - 1 \
@@ -588,8 +649,8 @@ def detect(image: Any, sigmas: Sequence[float] = None,
         finite = mag[np.isfinite(mag)]
         if finite.size:
             thr = _threshold(mag, edge_quantile,
-                             _kp_noise_k() * _KP_NOISE_TAIL["edge"] * _noise_response(
-                                 "edge", g.shape, sigma, harris_k, _s_noise))
+                             _floor_map("edge", g.shape, sigma, harris_k,
+                                        _s_noise))
             for val, y, x in _local_maxima(mag, thr, max_per_kind):
                 if not (0 < x < g.shape[1] - 1 and 0 < y < g.shape[0] - 1):
                     continue
