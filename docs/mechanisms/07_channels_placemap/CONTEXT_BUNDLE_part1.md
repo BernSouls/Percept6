@@ -1,14 +1,14 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: 4636286819b57eabdf1f4c4e442b51ecdaaa198e  (commit date 2026-12-31)
+HEAD: ef997bf831059a173b2128068918b9855e195190  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `channels_placemap/__init__.py` (0 lines)
-- `channels_placemap/continuity.py` (1786 lines)
+- `channels_placemap/continuity.py` (1803 lines)
 - `channels_placemap/placemap.py` (814 lines)
-- `channels_placemap/placemap_frame.py` (426 lines)
-- `channels_placemap/placemap_readouts.py` (1388 lines)
+- `channels_placemap/placemap_frame.py` (434 lines)
+- `channels_placemap/placemap_readouts.py` (1395 lines)
 - `channels_placemap/placemap_v2_precompute.py` (583 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
@@ -101,7 +101,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `channels_placemap/continuity.py:1-1786`
+### `channels_placemap/continuity.py:1-1803`
 
 ```python
 """[M70 / Item 3] Four channel continuity graphs over identical Place IDs.
@@ -781,6 +781,16 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 if gap_px <= 0.0:                           # pragma: no cover
                     continue
                 bearing = _wrap(math.atan2(dy, dx) - frames[i])
+                #: [Remediation R2/F14] TWO normalisations, by design
+                #: (pinned in test_remediationR2): `dist` (stored on
+                #: GeometryEdge.distance) is the Directed-Frame-Rule
+                #: layout distance -- extent-normalised, the scale
+                #: STRUCTURE_BANDS and downstream layout consumers
+                #: are defined in.  `gap_n` is the SUPPORT-normalised
+                #: decay scale every emitter's exp(-gap_n) weights
+                #: use.  They answer different questions (where in
+                #: the object vs how many supports apart); unifying
+                #: them would silently re-band STRUCTURE selection.
                 dist = gap_px / extents
                 gap_n = gap_px / supports
                 chord = math.atan2(dy, dx)
@@ -1144,6 +1154,12 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
             # the scalar test cannot distinguish them (its sign is
             # travel-relative).  Per-pair fallback to the scalar test
             # when either vector is absent/weak (|v| < 0.15).
+            # [Remediation R2] SYMMETRIC form: the Commit-E
+            # ((_p1 > 0.15) != (_p2 > 0.15)) false-fired on orthogonal
+            # owner vectors ((1,0) vs (0,1): True != False).  A true
+            # crossing needs STRONGLY OPPOSITE projections
+            # (p1*p2 < 0 with both margins), i.e. the product form
+            # p1*p2 < -(0.15**2) made margin-explicit.
             _bo_pass = False
             _own_mean_v = 0.5 * (abs(bo_i) + abs(bo_j))
             if BORDER_OWN_CHORD_TEST and border_vec is not None:
@@ -1155,7 +1171,8 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                     _chx, _chy = math.cos(chord), math.sin(chord)
                     _p1 = float(_vi[0] * _chx + _vi[1] * _chy)
                     _p2 = float(-(_vj[0] * _chx + _vj[1] * _chy))
-                    _bo_pass = ((_p1 > 0.15) != (_p2 > 0.15))
+                    _bo_pass = ((_p1 > 0.15 and _p2 < -0.15)
+                                or (_p1 < -0.15 and _p2 > 0.15))
                     _own_mean_v = 0.5 * (_ni + _nj)
                 else:
                     _bo_pass = (abs(bo_i) >= 0.15 and abs(bo_j) >= 0.15

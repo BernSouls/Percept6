@@ -2164,7 +2164,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _sc_ids, _sc_pts = _sidecar_positions(g)
 ```
 
-### caller `channels_placemap/placemap_frame.py:312-340` (references `load_view`)
+### caller `channels_placemap/placemap_frame.py:320-348` (references `load_view`)
 
 ```python
     ax = np.asarray([a[0] for a in acc_xy])

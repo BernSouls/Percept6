@@ -1,13 +1,13 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: 4636286819b57eabdf1f4c4e442b51ecdaaa198e  (commit date 2026-12-31)
+HEAD: ef997bf831059a173b2128068918b9855e195190  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `contracts/__init__.py` (0 lines)
 - `contracts/_text.py` (804 lines)
 - `contracts/concept_graph.py` (269 lines)
-- `contracts/contracts.py` (888 lines)
+- `contracts/contracts.py` (899 lines)
 - `contracts/digests.py` (27 lines)
 - `contracts/geometry_ops.py` (44 lines)
 - `contracts/graded_features.py` (90 lines)
@@ -83,7 +83,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 49: `caller:channels_placemap/placemap.py:51`
 - block 50: `caller:channels_placemap/placemap_frame.py:3`
 - block 51: `caller:channels_placemap/placemap_frame.py:143`
-- block 52: `caller:channels_placemap/placemap_frame.py:370`
+- block 52: `caller:channels_placemap/placemap_frame.py:378`
 - block 53: `caller:channels_placemap/placemap_readouts.py:2`
 - block 54: `caller:channels_placemap/placemap_readouts.py:143`
 - block 55: `caller:channels_placemap/placemap_readouts.py:175`
@@ -1221,7 +1221,7 @@ class ConceptGraph:
 
 ```
 
-### `contracts/contracts.py:1-888`
+### `contracts/contracts.py:1-899`
 
 ```python
 """[M70] Typed immutable contracts: Place, PlaceReadouts, GeometryEdge,
@@ -2101,7 +2101,13 @@ class PlaceMap:
                 "extent": self.extent, "support_radius": self.support_radius,
                 "places": [p.to_dict() for p in self.places],
                 "readouts": [r.to_dict() for r in self.readouts],
-                "colour_constancy": self.colour_constancy}
+                "colour_constancy": self.colour_constancy,
+                #: [Remediation R2] Commit-D provenance/verdict fields
+                #: (were dropped on round-trip, resetting
+                #: border_uniform hysteresis input to False).
+                "frame_origin": self.frame_origin,
+                "frame_anisotropy": self.frame_anisotropy,
+                "border_uniform": bool(self.border_uniform)}
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
@@ -2111,7 +2117,12 @@ class PlaceMap:
                    support_radius=d["support_radius"],
                    places=tuple(Place.from_dict(p) for p in d["places"]),
                    readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
-                   colour_constancy=d.get("colour_constancy", "none"))
+                   colour_constancy=d.get("colour_constancy", "none"),
+                   #: [Remediation R2] fallbacks = dataclass defaults
+                   #: for pre-R2 artifacts.
+                   frame_origin=str(d.get("frame_origin", "") or ""),
+                   frame_anisotropy=float(d.get("frame_anisotropy", -1.0)),
+                   border_uniform=bool(d.get("border_uniform", False)))
 
 ```
 

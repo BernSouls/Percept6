@@ -236,12 +236,15 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
     x0, x1 = max(0, ix - r), min(w, ix + r + 1)
     y0, y1 = max(0, iy - r), min(h, iy + r + 1)
     if x1 <= x0 or y1 <= y0:
-        base = 1.0
+        #: [Remediation R2] empty disk abstains 0.5 (uncertain), not
+        #: the legacy 1.0 "certain figure" -- same F13 contract as
+        #: the cluttered branch above.
+        base = 0.5
     else:
         yy, xx = np.mgrid[y0:y1, x0:x1]
         disk = np.hypot(xx - float(x), yy - float(y)) <= max(float(support_r), 1.0)
         vals = fig_map[y0:y1, x0:x1][disk]
-        base = float(vals.mean()) if vals.size else 1.0
+        base = float(vals.mean()) if vals.size else 0.5
     own = float(np.clip(border_own, -1.0, 1.0))
     #: [Commit E/F21] uniform branch: same vector projection
     #: replacing the travel-relative scalar when available.
@@ -252,7 +255,12 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
             _dy = float(centroid[1]) - float(y)
             _dn = math.hypot(_dx, _dy)
             if _dn > 1e-9 and math.isfinite(_vx) and math.isfinite(_vy):
-                own = (_vx * _dx + _vy * _dy) / _dn
+                #: [Remediation R2] clip the projection to [-1, 1]
+                #: (a mean of decoded unit-ish vectors can exceed
+                #: unit magnitude in projection; the scalar path
+                #: above is clipped, so is this one).
+                own = float(np.clip((_vx * _dx + _vy * _dy) / _dn,
+                                    -1.0, 1.0))
                 if not math.isfinite(own):
                     own = float(np.clip(border_own, -1.0, 1.0))
         except (TypeError, ValueError, IndexError):

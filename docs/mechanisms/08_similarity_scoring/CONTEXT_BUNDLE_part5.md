@@ -707,7 +707,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     border_uniform=bool(uniform_border))
 ```
 
-### `channels_placemap/placemap_frame.py:266-283` — def `_in_region`
+### `channels_placemap/placemap_frame.py:274-291` — def `_in_region`
 
 ```python
 def _in_region(pts: np.ndarray, region: Optional[Sequence[float]]) -> np.ndarray:
@@ -862,7 +862,7 @@ KERNEL_MODE: str = "per_dim"
 KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
 ```
 
-### `contracts/contracts.py:789-888` — class `PlaceMap`
+### `contracts/contracts.py:789-899` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -954,7 +954,13 @@ class PlaceMap:
                 "extent": self.extent, "support_radius": self.support_radius,
                 "places": [p.to_dict() for p in self.places],
                 "readouts": [r.to_dict() for r in self.readouts],
-                "colour_constancy": self.colour_constancy}
+                "colour_constancy": self.colour_constancy,
+                #: [Remediation R2] Commit-D provenance/verdict fields
+                #: (were dropped on round-trip, resetting
+                #: border_uniform hysteresis input to False).
+                "frame_origin": self.frame_origin,
+                "frame_anisotropy": self.frame_anisotropy,
+                "border_uniform": bool(self.border_uniform)}
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
@@ -964,7 +970,12 @@ class PlaceMap:
                    support_radius=d["support_radius"],
                    places=tuple(Place.from_dict(p) for p in d["places"]),
                    readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
-                   colour_constancy=d.get("colour_constancy", "none"))
+                   colour_constancy=d.get("colour_constancy", "none"),
+                   #: [Remediation R2] fallbacks = dataclass defaults
+                   #: for pre-R2 artifacts.
+                   frame_origin=str(d.get("frame_origin", "") or ""),
+                   frame_anisotropy=float(d.get("frame_anisotropy", -1.0)),
+                   border_uniform=bool(d.get("border_uniform", False)))
 ```
 
 ### `contracts/contracts.py:86-86` — const `READOUT_DIMS`

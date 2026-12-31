@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: 4636286819b57eabdf1f4c4e442b51ecdaaa198e  (commit date 2026-12-31)
+HEAD: ef997bf831059a173b2128068918b9855e195190  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -26,7 +26,7 @@ HEAD: 4636286819b57eabdf1f4c4e442b51ecdaaa198e  (commit date 2026-12-31)
 - `fixed_features/recipe.py` (33 lines)
 - `fixed_features/rich.py` (1446 lines)
 - `fixed_features/settle.py` (50 lines)
-- `fixed_features/v2.py` (2255 lines)
+- `fixed_features/v2.py` (2262 lines)
 - `fixed_features/v4.py` (1725 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
@@ -358,7 +358,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 322: `caller:channels_placemap/placemap.py:1`
 - block 323: `caller:channels_placemap/placemap.py:71`
 - block 324: `caller:channels_placemap/placemap.py:148`
-- block 325: `caller:channels_placemap/placemap_frame.py:312`
+- block 325: `caller:channels_placemap/placemap_frame.py:320`
 - block 326: `caller:channels_placemap/placemap_readouts.py:78`
 - block 327: `caller:channels_placemap/placemap_v2_precompute.py:60`
 - block 328: `caller:channels_placemap/placemap_v2_precompute.py:187`

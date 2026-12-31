@@ -1,4 +1,4 @@
-### `fixed_features/v2.py:1-2255`
+### `fixed_features/v2.py:1-2262`
 
 ```python
 """lenses/v2.py -- extracted from derived.py
@@ -287,7 +287,14 @@ class BorderOwnershipLens(HigherLens):
             #: appended as quantized slots [4]/[5] (8-bin signed,
             #: decode (q+0.5)/8*2-1).  Legacy 4-slot signatures read
             #: as vec-absent downstream.
-            _sgn = 1.0 if signed >= 0 else -1.0
+            #: [Remediation R2] ambiguous signed == 0.0 (possible:
+            #: tanh of a zero turn) has NO owner side -- emit the zero
+            #: vector, never a full-strength +normal.  _q_signed(0)
+            #: decodes to +0.125/component (8-bin centres cannot hit
+            #: exact 0); strength=|signed|=0 weights it to nothing in
+            #: _graph_flags and projections stay below the 0.15 gates.
+            _sgn = (0.0 if signed == 0.0
+                    else (1.0 if signed > 0 else -1.0))
             slots = (
                 float(_q_unsigned(float(r["arc"]), 1.0 / 8.0, max_bins=7)),
                 float(_q_signed(signed, max_bins=8)),

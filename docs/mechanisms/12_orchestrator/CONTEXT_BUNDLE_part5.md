@@ -1,4 +1,4 @@
-### `channels_placemap/continuity.py:306-821` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:306-831` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -373,6 +373,16 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 if gap_px <= 0.0:                           # pragma: no cover
                     continue
                 bearing = _wrap(math.atan2(dy, dx) - frames[i])
+                #: [Remediation R2/F14] TWO normalisations, by design
+                #: (pinned in test_remediationR2): `dist` (stored on
+                #: GeometryEdge.distance) is the Directed-Frame-Rule
+                #: layout distance -- extent-normalised, the scale
+                #: STRUCTURE_BANDS and downstream layout consumers
+                #: are defined in.  `gap_n` is the SUPPORT-normalised
+                #: decay scale every emitter's exp(-gap_n) weights
+                #: use.  They answer different questions (where in
+                #: the object vs how many supports apart); unifying
+                #: them would silently re-band STRUCTURE selection.
                 dist = gap_px / extents
                 gap_n = gap_px / supports
                 chord = math.atan2(dy, dx)
@@ -519,7 +529,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `channels_placemap/continuity.py:1656-1786` — def `extract_form_cues`
+### `channels_placemap/continuity.py:1673-1803` — def `extract_form_cues`
 
 ```python
 def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.15,
@@ -1615,7 +1625,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:789-888` — class `PlaceMap`
+### `contracts/contracts.py:789-899` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1707,7 +1717,13 @@ class PlaceMap:
                 "extent": self.extent, "support_radius": self.support_radius,
                 "places": [p.to_dict() for p in self.places],
                 "readouts": [r.to_dict() for r in self.readouts],
-                "colour_constancy": self.colour_constancy}
+                "colour_constancy": self.colour_constancy,
+                #: [Remediation R2] Commit-D provenance/verdict fields
+                #: (were dropped on round-trip, resetting
+                #: border_uniform hysteresis input to False).
+                "frame_origin": self.frame_origin,
+                "frame_anisotropy": self.frame_anisotropy,
+                "border_uniform": bool(self.border_uniform)}
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
@@ -1717,7 +1733,12 @@ class PlaceMap:
                    support_radius=d["support_radius"],
                    places=tuple(Place.from_dict(p) for p in d["places"]),
                    readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
-                   colour_constancy=d.get("colour_constancy", "none"))
+                   colour_constancy=d.get("colour_constancy", "none"),
+                   #: [Remediation R2] fallbacks = dataclass defaults
+                   #: for pre-R2 artifacts.
+                   frame_origin=str(d.get("frame_origin", "") or ""),
+                   frame_anisotropy=float(d.get("frame_anisotropy", -1.0)),
+                   border_uniform=bool(d.get("border_uniform", False)))
 ```
 
 ### `enclosure/enclosure.py:249-303` — def `_enclosure_map`

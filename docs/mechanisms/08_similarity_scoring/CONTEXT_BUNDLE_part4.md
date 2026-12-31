@@ -1226,7 +1226,7 @@ def _wrap_signed_pi(a: float, b: float) -> float:
     return (b - a + math.pi) % TWO_PI - math.pi
 ```
 
-### `channels_placemap/continuity.py:306-821` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:306-831` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1601,6 +1601,16 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 if gap_px <= 0.0:                           # pragma: no cover
                     continue
                 bearing = _wrap(math.atan2(dy, dx) - frames[i])
+                #: [Remediation R2/F14] TWO normalisations, by design
+                #: (pinned in test_remediationR2): `dist` (stored on
+                #: GeometryEdge.distance) is the Directed-Frame-Rule
+                #: layout distance -- extent-normalised, the scale
+                #: STRUCTURE_BANDS and downstream layout consumers
+                #: are defined in.  `gap_n` is the SUPPORT-normalised
+                #: decay scale every emitter's exp(-gap_n) weights
+                #: use.  They answer different questions (where in
+                #: the object vs how many supports apart); unifying
+                #: them would silently re-band STRUCTURE selection.
                 dist = gap_px / extents
                 gap_n = gap_px / supports
                 chord = math.atan2(dy, dx)
@@ -1767,7 +1777,7 @@ def dim_agreement(a, b, temp: float = 1.0,
     return float(np.mean(np.exp(-d2 / t)))
 ```
 
-### `channels_placemap/continuity.py:935-980` — def `geometry_only_weight`
+### `channels_placemap/continuity.py:945-990` — def `geometry_only_weight`
 
 ```python
 def geometry_only_weight(edge: GeometryEdge) -> float:

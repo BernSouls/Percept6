@@ -2219,7 +2219,7 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
     descriptors or edge weights.
 ```
 
-### caller `channels_placemap/placemap_frame.py:370-398` (references `PlaceMap`)
+### caller `channels_placemap/placemap_frame.py:378-406` (references `PlaceMap`)
 
 ```python
         centroid, _extent, core_r = object_frame(frame_pts2)

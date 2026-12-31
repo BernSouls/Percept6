@@ -1,4 +1,4 @@
-### `channels_placemap/placemap_readouts.py:1-1388`
+### `channels_placemap/placemap_readouts.py:1-1395`
 
 ```python
 """Per-place channel readouts for the place map (extracted Step 3).
@@ -1154,6 +1154,7 @@ def _graph_flags(g, near_ids: Sequence[int], *,
     """
     counts = {"corner": 0, "junction": 0, "border_own": 0, "n": 0,
               "bo_w": 0.0, "bo_sum": 0.0, "bo_vx": 0.0, "bo_vy": 0.0,
+              "bo_vec_w": 0.0,
               "t_junction": 0, "vertex_junction": 0, "termination": 0}
     #: [Remediation R1/F23] signature-junction positions (support-cell
     #: keys) so sidecar records for the SAME physical junction (minted
@@ -1228,6 +1229,10 @@ def _graph_flags(g, near_ids: Sequence[int], *,
                                          * 2.0 - 1.0) * strength)
                     counts["bo_vy"] += (((float(q[5]) + 0.5) / 8.0
                                          * 2.0 - 1.0) * strength)
+                    #: [Remediation R2] vector mean divides by the
+                    #: 6-slot-only weight sum (legacy 4-slot sigs
+                    #: carry no vector and must not dilute it).
+                    counts["bo_vec_w"] += strength
     #: [Build C1] observation-owned junction geometry side-cars.  The graph
     #: minted T-junction contact points and Y/L/ARROW vertex junctions are
     #: read-only positions (not anchor_of_node entries); count the ones whose
@@ -1287,8 +1292,10 @@ def _graph_flags(g, near_ids: Sequence[int], *,
             "border_own": bo_val,
             #: [Commit E/F21] mean owner-direction vector (unit-ish;
             #: magnitude <= 1; (0,0) when no vector slots present).
-            "border_own_vec": ((counts["bo_vx"] / bw, counts["bo_vy"] / bw)
-                               if bw > 1e-12 else (0.0, 0.0))}
+            "border_own_vec": ((counts["bo_vx"] / counts["bo_vec_w"],
+                                counts["bo_vy"] / counts["bo_vec_w"])
+                               if counts["bo_vec_w"] > 1e-12
+                               else (0.0, 0.0))}
 
 
 def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,

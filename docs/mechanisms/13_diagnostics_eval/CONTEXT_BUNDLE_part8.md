@@ -1600,7 +1600,7 @@ class MemoryAttention:
         return cand.anchors[ps.cand_idx[sel]], pair_cos[sel]
 ```
 
-### `channels_placemap/continuity.py:306-821` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:306-831` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1975,6 +1975,16 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 if gap_px <= 0.0:                           # pragma: no cover
                     continue
                 bearing = _wrap(math.atan2(dy, dx) - frames[i])
+                #: [Remediation R2/F14] TWO normalisations, by design
+                #: (pinned in test_remediationR2): `dist` (stored on
+                #: GeometryEdge.distance) is the Directed-Frame-Rule
+                #: layout distance -- extent-normalised, the scale
+                #: STRUCTURE_BANDS and downstream layout consumers
+                #: are defined in.  `gap_n` is the SUPPORT-normalised
+                #: decay scale every emitter's exp(-gap_n) weights
+                #: use.  They answer different questions (where in
+                #: the object vs how many supports apart); unifying
+                #: them would silently re-band STRUCTURE selection.
                 dist = gap_px / extents
                 gap_n = gap_px / supports
                 chord = math.atan2(dy, dx)
