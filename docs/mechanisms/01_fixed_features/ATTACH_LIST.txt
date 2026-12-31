@@ -147,6 +147,7 @@ tests/test_phaseB_figure.py
 tests/test_phaseB_tracked_view.py
 tests/test_phaseE_bootstrap.py
 tests/test_remediationCfold_gate.py
+tests/test_remediationF25_F28.py
 tests/test_remediationF9_validity.py
 tests/test_remediationR1_readouts.py
 tests/test_remediationR2_f21_serial.py

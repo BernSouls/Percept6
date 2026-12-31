@@ -133,7 +133,14 @@ def test_all_invalid_pair_no_photo_agreement_gap2():
     is fabricated from shared sentinel zeros (legacy: 1.0)."""
     import channels_placemap.continuity as CT
     dims = readout_dims_for()
-    pm, p = _build(_flat_img(), "gap2")
+    #: [Commit F25] source places now come from a TEXTURED carrier:
+    #: on the flat carrier every place is MAD-flat and emits nothing
+    #: at all (stronger than Gap #2's claim); the textured carrier
+    #: isolates the readout-abstention behaviour under test.
+    _yy, _xx = np.mgrid[0:200, 0:200]
+    _tex = np.repeat((((( _xx // 8 + _yy // 8) % 2) * 130 + 60)
+                      .astype(np.uint8))[:, :, None], 3, axis=2)
+    pm, p = _build(_tex, "gap2")
 
     def rod(pid):
         return PlaceReadouts(

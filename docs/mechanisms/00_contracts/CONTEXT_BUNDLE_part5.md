@@ -2029,7 +2029,7 @@ TWO_PI = 2.0 * math.pi
 #: turning sensor noise into a full-strength step kind.
 ```
 
-### caller `channels_placemap/continuity.py:151-179` (references `TWO_PI`)
+### caller `channels_placemap/continuity.py:177-205` (references `TWO_PI`)
 
 ```python
 #: designation + sampling for the cross-view discrimination gate.

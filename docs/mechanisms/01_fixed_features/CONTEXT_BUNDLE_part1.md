@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: b00e793b4497e03d35917ff599377c2724739035  (commit date 2026-12-31)
+HEAD: 69eb81cb7c13e468ea2a1f163bbe59a6f9594134  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -354,7 +354,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 318: `caller:scripts/pc_eval_build_i.py:557`
 - block 319: `caller:scripts/pc_eval_video.py:381`
 - block 320: `caller:scripts/pc_eval_video.py:658`
-- block 321: `caller:channels_placemap/continuity.py:338`
+- block 321: `caller:channels_placemap/continuity.py:369`
 - block 322: `caller:channels_placemap/placemap.py:1`
 - block 323: `caller:channels_placemap/placemap.py:71`
 - block 324: `caller:channels_placemap/placemap.py:149`

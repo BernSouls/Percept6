@@ -1158,7 +1158,7 @@ VALID = validity_mask
 
 ```
 
-### `channels_placemap/continuity.py:105-118` — const `KIND_FAMILY`
+### `channels_placemap/continuity.py:131-144` — const `KIND_FAMILY`
 
 ```python
 KIND_FAMILY: Dict[str, str] = {
@@ -1177,13 +1177,13 @@ KIND_FAMILY: Dict[str, str] = {
 }
 ```
 
-### `channels_placemap/continuity.py:150-150` — const `W_MIN`
+### `channels_placemap/continuity.py:176-176` — const `W_MIN`
 
 ```python
 W_MIN: float = 0.05
 ```
 
-### `channels_placemap/continuity.py:224-246` — def `_normed`
+### `channels_placemap/continuity.py:255-277` — def `_normed`
 
 ```python
 def _normed(readouts: Sequence[PlaceReadouts], channel: str,
@@ -1211,14 +1211,14 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str,
                             dtype=np.float64)
 ```
 
-### `channels_placemap/continuity.py:164-165` — def `_wrap`
+### `channels_placemap/continuity.py:190-191` — def `_wrap`
 
 ```python
 def _wrap(a: float) -> float:
     return a % TWO_PI
 ```
 
-### `channels_placemap/continuity.py:174-176` — def `_wrap_signed_pi`
+### `channels_placemap/continuity.py:200-202` — def `_wrap_signed_pi`
 
 ```python
 def _wrap_signed_pi(a: float, b: float) -> float:
@@ -1226,7 +1226,7 @@ def _wrap_signed_pi(a: float, b: float) -> float:
     return (b - a + math.pi) % TWO_PI - math.pi
 ```
 
-### `channels_placemap/continuity.py:348-897` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:379-995` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1320,6 +1320,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     #: fallback when the pooled gate finds no energy.
     near_th = np.zeros(n)
     near_coh = np.zeros(n)
+    place_E = np.zeros(n)
     _pc = _view_precompute(grey, img, supports)
     _gx_lg, _gy_lg = _pc["gx_lg"], _pc["gy_lg"]
     for i, (x, y) in enumerate(anchors):
@@ -1341,9 +1342,16 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             _gx_lg, _gy_lg, _pc["gx_o1"], _pc["gy_o1"],
             _pc["gx_o2"], _pc["gy_o2"], float(x), float(y),
             supports)
-        if _pe > 1e-12:
+        place_E[i] = _pe
+        if _pe >= F25_TENSOR_E_MIN:
             tang[i] = _pt
             coh_place[i] = _pc_oh
+        else:
+            #: [Commit F25] pooled tensor abstains below the absolute
+            #: energy floor: zero the polarity-fallback coherence too
+            #: (no coherence claim from noise energy; the single-pixel
+            #: tangent fallback remains for flag-cue turns only).
+            coh_place[i] = 0.0
         #: [Build O] near_th/near_coh are a matched LUMINANCE pair:
         #: direction from the log-lum gradient, coherence windowed
         #: over the Place support.  The single-pixel Di Zenzo
@@ -1356,11 +1364,33 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         #: flat anchor still carries its true normal.
         _pol_i, _coh_i = _polarity_and_coherence(
             _gx_lg, _gy_lg, float(x), float(y), supports)
-        if mag2_lum > 1e-12:
+        #: [Commit F25] absolute anchor-energy floor (was 1e-12 on
+        #: mag^2: flat-noise anchors passed with random directions);
+        #: below it the window-polarity fallback (S2.2-9) applies.
+        if mag2_lum > F25_ANCHOR_MAG2_MIN:
             near_th[i] = math.atan2(gyv, gxv) % math.pi
         elif _pol_i is not None:
             near_th[i] = float(_pol_i) % math.pi
         near_coh[i] = float(_coh_i)
+
+    #: [Commit F25] per-view low-quartile MAD noise floor: sigma_e is
+    #: the mean summed pixel energy over the frame's lowest-energy
+    #: quartile (the quietest pixels carry the sensor-noise estimate;
+    #: textured views keep sigma_e ~ 0 because their quiet quartile is
+    #: genuinely flat, so only the absolute floor binds there).
+    _epix = (_pc["gx_lg"] ** 2 + _pc["gy_lg"] ** 2
+             + _pc["gx_o1"] ** 2 + _pc["gy_o1"] ** 2
+             + _pc["gx_o2"] ** 2 + _pc["gy_o2"] ** 2)
+    if _epix.size:
+        _q25 = float(np.percentile(_epix, 25.0))
+        _sigma_e = float(_epix[_epix <= _q25].mean())
+    else:                                                  # pragma: no cover
+        _sigma_e = 0.0
+    _flat_e_max = max(F25_TENSOR_E_MIN,
+                      min(F25_MAD_MULT * _sigma_e, F25_MAD_E_CEIL))
+    flat_places = place_E <= _flat_e_max
+    if flat_places.any():
+        coh_place[flat_places] = 0.0
 
     import contracts.contracts as CT
     descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
@@ -1462,24 +1492,42 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         #: [Build Z5] the legacy threshold is the view-global p75 of ALL
         #: pairwise chroma distances, but candidate pairs are local /
         #: feature-similar by construction, so genuine material steps
-        #: (local dE ~5) sit far below it.  Cap the threshold at a
-        #: LOCAL scale: 3x the median dE of spatial-neighbour pairs,
-        #: floored at 5.0 (a clearly visible chroma shift; uniform
-        #: views have local medians ~0 and still emit zero steps).
+        #: sit far below the global p75.  Cap the threshold at a LOCAL
+        #: scale: 3x the median dE of spatial-neighbour pairs.
+        #: [Commit F26] the cap floor is COLOUR_STEP_MIN_LAB (8.0, the
+        #: documented absolute minimum above), reconciling the former
+        #: hardcoded 5.0 which let the local path undercut the floor
+        #: the global path enforces; sub-8 dE "steps" remain
+        #: sub-threshold by design (uniform views still emit zero).
+        #: [Commit F26] SURFACE caps mirror the COLOUR rule exactly
+        #: (was global-p75 only): same LOCAL_K neighbour samples,
+        #: 3x local median, floored at the channel's documented
+        #: absolute minimum; SURFACE has no abstain mask [Build O],
+        #: so its local samples are unfiltered.
         _loc_d = []
+        _loc_r = []
+        _loc_a = []
         for _i in range(n):
-            if len(abst) == n and bool(abst[_i]):
-                continue
             _d = np.hypot(anchors[:, 0] - anchors[_i, 0],
                           anchors[:, 1] - anchors[_i, 1])
-            for _j in np.argsort(_d, kind="stable")[1:1 + LOCAL_K]:
-                _j = int(_j)
-                if len(abst) == n and bool(abst[_j]):
+            _nbrs = [int(_j) for _j in
+                     np.argsort(_d, kind="stable")[1:1 + LOCAL_K]]
+            _i_abst = len(abst) == n and bool(abst[_i])
+            for _j in _nbrs:
+                _loc_r.append(abs(float(rough[_i] - rough[_j])))
+                _loc_a.append(abs(float(act[_i] - act[_j])))
+                if _i_abst or (len(abst) == n and bool(abst[_j])):
                     continue
                 _loc_d.append(float(np.linalg.norm(labs[_i] - labs[_j])))
         if _loc_d:
-            med_dE = float(min(med_dE, max(5.0,
+            med_dE = float(min(med_dE, max(COLOUR_STEP_MIN_LAB,
                                            3.0 * float(np.median(_loc_d)))))
+        if _loc_r:
+            med_rgh = float(min(med_rgh, max(SURFACE_ROUGH_STEP_MIN,
+                                             3.0 * float(np.median(_loc_r)))))
+        if _loc_a:
+            med_acd = float(min(med_acd, max(SURFACE_ACT_STEP_MIN,
+                                             3.0 * float(np.median(_loc_a)))))
 
     #: [Build A3 / Build F] sparse long-range feature-similar neighbours,
     #: computed INDEPENDENTLY PER CHANNEL from only that channel's normalized
@@ -1532,8 +1580,14 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                             if len(picked) >= LONG_RANGE_K:
                                 break
                 feat_long[ch][ii] = picked
+                #: [Commit F27] the fallback fill above may pick NEARBY
+                #: places (distance gate dropped to fill the quota);
+                #: only genuinely far picks earn the long_range tag --
+                #: a nearby pair labelled long_range corrupted the
+                #: per-source long-link reserve downstream.
                 for j in picked:
-                    long_pairs_by_ch[ch].add((ii, j))
+                    if d_xy[ii, j] >= supports:
+                        long_pairs_by_ch[ch].add((ii, j))
 
     #: [Build Z5] typed STRUCTURE candidates (opt-in): containment pairs
     #: (centre place -> same-ray outer place) and bilateral mirror
@@ -1640,14 +1694,16 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                    vertex_junc=vertex_junc,
                                    border_own=border_own,
                                    border_vec=own_vec,
-                                   valid_rows=valid_by_ch["BOUNDARY"])
+                                   valid_rows=valid_by_ch["BOUNDARY"],
+                                   flat=flat_places)
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
                                  kernel_mode, abstain=abst,
                                  valid_col=_pc.get("valid_col")
                                  if isinstance(_pc, dict) else None,
-                                 valid_rows=valid_by_ch["COLOUR"])
+                                 valid_rows=valid_by_ch["COLOUR"],
+                                 flat=flat_places)
                 elif ch == "SURFACE":
                     #: [Build O] NO abstain= here: `abst` is COLOUR's
                     #: mask (COLOUR slot 7) and must never suppress
@@ -1656,13 +1712,15 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
                                   rough, act, near_th, near_coh, med_rgh,
                                   med_acd, kernel_mode,
-                                  valid_rows=valid_by_ch["SURFACE"])
+                                  valid_rows=valid_by_ch["SURFACE"],
+                                  flat=flat_places)
                 else:
                     _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
                                     thetas, z_str, kernel_mode,
                                     mirror_alpha=mirror_alpha,
                                     typed=True,
-                                    valid_rows=valid_by_ch["STRUCTURE"])
+                                    valid_rows=valid_by_ch["STRUCTURE"],
+                                    flat=flat_places)
 
     #: [Build A3] store geometric continuity and photometric continuity
     #: SEPARATELY on every edge (extra fields), never only as one coupled
@@ -1736,14 +1794,23 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 rest = [r for r in rows if r is not first_long]
                 if ch == "STRUCTURE":
                     rows = [first_long] + _select_structure_rows(
-                        rest, cap - 1, typed=True)
+                        rest, cap - 1, typed=True,
+                        used_nbrs=frozenset((first_long[2],)))
                 else:
-                    rows = ([first_long] + rest[:max(cap - 1, 0)])
+                    #: [Commit F27] unique-neighbour fill (was a plain
+                    #: rows[:cap-1] slice: duplicate kinds for one pair
+                    #: ate the budget).
+                    rows = _select_unique_rows(
+                        rows, cap,
+                        reserve_kinds=_SELECT_RESERVE_KINDS.get(ch, ()),
+                        first_long=first_long)
             elif ch == "STRUCTURE":
                 rows = _select_structure_rows(rows, cap,
                                               typed=True)
             else:
-                rows = rows[:cap]
+                rows = _select_unique_rows(
+                    rows, cap,
+                    reserve_kinds=_SELECT_RESERVE_KINDS.get(ch, ()))
             for w, ia, ib, kind, bearing, dist, extra in rows:
                 kept.append(GeometryEdge(
                     a=ids[ia], b=ids[ib], kind=kind, weight=w, bearing=bearing,
@@ -1781,7 +1848,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `channels_placemap/continuity.py:311-345` — def `dim_agreement`
+### `channels_placemap/continuity.py:342-376` — def `dim_agreement`
 
 ```python
 def dim_agreement(a, b, temp: float = 1.0,
@@ -1821,7 +1888,7 @@ def dim_agreement(a, b, temp: float = 1.0,
     return float(np.mean(np.exp(-d2 / t)))
 ```
 
-### `channels_placemap/continuity.py:1011-1056` — def `geometry_only_weight`
+### `channels_placemap/continuity.py:1171-1216` — def `geometry_only_weight`
 
 ```python
 def geometry_only_weight(edge: GeometryEdge) -> float:
@@ -1872,7 +1939,7 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
     return float(max(0.0, min(1.0, decay * out)))
 ```
 
-### `channels_placemap/continuity.py:135-145` — def `kind_affinity`
+### `channels_placemap/continuity.py:161-171` — def `kind_affinity`
 
 ```python
 def kind_affinity(kind_a: str, kind_b: str) -> float:

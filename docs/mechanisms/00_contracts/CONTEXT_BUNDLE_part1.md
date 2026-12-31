@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: b00e793b4497e03d35917ff599377c2724739035  (commit date 2026-12-31)
+HEAD: 69eb81cb7c13e468ea2a1f163bbe59a6f9594134  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -77,7 +77,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 43: `caller:attention_memory/attention_wiring.py:98`
 - block 44: `caller:channels_placemap/continuity.py:1`
 - block 45: `caller:channels_placemap/continuity.py:20`
-- block 46: `caller:channels_placemap/continuity.py:151`
+- block 46: `caller:channels_placemap/continuity.py:177`
 - block 47: `caller:channels_placemap/placemap.py:1`
 - block 48: `caller:channels_placemap/placemap.py:16`
 - block 49: `caller:channels_placemap/placemap.py:51`

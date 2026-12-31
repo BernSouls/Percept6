@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: b00e793b4497e03d35917ff599377c2724739035  (commit date 2026-12-31)
+HEAD: 69eb81cb7c13e468ea2a1f163bbe59a6f9594134  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `channels_placemap/__init__.py` (0 lines)
-- `channels_placemap/continuity.py` (1883 lines)
+- `channels_placemap/continuity.py` (2092 lines)
 - `channels_placemap/placemap.py` (841 lines)
 - `channels_placemap/placemap_frame.py` (440 lines)
 - `channels_placemap/placemap_readouts.py` (1624 lines)
@@ -101,7 +101,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `channels_placemap/continuity.py:1-1883`
+### `channels_placemap/continuity.py:1-2092`
 
 ```python
 """[M70 / Item 3] Four channel continuity graphs over identical Place IDs.
@@ -169,6 +169,32 @@ CURV_MIN: float = 0.05
 #: [v2.1] minimum gradient coherence for contour / parallel / cocircular
 #: edges (flat patches with gx = gy = 0 never collide at tang = pi/2).
 TANGENT_COH_MIN: float = 0.05
+#: [Commit F25] noise-calibrated ABSOLUTE energy floors for the pooled
+#: Di Zenzo tangent/coherence claims (were 1e-12 on raw sums, which any
+#: noise passes).  Calibrated 2026-12-31 on flat gray+-1/+-3 noise vs
+#: chart/cat1 places: pooled mean summed energy (tr/npix) flat p99
+#: <= 2.9e-6 vs chart p1 7.5e-5 / cat1 p1 6.6e-4 -- the 1e-5 floor sits
+#: in the >25x gap (~2e-3 RMS per gradient pair, mirroring
+#: F9_LUM_MEAN_MAG_MIN).  The anchor-pixel gate likewise.
+#: TANGENT_COH_MIN=0.05 is KEPT: with the energy floors flat places
+#: claim no coherence at all, while chart pooled coh p5=0.19 and
+#: cat1 p1=0.31 show raising it would only cost real recall.
+F25_TENSOR_E_MIN: float = 1e-5
+F25_ANCHOR_MAG2_MIN: float = 4e-6
+#: [Commit F25] per-view low-quartile MAD noise floor: sigma_e is the
+#: mean summed pixel energy over the frame's lowest-energy quartile;
+#: a place is FLAT when its pooled mean energy is at/below
+#: max(F25_TENSOR_E_MIN, F25_MAD_MULT * sigma_e).  Flat places claim
+#: no tangent coherence and both-flat pairs emit no edges.  The
+#: conditional clause fired: after F9 + the absolute floors above,
+#: flat gray+-3 still emitted ~1190 edges/channel (absence-agreement
+#: agr ~0.89 + flag cues on noise); on views whose sensor noise
+#: exceeds the absolute floor the MAD term is what silences them.
+#: The MAD term is CEILINGED at F25_MAD_E_CEIL: energetic uniform
+#: texture (E ~ 1e-3+) is signal by energy level and must never be
+#: silenced by a relative floor -- only noise-level places qualify.
+F25_MAD_MULT: float = 4.0
+F25_MAD_E_CEIL: float = 3e-4
 #: [v2.2] mutual tangent alignment: a V-shape (e.g. +-30 deg about the
 #: chord) passes per-endpoint chord alignment but fails mutual alignment.
 COLLINEAR_TURN_MAX: float = math.radians(35.0)
@@ -293,9 +319,13 @@ def _pooled_tensor_coherence(gx_l, gy_l, gx_o1, gy_o1, gx_o2, gy_o2,
     gradient happens to dominate at that pixel; pooling makes the
     estimate a property of the neighborhood.
 
-    Returns (tangent_ax, coherence, total_energy): tangent is the
+    Returns (tangent_ax, coherence, mean_energy): tangent is the
     dominant gradient direction + pi/2 (mod pi); coherence is the
-    pooled (lam_max - lam_min) / (lam_max + lam_min).
+    pooled (lam_max - lam_min) / (lam_max + lam_min); mean_energy is
+    the summed tensor trace per disk pixel (always reported).
+    [Commit F25] below F25_TENSOR_E_MIN the tensor abstains
+    ((0.0, 0.0, mean_energy)) -- the former 1e-12 raw-sum floor let
+    pure noise claim a random tangent with random coherence.
 
     [1A.2 restore] deleted by 4455453 with the v2 descriptor (the
     pooled computation had been gated inside ``descriptor_version
@@ -319,12 +349,13 @@ def _pooled_tensor_coherence(gx_l, gy_l, gx_o1, gy_o1, gx_o2, gy_o2,
         jxx += float((vx * vx).sum()); jyy += float((vy * vy).sum())
         jxy += float((vx * vy).sum())
     tr = jxx + jyy
-    if tr <= 1e-12:
-        return 0.0, 0.0, 0.0
+    mean_e = tr / max(int(m.sum()), 1)
+    if mean_e < F25_TENSOR_E_MIN:
+        return 0.0, 0.0, float(mean_e)
     disc = math.sqrt(max((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
     coh = float(min(max(disc / tr, 0.0), 1.0))
     ang = 0.5 * math.atan2(2.0 * jxy, jxx - jyy)
-    return float((ang + math.pi / 2.0) % math.pi), coh, float(tr)
+    return float((ang + math.pi / 2.0) % math.pi), coh, float(mean_e)
 
 
 def _normed(readouts: Sequence[PlaceReadouts], channel: str,
@@ -542,6 +573,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     #: fallback when the pooled gate finds no energy.
     near_th = np.zeros(n)
     near_coh = np.zeros(n)
+    place_E = np.zeros(n)
     _pc = _view_precompute(grey, img, supports)
     _gx_lg, _gy_lg = _pc["gx_lg"], _pc["gy_lg"]
     for i, (x, y) in enumerate(anchors):
@@ -563,9 +595,16 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             _gx_lg, _gy_lg, _pc["gx_o1"], _pc["gy_o1"],
             _pc["gx_o2"], _pc["gy_o2"], float(x), float(y),
             supports)
-        if _pe > 1e-12:
+        place_E[i] = _pe
+        if _pe >= F25_TENSOR_E_MIN:
             tang[i] = _pt
             coh_place[i] = _pc_oh
+        else:
+            #: [Commit F25] pooled tensor abstains below the absolute
+            #: energy floor: zero the polarity-fallback coherence too
+            #: (no coherence claim from noise energy; the single-pixel
+            #: tangent fallback remains for flag-cue turns only).
+            coh_place[i] = 0.0
         #: [Build O] near_th/near_coh are a matched LUMINANCE pair:
         #: direction from the log-lum gradient, coherence windowed
         #: over the Place support.  The single-pixel Di Zenzo
@@ -578,11 +617,33 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         #: flat anchor still carries its true normal.
         _pol_i, _coh_i = _polarity_and_coherence(
             _gx_lg, _gy_lg, float(x), float(y), supports)
-        if mag2_lum > 1e-12:
+        #: [Commit F25] absolute anchor-energy floor (was 1e-12 on
+        #: mag^2: flat-noise anchors passed with random directions);
+        #: below it the window-polarity fallback (S2.2-9) applies.
+        if mag2_lum > F25_ANCHOR_MAG2_MIN:
             near_th[i] = math.atan2(gyv, gxv) % math.pi
         elif _pol_i is not None:
             near_th[i] = float(_pol_i) % math.pi
         near_coh[i] = float(_coh_i)
+
+    #: [Commit F25] per-view low-quartile MAD noise floor: sigma_e is
+    #: the mean summed pixel energy over the frame's lowest-energy
+    #: quartile (the quietest pixels carry the sensor-noise estimate;
+    #: textured views keep sigma_e ~ 0 because their quiet quartile is
+    #: genuinely flat, so only the absolute floor binds there).
+    _epix = (_pc["gx_lg"] ** 2 + _pc["gy_lg"] ** 2
+             + _pc["gx_o1"] ** 2 + _pc["gy_o1"] ** 2
+             + _pc["gx_o2"] ** 2 + _pc["gy_o2"] ** 2)
+    if _epix.size:
+        _q25 = float(np.percentile(_epix, 25.0))
+        _sigma_e = float(_epix[_epix <= _q25].mean())
+    else:                                                  # pragma: no cover
+        _sigma_e = 0.0
+    _flat_e_max = max(F25_TENSOR_E_MIN,
+                      min(F25_MAD_MULT * _sigma_e, F25_MAD_E_CEIL))
+    flat_places = place_E <= _flat_e_max
+    if flat_places.any():
+        coh_place[flat_places] = 0.0
 
     import contracts.contracts as CT
     descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
@@ -684,24 +745,42 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         #: [Build Z5] the legacy threshold is the view-global p75 of ALL
         #: pairwise chroma distances, but candidate pairs are local /
         #: feature-similar by construction, so genuine material steps
-        #: (local dE ~5) sit far below it.  Cap the threshold at a
-        #: LOCAL scale: 3x the median dE of spatial-neighbour pairs,
-        #: floored at 5.0 (a clearly visible chroma shift; uniform
-        #: views have local medians ~0 and still emit zero steps).
+        #: sit far below the global p75.  Cap the threshold at a LOCAL
+        #: scale: 3x the median dE of spatial-neighbour pairs.
+        #: [Commit F26] the cap floor is COLOUR_STEP_MIN_LAB (8.0, the
+        #: documented absolute minimum above), reconciling the former
+        #: hardcoded 5.0 which let the local path undercut the floor
+        #: the global path enforces; sub-8 dE "steps" remain
+        #: sub-threshold by design (uniform views still emit zero).
+        #: [Commit F26] SURFACE caps mirror the COLOUR rule exactly
+        #: (was global-p75 only): same LOCAL_K neighbour samples,
+        #: 3x local median, floored at the channel's documented
+        #: absolute minimum; SURFACE has no abstain mask [Build O],
+        #: so its local samples are unfiltered.
         _loc_d = []
+        _loc_r = []
+        _loc_a = []
         for _i in range(n):
-            if len(abst) == n and bool(abst[_i]):
-                continue
             _d = np.hypot(anchors[:, 0] - anchors[_i, 0],
                           anchors[:, 1] - anchors[_i, 1])
-            for _j in np.argsort(_d, kind="stable")[1:1 + LOCAL_K]:
-                _j = int(_j)
-                if len(abst) == n and bool(abst[_j]):
+            _nbrs = [int(_j) for _j in
+                     np.argsort(_d, kind="stable")[1:1 + LOCAL_K]]
+            _i_abst = len(abst) == n and bool(abst[_i])
+            for _j in _nbrs:
+                _loc_r.append(abs(float(rough[_i] - rough[_j])))
+                _loc_a.append(abs(float(act[_i] - act[_j])))
+                if _i_abst or (len(abst) == n and bool(abst[_j])):
                     continue
                 _loc_d.append(float(np.linalg.norm(labs[_i] - labs[_j])))
         if _loc_d:
-            med_dE = float(min(med_dE, max(5.0,
+            med_dE = float(min(med_dE, max(COLOUR_STEP_MIN_LAB,
                                            3.0 * float(np.median(_loc_d)))))
+        if _loc_r:
+            med_rgh = float(min(med_rgh, max(SURFACE_ROUGH_STEP_MIN,
+                                             3.0 * float(np.median(_loc_r)))))
+        if _loc_a:
+            med_acd = float(min(med_acd, max(SURFACE_ACT_STEP_MIN,
+                                             3.0 * float(np.median(_loc_a)))))
 
     #: [Build A3 / Build F] sparse long-range feature-similar neighbours,
     #: computed INDEPENDENTLY PER CHANNEL from only that channel's normalized
@@ -754,8 +833,14 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                             if len(picked) >= LONG_RANGE_K:
                                 break
                 feat_long[ch][ii] = picked
+                #: [Commit F27] the fallback fill above may pick NEARBY
+                #: places (distance gate dropped to fill the quota);
+                #: only genuinely far picks earn the long_range tag --
+                #: a nearby pair labelled long_range corrupted the
+                #: per-source long-link reserve downstream.
                 for j in picked:
-                    long_pairs_by_ch[ch].add((ii, j))
+                    if d_xy[ii, j] >= supports:
+                        long_pairs_by_ch[ch].add((ii, j))
 
     #: [Build Z5] typed STRUCTURE candidates (opt-in): containment pairs
     #: (centre place -> same-ray outer place) and bilateral mirror
@@ -862,14 +947,16 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                    vertex_junc=vertex_junc,
                                    border_own=border_own,
                                    border_vec=own_vec,
-                                   valid_rows=valid_by_ch["BOUNDARY"])
+                                   valid_rows=valid_by_ch["BOUNDARY"],
+                                   flat=flat_places)
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
                                  kernel_mode, abstain=abst,
                                  valid_col=_pc.get("valid_col")
                                  if isinstance(_pc, dict) else None,
-                                 valid_rows=valid_by_ch["COLOUR"])
+                                 valid_rows=valid_by_ch["COLOUR"],
+                                 flat=flat_places)
                 elif ch == "SURFACE":
                     #: [Build O] NO abstain= here: `abst` is COLOUR's
                     #: mask (COLOUR slot 7) and must never suppress
@@ -878,13 +965,15 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
                                   rough, act, near_th, near_coh, med_rgh,
                                   med_acd, kernel_mode,
-                                  valid_rows=valid_by_ch["SURFACE"])
+                                  valid_rows=valid_by_ch["SURFACE"],
+                                  flat=flat_places)
                 else:
                     _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
                                     thetas, z_str, kernel_mode,
                                     mirror_alpha=mirror_alpha,
                                     typed=True,
-                                    valid_rows=valid_by_ch["STRUCTURE"])
+                                    valid_rows=valid_by_ch["STRUCTURE"],
+                                    flat=flat_places)
 
     #: [Build A3] store geometric continuity and photometric continuity
     #: SEPARATELY on every edge (extra fields), never only as one coupled
@@ -958,14 +1047,23 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 rest = [r for r in rows if r is not first_long]
                 if ch == "STRUCTURE":
                     rows = [first_long] + _select_structure_rows(
-                        rest, cap - 1, typed=True)
+                        rest, cap - 1, typed=True,
+                        used_nbrs=frozenset((first_long[2],)))
                 else:
-                    rows = ([first_long] + rest[:max(cap - 1, 0)])
+                    #: [Commit F27] unique-neighbour fill (was a plain
+                    #: rows[:cap-1] slice: duplicate kinds for one pair
+                    #: ate the budget).
+                    rows = _select_unique_rows(
+                        rows, cap,
+                        reserve_kinds=_SELECT_RESERVE_KINDS.get(ch, ()),
+                        first_long=first_long)
             elif ch == "STRUCTURE":
                 rows = _select_structure_rows(rows, cap,
                                               typed=True)
             else:
-                rows = rows[:cap]
+                rows = _select_unique_rows(
+                    rows, cap,
+                    reserve_kinds=_SELECT_RESERVE_KINDS.get(ch, ()))
             for w, ia, ib, kind, bearing, dist, extra in rows:
                 kept.append(GeometryEdge(
                     a=ids[ia], b=ids[ib], kind=kind, weight=w, bearing=bearing,
@@ -1053,8 +1151,62 @@ def _structure_band(dist: float) -> int:
     return len(STRUCTURE_BANDS) - 1
 
 
+#: [Commit F27] per-kind reserves for the unique-neighbour TOP_K
+#: selection (non-STRUCTURE channels keep their typed/band reserves
+#: inside _select_structure_rows): the single best row of each listed
+#: kind is reserved before the priority fill, so corner/junction/step
+#: cues are not crowded out by same-neighbour contour duplicates.
+_SELECT_RESERVE_KINDS = {
+    #: [Commit F27] border_ownership / amodal_link are additive-first
+    #: cues [Z5]: reserve them too, or the priority fill lets boosted
+    #: contour rows take their neighbours (measured: chart
+    #: border_ownership 292 -> 172 under the unique-neighbour cap).
+    "BOUNDARY": ("border_ownership", "amodal_link", "corner_turn",
+                 "junction_link", "termination"),
+    "COLOUR": ("contrast_step",),
+    "SURFACE": ("texture_boundary", "fold_step", "surface_fold"),
+}
+
+
+def _select_unique_rows(rows: Sequence[Any], cap: int,
+                        reserve_kinds: Sequence[str] = (),
+                        first_long: Any = None) -> List[Any]:
+    """[Commit F27] TOP_K selection by UNIQUE neighbour with per-kind
+    reserves.  Rows are priority-sorted on entry.  The reserved
+    long-range row and the best row of each reserve kind are taken
+    first; remaining slots fill by priority, but a neighbour already
+    selected (under any kind) consumes no further slot -- multiple
+    kinds for one pair must not eat the whole budget."""
+    chosen: List[Any] = []
+    used_ids = set()
+    used_nbrs = set()
+
+    def _take(r):
+        chosen.append(r)
+        used_ids.add(id(r))
+        used_nbrs.add(r[2])
+
+    if first_long is not None and cap > 0:
+        _take(first_long)
+    for _kind in reserve_kinds:
+        if len(chosen) >= cap:
+            break
+        for r in rows:
+            if r[3] == _kind and id(r) not in used_ids:
+                _take(r)
+                break
+    for r in rows:
+        if len(chosen) >= cap:
+            break
+        if id(r) in used_ids or r[2] in used_nbrs:
+            continue
+        _take(r)
+    return chosen
+
+
 def _select_structure_rows(rows: Sequence[Any], top_k: int,
-                           typed: bool = False) -> List[Any]:
+                           typed: bool = False,
+                           used_nbrs=frozenset()) -> List[Any]:
     """[v2.2] Stratified STRUCTURE selection: reserve up to
     STRUCTURE_BAND_MIN rows per distance band (near / mid / far >= 0.5
     extent) BEFORE filling the remaining slots by weight, so long-range
@@ -1068,6 +1220,10 @@ def _select_structure_rows(rows: Sequence[Any], top_k: int,
         return []
     reserve: List[Any] = []
     used = [False] * len(rows)
+    #: [Commit F27] unique-neighbour budget: a neighbour already
+    #: selected (reserve/band/fill, or the caller's long-range reserve
+    #: passed via used_nbrs) consumes no further slot.
+    _nbrs = set(used_nbrs)
     if typed:
         for _kind in ("containment", "bilateral_symmetry"):
             if len(reserve) >= top_k:
@@ -1076,16 +1232,19 @@ def _select_structure_rows(rows: Sequence[Any], top_k: int,
                 if not used[_k] and _row[3] == _kind:
                     reserve.append(_row)
                     used[_k] = True
+                    _nbrs.add(_row[2])
                     break
     counts = [0] * len(STRUCTURE_BANDS)
     for b in range(len(STRUCTURE_BANDS)):
         if len(reserve) >= top_k:
             break
         for k, row in enumerate(rows):
-            if used[k] or _structure_band(float(row[5])) != b:
+            if used[k] or row[2] in _nbrs \
+                    or _structure_band(float(row[5])) != b:
                 continue
             reserve.append(row)
             used[k] = True
+            _nbrs.add(row[2])
             counts[b] += 1
             if counts[b] >= STRUCTURE_BAND_MIN or len(reserve) >= top_k:
                 break
@@ -1093,9 +1252,10 @@ def _select_structure_rows(rows: Sequence[Any], top_k: int,
     for k, row in enumerate(rows):
         if len(out) >= top_k:
             break
-        if not used[k]:
+        if not used[k] and row[2] not in _nbrs:
             out.append(row)
             used[k] = True
+            _nbrs.add(row[2])
     return out
 
 
@@ -1166,12 +1326,17 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                    junc, curv, z_bnd, kernel_mode: str = KERNEL_MODE,
                    term=None, t_junc=None, border_own=None, vertex_junc=None,
                    temp: Optional[float] = None, border_vec=None,
-                   valid_rows=None) -> None:
+                   valid_rows=None, flat=None) -> None:
     """BOUNDARY typed edge (v2.1).
 
     Order: true pairwise continuity geometry FIRST (collinear / cocircular /
-    parallel), then endpoint-only flags (corner_turn / junction_link) as
-    the fallback.  Flat-patch tangents are gated by gradient coherence
+    parallel), then endpoint-only flags (corner_turn / junction_link).
+    [Commit F27] the geometric branches no longer RETURN: corner /
+    junction / termination cues evaluate on geometrically-classified
+    pairs too (they were silently suppressed on exactly the contour
+    pairs where a corner or junction also sits); the unique-neighbour
+    TOP_K selection keeps the extra kinds inside the budget.
+    Flat-patch tangents are gated by gradient coherence
     ``min(coh_i, coh_j)`` so gx = gy = 0 patches (which would all collide at
     tang = pi/2) never emit contour / parallel edges.  Collinear requires
     per-endpoint alignment: BOTH endpoints within ~60 degrees of the chord
@@ -1179,6 +1344,11 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
     weighted by curvature-sign agreement (C-curve same sign, S-curve
     opposite sign) and stores bend_sign / curv_agree in extra.
     """
+    #: [Commit F25] both-flat pairs emit nothing (per-view MAD noise
+    #: floor): two noise-only places have no measurable geometry.
+    if flat is not None and len(flat) > max(i, j) \
+            and bool(flat[i]) and bool(flat[j]):
+        return
     ta, tb = tang[i], tang[j]
     ca = math.cos(chord - ta) ** 2
     cb = math.cos(chord - tb) ** 2
@@ -1290,54 +1460,58 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
         #: to agree with each other (turn <= 35 deg), not only with the chord;
         #: V-shapes are rejected.  Weight carries cos(turn)^2 so it matches
         #: geometry_only_weight exactly.
+        #: [Commit F27] collinear / parallel / cocircular keep their
+        #: Build-A3 precedence (elif chain: a parallel pair is never
+        #: also labelled cocircular), but NO branch returns any more:
+        #: corner / junction / termination cues below now evaluate on
+        #: geometrically-classified pairs too.
         if (min(ca, cb) >= 0.25 and col >= 1.2
                 and turn <= COLLINEAR_TURN_MAX):
             _push(out, agr_b * decay * g_coh * mutual, i, j,
                   "contour_collinear", bearing, dist,
                   extra=(("turn_rad", turn), ("gap_n", gap_n)))
-            return
-        #: [Build A3] PARALLEL BEFORE COCIRCULAR: two parallel lines whose
-        #: tangents are ~perpendicular to the joining chord are parallel_edge,
-        #: never mislabeled as a circle because noise curvature is nonzero.
-        #: [Commit B/F7] BOTH endpoints must be ~perpendicular to the
-        #: chord (was endpoint i only: a perpendicular tangent at i
-        #: with anything at j still emitted parallel_edge).
-        sin_chord = min(math.sin(chord - ta) ** 2,
-                        math.sin(chord - tb) ** 2)
-        if sin_chord >= 0.7 and mutual >= 0.4:
-            _push(out, agr_b * decay * g_coh * sin_chord, i, j,
-                  "parallel_edge", bearing, dist,
-                  extra=(("sin_chord", sin_chord), ("gap_n", gap_n)))
-            return
-        #: [Build A3] COCIRCULAR compares each tangent to the JOINING CHORD
-        #: (not only to each other): an arc whose endpoint tangents are +-20
-        #: deg about the chord emits contour_cocircular (mutual cos^2(40deg)
-        #: is only 0.59 < the old 0.6 gate).
-        #: [Commit B/F7] the CHORD condition is now required: mutual
-        #: tangent agreement alone (mutual >= 0.6) no longer suffices
-        #: -- two parallel tangents anywhere in the frame satisfied
-        #: it regardless of the joining chord's geometry.
-        chord_aligned = (min(ca, cb) >= 0.70 and col >= 1.40
-                         and turn <= math.radians(70.0))
-        if chord_aligned:
-            ki, kj = float(curv[i]), float(curv[j])
-            #: [Part 3] the v2 border-own curvature gate is deleted
-            #: with the v2 descriptor (v1 curvature is ungated, as
-            #: historically).
-            if abs(ki) >= CURV_MIN and abs(kj) >= CURV_MIN:
-                curv_agree = 1.0 if ki * kj > 0.0 else 0.0
-                bend_sign = 1.0 if ki * kj > 0.0 else -1.0
+        else:
+            #: [Build A3] PARALLEL BEFORE COCIRCULAR: two parallel lines whose
+            #: tangents are ~perpendicular to the joining chord are parallel_edge,
+            #: never mislabeled as a circle because noise curvature is nonzero.
+            #: [Commit B/F7] BOTH endpoints must be ~perpendicular to the
+            #: chord (was endpoint i only: a perpendicular tangent at i
+            #: with anything at j still emitted parallel_edge).
+            sin_chord = min(math.sin(chord - ta) ** 2,
+                            math.sin(chord - tb) ** 2)
+            if sin_chord >= 0.7 and mutual >= 0.4:
+                _push(out, agr_b * decay * g_coh * sin_chord, i, j,
+                      "parallel_edge", bearing, dist,
+                      extra=(("sin_chord", sin_chord), ("gap_n", gap_n)))
             else:
-                curv_agree = 0.5
-                bend_sign = 0.0
-            _push(out, agr_b * decay * g_coh * max(mutual, min(ca, cb))
-                  * (0.5 + 0.5 * curv_agree), i, j, "contour_cocircular",
-                  bearing, dist,
-                  extra=(("turn_rad", turn), ("gap_n", gap_n),
-                         ("chord_align", min(ca, cb)),
-                         ("curv_agree", curv_agree),
-                         ("bend_sign", bend_sign)))
-            return
+                #: [Build A3] COCIRCULAR compares each tangent to the JOINING CHORD
+                #: (not only to each other): an arc whose endpoint tangents are +-20
+                #: deg about the chord emits contour_cocircular (mutual cos^2(40deg)
+                #: is only 0.59 < the old 0.6 gate).
+                #: [Commit B/F7] the CHORD condition is now required: mutual
+                #: tangent agreement alone (mutual >= 0.6) no longer suffices
+                #: -- two parallel tangents anywhere in the frame satisfied
+                #: it regardless of the joining chord's geometry.
+                chord_aligned = (min(ca, cb) >= 0.70 and col >= 1.40
+                                 and turn <= math.radians(70.0))
+                if chord_aligned:
+                    ki, kj = float(curv[i]), float(curv[j])
+                    #: [Part 3] the v2 border-own curvature gate is deleted
+                    #: with the v2 descriptor (v1 curvature is ungated, as
+                    #: historically).
+                    if abs(ki) >= CURV_MIN and abs(kj) >= CURV_MIN:
+                        curv_agree = 1.0 if ki * kj > 0.0 else 0.0
+                        bend_sign = 1.0 if ki * kj > 0.0 else -1.0
+                    else:
+                        curv_agree = 0.5
+                        bend_sign = 0.0
+                    _push(out, agr_b * decay * g_coh * max(mutual, min(ca, cb))
+                          * (0.5 + 0.5 * curv_agree), i, j, "contour_cocircular",
+                          bearing, dist,
+                          extra=(("turn_rad", turn), ("gap_n", gap_n),
+                                 ("chord_align", min(ca, cb)),
+                                 ("curv_agree", curv_agree),
+                                 ("bend_sign", bend_sign)))
     if corner[i] >= FLAG_PRESENT_MIN or corner[j] >= FLAG_PRESENT_MIN:
         _push(out, agr_b * decay * (1.0 - 0.5 * turn / (math.pi / 2)), i, j,
               "corner_turn", bearing, dist,
@@ -1361,7 +1535,8 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
                  B_map, z_col, thr_dE,
                  kernel_mode: str = KERNEL_MODE,
                  temp: Optional[float] = None,
-                 abstain=None, valid_col=None, valid_rows=None) -> None:
+                 abstain=None, valid_col=None, valid_rows=None,
+                 flat=None) -> None:
     """Emit COLOUR continuity (v1 full-Lab dL/dAB split).
 
     [Part 3] the v2 chroma-only mode (``chroma_only=True``, [a*, b*]
@@ -1369,6 +1544,10 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
     ``abstain``/``valid_col`` remain as no-op-able guards (v1 passes
     all-False/None).
     """
+    #: [Commit F25] both-flat pairs emit nothing (MAD noise floor).
+    if flat is not None and len(flat) > max(i, j) \
+            and bool(flat[i]) and bool(flat[j]):
+        return
     _t = READOUT_TEMPERATURE["COLOUR"] if temp is None else float(temp)
     if abstain is not None and len(abstain) > max(i, j) and (
             bool(abstain[i]) or bool(abstain[j])):
@@ -1477,7 +1656,12 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
                   near_th, near_coh, thr_rgh, thr_acd,
                   kernel_mode: str = KERNEL_MODE,
                   temp: Optional[float] = None,
-                  abstain=None, valid_rows=None) -> None:
+                  abstain=None, valid_rows=None, flat=None) -> None:
+    #: [Commit F25] both-flat pairs emit nothing (MAD noise floor);
+    #: a flat/textured step still fires (real region boundary).
+    if flat is not None and len(flat) > max(i, j) \
+            and bool(flat[i]) and bool(flat[j]):
+        return
     _t = READOUT_TEMPERATURE["SURFACE"] if temp is None else float(temp)
     agr = _agr(z_srf, i, j, _t, kernel_mode, abstain=abstain,
                valid_rows=valid_rows)
@@ -1562,12 +1746,16 @@ def _estimate_mirror_axis(anchors: np.ndarray, centroid: Sequence[float]) -> flo
     """[v2.2] Estimated object bilateral mirror axis alpha in [0, pi).
 
     Candidate axes are BOTH principal eigenvectors of the centroid-relative
-    Place cloud, plus the vertical axis pi/2 when anisotropy is weak (round
-    objects).  The candidate with the highest centroid-relative
+    Place cloud.  The candidate with the highest centroid-relative
     mirror-reflection match score is selected.  This fixes the old single
     major-eigenvector rule: on a wide car the major axis is horizontal (which
-    tests roof-vs-wheels reflection, not left-right symmetry), and on a round
-    apple the near-equal eigenvalues spun the axis randomly.
+    tests roof-vs-wheels reflection, not left-right symmetry).
+    [Commit F28] on a near-circular cloud (anisotropy > 0.5) the
+    estimator ABSTAINS (returns NaN): eigenvector directions are
+    noise-dominated there, and the former vertical pi/2 candidate won
+    the score argmax by chance -- a spurious vertical prior.  NaN
+    makes every downstream theta-sum comparison False (no bilateral
+    claim), which is the correct behaviour for an isotropic cloud.
     """
     pts = np.asarray(anchors, dtype=np.float64).reshape(-1, 2)
     if len(pts) < 2:
@@ -1593,7 +1781,7 @@ def _estimate_mirror_axis(anchors: np.ndarray, centroid: Sequence[float]) -> flo
     ev_min = float(ev[order[1]]) if len(order) > 1 else 0.0
     anisotropy = (ev_min / ev_max) if ev_max > 1e-12 else 1.0
     if anisotropy > 0.5:                                  # near-circular cloud
-        cands.append(math.pi / 2.0)
+        return float("nan")  # [Commit F28] abstain: no axis claim
     uniq: List[float] = []
     for a in cands:
         if all(min(abs(a - b), math.pi - abs(a - b)) > 1e-6 for b in uniq):
@@ -1615,7 +1803,12 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
                     kernel_mode: str = KERNEL_MODE, *,
                     mirror_alpha: float = 0.0,
                     temp: Optional[float] = None,
-                    typed: bool = False, valid_rows=None) -> None:
+                    typed: bool = False, valid_rows=None,
+                    flat=None) -> None:
+    #: [Commit F25] both-flat pairs emit nothing (MAD noise floor).
+    if flat is not None and len(flat) > max(i, j) \
+            and bool(flat[i]) and bool(flat[j]):
+        return
     _t = READOUT_TEMPERATURE["STRUCTURE"] if temp is None else float(temp)
     agr = _agr(z_str, i, j, _t, kernel_mode, valid_rows=valid_rows)
     decay = math.exp(-gap_n)
@@ -1675,7 +1868,23 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
     rel_angle = abs(d_th)
     r_lo, r_hi = sorted((float(rs[i]), float(rs[j])))
     distance_ratio = ((r_lo + 1e-6) / (r_hi + 1e-6))
-    containment = (1.0 if (r_lo <= 0.15 and r_hi >= 0.45 and gap_n <= 4.0)
+    #: [Commit F28] ACTUAL enclosure (was the absolute-band proxy
+    #: r_lo <= 0.15 and r_hi >= 0.45, which fired for ANY central +
+    #: peripheral pair regardless of angular placement): the lo place
+    #: is enclosed by the hi place when lo's support disk fits inside
+    #: hi's radius (r_lo + rho <= r_hi with rho = supports/extents
+    #: recovered as dist/gap_n) AND the pair is same-ray (anchor span
+    #: |p_hi - p_lo| equals the radial span r_hi - r_lo within one
+    #: support; p = r*(cos theta, sin theta) in extent-normalized
+    #: object coords).
+    _rho = (dist / gap_n) if gap_n > 1e-9 else 0.0
+    _lo_i, _hi_i = (i, j) if float(rs[i]) <= float(rs[j]) else (j, i)
+    _span = math.hypot(float(rs[_hi_i]) * math.cos(float(thetas[_hi_i]))
+                       - float(rs[_lo_i]) * math.cos(float(thetas[_lo_i])),
+                       float(rs[_hi_i]) * math.sin(float(thetas[_hi_i]))
+                       - float(rs[_lo_i]) * math.sin(float(thetas[_lo_i])))
+    containment = (1.0 if (gap_n <= 4.0 and r_lo + _rho <= r_hi
+                           and _span <= (r_hi - r_lo) + _rho)
                    else 0.0)
     base_extra = (("d_r", d_r), ("d_theta", d_th),
                   ("relative_angle", rel_angle),

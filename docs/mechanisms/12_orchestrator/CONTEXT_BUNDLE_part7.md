@@ -1,3 +1,210 @@
+### `motion_ego_rigidity/ego.py:153-223` — def `classify_ego_regime`
+
+```python
+def classify_ego_regime(prev, cur, background, image_wh, *, noise_px=0.35, min_n=12,
+                        min_frac=0.3, min_cells=4, iters=100, seed=0,
+                        parallax_norm_px=8.0, gyro_omega=None) -> EgoObs:
+    """gyro_omega is reserved: derotation needs a focal length, which is not an input."""
+    prev, cur = np.asarray(prev, float), np.asarray(cur, float)
+    ok = np.asarray(background, bool) & np.isfinite(prev).all(1) & np.isfinite(cur).all(1)
+    p, c = prev[ok], cur[ok]
+    if len(p) < max(min_n, 8):
+        return _ego_abstain("insufficient_background_tracks")
+    if not _spread(p, image_wh, cells=min_cells):
+        return _ego_abstain("insufficient_spread")
+
+    state, T = estimate_ego(prev, cur, background, image_wh, noise=noise_px, min_n=min_n,
+                            min_frac=min_frac, iters=iters, seed=seed)
+    thr = 3 * noise_px
+    # [Build Z8a L1] a successful similarity fit no longer
+    # short-circuits unconditionally: a two-depth scene under a
+    # lateral pan fits ONE similarity to the dominant plane with
+    # frac well below 0.9, and the old code stamped PLANAR_2D and
+    # never reached the H/F parallax test.  Short-circuit only on
+    # a near-perfect fit (frac >= 0.9 AND median residual below
+    # 2*noise); otherwise fall through to H/F and the STATIC/PLANAR
+    # observation below survives as the fallback when F cannot
+    # prove structured parallax (e.g. a tilted planar wall, whose
+    # off-similarity residuals H absorbs -- never abstain there).
+    fallback = None
+    if state != "unobservable":
+        s, R, t = T
+        resid = np.linalg.norm(s * p @ R.T + t - c, axis=1)
+        frac = float((resid <= thr).mean())
+        regime = EgoRegime.STATIC if state == "static" else EgoRegime.PLANAR_2D
+        # [Build Z9.5 F6] drift_valid only under the near-perfect
+        # criterion: the fallback below survives as a REGIME LABEL
+        # when H/F are inconclusive (Z8a L1), but stamping
+        # drift_valid=True on a frac<<0.9 similarity made the
+        # runner adopt it as THE ego transform (drift compensation
+        # + dorsal drift residuals) -- a poor fit trusted as drift.
+        _sim_trusted = bool(frac >= 0.9
+                            and float(np.median(resid)) < 2 * noise_px)
+        fallback = EgoObs(regime, True, T, drift_valid=_sim_trusted,
+                          confidence=frac)
+        if _sim_trusted:
+            return fallback
+
+    rng = np.random.default_rng(seed)
+    n_iter = max(iters, 300)
+    H, h_in = _ransac(_fit_h, _err_h, p, c, 4, thr, n_iter, rng)
+    if H is None:
+        return fallback if fallback is not None else _ego_abstain(
+            "no_consistent_motion_model")
+    if h_in.mean() >= 0.9:          # plane or pure rotation: depth is not observable
+        return fallback if fallback is not None else _ego_abstain(
+            "planar_or_rotation_degenerate")
+    F, f_in = _ransac(_fit_f, _err_f, p, c, 8, thr, n_iter, rng)
+    off = f_in & (_err_h(H, p, c) > thr)
+    # A degenerate F (plane + a few outliers) cannot collect this many off-plane inliers.
+    if F is None or f_in.mean() < 0.7 or off.sum() < max(8, int(0.15 * len(p))):
+        return fallback if fallback is not None else _ego_abstain(
+            "no_structured_parallax")
+
+    score = float(min(1.0, np.median(_err_h(H, p[off], c[off])) / parallax_norm_px))
+    e = np.linalg.svd(F.T)[2][-1]
+    foe = (float(e[0] / e[2]), float(e[1] / e[2])) if abs(e[2]) > 1e-6 else None
+    # [Build Z9.5 F6] coarse similarity from the F-INLIER set, not
+    # all background points: under parallax the LSQ fit over both
+    # planes is a mush intermediate; consumers (common-fate ego
+    # compensation) need the dominant-plane motion.
+    return EgoObs(EgoRegime.TRANSLATION_PARALLAX, True,
+                  fit_similarity_2d(p[f_in], c[f_in]),
+                  drift_valid=False, parallax_observable=True, parallax_score=score,
+                  confidence=float(f_in.mean() * score), foe_xy=foe)
+```
+
+### `motion_ego_rigidity/ego.py:11-46` — def `estimate_ego`
+
+```python
+def estimate_ego(prev, cur, background, image_wh, noise=0.35, min_n=12,
+                 min_frac=0.3, iters=100, seed=0):
+    """Returns ('static'|'moving'|'unobservable', (s,R,t) or None)."""
+    ok = background & np.isfinite(prev).all(1) & np.isfinite(cur).all(1)
+    p, c = prev[ok], cur[ok]
+    none = ("unobservable", None)
+    if len(p) < min_n or not _spread(p, image_wh):
+        return none
+
+    def good(m):
+        return m.sum() >= min_n and m.mean() >= min_frac and _spread(p[m], image_wh)
+
+    mag = np.linalg.norm(c - p, axis=1)
+    if np.median(mag) < noise:
+        return ("static", (1.0, np.eye(2), np.zeros(2))) if good(mag <= 3 * noise) else none
+
+    def inliers(T):
+        s, R, t = T
+        return np.linalg.norm(s * p @ R.T + t - c, axis=1) <= 3 * noise
+
+    rng, best = np.random.default_rng(seed), np.zeros(len(p), bool)
+    for _ in range(iters):
+        i = rng.choice(len(p), 2, replace=False)
+        T = fit_similarity_2d(p[i], c[i])
+        if T is not None and 0.5 < T[0] < 2 and inliers(T).sum() > best.sum():
+            best = inliers(T)
+    if not good(best):
+        return none
+    T = fit_similarity_2d(p[best], c[best])
+    if T is None or not good(inliers(T)):
+        return none
+    s, R, t = T
+    q = p[inliers(T)]
+    if np.median(np.linalg.norm(s * q @ R.T + t - q, axis=1)) < noise:
+        return none
+    return "moving", T
+```
+
+### `motion_ego_rigidity/ego_cohort.py:13-27` — def `_ego_similarity_2d`
+
+```python
+def _ego_similarity_2d(prev_xy, cur_xy, bg_mask):
+    """[Phase B/Addendum-1] ego similarity from background tracks
+    (prev -> cur) for tracked_view_input's distant-point
+    transform.  Returns fit_similarity_2d's (s, R, t) or None
+    when ego abstains (<3 finite background pairs / degenerate)."""
+    try:
+        _p = np.asarray(prev_xy, float)
+        _c = np.asarray(cur_xy, float)
+        _m = np.asarray(bg_mask, bool) & np.isfinite(_p).all(1) \
+            & np.isfinite(_c).all(1)
+        if int(_m.sum()) < 3:
+            return None
+        return fit_similarity_2d(_p[_m], _c[_m])
+    except Exception:
+        return None
+```
+
+### `motion_ego_rigidity/ego_cohort.py:30-38` — def `_epoch_order`
+
+```python
+def _epoch_order(e):
+    """[Phase A3d] numeric-aware epoch ordering: numeric epochs
+    (and numeric strings) order by VALUE (2 < 10 -- the lexical
+    str() order sorts "10" < "2"); non-numeric labels sort
+    lexically after all numeric ones."""
+    try:
+        return (0, float(e), "")
+    except (TypeError, ValueError):
+        return (1, 0.0, str(e))
+```
+
+### `motion_ego_rigidity/ego_cohort.py:41-83` — def `_founding_cohort`
+
+```python
+def _founding_cohort(tids, epochs, founded_at, min_n=8):
+    """[Z9.5 CP4] Stage-2 test cohort: pins enrolled at the part's
+    founding frame, window expanded chronologically until the
+    cohort reaches ``min_n`` pins (or exhausts ``tids``).
+
+    Canon is frozen per pin at enrollment, mapped into the part
+    frame (defined at FIRST enrollment) by the RIGID camera pose
+    of that epoch.  Under articulation a pin enrolled late therefore
+    encodes the BENT configuration: mixing epochs in one rigidity
+    test lets the pose fit absorb the deformation (and inflates
+    dof), diluting the chi2 until a real hinge reads 'rigid'
+    forever (test_build_v articulated + test_build_r hinge
+    regressions, bisected to CP1's wider cand admission).  This is
+    the Stage-2 analogue of F15's common-epoch restriction in
+    ``rigidity_2d_test``: one test, one reference snapshot -- the
+    founding one.  Split children inherit same-epoch canon by
+    construction (Build S frame transform), so for them the
+    cohort is simply all pins.  Missing epoch info (hand-built
+    part dicts) falls back to the legacy all-pins cohort."""
+    tids = list(tids)
+    if not tids or not epochs:
+        return tids
+    ep = {t: epochs.get(t, founded_at) for t in tids}
+    if founded_at is None:
+        founded_at = min(ep.values(), key=_epoch_order)
+    groups = {}
+    for t in tids:
+        groups.setdefault(ep[t], []).append(t)
+    chosen = []
+    _epochs_used = 0
+    for e in sorted(groups, key=_epoch_order):
+        # [Phase A3d] fold cap: reaching min_n by folding MANY
+        # later epochs (long tracks whose founding pins died down
+        # to 1-2 survivors) silently re-mixes epochs -- the exact
+        # CP4 failure this helper exists to prevent.  Expansion
+        # is now bounded to the founding epoch + the NEXT one; a
+        # still-small cohort (< min_n, possibly < 4 -> caller
+        # abstains) is honest where a 5-epoch blend is not.
+        if chosen and (len(chosen) >= min_n or _epochs_used >= 2):
+            break
+        chosen.extend(groups[e])
+        _epochs_used += 1
+    return chosen or tids
+```
+
+### `motion_ego_rigidity/keyframe.py:140-142` — class `AnchorResult`
+
+```python
+class AnchorResult:
+    status: Status
+    anchored_ids: tuple = ()
+```
+
 ### `motion_ego_rigidity/keyframe.py:175-269` — class `KeyframeController`
 
 ```python

@@ -71,7 +71,10 @@ def test_amodal_swallowed_legacy_fires_additive():
 def _structure_out(rs, thetas, gap_n, typed):
     out = []
     z = np.tile(np.linspace(0.1, 0.9, 24), (2, 1))
-    _emit_structure(out, 0, 1, gap_n, 0.0, 50.0,
+    #: [Commit F28] dist is EXTENT-NORMALIZED (rho = dist/gap_n is
+    #: the support radius in object units); the former 50.0 (px-scale)
+    #: made rho=25 and broke the enclosure test's radial fit.
+    _emit_structure(out, 0, 1, gap_n, 0.0, 0.08,
                     np.asarray(rs, float), np.asarray(thetas, float), z,
                     mirror_alpha=0.0, typed=typed)
     return out
@@ -122,12 +125,15 @@ def _synthetic_pm(anchors, colours, centroid, extent=180.0, support=10.0):
         places.append(Place(pid, "v", "o", "sample", tuple(map(float, a)),
                             tuple(map(float, centroid)), extent, 0.0, r, th,
                             0.0, 3, 8))
-        st = tuple(0.05 * ((i + k) % 4) for k in range(7))
+        st = tuple(0.05 * ((i + k) % 4) for k in range(29))
         #: [Part 3] v1 COLOUR: anchor Lab at [51:54] = (50, a*, b*);
         #: sector slots zero (was v2 inner/outer a*,b* + conf/abstain).
-        _col = [0.0] * 57
+        #: [Commit F26] widths updated to the current schema
+        #: (58/61/33/29; the stale 39/57/33/7 raised in
+        #: descriptor_version_of_readouts -- pre-existing breakage).
+        _col = [0.0] * 61
         _col[51], _col[52], _col[53] = 50.0, float(c[0]), float(c[1])
-        reads.append(PlaceReadouts(pid, (0.0,) * 39,
+        reads.append(PlaceReadouts(pid, (0.0,) * 58,
                                    tuple(_col),
                                    (0.0,) * 33, st))
     return PlaceMap("v", "o", tuple(map(float, centroid)), extent, support,
@@ -146,7 +152,12 @@ def _two_cluster_pm(colour_b=(20.0, 0.0)):
 
 
 def _colour_kinds(pm):
-    img = np.full((140, 260, 3), 128, np.uint8)
+    #: [Commit F25] textured checker carrier: a flat carrier makes
+    #: every synthetic place MAD-flat (both-flat pairs emit nothing),
+    #  which would mask the COLOUR threshold behaviour under test.
+    _yy, _xx = np.mgrid[0:140, 0:260]
+    img = np.repeat((((( _xx // 8 + _yy // 8) % 2) * 130 + 60)
+                     .astype(np.uint8))[:, :, None], 3, axis=2)
     view = frontend.load_view(_save(img))
     geoms = build_channel_geometries(pm, "", view_fields=view.fields)
     return [e.kind for e in geoms["COLOUR"].edges]
@@ -156,7 +167,9 @@ def test_colour_local_threshold_emits_steps():
     #: [Part 4] local threshold is the sole path (the view-global p75
     #: threshold equalled the cross-cluster dE and emitted nothing).
     pm = _two_cluster_pm()
-    assert _colour_kinds(pm).count("contrast_step") >= 1  # local thr floored at 5.0
+    #: [Commit F26] local cap floored at COLOUR_STEP_MIN_LAB (8.0);
+    #: the synthetic cross-cluster dE=20 still steps.
+    assert _colour_kinds(pm).count("contrast_step") >= 1
 
 
 def test_colour_local_threshold_uniform_view_stays_silent():

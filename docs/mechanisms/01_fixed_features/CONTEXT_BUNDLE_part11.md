@@ -2038,7 +2038,7 @@ def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
     diag = {"verify": [], "channels": [], "deform": []}
 ```
 
-### caller `channels_placemap/continuity.py:338-366` (references `ViewFields`)
+### caller `channels_placemap/continuity.py:369-397` (references `ViewFields`)
 
 ```python
                         int(math.ceil(JOINT_VALID_MIN_FRAC * d2.size)))

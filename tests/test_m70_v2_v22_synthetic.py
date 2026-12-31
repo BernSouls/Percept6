@@ -489,4 +489,7 @@ def test_estimate_mirror_axis_prefers_vertical_on_wide_bilateral_shape():
     #: perturb bottom so only vertical reflection is exact-ish
     circ[:, 1] += np.where(circ[:, 1] < 0, -0.8, 0.0)
     alpha2 = CT._estimate_mirror_axis(circ, (0.0, 0.0))
-    assert 0.0 <= alpha2 < math.pi
+    #: [Commit F28] near-circular cloud (anisotropy > 0.5): the
+    #: estimator abstains (NaN) instead of injecting a vertical pi/2
+    #: prior that won the score argmax by chance.
+    assert math.isnan(alpha2)

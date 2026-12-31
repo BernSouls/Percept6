@@ -182,7 +182,11 @@ def test_a3_sparse_long_range_edges_and_decoupled_geom_photo_fields():
                for ch in CHANNELS)))
     pm = C.PlaceMap("v", "o/1", (50.0, 50.0), 100.0, 60.0,
                     tuple(places), tuple(reads))
-    img = np.full((128, 128, 3), 100, dtype=np.uint8)
+    #: [Commit F25] textured checker carrier (flat carriers are
+    #: MAD-flat: both-flat pairs emit nothing, starving this test).
+    _yy, _xx = np.mgrid[0:128, 0:128]
+    img = np.repeat((((( _xx // 8 + _yy // 8) % 2) * 130 + 60)
+                     .astype(np.uint8))[:, :, None], 3, axis=2)
     vf = frontend.ViewFields(img, types.SimpleNamespace(nodes=(), maps={}))
     geoms = CT.build_channel_geometries(pm, "unused", view_fields=vf)
     assert CT.build_channel_geometries.__defaults__ is None
@@ -361,7 +365,10 @@ def test_a3_figure_weight_modulates_edges_and_pair_score():
             tuple(0.0 for _ in range(C.READOUT_DIMS["STRUCTURE"]))))
     pm = C.PlaceMap("v", "o/1", (10.0, 10.0), 40.0, 20.0,
                     tuple(places), tuple(reads))
-    img = np.full((64, 64, 3), 100, dtype=np.uint8)
+    #: [Commit F25] textured checker carrier (see above).
+    _yy, _xx = np.mgrid[0:64, 0:64]
+    img = np.repeat((((( _xx // 8 + _yy // 8) % 2) * 130 + 60)
+                     .astype(np.uint8))[:, :, None], 3, axis=2)
     vf = frontend.ViewFields(img, types.SimpleNamespace(nodes=(), maps={}))
     geoms = CT.build_channel_geometries(
         pm, "unused", view_fields=vf, edge_graph_mode="all_pairs")
