@@ -135,15 +135,14 @@ def group(
         # (gap_max + junction_margin)*scale px with its 3x3 block
         # covers exactly that reach: any point more than one cell
         # away on an axis is farther than the reach on that axis.
-        # Distances inside are computed identically to the full scan,
-        # and the scan order (grid cell-major) only matters through
-        # the strict `<` comparisons, which keep the same nearest /
-        # second-nearest VALUES regardless of order -- best_j can
-        # differ only on an exact distance tie between two junctions,
-        # where the full scan kept the lowest ji; the grid version
-        # keeps the first minimum encountered, then the same '<' rule
-        # applies.  (Tie-breaking between equidistant junctions is
-        # NOT preserved in general -- see the loop note below.)
+        # Distances inside are computed identically to the full scan.
+        # The scan order (grid cell-major) does not matter: the loop
+        # below carries an explicit `ji < best_j` tie-break, so the
+        # chosen junction is the lowest index among equidistant
+        # minima and best/second VALUES are order-independent --
+        # exact full-scan equivalence, ties included.  (An earlier
+        # version of this comment claimed tie-breaking was NOT
+        # preserved; that predated the tie-break rule. [F3])
         _reach = (gap_max + junction_margin) * scale
         _jgrid: Dict[Tuple[int, int], List[int]] = {}
         if _reach > 0.0:
