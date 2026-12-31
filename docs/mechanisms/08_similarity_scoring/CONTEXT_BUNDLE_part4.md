@@ -1158,7 +1158,7 @@ VALID = validity_mask
 
 ```
 
-### `channels_placemap/continuity.py:131-144` — const `KIND_FAMILY`
+### `channels_placemap/continuity.py:137-150` — const `KIND_FAMILY`
 
 ```python
 KIND_FAMILY: Dict[str, str] = {
@@ -1177,56 +1177,13 @@ KIND_FAMILY: Dict[str, str] = {
 }
 ```
 
-### `channels_placemap/continuity.py:176-176` — const `W_MIN`
+### `channels_placemap/continuity.py:182-182` — const `W_MIN`
 
 ```python
 W_MIN: float = 0.05
 ```
 
-### `channels_placemap/continuity.py:255-277` — def `_normed`
-
-```python
-def _normed(readouts: Sequence[PlaceReadouts], channel: str,
-            descriptor_version: Optional[str] = None) -> np.ndarray:
-    """[AUDIT 2] FIXED physical-scale normalization: division by
-    contracts.READOUT_SCALES only.  NO per-view mean/std subtraction -- each
-    view's own centering erases absolute colour/texture identity across
-    images (red vs green becomes "both average") and would make cross-image
-    readout vectors incomparable.  The same units apply to every view/object,
-    so absolute L*, a*, b*, roughness, contrast and curvature survive.
-
-    [Build F] descriptor version is detected from the readout dims; v1 and
-    v2 have separate FIT-only scale tables (never shared across versions).
-    """
-    import contracts.contracts as CT
-    version = (descriptor_version if descriptor_version is not None
-               else CT.descriptor_version_of_readouts(readouts))
-    mat = np.asarray([getattr(r, channel.lower()) for r in readouts],
-                     dtype=np.float64)
-    #: [Part 2C-IND] _normed keeps the FULL schema width (downstream
-    #: vsim/profile validation needs the schema dims); feature
-    #: slicing happens at the DISTANCE consumers, which must run
-    #: over contracts.feature_dims(channel, version) only.
-    return mat / np.asarray(CT.readout_scales_for(version)[channel],
-                            dtype=np.float64)
-```
-
-### `channels_placemap/continuity.py:190-191` — def `_wrap`
-
-```python
-def _wrap(a: float) -> float:
-    return a % TWO_PI
-```
-
-### `channels_placemap/continuity.py:200-202` — def `_wrap_signed_pi`
-
-```python
-def _wrap_signed_pi(a: float, b: float) -> float:
-    """Signed (b - a) folded to (-pi, pi]."""
-    return (b - a + math.pi) % TWO_PI - math.pi
-```
-
-### `channels_placemap/continuity.py:379-995` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:349-965` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1848,7 +1805,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `channels_placemap/continuity.py:342-376` — def `dim_agreement`
+### `channels_placemap/continuity.py:312-346` — def `dim_agreement`
 
 ```python
 def dim_agreement(a, b, temp: float = 1.0,
@@ -1888,7 +1845,7 @@ def dim_agreement(a, b, temp: float = 1.0,
     return float(np.mean(np.exp(-d2 / t)))
 ```
 
-### `channels_placemap/continuity.py:1171-1216` — def `geometry_only_weight`
+### `channels_placemap/continuity.py:1141-1186` — def `geometry_only_weight`
 
 ```python
 def geometry_only_weight(edge: GeometryEdge) -> float:
@@ -1939,7 +1896,7 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
     return float(max(0.0, min(1.0, decay * out)))
 ```
 
-### `channels_placemap/continuity.py:161-171` — def `kind_affinity`
+### `channels_placemap/continuity.py:167-177` — def `kind_affinity`
 
 ```python
 def kind_affinity(kind_a: str, kind_b: str) -> float:

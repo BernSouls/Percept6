@@ -2012,7 +2012,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 import fixed_features.frontend as frontend
-from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, PlaceReadouts
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, STRUCTURE_SYM_SLOTS, ChannelGeometry, GeometryEdge, PlaceMap, PlaceReadouts
+#: [Commit G2/F31] shared public geometry helpers (bodies live in
+#: channels_placemap/geometry.py; private aliases kept for callers/tests)
+from channels_placemap.geometry import normed_readouts as _normed
+from channels_placemap.geometry import structure_tensor_stats
+from channels_placemap.geometry import wrap_angle as _wrap
+from channels_placemap.geometry import wrap_signed_pi as _wrap_signed_pi
 
 #: [Commit F/F9] joint-valid agreement coverage floor: a pair whose
 #: jointly-valid feature dims fall below BOTH the absolute count
@@ -2021,46 +2027,40 @@ from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEM
 JOINT_VALID_MIN_FRAC = 0.25
 JOINT_VALID_MIN_DIMS = 3
 
-TWO_PI = 2.0 * math.pi
-
-#: [v2.1] absolute physical minimums for step decisions (Lab units and
-#: activity/roughness units).  The view-internal 75th percentile is kept
-#: only as an adaptive upper part; these floors stop a uniform object from
-#: turning sensor noise into a full-strength step kind.
 ```
 
-### caller `channels_placemap/continuity.py:177-205` (references `TWO_PI`)
+### caller `channels_placemap/continuity.py:237-265` (references `KERNEL_MODE`)
 
 ```python
-#: designation + sampling for the cross-view discrimination gate.
-DISC_SAMPLES: int = 40
-DISC_RANDOMS: int = 10
-#: [AUDIT 5] STRUCTURE (r_norm, theta) is EXCLUDED from the discrimination
-#: verdict: the positives are designated by exactly those object-centered
-#: coordinates, so scoring with STRUCTURE would be circular.  The other three
-#: separable channels carry the test.
-EVAL_CHANNELS: Tuple[str, ...] = ("BOUNDARY", "COLOUR", "SURFACE")
-#: step-branch thresholds are the pairwise 75th percentile of the view
-#: (deterministic, view-internal -- not a tuned constant).
-STEP_PERCENTILE: float = 75.0
+        vx = np.asarray(_gx[y0:y1, x0:x1], dtype=np.float64)[m]
+        vy = np.asarray(_gy[y0:y1, x0:x1], dtype=np.float64)[m]
+        jxx += float((vx * vx).sum()); jyy += float((vy * vy).sum())
+        jxy += float((vx * vy).sum())
+    tr = jxx + jyy
+    mean_e = tr / max(int(m.sum()), 1)
+    if mean_e < F25_TENSOR_E_MIN:
+        return 0.0, 0.0, float(mean_e)
+    #: [Commit G2/F33] shared Di Zenzo tail (identical expressions)
+    _tr2, _disc, coh, ang = structure_tensor_stats(jxx, jyy, jxy)
+    return float((ang + math.pi / 2.0) % math.pi), coh, float(mean_e)
 
 
-def _wrap(a: float) -> float:
-    return a % TWO_PI
+def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0,
+         kernel_mode: str = KERNEL_MODE,
+         abstain: Optional[np.ndarray] = None,
+         valid_rows: Optional[np.ndarray] = None) -> float:
+    """Readout agreement in (0, 1].
 
+    ``kernel_mode`` (default ``per_dim``): ``mean_d exp(-dz_d^2 / T)`` --
+    one outlier dimension can no longer collapse the whole channel to 0
+    (identical to variable_similarity's fixed kernel).  ``legacy``:
+    ``exp(-mean_d dz_d^2 / T)``, kept for ablation / old-number comparison.
 
-def _axial_diff(a: float, b: float) -> float:
-    """Axial (mod pi) distance between two orientations, in [0, pi/2]."""
-    d = abs(a - b) % math.pi
-    return min(d, math.pi - d)
-
-
-def _wrap_signed_pi(a: float, b: float) -> float:
-    """Signed (b - a) folded to (-pi, pi]."""
-    return (b - a + math.pi) % TWO_PI - math.pi
-
-
-
+    [Build F3 / #2] ``abstain`` (v2 COLOUR rows with ``colour[7] > 0.5``):
+    an abstained endpoint carries NO colour measurement -- agreement is
+    neutral 0.0 (never a fabricated 1.0 "match" of two zero rows), and
+    the caller (edge weight) collapses to zero weight.  The mean is over
+    non-abstained rows only in any caller-side aggregation.
 ```
 
 ### caller `channels_placemap/placemap.py:1-15` (references `Place`)
@@ -2138,7 +2138,7 @@ from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE
 from channels_placemap.placemap_v2_precompute import _snr_valid_mask, _rgb_to_lab, colour_fields, _view_precompute
 from channels_placemap.placemap_frame import figure_weight_map, _pixel_figure_frame, _moment_seed, _weighted_object_frame, _place_figure_weight, _in_region, object_frame, coverage
 from channels_placemap.placemap_readouts import _sig_family, isophote_curvature, smoothed_grey_grad, _polarity_and_coherence, _directed_frame, _sample, surface_activity_map, _readouts_for, _near_mask, _sidecar_positions, _graph_flags
-from channels_placemap.placemap_v2_precompute import GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR
+from channels_placemap.placemap_v2_precompute import GRID_SCALE_INDEX, GRID_SITE_FACTOR
 from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX, CURVATURE_GRAD_MIN
 
 
@@ -2169,9 +2169,11 @@ import numpy as np
 import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
-from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _rgb01, _illuminant_valid_mask, _uniform_border_stats, _border_inlier_frac, _border_mask
+from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
+from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _rgb01, _illuminant_valid_mask, _uniform_border_stats, _border_inlier_frac, _border_mask
 from channels_placemap.placemap_readouts import _sample
+#: [Commit G2/F31] public in_region lives in geometry.py (alias kept)
+from channels_placemap.geometry import in_region as _in_region
 
 
 def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
@@ -2181,11 +2183,9 @@ def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
     The backdrop colour is the per-channel Lab median of the frame border.
     The border must be UNIFORM (>= 90% of its pixels within 16 delta-E of that
     median) before any background colour is trusted.  On a uniform border the
-    map is a soft ramp in [0, 1] on Lab distance from the backdrop: 0 = the
-    backdrop itself, 1 = clearly different (figure/interior).  On a cluttered
 ```
 
-### caller `channels_placemap/placemap_frame.py:149-177` (references `Place`)
+### caller `channels_placemap/placemap_frame.py:151-179` (references `Place`)
 
 ```python
     r = np.linalg.norm(pts - c, axis=1)
@@ -2219,7 +2219,7 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
     descriptors or edge weights.
 ```
 
-### caller `channels_placemap/placemap_frame.py:384-412` (references `PlaceMap`)
+### caller `channels_placemap/placemap_frame.py:366-394` (references `PlaceMap`)
 
 ```python
         centroid, _extent, core_r = object_frame(frame_pts2)
@@ -2271,8 +2271,10 @@ import numpy as np
 import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
-from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
+from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
 from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, _snr_valid_mask
+#: [Commit G2/F33] shared Di Zenzo tail (channels_placemap/geometry.py)
+from channels_placemap.geometry import structure_tensor_stats
 
 def _family(class_name: str) -> str:
     return _FAMILY_BY_CLASS.get(str(class_name).upper(), "sample")
@@ -2283,11 +2285,9 @@ _JUNCTION_RAW = frozenset({"T", "TJUNCTION", "T-JUNCTION", "Y", "L",
 
 def _sig_family(sig) -> str:
     """Family from a graph signature ``(Detection.k, TypedSignature)``.
-
-    [Build A3] Junction/vertex detections carry their subtype in ``k`` (T,
 ```
 
-### caller `channels_placemap/placemap_readouts.py:160-188` (references `TWO_PI`)
+### caller `channels_placemap/placemap_readouts.py:162-190` (references `TWO_PI`)
 
 ```python
     if not len(wx):
@@ -2300,8 +2300,8 @@ def _sig_family(sig) -> str:
     tr = l11 + l22
     if tr <= 1e-12:
         return None, 0.0
-    disc = math.sqrt(max((l11 - l22) ** 2 + 4.0 * l12 * l12, 0.0))
-    coherence = float(min(max(disc / tr, 0.0), 1.0))
+    #: [Commit G2/F33] shared Di Zenzo tail (identical expressions)
+    _tr2, _disc, coherence, _ang = structure_tensor_stats(l11, l22, l12)
     if mx == 0.0 and my == 0.0:
         return None, coherence
     return math.atan2(my, mx) % TWO_PI, coherence
@@ -2312,7 +2312,7 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
                     coherence: Any = None) -> float:
     """The Place's DIRECTED frame axis, canonical [0, 2*pi).
 
-    [AUDIT 3] Near the object centroid (r_norm < RADIAL_R_NORM_MAX) the
+    [AUDIT 3] Near the object centroid (small r_norm) the
     outward radial is a short lever -- atan2(dy, dx) flips under sub-support
     translation.  There gradient POLARITY wins when the local structure
     coherence clears POLARITY_COHERENCE_MIN; low coherence falls back to the
@@ -2321,7 +2321,7 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
 
 ```
 
-### caller `channels_placemap/placemap_readouts.py:192-220` (references `TWO_PI`)
+### caller `channels_placemap/placemap_readouts.py:194-222` (references `TWO_PI`)
 
 ```python
     between polarity and radial -- a >45deg jump from noise).  Now
@@ -2373,6 +2373,8 @@ import numpy as np
 import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
+#: [Commit G2/F33] shared Di Zenzo tail (channels_placemap/geometry.py)
+from channels_placemap.geometry import structure_tensor_stats
 
 TWO_PI = 2.0 * math.pi
 
@@ -2385,13 +2387,15 @@ SUPPORT_FRAC: float = 0.125
 N_RINGS: int = 3
 N_SECTORS: int = 8
 #: Item-2 gates.
-COVERAGE_GATE: float = 0.90
-COUNT_VARIATION_MAX: float = 0.20
 ```
 
-### caller `channels_placemap/placemap_v2_precompute.py:34-62` (references `READOUT_DIMS`)
+### caller `channels_placemap/placemap_v2_precompute.py:32-60` (references `TWO_PI`)
 
 ```python
+COVERAGE_GATE: float = 0.90
+COUNT_VARIATION_MAX: float = 0.20
+#: candidates stay inside the perception-derived core (p90 radius x this).
+OBJECT_CORE_FRAC: float = 1.15
 #: non-redundant sampling: minimum separation between Place anchors, as a
 #: fraction of the patch radius.  DETERMINISTIC relaxation ladder: a full pass
 #: at the current level that cannot reach the target drops to the next level and
@@ -2417,13 +2421,9 @@ STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 29
 #: [AUDIT 3] scale-proportional smoothing + polarity framing.
 #: gaussian sigma for the grey used by gradients/Hessians, as a fraction of
 #: the patch support (1/8 -> true contour curvature, not 1-px noise).
-SMOOTH_SIGMA_FRAC: float = 1.0 / 8.0
-#: directed-frame upgrade: below this object-centered radius the radial axis
-#: is a short lever (unstable across views); use gradient polarity when the
-#: local structure-tensor coherence clears this floor, else fall back.
 ```
 
-### caller `channels_placemap/placemap_v2_precompute.py:66-94` (references `Place`)
+### caller `channels_placemap/placemap_v2_precompute.py:67-95` (references `Place`)
 
 ```python
 #: r_norm band, so moving a Place across 0.12 never flips its patch 180 deg.

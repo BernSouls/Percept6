@@ -1,13 +1,13 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: 69eb81cb7c13e468ea2a1f163bbe59a6f9594134  (commit date 2026-12-31)
+HEAD: 168efea2897fea5546234223301eca000d3eec09  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `contracts/__init__.py` (0 lines)
 - `contracts/_text.py` (804 lines)
 - `contracts/concept_graph.py` (269 lines)
-- `contracts/contracts.py` (948 lines)
+- `contracts/contracts.py` (953 lines)
 - `contracts/digests.py` (27 lines)
 - `contracts/geometry_ops.py` (44 lines)
 - `contracts/graded_features.py` (90 lines)
@@ -77,19 +77,19 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 43: `caller:attention_memory/attention_wiring.py:98`
 - block 44: `caller:channels_placemap/continuity.py:1`
 - block 45: `caller:channels_placemap/continuity.py:20`
-- block 46: `caller:channels_placemap/continuity.py:177`
+- block 46: `caller:channels_placemap/continuity.py:237`
 - block 47: `caller:channels_placemap/placemap.py:1`
 - block 48: `caller:channels_placemap/placemap.py:16`
 - block 49: `caller:channels_placemap/placemap.py:51`
 - block 50: `caller:channels_placemap/placemap_frame.py:3`
-- block 51: `caller:channels_placemap/placemap_frame.py:149`
-- block 52: `caller:channels_placemap/placemap_frame.py:384`
+- block 51: `caller:channels_placemap/placemap_frame.py:151`
+- block 52: `caller:channels_placemap/placemap_frame.py:366`
 - block 53: `caller:channels_placemap/placemap_readouts.py:2`
-- block 54: `caller:channels_placemap/placemap_readouts.py:160`
-- block 55: `caller:channels_placemap/placemap_readouts.py:192`
+- block 54: `caller:channels_placemap/placemap_readouts.py:162`
+- block 55: `caller:channels_placemap/placemap_readouts.py:194`
 - block 56: `caller:channels_placemap/placemap_v2_precompute.py:3`
-- block 57: `caller:channels_placemap/placemap_v2_precompute.py:34`
-- block 58: `caller:channels_placemap/placemap_v2_precompute.py:66`
+- block 57: `caller:channels_placemap/placemap_v2_precompute.py:32`
+- block 58: `caller:channels_placemap/placemap_v2_precompute.py:67`
 - block 59: `caller:consensus/consensus.py:257`
 - block 60: `caller:contours_ownership/chain_formation.py:542`
 - block 61: `caller:contours_ownership/chain_formation.py:580`
@@ -115,19 +115,19 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 81: `caller:diagnostics_eval/evaluation.py:13`
 - block 82: `caller:diagnostics_eval/evaluation.py:167`
 - block 83: `caller:diagnostics_eval/evaluation.py:213`
-- block 84: `caller:enclosure/interior_field.py:1`
-- block 85: `caller:enclosure/interior_field.py:44`
-- block 86: `caller:enclosure/interior_field.py:75`
-- block 87: `caller:fixed_features/_anchors.py:1`
-- block 88: `caller:fixed_features/_anchors.py:33`
-- block 89: `caller:fixed_features/base.py:1`
-- block 90: `caller:fixed_features/base.py:41`
-- block 91: `caller:fixed_features/base.py:90`
-- block 92: `caller:fixed_features/build.py:14`
-- block 93: `caller:fixed_features/build.py:102`
-- block 94: `caller:fixed_features/build.py:141`
-- block 95: `caller:fixed_features/cache.py:1`
-- block 96: `caller:fixed_features/cache.py:29`
+- block 84: `caller:docs/tensor_frame_eval_harness.py:26`
+- block 85: `caller:enclosure/interior_field.py:1`
+- block 86: `caller:enclosure/interior_field.py:44`
+- block 87: `caller:enclosure/interior_field.py:75`
+- block 88: `caller:fixed_features/_anchors.py:1`
+- block 89: `caller:fixed_features/_anchors.py:33`
+- block 90: `caller:fixed_features/base.py:1`
+- block 91: `caller:fixed_features/base.py:41`
+- block 92: `caller:fixed_features/base.py:90`
+- block 93: `caller:fixed_features/build.py:14`
+- block 94: `caller:fixed_features/build.py:102`
+- block 95: `caller:fixed_features/build.py:141`
+- block 96: `caller:fixed_features/cache.py:1`
 - block 97: `__PINS__`
 
 ### `contracts/__init__.py:1-0`
@@ -1221,7 +1221,7 @@ class ConceptGraph:
 
 ```
 
-### `contracts/contracts.py:1-948`
+### `contracts/contracts.py:1-953`
 
 ```python
 """[M70] Typed immutable contracts: Place, PlaceReadouts, GeometryEdge,
@@ -1310,6 +1310,11 @@ _DESCRIPTOR_DIMS: Dict[str, Dict[str, int]] = {
     "v1": READOUT_DIMS_V1,
 }
 READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
+#: [Commit G2/F33] STRUCTURE reflection-invariant slots: (r_norm,
+#: local landmark density, elongation) -- the only slots bilateral
+#: symmetry may compare slotwise (the extended histograms mirror-
+#: reverse under reflection, so they abstain from the symmetry gate).
+STRUCTURE_SYM_SLOTS: Tuple[int, ...] = (0, 3, 4)
 
 
 def readout_dims_for(version: str = DEFAULT_DESCRIPTOR_VERSION) -> Dict[str, int]:

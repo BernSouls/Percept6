@@ -1,4 +1,4 @@
-### `scripts/inspect_memory.py:1-1798`
+### `scripts/inspect_memory.py:1-1796`
 
 ```python
 """Memory X-ray inspector (READ-ONLY): see what Percept6 holds per frame.
@@ -1622,9 +1622,7 @@ def main():
     print(f"[{tag}] decoded {len(frames)} strided frames (file total {total_read})",
           flush=True)
     tmp_root = tempfile.mkdtemp(prefix="xray_")
-    _z5_enroll = {}
-    if args.enable_z5:
-        _z5_enroll = dict(coverage_fill=True)  # [Part 4] sole path
+    _z5_enroll = {}  # [Commit G2/F29] coverage_fill kwarg removed (sole path)
     stored, view0 = PEV.enroll(frames, tag, tmp_root, **_z5_enroll)
     static = _extract_static(view0)
     print(f"[{tag}] dense maps: {sorted(static['maps'])}; graph nodes="
@@ -1908,7 +1906,7 @@ def run(tag):
     frames = load_frames(PATHS[tag], stride=1, width=128)
     tmax = min(WINDOWS[tag], len(frames))
     tmp = tempfile.mkdtemp(prefix=f'z8af_trace_{tag}_')
-    stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
+    stored, view0 = PEV.enroll(frames, tag, tmp, )
     from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
@@ -2103,7 +2101,7 @@ def run(tag):
     gt = _gt_masks(tag, frames[0].shape[:2]) if MODE == 'pro' else {}
     gt_ts = sorted(gt)
     tmp = tempfile.mkdtemp(prefix=f'z95_trace_{MODE}_{tag}_')
-    stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
+    stored, view0 = PEV.enroll(frames, tag, tmp, )
     from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,

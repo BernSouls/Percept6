@@ -1,4 +1,4 @@
-### `channels_placemap/placemap.py:1-841`
+### `channels_placemap/placemap.py:1-839`
 
 ```python
 """[M70 / Item 2] The master Place map: one shared map per view.
@@ -69,7 +69,7 @@ from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE
 from channels_placemap.placemap_v2_precompute import _snr_valid_mask, _rgb_to_lab, colour_fields, _view_precompute
 from channels_placemap.placemap_frame import figure_weight_map, _pixel_figure_frame, _moment_seed, _weighted_object_frame, _place_figure_weight, _in_region, object_frame, coverage
 from channels_placemap.placemap_readouts import _sig_family, isophote_curvature, smoothed_grey_grad, _polarity_and_coherence, _directed_frame, _sample, surface_activity_map, _readouts_for, _near_mask, _sidecar_positions, _graph_flags
-from channels_placemap.placemap_v2_precompute import GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR
+from channels_placemap.placemap_v2_precompute import GRID_SCALE_INDEX, GRID_SITE_FACTOR
 from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX, CURVATURE_GRAD_MIN
 
 
@@ -87,7 +87,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
                     view_input: Optional[frontend.ViewInput] = None,
                     support_radius: Optional[float] = None,
-                    coverage_fill: bool = True,  # [Part 4] sole path (param kept for call-site compat; value ignored)
                     interior_map: Optional[np.ndarray] = None,
                     # [Commit D/F17+F24] tracked-lane inputs (fresh builds
                     # leave both None -> bit-identical legacy behaviour):
@@ -120,7 +119,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       activity) or False for the old coupling ablation.
     * ``frame_source`` -- "anchors" (default) or "objectness".
     * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
-    * ``descriptor_version`` -- "v1" only (58/60/33/29).  The compact
+    * ``descriptor_version`` -- "v1" only (58/61/33/29).  The compact
       v2 descriptor, its fg_mask/typed_structure gating and the
       FgMaskAbstain candidate gate were deleted in Part 3 (superseded
       by the atoms v3 basis); other values raise fail-closed.
@@ -129,10 +128,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       bit-identical.  The tracked lane pins this to the enrollment
       scale so region-gated rebuilds pool descriptors at the same
       scale as enrollment instead of the region-shrunk extent scale.
-    * ``coverage_fill`` -- [Build Z5 opt-in] when True, the grid-site
-      phase may pick from ALL candidates (not only the top-activity
-      ``GRID_MAX_NODES`` pool), so low-texture interior regions get
-      their nearest candidates instead of only high-contrast peaks.
+    * [Commit G2/F29] ``coverage_fill`` parameter removed: the
+      grid-site phase always picks from ALL candidates (the former
+      top-activity pool restriction is gone; sole path since Part 4).
     """
     if pool_mode not in ("point", "area"):
         raise ValueError("unknown pool_mode %r" % (pool_mode,))
@@ -845,7 +843,7 @@ def build_foveated_place_map(path: str, *, view_id: str, object_id: str,
 
 ```
 
-### `channels_placemap/placemap_frame.py:1-440`
+### `channels_placemap/placemap_frame.py:1-422`
 
 ```python
 """Object frame + anchor selection for the place map (extracted Step 3).
@@ -865,9 +863,11 @@ import numpy as np
 import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
-from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _rgb01, _illuminant_valid_mask, _uniform_border_stats, _border_inlier_frac, _border_mask
+from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
+from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _rgb01, _illuminant_valid_mask, _uniform_border_stats, _border_inlier_frac, _border_mask
 from channels_placemap.placemap_readouts import _sample
+#: [Commit G2/F31] public in_region lives in geometry.py (alias kept)
+from channels_placemap.geometry import in_region as _in_region
 
 
 def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
@@ -1125,26 +1125,6 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
         own_w = 0.5 + 0.5 * own
         base = 0.75 * base + 0.25 * own_w
     return float(np.clip(base, 0.0, 1.0))
-
-
-def _in_region(pts: np.ndarray, region: Optional[Sequence[float]]) -> np.ndarray:
-    """Boolean mask of points inside ``region=(cx, cy, extent)``.
-
-    The fovea region is the disk of radius ``extent / 2`` around (cx, cy);
-    ``None`` keeps every point.  Works for an (N, 2) array or an empty one.
-    """
-    arr = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
-    if region is None:
-        return np.ones(len(arr), dtype=bool)
-    if len(region) != 3:
-        raise ValueError("region must be (cx, cy, extent), got %r" % (region,))
-    cx, cy, ext = float(region[0]), float(region[1]), float(region[2])
-    if not (math.isfinite(cx) and math.isfinite(cy)
-            and math.isfinite(ext) and ext > 0.0):
-        raise ValueError("region must be finite with extent > 0")
-    if not len(arr):
-        return np.zeros(0, dtype=bool)
-    return np.hypot(arr[:, 0] - cx, arr[:, 1] - cy) <= 0.5 * ext
 
 
 def object_frame(points: np.ndarray,

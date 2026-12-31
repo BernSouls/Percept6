@@ -1,4 +1,4 @@
-### `scripts/pc_eval_video.py:1-1008`
+### `scripts/pc_eval_video.py:1-1007`
 
 ```python
 """Build T: real-sequence end-to-end driver for p6ext Stage1Runner.
@@ -666,7 +666,7 @@ def compute_step_depths(pm_prev, pos_prev, pos_next, R_prev, R_next,
     return out, diag
 
 
-def enroll(frames, tag, tmp_root, *, coverage_fill=True):  # [Part 4] sole path
+def enroll(frames, tag, tmp_root):  # [Commit G2/F29] coverage_fill param removed (sole path)
     """Stored object from frame 0 (no depth lift: observable_z False)."""
     d = Path(tmp_root) / tag
     d.mkdir(parents=True, exist_ok=True)
@@ -674,8 +674,7 @@ def enroll(frames, tag, tmp_root, *, coverage_fill=True):  # [Part 4] sole path
     Image.fromarray(frames[0]).save(p0)
     view = frontend.load_view(str(p0))
     pm0 = build_place_map(str(p0), view_id="stored:0", object_id=tag,
-                          descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
-                          coverage_fill=bool(coverage_fill))
+                          descriptor_version="v1", view_input=view)  # [Part 3] was "v2"
     geoms0 = build_channel_geometries(pm0, str(p0), view_fields=view.fields)
     stored = StoredObject(tag, (ViewGraph(pm0, geoms0),))
     return stored, view
@@ -1600,7 +1599,7 @@ class MemoryAttention:
         return cand.anchors[ps.cand_idx[sel]], pair_cos[sel]
 ```
 
-### `channels_placemap/continuity.py:379-995` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:349-965` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: 69eb81cb7c13e468ea2a1f163bbe59a6f9594134  (commit date 2026-12-31)
+HEAD: 168efea2897fea5546234223301eca000d3eec09  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -342,10 +342,10 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 306: `ext:enclosure/interior_field.py:interior_field_for`
 - block 307: `ext:enclosure/interior_field.py:interior_weighted_sample`
 - block 308: `caller:orchestrator/runner.py:18`
-- block 309: `caller:orchestrator/runner.py:184`
-- block 310: `caller:orchestrator/runner.py:547`
+- block 309: `caller:orchestrator/runner.py:183`
+- block 310: `caller:orchestrator/runner.py:545`
 - block 311: `caller:scripts/inspect_channels.py:1`
-- block 312: `caller:scripts/inspect_channels.py:279`
+- block 312: `caller:scripts/inspect_channels.py:277`
 - block 313: `caller:scripts/make_xray_z8b.py:383`
 - block 314: `caller:scripts/pc_eval_build_f.py:200`
 - block 315: `caller:scripts/pc_eval_build_f.py:239`
@@ -354,17 +354,17 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 318: `caller:scripts/pc_eval_build_i.py:557`
 - block 319: `caller:scripts/pc_eval_video.py:381`
 - block 320: `caller:scripts/pc_eval_video.py:658`
-- block 321: `caller:channels_placemap/continuity.py:369`
+- block 321: `caller:channels_placemap/continuity.py:339`
 - block 322: `caller:channels_placemap/placemap.py:1`
 - block 323: `caller:channels_placemap/placemap.py:71`
-- block 324: `caller:channels_placemap/placemap.py:149`
+- block 324: `caller:channels_placemap/placemap.py:147`
 - block 325: `caller:channels_placemap/placemap_frame.py:5`
-- block 326: `caller:channels_placemap/placemap_frame.py:41`
-- block 327: `caller:channels_placemap/placemap_frame.py:326`
-- block 328: `caller:channels_placemap/placemap_readouts.py:95`
-- block 329: `caller:channels_placemap/placemap_v2_precompute.py:60`
+- block 326: `caller:channels_placemap/placemap_frame.py:43`
+- block 327: `caller:channels_placemap/placemap_frame.py:308`
+- block 328: `caller:channels_placemap/placemap_readouts.py:97`
+- block 329: `caller:channels_placemap/placemap_v2_precompute.py:61`
 - block 330: `caller:channels_placemap/placemap_v2_precompute.py:202`
-- block 331: `caller:channels_placemap/placemap_v2_precompute.py:292`
+- block 331: `caller:channels_placemap/placemap_v2_precompute.py:287`
 - block 332: `caller:consensus/consensus.py:1`
 - block 333: `caller:consensus/consensus.py:70`
 - block 334: `caller:consensus/consensus.py:106`

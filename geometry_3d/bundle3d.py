@@ -470,7 +470,7 @@ def fuse_chained_points(observations):
             continue
         try:
             pt = np.asarray(o.point_ref, dtype=float)
-        except Exception:
+        except (AttributeError, TypeError, ValueError):
             continue
         if pt.shape != (3,) or not np.isfinite(pt).all():
             continue
@@ -485,7 +485,8 @@ def fuse_chained_points(observations):
                 continue
             np.linalg.cholesky(cov)  # PD gate
             pd.append((o, pt, cov))
-        except Exception:
+        except (AttributeError, TypeError, ValueError,
+                np.linalg.LinAlgError):
             continue
     if pd:
         lsum = np.zeros((3, 3))

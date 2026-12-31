@@ -67,7 +67,7 @@
 ## Pin Tests & Standalone Audit Checklist
 
 ```bash
-.venv/bin/python -m pytest tests/test_phaseD_inspect_channels.py tests/test_wiring_contracts.py -q
+.venv/bin/python -m pytest tests/test_inspect_channels_truth.py tests/test_wiring_contracts.py -q
 ```
 
 Check:

@@ -937,7 +937,7 @@ V2_SNR_ABSTAIN = 0.20          # confidence below this abstains chroma
 V2_VALID_FRAC_MIN = 0.50       # usable-pixel fraction below this abstains
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:443-596` — def `_view_precompute`
+### `channels_placemap/placemap_v2_precompute.py:438-591` — def `_view_precompute`
 
 ```python
 def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
@@ -1070,10 +1070,10 @@ def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
     jxx = gx_lg * gx_lg + gx_o1 * gx_o1 + gx_o2 * gx_o2
     jyy = gy_lg * gy_lg + gy_o1 * gy_o1 + gy_o2 * gy_o2
     jxy = gx_lg * gy_lg + gx_o1 * gy_o1 + gx_o2 * gy_o2
-    disc = np.sqrt(np.maximum((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+    #: [Commit G2/F33] shared Di Zenzo tail (elementwise identical)
+    _tr_t, disc, _coh_t, ang0 = structure_tensor_stats(jxx, jyy, jxy)
     lam_max = 0.5 * (jxx + jyy + disc)
     mag = np.sqrt(np.maximum(lam_max, 0.0))
-    ang0 = 0.5 * np.arctan2(2.0 * jxy, jxx - jyy)
     log_struct = np.where(valid, log_raw, log_lum_s)
     gy_raw, gx_raw = _grad2_full(log_struct)
     gx_raw = np.where(valid_grad, gx_raw, 0.0)

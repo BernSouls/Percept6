@@ -1,5 +1,3 @@
-                # bin forever.  Pinned pair only as no-extrinsic
-                # fallback.
                 _Rcur = getattr(self, "_cur_R", None)
                 _tcur = getattr(self, "_cur_t", None)
                 _Rr = np.array(centry["R_ref"], float)
@@ -746,7 +744,7 @@
             del lst[:-4]
 ```
 
-### `orchestrator/runner.py:180-242` — def `build_tracked_map`
+### `orchestrator/runner.py:180-240` — def `build_tracked_map`
 
 ```python
 def build_tracked_map(prev_graph: Any, image: np.ndarray,
@@ -757,7 +755,6 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       region: Optional[Sequence[float]] = None,
                       support_radius: Optional[float] = None,
                       live_ids: Any = None,
-                      coverage_fill: bool = True,  # [Part 4] sole path
                       interior_map: Optional[np.ndarray] = None,
                       ego_sim: Any = None,
                       prev_pm: Any = None,
@@ -799,7 +796,6 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
             descriptor_version=descriptor_version,
             view_input=view_input,
             region=region, support_radius=support_radius,
-            coverage_fill=bool(coverage_fill),
             interior_map=interior_map,
             prev_uniform_border=_prev_uniform,
             frame_prior=_frame_prior)

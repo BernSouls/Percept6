@@ -207,7 +207,8 @@
     "scripts/pc_eval_build_i.py",
     "scripts/pc_eval_build_k.py",
     "scripts/pc_eval_build_m.py",
-    "scripts/pc_eval_video.py"
+    "scripts/pc_eval_video.py",
+    "docs/tensor_frame_eval_harness.py"
    ],
    "slices": []
   }

@@ -103,7 +103,7 @@ def run(tag):
     gt = _gt_masks(tag, frames[0].shape[:2]) if MODE == 'pro' else {}
     gt_ts = sorted(gt)
     tmp = tempfile.mkdtemp(prefix=f'z95_trace_{MODE}_{tag}_')
-    stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
+    stored, view0 = PEV.enroll(frames, tag, tmp, )
     from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,

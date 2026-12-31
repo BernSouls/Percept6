@@ -1,15 +1,15 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: 69eb81cb7c13e468ea2a1f163bbe59a6f9594134  (commit date 2026-12-31)
+HEAD: 168efea2897fea5546234223301eca000d3eec09  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `channels_placemap/__init__.py` (0 lines)
-- `channels_placemap/continuity.py` (2092 lines)
-- `channels_placemap/placemap.py` (841 lines)
-- `channels_placemap/placemap_frame.py` (440 lines)
-- `channels_placemap/placemap_readouts.py` (1624 lines)
-- `channels_placemap/placemap_v2_precompute.py` (598 lines)
+- `channels_placemap/continuity.py` (2069 lines)
+- `channels_placemap/placemap.py` (839 lines)
+- `channels_placemap/placemap_frame.py` (422 lines)
+- `channels_placemap/placemap_readouts.py` (1629 lines)
+- `channels_placemap/placemap_v2_precompute.py` (593 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -35,65 +35,63 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 17: `ext:contracts/contracts.py:READOUT_DIMS`
 - block 18: `ext:contracts/contracts.py:READOUT_SCALES`
 - block 19: `ext:contracts/contracts.py:READOUT_TEMPERATURE`
-- block 20: `ext:fixed_features/filters.py:BT709_Y`
-- block 21: `ext:fixed_features/filters.py:M_srgb_to_xyz`
-- block 22: `ext:fixed_features/filters.py:compute_opponent_retinex`
-- block 23: `ext:fixed_features/filters.py:linear_grey`
-- block 24: `ext:fixed_features/filters.py:srgb_to_linear`
-- block 25: `ext:fixed_features/frontend.py:load_view`
-- block 26: `caller:orchestrator/runner.py:12`
-- block 27: `caller:orchestrator/runner.py:155`
-- block 28: `caller:orchestrator/runner.py:184`
-- block 29: `caller:scripts/inspect_channels.py:1`
-- block 30: `caller:scripts/inspect_channels.py:33`
-- block 31: `caller:scripts/inspect_channels.py:100`
-- block 32: `caller:scripts/build_atoms_fit.py:44`
-- block 33: `caller:scripts/build_atoms_fit.py:164`
-- block 34: `caller:scripts/eval_figure_iou.py:54`
-- block 35: `caller:scripts/eval_figure_iou.py:124`
-- block 36: `caller:scripts/make_xray_z8b.py:21`
-- block 37: `caller:scripts/make_xray_z8b.py:399`
-- block 38: `caller:scripts/pc_eval_build_f.py:46`
-- block 39: `caller:scripts/pc_eval_build_f.py:201`
-- block 40: `caller:scripts/pc_eval_build_f.py:240`
-- block 41: `caller:scripts/pc_eval_build_h.py:43`
-- block 42: `caller:scripts/pc_eval_build_h.py:231`
-- block 43: `caller:scripts/pc_eval_build_h.py:275`
-- block 44: `caller:scripts/pc_eval_build_i.py:45`
-- block 45: `caller:scripts/pc_eval_build_i.py:558`
-- block 46: `caller:scripts/pc_eval_video.py:41`
-- block 47: `caller:scripts/pc_eval_video.py:382`
-- block 48: `caller:scripts/pc_eval_video.py:532`
-- block 49: `caller:consensus/consensus.py:9`
-- block 50: `caller:consensus/consensus.py:68`
-- block 51: `caller:consensus/consensus.py:661`
-- block 52: `caller:diagnostics_eval/evaluation.py:22`
-- block 53: `caller:diagnostics_eval/evaluation.py:425`
-- block 54: `caller:figure/figure.py:90`
-- block 55: `caller:figure/figure.py:818`
-- block 56: `caller:figure/figure.py:886`
-- block 57: `caller:learned_atoms/v3_basis.py:1`
-- block 58: `caller:learned_atoms/v3_basis.py:387`
-- block 59: `caller:learned_atoms/v3_basis.py:417`
-- block 60: `caller:motion_ego_rigidity/tracking_view.py:100`
-- block 61: `caller:motion_ego_rigidity/tracking_view.py:293`
-- block 62: `caller:similarity_scoring/correspondence.py:15`
-- block 63: `caller:similarity_scoring/correspondence.py:274`
-- block 64: `caller:similarity_scoring/correspondence.py:557`
-- block 65: `caller:similarity_scoring/correspondence_assign.py:7`
-- block 66: `caller:similarity_scoring/correspondence_proposals.py:7`
-- block 67: `caller:similarity_scoring/correspondence_proposals.py:211`
-- block 68: `caller:similarity_scoring/correspondence_refine.py:6`
-- block 69: `caller:similarity_scoring/correspondence_refine.py:368`
+- block 20: `ext:contracts/contracts.py:STRUCTURE_SYM_SLOTS`
+- block 21: `ext:fixed_features/filters.py:BT709_Y`
+- block 22: `ext:fixed_features/filters.py:M_srgb_to_xyz`
+- block 23: `ext:fixed_features/filters.py:compute_opponent_retinex`
+- block 24: `ext:fixed_features/filters.py:linear_grey`
+- block 25: `ext:fixed_features/filters.py:srgb_to_linear`
+- block 26: `ext:fixed_features/frontend.py:load_view`
+- block 27: `caller:orchestrator/runner.py:12`
+- block 28: `caller:orchestrator/runner.py:155`
+- block 29: `caller:orchestrator/runner.py:192`
+- block 30: `caller:scripts/inspect_channels.py:1`
+- block 31: `caller:scripts/inspect_channels.py:33`
+- block 32: `caller:scripts/inspect_channels.py:100`
+- block 33: `caller:scripts/build_atoms_fit.py:44`
+- block 34: `caller:scripts/build_atoms_fit.py:164`
+- block 35: `caller:scripts/eval_figure_iou.py:54`
+- block 36: `caller:scripts/eval_figure_iou.py:124`
+- block 37: `caller:scripts/make_xray_z8b.py:21`
+- block 38: `caller:scripts/make_xray_z8b.py:399`
+- block 39: `caller:scripts/pc_eval_build_f.py:46`
+- block 40: `caller:scripts/pc_eval_build_f.py:201`
+- block 41: `caller:scripts/pc_eval_build_f.py:240`
+- block 42: `caller:scripts/pc_eval_build_h.py:43`
+- block 43: `caller:scripts/pc_eval_build_h.py:231`
+- block 44: `caller:scripts/pc_eval_build_h.py:275`
+- block 45: `caller:scripts/pc_eval_build_i.py:45`
+- block 46: `caller:scripts/pc_eval_build_i.py:558`
+- block 47: `caller:scripts/pc_eval_video.py:41`
+- block 48: `caller:scripts/pc_eval_video.py:382`
+- block 49: `caller:scripts/pc_eval_video.py:532`
+- block 50: `caller:consensus/consensus.py:9`
+- block 51: `caller:consensus/consensus.py:68`
+- block 52: `caller:consensus/consensus.py:661`
+- block 53: `caller:diagnostics_eval/evaluation.py:22`
+- block 54: `caller:diagnostics_eval/evaluation.py:425`
+- block 55: `caller:docs/tensor_frame_eval_harness.py:1`
+- block 56: `caller:figure/figure.py:90`
+- block 57: `caller:figure/figure.py:818`
+- block 58: `caller:figure/figure.py:886`
+- block 59: `caller:learned_atoms/v3_basis.py:1`
+- block 60: `caller:learned_atoms/v3_basis.py:387`
+- block 61: `caller:learned_atoms/v3_basis.py:417`
+- block 62: `caller:motion_ego_rigidity/tracking_view.py:100`
+- block 63: `caller:motion_ego_rigidity/tracking_view.py:293`
+- block 64: `caller:similarity_scoring/correspondence.py:15`
+- block 65: `caller:similarity_scoring/correspondence.py:737`
+- block 66: `caller:similarity_scoring/correspondence_assign.py:7`
+- block 67: `caller:similarity_scoring/correspondence_proposals.py:7`
+- block 68: `caller:similarity_scoring/correspondence_proposals.py:211`
+- block 69: `caller:similarity_scoring/correspondence_refine.py:6`
 - block 70: `caller:similarity_scoring/correspondence_score.py:6`
 - block 71: `caller:similarity_scoring/correspondence_score.py:106`
 - block 72: `caller:similarity_scoring/correspondence_score.py:211`
 - block 73: `caller:similarity_scoring/recognition.py:1`
 - block 74: `caller:similarity_scoring/recognition.py:41`
-- block 75: `caller:similarity_scoring/retrieval.py:19`
-- block 76: `caller:similarity_scoring/retrieval.py:99`
-- block 77: `caller:similarity_scoring/retrieval.py:302`
-- block 78: `__PINS__`
+- block 75: `caller:similarity_scoring/retrieval.py:347`
+- block 76: `__PINS__`
 
 ### `channels_placemap/__init__.py:1-0`
 
@@ -101,7 +99,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `channels_placemap/continuity.py:1-2092`
+### `channels_placemap/continuity.py:1-2069`
 
 ```python
 """[M70 / Item 3] Four channel continuity graphs over identical Place IDs.
@@ -137,7 +135,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 import fixed_features.frontend as frontend
-from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, PlaceReadouts
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, STRUCTURE_SYM_SLOTS, ChannelGeometry, GeometryEdge, PlaceMap, PlaceReadouts
+#: [Commit G2/F31] shared public geometry helpers (bodies live in
+#: channels_placemap/geometry.py; private aliases kept for callers/tests)
+from channels_placemap.geometry import normed_readouts as _normed
+from channels_placemap.geometry import structure_tensor_stats
+from channels_placemap.geometry import wrap_angle as _wrap
+from channels_placemap.geometry import wrap_signed_pi as _wrap_signed_pi
 
 #: [Commit F/F9] joint-valid agreement coverage floor: a pair whose
 #: jointly-valid feature dims fall below BOTH the absolute count
@@ -251,12 +255,12 @@ KIND_FAMILY: Dict[str, str] = {
 #: [v2 / section 4.4] SOFT typed edge-kind compatibility in [0, 1].
 #: Same kind = 1.0; same family = 0.8 (two ways of expressing one physical
 #: relation); cross-family affinities are fixed PHYSICAL-GEOMETRY grades
-#: (never a learned classifier): contour<->vertex 0.4, contour<->axis 0.5,
+#: (never a learned classifier): contour<->vertex 0.4,
 #: uniform<->step 0.1, planar<->discontinuity 0.15, layout<->mirror 0.6,
 #: and 0.0 for the remaining physically unrelated pairs.
 KIND_SOFT_SAME_FAMILY: float = 0.8
 _FAMILY_AFFINITY: Dict[Tuple[str, str], float] = {
-    ("contour", "vertex"): 0.4, ("contour", "axis"): 0.5,
+    ("contour", "vertex"): 0.4,
     ("contour", "occlusion"): 0.6, ("contour", "ownership"): 0.5,
     ("occlusion", "vertex"): 0.5, ("occlusion", "ownership"): 0.6,
     ("uniform", "step"): 0.1, ("planar", "discontinuity"): 0.15,
@@ -293,20 +297,10 @@ EVAL_CHANNELS: Tuple[str, ...] = ("BOUNDARY", "COLOUR", "SURFACE")
 STEP_PERCENTILE: float = 75.0
 
 
-def _wrap(a: float) -> float:
-    return a % TWO_PI
-
-
 def _axial_diff(a: float, b: float) -> float:
     """Axial (mod pi) distance between two orientations, in [0, pi/2]."""
     d = abs(a - b) % math.pi
     return min(d, math.pi - d)
-
-
-def _wrap_signed_pi(a: float, b: float) -> float:
-    """Signed (b - a) folded to (-pi, pi]."""
-    return (b - a + math.pi) % TWO_PI - math.pi
-
 
 
 def _pooled_tensor_coherence(gx_l, gy_l, gx_o1, gy_o1, gx_o2, gy_o2,
@@ -352,35 +346,9 @@ def _pooled_tensor_coherence(gx_l, gy_l, gx_o1, gy_o1, gx_o2, gy_o2,
     mean_e = tr / max(int(m.sum()), 1)
     if mean_e < F25_TENSOR_E_MIN:
         return 0.0, 0.0, float(mean_e)
-    disc = math.sqrt(max((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
-    coh = float(min(max(disc / tr, 0.0), 1.0))
-    ang = 0.5 * math.atan2(2.0 * jxy, jxx - jyy)
+    #: [Commit G2/F33] shared Di Zenzo tail (identical expressions)
+    _tr2, _disc, coh, ang = structure_tensor_stats(jxx, jyy, jxy)
     return float((ang + math.pi / 2.0) % math.pi), coh, float(mean_e)
-
-
-def _normed(readouts: Sequence[PlaceReadouts], channel: str,
-            descriptor_version: Optional[str] = None) -> np.ndarray:
-    """[AUDIT 2] FIXED physical-scale normalization: division by
-    contracts.READOUT_SCALES only.  NO per-view mean/std subtraction -- each
-    view's own centering erases absolute colour/texture identity across
-    images (red vs green becomes "both average") and would make cross-image
-    readout vectors incomparable.  The same units apply to every view/object,
-    so absolute L*, a*, b*, roughness, contrast and curvature survive.
-
-    [Build F] descriptor version is detected from the readout dims; v1 and
-    v2 have separate FIT-only scale tables (never shared across versions).
-    """
-    import contracts.contracts as CT
-    version = (descriptor_version if descriptor_version is not None
-               else CT.descriptor_version_of_readouts(readouts))
-    mat = np.asarray([getattr(r, channel.lower()) for r in readouts],
-                     dtype=np.float64)
-    #: [Part 2C-IND] _normed keeps the FULL schema width (downstream
-    #: vsim/profile validation needs the schema dims); feature
-    #: slicing happens at the DISTANCE consumers, which must run
-    #: over contracts.feature_dims(channel, version) only.
-    return mat / np.asarray(CT.readout_scales_for(version)[channel],
-                            dtype=np.float64)
 
 
 def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0,
@@ -1828,9 +1796,12 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
     #: reflection rather than staying slotwise invariant, so they
     #: abstain from the symmetry gate (they still enter _agr).
     _sym_va = _sym_vb = None
-    if z_str.shape[1] in (7, 29):
-        a3 = z_str[i][[0, 3, 4]]
-        b3 = z_str[j][[0, 3, 4]]
+    #: [Commit G2/F29] the width-7 legacy STRUCTURE layout is gone
+    #: (contracts enforce 29); other widths keep the full-vector path.
+    if z_str.shape[1] == 29:
+        _sym_slots = list(STRUCTURE_SYM_SLOTS)
+        a3 = z_str[i][_sym_slots]
+        b3 = z_str[j][_sym_slots]
         if valid_rows is not None:
             #: [Remediation R4] the reflection-invariant slots must
             #: be JOINTLY VALID: a <3-landmark place abstains on
@@ -1838,29 +1809,15 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
             #: must not score sym=1.0 (bilateral gate) on it.
             _vr = np.asarray(valid_rows, dtype=bool)
             if _vr.ndim == 2 and _vr.shape[1] > 4:
-                _sym_va = _vr[i][[0, 3, 4]]
-                _sym_vb = _vr[j][[0, 3, 4]]
+                _sym_va = _vr[i][_sym_slots]
+                _sym_vb = _vr[j][_sym_slots]
     else:
         a3, b3 = z_str[i], z_str[j]
     sym = dim_agreement(a3, b3, _t, kernel_mode,
                         valid_a=_sym_va, valid_b=_sym_vb)
-    #: [Build F3 / #7] STRUCTURE v2 (24-dim canonical layout histograms):
-    #: reflection across `mirror_alpha` sends the canonical frame angle of
-    #: the mirrored partner to the CONTINUOUS mirror-reverse of the
-    #: sector index within each ring band.  Sector bins are CENTERED at
-    #: ``s * 45deg`` (placemap layout histograms), so the mirror maps a
-    #: direction at angle ``theta`` to ``2*alpha - theta`` and the bin
-    #: centered at ``s*45deg`` to the bin centered at ``-s*45deg``:
-    #: ``s -> (-s) mod 8 == (8 - s) % 8`` (0<->0, 1<->7, 2<->6, 3<->5,
-    #: 4<->4), NOT ``7 - s`` (that would be the reflection of bin EDGES).
-    #: The angle gate below already requires thetas to be mirrored, so the
-    #: shape gate is also evaluated on the sector-reflected partner vector.
-    if z_str.shape[1] == 24:
-        b_arr = np.asarray(z_str[j], dtype=np.float64).reshape(3, 8)
-        b_mirror = b_arr[:, (-np.arange(8)) % 8].reshape(-1)
-        sym_rev = dim_agreement(np.asarray(z_str[i], dtype=np.float64),
-                                b_mirror, _t, kernel_mode)
-        sym = max(sym, sym_rev)
+    #: [Commit G2/F29] the width-24 v2 mirror-reverse shape gate was
+    #: deleted: the v2 descriptor is gone and contracts enforce the
+    #: 29-wide v1 STRUCTURE layout.
     mirror_err = abs((float(thetas[i]) + float(thetas[j])
                       - 2.0 * float(mirror_alpha) + math.pi) % TWO_PI - math.pi)
     #: [Build A3] rotation-invariant relative cues stored on every edge:
@@ -1945,13 +1902,16 @@ def edge_overlap_diagnostics(geoms: Dict[str, ChannelGeometry]
 # ------------------------------------------------------- cross-view gate
 
 def place_channel_scores(pm_a: PlaceMap, i: int, pm_b: PlaceMap, j: int,
-                         kernel_mode: str = KERNEL_MODE
+                         kernel_mode: str = KERNEL_MODE,
+                         normed_a: Optional[Dict[str, np.ndarray]] = None,
+                         normed_b: Optional[Dict[str, np.ndarray]] = None
                          ) -> Dict[str, float]:
     """Per-channel standardized readout similarity for one cross-view pair.
 
-    [Finding L] ``_normed`` is memoized (NORMED_CACHE), so the full
-    n x dim matrices are divided once per (readouts, channel), not per
-    pair.
+    [Commit G2/F32] callers scoring many pairs (cross_view_discrimination)
+    pass precomputed ``normed_a``/``normed_b`` matrices (one ``_normed``
+    per (readouts, channel)) instead of re-dividing per pair; the values
+    are identical either way (``_normed`` is a pure function).
     """
     # [Audit] CT was used below without any import in this function
     # (NameError on every call); mirror the local imports at _normed.
@@ -1960,8 +1920,12 @@ def place_channel_scores(pm_a: PlaceMap, i: int, pm_b: PlaceMap, j: int,
     if CT.descriptor_version_of_readouts(pm_b.readouts) != version:
         raise ValueError("descriptor version mismatch between views")
     temps = CT.readout_temperature_for(version)
-    za = {ch: _normed(pm_a.readouts, ch, version)[i] for ch in CHANNELS}
-    zb = {ch: _normed(pm_b.readouts, ch, version)[j] for ch in CHANNELS}
+    if normed_a is not None and normed_b is not None:
+        za = {ch: normed_a[ch][i] for ch in CHANNELS}
+        zb = {ch: normed_b[ch][j] for ch in CHANNELS}
+    else:
+        za = {ch: _normed(pm_a.readouts, ch, version)[i] for ch in CHANNELS}
+        zb = {ch: _normed(pm_b.readouts, ch, version)[j] for ch in CHANNELS}
     out: Dict[str, float] = {}
     for ch in CHANNELS:
         #: [1B.1] feature-dim slicing (dim_agreement itself does not
@@ -1993,8 +1957,19 @@ def cross_view_discrimination(pm_a: PlaceMap, pm_b: PlaceMap, *,
     random score.
     """
 
+    #: [Commit G2/F32] normalize once per (readouts, channel) for the
+    #: whole sweep (was: per-pair re-division inside place_channel_scores;
+    #: identical values -- _normed is pure).
+    import contracts.contracts as _CT
+    _ver = _CT.descriptor_version_of_readouts(pm_a.readouts)
+    if _CT.descriptor_version_of_readouts(pm_b.readouts) != _ver:
+        raise ValueError("descriptor version mismatch between views")
+    _za_all = {ch: _normed(pm_a.readouts, ch, _ver) for ch in CHANNELS}
+    _zb_all = {ch: _normed(pm_b.readouts, ch, _ver) for ch in CHANNELS}
+
     def _eval(i: int, j: int) -> float:
-        s = place_channel_scores(pm_a, int(i), pm_b, j)
+        s = place_channel_scores(pm_a, int(i), pm_b, j,
+                                 normed_a=_za_all, normed_b=_zb_all)
         return float(np.mean([s[ch] for ch in EVAL_CHANNELS]))
 
     rng = np.random.default_rng(seed)

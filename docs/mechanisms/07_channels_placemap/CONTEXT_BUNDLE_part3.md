@@ -1,4 +1,4 @@
-### `channels_placemap/placemap_readouts.py:1-1624`
+### `channels_placemap/placemap_readouts.py:1-1629`
 
 ```python
 """Per-place channel readouts for the place map (extracted Step 3).
@@ -17,8 +17,10 @@ import numpy as np
 import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
-from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
+from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
 from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, _snr_valid_mask
+#: [Commit G2/F33] shared Di Zenzo tail (channels_placemap/geometry.py)
+from channels_placemap.geometry import structure_tensor_stats
 
 def _family(class_name: str) -> str:
     return _FAMILY_BY_CLASS.get(str(class_name).upper(), "sample")
@@ -170,8 +172,8 @@ def _polarity_and_coherence(gx, gy, x, y, half_win):
     tr = l11 + l22
     if tr <= 1e-12:
         return None, 0.0
-    disc = math.sqrt(max((l11 - l22) ** 2 + 4.0 * l12 * l12, 0.0))
-    coherence = float(min(max(disc / tr, 0.0), 1.0))
+    #: [Commit G2/F33] shared Di Zenzo tail (identical expressions)
+    _tr2, _disc, coherence, _ang = structure_tensor_stats(l11, l22, l12)
     if mx == 0.0 and my == 0.0:
         return None, coherence
     return math.atan2(my, mx) % TWO_PI, coherence
@@ -182,7 +184,7 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
                     coherence: Any = None) -> float:
     """The Place's DIRECTED frame axis, canonical [0, 2*pi).
 
-    [AUDIT 3] Near the object centroid (r_norm < RADIAL_R_NORM_MAX) the
+    [AUDIT 3] Near the object centroid (small r_norm) the
     outward radial is a short lever -- atan2(dy, dx) flips under sub-support
     translation.  There gradient POLARITY wins when the local structure
     coherence clears POLARITY_COHERENCE_MIN; low coherence falls back to the
@@ -469,7 +471,8 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
             jxx = _o1x * _o1x + _o2x * _o2x
             jyy = _o1y * _o1y + _o2y * _o2y
             jxy = _o1x * _o1y + _o2x * _o2y
-            disc = np.sqrt(np.maximum((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+            #: [Commit G2/F33] shared Di Zenzo tail (elementwise identical)
+            _tr_c, disc, _coh_c, _ang_c = structure_tensor_stats(jxx, jyy, jxy)
             mag_c = np.sqrt(np.maximum(0.5 * (jxx + jyy + disc), 0.0))
             e_chr = (float(np.sum(mag_c * mag_c))
                      / max(int(cmask.sum()), 1))
@@ -479,7 +482,7 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
             #: full unit histogram before this gate.
             if tot_c / max(int(cmask.sum()), 1) >= F9_CHROMA_HIST_MEAN_MIN:
                 _valid19[0:8] = True
-                ang_c = (0.5 * np.arctan2(2.0 * jxy, jxx - jyy) - float(phi)) % math.pi
+                ang_c = (_ang_c - float(phi)) % math.pi
                 idx = np.clip((ang_c / math.pi * 8).astype(np.int64), 0, 7)
                 out[0:8] = np.bincount(idx, weights=mag_c, minlength=8) / tot_c
     if _chroma_ok and logopp_grad is not None:
@@ -579,7 +582,8 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
     # --- normal textural phase --------------------------------------
     jxx_m = float(np.mean(gxm * gxm)); jyy_m = float(np.mean(gym * gym))
     jxy_m = float(np.mean(gxm * gym))
-    th_n = 0.5 * math.atan2(2.0 * jxy_m, jxx_m - jyy_m)
+    #: [Commit G2/F33] shared Di Zenzo tail angle
+    _tr_m, _disc_m, _coh_m, th_n = structure_tensor_stats(jxx_m, jyy_m, jxy_m)
     nx, ny = math.cos(th_n), math.sin(th_n)
     R = max(int(round(r)), 1)
     tt = np.arange(-R, R + 1, dtype=np.float64)
@@ -1170,11 +1174,12 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         structure[6] = np.mean((directions @ radial) ** 2)
     #: [Part 4 extended] STRUCTURE module appended at slot 7 (tangent
     #: hist 3x4 + opponent contour hists 4+4 + annulus valid/energy).
-    _sxl = loc if len(loc_all) else loc_all
+    #: [Commit G2/F29] cryptic _sxl alias renamed _sx_pts (same object)
+    _sx_pts = loc if len(loc_all) else loc_all
     _sx_out, _sx_valid = _structure_extended(
-        _sxl,
-        (np.linalg.norm(_sxl - np.array([x0, y0]), axis=1)
-         if len(_sxl) else np.zeros(0)),
+        _sx_pts,
+        (np.linalg.norm(_sx_pts - np.array([x0, y0]), axis=1)
+         if len(_sx_pts) else np.zeros(0)),
         x0, y0, support_r, phi, gx, gy, chroma_grad, grad_mag,
         #: [Commit B/F14] per-place energy scale (was view extent)
         _pm_scale, grey.shape,
@@ -1615,8 +1620,8 @@ def _pooled_chroma_orientation(chroma_grad, xs, ys, valid_col=None
     jxx = float((ax * ax + bx * bx).sum())
     jxy = float((ax * ay + bx * by).sum())
     jyy = float((ay * ay + by * by).sum())
-    tr = jxx + jyy
-    disc = math.sqrt(max(0.0, (jxx - jyy) ** 2 + 4.0 * jxy * jxy))
+    #: [Commit G2/F33] shared Di Zenzo tail (identical expressions)
+    tr, disc, _coh_t, _ang_t = structure_tensor_stats(jxx, jyy, jxy)
     if tr <= 1e-12 or disc <= 1e-12:
         return (0.0, 0.0, 0.0)
     #: the dense-bank convention is EDGE-TANGENT aligned (verified
@@ -1628,7 +1633,7 @@ def _pooled_chroma_orientation(chroma_grad, xs, ys, valid_col=None
 
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:1-598`
+### `channels_placemap/placemap_v2_precompute.py:1-593`
 
 ```python
 """v2 precompute planes for the place map (extracted Step 3).
@@ -1648,6 +1653,8 @@ import numpy as np
 import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
+#: [Commit G2/F33] shared Di Zenzo tail (channels_placemap/geometry.py)
+from channels_placemap.geometry import structure_tensor_stats
 
 TWO_PI = 2.0 * math.pi
 
@@ -1690,10 +1697,9 @@ STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 29
 #: gaussian sigma for the grey used by gradients/Hessians, as a fraction of
 #: the patch support (1/8 -> true contour curvature, not 1-px noise).
 SMOOTH_SIGMA_FRAC: float = 1.0 / 8.0
-#: directed-frame upgrade: below this object-centered radius the radial axis
-#: is a short lever (unstable across views); use gradient polarity when the
-#: local structure-tensor coherence clears this floor, else fall back.
-RADIAL_R_NORM_MAX: float = 0.12
+#: [Commit G2/F29] RADIAL_R_NORM_MAX (0.12) deleted: unused since the
+#: Commit D smoothstep blend replaced the hard r_norm gate (the
+#: RADIAL_BLEND_LO/HI band below carries the semantics now).
 POLARITY_COHERENCE_MIN: float = 0.30
 #: [v2.1] smooth frame-angle blend between polarity and radial over this
 #: r_norm band, so moving a Place across 0.12 never flips its patch 180 deg.
@@ -1755,7 +1761,6 @@ FIGURE_PIXEL_MIN_COUNT: int = 3
 #: sites than the continuous area ratio to fill ``want`` Places).
 GRID_SITE_FACTOR: float = 1.08
 GRID_SCALE_INDEX: int = 4
-GRID_MAX_NODES: int = 300
 
 def _uniform_border_stats(L: np.ndarray, A: np.ndarray, B: np.ndarray,
                           valid: np.ndarray = None
@@ -1859,11 +1864,6 @@ def _snr_valid_mask(grey, rgb=None):
     valid = (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX)
     lin = np.stack([g, g, g], axis=-1)
     return valid, lin
-
-
-def _luminance_snr_conf(grey, valid):
-    g = np.maximum(np.asarray(grey, dtype=np.float64), 0.0)
-    return np.where(valid, g / (g + V2_SHADOW_CONF), 0.0)
 
 
 def _rgb01(rgb: np.ndarray) -> np.ndarray:
@@ -2203,10 +2203,10 @@ def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
     jxx = gx_lg * gx_lg + gx_o1 * gx_o1 + gx_o2 * gx_o2
     jyy = gy_lg * gy_lg + gy_o1 * gy_o1 + gy_o2 * gy_o2
     jxy = gx_lg * gy_lg + gx_o1 * gy_o1 + gx_o2 * gy_o2
-    disc = np.sqrt(np.maximum((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+    #: [Commit G2/F33] shared Di Zenzo tail (elementwise identical)
+    _tr_t, disc, _coh_t, ang0 = structure_tensor_stats(jxx, jyy, jxy)
     lam_max = 0.5 * (jxx + jyy + disc)
     mag = np.sqrt(np.maximum(lam_max, 0.0))
-    ang0 = 0.5 * np.arctan2(2.0 * jxy, jxx - jyy)
     log_struct = np.where(valid, log_raw, log_lum_s)
     gy_raw, gx_raw = _grad2_full(log_struct)
     gx_raw = np.where(valid_grad, gx_raw, 0.0)
@@ -2244,7 +2244,7 @@ CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__
 COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
 ```
 
-### `contracts/contracts.py:624-670` — class `ChannelGeometry`
+### `contracts/contracts.py:629-675` — class `ChannelGeometry`
 
 ```python
 class ChannelGeometry:

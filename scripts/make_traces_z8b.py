@@ -38,7 +38,7 @@ def run(tag):
     frames = load_frames(PATHS[tag], stride=1, width=128)
     tmax = min(WINDOWS[tag], len(frames))
     tmp = tempfile.mkdtemp(prefix=f'z8af_trace_{tag}_')
-    stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
+    stored, view0 = PEV.enroll(frames, tag, tmp, )
     from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,

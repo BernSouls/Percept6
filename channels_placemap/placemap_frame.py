@@ -15,9 +15,11 @@ import numpy as np
 import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
-from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _rgb01, _illuminant_valid_mask, _uniform_border_stats, _border_inlier_frac, _border_mask
+from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
+from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _rgb01, _illuminant_valid_mask, _uniform_border_stats, _border_inlier_frac, _border_mask
 from channels_placemap.placemap_readouts import _sample
+#: [Commit G2/F31] public in_region lives in geometry.py (alias kept)
+from channels_placemap.geometry import in_region as _in_region
 
 
 def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
@@ -275,26 +277,6 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
         own_w = 0.5 + 0.5 * own
         base = 0.75 * base + 0.25 * own_w
     return float(np.clip(base, 0.0, 1.0))
-
-
-def _in_region(pts: np.ndarray, region: Optional[Sequence[float]]) -> np.ndarray:
-    """Boolean mask of points inside ``region=(cx, cy, extent)``.
-
-    The fovea region is the disk of radius ``extent / 2`` around (cx, cy);
-    ``None`` keeps every point.  Works for an (N, 2) array or an empty one.
-    """
-    arr = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
-    if region is None:
-        return np.ones(len(arr), dtype=bool)
-    if len(region) != 3:
-        raise ValueError("region must be (cx, cy, extent), got %r" % (region,))
-    cx, cy, ext = float(region[0]), float(region[1]), float(region[2])
-    if not (math.isfinite(cx) and math.isfinite(cy)
-            and math.isfinite(ext) and ext > 0.0):
-        raise ValueError("region must be finite with extent > 0")
-    if not len(arr):
-        return np.zeros(0, dtype=bool)
-    return np.hypot(arr[:, 0] - cx, arr[:, 1] - cy) <= 0.5 * ext
 
 
 def object_frame(points: np.ndarray,

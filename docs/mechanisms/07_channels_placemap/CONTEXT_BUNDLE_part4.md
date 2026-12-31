@@ -1,4 +1,4 @@
-### `contracts/contracts.py:570-620` — class `GeometryEdge`
+### `contracts/contracts.py:575-625` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -66,7 +66,7 @@ KERNEL_MODE: str = "per_dim"
 KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
 ```
 
-### `contracts/contracts.py:346-476` — class `Place`
+### `contracts/contracts.py:351-481` — class `Place`
 
 ```python
 class Place:
@@ -202,7 +202,7 @@ class Place:
                                         or (0.0, 0.0)))
 ```
 
-### `contracts/contracts.py:838-948` — class `PlaceMap`
+### `contracts/contracts.py:843-953` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -318,7 +318,7 @@ class PlaceMap:
                    border_uniform=bool(d.get("border_uniform", False)))
 ```
 
-### `contracts/contracts.py:480-566` — class `PlaceReadouts`
+### `contracts/contracts.py:485-571` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -416,7 +416,7 @@ class PlaceReadouts:
 READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
 ```
 
-### `contracts/contracts.py:157-162` — const `READOUT_SCALES`
+### `contracts/contracts.py:162-167` — const `READOUT_SCALES`
 
 ```python
 READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
@@ -427,12 +427,18 @@ READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
 }
 ```
 
-### `contracts/contracts.py:242-244` — const `READOUT_TEMPERATURE`
+### `contracts/contracts.py:247-249` — const `READOUT_TEMPERATURE`
 
 ```python
 READOUT_TEMPERATURE: Dict[str, float] = {
     "BOUNDARY": 0.17905144484792646, "COLOUR": 0.1546289687832384, "SURFACE": 0.2819568149177333, "STRUCTURE": 0.10430189379913782,
 }
+```
+
+### `contracts/contracts.py:91-91` — const `STRUCTURE_SYM_SLOTS`
+
+```python
+STRUCTURE_SYM_SLOTS: Tuple[int, ...] = (0, 3, 4)
 ```
 
 ### `fixed_features/filters.py:205-205` — const `BT709_Y`
@@ -663,18 +669,9 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       descriptor_version: str = "v1",  # [Part 3] was "v2"
 ```
 
-### caller `orchestrator/runner.py:184-212` (references `build_place_map`)
+### caller `orchestrator/runner.py:192-220` (references `build_place_map`)
 
 ```python
-                      prev_geoms: Optional[Mapping[str, Any]] = None,
-                      region: Optional[Sequence[float]] = None,
-                      support_radius: Optional[float] = None,
-                      live_ids: Any = None,
-                      coverage_fill: bool = True,  # [Part 4] sole path
-                      interior_map: Optional[np.ndarray] = None,
-                      ego_sim: Any = None,
-                      prev_pm: Any = None,
-                      ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
     """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
 
     On the insufficient-candidates `ValueError` from
@@ -695,6 +692,15 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
     if prev_pm is not None:
         try:
             _pplaces = list(getattr(prev_pm, "places", ()) or ())
+            if _pplaces:
+                _frame_prior = (
+                    np.asarray([p.anchor for p in _pplaces], dtype=np.float64),
+                    np.asarray([p.frame_angle for p in _pplaces], dtype=np.float64))
+            _prev_uniform = bool(getattr(prev_pm, "border_uniform", False))
+        except Exception:
+            _frame_prior = None
+            _prev_uniform = None
+    try:
 ```
 
 ### caller `scripts/inspect_channels.py:1-22` (references `build_place_map`)
@@ -1540,6 +1546,33 @@ def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
                         "hybrid", colour_constancy, surface_lum_only,
 ```
 
+### caller `docs/tensor_frame_eval_harness.py:1-22` (references `build_place_map`)
+
+```python
+"""Upgrade #3 harness v3: argv synthetic|video. Sub-pixel transforms,
+position-match jumps + readout-NN TPR. dphi for rot25 = -25deg (cv2)."""
+import math, os, sys, tempfile
+os.environ.setdefault("PERCEPT_GRAPH_CACHE", "/tmp/u3_cache")
+import cv2
+import numpy as np
+sys.path.insert(0, "/home/user/Percept6")
+from channels_placemap.placemap import build_place_map
+import contracts.contracts as CT
+
+TMP = os.environ.get("U3_TMP", tempfile.mkdtemp(prefix="u3c_"))
+def build(img, view, mode):
+    p = os.path.join(TMP, f"{view}_{mode}.png")
+    if not os.path.exists(p):
+        cv2.imwrite(p, cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
+    return build_place_map(p, view_id=view, object_id="o", frame_mode=mode)
+
+def scene(seed):
+    rng = np.random.default_rng(seed)
+    img = np.full((240, 240, 3), 205, np.uint8)
+    yy, xx = np.mgrid[0:240, 0:240]
+    for _ in range(14):
+```
+
 ### caller `figure/figure.py:90-118` (references `_rgb_to_lab`)
 
 ```python
@@ -1835,72 +1868,38 @@ from similarity_scoring.correspondence_refine import _agreement_matrices, _refin
 
 ```
 
-### caller `similarity_scoring/correspondence.py:274-302` (references `_normed`)
+### caller `similarity_scoring/correspondence.py:737-765` (references `TWO_PI`)
 
 ```python
-        raise ValueError("rel_max_pairs must be >= 2 or None, got %r"
-                         % (rel_max_pairs,))
-    if temperature_override is not None:
-        bad = [ch for ch, t in temperature_override.items()
-               if ch not in CHANNELS or not (math.isfinite(float(t)) and float(t) > 0.0)]
-        if bad:
-            raise ValueError("invalid temperature override: %r" % (bad,))
-    descriptor_version = CT.descriptor_version_of_readouts(pm_a.readouts)
-    if CT.descriptor_version_of_readouts(pm_b.readouts) != descriptor_version:
-        raise ValueError("descriptor version mismatch between views")
-    version_temps = CT.readout_temperature_for(descriptor_version)
-    temps = {ch: float((temperature_override or {}).get(
-        ch, version_temps[ch])) for ch in CHANNELS}
-    t0 = time.perf_counter()
-    za = {ch: _normed(pm_a.readouts, ch, descriptor_version)
-          for ch in CHANNELS}
-    zb = {ch: _normed(pm_b.readouts, ch, descriptor_version)
-          for ch in CHANNELS}
-    pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
-    pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
-    #: [Build O] `region` (fovea disk) restricts MATCHING to in-region
-    #: places on both sides via index masks threaded into _refine
-    #: (pm places/geoms are never sliced, so place_ids and geoms keys
-    #: stay aligned with the full anchor arrays).  It previously only
-    #: moved _global_scale's percentiles.
-    #: [Build P] per-side region resolution (see docstring).
-    _reg_a = region_a if region_a is not None else region
-    _reg_b = region_b if region_b is not None else region
-    keep_a = _in_region(pa_xy, _reg_a) if _reg_a is not None else None
-```
+    if best is None:                                                # pragma: no cover
+        raise NoCorrespondence("no correspondence family survived for %r -> %r"
+                         % (pm_a.view_id, pm_b.view_id))
 
-### caller `similarity_scoring/correspondence.py:557-585` (references `_wrap`)
-
-```python
-    #: [Audit] levers gate B-frame offsets by B's scale (vb_o), A-frame
-    #: offsets by A's scale (va_s): a single A-scale lever wrongly
-    #: rejected near-centroid B partners on a much larger B map.
-    lever_min_a = 0.15 * pm_a.support_radius
-    lever_min_b = 0.15 * sr_b
-    #: [v2 / section 4.2] JOINT vote (shipped) or PER-CHANNEL vote:
-    #: each typed channel casts its own Hough votes over its own readout
-    #: agreement, and the per-channel vote maps both seed candidate pose
-    #: families AND measure cross-channel vote agreement/conflict.  Every
-    #: surviving family is still refined into ONE SharedAlignment.
-    def _cell_of(i: int, j: int) -> Optional[Tuple[int, int, int]]:
-        if (float(np.hypot(va_s[i, 0], va_s[i, 1])) < lever_min_a
-                or float(np.hypot(vb_o[j, 0], vb_o[j, 1])) < lever_min_b):
-            return None
-        rot = _wrap(float(ang_b[j] - ang_a[i]))
-        r_bin = int(rot / ROT_BIN) % 24
-        A0 = _rot_scale(float(rot), sx, sy)
-        pred = _warp(pa_xy[i:i + 1], A0, np.zeros(2), ca)[0]
-        tx, ty = pb_xy[j] - pred
-        tb = (int(math.floor(tx / bin_t)), int(math.floor(ty / bin_t)))
-        return (r_bin, tb[0], tb[1])
-
-    cells: Dict[Tuple[int, int, int], float] = {}
-    cells_ch: Dict[str, Dict[Tuple[int, int, int], float]] = {
-        ch: {} for ch in CHANNELS}
-    cells_all_ch: Dict[str, Dict[Tuple[int, int, int], float]] = {
-        ch: {} for ch in CHANNELS}
-    for coarse, i, j in prop:
-        key = _cell_of(i, j)
+    pairs = tuple(sorted((pm_a.place_ids[i], pm_b.place_ids[j])
+                         for i, j in best["pairs"]))
+    rot_final, sx_f, sy_f = _decompose(best["A"])
+    tilt = math.degrees(math.acos(min(max(min(sx_f, sy_f) / max(sx_f, sy_f),
+                                          0.0), 1.0)))
+    if sy_f < sx_f:
+        tilt = -tilt
+    ts = best["t"]
+    alignment = SharedAlignment(
+        query_view=pm_a.view_id, stored_view=pm_b.view_id, pairs=pairs,
+        rotation=rot_final % TWO_PI, scale_x=max(sx_f, 1e-3),
+        scale_y=max(sy_f, 1e-3), translation=(float(ts[0]), float(ts[1])),
+        tilt_deg=float(tilt), combined_score=float(best["score"]),
+        channel_scores=tuple((ch, float(best["scores"]["by_channel"][ch]))
+                             for ch in CHANNELS))
+    #: [Build G] bounded-warp diagnostics + optional orbit depth.  Both
+    #: are opt-in: legacy calls (no flags) see neither key.
+    _extra_result: Dict[str, Any] = {}
+    if _pose_known_diag is not None:
+        #: [Build H] oracle-diagnostic provenance (pose-known arm only).
+        _extra_result["pose_known"] = dict(_pose_known_diag)
+    if orbit_views is not None:
+        try:
+            import motion_ego_rigidity.dorsal as _dorsal
+            _lifted, _depths, _meta = _dorsal.orbit_depth(
 ```
 
 ### caller `similarity_scoring/correspondence_assign.py:7-35` (references `KIND_FAMILY`)
@@ -2037,40 +2036,6 @@ def _aniso_params(meta):
     not in (1, 2)).  ``ratio = 1/sqrt(10)`` for dim 1, else
     ``clip(sqrt(var_across / max(eps, var_along)), 1/sqrt(10), 1.0)``
     -- the lower clamp matches the dim-1 ratio so a degenerate
-```
-
-### caller `similarity_scoring/correspondence_refine.py:368-396` (references `_normed`)
-
-```python
-            kp_meta_a=None
-            ) -> Tuple[List[Tuple[int, int]], np.ndarray, np.ndarray]:
-    """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times.
-
-    [v2.3 Block D] ``assign_mode="union_best"`` (default) adds each A
-    Place's mutual best-by-feature partner to the candidate set even when
-    it lies outside the geometric gate, so a feature-matched counterpart
-    displaced by out-of-plane rotation is not silently dropped.
-    ``assign_mode="local"`` preserves the old gate-only behavior.
-    """
-    if dustbin_llr is not None:
-        #: calibrated dustbin LLR is always evaluated at its zero-crossing
-        c_out = 0.0
-    pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
-    za = {ch: _normed(pm_a.readouts, ch) for ch in CHANNELS}
-    zb = {ch: _normed(pm_b.readouts, ch) for ch in CHANNELS}
-    if feature_mat is None:
-        feature_mat = _feature_matrix(za, zb, kernel_mode)
-    feat_mat = np.asarray(feature_mat, dtype=np.float64)
-    if allowed is not None:
-        #: [Build I] hard pose-known gate: out-of-band pairs are NaN here
-        #: and explicitly skipped below (mutual-best, row candidates,
-        #: local consistency, assignment) -- never finite-zero scored
-        #: against the dustbin.
-        allowed = np.asarray(allowed, dtype=bool)
-        feat_mat = np.where(allowed, feat_mat, np.nan)
-    if keep_a is not None and keep_b is not None:
-        #: [Build O] region restriction composed with the pose gate:
-        #: out-of-region pairs become NaN + allowed=False here, so
 ```
 
 ### caller `similarity_scoring/correspondence_score.py:6-34` (references `KIND_FAMILY`)
@@ -2237,104 +2202,36 @@ def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
                 query_self=None,
 ```
 
-### caller `similarity_scoring/retrieval.py:19-47` (references `_in_region`)
+### caller `similarity_scoring/retrieval.py:347-375` (references `coverage`)
 
 ```python
-from typing import Dict, List, Optional, Sequence, Tuple
+    distance (one-sided query->candidate).  O(kq * n_c * D) per pair --
+    milliseconds.
 
-import numpy as np
+    [v2.1] ``per_dim`` (default): distance = 1 - mean_ch mean_d
+    exp(-dz_d^2 / T_ch), consistent with ``_score`` / ``_agr``;
+    ``legacy``: the old sqrt-L2 chamfer.
 
-import contracts.contracts as CT
-from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_DIMS, READOUT_SCALES, READOUT_TEMPERATURE, PlaceMap
+    NOT layout-independent by claim: the feature vector is the four-channel
+    balanced readout (see :data:`FEATURE_CHANNELS`), so this is a bag-of-
+    local-readouts distance.  It survives view-dependent anchor layout
+    because local readouts match wherever they landed (global means scored
+    only 11-23/32 on fit32).
 
-def _version_from_width(width: int) -> str:
-    """Recover descriptor version from the concatenated feature width."""
-    for ver in CT.DESCRIPTOR_VERSIONS:
-        dims = CT.readout_dims_for(ver)
-        if sum(dims[ch] for ch in FEATURE_CHANNELS) == int(width):
-            return ver
-    raise ValueError("unknown feature width %r" % (width,))
-from channels_placemap.placemap_frame import _in_region
-
-__all__ = ["global_summary", "divisive_normalize", "pre_gate", "soft_pool",
-           "place_features", "chamfer_distance", "coarse_gate",
-           "PRE_GATE_TOP_M", "POOL_TAU", "PRE_GATE_KQ",
-           "STAGE1_CUTOFF", "STAGE1_KEEP"]
-
-#: [Item 5 gate] top-M survivors of the coarse pre-gate (plan: top-3 on
-#: 100% of FIT cohorts).
-PRE_GATE_TOP_M: int = 3
-#: [audit 2C / Finding T, RESOLVED on fit32 2026-12-18] the chamfer stage
-#: scores ALL FOUR channels (V1: BOUNDARY + COLOUR + SURFACE + STRUCTURE,
-#: each temp/dim balanced in :func:`place_features`).  Finding T said
-#: STRUCTURE (r_norm, theta -- object-centered layout) cannot live in a
-#: channel set that CLAIMS layout independence; the honest resolution is to
-```
-
-### caller `similarity_scoring/retrieval.py:99-127` (references `_in_region`)
-
-```python
-    6. texture hists: roughness (6 bins over [0, 50] -- the clip range of
-       the std/mean activity ratio, audit 2D: the old (0, 3) range stuffed
-       every value >= 3 into one bin) + activity (6 bins over [0, 3]).
-
-    fam+shape blocks measurably hurt in the v2 ladder (13/32) and are gone.
-    Each block is L2-normalized before concatenation so the readout
-    blocks cannot drown the histograms; ranking then uses per-dim cohort
-    z-scored cosine (pre_gate), which validated well above raw cosine.
+    [Finding V ledger] the SYMMETRIC variant (mean of both directions) was
+    measured on fit32 and REJECTED: candidate->query adds a layout-coverage
+    term that is noise across viewpoint changes (recall 32 -> 23 with the
+    3-channel features), so the cheap mutual form stays out.
     """
-    places, readouts = list(pm.places), list(pm.readouts)
-    version = CT.descriptor_version_of_readouts(readouts)
-    if region is not None:
-        #: [v2 / section 7 fovea] the descriptor reads ONLY Places inside
-        #: the ROI; out-of-region anchors cannot shift the summary.
-        keep = _in_region(np.asarray([p.anchor for p in places],
-                                     dtype=np.float64), region)
-        if not keep.any():
-            raise ValueError("region contains no Places for %r"
-                             % (pm.view_id,))
-        places = [p for p, k in zip(places, keep) if k]
-        readouts = [r for r, k in zip(readouts, keep) if k]
-    mats = {ch: np.asarray([getattr(r, ch.lower()) for r in readouts],
-                           dtype=np.float64) for ch in CHANNELS}
-    #: [Build A2] soft figure_weight enters downstream scoring: Places that
-    #: are mostly backdrop contribute less to the coarse descriptor; default
-    #: 1.0 (uniform masks / cluttered-border abstention) leaves it unchanged.
-    w_fig = np.asarray([float(getattr(p, "figure_weight", 1.0))
-                        for p in places], dtype=np.float64)
-    w_fig = np.clip(w_fig, 0.0, 1.0)
-```
-
-### caller `similarity_scoring/retrieval.py:302-330` (references `_in_region`)
-
-```python
-    ``mean_d exp(-dz_d^2 / T_ch)`` per channel (so one outlier dim cannot
-    dominate the distance either); ``legacy`` keeps the L2 chamfer.
-
-    [Finding T / V1] ``FEATURE_CHANNELS`` = all four channels (see the
-    constant's ledger): STRUCTURE's object-centered polar descriptors are
-    included, so this vector is NOT claimed to be layout-independent --
-    the honest claim is narrower (bag of local readout vectors).
-    """
+    q = np.asarray(q_feats, dtype=np.float64)
+    c = np.asarray(c_feats, dtype=np.float64)
+    if not len(q) or not len(c):
+        return float("inf")
     if kernel_mode not in KERNEL_MODES:
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
-    readouts = list(pm.readouts)
-    version = CT.descriptor_version_of_readouts(readouts)
-    if region is not None:
-        #: [v2 fovea] restrict the query Places to the ROI.
-        keep = _in_region(np.asarray([p.anchor for p in pm.places],
-                                     dtype=np.float64), region)
-        if not keep.any():
-            raise ValueError("region contains no Places for %r"
-                             % (pm.view_id,))
-        readouts = [r for r, k in zip(readouts, keep) if k]
-    scales = CT.readout_scales_for(version)
-    temps = CT.readout_temperature_for(version)
-    blocks = []
-    for ch in FEATURE_CHANNELS:
-        w_ch = 1.0
-        if bag_channel_weights is not None:
-            w_ch = float(bag_channel_weights.get(ch, 1.0))
-            if w_ch <= 0.0:
-                continue
+    if kq is not None and len(q) > int(kq):
+        q = q[np.linspace(0, len(q) - 1, int(kq)).astype(int)]
+    if kernel_mode == "legacy":
+        _diff = q[:, None, :] - c[None, :, :]
+        #: [Build F3 / #2] NaN (abstained COLOUR) dims are maximally far
 ```

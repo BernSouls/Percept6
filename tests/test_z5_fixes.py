@@ -70,7 +70,8 @@ def test_amodal_swallowed_legacy_fires_additive():
 
 def _structure_out(rs, thetas, gap_n, typed):
     out = []
-    z = np.tile(np.linspace(0.1, 0.9, 24), (2, 1))
+    #: [Commit G2/F29] width-24 v2 fixture -> current 29-wide schema
+    z = np.tile(np.linspace(0.1, 0.9, 29), (2, 1))
     #: [Commit F28] dist is EXTENT-NORMALIZED (rho = dist/gap_n is
     #: the support radius in object units); the former 50.0 (px-scale)
     #: made rho=25 and broke the enclosure test's radial fit.
@@ -368,7 +369,6 @@ def test_coverage_fill_reaches_low_texture_region():
     p = _save(img)
     view = frontend.load_view(p)
     pm_fill = build_place_map(p, view_id="v", object_id="o",
-                              view_input=view,  # [Part 3] v1 default (was descriptor_version="v2")
-                              coverage_fill=True)
+                              view_input=view)  # [Part 3] v1 default (was descriptor_version="v2")
     xs = np.array([pl.anchor[0] for pl in pm_fill.places])
     assert (xs > 72).sum() >= 3   # flat right region gets places only via fill

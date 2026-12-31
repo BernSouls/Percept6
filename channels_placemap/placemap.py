@@ -66,7 +66,7 @@ from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE
 from channels_placemap.placemap_v2_precompute import _snr_valid_mask, _rgb_to_lab, colour_fields, _view_precompute
 from channels_placemap.placemap_frame import figure_weight_map, _pixel_figure_frame, _moment_seed, _weighted_object_frame, _place_figure_weight, _in_region, object_frame, coverage
 from channels_placemap.placemap_readouts import _sig_family, isophote_curvature, smoothed_grey_grad, _polarity_and_coherence, _directed_frame, _sample, surface_activity_map, _readouts_for, _near_mask, _sidecar_positions, _graph_flags
-from channels_placemap.placemap_v2_precompute import GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR
+from channels_placemap.placemap_v2_precompute import GRID_SCALE_INDEX, GRID_SITE_FACTOR
 from channels_placemap.placemap_v2_precompute import V2_LOG_EPS, V2_SHADOW_MIN, V2_CLIP_MAX, CURVATURE_GRAD_MIN
 
 
@@ -84,7 +84,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
                     view_input: Optional[frontend.ViewInput] = None,
                     support_radius: Optional[float] = None,
-                    coverage_fill: bool = True,  # [Part 4] sole path (param kept for call-site compat; value ignored)
                     interior_map: Optional[np.ndarray] = None,
                     # [Commit D/F17+F24] tracked-lane inputs (fresh builds
                     # leave both None -> bit-identical legacy behaviour):
@@ -117,7 +116,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       activity) or False for the old coupling ablation.
     * ``frame_source`` -- "anchors" (default) or "objectness".
     * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
-    * ``descriptor_version`` -- "v1" only (58/60/33/29).  The compact
+    * ``descriptor_version`` -- "v1" only (58/61/33/29).  The compact
       v2 descriptor, its fg_mask/typed_structure gating and the
       FgMaskAbstain candidate gate were deleted in Part 3 (superseded
       by the atoms v3 basis); other values raise fail-closed.
@@ -126,10 +125,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       bit-identical.  The tracked lane pins this to the enrollment
       scale so region-gated rebuilds pool descriptors at the same
       scale as enrollment instead of the region-shrunk extent scale.
-    * ``coverage_fill`` -- [Build Z5 opt-in] when True, the grid-site
-      phase may pick from ALL candidates (not only the top-activity
-      ``GRID_MAX_NODES`` pool), so low-texture interior regions get
-      their nearest candidates instead of only high-contrast peaks.
+    * [Commit G2/F29] ``coverage_fill`` parameter removed: the
+      grid-site phase always picks from ALL candidates (the former
+      top-activity pool restriction is gone; sole path since Part 4).
     """
     if pool_mode not in ("point", "area"):
         raise ValueError("unknown pool_mode %r" % (pool_mode,))

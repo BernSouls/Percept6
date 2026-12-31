@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: 69eb81cb7c13e468ea2a1f163bbe59a6f9594134  (commit date 2026-12-31)
+HEAD: 168efea2897fea5546234223301eca000d3eec09  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -55,7 +55,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 30: `caller:scripts/inspect_channels.py:170`
 - block 31: `caller:scripts/inspect_memory.py:1`
 - block 32: `caller:scripts/inspect_memory.py:50`
-- block 33: `caller:scripts/inspect_memory.py:1625`
+- block 33: `caller:scripts/inspect_memory.py:1623`
 - block 34: `caller:scripts/co3d_eval_adapter.py:8`
 - block 35: `caller:scripts/co3d_eval_adapter.py:122`
 - block 36: `caller:scripts/co3d_eval_adapter.py:344`

@@ -2053,9 +2053,7 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
     import pc_eval_video as PEV
     from motion_ego_rigidity.accumulate import Evidence
     from orchestrator.runner import Stage1Runner
-    _enr = {}
-    if z5:
-        _enr = dict(coverage_fill=True)  # [Part 4] typed/additive/colour sole path
+    _enr = {}  # [Commit G2/F29] coverage_fill kwarg removed (sole path)
     stored, view0 = PEV.enroll(frames, tag, tmp_root, **_enr)
     _z5kw = {}  # [Part 4] Z5 sole path
     r = Stage1Runner(
@@ -2067,6 +2065,8 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
     tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
     tmax = min(max(targets) + 1, len(frames) - 1)
     caps = {}
+    for t in range(tmax + 1):
+        fr = frames[t]
 ```
 
 ### caller `scripts/inspect_memory.py:51-79` (references `Stage1Runner`)
@@ -2103,14 +2103,14 @@ COMP_COLORS = ["#ff6b6b", "#4db8ff", "#ffd166", "#7dff6a", "#c792ff",
 # ---------------------------------------------------------------- helpers
 ```
 
-### caller `scripts/inspect_memory.py:1620-1648` (references `Stage1Runner`)
+### caller `scripts/inspect_memory.py:1618-1646` (references `Stage1Runner`)
 
 ```python
+        raise SystemExit(f"no frames decoded from {args.video}")
+    print(f"[{tag}] decoded {len(frames)} strided frames (file total {total_read})",
           flush=True)
     tmp_root = tempfile.mkdtemp(prefix="xray_")
-    _z5_enroll = {}
-    if args.enable_z5:
-        _z5_enroll = dict(coverage_fill=True)  # [Part 4] sole path
+    _z5_enroll = {}  # [Commit G2/F29] coverage_fill kwarg removed (sole path)
     stored, view0 = PEV.enroll(frames, tag, tmp_root, **_z5_enroll)
     static = _extract_static(view0)
     print(f"[{tag}] dense maps: {sorted(static['maps'])}; graph nodes="
@@ -2153,7 +2153,7 @@ def run(tag):
     frames = load_frames(PATHS[tag], stride=1, width=128)
     tmax = min(WINDOWS[tag], len(frames))
     tmp = tempfile.mkdtemp(prefix=f'z8af_trace_{tag}_')
-    stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
+    stored, view0 = PEV.enroll(frames, tag, tmp, )
     from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
@@ -2254,7 +2254,7 @@ def run(tag):
     gt = _gt_masks(tag, frames[0].shape[:2]) if MODE == 'pro' else {}
     gt_ts = sorted(gt)
     tmp = tempfile.mkdtemp(prefix=f'z95_trace_{MODE}_{tag}_')
-    stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
+    stored, view0 = PEV.enroll(frames, tag, tmp, )
     from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
@@ -2326,12 +2326,12 @@ def harness_profile():
     def curve(ch):
 ```
 
-### caller `scripts/pc_eval_video.py:673-701` (references `Stage1Runner`)
+### caller `scripts/pc_eval_video.py:672-700` (references `Stage1Runner`)
 
 ```python
+    view = frontend.load_view(str(p0))
     pm0 = build_place_map(str(p0), view_id="stored:0", object_id=tag,
-                          descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
-                          coverage_fill=bool(coverage_fill))
+                          descriptor_version="v1", view_input=view)  # [Part 3] was "v2"
     geoms0 = build_channel_geometries(pm0, str(p0), view_fields=view.fields)
     stored = StoredObject(tag, (ViewGraph(pm0, geoms0),))
     return stored, view

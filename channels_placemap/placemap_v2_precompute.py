@@ -15,6 +15,8 @@ import numpy as np
 import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
+#: [Commit G2/F33] shared Di Zenzo tail (channels_placemap/geometry.py)
+from channels_placemap.geometry import structure_tensor_stats
 
 TWO_PI = 2.0 * math.pi
 
@@ -57,10 +59,9 @@ STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 29
 #: gaussian sigma for the grey used by gradients/Hessians, as a fraction of
 #: the patch support (1/8 -> true contour curvature, not 1-px noise).
 SMOOTH_SIGMA_FRAC: float = 1.0 / 8.0
-#: directed-frame upgrade: below this object-centered radius the radial axis
-#: is a short lever (unstable across views); use gradient polarity when the
-#: local structure-tensor coherence clears this floor, else fall back.
-RADIAL_R_NORM_MAX: float = 0.12
+#: [Commit G2/F29] RADIAL_R_NORM_MAX (0.12) deleted: unused since the
+#: Commit D smoothstep blend replaced the hard r_norm gate (the
+#: RADIAL_BLEND_LO/HI band below carries the semantics now).
 POLARITY_COHERENCE_MIN: float = 0.30
 #: [v2.1] smooth frame-angle blend between polarity and radial over this
 #: r_norm band, so moving a Place across 0.12 never flips its patch 180 deg.
@@ -122,7 +123,6 @@ FIGURE_PIXEL_MIN_COUNT: int = 3
 #: sites than the continuous area ratio to fill ``want`` Places).
 GRID_SITE_FACTOR: float = 1.08
 GRID_SCALE_INDEX: int = 4
-GRID_MAX_NODES: int = 300
 
 def _uniform_border_stats(L: np.ndarray, A: np.ndarray, B: np.ndarray,
                           valid: np.ndarray = None
@@ -226,11 +226,6 @@ def _snr_valid_mask(grey, rgb=None):
     valid = (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX)
     lin = np.stack([g, g, g], axis=-1)
     return valid, lin
-
-
-def _luminance_snr_conf(grey, valid):
-    g = np.maximum(np.asarray(grey, dtype=np.float64), 0.0)
-    return np.where(valid, g / (g + V2_SHADOW_CONF), 0.0)
 
 
 def _rgb01(rgb: np.ndarray) -> np.ndarray:
@@ -570,10 +565,10 @@ def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
     jxx = gx_lg * gx_lg + gx_o1 * gx_o1 + gx_o2 * gx_o2
     jyy = gy_lg * gy_lg + gy_o1 * gy_o1 + gy_o2 * gy_o2
     jxy = gx_lg * gy_lg + gx_o1 * gy_o1 + gx_o2 * gy_o2
-    disc = np.sqrt(np.maximum((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+    #: [Commit G2/F33] shared Di Zenzo tail (elementwise identical)
+    _tr_t, disc, _coh_t, ang0 = structure_tensor_stats(jxx, jyy, jxy)
     lam_max = 0.5 * (jxx + jyy + disc)
     mag = np.sqrt(np.maximum(lam_max, 0.0))
-    ang0 = 0.5 * np.arctan2(2.0 * jxy, jxx - jyy)
     log_struct = np.where(valid, log_raw, log_lum_s)
     gy_raw, gx_raw = _grad2_full(log_struct)
     gx_raw = np.where(valid_grad, gx_raw, 0.0)

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 69eb81cb7c13e468ea2a1f163bbe59a6f9594134  (commit date 2026-12-31)
+HEAD: 168efea2897fea5546234223301eca000d3eec09  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -26,11 +26,11 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 12: `ext:fixed_features/local_difference.py:POOL_FRAC`
 - block 13: `ext:fixed_features/local_difference.py:SURROUND_FRAC`
 - block 14: `ext:fixed_features/local_difference.py:bank_sigma`
-- block 15: `caller:orchestrator/runner.py:2705`
-- block 16: `caller:orchestrator/runner.py:2777`
-- block 17: `caller:orchestrator/runner.py:2811`
-- block 18: `caller:scripts/inspect_channels.py:1031`
-- block 19: `caller:scripts/inspect_channels.py:1084`
+- block 15: `caller:orchestrator/runner.py:2703`
+- block 16: `caller:orchestrator/runner.py:2775`
+- block 17: `caller:orchestrator/runner.py:2809`
+- block 18: `caller:scripts/inspect_channels.py:1026`
+- block 19: `caller:scripts/inspect_channels.py:1079`
 - block 20: `caller:scripts/eval_figure_iou.py:52`
 - block 21: `caller:scripts/eval_figure_iou.py:109`
 - block 22: `caller:scripts/eval_figure_iou.py:367`
@@ -882,7 +882,7 @@ def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
 
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:335-385` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:330-380` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
@@ -1155,7 +1155,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
     return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
 ```
 
-### caller `orchestrator/runner.py:2705-2733` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2703-2731` (references `compute_boundary_layers`)
 
 ```python
             _claimed_t.add(tid3)
@@ -1189,7 +1189,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         return freeze_fg_motion_frac(
 ```
 
-### caller `orchestrator/runner.py:2777-2805` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2775-2803` (references `compute_boundary_layers`)
 
 ```python
         # [Part 4] figure gain unconditional; the RW/FB/log-ratio
@@ -1223,7 +1223,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
             a = np.asarray(a)
 ```
 
-### caller `orchestrator/runner.py:2811-2839` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2809-2837` (references `compute_boundary_layers`)
 
 ```python
             return np.clip(np.round(af), 0, 255).astype(np.uint8)
@@ -1257,7 +1257,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         if _pairs and pm is not None:
 ```
 
-### caller `scripts/inspect_channels.py:1031-1059` (references `CAUSE_COLOUR_ONLY`)
+### caller `scripts/inspect_channels.py:1026-1054` (references `CAUSE_COLOUR_ONLY`)
 
 ```python
                              for k in CHANNEL_KINDS[ch]}, cap=120)
@@ -1291,7 +1291,7 @@ def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
         flow = cv2.calcOpticalFlowFarneback(
 ```
 
-### caller `scripts/inspect_channels.py:1084-1112` (references `cause_summary`)
+### caller `scripts/inspect_channels.py:1079-1107` (references `cause_summary`)
 
 ```python
     fig, axes = plt.subplots(2, 4, figsize=(19, 10), dpi=170)

@@ -60,7 +60,7 @@ This folder is the reference implementation of the STOP-override discipline: pro
 ## Pin Tests & Standalone Audit Checklist
 
 ```bash
-.venv/bin/python -m pytest tests/test_z7a_consensus.py tests/test_phaseD_inspect_channels.py -q
+.venv/bin/python -m pytest tests/test_z7a_consensus.py tests/test_inspect_channels_truth.py -q
 ```
 
 Check:

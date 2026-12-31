@@ -1,4 +1,4 @@
-### `orchestrator/runner.py:1-5507`
+### `orchestrator/runner.py:1-5505`
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live
@@ -188,7 +188,6 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       region: Optional[Sequence[float]] = None,
                       support_radius: Optional[float] = None,
                       live_ids: Any = None,
-                      coverage_fill: bool = True,  # [Part 4] sole path
                       interior_map: Optional[np.ndarray] = None,
                       ego_sim: Any = None,
                       prev_pm: Any = None,
@@ -230,7 +229,6 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
             descriptor_version=descriptor_version,
             view_input=view_input,
             region=region, support_radius=support_radius,
-            coverage_fill=bool(coverage_fill),
             interior_map=interior_map,
             prev_uniform_border=_prev_uniform,
             frame_prior=_frame_prior)
@@ -1699,7 +1697,7 @@ class Stage1Runner:
             object_id=self._pm.object_id,
             prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
             region=_region,
-            support_radius=_pin, coverage_fill=True,
+            support_radius=_pin,
             interior_map=_imap,
             ego_sim=getattr(self, "_ego_sim_2d", None),
             prev_pm=getattr(self, "_pm", None))  # [Commit D/F17+F24]
@@ -1715,7 +1713,7 @@ class Stage1Runner:
                          or self._pm.view_id),
                 object_id=self._pm.object_id,
                 prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
-                support_radius=_pin, coverage_fill=True,
+                support_radius=_pin,
                 interior_map=_imap,
                 ego_sim=getattr(self, "_ego_sim_2d", None),
             prev_pm=getattr(self, "_pm", None))  # [Commit D/F17+F24]
@@ -2267,3 +2265,6 @@ class Stage1Runner:
                          key=str)
         if not fg_tids:
             fg_tids = list(getattr(self, "_positions2d", {}) or {})
+        pts = tuple(tuple(map(float, self._positions2d[t]))
+                    for t in fg_tids if t in self._positions2d)
+        if pts:  # [Part 4] robust belief bbox unconditional

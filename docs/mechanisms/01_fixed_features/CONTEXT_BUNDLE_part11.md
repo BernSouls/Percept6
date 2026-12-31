@@ -1637,14 +1637,14 @@ from attention_memory.freeze_witnesses import freeze_enc_contrast, freeze_fg_mot
 from attention_memory.provisional_seeds import provisional_seed_points
 ```
 
-### caller `orchestrator/runner.py:184-212` (references `load_view`)
+### caller `orchestrator/runner.py:183-211` (references `load_view`)
 
 ```python
+                      descriptor_version: str = "v1",  # [Part 3] was "v2"
                       prev_geoms: Optional[Mapping[str, Any]] = None,
                       region: Optional[Sequence[float]] = None,
                       support_radius: Optional[float] = None,
                       live_ids: Any = None,
-                      coverage_fill: bool = True,  # [Part 4] sole path
                       interior_map: Optional[np.ndarray] = None,
                       ego_sim: Any = None,
                       prev_pm: Any = None,
@@ -1671,7 +1671,7 @@ from attention_memory.provisional_seeds import provisional_seed_points
             _pplaces = list(getattr(prev_pm, "places", ()) or ())
 ```
 
-### caller `orchestrator/runner.py:547-575` (references `coverage`)
+### caller `orchestrator/runner.py:545-573` (references `coverage`)
 
 ```python
         self.last_dorsal_scene = None
@@ -1732,7 +1732,7 @@ import datetime
 import json
 ```
 
-### caller `scripts/inspect_channels.py:279-307` (references `load_view`)
+### caller `scripts/inspect_channels.py:277-305` (references `load_view`)
 
 ```python
             cap["edges"], cap["kind_counts"] = geom_edges(
@@ -1751,8 +1751,7 @@ def full_build(image, tag, t, tmpdir, z5=False):
     Image.fromarray(image).save(pth)
     view = frontend.load_view(str(pth))
     pm = build_place_map(str(pth), view_id=f"{tag}:full{t}", object_id=tag,
-                         descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
-                         coverage_fill=bool(z5))
+                         descriptor_version="v1", view_input=view)  # [Part 3] was "v2"
     #: [Part 4] sole path (z5 flag kept only for CLI compatibility).
     geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields)
     return view, pm, geoms
@@ -1764,6 +1763,7 @@ _Z5_FLAG = False  # set by main() (--enable-z5); legacy_tracked honours it
 def _tracked_mode():
     #: [Build Z7a] actual active tracked-build mode name for titles
     #: (was a hardcoded "Z4 tracked map" even under --enable-z5).
+    #: [Build Z7b] every title/label derives from this single source
 ```
 
 ### caller `scripts/make_xray_z8b.py:383-411` (references `linear_grey`)
@@ -2015,7 +2015,7 @@ def enroll_lifted(frames_sub, tag, tmp_root, R_list, Ps_sub=None,
     return out, diag
 
 
-def enroll(frames, tag, tmp_root, *, coverage_fill=True):  # [Part 4] sole path
+def enroll(frames, tag, tmp_root):  # [Commit G2/F29] coverage_fill param removed (sole path)
     """Stored object from frame 0 (no depth lift: observable_z False)."""
     d = Path(tmp_root) / tag
     d.mkdir(parents=True, exist_ok=True)
@@ -2023,8 +2023,7 @@ def enroll(frames, tag, tmp_root, *, coverage_fill=True):  # [Part 4] sole path
     Image.fromarray(frames[0]).save(p0)
     view = frontend.load_view(str(p0))
     pm0 = build_place_map(str(p0), view_id="stored:0", object_id=tag,
-                          descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
-                          coverage_fill=bool(coverage_fill))
+                          descriptor_version="v1", view_input=view)  # [Part 3] was "v2"
     geoms0 = build_channel_geometries(pm0, str(p0), view_fields=view.fields)
     stored = StoredObject(tag, (ViewGraph(pm0, geoms0),))
     return stored, view
@@ -2036,9 +2035,10 @@ def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
                  causal=False):
     from collections import Counter
     diag = {"verify": [], "channels": [], "deform": []}
+    _vs, _cu, _dg = R.Stage1Runner._verify_staged, R._unified_channel_sum, DeformGraph.step
 ```
 
-### caller `channels_placemap/continuity.py:369-397` (references `ViewFields`)
+### caller `channels_placemap/continuity.py:339-367` (references `ViewFields`)
 
 ```python
                         int(math.ceil(JOINT_VALID_MIN_FRAC * d2.size)))
@@ -2115,7 +2115,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
                     view_input: Optional[frontend.ViewInput] = None,
                     support_radius: Optional[float] = None,
-                    coverage_fill: bool = True,  # [Part 4] sole path (param kept for call-site compat; value ignored)
                     interior_map: Optional[np.ndarray] = None,
                     # [Commit D/F17+F24] tracked-lane inputs (fresh builds
                     # leave both None -> bit-identical legacy behaviour):
@@ -2128,9 +2127,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     with no masks. A caller may supply that snapshot as ``view_input``.
 
     Readout and region options:
+    * ``region`` -- fovea ROI ``(cx, cy, extent)``; only anchors inside it
 ```
 
-### caller `channels_placemap/placemap.py:149-177` (references `load_view`)
+### caller `channels_placemap/placemap.py:147-175` (references `load_view`)
 
 ```python
     if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
@@ -2180,9 +2180,11 @@ import numpy as np
 import fixed_features.frontend as frontend
 import contracts.contracts as CT
 from contracts.contracts import COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES, Place, PlaceMap, PlaceReadouts
-from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
-from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _rgb01, _illuminant_valid_mask, _uniform_border_stats, _border_inlier_frac, _border_mask
+from channels_placemap.placemap_v2_precompute import TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY
+from channels_placemap.placemap_v2_precompute import FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC, FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO, FIGURE_RAMP_MIN_HI, GRID_SCALE_INDEX, GRID_SITE_FACTOR, _rgb_to_lab, _rgb01, _illuminant_valid_mask, _uniform_border_stats, _border_inlier_frac, _border_mask
 from channels_placemap.placemap_readouts import _sample
+#: [Commit G2/F31] public in_region lives in geometry.py (alias kept)
+from channels_placemap.geometry import in_region as _in_region
 
 
 def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
@@ -2194,11 +2196,9 @@ def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
     median) before any background colour is trusted.  On a uniform border the
     map is a soft ramp in [0, 1] on Lab distance from the backdrop: 0 = the
     backdrop itself, 1 = clearly different (figure/interior).  On a cluttered
-    or non-uniform border the map is all ones (abstain, weight == 1.0).
-
 ```
 
-### caller `channels_placemap/placemap_frame.py:41-69` (references `srgb_to_linear`)
+### caller `channels_placemap/placemap_frame.py:43-71` (references `srgb_to_linear`)
 
 ```python
     [Commit D/F24] ``prev_uniform`` (tracked lane only): HYSTERESIS --
@@ -2232,7 +2232,7 @@ def figure_weight_map(img: np.ndarray, prev_uniform: bool = None
     return ramp, True
 ```
 
-### caller `channels_placemap/placemap_frame.py:326-354` (references `load_view`)
+### caller `channels_placemap/placemap_frame.py:308-336` (references `load_view`)
 
 ```python
     ax = np.asarray([a[0] for a in acc_xy])
@@ -2266,7 +2266,7 @@ def active_anchors(path: str,
         frame_pts2 = graph_pts
 ```
 
-### caller `channels_placemap/placemap_readouts.py:95-123` (references `linear_grey`)
+### caller `channels_placemap/placemap_readouts.py:97-125` (references `linear_grey`)
 
 ```python
 #: normalizing pure noise to unit length / full direction.
@@ -2300,13 +2300,13 @@ def smoothed_grey_grad(img, support_r):
     sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
 ```
 
-### caller `channels_placemap/placemap_v2_precompute.py:60-88` (references `linear_grey`)
+### caller `channels_placemap/placemap_v2_precompute.py:61-89` (references `linear_grey`)
 
 ```python
-#: directed-frame upgrade: below this object-centered radius the radial axis
-#: is a short lever (unstable across views); use gradient polarity when the
-#: local structure-tensor coherence clears this floor, else fall back.
-RADIAL_R_NORM_MAX: float = 0.12
+SMOOTH_SIGMA_FRAC: float = 1.0 / 8.0
+#: [Commit G2/F29] RADIAL_R_NORM_MAX (0.12) deleted: unused since the
+#: Commit D smoothstep blend replaced the hard r_norm gate (the
+#: RADIAL_BLEND_LO/HI band below carries the semantics now).
 POLARITY_COHERENCE_MIN: float = 0.30
 #: [v2.1] smooth frame-angle blend between polarity and radial over this
 #: r_norm band, so moving a Place across 0.12 never flips its patch 180 deg.
@@ -2368,7 +2368,7 @@ def _snr_valid_mask(grey, rgb=None):
 
 ```
 
-### caller `channels_placemap/placemap_v2_precompute.py:292-320` (references `M_srgb_to_xyz`)
+### caller `channels_placemap/placemap_v2_precompute.py:287-315` (references `M_srgb_to_xyz`)
 
 ```python
     means = border.mean(axis=0)

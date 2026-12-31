@@ -3,6 +3,7 @@
 diagnostics_eval/__init__.py
 diagnostics_eval/diagnostics.py
 diagnostics_eval/evaluation.py
+docs/tensor_frame_eval_harness.py
 scripts/analyze_2_5b_phaseE.py
 scripts/build_atoms_fit.py
 scripts/build_wiring_bundles.py

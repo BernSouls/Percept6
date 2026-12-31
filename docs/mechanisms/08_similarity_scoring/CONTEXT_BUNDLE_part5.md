@@ -1,4 +1,4 @@
-### `channels_placemap/placemap.py:73-803` — def `build_place_map`
+### `channels_placemap/placemap.py:73-801` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -15,7 +15,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
                     view_input: Optional[frontend.ViewInput] = None,
                     support_radius: Optional[float] = None,
-                    coverage_fill: bool = True,  # [Part 4] sole path (param kept for call-site compat; value ignored)
                     interior_map: Optional[np.ndarray] = None,
                     # [Commit D/F17+F24] tracked-lane inputs (fresh builds
                     # leave both None -> bit-identical legacy behaviour):
@@ -48,7 +47,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       activity) or False for the old coupling ablation.
     * ``frame_source`` -- "anchors" (default) or "objectness".
     * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
-    * ``descriptor_version`` -- "v1" only (58/60/33/29).  The compact
+    * ``descriptor_version`` -- "v1" only (58/61/33/29).  The compact
       v2 descriptor, its fg_mask/typed_structure gating and the
       FgMaskAbstain candidate gate were deleted in Part 3 (superseded
       by the atoms v3 basis); other values raise fail-closed.
@@ -57,10 +56,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       bit-identical.  The tracked lane pins this to the enrollment
       scale so region-gated rebuilds pool descriptors at the same
       scale as enrollment instead of the region-shrunk extent scale.
-    * ``coverage_fill`` -- [Build Z5 opt-in] when True, the grid-site
-      phase may pick from ALL candidates (not only the top-activity
-      ``GRID_MAX_NODES`` pool), so low-texture interior regions get
-      their nearest candidates instead of only high-contrast peaks.
+    * [Commit G2/F29] ``coverage_fill`` parameter removed: the
+      grid-site phase always picks from ALL candidates (the former
+      top-activity pool restriction is gone; sole path since Part 4).
     """
     if pool_mode not in ("point", "area"):
         raise ValueError("unknown pool_mode %r" % (pool_mode,))
@@ -734,29 +732,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     border_uniform=bool(uniform_border))
 ```
 
-### `channels_placemap/placemap_frame.py:280-297` — def `_in_region`
-
-```python
-def _in_region(pts: np.ndarray, region: Optional[Sequence[float]]) -> np.ndarray:
-    """Boolean mask of points inside ``region=(cx, cy, extent)``.
-
-    The fovea region is the disk of radius ``extent / 2`` around (cx, cy);
-    ``None`` keeps every point.  Works for an (N, 2) array or an empty one.
-    """
-    arr = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
-    if region is None:
-        return np.ones(len(arr), dtype=bool)
-    if len(region) != 3:
-        raise ValueError("region must be (cx, cy, extent), got %r" % (region,))
-    cx, cy, ext = float(region[0]), float(region[1]), float(region[2])
-    if not (math.isfinite(cx) and math.isfinite(cy)
-            and math.isfinite(ext) and ext > 0.0):
-        raise ValueError("region must be finite with extent > 0")
-    if not len(arr):
-        return np.zeros(0, dtype=bool)
-    return np.hypot(arr[:, 0] - cx, arr[:, 1] - cy) <= 0.5 * ext
-```
-
 ### `contracts/contracts.py:26-26` — const `CHANNELS`
 
 ```python
@@ -769,7 +744,7 @@ CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__
 COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
 ```
 
-### `contracts/contracts.py:624-670` — class `ChannelGeometry`
+### `contracts/contracts.py:629-675` — class `ChannelGeometry`
 
 ```python
 class ChannelGeometry:
@@ -821,7 +796,7 @@ class ChannelGeometry:
                    edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
 ```
 
-### `contracts/contracts.py:570-620` — class `GeometryEdge`
+### `contracts/contracts.py:575-625` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -889,7 +864,7 @@ KERNEL_MODE: str = "per_dim"
 KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
 ```
 
-### `contracts/contracts.py:838-948` — class `PlaceMap`
+### `contracts/contracts.py:843-953` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1011,7 +986,7 @@ class PlaceMap:
 READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
 ```
 
-### `contracts/contracts.py:157-162` — const `READOUT_SCALES`
+### `contracts/contracts.py:162-167` — const `READOUT_SCALES`
 
 ```python
 READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
@@ -1022,7 +997,7 @@ READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
 }
 ```
 
-### `contracts/contracts.py:242-244` — const `READOUT_TEMPERATURE`
+### `contracts/contracts.py:247-249` — const `READOUT_TEMPERATURE`
 
 ```python
 READOUT_TEMPERATURE: Dict[str, float] = {
@@ -1030,7 +1005,7 @@ READOUT_TEMPERATURE: Dict[str, float] = {
 }
 ```
 
-### `contracts/contracts.py:695-779` — class `SharedAlignment`
+### `contracts/contracts.py:700-784` — class `SharedAlignment`
 
 ```python
 class SharedAlignment:
@@ -1188,7 +1163,7 @@ from attention_memory.memory_attention import AttentionConfig, AttentionVerdict,
     def reset(self) -> None:
 ```
 
-### caller `orchestrator/runner.py:430-458` (references `condition_confidence`)
+### caller `orchestrator/runner.py:428-456` (references `condition_confidence`)
 
 ```python
 class Stage1Runner:
@@ -2496,4 +2471,38 @@ def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
             if np.isfinite(d).all():
                 disp[p.place_id] = d
     if len(disp) < 4:
+```
+
+### caller `motion_ego_rigidity/dorsal.py:1483-1511` (references `CommonFateSocket`)
+
+```python
+    disp = _sm
+    speed = {i: float(np.linalg.norm(d)) for i, d in disp.items()}
+    if sum(v >= min_fg_speed_px for v in speed.values()) < 2:
+        reason = "static_object_hold" if held else "no_independent_motion"
+        return _cue_abstain(name, reason, place_weights=held), None, None
+
+    scene = analyze(pm, (field_builder or _residual_field)(pm, disp), tolerance=tolerance_px,
+                    rigidity_floor=rigidity_floor)
+    weights = {i: 0.9 * w for i, w in held.items()}
+    for i, v in speed.items():
+        now = float(np.clip(v / min_fg_speed_px - 0.5, 0.0, 1.0))
+        weights[i] = max(now, weights.get(i, 0.0))
+    result = CueResult(name, True, float(len(disp) / len(pm.places)), place_weights=weights,
+                       values={"ego_assumed_static": ego_transform is None})
+    return result, scene, CommonFateSocket.from_scene(scene)
+
+
+def _reaches(graph, start, goal):
+    stack, seen = [start], set()
+    while stack:
+        u = stack.pop()
+        if u == goal:
+            return True
+        if u not in seen:
+            seen.add(u)
+            stack.extend(graph.get(u, ()))
+    return False
+
+
 ```

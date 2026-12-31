@@ -1,4 +1,4 @@
-### `orchestrator/runner.py:430-5506` — class `Stage1Runner`
+### `orchestrator/runner.py:428-5504` — class `Stage1Runner`
 
 ```python
 class Stage1Runner:
@@ -1270,7 +1270,7 @@ class Stage1Runner:
             object_id=self._pm.object_id,
             prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
             region=_region,
-            support_radius=_pin, coverage_fill=True,
+            support_radius=_pin,
             interior_map=_imap,
             ego_sim=getattr(self, "_ego_sim_2d", None),
             prev_pm=getattr(self, "_pm", None))  # [Commit D/F17+F24]
@@ -1286,7 +1286,7 @@ class Stage1Runner:
                          or self._pm.view_id),
                 object_id=self._pm.object_id,
                 prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
-                support_radius=_pin, coverage_fill=True,
+                support_radius=_pin,
                 interior_map=_imap,
                 ego_sim=getattr(self, "_ego_sim_2d", None),
             prev_pm=getattr(self, "_pm", None))  # [Commit D/F17+F24]
@@ -2240,3 +2240,4 @@ class Stage1Runner:
                 continue
             _used_t.add(_tid)
             _used_k.add(_ki)
+            _out[_tid] = _kps[_ki][1]

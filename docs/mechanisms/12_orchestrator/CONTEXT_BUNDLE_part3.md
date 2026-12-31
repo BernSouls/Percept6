@@ -1,6 +1,3 @@
-        pts = tuple(tuple(map(float, self._positions2d[t]))
-                    for t in fg_tids if t in self._positions2d)
-        if pts:  # [Part 4] robust belief bbox unconditional
             # [Build Z4 opt-in] keep only the dominant connected
             # foreground cluster (stray high-weight background
             # tracks drop out) and trim the bbox robustly.
@@ -1755,7 +1752,7 @@
                 live_ids=set(positions),
                 prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
                 region=_z4reg,
-                support_radius=_pin_sup, coverage_fill=True,
+                support_radius=_pin_sup,
                 interior_map=_imap, ego_sim=_ego_sim,
                 prev_pm=getattr(self, "_pm", None))
             # [Build Z9 Part 3] mask-gated prompted builds count gated
@@ -1768,7 +1765,7 @@
                     view_id=view_id, object_id=object_id,
                     live_ids=set(positions),
                     prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
-                    support_radius=_pin_sup, coverage_fill=True,
+                    support_radius=_pin_sup,
                     interior_map=_imap, ego_sim=_ego_sim,
                 prev_pm=getattr(self, "_pm", None))
                 _ungated_new = pm_new is not None
@@ -2150,3 +2147,6 @@
                                         (getattr(self, "_lk_by_track2d",
                                                  {}) or {}).items()
                                         if _lk in _lab}
+                                    if _mapped:
+                                        self._deform.cut_by_labels(_mapped)
+                                except (TypeError, ValueError,

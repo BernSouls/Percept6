@@ -84,6 +84,11 @@ _DESCRIPTOR_DIMS: Dict[str, Dict[str, int]] = {
     "v1": READOUT_DIMS_V1,
 }
 READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
+#: [Commit G2/F33] STRUCTURE reflection-invariant slots: (r_norm,
+#: local landmark density, elongation) -- the only slots bilateral
+#: symmetry may compare slotwise (the extended histograms mirror-
+#: reverse under reflection, so they abstain from the symmetry gate).
+STRUCTURE_SYM_SLOTS: Tuple[int, ...] = (0, 3, 4)
 
 
 def readout_dims_for(version: str = DEFAULT_DESCRIPTOR_VERSION) -> Dict[str, int]:

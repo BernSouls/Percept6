@@ -600,6 +600,40 @@ def _edge_row(scores: dict) -> np.ndarray:
     if isinstance(et, dict):
 ```
 
+### caller `docs/tensor_frame_eval_harness.py:26-54` (references `READOUT_SCALES`)
+
+```python
+        v = -np.sin(th)*(xx-cx) + np.cos(th)*(yy-cy)
+        img[(u/rx)**2 + (v/ry)**2 <= 1.0] = rng.integers(30, 200, 3)
+    for _ in range(10):
+        x0, y0 = rng.integers(10, 220, 2)
+        img[y0:y0+3, x0:x0+rng.integers(8, 40)] = rng.integers(0, 255)
+    return img
+
+def wrap(d): return (d + math.pi) % (2*math.pi) - math.pi
+
+def scaled_vec(r):
+    out = []
+    for ch, attr in (("BOUNDARY","boundary"), ("COLOUR","colour"),
+                     ("SURFACE","surface"), ("STRUCTURE","structure")):
+        v = np.asarray(getattr(r, attr), float)
+        s = np.array(CT.READOUT_SCALES[ch][:len(v)])
+        out.append(v / np.maximum(s, 1e-9))
+    return np.concatenate(out)
+
+def evaluate(pa, pb, tf_xy, dphi, tol):
+    B = np.array([p.anchor for p in pb.places])
+    VB = np.array([scaled_vec(r) for r in pb.readouts])
+    devs, hits, tot = [], 0, 0
+    for i, p in enumerate(pa.places):
+        q = np.array(tf_xy(*p.anchor))
+        d = np.hypot(B[:,0]-q[0], B[:,1]-q[1])
+        k = int(np.argmin(d))
+        if d[k] > tol: continue
+        tot += 1
+        devs.append(abs(wrap(pb.places[k].frame_angle - p.frame_angle - dphi)))
+```
+
 ### caller `enclosure/interior_field.py:1-29` (references `INTERIOR_EDGE_PENALTY`)
 
 ```python
@@ -994,40 +1028,6 @@ def frontend_source_digest(root: Path = ROOT) -> str:
     sources = list(_SOURCE_FILES)
     for folder in _SOURCE_DIRS:
         sources.extend(p.relative_to(root).as_posix() for p in (root / folder).glob("*.py"))
-```
-
-### caller `fixed_features/cache.py:29-57` (references `settings_digest`)
-
-```python
-
-
-@lru_cache(maxsize=1)
-def _loaded_source_digest() -> str:
-    # Runtime code was loaded from this checkout. A new process reads new code.
-    return frontend_source_digest()
-
-
-def key_for(image: np.ndarray) -> str:
-    image = np.ascontiguousarray(image)
-    ensure_recipe()
-    h = hashlib.sha256()
-    h.update(repr((image.dtype.str, image.shape)).encode())
-    h.update(_loaded_source_digest().encode())
-    h.update(settings_digest().encode())
-    h.update(image.tobytes())
-    return h.hexdigest()
-
-
-@lru_cache(maxsize=4)
-def _read_or_build(cache_dir: Path, key: str, shape: tuple[int, ...],
-                   dtype: str, pixels: bytes) -> ImageGraph:
-    path = cache_dir / f"{key}.pkl"
-    try:
-        with path.open("rb") as fh:
-            graph = pickle.load(fh)  # Local cache only; do not import external pickles.
-        if isinstance(graph, ImageGraph):
-            return graph
-    except (FileNotFoundError, EOFError, pickle.UnpicklingError, ImportError, AttributeError):
 ```
 
 ## Pin tests (index only — bodies live in tests/)

@@ -1,6 +1,3 @@
-                                    if _mapped:
-                                        self._deform.cut_by_labels(_mapped)
-                                except (TypeError, ValueError,
                                         KeyError, AttributeError,
                                         IndexError):
                                     pass

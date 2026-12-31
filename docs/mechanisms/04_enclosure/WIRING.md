@@ -64,7 +64,7 @@ No veto/write-back. Both paths (chamfer in `interior_field.py`, Poisson in figur
 ## Pin Tests & Standalone Audit Checklist
 
 ```bash
-.venv/bin/python -m pytest tests/test_z7b_figure.py tests/test_phaseD_inspect_channels.py -q
+.venv/bin/python -m pytest tests/test_z7b_figure.py tests/test_inspect_channels_truth.py -q
 ```
 
 Check:

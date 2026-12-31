@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 10_geometry_3d
 
-HEAD: 69eb81cb7c13e468ea2a1f163bbe59a6f9594134  (commit date 2026-12-31)
+HEAD: 168efea2897fea5546234223301eca000d3eec09  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `geometry_3d/__init__.py` (0 lines)
-- `geometry_3d/bundle3d.py` (620 lines)
+- `geometry_3d/bundle3d.py` (621 lines)
 - `geometry_3d/camera_adapter.py` (541 lines)
 - `geometry_3d/verify3d.py` (784 lines)
 
@@ -25,7 +25,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 9: `ext:contracts/contracts.py:descriptor_version_for_dims`
 - block 10: `caller:orchestrator/runner.py:9`
 - block 11: `caller:orchestrator/runner.py:49`
-- block 12: `caller:orchestrator/runner.py:516`
+- block 12: `caller:orchestrator/runner.py:514`
 - block 13: `caller:scripts/co3d_eval_adapter.py:5`
 - block 14: `caller:scripts/co3d_eval_adapter.py:47`
 - block 15: `caller:scripts/co3d_eval_adapter.py:129`
@@ -54,7 +54,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `geometry_3d/bundle3d.py:1-620`
+### `geometry_3d/bundle3d.py:1-621`
 
 ```python
 """Orthographic search and pin storage. No modification of gallery views."""
@@ -529,7 +529,7 @@ def fuse_chained_points(observations):
             continue
         try:
             pt = np.asarray(o.point_ref, dtype=float)
-        except Exception:
+        except (AttributeError, TypeError, ValueError):
             continue
         if pt.shape != (3,) or not np.isfinite(pt).all():
             continue
@@ -544,7 +544,8 @@ def fuse_chained_points(observations):
                 continue
             np.linalg.cholesky(cov)  # PD gate
             pd.append((o, pt, cov))
-        except Exception:
+        except (AttributeError, TypeError, ValueError,
+                np.linalg.LinAlgError):
             continue
     if pd:
         lsum = np.zeros((3, 3))
@@ -2023,7 +2024,7 @@ def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:480-566` — class `PlaceReadouts`
+### `contracts/contracts.py:485-571` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -2121,7 +2122,7 @@ class PlaceReadouts:
 READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
 ```
 
-### `contracts/contracts.py:96-103` — def `descriptor_version_for_dims`
+### `contracts/contracts.py:101-108` — def `descriptor_version_for_dims`
 
 ```python
 def descriptor_version_for_dims(dims: Mapping[str, int]) -> str:
@@ -2202,7 +2203,7 @@ def _corr_arrays(cloud, corr, kw):
             pairs = [(by[k], tuple(map(float, v)))
 ```
 
-### caller `orchestrator/runner.py:516-544` (references `VerificationResult`)
+### caller `orchestrator/runner.py:514-542` (references `VerificationResult`)
 
 ```python
         self._persist2d = {}

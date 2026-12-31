@@ -1,4 +1,4 @@
-### `channels_placemap/continuity.py:379-995` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:349-965` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -620,7 +620,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `channels_placemap/continuity.py:1962-2092` — def `extract_form_cues`
+### `channels_placemap/continuity.py:1939-2069` — def `extract_form_cues`
 
 ```python
 def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.15,
@@ -756,7 +756,7 @@ def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.1
     return out, FormCueSummary(**flat, n_texture_order_edges=len(tex)), tuple(tex)
 ```
 
-### `channels_placemap/placemap.py:73-803` — def `build_place_map`
+### `channels_placemap/placemap.py:73-801` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -773,7 +773,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
                     view_input: Optional[frontend.ViewInput] = None,
                     support_radius: Optional[float] = None,
-                    coverage_fill: bool = True,  # [Part 4] sole path (param kept for call-site compat; value ignored)
                     interior_map: Optional[np.ndarray] = None,
                     # [Commit D/F17+F24] tracked-lane inputs (fresh builds
                     # leave both None -> bit-identical legacy behaviour):
@@ -806,7 +805,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       activity) or False for the old coupling ablation.
     * ``frame_source`` -- "anchors" (default) or "objectness".
     * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
-    * ``descriptor_version`` -- "v1" only (58/60/33/29).  The compact
+    * ``descriptor_version`` -- "v1" only (58/61/33/29).  The compact
       v2 descriptor, its fg_mask/typed_structure gating and the
       FgMaskAbstain candidate gate were deleted in Part 3 (superseded
       by the atoms v3 basis); other values raise fail-closed.
@@ -815,10 +814,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       bit-identical.  The tracked lane pins this to the enrollment
       scale so region-gated rebuilds pool descriptors at the same
       scale as enrollment instead of the region-shrunk extent scale.
-    * ``coverage_fill`` -- [Build Z5 opt-in] when True, the grid-site
-      phase may pick from ALL candidates (not only the top-activity
-      ``GRID_MAX_NODES`` pool), so low-texture interior regions get
-      their nearest candidates instead of only high-contrast peaks.
+    * [Commit G2/F29] ``coverage_fill`` parameter removed: the
+      grid-site phase always picks from ALL candidates (the former
+      top-activity pool restriction is gone; sole path since Part 4).
     """
     if pool_mode not in ("point", "area"):
         raise ValueError("unknown pool_mode %r" % (pool_mode,))
@@ -1492,7 +1490,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     border_uniform=bool(uniform_border))
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:335-385` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:330-380` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
@@ -1743,7 +1741,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:838-948` — class `PlaceMap`
+### `contracts/contracts.py:843-953` — class `PlaceMap`
 
 ```python
 class PlaceMap:

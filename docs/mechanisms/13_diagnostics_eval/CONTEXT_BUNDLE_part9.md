@@ -1,4 +1,4 @@
-### `channels_placemap/placemap.py:73-803` — def `build_place_map`
+### `channels_placemap/placemap.py:73-801` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -15,7 +15,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
                     view_input: Optional[frontend.ViewInput] = None,
                     support_radius: Optional[float] = None,
-                    coverage_fill: bool = True,  # [Part 4] sole path (param kept for call-site compat; value ignored)
                     interior_map: Optional[np.ndarray] = None,
                     # [Commit D/F17+F24] tracked-lane inputs (fresh builds
                     # leave both None -> bit-identical legacy behaviour):
@@ -48,7 +47,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       activity) or False for the old coupling ablation.
     * ``frame_source`` -- "anchors" (default) or "objectness".
     * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
-    * ``descriptor_version`` -- "v1" only (58/60/33/29).  The compact
+    * ``descriptor_version`` -- "v1" only (58/61/33/29).  The compact
       v2 descriptor, its fg_mask/typed_structure gating and the
       FgMaskAbstain candidate gate were deleted in Part 3 (superseded
       by the atoms v3 basis); other values raise fail-closed.
@@ -57,10 +56,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       bit-identical.  The tracked lane pins this to the enrollment
       scale so region-gated rebuilds pool descriptors at the same
       scale as enrollment instead of the region-shrunk extent scale.
-    * ``coverage_fill`` -- [Build Z5 opt-in] when True, the grid-site
-      phase may pick from ALL candidates (not only the top-activity
-      ``GRID_MAX_NODES`` pool), so low-texture interior regions get
-      their nearest candidates instead of only high-contrast peaks.
+    * [Commit G2/F29] ``coverage_fill`` parameter removed: the
+      grid-site phase always picks from ALL candidates (the former
+      top-activity pool restriction is gone; sole path since Part 4).
     """
     if pool_mode not in ("point", "area"):
         raise ValueError("unknown pool_mode %r" % (pool_mode,))
@@ -734,7 +732,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     border_uniform=bool(uniform_border))
 ```
 
-### `channels_placemap/placemap_readouts.py:27-48` — def `_sig_family`
+### `channels_placemap/placemap_readouts.py:29-50` — def `_sig_family`
 
 ```python
 def _sig_family(sig) -> str:
@@ -761,7 +759,7 @@ def _sig_family(sig) -> str:
     return _family(raw)
 ```
 
-### `channels_placemap/placemap_readouts.py:106-144` — def `smoothed_grey_grad`
+### `channels_placemap/placemap_readouts.py:108-146` — def `smoothed_grey_grad`
 
 ```python
 def smoothed_grey_grad(img, support_r):
@@ -805,33 +803,33 @@ def smoothed_grey_grad(img, support_r):
     return grey, sm, gx, gy, np.hypot(gx, gy)
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:33-33` — const `OBJECT_CORE_FRAC`
+### `channels_placemap/placemap_v2_precompute.py:35-35` — const `OBJECT_CORE_FRAC`
 
 ```python
 OBJECT_CORE_FRAC: float = 1.15
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:23-23` — const `PLACE_MIN`
+### `channels_placemap/placemap_v2_precompute.py:25-25` — const `PLACE_MIN`
 
 ```python
 PLACE_MIN: int = 100
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:45-46` — const `RING_RADII`
+### `channels_placemap/placemap_v2_precompute.py:47-48` — const `RING_RADII`
 
 ```python
 RING_RADII: Tuple[float, ...] = tuple(
     (i + 0.5) / N_RINGS for i in range(N_RINGS))                    # ring centers, /R
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:43-44` — const `SECTOR_CENTERS`
+### `channels_placemap/placemap_v2_precompute.py:45-46` — const `SECTOR_CENTERS`
 
 ```python
 SECTOR_CENTERS: Tuple[float, ...] = tuple(
     (j + 0.5) * TWO_PI / N_SECTORS for j in range(N_SECTORS))       # (j+0.5)*45deg
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:335-385` — def `_rgb_to_lab`
+### `channels_placemap/placemap_v2_precompute.py:330-380` — def `_rgb_to_lab`
 
 ```python
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
@@ -887,7 +885,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     return _lab_from_linear(lin)
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:443-596` — def `_view_precompute`
+### `channels_placemap/placemap_v2_precompute.py:438-591` — def `_view_precompute`
 
 ```python
 def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
@@ -1020,10 +1018,10 @@ def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
     jxx = gx_lg * gx_lg + gx_o1 * gx_o1 + gx_o2 * gx_o2
     jyy = gy_lg * gy_lg + gy_o1 * gy_o1 + gy_o2 * gy_o2
     jxy = gx_lg * gy_lg + gx_o1 * gy_o1 + gx_o2 * gy_o2
-    disc = np.sqrt(np.maximum((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+    #: [Commit G2/F33] shared Di Zenzo tail (elementwise identical)
+    _tr_t, disc, _coh_t, ang0 = structure_tensor_stats(jxx, jyy, jxy)
     lam_max = 0.5 * (jxx + jyy + disc)
     mag = np.sqrt(np.maximum(lam_max, 0.0))
-    ang0 = 0.5 * np.arctan2(2.0 * jxy, jxx - jyy)
     log_struct = np.where(valid, log_raw, log_lum_s)
     gy_raw, gx_raw = _grad2_full(log_struct)
     gx_raw = np.where(valid_grad, gx_raw, 0.0)
@@ -1267,7 +1265,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:346-476` — class `Place`
+### `contracts/contracts.py:351-481` — class `Place`
 
 ```python
 class Place:
@@ -1403,7 +1401,7 @@ class Place:
                                         or (0.0, 0.0)))
 ```
 
-### `contracts/contracts.py:838-948` — class `PlaceMap`
+### `contracts/contracts.py:843-953` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1519,7 +1517,7 @@ class PlaceMap:
                    border_uniform=bool(d.get("border_uniform", False)))
 ```
 
-### `contracts/contracts.py:480-566` — class `PlaceReadouts`
+### `contracts/contracts.py:485-571` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:

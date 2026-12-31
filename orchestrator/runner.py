@@ -185,7 +185,6 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       region: Optional[Sequence[float]] = None,
                       support_radius: Optional[float] = None,
                       live_ids: Any = None,
-                      coverage_fill: bool = True,  # [Part 4] sole path
                       interior_map: Optional[np.ndarray] = None,
                       ego_sim: Any = None,
                       prev_pm: Any = None,
@@ -227,7 +226,6 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
             descriptor_version=descriptor_version,
             view_input=view_input,
             region=region, support_radius=support_radius,
-            coverage_fill=bool(coverage_fill),
             interior_map=interior_map,
             prev_uniform_border=_prev_uniform,
             frame_prior=_frame_prior)
@@ -1696,7 +1694,7 @@ class Stage1Runner:
             object_id=self._pm.object_id,
             prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
             region=_region,
-            support_radius=_pin, coverage_fill=True,
+            support_radius=_pin,
             interior_map=_imap,
             ego_sim=getattr(self, "_ego_sim_2d", None),
             prev_pm=getattr(self, "_pm", None))  # [Commit D/F17+F24]
@@ -1712,7 +1710,7 @@ class Stage1Runner:
                          or self._pm.view_id),
                 object_id=self._pm.object_id,
                 prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
-                support_radius=_pin, coverage_fill=True,
+                support_radius=_pin,
                 interior_map=_imap,
                 ego_sim=getattr(self, "_ego_sim_2d", None),
             prev_pm=getattr(self, "_pm", None))  # [Commit D/F17+F24]
@@ -4021,7 +4019,7 @@ class Stage1Runner:
                 live_ids=set(positions),
                 prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
                 region=_z4reg,
-                support_radius=_pin_sup, coverage_fill=True,
+                support_radius=_pin_sup,
                 interior_map=_imap, ego_sim=_ego_sim,
                 prev_pm=getattr(self, "_pm", None))
             # [Build Z9 Part 3] mask-gated prompted builds count gated
@@ -4034,7 +4032,7 @@ class Stage1Runner:
                     view_id=view_id, object_id=object_id,
                     live_ids=set(positions),
                     prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
-                    support_radius=_pin_sup, coverage_fill=True,
+                    support_radius=_pin_sup,
                     interior_map=_imap, ego_sim=_ego_sim,
                 prev_pm=getattr(self, "_pm", None))
                 _ungated_new = pm_new is not None

@@ -1372,7 +1372,7 @@ class NoveltyLedger:
         self._F.clear()
 ```
 
-### `channels_placemap/placemap_v2_precompute.py:23-23` — const `PLACE_MIN`
+### `channels_placemap/placemap_v2_precompute.py:25-25` — const `PLACE_MIN`
 
 ```python
 PLACE_MIN: int = 100
@@ -1384,7 +1384,7 @@ PLACE_MIN: int = 100
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
 ```
 
-### `contracts/contracts.py:570-620` — class `GeometryEdge`
+### `contracts/contracts.py:575-625` — class `GeometryEdge`
 
 ```python
 class GeometryEdge:
@@ -1440,7 +1440,7 @@ class GeometryEdge:
                    extra=tuple(tuple(p) for p in d.get("extra", ())))
 ```
 
-### `contracts/contracts.py:346-476` — class `Place`
+### `contracts/contracts.py:351-481` — class `Place`
 
 ```python
 class Place:
@@ -1576,7 +1576,7 @@ class Place:
                                         or (0.0, 0.0)))
 ```
 
-### `contracts/contracts.py:838-948` — class `PlaceMap`
+### `contracts/contracts.py:843-953` — class `PlaceMap`
 
 ```python
 class PlaceMap:
@@ -1692,7 +1692,7 @@ class PlaceMap:
                    border_uniform=bool(d.get("border_uniform", False)))
 ```
 
-### `contracts/contracts.py:480-566` — class `PlaceReadouts`
+### `contracts/contracts.py:485-571` — class `PlaceReadouts`
 
 ```python
 class PlaceReadouts:
@@ -1784,7 +1784,7 @@ class PlaceReadouts:
         return out
 ```
 
-### `contracts/contracts.py:695-779` — class `SharedAlignment`
+### `contracts/contracts.py:700-784` — class `SharedAlignment`
 
 ```python
 class SharedAlignment:
@@ -2116,9 +2116,7 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
     import pc_eval_video as PEV
     from motion_ego_rigidity.accumulate import Evidence
     from orchestrator.runner import Stage1Runner
-    _enr = {}
-    if z5:
-        _enr = dict(coverage_fill=True)  # [Part 4] typed/additive/colour sole path
+    _enr = {}  # [Commit G2/F29] coverage_fill kwarg removed (sole path)
     stored, view0 = PEV.enroll(frames, tag, tmp_root, **_enr)
     _z5kw = {}  # [Part 4] Z5 sole path
     r = Stage1Runner(
@@ -2129,6 +2127,8 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
     tr = PEV.LKTracks()
     tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
     tmax = min(max(targets) + 1, len(frames) - 1)
+    caps = {}
+    for t in range(tmax + 1):
 ```
 
 ### caller `scripts/inspect_memory.py:1-21` (references `Evidence`)
@@ -2191,7 +2191,7 @@ COMP_COLORS = ["#ff6b6b", "#4db8ff", "#ffd166", "#7dff6a", "#c792ff",
 
 ```
 
-### caller `scripts/inspect_memory.py:1625-1653` (references `Evidence`)
+### caller `scripts/inspect_memory.py:1623-1651` (references `Evidence`)
 
 ```python
     stored, view0 = PEV.enroll(frames, tag, tmp_root, **_z5_enroll)
@@ -2370,7 +2370,7 @@ def run(tag):
     frames = load_frames(PATHS[tag], stride=1, width=128)
     tmax = min(WINDOWS[tag], len(frames))
     tmp = tempfile.mkdtemp(prefix=f'z8af_trace_{tag}_')
-    stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
+    stored, view0 = PEV.enroll(frames, tag, tmp, )
     from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
@@ -2440,7 +2440,7 @@ def run(tag):
     gt = _gt_masks(tag, frames[0].shape[:2]) if MODE == 'pro' else {}
     gt_ts = sorted(gt)
     tmp = tempfile.mkdtemp(prefix=f'z95_trace_{MODE}_{tag}_')
-    stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
+    stored, view0 = PEV.enroll(frames, tag, tmp, )
     from orchestrator.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,

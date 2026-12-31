@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 12_orchestrator
 
-HEAD: 69eb81cb7c13e468ea2a1f163bbe59a6f9594134  (commit date 2026-12-31)
+HEAD: 168efea2897fea5546234223301eca000d3eec09  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
 - `orchestrator/__init__.py` (0 lines)
-- `orchestrator/runner.py` (5507 lines)
+- `orchestrator/runner.py` (5505 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -87,14 +87,14 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 73: `caller:scripts/inspect_channels.py:100`
 - block 74: `caller:scripts/inspect_channels.py:171`
 - block 75: `caller:scripts/inspect_memory.py:51`
-- block 76: `caller:scripts/inspect_memory.py:1620`
+- block 76: `caller:scripts/inspect_memory.py:1618`
 - block 77: `caller:scripts/make_traces_z8b.py:28`
 - block 78: `caller:scripts/make_traces_z95.py:1`
 - block 79: `caller:scripts/make_traces_z95.py:42`
 - block 80: `caller:scripts/make_traces_z95.py:93`
 - block 81: `caller:scripts/pc_eval_video.py:1`
 - block 82: `caller:scripts/pc_eval_video.py:48`
-- block 83: `caller:scripts/pc_eval_video.py:673`
+- block 83: `caller:scripts/pc_eval_video.py:672`
 - block 84: `__PINS__`
 
 ### `orchestrator/__init__.py:1-0`

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: 69eb81cb7c13e468ea2a1f163bbe59a6f9594134  (commit date 2026-12-31)
+HEAD: 168efea2897fea5546234223301eca000d3eec09  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -32,9 +32,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 17: `ext:contracts/_text.py:INTERIOR_WORK_SIZE`
 - block 18: `ext:fixed_features/filters.py:luminance_adapt`
 - block 19: `ext:fixed_features/filters.py:opponent_channels`
-- block 20: `caller:orchestrator/runner.py:1629`
-- block 21: `caller:orchestrator/runner.py:2706`
-- block 22: `caller:orchestrator/runner.py:2778`
+- block 20: `caller:orchestrator/runner.py:1627`
+- block 21: `caller:orchestrator/runner.py:2704`
+- block 22: `caller:orchestrator/runner.py:2776`
 - block 23: `caller:scripts/eval_figure_iou.py:55`
 - block 24: `caller:scripts/eval_figure_iou.py:119`
 - block 25: `caller:scripts/make_xray_z8b.py:20`
@@ -1124,7 +1124,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
     ).astype(np.float32)
 ```
 
-### caller `orchestrator/runner.py:1629-1657` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:1627-1655` (references `_enclosure_map`)
 
 ```python
             _r2 = 0.5 * float(_extent)
@@ -1158,7 +1158,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             _img = getattr(self, "_image", None)
 ```
 
-### caller `orchestrator/runner.py:2706-2734` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:2704-2732` (references `_enclosure_map`)
 
 ```python
             _claimed_n.add(_bn)
@@ -1192,7 +1192,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             snap, prev_pos, cur_pos, getattr(self, "_last_ego_T", None))
 ```
 
-### caller `orchestrator/runner.py:2778-2806` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:2776-2804` (references `_enclosure_map`)
 
 ```python
         # sidecar companions are DELETED (dead/metadata-only or a

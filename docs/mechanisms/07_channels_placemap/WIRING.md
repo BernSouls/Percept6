@@ -6,11 +6,12 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `channels_placemap/placemap.py` (facade, Step 3) | 740 | `build_place_map` :99, `build_foveated_place_map` :705; re-exports all moved names |
-| `channels_placemap/placemap_v2_precompute.py` (Step 3) | 548 | constants block + `_view_precompute` :393, colour stack (`_rgb_to_lab` :299) — golden-v2 surface |
-| `channels_placemap/placemap_frame.py` (Step 3) | 377 | object frame, `figure_weight_map` :29, `active_anchors` :270 |
-| `channels_placemap/placemap_readouts.py` (Step 3) | 1233 | `_readouts_for` :572, `_boundary_extended` :256, `_structure_extended` :445 |
-| `channels_placemap/continuity.py` | 1653 | `build_channel_geometries` :302, `_emit_boundary` :936, `_emit_colour` :1073, `_emit_surface` :1188, `_emit_structure` :1318, `extract_form_cues` :1552 |
+| `channels_placemap/placemap.py` (facade, Step 3) | 839 | `build_place_map` :73, `build_foveated_place_map` :804; re-exports all moved names |
+| `channels_placemap/placemap_v2_precompute.py` (Step 3) | 593 | constants block + `_view_precompute`, colour stack (`_rgb_to_lab`) — golden-v2 surface |
+| `channels_placemap/placemap_frame.py` (Step 3) | 422 | object frame, `figure_weight_map` :29, `active_anchors` |
+| `channels_placemap/placemap_readouts.py` (Step 3) | 1629 | `_readouts_for`, `_boundary_extended`, `_structure_extended` |
+| `channels_placemap/continuity.py` | 2069 | `build_channel_geometries`, `_emit_boundary`, `_emit_colour`, `_emit_surface`, `_emit_structure`, `extract_form_cues` |
+| `channels_placemap/geometry.py` (G2/F31) | — | public `normed_readouts`/`wrap_angle`/`wrap_signed_pi`/`in_region`/`structure_tensor_stats` (aliases keep the old private names) |
 
 ## Purpose & 3-State Semantics
 
@@ -26,7 +27,7 @@
 | Name | Producer | Shape/dtype | Coord frame | Abstain encoding |
 |---|---|---|---|---|
 | RGB + `frontend.load_view` fixed_features/dense anchors | 01 frontend | fixed_features + DenseField | image px | under-covered → ValueError (<100) |
-| region (object frame) | caller/runner | (x,y,w,h) | image px | n/a |
+| region (object frame) | caller/runner | (cx, cy, extent) disk, radius extent/2 | image px | n/a |
 | 02/04/05 sidecars (chain flanks, interior field, figure weights) | 02, 04, 05 | per-place sampled values | image px | validity masks |
 
 ## Output Signals
@@ -39,7 +40,7 @@
 ## Formulas, Thresholds & Constants
 
 - Dims (contracts.py:74-86; placemap aliases :92-95): BOUNDARY 58 / COLOUR 61 / SURFACE 33 / STRUCTURE 29.
-- `PLACE_MIN=100` (placemap_v2_precompute.py constants); target clamped in facade build_place_map (cap 150 in runner usage).
+- `PLACE_TARGET=150`, `PLACE_MIN=100`, `PLACE_MAX=200` (placemap_v2_precompute.py constants); target clamped in facade build_place_map.
 - Support radius `SUPPORT_FRAC=12.5%` of extent (spec 10-15%) — placemap docstring :1-10.
 - BOUNDARY layout: [0:24] sector gradient densities, [24] corner presence, [26] signed ownership, [27] curvature_norm, [28] t_junction, [29..30], [31:39], [39:58] (see FORMULAS_AND_CONSTANTS.md).
 - v2-era constants still in file: `V2_LOG_EPS`, `V2_SHADOW_MIN`, `V2_CLIP_MAX`, `V2_SNR_ABSTAIN` (:503-508) — SNR gating is live, the v2 *descriptor* is deleted (contracts Part-3 note).
@@ -57,14 +58,14 @@
 
 - **BOUNDARY[28] dead on tracked maps** (Phase D, measured): sidecar t-junction signal zeroed because unanchored sidecar nodes froze at enrollment coordinates (runner:320 comment, S2.2-5 fix propagates nearest-anchor displacement — signatures stay stale by design).
 - **v2 descriptor deleted, plumbing kept** (contracts:78-81): `descriptor_version` API survives but only `"v1"` valid; width checks `==8`/`==17` elsewhere are legacy stubs.
-- **Mod-pi / floor(distance) frame bugs** in the replaced placement_join fixed_featuress (continuity.py docstring) — historical; live geometries are typed.
+- **Mod-pi / floor(distance) frame bugs** in the replaced placement_join fixed_features (continuity.py docstring) — historical; live geometries are typed.
 - `build_foveated_place_map` (facade:705) — alternate entry; check which builder a caller uses before debugging coverage.
 - Chroma-only correction path (placemap:1125): BOUNDARY/STRUCTURE stay luminance-anchored when colour invalid — mixed-validity readouts are normal, not corruption.
 
 ## Pin Tests & Standalone Audit Checklist
 
 ```bash
-.venv/bin/python -m pytest tests/test_build_a1_contracts.py tests/test_z95_checkpoint1.py tests/test_phaseD_inspect_channels.py -q
+.venv/bin/python -m pytest tests/test_build_a1_contracts.py tests/test_z95_checkpoint1.py tests/test_inspect_channels_truth.py -q
 ```
 
 Check:
