@@ -2181,7 +2181,8 @@ class TextureBoundaryLens(HigherLens):
         if not (math.isfinite(med_wl) and med_wl > 0.0):
             self._field_errors += 1
             return []
-        from contours_ownership.chain_flanks import chain_flank_fields
+        from contours_ownership.chain_flanks import (
+            chain_flank_fields, texture_flank_evidence)
         chain_dets = list((current_detections or {}).get("PEAK_CHAIN", []))
         if not chain_dets:
             return []
@@ -2207,10 +2208,10 @@ class TextureBoundaryLens(HigherLens):
                 # either side), which is what the class name claims.  The colour measurements
                 # are KEPT in slots 3-5 so nothing downstream loses information; slots 1-2
                 # (dtheta, dlogsf) and the confidence now carry the texture measurement.
-                from contours_ownership.chain_flanks import texture_flank_evidence
                 _tex = texture_flank_evidence(
                     det, anchor_positions, med_wl, channels,
-                    image_shape=(int(rgb.shape[0]), int(rgb.shape[1])))
+                    image_shape=(int(rgb.shape[0]), int(rgb.shape[1])),
+                    _lum_plane=lum_plane)
             _tex_by_index = {int(m['index']): m for m in (_tex or {}).get('members', [])}
             for m in fl['members']:
                 lum_l, o0_l, o1_l = m['left']

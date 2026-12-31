@@ -2528,11 +2528,16 @@ class PolarityLens:
             y1 = min(h - 1, y0 + 1)
             ax = fx - x0
             ay = fy - y0
-            even_plane = np.asarray(arr[:, :, 0, :, :], dtype=np.float64)
-            v = (even_plane[:, :, y0, x0] * (1.0 - ax) * (1.0 - ay)
-                 + even_plane[:, :, y0, x1] * ax * (1.0 - ay)
-                 + even_plane[:, :, y1, x0] * (1.0 - ax) * ay
-                 + even_plane[:, :, y1, x1] * ax * ay)
+            # [A6/FF-13] slice the 4 neighbour pixels BEFORE the
+            # float64 cast -- casting the whole (n_theta, n_sf, H, W)
+            # even plane per anchor allocated tens of MB for 4 pixels
+            # of actual use.  float32->float64 conversion is exact,
+            # so the bilinear result is bit-identical.
+            _ev = arr[:, :, 0]
+            v = (np.asarray(_ev[:, :, y0, x0], dtype=np.float64) * (1.0 - ax) * (1.0 - ay)
+                 + np.asarray(_ev[:, :, y0, x1], dtype=np.float64) * ax * (1.0 - ay)
+                 + np.asarray(_ev[:, :, y1, x0], dtype=np.float64) * (1.0 - ax) * ay
+                 + np.asarray(_ev[:, :, y1, x1], dtype=np.float64) * ax * ay)
             on = float(np.maximum(v, 0.0).sum())
             off = float(np.maximum(-v, 0.0).sum())
             return {"simple": v.reshape(1, v.size, 1), "on": on, "off": off,

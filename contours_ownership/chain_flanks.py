@@ -324,6 +324,7 @@ def texture_flank_evidence(det: Any,
                            median_wavelength: Optional[float],
                            channels: Optional[Dict[str, Any]],
                            image_shape: Optional[Tuple[int, int]] = None,
+                           _lum_plane: Any = None,
                            ) -> Optional[Dict[str, Any]]:
     """Per-member (orientation, scale) divergence across a chain, or None when unmeasurable.
 
@@ -358,9 +359,18 @@ def texture_flank_evidence(det: Any,
         return None
     if not channels or "lum" not in channels:
         return None
-    lum = np.asarray(channels["lum"], dtype=np.float64)
-    if lum.ndim != 2 or lum.size == 0 or not np.all(np.isfinite(lum)):
-        return None
+    # [A6/FF-13] _lum_plane: caller-validated plane (finite-checked
+    # ONCE per frame by TextureBoundaryLens._step_field) -- skips the
+    # per-chain full-plane asarray+isfinite that used to repeat for
+    # every chain det.  Default path is unchanged.
+    if _lum_plane is not None:
+        lum = np.asarray(_lum_plane, dtype=np.float64)
+        if lum.ndim != 2 or lum.size == 0:
+            return None
+    else:
+        lum = np.asarray(channels["lum"], dtype=np.float64)
+        if lum.ndim != 2 or lum.size == 0 or not np.all(np.isfinite(lum)):
+            return None
     shape = (int(image_shape[0]), int(image_shape[1])) if image_shape else lum.shape
     from contours_ownership.chain_polylines import chain_polyline_for_detection
     g = chain_polyline_for_detection(det, anchor_positions, min_points=2)

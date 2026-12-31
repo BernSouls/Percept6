@@ -976,11 +976,21 @@ def b1_region_signature(bank, F_lum, F_on, F_off, y0, y1, x0, x1,
     st["region_lum_mean"] = mean_lum
     st["region_lum_rms"] = float(std_lum / math.sqrt(mean_lum**2 + std_lum**2 + _TINY))
 
-    yy_img, xx_img = np.ogrid[0:H, 0:W]
-    dist_img = np.sqrt((xx_img - cx)**2 + (yy_img - cy)**2)
-    surround_mask = (dist_img >= 1.5 * radius_px) & (dist_img <= 2.5 * radius_px)
+    # [A6/FF-13] annulus measured on its own bounding-box slice:
+    # previously a full-frame ogrid distance map + a full
+    # (n_theta, n_sf, H, W) masked copy per region.  The annulus
+    # lies inside [c +- 2.5r], so the slice selects the identical
+    # pixel set (means are bit-identical; the Eg_sur sum groups
+    # differently and may differ by ~1 ulp -- diagnostic only).
+    _r_out = 2.5 * float(radius_px)
+    _sy0 = max(0, int(math.floor(cy - _r_out))); _sy1 = min(H, int(math.ceil(cy + _r_out)) + 1)
+    _sx0 = max(0, int(math.floor(cx - _r_out))); _sx1 = min(W, int(math.ceil(cx + _r_out)) + 1)
+    _yy, _xx = np.ogrid[_sy0:_sy1, _sx0:_sx1]
+    _dist = np.sqrt((_xx - cx)**2 + (_yy - cy)**2)
+    surround_mask = (_dist >= 1.5 * radius_px) & (_dist <= 2.5 * radius_px)
     if surround_mask.any():
-        Eg_sur = (Eg_map_full * surround_mask[None, None, :, :]).sum(axis=(2, 3))
+        Eg_sur = (Eg_map_full[:, :, _sy0:_sy1, _sx0:_sx1]
+                  * surround_mask[None, None, :, :]).sum(axis=(2, 3))
         tot_sur = Eg_sur.sum()
         if tot_sur > _TINY:
             Ev_sur = Eg_sur * valid[None, :]
@@ -1014,10 +1024,10 @@ def b1_region_signature(bank, F_lum, F_on, F_off, y0, y1, x0, x1,
             for k in range(nt_bins * 2):
                 st[f"surround_hist_{k}"] = float(min(max(sur_hist_flat[k], 0.0), 1.0))
 
-        st["surround_lum_mean"] = float(lum_full[surround_mask].mean())
+        st["surround_lum_mean"] = float(lum_full[_sy0:_sy1, _sx0:_sx1][surround_mask].mean())
         st["lum_mean_diff"] = float(st["region_lum_mean"] - st["surround_lum_mean"])
-        st["surround_on_mean"] = float(on_img[surround_mask].mean())
-        st["surround_off_mean"] = float(off_img[surround_mask].mean())
+        st["surround_on_mean"] = float(on_img[_sy0:_sy1, _sx0:_sx1][surround_mask].mean())
+        st["surround_off_mean"] = float(off_img[_sy0:_sy1, _sx0:_sx1][surround_mask].mean())
 
     # Boundary-interior ratio
     h_win = y1 - y0

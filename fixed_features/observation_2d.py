@@ -336,7 +336,8 @@ def content_window_at(
     return (y0, y1, x0, x1)
 
 
-def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]] = None
+def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]] = None,
+                            energy_map: Any = None
                             ) -> List[Dict[str, Any]]:
     """[M57 / 3.10] THE POINTS THE ON/OFF AND TEXTURE POPULATIONS ARE MEASURED AT.
 
@@ -440,7 +441,11 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
     # peaks, and an empty region emits none because there is no peak there.  Two bounds remain and
     # both are safety, not structure: `CONTENT_NODE_MAX_PER_KIND` caps a frame, and
     # `CONTENT_NODE_MIN_SEP_PX` keeps two seeds from being the same sample twice.
-    energy = _local_energy_map(image)
+    # [A6/FF-13] energy_map supplied by the caller (computed ONCE
+    # per from_image on corrected_rgb) -- previously this ran the
+    # 60-conv V1 bank, and the rich window loop then ran it AGAIN on
+    # the identical plane.
+    energy = energy_map if energy_map is not None else _local_energy_map(image)
     if energy is not None and energy.size:
         frac = float(getattr(P, "CONTENT_CELL_ENERGY_FRAC", 0.30))
         # "NO CONTENT" IS A PROPERTY OF THE FRAME'S OWN DISTRIBUTION, not of a global maximum --
@@ -1146,7 +1151,16 @@ class Observation2D:
         # a coarse content partition, WITH NO NODE WHERE THERE IS NO ENERGY.  Each node carries
         # the window its own content measured (`content_window_at`), and the populations below
         # are measured on that window and weighted toward the node's own sub-pixel position.
-        content_nodes = content_anchored_points(corrected_rgb, contours)
+        # [A6/FF-13] ONE summed-energy bank on corrected_rgb per
+        # from_image, shared by content_anchored_points, the rich
+        # window loop and the rich=False sampling loop below.
+        # (Reusing complex_.sum instead would NOT be bit-identical:
+        # complex_ ran on the RAW luminance, this map on the
+        # colour-corrected plane -- equal only at exactly neutral
+        # illuminant, so the exact-once sharing is used.)
+        _energy_corr = _local_energy_map(corrected_rgb)
+        content_nodes = content_anchored_points(
+            corrected_rgb, contours, energy_map=_energy_corr)
         hypercolumn_regions: List[Dict[str, Any]] = []
         for _p in content_nodes:
             _y0, _y1, _x0, _x1 = _p["window"]
@@ -1249,7 +1263,6 @@ class Observation2D:
             # corrected_rgb every content_window_at below reads); the
             # per-node radius probe reuses it instead of recomputing
             # the bank per region.
-            _energy_corr = _local_energy_map(corrected_rgb)
             for r in all_regions:
                 # [M57 / 3.10] THE WINDOW IS THE NODE'S OWN MEASUREMENT, NOT A CONSTANT BOX.
                 # A content node carries the window its own multi-scale energy measured
@@ -1467,13 +1480,13 @@ class Observation2D:
             # simple_lum is (n_theta, n_sf, 2, H, W); complex_/phase are
             # (n_theta, n_sf, H, W).
             _n_theta, _n_sf = complex_.shape[0], complex_.shape[1]
+            # [A6/FF-13] _energy_corr is the shared map computed
+            # above (no second bank here).
             # [A4/FF-6] SAME sampling/windowing as the rich path:
             # arc-length midpoint for boundary regions (not the
             # off-contour centroid of a ring) and content_window_at /
             # the node's own content_window -- the fixed
-            # min(max(8, radius), 32) box is gone.  The summed energy
-            # map is computed ONCE for the loop (A6 shares it further).
-            _energy_corr = None
+            # min(max(8, radius), 32) box is gone.
             for r in all_regions:
                 if "gabor_simple" in r:
                     continue
@@ -1482,8 +1495,6 @@ class Observation2D:
                     _y0, _y1, _x0, _x1 = (int(_cw[0]), int(_cw[1]),
                                           int(_cw[2]), int(_cw[3]))
                 else:
-                    if _energy_corr is None:
-                        _energy_corr = _local_energy_map(corrected_rgb)
                     _y0, _y1, _x0, _x1 = content_window_at(
                         corrected_rgb, float(r["centroid"][0]),
                         float(r["centroid"][1]), float(r["radius_px"]),

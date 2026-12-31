@@ -16,15 +16,27 @@ class _FrameAnchors:
 class SettleLoop:
     """Refine fine-scale detections, updating presence once per presentation."""
 
-    def __init__(self):
+    def __init__(self, run_coarse_pass: bool = False):
         self.lenses = LensExecutor()
+        # [A6/FF-13] opt-in coarse pass (see step): default off.
+        self.run_coarse_pass = bool(run_coarse_pass)
         # [B4] the last step's settle outcome, recorded instead of leaving
         # convergence implicit in the iteration count nobody kept.
         self.converged: bool = False
         self.last_iterations: int = 0
 
     def step(self, t, obs, *, anchor_positions=None):
-        coarse_obs = obs.at_scale(P.PYRAMID_N_LEVELS - 1)
+        # [A6/FF-13] the coarse pass's detections were DISCARDED and
+        # its homeostasis isolated -- it only warmed lens caches at
+        # the price of a full second run_all over the coarse frame.
+        # Skipped by default; opt back in with run_coarse_pass=True.
+        # Kept unconditionally when SETTLE_MAX_ITERS < 1: then the
+        # fine loop never runs and the coarse pass is the only thing
+        # that sets LensExecutor.t (base.py run_all: self.t = t).
+        if not self.run_coarse_pass and P.SETTLE_MAX_ITERS >= 1:
+            coarse_obs = None
+        else:
+            coarse_obs = obs.at_scale(P.PYRAMID_N_LEVELS - 1)
         if coarse_obs is not obs and coarse_obs is not None:
             coarse_anchors = _FrameAnchors(range(coarse_obs.num_atoms()))
             # [B4] the coarse pass is now ISOLATED: update_homeostasis=False
