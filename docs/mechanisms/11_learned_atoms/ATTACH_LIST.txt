@@ -10,6 +10,7 @@ tests/test_atoms_part1.py
 tests/test_atoms_part2.py
 tests/test_atoms_part2_5a.py
 tests/test_atoms_part2_5b.py
+tests/test_atoms_stage0_live.py
 tests/test_build_a1_contracts.py
 tests/test_build_c1_real_stability.py
 tests/test_build_g_warp_orbit.py

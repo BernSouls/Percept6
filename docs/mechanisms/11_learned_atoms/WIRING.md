@@ -76,3 +76,61 @@ Check:
 5. `tier_agreement` still report-only?
 6. v2 golden fixture untouched?
 7. Validity masks honoured (no zero-fill)?
+
+## Stage 0 live state (2026-12-31, HEAD d3aa6c5) — Learned Atoms master prompt
+
+Inspection only; no behaviour change. Live dims differ from the
+master prompt's starred v3-spec numbers — **live values govern**
+(pinned by `tests/test_atoms_stage0_live.py`):
+
+| form | live dim (v3_basis.py:97) | spec* | live min (:101) | spec min* |
+|---|---|---|---|---|
+| BOUNDARY-full | 18 | 17d | 9 | 9 |
+| BOUNDARY-collapsed | 2 | 2d | 1 ([1A.3]) | 2* |
+| COLOUR | 8 | live v7 count | 3 | 3* |
+| SURFACE | 12 | 10d | 5 | 5* |
+| LAYOUT-pol | 35 | 17d | 14 | 9* |
+| LAYOUT-ax | 18 | 9d | 1 ([1A.3]) | 5* |
+| STRUCTURE | not built | 24 context-only | — | — |
+
+`BASIS_VERSION="v7"` (v3_basis.py:82); radii divisors (32, 22, 16)
+(:84), tracked-radius scaling in detector (`detect_by_tier`).
+STRUCTURE deliberately absent (v3_basis.py:67: context-only,
+never enters an atom) — deviation from the six-form spec list is
+recorded, not silent; revisit only if Stage 3 linking needs it.
+[1A.3] min reductions (collapsed 2→1, ax 5→1) are by design: the
+fallback forms exist to score on reduced dim sets.
+
+**Phase-E STOP resolutions** (verdicts from 2.5b report @664f8bf,
+`docs/verification/xray_2_5b/`; STOP = BOUNDARY-collapsed +
+LAYOUT-ax, GO = the other four):
+
+- **BOUNDARY-collapsed STOP stands, for coverage not collapse.**
+  The d≈0 flat-patch fear does not reproduce in negatives: test
+  frac(d<1e-3)=0.0, dev 0.0028 (`boundary_collapsed_d0` in
+  phaseE_analysis.json). The real defects: fit abstentions
+  63,853 vs 21,129 pos, dev TPR@1%FPR 0.334 (n=883/1068). Form
+  stays defined (selected iff either `dir_valid=False`) but
+  Stage 1 must treat it as low-evidence tier, never sole gate.
+- **LAYOUT-ax STOP is a small-sample artefact.** Test split is
+  white-only with n_pos=30/n_neg=39; dev (cat5) shows TPR 0.599
+  @1%FPR at n=1786/2341 — no collapse. Admissible for Stage 1
+  fitting on dev curves; test claims deferred to the Stage 4
+  held-out gate (≥20 sessions/≥18 instances/≥1000 negs or
+  SKIPPED cleanly). Never fabricate counts to rescue it.
+- **tier_agreement stays report-only** (`MultiScaleV3.
+  tier_agreement`, v3_basis.py:879). No Stage 0 evidence justifies
+  wiring; Stage 1 may revisit only with dev evidence.
+
+Already built and green at Stage 0 (67 tests: part1/2/2.5a/2.5b):
+`v3_basis` (six forms, `(vec,valid,valid_dims,dir_valid,coherence)`
++ `basis_version`), `detector`, `tracks` (independent-affine mining:
+step_fb≤1.0px AND affine_keyframe_fb≤1.5px + consensus 2r, pure pans
+emit 0 — tracks.py:18-25,49-50), `fit_artifacts` (dz2 masked
+distance, kernel temperatures, sim_cal/sim_inv, OOF-ready curve
+fitting, `AtomsFit` save/load with split hygiene fail-closed).
+Missing for Stages 1–4: `learned_atoms/{vocab,metric,parts,model,
+linking,constellations,kinds}.py`, `scripts/{bench_atoms_latency,
+eval_learned_atoms}.py`, `tests/test_atoms_{part3,part4,part5,
+eval_smoke}.py`. Package gated OFF by default
+(`learned_atoms/__init__.py:9`); v2 golden pin untouched.

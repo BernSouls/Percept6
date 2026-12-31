@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: e38c07160f24d1066402c51550e94b1ab4f33b9d  (commit date 2026-12-31)
+HEAD: d3aa6c5fb67fdf9f081e1f73bbae181d6aaeceb1  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
