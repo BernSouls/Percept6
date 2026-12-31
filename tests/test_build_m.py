@@ -559,7 +559,7 @@ def test_hygiene_invariants():
         found = None
     assert found is None
     #: [Part 3] v1 temps only (V2 table deleted); V2 name absent.
-    assert C.READOUT_TEMPERATURE["STRUCTURE"] == 0.3593578805181601
+    assert C.READOUT_TEMPERATURE["STRUCTURE"] == 0.10443877272193874
     assert not hasattr(C, "READOUT_TEMPERATURE_V2")
     v3d = (ROOT / "geometry_3d" / "verify3d.py").read_text()
     assert "camera_adapter" not in v3d

@@ -399,7 +399,7 @@ def test_binder_module_deleted():
 
 def test_structure_temperature_pinned():
     #: [Part 3] v1 STRUCTURE temperature (v2 table deleted with v2).
-    assert C.READOUT_TEMPERATURE["STRUCTURE"] == 0.3593578805181601
+    assert C.READOUT_TEMPERATURE["STRUCTURE"] == 0.10443877272193874
     assert not hasattr(C, "READOUT_TEMPERATURE_V2")
 
 

@@ -69,6 +69,7 @@ tests/test_commitB_selection_masks_scale.py
 tests/test_commitC_slot_definitions.py
 tests/test_commitD_tracked_frames.py
 tests/test_commitE_ownership_vectors.py
+tests/test_commitF_calibration.py
 tests/test_dorsal_seam_cut.py
 tests/test_extended_representations.py
 tests/test_graph_cache.py

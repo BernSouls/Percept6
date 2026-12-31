@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: d05e4b536356604fa32eae2fb13b3e043a8907f1  (commit date 2026-12-31)
+HEAD: 467b0f03bfedc7c7e66d463e07b2d0cd17d61bec  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 

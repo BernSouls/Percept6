@@ -83,12 +83,12 @@ def test_block_a_fitted_scale_literals_survive_floor_application():
         live = C.READOUT_SCALES[ch][slot]
         floor = C.READOUT_SCALE_FLOORS[ch][slot]
         assert live >= floor - 1e-12, (ch, slot, live, floor)
-    assert C.READOUT_SCALES["BOUNDARY"][24] == pytest.approx(0.4236)
-    assert C.READOUT_SCALES["BOUNDARY"][30] == pytest.approx(0.3850)
-    assert C.READOUT_SCALES["BOUNDARY"][31] == pytest.approx(0.1924)
-    assert C.READOUT_SCALES["SURFACE"][30] == pytest.approx(69.78)
-    assert C.READOUT_SCALES["SURFACE"][31] == pytest.approx(0.7782)
-    assert C.READOUT_SCALES["SURFACE"][32] == pytest.approx(0.5497)
+    assert C.READOUT_SCALES["BOUNDARY"][24] == pytest.approx(0.3349175208353211)
+    assert C.READOUT_SCALES["BOUNDARY"][30] == pytest.approx(0.28860850319070136)
+    assert C.READOUT_SCALES["BOUNDARY"][31] == pytest.approx(0.19846283304039078)
+    assert C.READOUT_SCALES["SURFACE"][30] == pytest.approx(69.11603790772917)
+    assert C.READOUT_SCALES["SURFACE"][31] == pytest.approx(0.8209204110176397)
+    assert C.READOUT_SCALES["SURFACE"][32] == pytest.approx(0.5492432704196468)
     src = (ROOT / "mechanisms" / "contracts" / "contracts.py").read_text(
         encoding="utf-8")
     assert "_vals[_slot] = max(float(_vals[_slot]), float(_floor))" in src

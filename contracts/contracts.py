@@ -120,7 +120,7 @@ def descriptor_version_of_map(pm) -> str:
 #: only, NO per-view mean/std subtraction (a per-view z-score erases
 #: absolute colour/texture identity: red vs green becomes "both average").
 #:
-#: These are the FROZEN per-dim population standard deviations of the fit32
+#: These are the per-dim population standard deviations of the ETH-80 FIT split
 #: readouts (all 32 FIT objects, stored 000-000 + query 090-022 views,
 #: n = 9600 Places, label-free -- no outcomes/chance/null involved), derived
 #: once and hardcoded; SD_FLOOR 0.05 guards near-constant dims.
@@ -128,33 +128,27 @@ def descriptor_version_of_map(pm) -> str:
 #: pool_mode=point, frame_mode=radial, all_places=True, n_per_view=all,
 #: views=(090-022, 000-000, 045-000), n_total=14400 (96 views), kernel=per_dim
 #: (T solved for random-pair mean per-dim agreement == e^-1).
-#: [1D.4] the Part-4 EXTENDED appends below are hand-set PLACEHOLDER
-#: scales (mirrored hist bins / round fractions), NOT fitted values:
-#: a FIT refit needs the cat/ETH corpus, which is Step-2 benchmarking
-#: territory.  Until then READOUT_SCALE_FLOORS guarantees the physical
-#: minima on every bounded extended slot (a placeholder below its
-#: floor, e.g. STRUCTURE annulus-valid 0.20 < 0.25, is raised by the
-#: floor application below -- effective scale, literal kept).
+#: [Commit F] ONE-TIME REFIT of the whole table under CURRENT readout
+#: definitions (the table was a patchwork: Part-4 extended slots were
+#: hand-set PLACEHOLDERs [1D.4], BOUNDARY/SURFACE sector scales predated
+#: the Commit-B F14 per-place rescaling -- stale ~4.6x/~2.3x -- and
+#: SURFACE[26] predated F11).  Estimator = the original C4 fit
+#: (deleted fit_structure.py): per-slot population SD pooled over the
+#: ETH-80 FIT split (folder 1 of categories 1..8; base/090-022/warm
+#: views at 128px, 24 views, 3600 places), floored at
+#: READOUT_SCALE_FLOORS.  Protocol check: STRUCTURE fitted slots
+#: 0,1,2,4,5,6 reproduce their C4 literals within 0.5-5.5% and the
+#: old 7-dim STRUCTURE temperature reproduces within 4.2% under the
+#: identical protocol.  READOUT_TEMPERATURE below was refit with the
+#: same seeded protocol (rng 0, 400 base-vs-rot90 pairs/object,
+#: feature dims only, mean per-dim agreement = e^-1); the same-object
+#: vs cross-object agreement gap was measured before/after (kept:
+#: preserved-or-better in all four channels).
 READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
-    "BOUNDARY": (3.0225, 3.1227, 3.2103, 3.1160, 3.1035, 3.2569, 3.1990, 3.0398, 2.6903, 2.8058, 3.1060, 3.1409, 3.1485, 2.9468, 2.8301, 2.6746, 2.4508, 2.7018, 3.0929, 3.0245, 3.0318, 2.9292, 2.6527, 2.4884, 0.4236, 0.2500, 0.5000, 3.2047, 0.2500, 0.2500, 0.3850, 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
-                 # [Part 4 extended] chroma hist8 (mirror lum scales) +
-                 # logratio + curv moments + entropy/harmonic/polarity/phase
-                 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
-                 1.5000, 1.0000, 1.0000, 0.3000, 0.5000, 0.3000, 0.3000, 0.5000,
-                 0.5000, 0.3000, 0.3000),
-    "COLOUR": (10.5757, 31.4048, 10.8016, 31.7852, 11.0854, 32.0053, 11.3244, 32.2710, 11.3134, 32.2936, 11.0832, 32.1008, 10.7801, 31.7388, 10.5747, 31.4446, 9.9114, 29.8215, 10.4476, 31.1431, 11.2544, 32.3077, 11.7540, 32.5747, 11.7584, 32.4949, 11.2555, 32.3811, 10.4891, 31.2150, 9.9223, 29.8360, 9.1524, 27.8330, 10.0004, 30.1981, 11.3341, 32.4618, 11.9238, 32.3677, 11.9847, 32.4305, 11.3668, 32.6364, 10.0201, 30.1758, 9.1770, 27.8555, 0.7597, 0.6429, 0.1875, 19.8634, 10.6459, 31.2522, 13.6293, 3.5860, 10.5508,
-                 # [Part 4 extended + 1D.5a] ΔL/100, Δchroma/100,
-                 # chroma_share, edge-sided dAB/100 (placeholder)
-                 0.0800, 0.0500, 0.2500, 0.0500),
-    "SURFACE": (0.1594, 0.1616, 0.1662, 0.1674, 0.1675, 0.1659, 0.1628, 0.1585, 0.1554, 0.1591, 0.1635, 0.1586, 0.1612, 0.1618, 0.1582, 0.1551, 0.1492, 0.1573, 0.1639, 0.1628, 0.1619, 0.1623, 0.1568, 0.1480, 0.1529, 0.2191, 0.2500, 0.0973, 0.4754, 0.3674, 69.7800, 0.7782, 0.5497),
-    # C4 ETH-80 FIT-only calibration; see docs/wiring.md.
-    "STRUCTURE": (0.13844090283475205, 0.6984584516640034, 0.7086894911514621,
-                  0.25, 0.2960763470099562, 0.2574040960566302, 0.23846152741417245,
-                  # [Part 4 extended] tangent hist 3x4 + chroma contour 4+4
-                  # + annulus valid frac + annulus energy
-                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
-                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
-                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 3.0000),
+    "BOUNDARY": (14.05217244830388, 14.48327867541746, 14.591369100205826, 14.388389992876238, 14.259783311074102, 14.272968620612577, 14.461663815647569, 13.886854043452548, 12.036868514241563, 12.847889549049262, 13.983764312516065, 14.513685406474071, 15.034199612437718, 13.447574967299815, 13.240338123732204, 11.858134316399742, 11.204557696263509, 11.76851065568471, 13.761509714383088, 14.80607693907541, 14.934536186989988, 13.453654387037536, 12.089307832446968, 11.178097997094103, 0.3349175208353211, 0.25, 0.5, 1.7172470582610802, 0.25, 0.25, 0.28860850319070136, 0.19846283304039078, 0.1257432752250153, 0.11471208155803439, 0.1, 0.10184756151011033, 0.11977731958415457, 0.1341874267662379, 0.18640657966357332, 0.20798796161522443, 0.12491471871874531, 0.12020416670013975, 0.10200562847927556, 0.10024646339798432, 0.12104022889374763, 0.13803421672653354, 0.2018409867986602, 1.3521258224850339, 1.070961248217062, 1.4709030875890639, 0.25, 0.5, 0.25, 0.25, 0.5, 0.5, 0.25, 0.25),
+    "COLOUR": (11.100520628545304, 36.23146736578976, 11.109203159903595, 36.61124646284322, 11.412756628415181, 37.01061934229441, 11.639000763013804, 37.33930795407569, 11.623524217276232, 37.33244728680464, 11.45019731394318, 37.11845761918204, 11.084530962002829, 36.76064059566534, 11.065491909332566, 36.25675711554369, 10.84312904885004, 34.6984187457133, 11.144898693709447, 36.16215369361099, 11.789319296816874, 37.49701851460606, 12.337473118417346, 37.85263503434773, 12.35633982405856, 37.79968914934816, 11.889884077356212, 37.69132565249431, 11.13492137595709, 36.11957295161741, 10.944455839830532, 34.65308409982086, 10.476125945640804, 32.62337687632161, 11.180440841977408, 34.982087409781975, 12.144811397436232, 37.796894672004356, 12.668164464039833, 38.068338928857166, 12.71605082523033, 38.24607116615052, 12.163720311420827, 37.94839055030002, 11.04122713329411, 35.17721758478887, 10.467759382761438, 32.776818792413515, 0.6899802502726909, 0.6254806379534767, 0.27370292040339234, 26.41332607398292, 10.942181734109056, 36.2594851780082, 19.760283295535096, 5.618445657369279, 25.09348605519196, 0.07731917312994024, 0.07646630155344258, 0.25, 0.1597388584654014),
+    "SURFACE": (0.36938866044609636, 0.37092240124677844, 0.3829228269321018, 0.3975377458583782, 0.3980637731189025, 0.3859371930480993, 0.3739885910261041, 0.37128106178328013, 0.3602709290538663, 0.3750065727274046, 0.3944155381747733, 0.4239585350050857, 0.41912574264639213, 0.4072040043362846, 0.3600144249392532, 0.3538669907833073, 0.3335384533091526, 0.360700320501382, 0.3958222710832498, 0.43359469122738903, 0.4474632091366193, 0.3992276711035637, 0.34489609021587175, 0.3293949525718184, 0.23664990255666069, 0.2604150439913025, 0.2745578779241678, 0.2604150439913025, 0.5253431275226284, 0.4524654384603595, 69.11603790772917, 0.8209204110176397, 0.5492432704196468),
+    "STRUCTURE": (0.13834052677441866, 0.7020628231553604, 0.7068267841230605, 0.25, 0.30545233479679806, 0.2716050755286603, 0.24531478141001647, 0.23581832901961286, 0.3237111412951016, 0.3294849268866685, 0.22733819028688654, 0.22934194155830365, 0.327768771377654, 0.3370693008268251, 0.2225050889789944, 0.22888593144809447, 0.308182966198174, 0.31693765133140345, 0.22279513887335708, 0.29759885634253147, 0.2154870034474983, 0.21207456390222726, 0.29763772374528, 0.31128201623594, 0.22157394092621002, 0.22160346614482485, 0.3126147835772218, 0.25, 6.997429531281655),
 }
 #: [v2.1] Physical minimum scale per (channel, slot).  Sparse / bounded
 #: flag slots must NEVER collapse to the old 0.05 generic floor: a 0.05
@@ -226,11 +220,17 @@ for _ch, _dim in READOUT_DIMS.items():                # fail loud, not -O-able
 #: mean_d exp(-dz_d^2 / T_ch): m70_fit_readouts solves T_ch by bisection
 #: so the mean random-pair per-dim agreement equals e^-1 (the legacy
 #: exp(-mean dz^2/T) has the same e^-1 target at T = mean random-pair
-#: dz^2).  Fitted label-free on fit32 (32 objects x 400 seeded random
-#: cross-view pairs each, stored 000-000 vs query 090-022).  No outcomes/
-#: chance/null involved -- pure distance statistics of the fit32 split.
+#: dz^2).  [Commit F] refit label-free on the ETH-80 FIT split
+#: (folder 1 of categories 1..8, 8 objects x 400 seeded random
+#: cross-view pairs each, base 000-000 vs 090-022, rng 0, over the
+#: channel's FEATURE dims with the refit scales above; the pre-F
+#: fit32 literals predated the F14 rescaling / F16 saturation /
+#: extended dims and no longer solved the e^-1 equation under
+#: current readout definitions -- measured miss: BOUNDARY 0.0771
+#: vs 0.375 solved, SURFACE 0.4415 vs 1.083).  No outcomes/chance/
+#: null involved -- pure distance statistics of the FIT split.
 READOUT_TEMPERATURE: Dict[str, float] = {
-    "BOUNDARY": 0.0771, "COLOUR": 0.1695, "SURFACE": 0.4415, "STRUCTURE": 0.3593578805181601,
+    "BOUNDARY": 0.15385309059194907, "COLOUR": 0.15216592478002733, "SURFACE": 0.2707661400480721, "STRUCTURE": 0.10443877272193874,
 }
 
 
