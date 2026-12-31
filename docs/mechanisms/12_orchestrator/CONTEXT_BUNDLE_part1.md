@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 12_orchestrator
 
-HEAD: 78abe38f853d6968c1deb3e1ad15b2ae8c332a9f  (commit date 2026-12-31)
+HEAD: 23c0c0be702a8fdab7e5e37881a2e73485b921b4  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -84,8 +84,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 70: `ext:similarity_scoring/correspondence.py:match_pair`
 - block 71: `ext:similarity_scoring/correspondence_score.py:_unified_channel_sum`
 - block 72: `caller:scripts/inspect_channels.py:1`
-- block 73: `caller:scripts/inspect_channels.py:150`
-- block 74: `caller:scripts/inspect_channels.py:282`
+- block 73: `caller:scripts/inspect_channels.py:100`
+- block 74: `caller:scripts/inspect_channels.py:155`
 - block 75: `caller:scripts/inspect_memory.py:51`
 - block 76: `caller:scripts/inspect_memory.py:1620`
 - block 77: `caller:scripts/make_traces_z8b.py:28`

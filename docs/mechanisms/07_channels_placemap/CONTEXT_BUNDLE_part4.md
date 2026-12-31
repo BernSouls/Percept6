@@ -161,38 +161,38 @@ EDGE_COLORS = {
     "texture_consistent": "#2ca02c", "shading_continuity": "#1f77b4",
 ```
 
-### caller `scripts/inspect_channels.py:252-280` (references `build_channel_geometries`)
+### caller `scripts/inspect_channels.py:100-128` (references `build_place_map`)
 
 ```python
-                    "mask_pixels": int(_fr.mask_pixels),
-                }
-            else:
-                cap["figure_region"] = None
-            cap["edges"], cap["kind_counts"] = geom_edges(
-                r.current_geoms, cap.get("idx_of", {}))
-        caps[t] = cap
-        print(f"[{tag}] capture t={t} fresh={cap['tracked_fresh']} "
-              f"belief={cap['belief']['active']}", flush=True)
-    return caps, view0, r
+            h, w = fr.shape[:2]
+            frames.append(cv2.resize(
+                fr, (width, max(1, round(h * width / w))),
+                interpolation=cv2.INTER_AREA))
+        idx += 1
+    cap.release()
+    return frames
 
 
-def full_build(image, tag, t, tmpdir, z5=False):
-    import fixed_features.frontend as frontend
-    from channels_placemap.continuity import build_channel_geometries
-    from channels_placemap.placemap import build_place_map
-    pth = Path(tmpdir) / f"{tag}_full_{t}.png"
-    Image.fromarray(image).save(pth)
-    view = frontend.load_view(str(pth))
-    pm = build_place_map(str(pth), view_id=f"{tag}:full{t}", object_id=tag,
-                         descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
-                         coverage_fill=bool(z5))
-    #: [Part 4] sole path (z5 flag kept only for CLI compatibility).
-    geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields)
-    return view, pm, geoms
+# --------------------------------------------------------------- captures
+def readout_matrices(pm, surface_lum_only=True):
+    """pm -> per-channel (n, dim) float arrays + place metadata.
 
-
-_Z5_FLAG = False  # set by main() (--enable-z5); legacy_tracked honours it
-
+    ``surface_lum_only`` must match the mode the map was BUILT with
+    (production default True: build_place_map/build_tracked_map);
+    panel_surface labels SURFACE[26]/[27] from it (Commit A)."""
+    rods = {r.place_id: r for r in pm.readouts}
+    n = len(pm.places)
+    mats = {}
+    for ch in CHANNELS:
+        attr = CH_ATTR[ch]
+        m = np.zeros((n, DIMS[ch]), dtype=np.float64)
+        for i, p in enumerate(pm.places):
+            v = np.asarray(getattr(rods[p.place_id], attr, ()), float)
+            k = min(DIMS[ch], len(v))
+            if k:
+                m[i, :k] = v[:k]
+        mats[ch] = m
+    flag_names = sorted({k for p in pm.places for k, _ in p.edge_flags})
 ```
 
 ### caller `scripts/build_atoms_fit.py:44-72` (references `smoothed_grey_grad`)

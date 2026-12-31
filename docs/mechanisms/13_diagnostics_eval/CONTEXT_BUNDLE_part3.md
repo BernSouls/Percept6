@@ -1,4 +1,4 @@
-### `scripts/inspect_channels.py:1-1425`
+### `scripts/inspect_channels.py:1-1443`
 
 ```python
 #!/usr/bin/env python3
@@ -110,8 +110,12 @@ def load_frames(path, stride=2, width=128):
 
 
 # --------------------------------------------------------------- captures
-def readout_matrices(pm):
-    """pm -> per-channel (n, dim) float arrays + place metadata."""
+def readout_matrices(pm, surface_lum_only=True):
+    """pm -> per-channel (n, dim) float arrays + place metadata.
+
+    ``surface_lum_only`` must match the mode the map was BUILT with
+    (production default True: build_place_map/build_tracked_map);
+    panel_surface labels SURFACE[26]/[27] from it (Commit A)."""
     rods = {r.place_id: r for r in pm.readouts}
     n = len(pm.places)
     mats = {}
@@ -140,6 +144,7 @@ def readout_matrices(pm):
         "extent": float(pm.extent),
         "support": float(pm.support_radius),
         "view_id": str(pm.view_id),
+        "surface_lum_only": bool(surface_lum_only),
     }
 
 
@@ -185,6 +190,7 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
             prev_xy = cur_xy = np.zeros((0, 2))
             bg = np.zeros(0, bool)
             fg = []
+            ids = []
         else:
             ids, prev_xy, cur_xy, ages = tr.step(
                 PEV._track_gray(frames[t - 1]), PEV._track_gray(fr))
@@ -199,7 +205,8 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
             fg = [i for i, b in zip(ids, bg) if not b]
             if isinstance(_m, str) and _m.startswith("abstain"): fg = []  # [Z9.5 Bug A] abstain: honest unobservable ego, never fg = ~bg
         r.step_frame(image=fr, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg,
-                     tracked_ids=fg, view_id=f"tracked:{t}", object_id=tag,
+                     tracked_ids=fg, bg_tracked_ids=list(ids),
+                     view_id=f"tracked:{t}", object_id=tag,
                      depths=None, prev_graph=view0.graph if t == 0 else None,
                      fg_mask=None, R_cam_part=None, c_cam=None,
                      ref_dist=None, part_id="part")
@@ -873,16 +880,27 @@ def panel_surface(pm_z4, edges, counts, bbox, tag, t, outdir):
     fig, axes = plt.subplots(2, 4, figsize=(19, 10), dpi=170)
     # [truth fix] actual v1 SURFACE layout (placemap_readouts):
     # [0:24] sector dense activity, [24] roughness, [25] isotropy,
-    # [26] mean activity, [27] mean coherence, [28,29] canonical fold
-    # (cos2th, sin2th), [30:33] shading gradient (mag * extent, lx/q, ly/q).
+    # [26]/[27] MODE-DEPENDENT, [28,29] canonical fold (cos2th,
+    # sin2th), [30:33] shading gradient (mag * extent, lx/q, ly/q).
     # (Was: mislabeled DoG bands [0..2] / contrast [3] / sticks [4..6].)
-    # NB the lum-only branch repurposes [26]=trace, [27]=strength.
-    fig.suptitle(f"{tag} t={t}: SURFACE (33 = v1: [0:24] sector dense activity + [24] roughness + [25] isotropy + [26] mean activity + [27] mean coherence + [28,29] canonical fold + [30:33] shading gradient — READOUT_DIMS_V1) — {_tracked_mode()}",
+    # [Commit A] on the default surface_lum_only=True path the
+    # lum-only branch writes [26]=structure-tensor TRACE (jxx+jyy)
+    # and [27]=tensor STRENGTH (hypot(c2,s2)); only the
+    # surface_lum_only=False path writes mean activity / mean
+    # coherence there.  Labels follow the recorded build mode.
+    _lum = bool(pm_z4.get("surface_lum_only", True))
+    _s2627 = ("[26] tensor trace + [27] tensor strength "
+              "(surface_lum_only=True)") if _lum else (
+              "[26] mean activity + [27] mean coherence "
+              "(surface_lum_only=False)")
+    fig.suptitle(f"{tag} t={t}: SURFACE (33 = v1: [0:24] sector dense activity + [24] roughness + [25] isotropy + {_s2627} + [28,29] canonical fold + [30:33] shading gradient — READOUT_DIMS_V1) — {_tracked_mode()}",
                  fontsize=13)
-    _heat(axes[0, 0], anch, S[:, 26], img, "mean activity [26]")
+    _heat(axes[0, 0], anch, S[:, 26], img,
+          "tensor trace [26] (lum-only)" if _lum else "mean activity [26]")
     _heat(axes[0, 1], anch, S[:, 24], img, "roughness [24]")
     _heat(axes[0, 2], anch, S[:, 25], img, "isotropy [25] (1=isotropic)")
-    _heat(axes[0, 3], anch, S[:, 27], img, "mean coherence [27]")
+    _heat(axes[0, 3], anch, S[:, 27], img,
+          "tensor strength [27] (lum-only)" if _lum else "mean coherence [27]")
     ax = axes[1, 0]
     _base(ax, img, "canonical fold sticks: frame_angle + 0.5*atan2([29],[28]), len \u221d strength")
     fold = np.hypot(S[:, 28], S[:, 29])

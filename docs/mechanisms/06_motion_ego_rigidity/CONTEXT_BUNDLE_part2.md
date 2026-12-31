@@ -2006,7 +2006,7 @@ class TrackIDMap:
         if prev is not None and prev != place_id:
 ```
 
-### caller `scripts/inspect_channels.py:149-177` (references `Evidence`)
+### caller `scripts/inspect_channels.py:154-182` (references `Evidence`)
 
 ```python
         if g is None:
@@ -2296,7 +2296,7 @@ def run(tag):
         T['t'] = t
         fr = frames[t]
         if t == 0:
-            prev_xy = cur_xy = np.zeros((0,2)); bg = np.zeros(0, bool); fg = []
+            prev_xy = cur_xy = np.zeros((0,2)); bg = np.zeros(0, bool); fg = []; ids = []
         else:
             ids, prev_xy, cur_xy, ages = tr.step(PEV._track_gray(frames[t-1]), PEV._track_gray(fr))
             bt, _ = PEV._border_textured(PEV._track_gray(fr))

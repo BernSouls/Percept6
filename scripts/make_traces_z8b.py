@@ -55,7 +55,7 @@ def run(tag):
         T['t'] = t
         fr = frames[t]
         if t == 0:
-            prev_xy = cur_xy = np.zeros((0,2)); bg = np.zeros(0, bool); fg = []
+            prev_xy = cur_xy = np.zeros((0,2)); bg = np.zeros(0, bool); fg = []; ids = []
         else:
             ids, prev_xy, cur_xy, ages = tr.step(PEV._track_gray(frames[t-1]), PEV._track_gray(fr))
             bt, _ = PEV._border_textured(PEV._track_gray(fr))
@@ -68,7 +68,8 @@ def run(tag):
             if isinstance(_m, str) and _m.startswith("abstain"): fg = []  # [Z9.5 Bug A] abstain: honest unobservable ego, never fg = ~bg
         try:
             r.step_frame(image=fr, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg,
-                         tracked_ids=fg, view_id=f'tracked:{t}', object_id=tag,
+                         tracked_ids=fg, bg_tracked_ids=list(ids),
+                         view_id=f'tracked:{t}', object_id=tag,
                          depths=None, prev_graph=view0.graph if t == 0 else None,
                          fg_mask=None, R_cam_part=None, c_cam=None, ref_dist=None, part_id='part')
         except Exception:

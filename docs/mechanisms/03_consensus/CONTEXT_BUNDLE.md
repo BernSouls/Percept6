@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 78abe38f853d6968c1deb3e1ad15b2ae8c332a9f  (commit date 2026-12-31)
+HEAD: 23c0c0be702a8fdab7e5e37881a2e73485b921b4  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -29,8 +29,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 15: `caller:orchestrator/runner.py:2684`
 - block 16: `caller:orchestrator/runner.py:2756`
 - block 17: `caller:orchestrator/runner.py:2790`
-- block 18: `caller:scripts/inspect_channels.py:995`
-- block 19: `caller:scripts/inspect_channels.py:1048`
+- block 18: `caller:scripts/inspect_channels.py:1013`
+- block 19: `caller:scripts/inspect_channels.py:1066`
 - block 20: `caller:scripts/eval_figure_iou.py:52`
 - block 21: `caller:scripts/eval_figure_iou.py:109`
 - block 22: `caller:scripts/eval_figure_iou.py:367`
@@ -1251,7 +1251,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         if _pairs and pm is not None:
 ```
 
-### caller `scripts/inspect_channels.py:995-1023` (references `CAUSE_COLOUR_ONLY`)
+### caller `scripts/inspect_channels.py:1013-1041` (references `CAUSE_COLOUR_ONLY`)
 
 ```python
                              for k in CHANNEL_KINDS[ch]}, cap=120)
@@ -1285,7 +1285,7 @@ def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
         flow = cv2.calcOpticalFlowFarneback(
 ```
 
-### caller `scripts/inspect_channels.py:1048-1076` (references `cause_summary`)
+### caller `scripts/inspect_channels.py:1066-1094` (references `cause_summary`)
 
 ```python
     fig, axes = plt.subplots(2, 4, figsize=(19, 10), dpi=170)

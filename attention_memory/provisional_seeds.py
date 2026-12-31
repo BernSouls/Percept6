@@ -165,6 +165,14 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                         _pts_p = _rows.copy()
                     else:
                         _pts_p = _rows.copy()
+                #: [Commit A] the all-rows enclosure ranking is
+                #: computed ONCE and shared by the minority union
+                #: below and the starve rescue after it (was: two
+                #: _enc_ranked_rows calls on the same rows).
+                _ranked_all = (_enc_ranked_rows(_cv[_fin],
+                                            enc_map, w, h)
+                               if enc_map is not None
+                               else None)
                 if enc_map is not None and len(_pts_p) >= 3:
                     # [Commit 3] decouple provisional support from
                     # the motion-defined fg split: cat1 t15's
@@ -184,11 +192,21 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                     # all-rows dump, which stays rejected).  A
                     # sufficient fg selection (>=1/3 of strong
                     # rows) is unchanged (legacy pins).
-                    _ranked_all = _enc_ranked_rows(
-                        _cv[_fin], enc_map, w, h)
                     if len(_ranked_all) >= 3 \
                             and len(_pts_p) * 3 < len(_ranked_all):
-                        _pts_p = np.vstack([_pts_p, _ranked_all])
+                        # [Commit A] deduplicate the union (fg rows are a
+                        # subset of the all-rows ranking; duplicates
+                        # inflated seed clusters downstream).
+                        _comb = np.vstack([_pts_p, _ranked_all])
+                        _seen = set()
+                        _keep = []
+                        for _ri, _row in enumerate(_comb):
+                            _key = (round(float(_row[0]), 6),
+                                    round(float(_row[1]), 6))
+                            if _key not in _seen:
+                                _seen.add(_key)
+                                _keep.append(_ri)
+                        _pts_p = _comb[np.asarray(_keep, int)]
                 if len(_pts_p) < 3 and enc_map is not None:
                     # [Phase 3.2(c)] starve rescue: the fg identity
                     # can be empty while tracks exist (split
@@ -199,8 +217,6 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                     # downstream re-check everything.  Only
                     # replaces a <3 fg selection (legacy fg path
                     # untouched when it yields >= 3).
-                    _ranked_all = _enc_ranked_rows(_cv[_fin], enc_map,
-                                                   w, h)
                     if len(_ranked_all) > len(_pts_p):
                         _pts_p = _ranked_all
                 if len(_pts_p) < 3:

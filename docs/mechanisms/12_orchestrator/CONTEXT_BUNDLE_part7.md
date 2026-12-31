@@ -1636,7 +1636,41 @@ Nothing here feeds back into production; no numbers are hidden.
 import argparse
 ```
 
-### caller `scripts/inspect_channels.py:150-178` (references `Stage1Runner`)
+### caller `scripts/inspect_channels.py:100-128` (references `build_tracked_map`)
+
+```python
+            h, w = fr.shape[:2]
+            frames.append(cv2.resize(
+                fr, (width, max(1, round(h * width / w))),
+                interpolation=cv2.INTER_AREA))
+        idx += 1
+    cap.release()
+    return frames
+
+
+# --------------------------------------------------------------- captures
+def readout_matrices(pm, surface_lum_only=True):
+    """pm -> per-channel (n, dim) float arrays + place metadata.
+
+    ``surface_lum_only`` must match the mode the map was BUILT with
+    (production default True: build_place_map/build_tracked_map);
+    panel_surface labels SURFACE[26]/[27] from it (Commit A)."""
+    rods = {r.place_id: r for r in pm.readouts}
+    n = len(pm.places)
+    mats = {}
+    for ch in CHANNELS:
+        attr = CH_ATTR[ch]
+        m = np.zeros((n, DIMS[ch]), dtype=np.float64)
+        for i, p in enumerate(pm.places):
+            v = np.asarray(getattr(rods[p.place_id], attr, ()), float)
+            k = min(DIMS[ch], len(v))
+            if k:
+                m[i, :k] = v[:k]
+        mats[ch] = m
+    flag_names = sorted({k for p in pm.places for k, _ in p.edge_flags})
+```
+
+### caller `scripts/inspect_channels.py:155-183` (references `Stage1Runner`)
 
 ```python
             continue
@@ -1668,40 +1702,6 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
     tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
     tmax = min(max(targets) + 1, len(frames) - 1)
     caps = {}
-```
-
-### caller `scripts/inspect_channels.py:282-310` (references `build_tracked_map`)
-
-```python
-def _tracked_mode():
-    #: [Build Z7a] actual active tracked-build mode name for titles
-    #: (was a hardcoded "Z4 tracked map" even under --enable-z5).
-    #: [Build Z7b] every title/label derives from this single source
-    #: (no hardcoded "Z6"/"Z4" strings in panels).
-    return "Z6 tracked map" if _Z5_FLAG else "Z4 tracked map"
-
-
-def _tracked_short():
-    #: [Build Z7b] short form ("Z6"/"Z4") for compact labels.
-    return "Z6" if _Z5_FLAG else "Z4"
-
-
-def legacy_tracked(cap, tag, t):
-    from orchestrator.runner import build_tracked_map
-    _kw = {}
-    if _Z5_FLAG:
-        _kw = dict(coverage_fill=True)  # [Part 4] sole path
-    pm, geoms, _reused = build_tracked_map(
-        cap["prev_graph"], cap["image"], cap["positions2d"],
-        view_id=f"{tag}:legacy{t}", object_id=tag, **_kw)
-    return pm, geoms
-
-
-# --------------------------------------------------------------- statistics
-def map_stats(arr):
-    a = np.asarray(arr)
-    out = {"shape": list(a.shape), "dtype": str(a.dtype)}
-    if a.dtype == bool:
 ```
 
 ### caller `scripts/inspect_memory.py:51-79` (references `Stage1Runner`)

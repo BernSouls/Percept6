@@ -1539,20 +1539,20 @@ EDGE_COLORS = {
     "corner_turn": "#d62728", "parallel_edge": "#9467bd",
 ```
 
-### caller `scripts/inspect_channels.py:101-129` (references `CHANNELS`)
+### caller `scripts/inspect_channels.py:105-133` (references `CHANNELS`)
 
 ```python
-            frames.append(cv2.resize(
-                fr, (width, max(1, round(h * width / w))),
-                interpolation=cv2.INTER_AREA))
-        idx += 1
     cap.release()
     return frames
 
 
 # --------------------------------------------------------------- captures
-def readout_matrices(pm):
-    """pm -> per-channel (n, dim) float arrays + place metadata."""
+def readout_matrices(pm, surface_lum_only=True):
+    """pm -> per-channel (n, dim) float arrays + place metadata.
+
+    ``surface_lum_only`` must match the mode the map was BUILT with
+    (production default True: build_place_map/build_tracked_map);
+    panel_surface labels SURFACE[26]/[27] from it (Commit A)."""
     rods = {r.place_id: r for r in pm.readouts}
     n = len(pm.places)
     mats = {}
@@ -1573,16 +1573,16 @@ def readout_matrices(pm):
         "mats": mats,
 ```
 
-### caller `scripts/inspect_channels.py:133-161` (references `CHANNELS`)
+### caller `scripts/inspect_channels.py:138-166` (references `CHANNELS`)
 
 ```python
-        "landmarks": [str(p.landmark) for p in pm.places],
         "fw": np.array([p.figure_weight for p in pm.places], float),
         "flags": flags,
         "centroid": tuple(map(float, pm.centroid)),
         "extent": float(pm.extent),
         "support": float(pm.support_radius),
         "view_id": str(pm.view_id),
+        "surface_lum_only": bool(surface_lum_only),
     }
 
 

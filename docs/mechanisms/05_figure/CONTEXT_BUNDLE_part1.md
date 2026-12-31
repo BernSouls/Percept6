@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 78abe38f853d6968c1deb3e1ad15b2ae8c332a9f  (commit date 2026-12-31)
+HEAD: 23c0c0be702a8fdab7e5e37881a2e73485b921b4  (commit date 2026-12-31)
 
 ## Owned files (primary ownership)
 
@@ -26,9 +26,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 12: `caller:orchestrator/runner.py:534`
 - block 13: `caller:orchestrator/runner.py:2732`
 - block 14: `caller:orchestrator/runner.py:2796`
-- block 15: `caller:scripts/inspect_channels.py:1107`
-- block 16: `caller:scripts/inspect_channels.py:1146`
-- block 17: `caller:scripts/inspect_channels.py:1194`
+- block 15: `caller:scripts/inspect_channels.py:1125`
+- block 16: `caller:scripts/inspect_channels.py:1164`
+- block 17: `caller:scripts/inspect_channels.py:1212`
 - block 18: `caller:scripts/eval_figure_iou.py:15`
 - block 19: `caller:scripts/eval_figure_iou.py:53`
 - block 20: `caller:scripts/eval_figure_iou.py:108`

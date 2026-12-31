@@ -1671,7 +1671,8 @@ def main():
         try:
             runner.step_frame(
                 image=fr, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg_mask,
-                tracked_ids=fg_ids, view_id=f"tracked:{t}", object_id=tag,
+                tracked_ids=fg_ids, bg_tracked_ids=list(ids),
+                view_id=f"tracked:{t}", object_id=tag,
                 depths=None, prev_graph=view0.graph if t == 0 else None,
                 fg_mask=None, R_cam_part=None, c_cam=None, ref_dist=None,
                 part_id="part")
