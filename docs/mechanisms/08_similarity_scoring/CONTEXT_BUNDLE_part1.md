@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 08_similarity_scoring
 
-HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
+HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -96,7 +96,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 69: `caller:diagnostics_eval/evaluation.py:173`
 - block 70: `caller:diagnostics_eval/evaluation.py:232`
 - block 71: `caller:diagnostics_eval/evaluation.py:266`
-- block 72: `caller:learned_atoms/constellations.py:228`
+- block 72: `caller:learned_atoms/constellations.py:251`
 - block 73: `caller:learned_atoms/fit_artifacts.py:5`
 - block 74: `caller:learned_atoms/fit_artifacts.py:63`
 - block 75: `caller:learned_atoms/fit_artifacts.py:278`

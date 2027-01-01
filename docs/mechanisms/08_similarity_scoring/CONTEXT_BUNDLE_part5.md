@@ -2371,17 +2371,17 @@ def fit_profile(fit_views: dict,
         min_support=3, mode=VS.ACTIVE_VSIM_MODE)
 ```
 
-### caller `learned_atoms/constellations.py:228-256` (references `fit_combo_weights`)
+### caller `learned_atoms/constellations.py:251-279` (references `fit_combo_weights`)
 
 ```python
+    if any(v is None for v in vertex_scores):
+        return None
+    pen = 0.0
+    for x, y in zip(ca.side_lens, cb.side_lens):
         if x > 0 and y > 0:
             pen += abs(math.log(x / y))
-    # [Audit fix] slot-aligned scores: missing vertices (None)
-    # count as -1.0 LLR evidence instead of being dropped.
-    present = [float(v) for v in vertex_scores if v is not None]
-    missing = len(vertex_scores) - len(present)
-    return float((sum(present) - 1.0 * missing)
-                 / len(vertex_scores) - pen)
+    present = [float(v) for v in vertex_scores]
+    return float(sum(present) / len(present) - pen)
 
 
 def fit_arm_d_combiner(c_without_layout: Sequence[Optional[float]],
@@ -2392,17 +2392,17 @@ def fit_arm_d_combiner(c_without_layout: Sequence[Optional[float]],
     under MIN_PAIRS_PER_CURVE non-None are zeroed by the estimator
     guard in model.fit_combo_weights_oof-style counting here."""
     FA._reject_mask_kwargs(kw)
-    feats = {
-        "C": [None if v is None else float(v)
-              for v in c_without_layout],
-        "CONST": [None if v is None else float(v)
-                  for v in constellation_llr_values],
-    }
-    from similarity_scoring.calibration import fit_combo_weights as _fcw
-    kept = [k for k in ("C", "CONST")
-            if sum(1 for v in feats[k] if v is not None)
-            >= FA.MIN_PAIRS_PER_CURVE]
-    out = {"C": 0.0, "CONST": 0.0}
+    # [Stage6 deep bug] fit on COVERED rows only (constellation
+    # present): substituting 0.0 for missing CONST let uncovered
+    # pairs (often the majority) drag the CONST weight toward
+    # their label distribution, and the fitted scale then applied
+    # only to covered pairs at apply time (None-mixing).
+    # Uncovered pairs never consume a CONST term, so they carry no
+    # information about w_CONST and must not enter its fit.  A
+    # missing C feature on a covered row substitutes 0.0 (callers
+    # pass float c_wo; kept for the starved-channel guard).
+    idx = [i for i, v in enumerate(constellation_llr_values)
+           if v is not None]
 ```
 
 ### caller `learned_atoms/fit_artifacts.py:5-33` (references `fit_evidence`)

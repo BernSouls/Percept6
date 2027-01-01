@@ -1150,18 +1150,18 @@ CLIPS = {'cat1': (12,58), 'cat5': (232,244), 'cat3': (90,100), 'white': (0,120)}
 # [Build Z7g] colours match scripts/inspect_channels.py exactly:
 ```
 
-### caller `scripts/make_xray_z8b.py:399-427` (references `build_place_map`)
+### caller `scripts/make_xray_z8b.py:403-431` (references `build_place_map`)
 
 ```python
-    rng = np.random.default_rng(11)
-    img = np.full((h, w, 3), 128, dtype=np.uint8)
-    img = np.clip(img.astype(float) + rng.normal(0, 6, (h, w, 1)), 0, 255).astype(np.uint8)
-    yy, xx = np.mgrid[0:h, 0:w]
     blob = (xx-128)**2 + (yy-96)**2 <= 30**2
     img[blob] = (255, 255, 255)
     anchors, sigs, nodes = {}, {}, []; u = 0
-    for y in range(8, h-4, 8):
-        for x in range(8, w-4, 8):
+    # [Stage7] grid step 8 -> 5: placemap place selection now
+    # accepts only 57/713 anchors on this synthetic scene (< the
+    # 100-place minimum, was passing when authored); step 5
+    # accepts 141.  Synthetic probe only -- no production path.
+    for y in range(8, h-4, 5):
+        for x in range(8, w-4, 5):
             anchors[u] = (float(x), float(y)); cls = "Corner" if (x+y) % 2 == 0 else "Blob"
             sigs[u] = (cls, _t.SimpleNamespace(class_=cls.upper()))
             nodes.append(_t.SimpleNamespace(x=float(x), y=float(y), activity=0.5, theta=0.2, coh=0.7, scale_index=0, chroma=(0.0, 0.0))); u += 1

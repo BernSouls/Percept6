@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
+HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -39,7 +39,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 24: `caller:scripts/eval_figure_iou.py:123`
 - block 25: `caller:scripts/make_xray_z8b.py:20`
 - block 26: `caller:scripts/make_xray_z8b.py:128`
-- block 27: `caller:scripts/make_xray_z8b.py:424`
+- block 27: `caller:scripts/make_xray_z8b.py:428`
 - block 28: `caller:contours_ownership/fragment_ownership.py:268`
 - block 29: `caller:contours_ownership/fragment_ownership.py:308`
 - block 30: `caller:contours_ownership/fragment_ownership.py:714`
@@ -1543,7 +1543,7 @@ CLIPS = {'cat1': (12,58), 'cat5': (232,244), 'cat3': (90,100), 'white': (0,120)}
         # exactly zero.)
 ```
 
-### caller `scripts/make_xray_z8b.py:424-452` (references `_diffuse_enclosure`)
+### caller `scripts/make_xray_z8b.py:428-456` (references `_diffuse_enclosure`)
 
 ```python
     axs[1].imshow(pc["valid"].astype(float), cmap="gray", vmin=0, vmax=1); axs[1].set_title(f"valid (luminance) centre={bool(pc['valid'][96,128])}", fontsize=9)

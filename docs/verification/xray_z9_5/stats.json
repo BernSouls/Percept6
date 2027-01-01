@@ -1,11 +1,11 @@
 {
  "cat1": {
   "Z9.5_unprompted": {
-   "freeze_frame": 25,
+   "freeze_frame": null,
    "crashes": 0,
    "frames_run": 59,
-   "static_matched_total": 572,
-   "bank_size": 3,
+   "static_matched_total": 0,
+   "bank_size": 0,
    "prompted": false,
    "border_witness": null,
    "l10_enabled": null
@@ -14,8 +14,18 @@
    "freeze_frame": 5,
    "crashes": 0,
    "frames_run": 59,
-   "static_matched_total": 685,
+   "static_matched_total": 1140,
    "bank_size": 2,
+   "prompted": false,
+   "border_witness": null,
+   "l10_enabled": null
+  },
+  "Z9.5_unprompted_borderOFF": {
+   "freeze_frame": null,
+   "crashes": 0,
+   "frames_run": 59,
+   "static_matched_total": 0,
+   "bank_size": 0,
    "prompted": false,
    "border_witness": null,
    "l10_enabled": null
@@ -23,21 +33,31 @@
  },
  "cat5": {
   "Z9.5_unprompted": {
-   "freeze_frame": 104,
+   "freeze_frame": 126,
    "crashes": 0,
    "frames_run": 245,
-   "static_matched_total": 298,
-   "bank_size": 3,
+   "static_matched_total": 1468,
+   "bank_size": 1,
    "prompted": false,
    "border_witness": null,
    "l10_enabled": null
   },
   "Z9.5_prompted": {
-   "freeze_frame": 17,
+   "freeze_frame": 11,
    "crashes": 0,
    "frames_run": 245,
-   "static_matched_total": 483,
-   "bank_size": 3,
+   "static_matched_total": 4784,
+   "bank_size": 1,
+   "prompted": false,
+   "border_witness": null,
+   "l10_enabled": null
+  },
+  "Z9.5_unprompted_borderOFF": {
+   "freeze_frame": 126,
+   "crashes": 0,
+   "frames_run": 245,
+   "static_matched_total": 1168,
+   "bank_size": 1,
    "prompted": false,
    "border_witness": null,
    "l10_enabled": null
@@ -45,11 +65,11 @@
  },
  "cat3": {
   "Z9.5_unprompted": {
-   "freeze_frame": 5,
+   "freeze_frame": 72,
    "crashes": 0,
    "frames_run": 101,
-   "static_matched_total": 527,
-   "bank_size": 3,
+   "static_matched_total": 251,
+   "bank_size": 1,
    "prompted": false,
    "border_witness": null,
    "l10_enabled": null
@@ -58,7 +78,17 @@
    "freeze_frame": 3,
    "crashes": 0,
    "frames_run": 101,
-   "static_matched_total": 586,
+   "static_matched_total": 1409,
+   "bank_size": 1,
+   "prompted": false,
+   "border_witness": null,
+   "l10_enabled": null
+  },
+  "Z9.5_unprompted_borderOFF": {
+   "freeze_frame": 72,
+   "crashes": 0,
+   "frames_run": 101,
+   "static_matched_total": 0,
    "bank_size": 1,
    "prompted": false,
    "border_witness": null,
@@ -67,10 +97,10 @@
  },
  "white": {
   "Z9.5_unprompted": {
-   "freeze_frame": 5,
+   "freeze_frame": 16,
    "crashes": 0,
    "frames_run": 121,
-   "static_matched_total": 2915,
+   "static_matched_total": 921,
    "bank_size": 1,
    "prompted": false,
    "border_witness": null,
@@ -80,7 +110,17 @@
    "freeze_frame": 5,
    "crashes": 0,
    "frames_run": 121,
-   "static_matched_total": 1278,
+   "static_matched_total": 1314,
+   "bank_size": 1,
+   "prompted": false,
+   "border_witness": null,
+   "l10_enabled": null
+  },
+  "Z9.5_unprompted_borderOFF": {
+   "freeze_frame": 16,
+   "crashes": 0,
+   "frames_run": 121,
+   "static_matched_total": 917,
    "bank_size": 1,
    "prompted": false,
    "border_witness": null,

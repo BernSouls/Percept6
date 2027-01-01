@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
+HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -60,7 +60,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 41: `caller:scripts/eval_figure_iou.py:128`
 - block 42: `caller:scripts/eval_figure_iou.py:281`
 - block 43: `caller:scripts/make_xray_z8b.py:21`
-- block 44: `caller:scripts/make_xray_z8b.py:399`
+- block 44: `caller:scripts/make_xray_z8b.py:403`
 - block 45: `caller:scripts/pc_eval_build_f.py:46`
 - block 46: `caller:scripts/pc_eval_build_f.py:201`
 - block 47: `caller:scripts/pc_eval_build_f.py:240`

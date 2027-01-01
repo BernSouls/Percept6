@@ -18,6 +18,13 @@ bank_size per tag x stage).  (Z9 reference scoreboard deleted in
 the Phase 1 cleanup; superseded by the z9_5 board written here.)
 """
 import json, os, pickle, sys
+# [Stage7] repo root on sys.path: trace pkls contain production
+# objects (attention_memory.* etc.); without this, unpickling
+# raised ModuleNotFoundError, silently swallowed by _freeze_frame
+# (freeze_frame=None everywhere) and the stats loop (empty
+# stats.json).  Same bootstrap as the other generator scripts.
+sys.path.insert(0, os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
 
 STAGES = [
     ("Z9.5_unprompted", "/tmp/z95_traces/iou_unp_{tag}.json", "/tmp/z95_traces/unp_{tag}.pkl"),

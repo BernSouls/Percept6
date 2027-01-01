@@ -153,12 +153,12 @@ def render_l3_strip():
     blob = (xx-128)**2 + (yy-96)**2 <= 30**2
     img[blob] = (255, 255, 255)
     anchors, sigs, nodes = {}, {}, []; u = 0
-    for y in range(8, h-4, 8):
-        for x in range(8, w-4, 8):
-            anchors[u] = (float(x), float(y)); cls = "Corner" if (x+y) % 2 == 0 else "Blob"
-            sigs[u] = (cls, _t.SimpleNamespace(class_=cls.upper()))
-            nodes.append(_t.SimpleNamespace(x=float(x), y=float(y), activity=0.5, theta=0.2, coh=0.7, scale_index=0, chroma=(0.0, 0.0))); u += 1
-    field = _t.SimpleNamespace(nodes=tuple(nodes), maps={})
+    # [Stage7] grid step 8 -> 5: placemap place selection now
+    # accepts only 57/713 anchors on this synthetic scene (< the
+    # 100-place minimum, was passing when authored); step 5
+    # accepts 141.  Synthetic probe only -- no production path.
+    for y in range(8, h-4, 5):
+        for x in range(8, w-4, 5):
 ```
 
 ### caller `scripts/pc_eval_build_f.py:200-228` (references `load_view`)

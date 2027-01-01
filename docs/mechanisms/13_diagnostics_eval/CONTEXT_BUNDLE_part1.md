@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
+HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -15,7 +15,7 @@ HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 - `scripts/co3d_eval_adapter.py` (537 lines)
 - `scripts/diag_atoms_curves.py` (202 lines)
 - `scripts/eval_figure_iou.py` (645 lines)
-- `scripts/eval_learned_atoms.py` (1026 lines)
+- `scripts/eval_learned_atoms.py` (1055 lines)
 - `scripts/f1_probe.py` (361 lines)
 - `scripts/f3_ablate.py` (86 lines)
 - `scripts/inspect_channels.py` (1500 lines)
@@ -24,8 +24,8 @@ HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 - `scripts/make_traces_z8b.py` (124 lines)
 - `scripts/make_traces_z95.py` (231 lines)
 - `scripts/make_xray_2_5b.py` (298 lines)
-- `scripts/make_xray_z8b.py` (537 lines)
-- `scripts/make_z95_scoreboard.py` (127 lines)
+- `scripts/make_xray_z8b.py` (541 lines)
+- `scripts/make_z95_scoreboard.py` (134 lines)
 - `scripts/mine_atom_tracks.py` (400 lines)
 - `scripts/pc_eval_build_f.py` (829 lines)
 - `scripts/pc_eval_build_h.py` (1310 lines)

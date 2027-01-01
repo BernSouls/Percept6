@@ -103,3 +103,13 @@ periodic 0.99). `consensus.py:453` both_achroma->0 and
   `tests/test_z8b_phase2a.py` (11); `test_z8a_phase1.py` rewritten
   to the Z8a.1 contracts (gyro-witness unlock, convergent scene,
   geometric-visibility fixture).
+
+## Stage 7 addendum (regen at current HEAD, commit 7a971dd)
+
+make_traces_z8b + make_xray_z8b re-run (4 traces, 0 crashes;
+15 sheets, 4 clips, stats.json). Sheet stats now reflect the
+post-Stages-1-4 figure; e.g. cat1 t15 moved
+insufficient_seeds -> provisional pop (capture 0.313), cat5 t51
+remains coldstart_flood. Generator fix in render_l3_strip
+(synthetic anchor grid step 8->5; placemap selection accepts
+141 places vs 57 before, probe readings preserved).

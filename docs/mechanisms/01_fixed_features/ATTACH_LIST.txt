@@ -173,6 +173,7 @@ tests/test_remediationU4_pool_soft.py
 tests/test_rw_fb_logratio_flags.py
 tests/test_stage1_fixes.py
 tests/test_stage4_fixes.py
+tests/test_stage6_fixes.py
 tests/test_tracking_identity_commit2.py
 tests/test_upgrade3_tensor_frame_decision.py
 tests/test_wiring_contracts.py

@@ -302,7 +302,7 @@ for p in sorted(OUT.iterdir()):
 
 ```
 
-### `scripts/make_xray_z8b.py:1-537`
+### `scripts/make_xray_z8b.py:1-541`
 
 ```python
 """Build Z8b X-Ray renderer (committed generator): sheets (7-panel)
@@ -710,8 +710,12 @@ def render_l3_strip():
     blob = (xx-128)**2 + (yy-96)**2 <= 30**2
     img[blob] = (255, 255, 255)
     anchors, sigs, nodes = {}, {}, []; u = 0
-    for y in range(8, h-4, 8):
-        for x in range(8, w-4, 8):
+    # [Stage7] grid step 8 -> 5: placemap place selection now
+    # accepts only 57/713 anchors on this synthetic scene (< the
+    # 100-place minimum, was passing when authored); step 5
+    # accepts 141.  Synthetic probe only -- no production path.
+    for y in range(8, h-4, 5):
+        for x in range(8, w-4, 5):
             anchors[u] = (float(x), float(y)); cls = "Corner" if (x+y) % 2 == 0 else "Blob"
             sigs[u] = (cls, _t.SimpleNamespace(class_=cls.upper()))
             nodes.append(_t.SimpleNamespace(x=float(x), y=float(y), activity=0.5, theta=0.2, coh=0.7, scale_index=0, chroma=(0.0, 0.0))); u += 1
@@ -845,7 +849,7 @@ print('ALL RENDER DONE ->', OUT)
 
 ```
 
-### `scripts/make_z95_scoreboard.py:1-127`
+### `scripts/make_z95_scoreboard.py:1-134`
 
 ```python
 """[Build Z9.5] scoreboard assembler against CORRECTED GT masks.
@@ -868,6 +872,13 @@ bank_size per tag x stage).  (Z9 reference scoreboard deleted in
 the Phase 1 cleanup; superseded by the z9_5 board written here.)
 """
 import json, os, pickle, sys
+# [Stage7] repo root on sys.path: trace pkls contain production
+# objects (attention_memory.* etc.); without this, unpickling
+# raised ModuleNotFoundError, silently swallowed by _freeze_frame
+# (freeze_frame=None everywhere) and the stats loop (empty
+# stats.json).  Same bootstrap as the other generator scripts.
+sys.path.insert(0, os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
 
 STAGES = [
     ("Z9.5_unprompted", "/tmp/z95_traces/iou_unp_{tag}.json", "/tmp/z95_traces/unp_{tag}.pkl"),

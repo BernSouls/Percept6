@@ -1,3 +1,380 @@
+### caller `scripts/diag_atoms_curves.py:1-17` (references `sim_cal`)
+
+```python
+#!/usr/bin/env python3
+"""[Part 2.5b diagnostic (a)] Curve-variant comparison on ONE mined
+corpus.  Variants: sim_cal (current) vs d-space (-d/T) vs sim_inv
+(exp(-d/T)).  Per form x split (dev/test) prints raw TPR@1%FPR
+(score-only on -d/T), post-curve score-only, post-curve tie-broken
+(production score2 semantics), coverage.  FIT split only for curves;
+globals/temps mirror build_atoms_fit.build() exactly.
+"""
+import sys, os, math
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO = os.path.dirname(_HERE)
+sys.path.insert(0, _REPO)
+sys.path.insert(0, _HERE)
+
+import numpy as np
+import build_atoms_fit as BAF
+import learned_atoms.fit_artifacts as FA
+```
+
+### caller `scripts/diag_atoms_curves.py:25-53` (references `select_form`)
+
+```python
+    dz_pos = {f: [] for f in FA.FORMS}
+    dz_neg = {f: [] for f in FA.FORMS}
+    o_pos = {f: [] for f in FA.FORMS}
+    o_neg = {f: [] for f in FA.FORMS}
+    tot = {f: [0, 0] for f in FA.FORMS}
+    for stem in stems:
+        if split_map[stem] != split:
+            continue
+        recs, data = sessions[stem]
+        for i, r in enumerate(recs):
+            if not r.get('use_for_identity'):
+                continue
+            for ch in (r.get('channels') or ()):
+                fa, fb = BAF._endpoints_of(data, r, None, recs)
+                form = FA.select_form(ch, fa, fb)
+                z = FA.dz2_vector(fa[form], fb[form], spread[form],
+                                  V3.MIN_DIMS[form])
+                tot[form][0] += 1
+                dz_pos[form].append(z)
+                o_pos[form].append((BAF._obj(stem, r['point_id']),
+                                    BAF._obj(stem, r['point_id'])))
+                j = negs[stem].get(i)
+                if j is not None:
+                    fa2, fb2 = BAF._endpoints_of(data, r, j, recs)
+                    form2 = FA.select_form(ch, fa2, fb2)
+                    z2 = FA.dz2_vector(fa2[form2], fb2[form2],
+                                       spread[form2], V3.MIN_DIMS[form2])
+                    tot[form2][1] += 1
+                    dz_neg[form2].append(z2)
+```
+
+### caller `scripts/diag_atoms_curves.py:54-82` (references `sim_inv`)
+
+```python
+                    o_neg[form2].append(
+                        (BAF._obj(stem, r['point_id']),
+                         BAF._obj(stem, recs[j]['point_id'])))
+                else:
+                    dz_neg[form].append(None)
+                    o_neg[form].append((BAF._obj(stem, r['point_id']),
+                                        BAF._obj(stem, r['point_id'])))
+    return dz_pos, dz_neg, o_pos, o_neg, tot
+
+
+def _xforms(T):
+    return {
+        'sim_cal': lambda d: FA.sim_cal(d, T),
+        'dspace': lambda d: -float(d) / T,
+        'sim_inv': lambda d: FA.sim_inv(d, T),
+    }
+
+
+def _fit_variant(form, d_pos, o_pos, d_neg, o_neg, xf):
+    vp = [(xf(d), o) for d, o in zip(d_pos, o_pos)
+          if d is not None and math.isfinite(float(d))]
+    vn = [(xf(d), o) for d, o in zip(d_neg, o_neg)
+          if d is not None and math.isfinite(float(d))]
+    if len(vp) < FA.MIN_PAIRS_PER_CURVE or len(vn) < FA.MIN_PAIRS_PER_CURVE:
+        return None
+    curve = fit_evidence([v for v, _ in vp + vn],
+                         [True] * len(vp) + [False] * len(vn),
+                         [o for _, o in vp + vn], [o for _, o in vp + vn],
+                         form, FA.RELATION_RAW)
+```
+
+### caller `scripts/eval_learned_atoms.py:1-16` (references `Part`)
+
+```python
+#!/usr/bin/env python3
+"""[Part 6] Learned Atoms one-shot evaluation (scripts-only).
+
+Arms (all on mined pair records, uniform/combo as noted):
+  * A        - placemap v2 baseline, DELETED with the v2 descriptor
+               in Part 3; reported SKIPPED (never fabricated).
+  * B own    - raw distance through ``L_c^raw`` (production 2.5a),
+               uniform channel mean.
+  * B shared - raw distance through the shared (blend-coarse)
+               curve: isolates distance vs curve effects.
+  * C        - Parts/Arm C: ``sum_c w_c * rel_pair_c * E_c`` with
+               the single FIT estimator weights from 2-fold
+               instance_group OOF features; coarse-only is the
+               PRIMARY arm, fine is logged alongside.
+  * D        - Arm D non-stacking combiner: constellation LLR
+               REPLACES the covered LAYOUT term (FIT-fitted
+```
+
+### caller `scripts/eval_learned_atoms.py:62-90` (references `CHANNELS`)
+
+```python
+
+import cv2  # scripts-only
+cv2.setNumThreads(1)
+
+import build_atoms_fit as BAF
+import learned_atoms.constellations as CO
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.kinds as KI
+import learned_atoms.linking as LI
+import learned_atoms.metric as ME
+import learned_atoms.model as MO
+import learned_atoms.parts as PA
+import learned_atoms.vocab as VO
+
+CHANNELS = PA.CHANNELS
+ARMS = ("A", "B_own", "B_shared", "C_coarse", "C_fine", "D", "BAG")
+HELDOUT_MIN_SESSIONS = 20
+HELDOUT_MIN_INSTANCES = 18
+HELDOUT_MIN_KINDS = 3
+HELDOUT_MIN_NEGATIVES = 1000
+POWERED_MIN_GROUPS = 8
+POWERED_MIN_NEGATIVES = 1000
+DEFAULT_IOU_MASK_DIR = "docs/verification/iou_masks"
+OOF_RECORDS_PER_FOLD = 8000
+ARM_D_FIT_RECORDS = 3000
+
+
+# --------------------------------------------------------------------- utils
+def _tpr_entry(pos, neg, postie, negtie, tot_p):
+```
+
+### caller `scripts/eval_learned_atoms.py:226-254` (references `FORMS`)
+
+```python
+        if key not in cache:
+            p = root / ("%s_f%d.npy" % (session, int(frame)))
+            cache[key] = np.load(str(p)) if p.exists() else None
+        m = cache[key]
+        if m is None or m.ndim < 2:
+            continue
+        xi = min(max(int(round(x)), 0), m.shape[1] - 1)
+        yi = min(max(int(round(y)), 0), m.shape[0] - 1)
+        vals.append(0.0 if float(m[yi, xi]) > 0 else 1.0)
+    return float(np.mean(vals)) if vals else None
+
+
+# --------------------------------------------------------------- OOF weights
+def _gather_entries(sessions, stems, mining_dir):
+    entries = {f: [] for f in FA.FORMS}
+    for stem in stems:
+        recs, data = sessions[stem]
+        carr = BAF._carried_map(mining_dir, stem) \
+            if os.path.isdir(mining_dir) else {}
+        # [Stage6 deep bug] endpoint dedupe scope: `seen` is
+        # per-stem (point_ids are not comparable across stems --
+        # correct), but the gid/ident LABELS were first-record-wins:
+        # a point whose first-seen pair-record was non-identity
+        # stayed non-identity even when a later record of the same
+        # point was identity-usable, silently dropping its group
+        # from OOF fold grouping (order-dependent data loss).
+        # Accumulate per kkey: gid = first non-None, ident =
+        # any(use_for_identity) over records sharing the key.
+        _acc = {}
+```
+
+### caller `scripts/make_xray_2_5b.py:25-53` (references `AtomsFit`)
+
+```python
+spec.loader.exec_module(BAF)
+import learned_atoms.fit_artifacts as FA
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
+MINING = ROOT / "atoms_mining"
+OUT = ROOT / "docs" / "verification" / "xray_2_5b"
+OUT.mkdir(parents=True, exist_ok=True)
+VIDEOS = {"cat1": ROOT / "cat1.mov", "cat3": ROOT / "cat3.mov",
+          "cat5": ROOT / "cat5.mov", "white": Path("/tmp/white.mp4")}
+SPLIT_MAP = {"cat3": "fit", "cat1": "fit", "cat5": "dev", "white": "test"}
+CACHE = "/tmp/atoms_endpoints_cache"
+
+artifact = FA.AtomsFit.load(str(MINING / "atoms_fit_full.json"))
+report = json.loads((MINING / "atoms_fit_full.report.json").read_text())
+assert report["split_map"] == SPLIT_MAP, report["split_map"]
+
+stems = sorted(VIDEOS)
+rng = np.random.default_rng(20261223)
+sessions, negs = {}, {}
+for stem in stems:
+    recs = BAF._load_pairs(str(MINING), stem)
+    negs[stem] = BAF._make_negatives(recs, rng)
+    sessions[stem] = (recs, BAF._extract_session(str(VIDEOS[stem]), recs,
+                                                 cache_dir=CACHE))
+print("sessions extracted (cache-warm expected)", file=sys.stderr)
+
+lists = {}
+```
+
+### caller `scripts/make_xray_2_5b.py:67-95` (references `FORMS`)
+
+```python
+                form, d = artifact.form_distance(
+                    ch, *BAF._endpoints_of(data, r, None, recs))
+                if d is not None and artifact.curves_raw.get(form):
+                    detail.setdefault((form, split), []).append(
+                        (stem, i, None, float(d), 1))
+                j = negs[stem].get(i)
+                if j is not None:
+                    form2, d2 = artifact.form_distance(
+                        ch, *BAF._endpoints_of(data, r, j, recs))
+                    if d2 is not None and artifact.curves_raw.get(form2):
+                        detail.setdefault((form2, split), []).append(
+                            (stem, i, j, float(d2), 0))
+print("detail lists built", file=sys.stderr)
+
+FORMS = list(FA.FORMS)
+
+# ---- 1. raw distance histograms -------------------------------------
+fig, axes = plt.subplots(2, 3, figsize=(15, 8))
+for ax, f in zip(axes.ravel(), FORMS):
+    for split, ls in (("dev", "-"), ("test", "--")):
+        (dp, dn), _ = lists[split][0][f], lists[split][1]
+        if dp:
+            ax.hist(dp, bins=60, alpha=0.45, density=True, ls=ls,
+                    color="tab:blue", label="%s pos" % split)
+        if dn:
+            ax.hist(dn, bins=60, alpha=0.45, density=True, ls=ls,
+                    color="tab:orange", label="%s neg" % split)
+    ax.set_title("%s  raw d (verdict %s)" % (f, report["verdicts"][f]))
+    ax.set_xlabel("raw distance d"); ax.set_ylabel("density")
+```
+
+### caller `scripts/make_xray_2_5b.py:119-147` (references `sim_cal`)
+
+```python
+                       0, len(centers) - 1)
+        idxn = np.clip(np.searchsorted(edges, sn, side="right") - 1,
+                       0, len(centers) - 1)
+        emp, ctr = [], []
+        for b in range(len(centers)):
+            npb = int((idxp == b).sum()); nnb = int((idxn == b).sum())
+            if npb + nnb >= 10:
+                emp.append(np.log((npb + 0.5) / (len(dp) + 0.5))
+                           - np.log((nnb + 0.5) / (len(dn) + 0.5)))
+                ctr.append(centers[b])
+        ax.plot(ctr, emp, "o", ms=4, color="tab:red",
+                label="empirical LLR (dev+test pooled)")
+    ax.axhline(0, color="k", lw=0.8)
+    ax.set_title("%s LLR calibration" % f)
+    ax.set_xlabel("sim_cal bin"); ax.set_ylabel("LLR")
+    ax.legend(fontsize=7)
+fig.suptitle("Part 2.5b: fitted LLR curve vs empirical held-out LLR")
+fig.tight_layout(); fig.savefig(OUT / "llr_calibration.png", dpi=110)
+plt.close(fig)
+
+# ---- 3. ROC + coverage ------------------------------------------------
+def roc(pos, neg):
+    order = np.argsort(-np.concatenate([pos, neg]))
+    y = np.concatenate([np.ones(len(pos)), np.zeros(len(neg))])[order]
+    tp = np.cumsum(y == 1) / max(len(pos), 1)
+    fp = np.cumsum(y == 0) / max(len(neg), 1)
+    return np.concatenate([[0], fp]), np.concatenate([[0], tp])
+
+fig, axes = plt.subplots(2, 3, figsize=(15, 8))
+```
+
+### caller `scripts/mine_atom_tracks.py:1-23` (references `SessionBuilder`)
+
+```python
+#!/usr/bin/env python3
+"""Mine LK track pairs for Percept6 Learned Atoms (Part 2).
+
+The ONLY place cv2 (PyrLK) is used - strictly scripts-only,
+single-threaded for determinism.  Detector + all schema/pairing
+rules live in ``matching/atoms/`` (pure NumPy/SciPy); this script
+is glue: decode frames, step LK chains frame-to-frame, and at
+each keyframe hand detections + LK endpoints + patch photometric
+deltas to ``tracks.SessionBuilder``.  Zero masks (enforced by the
+library, fail-closed).
+
+Usage:
+    python scripts/mine_atom_tracks.py cat1.mov cat3.mov cat5.mov \
+        --out atoms_mining --max-frames 300
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from typing import Dict
+
+```
+
+### caller `scripts/mine_atom_tracks.py:86-114` (references `fit_affine_ls`)
+
+```python
+    raises BOTH medians, so the min stays sensitive to real
+    photometric change while suppressing motion artifacts.
+
+    MEDIAN, not mean: exposure/blur shifts move the whole disk,
+    while a few-px endpoint error on high-frequency texture moves
+    only edge pixels - the median responds to the former and is
+    robust to the latter.  Shadow pixels (grey <= 0.01 in either
+    frame) are excluded so log-noise in the dark cannot masquerade
+    as photometric change."""
+    h, w = log_a.shape
+    out: Dict[int, float] = {}
+    pids_all = [p for p in incoming if p in anchor_pos]
+    if len(pids_all) >= 3:
+        try:
+            A = tracks.fit_affine_ls(
+                np.array([anchor_pos[p] for p in pids_all],
+                         dtype=np.float64),
+                np.array([(incoming[p][0], incoming[p][1])
+                          for p in pids_all], dtype=np.float64))
+            log_bw = cv2.warpAffine(
+                log_b, A.astype(np.float64), (w, h),
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                borderMode=cv2.BORDER_REPLICATE)
+            grey_bw = cv2.warpAffine(
+                grey_b, A.astype(np.float64), (w, h),
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                borderMode=cv2.BORDER_REPLICATE)
+        except Exception:
+            log_bw, grey_bw = log_b, grey_b
+```
+
+### caller `scripts/mine_atom_tracks.py:225-253` (references `SessionBuilder`)
+
+```python
+    ok = (st.reshape(-1).astype(bool) & bst.reshape(-1).astype(bool)
+          & np.isfinite(fb))
+    return {p: float(min(fb[i], _KF_FB_CAP))
+            for i, p in enumerate(pids) if ok[i]}
+
+
+def mine_video(path: str, *, gap: int = 8, stride: int = 1,
+               max_frames=None, max_points_per_tier: int = 700,
+               grid_spacing_frac: float = 1.25,
+               instance_group=None, labelled: bool = True,
+               max_carried_streak: int = 3):
+    session_id = os.path.splitext(os.path.basename(path))[0]
+    group = (instance_group if instance_group is not None
+             else (session_id if labelled else None))
+    builder = tracks.SessionBuilder(session_id, group)
+    cap = cv2.VideoCapture(path)
+    if not cap.isOpened():
+        raise SystemExit("cannot open video %r" % path)
+    active: dict = {}
+    chain_fb: dict = {}
+    anchor_pos: dict = {}
+    radii: dict = {}
+    carried_streak: dict = {}
+    prev_grey_u8 = None
+    prev_kf_log = None
+    prev_kf_grey = None
+    prev_kf_u8 = None
+    frame_idx = -1
+    proc_idx = -1
+```
+
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/dense_harness.py`: (helpers)
@@ -10,7 +387,7 @@
 - `tests/test_atoms_part4.py`: `test_basis_mismatch_only_hard_reject`, `test_combo_weights_oof_excludes_starved_channels`, `test_model_scoring_and_3d_gate`, `test_part_assignments_and_carried_semantics`, `test_record_roundtrip_and_migration`, `test_rel_c_normalization_and_nms`, `test_shortlist_gates_fine_candidates`, `test_zero_cv2_in_package`
 - `tests/test_atoms_part5.py`: `test_arm_d_combiner_fit`, `test_arm_d_non_stacking_replacement`, `test_constellation_attachment_and_coverage`, `test_constellation_collinear_turn_gated_zero`, `test_constellation_matching_and_isosceles_order`, `test_kind_dev_split_and_commit_bars`, `test_kind_merge_optimistic_with_exact_rollback`, `test_kind_retire_lowest_use_then_self_disc`, `test_kind_strict_gate_and_roundtrip`, `test_link_requires_five_matches_and_undo_exact`, `test_link_roundtrip`, `test_link_undo_lifo_and_roles`, `test_zero_cv2_in_package`
 - `tests/test_atoms_stage0_live.py`: `test_basis_version_live_v7`, `test_form_dims_live`, `test_min_dims_live`, `test_no_cv2_in_package`, `test_package_disabled_by_default`, `test_radii_live`, `test_structure_deliberately_absent`, `test_tier_agreement_exists_report_only`
-- `tests/test_audit_fixes_ii.py`: `test_adjusted_rand_index_basics`, `test_build_constellations_topk_shapes_coarse_key`, `test_carr_lookup_stem_keyed_and_flat`, `test_constellation_llr_missing_vertex_penalty`, `test_fit_blend_curve_length_mismatch_raises_valueerror`, `test_inner_oof_self_disc_populates_fold_vocab`, `test_kind_ari_entry_is_computed_not_hardcoded`, `test_linkstore_dedup_repeated_pairs`, `test_linkstore_membership_filter`, `test_match_constellations_requires_same_form`, `test_propose_merge_scores_validation_records_only`, `test_sigma_no_overlap_no_shrink_under_override`
+- `tests/test_audit_fixes_ii.py`: `test_adjusted_rand_index_basics`, `test_build_constellations_topk_shapes_coarse_key`, `test_carr_lookup_stem_keyed_and_flat`, `test_constellation_llr_missing_vertex_abstains`, `test_fit_blend_curve_length_mismatch_raises_valueerror`, `test_inner_oof_self_disc_populates_fold_vocab`, `test_kind_ari_entry_is_computed_not_hardcoded`, `test_linkstore_dedup_repeated_pairs`, `test_linkstore_membership_filter`, `test_match_constellations_requires_same_form`, `test_propose_merge_scores_validation_records_only`, `test_sigma_no_overlap_no_shrink_under_override`
 - `tests/test_build_a1_contracts.py`: `test_absent_is_not_clamped_to_zero_in_texture_contrast`, `test_build_graph_mints_nodes_without_binder_edges`, `test_carrier_to_tangent_matches_gabor_bar_axis`, `test_contour_peak_slot_order_and_endpoint_clamping`, `test_curve_complex_template_hits_skip_absent_sequence_slots`, `test_junction_lens_absent_gaps_are_sentinel_and_none`, `test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize`, `test_population_distance_soft_bumps_are_not_uniform_for_small_axes`, `test_signed_curvature_sequence_on_circle_arc_recovers_one_over_radius`, `test_unknown_sentinel_does_not_collide_with_edge_containment_side_keys`, `test_wrapped_bin_distance_wraps_before_min`
 - `tests/test_build_a3_edges_correspondence.py`: `test_a3_amodal_link_surface_fold_border_ownership_symmetry`, `test_a3_arc_with_20deg_tangents_emits_cocircular`, `test_a3_border_ownership_does_not_swallow_vertex_or_amodal_cues`, `test_a3_collinear_corner_junction_and_graded_single_flag`, `test_a3_default_is_hungarian_dustbin_occlusion`, `test_a3_figure_weight_modulates_edges_and_pair_score`, `test_a3_fit_block_sign_contract`, `test_a3_geometry_only_conf_is_rotation_tolerant_and_feature_independent`, `test_a3_local_consistency_beats_single_global_affine_on_piecewise_depth`, `test_a3_parallel_lines_emit_parallel_not_cocircular`, `test_a3_r_geom_drops_on_noisy_alignment_and_conf_is_independent`, `test_a3_sparse_long_range_edges_and_decoupled_geom_photo_fields`, `test_a3_structure_survives_90_degree_rotation`, `test_a3_t_junction_and_vertex_reach_place_flags_and_family`, `test_a3_termination_is_capped_and_part_offset_has_no_agr_gate`
 - `tests/test_build_atoms_fit_smoke.py`: `test_build_atoms_fit_two_clip_smoke`, `test_make_negatives_restored_assignment`
@@ -94,6 +471,7 @@
 - `tests/test_remediationR4_polish.py`: `test_boundary27_validity_gated_on_coherence`, `test_extended_slot12_invalid_when_meanabs_zero`, `test_soft_centres_align_with_hard_bins`, `test_structure_sym_requires_jointly_valid_slots`, `test_surface30_validity_gated_on_shade_presence`, `test_surface_lum_block_cleared_without_tensor`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
 - `tests/test_stage3_fixes.py`: `test_belief_lab_with_mask_still_gates`, `test_belief_lab_without_mask_does_not_gate`, `test_n5_provisional_union_uses_unique_fg_count`, `test_n6_f1_probe_gt_uses_source_index`, `test_n6_f1_probe_stride_matches_loader`
+- `tests/test_stage6_fixes.py`: `test_apply_arm_d_fallback_on_fitted_scale`, `test_boot_universe_is_union_of_arms`, `test_build_constellations_dedupes_records`, `test_constellation_llr_any_missing_vertex_abstains`, `test_d_blend_never_negative_tight_atoms`, `test_fit_arm_d_ignores_uncovered_rows`, `test_gather_entries_ident_or_across_records`, `test_linking_rejected_proposal_leaves_no_trace`, `test_provisional_few_strong_falls_to_motion_last_resort`, `test_provisional_strong_subset_replaces_motion_set`, `test_rank_cost_penalty_clipped_at_documented_ratio`, `test_summary_excludes_categorical_defining_sig`
 - `tests/test_tracking_identity_commit2.py`: `test_bg_identity_kd_fallback_degrades_with_drift`, `test_bg_identity_persistent_ids_exact`, `test_lktracks_cap_raised_to_enrollment`, `test_runner_bg_ids_contract_and_glue`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z4_flags.py`: `test_cf_smoothing_pulls_isolated_mover`, `test_local_ordinal_locality_gate`, `test_motion_gate_off_is_legacy_passthrough`, `test_motion_gate_region_and_disjoint_rejection`, `test_ref2d_population_admits_new_tracks_without_refresh`, `test_ref2d_population_retires_stale_tracks`, `test_robust_fg_keep_dominant_cluster`, `test_robust_fg_keep_small_or_connected`, `test_z4_flags_default_off`, `test_z4_flags_opt_in`

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 09_attention_memory
 
-HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
+HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -11,7 +11,7 @@ HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 - `attention_memory/freeze_witnesses.py` (159 lines)
 - `attention_memory/memory_attention.py` (1202 lines)
 - `attention_memory/partgraph.py` (160 lines)
-- `attention_memory/provisional_seeds.py` (288 lines)
+- `attention_memory/provisional_seeds.py` (305 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -1923,7 +1923,7 @@ def build_2d(clouds_2d, plane_ratio=0.2) -> Graph:
 
 ```
 
-### `attention_memory/provisional_seeds.py:1-288`
+### `attention_memory/provisional_seeds.py:1-305`
 
 ```python
 """Pre-bank provisional seed proposals (extracted from runner).
@@ -2053,10 +2053,15 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                         _pts_p[:, 1]).astype(int), 0, h - 1)
                     _mev = np.asarray(enc_map, float)[_my, _mx]
                     _strong = _pts_p[_mev > 0.5]
-                    if len(_strong) >= 3:
-                        _pts_p = _strong
-                    else:
-                        _pts_p = _strong
+                    # [Stage6b cleanup] both arms of the old
+                    # len>=3 if/else assigned _strong (dead
+                    # branch): the enclosure-supported subset
+                    # unconditionally replaces the motion set
+                    # here -- when it has <3 points the fg /
+                    # rescue / last-resort fallbacks below engage
+                    # (the legacy motion set survives as
+                    # _motion_pts, restored at the last resort).
+                    _pts_p = _strong
                 if len(_pts_p) < 3:
                     # [Phase B/Addendum-3 fix] no
                     # independent motion this frame (cat1
@@ -2096,6 +2101,18 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                 #: computed ONCE and shared by the minority union
                 #: below and the starve rescue after it (was: two
                 #: _enc_ranked_rows calls on the same rows).
+                #: [Stage6b proof] ranking ALL finite rows here
+                #: (no ~_bgv exclusion, unlike _sel/_rows above) is
+                #: DELIBERATE, not an oversight: the Commit-3
+                #: minority union exists precisely because still
+                #: body tracks ride the dominant background motion
+                #: and are labelled bg -- excluding _bgv rows here
+                #: would remove exactly the points the union is
+                #: meant to rescue (cat1 t15 still body).  The
+                #: _n_strong count below uses the same all-rows
+                #: universe so the <1/3 trigger compares like with
+                #: like; the seed filter + flood gate downstream
+                #: re-judge every unioned point.
                 _ranked_all = (_enc_ranked_rows(_cv[_fin],
                                             enc_map, w, h)
                                if enc_map is not None
@@ -2520,38 +2537,4 @@ def prov_metrics(rec, mask):
     #: [Build O] the vsim=None fallback takes the QUERY's descriptor
     #: version (active_params() defaults to v1 -- wrong dims/gain on
     #: v2 queries).
-```
-
-### caller `similarity_scoring/pipeline.py:385-413` (references `place_bundles`)
-
-```python
-    # ---- 3. 3D bundle for stored multi-view objects; dorsal video-only
-    top_objects = []
-    seen_obj = set()
-    for idx in top_idx:
-        obj = cand_refs[int(idx)][0]
-        if obj.object_id not in seen_obj:
-            seen_obj.add(obj.object_id)
-            top_objects.append(obj)
-    bundles = []
-    for obj in top_objects:
-        if len(obj.views) < 2:
-            continue
-        src_views = tuple(v.places.view_id for v in obj.views)
-        for v in obj.views:
-            bundles.extend(AW.place_bundles(
-                v.places, provenance=(f"object:{obj.object_id}",),
-                source_views=src_views))
-    dorsal_state = {"used": False, "reason": "still_image_no_dorsal"}
-    if config.video and config.motion_field is not None:
-        import motion_ego_rigidity.dorsal as dorsal
-        scene = dorsal.analyze(query.places, config.motion_field)
-        dorsal_state = {"used": True, "reason": "video_motion_path",
-                        "scene": scene}
-    elif config.video:
-        dorsal_state = {"used": False, "reason": "video_without_motion_field"}
-    stages.append({"stage": "bundle3d",
-                   "n_bundles": len(bundles),
-                   "multi_view_objects": [o.object_id for o in top_objects
-                                          if len(o.views) >= 2],
 ```

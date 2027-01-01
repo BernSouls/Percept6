@@ -1,3 +1,37 @@
+### caller `similarity_scoring/pipeline.py:385-413` (references `place_bundles`)
+
+```python
+    # ---- 3. 3D bundle for stored multi-view objects; dorsal video-only
+    top_objects = []
+    seen_obj = set()
+    for idx in top_idx:
+        obj = cand_refs[int(idx)][0]
+        if obj.object_id not in seen_obj:
+            seen_obj.add(obj.object_id)
+            top_objects.append(obj)
+    bundles = []
+    for obj in top_objects:
+        if len(obj.views) < 2:
+            continue
+        src_views = tuple(v.places.view_id for v in obj.views)
+        for v in obj.views:
+            bundles.extend(AW.place_bundles(
+                v.places, provenance=(f"object:{obj.object_id}",),
+                source_views=src_views))
+    dorsal_state = {"used": False, "reason": "still_image_no_dorsal"}
+    if config.video and config.motion_field is not None:
+        import motion_ego_rigidity.dorsal as dorsal
+        scene = dorsal.analyze(query.places, config.motion_field)
+        dorsal_state = {"used": True, "reason": "video_motion_path",
+                        "scene": scene}
+    elif config.video:
+        dorsal_state = {"used": False, "reason": "video_without_motion_field"}
+    stages.append({"stage": "bundle3d",
+                   "n_bundles": len(bundles),
+                   "multi_view_objects": [o.object_id for o in top_objects
+                                          if len(o.views) >= 2],
+```
+
 ### caller `similarity_scoring/pipeline.py:414-442` (references `circle_region`)
 
 ```python
@@ -69,6 +103,7 @@
 - `tests/test_provisional_starve_rescue.py`: `test_all_bg_tracks_rescued_by_enclosure`, `test_fg_enclosure_path_unchanged_when_sufficient`, `test_motion_branch_sufficient_unchanged`, `test_motion_enc_strong_subset_returned`, `test_motion_enc_weak_prefers_enclosure_rescue`, `test_no_enclosure_map_no_unranked_dump`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
 - `tests/test_stage3_fixes.py`: `test_belief_lab_with_mask_still_gates`, `test_belief_lab_without_mask_does_not_gate`, `test_n5_provisional_union_uses_unique_fg_count`, `test_n6_f1_probe_gt_uses_source_index`, `test_n6_f1_probe_stride_matches_loader`
+- `tests/test_stage6_fixes.py`: `test_apply_arm_d_fallback_on_fitted_scale`, `test_boot_universe_is_union_of_arms`, `test_build_constellations_dedupes_records`, `test_constellation_llr_any_missing_vertex_abstains`, `test_d_blend_never_negative_tight_atoms`, `test_fit_arm_d_ignores_uncovered_rows`, `test_gather_entries_ident_or_across_records`, `test_linking_rejected_proposal_leaves_no_trace`, `test_provisional_few_strong_falls_to_motion_last_resort`, `test_provisional_strong_subset_replaces_motion_set`, `test_rank_cost_penalty_clipped_at_documented_ratio`, `test_summary_excludes_categorical_defining_sig`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z5_fixes.py`: `test_amodal_swallowed_legacy_fires_additive`, `test_bilateral_typed_suppresses_part_offset`, `test_colour_local_threshold_emits_steps`, `test_colour_local_threshold_uniform_view_stays_silent`, `test_colour_step_mode_validated`, `test_containment_typed_suppresses_part_offset`, `test_coverage_fill_reaches_low_texture_region`, `test_mem_coast_holds_when_memory_matches`, `test_mem_coast_relaxes_on_false_lock`, `test_mem_occlusion_relaxes_and_empty_abstains`, `test_mem_off_and_no_ref_abstain`, `test_mem_proposal_rejected_on_false_lock`, `test_mem_small_object_synthetic`, `test_structure_selection_reserves_typed_kinds`, `test_support_radius_pin_honored_and_validated`, `test_z5_flag_removed`
 - `tests/test_z6_attention.py`: `test_common_fate_border_outlier_cluster_split`, `test_config_carries_all_thresholds`, `test_false_lock_rejection_margin_and_antipoison`, `test_noncat_synthetic_object`, `test_occlusion_and_departure_honest`, `test_pause_hold_multicue_with_one_cue_abstention`, `test_pose_keyframe_admitted_then_holds`, `test_runner_memory_expansion_widens_seed_region`, `test_single_cue_corruption_cannot_flip_decision`

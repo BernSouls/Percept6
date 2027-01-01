@@ -282,3 +282,24 @@ cat5-harmful tradeoff re-confirmed).
   `scripts/make_z95_scoreboard.py`; freeze-anchor sheets
   (8) and per-row key sheets (40) in `freeze_anchors/` and
   `key_sheets/`.
+
+## Stage 7 addendum (regen at current HEAD, commits 7a971dd..)
+
+Traces regenerated end-to-end (make_traces_z95, 12 runs, 0 crashes)
+and re-scored (eval_figure_iou --fig-iou vs iou_masks, corrected
+source-index GT). `scoreboard.json`/`stats.json` now reflect the
+post-Stages-1-4 figure (connected par-strip/wall, valid-only
+pooling, smooth chroma floor, unique-count provisional trigger,
+connected deep exemption). The checkpoint-4 tables above are
+historical. New unprompted cells (all_frames IoU, old -> new):
+cat1 0.712->0.638 (cov 1.00), cat3 0.225->0.558 (cov 0.50->1.00),
+cat5 0.015->0.326 (cov 0.125->0.62), white 0.667->0.531 (cov 1.00);
+prompted: cat1 0.508->0.608, cat3 0.000->0.531, cat5 0.000->0.356,
+white 0.650->0.583. The borderOFF stage was absent from the old
+board; it is now present (cat1 0.641, cat3 0.558, cat5 0.264,
+white 0.541). Zero wrong masks (IoU<0.10) in every cell.
+Generator fix: make_z95_scoreboard.py now puts the repo root on
+sys.path -- without it, trace-pkl unpickling failed silently
+(freeze_frame=None everywhere, empty stats.json). key_sheets/
+and freeze_anchors/ were NOT regenerated (no committed generator
+for them); they predate this regen.

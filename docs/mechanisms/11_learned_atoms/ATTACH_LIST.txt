@@ -106,6 +106,7 @@ tests/test_remediationR2_f21_serial.py
 tests/test_remediationR4_polish.py
 tests/test_rw_fb_logratio_flags.py
 tests/test_stage3_fixes.py
+tests/test_stage6_fixes.py
 tests/test_tracking_identity_commit2.py
 tests/test_wiring_contracts.py
 tests/test_z4_flags.py
