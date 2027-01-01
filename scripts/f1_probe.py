@@ -230,10 +230,14 @@ def match_record(recs, mask):
 
 
 def main():
+    import os as _os
     plan = [("white", "/tmp/white.mp4", [15, 30]),
             ("cat1", ROOT / "cat1.mov", [15, 26]),
             ("cat3", ROOT / "cat3.mov", [15, 25]),
             ("cat5", ROOT / "cat5.mov", [15, 51])]
+    _only = _os.environ.get("F1_ONLY")
+    if _only:
+        plan = [t for t in plan if t[0] in _only.split(",")]
     results = {"parity": {}, "targets": {}}
     for tag, path, targets in plan:
         t0 = time.time()

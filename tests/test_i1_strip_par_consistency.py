@@ -121,4 +121,6 @@ def test_hole_fill_par_px_inside_enclosure_retained():
     # hole-fill additions on par_hard px retained (strip agrees
     # with the enclosure-inside definition used by growth)
     assert float(r.mask[in_hole_band].mean()) > 0.85
+    # [F3.4 refinement] enc>=0.85 exemption: ring coverage back
+    # above the original 0.85 (literal strength-only gate: 0.835).
     assert float(r.mask[ring].mean()) > 0.85

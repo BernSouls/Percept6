@@ -65,6 +65,10 @@ def test_interior_par_blob_no_longer_stalls_growth_inside_enclosure():
                      parallax_eroded_mask=empty_eroded)
     assert r.abstain_reason is None
     # right half of the enclosed torso is claimed despite the blob
+    # [F3.4 refinement] the wall gate exempts deep-enclosure
+    # (enc>=0.85) px; measured right 0.904 / disk 0.941 with the
+    # refined gate (literal strength-only gate measured
+    # 0.785/0.883 -- rejected, see figure.py F3.4 note).
     right = disk & (xx > 78)
     assert float(r.mask[right].mean()) > 0.85
     assert float(r.mask[disk].mean()) > 0.90

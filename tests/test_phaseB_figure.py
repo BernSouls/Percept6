@@ -48,6 +48,8 @@ def test_disputed_head_admitted_by_enclosure_witness():
                                        radius=3))
     assert F.abstain_reason is None
     assert float(F.mask[20:50, 15:56].mean()) > 0.9    # torso
+    # [F3.4 refinement] enc>=0.85 exemption: head coverage 0.985
+    # (literal strength-only gate measured 0.765 -- rejected).
     assert float(F.mask[24:44, 56:82].mean()) > 0.8    # disputed head in
     assert F.seed_info.get("dispute_admitted_px", 0) > 0
 
@@ -162,14 +164,23 @@ def test_disputed_witness_border_abstain_is_neutral():
     layers = _cbl(img, flow=None)
     seeds = _sfp([(24, 48)], img.shape[:2], radius=3)
 
+    # [F3] the wall gate is disabled here to isolate the border
+    # semantics (the stripe field is TEXTURE_ONLY-strong and the
+    # gate would block every disputed px -- F3.4's own concern,
+    # covered in tests/test_f3_growth.py).  S1 caps the enc==0.5
+    # witness at dispute_border_cap=2px, so border admissions no
+    # longer reach the enc>=0.65 depth-7 reach.
+    from figure.figure import FigureConfig as _FC
+    _cfg = _FC(dispute_wall_gate=False)
+
     def _disp(ev):
-        F = _bf(img, layers, seeds,
+        F = _bf(img, layers, seeds, cfg=_cfg,
                 enclosure=_np.full(img.shape[:2], ev, _np.float32))
         return int(F.seed_info.get("dispute_admitted_px", 0))
 
-    assert _disp(0.5) > 0        # abstain: witness waived
+    assert _disp(0.5) > 0        # abstain: witness waived (depth-capped)
     assert _disp(0.49) == 0      # measured low: witness fails
-    assert _disp(0.5) == _disp(0.7)
+    assert _disp(0.5) < _disp(0.7)  # [F3/S1] border cap < witness reach
 
 
 def test_b3_fallback_excludes_neutral_abstain():

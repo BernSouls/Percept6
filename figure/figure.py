@@ -188,6 +188,28 @@ class FigureConfig:
     # IoU 0.474->0.541, t40 FN 2715->1021; cat3 t50 IoU 0.233->0.448
     # with FP DOWN 8119->6082, hind leg recovered).
     dispute_max_depth: float = 7.0
+    # [F3] growth-loop upgrades (each toggle off restores its
+    # legacy behaviour exactly; see tests/test_f3_growth.py):
+    # proto_eroded: running colour prototype from the eroded
+    # interior reference (excl. disputed + shadow band) once the
+    # interior exists, not the full admitted region incl. rind.
+    proto_eroded: bool = True
+    # depth_nb_4conn: disputed chain depth propagates over
+    # 4-connected adjacency (the frontier kernel), not 8-connected.
+    depth_nb_4conn: bool = True
+    # depth_reset_grounded: both-claims-pass depth reset to 0 only
+    # when 4-adjacent to the grounded (depth-0) core.
+    depth_reset_grounded: bool = True
+    # dispute_border_cap: the enc==0.5 border-abstain witness is
+    # depth-capped (px from the both-pass core); enc>=0.65 keeps
+    # dispute_max_depth.  Legacy == dispute_max_depth.
+    dispute_border_cap: float = 2.0
+    # dispute_wall_gate: disputed-only admissions blocked on
+    # strong un-shadowed (MULTI|TEXTURE_ONLY) walls in the
+    # contested enclosure band (enc<0.85; deep-interior px are
+    # exempt -- see the F3.4 refinement note in the growth loop);
+    # both-pass admissions are never gated.
+    dispute_wall_gate: bool = True
     step_l_gate: float = 15.0
     shade_l_gate: float = 35.0
     texture_coh_hi: float = 0.75
@@ -1273,6 +1295,11 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # ref_src, poisoning the orientation resultant.
     kernel = np.ones((3, 3), bool)
     _kernel_x = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], bool)
+    # [F3] neighbour offsets: _offs4 aligns depth propagation and
+    # the grounded-core test with the 4-connected frontier kernel.
+    _offs4 = ((-1, 0), (1, 0), (0, -1), (0, 1))
+    _offs8 = tuple((dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+                   if (dy, dx) != (0, 0))
     win = int(cfg.texture_window)
     # [Build Z7g perf] coordinate grids hoisted out of the ring
     # loop (Z7f rebuilt two full-frame mgrid arrays per ring).
@@ -1293,6 +1320,17 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # most one step per mask pixel -- e.g. a long thin winding
     # limb); the loop still breaks the moment the frontier is
     # empty or admits nothing.
+    # [F3] wall evidence hoisted out of the post-loop completion
+    # cap so the in-loop disputed wall gate reads the identical
+    # arrays (unsuppressed typing when exported).
+    _cause = np.asarray(layers.cause_raw
+                        if getattr(layers, 'cause_raw', None) is not None
+                        else layers.cause)
+    _strength_w = np.asarray(layers.strength_raw
+                             if getattr(layers, 'strength_raw', None) is not None
+                             else layers.strength, float)
+    _shadow = (np.zeros(shape, float) if layers.shadow is None
+               else np.asarray(layers.shadow, float))
     for _ in range(shape[0] * shape[1]):
         frontier = binary_dilation(region, structure=_kernel_x) & ~region
         if not frontier.any():
@@ -1304,7 +1342,24 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         #: references, _ref_nodisp below), so a disputed chain cannot
         #: recolour the reference and reclassify itself both-pass.
         #: Seed medians when fewer than 3 non-disputed pixels exist.
+        # [F3/S4] the erosion is hoisted above the prototype
+        # source so both read the same iteration-start region;
+        # values are unchanged wherever `interior` was consumed.
+        interior = binary_erosion(region, structure=kernel, iterations=2)
         _proto_src = region & (~_disp_mask)
+        if bool(getattr(cfg, 'proto_eroded', False)) and interior.any():
+            # Eroded interior reference (seeds included, disputed
+            # excluded) minus the shadow band: the frontier rind
+            # can no longer drag the running median onto the
+            # neighbouring material.  Layered fallback keeps the
+            # legacy source whenever exclusion would empty it.
+            _src_e = (interior | seed_mask) & (~_disp_mask)
+            _src_c = _src_e & (_shadow_map
+                               < float(cfg.shadow_step_shadow_min))
+            if int(_src_c.sum()) >= 3:
+                _proto_src = _src_c
+            elif int(_src_e.sum()) >= 3:
+                _proto_src = _src_e
         if int(_proto_src.sum()) >= 3:
             pl = float(np.median(lab_l[_proto_src]))
             pa = float(np.median(lab_a[_proto_src]))
@@ -1402,7 +1457,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         # Erosion is essential (see git history): referencing the
         # full region lets admitted ramp pixels drag the reference
         # across a material step.
-        interior = binary_erosion(region, structure=kernel, iterations=2)
+        # [F3/S4] `interior` was computed at iteration head (same
+        # region state); see the prototype-source block above.
         # [Build Z7f audit hygiene] the seed core belongs to the
         # reference from iteration 0.  Before the grown region is
         # large enough to have a two-pixel erosion, falling back to
@@ -1527,10 +1583,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         #: pixels both-pass).
         _disputed = _colour_claim & (~_texture_claim)
         _nb_depth = np.full(len(ys), 10 ** 6, np.int64)
-        for _dy in (-1, 0, 1):
-            for _dx in (-1, 0, 1):
-                if _dy == 0 and _dx == 0:
-                    continue
+        for _dy, _dx in (_offs4 if bool(getattr(cfg, 'depth_nb_4conn', False))
+                         else _offs8):
                 _qy = np.clip(ys + _dy, 0, shape[0] - 1)
                 _qx = np.clip(xs + _dx, 0, shape[1] - 1)
                 _in = region[_qy, _qx]
@@ -1548,8 +1602,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         # by the border band; chain depth from both-pass remains
         # the binding constraint.
         _enc_vals = enclosure[ys, xs]
+        # [F3/S1] the enc==0.5 border abstain waives the LEVEL
+        # only within dispute_border_cap px of the both-pass core;
+        # deeper border chains need real enclosure evidence.
+        # dispute_border_cap == dispute_max_depth restores legacy.
+        _border_ok = (_enc_vals == 0.5) & (
+            (_nb_depth + 1) <= int(getattr(cfg, 'dispute_border_cap',
+                                           cfg.dispute_max_depth)))
         _third_witness = ((_enc_vals >= float(cfg.dispute_enc_min))
-                          | (_enc_vals == 0.5)) \
+                          | _border_ok) \
             & ((_nb_depth + 1) <= int(cfg.dispute_max_depth))
         ok = (_colour_claim & _texture_claim) \
             | (_disputed & _third_witness)
@@ -1697,6 +1758,32 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 _par_frontier_vetoes += int(
                     (par_hard[ys, xs] & ok).sum())
                 ok = ok & (~par_hard[ys, xs])
+        if bool(getattr(cfg, 'dispute_wall_gate', False)):
+            # [F3.4] disputed-only admissions never cross a strong
+            # un-shadowed typed wall (MULTI|TEXTURE_ONLY at full
+            # strength) -- colour-only agreement is not evidence
+            # the far side is the same surface.  Both-pass pixels
+            # (not _disputed) are deliberately untouched.
+            # [F3.4 refinement, measured] the literal gate
+            # (strength>=strength_norm alone) removed 18-32% of
+            # the white mask and ~50% of cat3's: 83-90% of white's
+            # legitimate disputed admissions sit on MULTI-strong
+            # pixels (subject texture is typed wall -- the
+            # Addendum-4 finding that typed walls line the
+            # object's own outline), strength p50 3.86 there.
+            # Enclosure separates where strength cannot: px at
+            # enc>=0.85 are deep-interior by the field's own
+            # boundary evidence (the H3b "inside" arbitration
+            # threshold) and are exempt; the gate fires in the
+            # contested witness band enc<0.85, which is where a
+            # chain actually crosses out of the subject.
+            _wall_f = (np.isin(_cause[ys, xs],
+                               (CAUSE_MULTI, CAUSE_TEXTURE_ONLY))
+                       & (_strength_w[ys, xs]
+                          >= float(cfg.strength_norm))
+                       & (_shadow[ys, xs] < 0.5)
+                       & (_enc_vals < 0.85))
+            ok = ok & ~(_disputed & _wall_f)
         if not ok.any():
             break
         _dispute_admitted_px += int((ok & _disputed).sum())
@@ -1707,13 +1794,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         if _dbg and _co_ok.any():
             _dbg_co_enc65 += int((_co_ok & (_enc_vals >= 0.65)).sum())
             _dbg_co_enc50 += int((_co_ok & (_enc_vals == 0.5)).sum())
-            _cause_dbg = np.asarray(layers.cause)[ys[_co_ok], xs[_co_ok]]
-            _shad_dbg = getattr(layers, "shadow", None)
-            _strong_dbg = np.isin(_cause_dbg,
-                                  (CAUSE_MULTI, CAUSE_TEXTURE_ONLY))
-            if _shad_dbg is not None:
-                _strong_dbg &= (np.asarray(_shad_dbg, float)[
-                    ys[_co_ok], xs[_co_ok]] < 0.5)
+            # [F3] aligned with the wall-gate evidence (raw typing,
+            # strength>=strength_norm, shadow<0.5): now counts
+            # colour-only admissions that still cross a gated wall
+            # (both-pass pixels are not in _co_ok by construction).
+            _strong_dbg = (np.isin(_cause[ys[_co_ok], xs[_co_ok]],
+                                   (CAUSE_MULTI, CAUSE_TEXTURE_ONLY))
+                           & (_strength_w[ys[_co_ok], xs[_co_ok]]
+                              >= float(cfg.strength_norm))
+                           & (_shadow[ys[_co_ok], xs[_co_ok]] < 0.5))
             _dbg_disputed_strong_wall += int(_strong_dbg.sum())
         #: [G1/CF-2] depth resets to 0 at both-claims-pass admissions
         #: (reconnection to the agreed core).  The reset is bounded
@@ -1721,7 +1810,29 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         #: a both-pass re-root requires genuinely subject-like
         #: colour AND texture against clean references -- a leaked
         #: chain cannot manufacture its own both-pass pixels.
-        _new_depth = np.where(_colour_claim & _texture_claim, 0,
+        if bool(getattr(cfg, 'depth_reset_grounded', False)):
+            # [F3/S5b] grounded-core adjacency (4-connected): a
+            # both-pass pixel resets chain depth only when it
+            # touches the depth-0 core.  A both-pass pocket grown
+            # out of a disputed halo keeps its inherited depth
+            # label, so the chain beyond it stays budgeted --
+            # admission itself is unchanged.
+            _grounded = np.zeros(len(ys), bool)
+            for _dy, _dx in _offs4:
+                _gy = np.clip(ys + _dy, 0, shape[0] - 1)
+                _gx = np.clip(xs + _dx, 0, shape[1] - 1)
+                _grounded |= region[_gy, _gx] & (_disp_depth[_gy, _gx] == 0)
+            # [F3/S5b refinement, z95 F9 shadow scene] a
+            # shadow-bypass-witnessed both-pass pixel (consensus
+            # shadow + hue-direction + chroma-ratio all vetted)
+            # is itself grounded evidence: shadow-side pockets
+            # grow surrounded by disputed px and must re-root
+            # there (measured: depth-0-only grounding dropped
+            # the F9 textured-shadow coverage 0.909 -> 0.39).
+            _reset_ok = _grounded | _shadow_bypass
+        else:
+            _reset_ok = np.ones(len(ys), bool)
+        _new_depth = np.where(_colour_claim & _texture_claim & _reset_ok, 0,
                               _nb_depth + 1)
         if _dbg:
             _bp_ok = ok & _colour_claim & _texture_claim
@@ -1776,14 +1887,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # consensus exported it (periodic suppression is then free to
     # serve typing/display only -- it no longer demotes fur
     # MULTI-walls here; cf. the measured cat1 0.542 -> 0.340 flood).
-    _cause = np.asarray(layers.cause_raw
-                        if getattr(layers, 'cause_raw', None) is not None
-                        else layers.cause)
-    _strength_w = np.asarray(layers.strength_raw
-                             if getattr(layers, 'strength_raw', None) is not None
-                             else layers.strength, float)
-    _shadow = (np.zeros(shape, float) if layers.shadow is None
-               else np.asarray(layers.shadow, float))
+    # [F3] _cause/_strength_w/_shadow hoisted pre-loop (identical
+    # arrays; the completion wall cap below reads them unchanged).
     _wall = ((np.isin(_cause, (CAUSE_MULTI, CAUSE_COLOUR_ONLY)))
              & (_strength_w >= float(cfg.strength_norm))
              & (_shadow < 0.5)
