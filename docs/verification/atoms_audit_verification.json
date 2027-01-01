@@ -1,0 +1,146 @@
+{
+ "provenance": "POST-AUDIT-FIX synthetic smoke-scale verification (5 tiny clips, 4 FIT groups + 1 DEV group). NOT Stage-4 real-data numbers: mining data (atoms_mining/*_pairs.jsonl) and the Stage-4 fit artifact are absent from this checkout, so powered/held-out numbers must be regenerated after restoring them. Generated with fixed code (audit fixes Part II).",
+ "invariants": {
+  "learned_atoms_flag": false,
+  "cv2_in_learned_atoms_py": 0
+ },
+ "fit_blend_diagnostics": {
+  "fold_mean_self_disc_fine": {
+   "0": 0.0,
+   "1": 0.0,
+   "2": 0.0
+  },
+  "mean_self_disc_fine_deploy": {
+   "BOUNDARY-collapsed": 0.0,
+   "BOUNDARY-full": 0.0,
+   "COLOUR": null,
+   "LAYOUT-ax": 0.0,
+   "LAYOUT-pol": 0.0,
+   "SURFACE": 0.0
+  },
+  "mean_self_disc_coarse_deploy": {
+   "BOUNDARY-collapsed": 0.0,
+   "BOUNDARY-full": 0.0,
+   "COLOUR": null,
+   "LAYOUT-ax": 0.0,
+   "LAYOUT-pol": 0.0,
+   "SURFACE": 0.0
+  },
+  "raw_auc": {
+   "BOUNDARY-collapsed": 0.8333333333333334,
+   "BOUNDARY-full": 0.75,
+   "COLOUR": null,
+   "LAYOUT-ax": null,
+   "LAYOUT-pol": null,
+   "SURFACE": null
+  },
+  "blend_counts": {
+   "BOUNDARY-collapsed/coarse_only": {
+    "fitted": false,
+    "n_neg_nonnull": 9,
+    "n_pos_nonnull": 8
+   },
+   "BOUNDARY-collapsed/fine": {
+    "fitted": false,
+    "n_neg_nonnull": 9,
+    "n_pos_nonnull": 8
+   },
+   "BOUNDARY-full/coarse_only": {
+    "fitted": false,
+    "n_neg_nonnull": 3,
+    "n_pos_nonnull": 4
+   },
+   "BOUNDARY-full/fine": {
+    "fitted": false,
+    "n_neg_nonnull": 3,
+    "n_pos_nonnull": 4
+   },
+   "COLOUR/coarse_only": {
+    "fitted": false,
+    "n_neg_nonnull": 0,
+    "n_pos_nonnull": 0
+   },
+   "COLOUR/fine": {
+    "fitted": false,
+    "n_neg_nonnull": 0,
+    "n_pos_nonnull": 0
+   },
+   "LAYOUT-ax/coarse_only": {
+    "fitted": false,
+    "n_neg_nonnull": 0,
+    "n_pos_nonnull": 0
+   },
+   "LAYOUT-ax/fine": {
+    "fitted": false,
+    "n_neg_nonnull": 0,
+    "n_pos_nonnull": 0
+   },
+   "LAYOUT-pol/coarse_only": {
+    "fitted": false,
+    "n_neg_nonnull": 0,
+    "n_pos_nonnull": 0
+   },
+   "LAYOUT-pol/fine": {
+    "fitted": false,
+    "n_neg_nonnull": 0,
+    "n_pos_nonnull": 0
+   },
+   "SURFACE/coarse_only": {
+    "fitted": false,
+    "n_neg_nonnull": 0,
+    "n_pos_nonnull": 0
+   },
+   "SURFACE/fine": {
+    "fitted": false,
+    "n_neg_nonnull": 0,
+    "n_pos_nonnull": 0
+   }
+  },
+  "note": "fold_mean_self_disc_fine==0.0 here is the honest zero-signal outcome on 3-record groups (pos/neg overlaps indistinguishable -> AUC 0.5 -> disc 0); tests/test_audit_fixes_ii.py::test_inner_oof_self_disc_populates_fold_vocab proves the inner-OOF path yields disc>0 when signal exists. Blend curves abstain (None) below MIN_PAIRS_PER_CURVE -- honest, not fabricated."
+ },
+ "eval_criteria": {
+  "C_BAG": "EXPLORATORY",
+  "C_B_own": "EXPLORATORY",
+  "C_B_shared": "EXPLORATORY",
+  "D_C": "EXPLORATORY",
+  "Kinds": "EXPLORATORY",
+  "Latency": "SKIPPED",
+  "note": "dev split underpowered (n_dev_groups=1, n_dev_neg=3): criteria exploratory, never PASS"
+ },
+ "kind_ari": {
+  "ari": null,
+  "label": "UNDERPOWERED/EXPLORATORY",
+  "n_dev_groups": 1,
+  "n_records": 9
+ },
+ "arm_d_weights": {
+  "C": 0.0,
+  "CONST": 0.0
+ },
+ "combo_weights_oof": {
+  "BOUNDARY": 0.0,
+  "COLOUR": 0.0,
+  "LAYOUT": 0.0,
+  "SURFACE": 0.0
+ },
+ "splits": {
+  "dev": {
+   "arms": {
+    "A": null,
+    "BAG": 0.6666666666666666,
+    "B_own": 1.0,
+    "B_shared": null,
+    "C_coarse": null,
+    "C_fine": null,
+    "D": null
+   },
+   "n_groups": 1,
+   "powered": false
+  },
+  "test": {
+   "arms": {},
+   "n_groups": null,
+   "powered": null
+  }
+ }
+}

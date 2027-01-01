@@ -84,6 +84,12 @@ class Kind:
                    dict_version=DICT_VERSION)
 
 
+def _record_key_of(r) -> str:
+    """Record key for validation records (AtomRecord-shaped)."""
+    from learned_atoms.linking import record_key as _rk
+    return _rk(r)
+
+
 def _noncarried_counts(records: Sequence) -> Tuple[int, int]:
     """(distinct non-carried views, distinct non-carried tracks)."""
     views = set()
@@ -166,11 +172,31 @@ class KindManager:
         snapshot = (tuple(ka.member_keys), tuple(kb.member_keys),
                     ka.status, kb.status, ka.use_count, kb.use_count,
                     ka.self_disc, kb.self_disc)
-        base_score = float(score_fn(self._records_of(ka)))
+        # [Audit fix] discovery/validation separation: both scores
+        # are computed on the VALIDATION records restricted to the
+        # kind(s) under test -- records outside validation_records
+        # (discovery pool) never influence the merge decision.
+        def _val_for(keys):
+            kset = set(keys)
+            out = []
+            for r in validation_records:
+                try:
+                    rk = _record_key_of(r)
+                except Exception:
+                    continue
+                if rk in kset:
+                    out.append(r)
+            return out
+
+        _val_a = _val_for(ka.member_keys)
+        _val_merged = _val_for(tuple(dict.fromkeys(
+            ka.member_keys + kb.member_keys)))
+        if not _val_a and not _val_merged:
+            return False
+        base_score = float(score_fn(_val_a))
         merged_keys = tuple(dict.fromkeys(ka.member_keys + kb.member_keys))
         ka.member_keys = merged_keys
-        merged_score = float(score_fn(
-            [self._records[k] for k in merged_keys if k in self._records]))
+        merged_score = float(score_fn(_val_merged))
         if merged_score > base_score:
             # absorb b into a (b stays as an empty retired alias)
             ka.use_count = int(snapshot[4]) + int(snapshot[5])

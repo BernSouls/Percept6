@@ -37,16 +37,21 @@ NN_DEFAULT = 6
 TOPK_DEFAULT = 3
 
 
-def _vertex_coarse_key(rec, form: str = "SURFACE") -> int:
+def _vertex_coarse_key(rec, form: str = "SURFACE",
+                       top_k: int = TOPK_DEFAULT) -> Tuple[int, ...]:
+    """Per-vertex coarse key: the record's top-`top_k` coarse ids
+    for `form` (audit fix: top_k was validated but unused; the
+    coarse key now carries all top_k ids per vertex, flattened by
+    the caller).  Falls back to the defining signature."""
     ids = rec.top_k_coarse_ids.get(form, ()) if rec.top_k_coarse_ids else ()
     if ids:
-        return int(ids[0])
+        return tuple(int(x) for x in ids[: int(top_k)])
     if rec.defining_sig:
         try:
-            return int(rec.defining_sig[FA.FORMS.index(form)])
+            return (int(rec.defining_sig[FA.FORMS.index(form)]),)
         except (ValueError, IndexError):
-            return -1
-    return -1
+            return (-1,)
+    return (-1,)
 
 
 @dataclass(frozen=True)
@@ -164,7 +169,9 @@ def build_constellations(records: Sequence, *, nn: int = NN_DEFAULT,
             frame=int(anchor.frame), anchor_key=LI.record_key(anchor),
             member_keys=tuple(LI.record_key(m) for m in members),
             vertex_keys=tuple(LI.record_key(v) for v in verts),
-            coarse_key=tuple(_vertex_coarse_key(v, form) for v in verts),
+            coarse_key=tuple(
+                kid for v in verts
+                for kid in _vertex_coarse_key(v, form, top_k)),
             side_lens=tuple(float(x) for x in sides),
             area_norm=float(area_norm), turn=float(turn),
             axis_rel=axis_rel, form=form))
@@ -199,6 +206,8 @@ def match_constellations(consts_a: Sequence[Constellation],
     pairs = []
     for ca in consts_a:
         for cb in by_key.get(tuple(ca.coarse_key), ()):
+            if ca.form != cb.form:
+                continue  # [Audit fix] forms must agree to match
             if ca.turn != cb.turn and ca.area_norm >= AREA_NORM_MIN \
                     and cb.area_norm >= AREA_NORM_MIN:
                 continue  # chirality mismatch on well-formed triangles
@@ -218,7 +227,11 @@ def constellation_llr(ca: Constellation, cb: Constellation,
     for x, y in zip(ca.side_lens, cb.side_lens):
         if x > 0 and y > 0:
             pen += abs(math.log(x / y))
-    return float(sum(float(v) for v in vertex_scores)
+    # [Audit fix] slot-aligned scores: missing vertices (None)
+    # count as -1.0 LLR evidence instead of being dropped.
+    present = [float(v) for v in vertex_scores if v is not None]
+    missing = len(vertex_scores) - len(present)
+    return float((sum(present) - 1.0 * missing)
                  / len(vertex_scores) - pen)
 
 

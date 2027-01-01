@@ -130,7 +130,12 @@ def _sigma(V: Tuple[int, ...], g: np.ndarray, alpha: float,
            q_fine: Mapping[int, float], q_coarse: Mapping[int, float]
            ) -> np.ndarray:
     idx = list(V)
-    sigma = (1.0 - alpha) * g[idx]
+    # [Audit fix] the (1-alpha) shrink applies only to the share
+    # of alpha backed by actual overlap evidence: with zero
+    # overlap (e.g. alpha_override > 0 on an empty-overlap pair)
+    # shrinking g artificially reduces background variance.
+    _eff = (float(a_f) if q_fine else 0.0) + (float(a_c) if q_coarse else 0.0)
+    sigma = (1.0 - _eff) * g[idx]
     if vocab is not None and a_f > 0.0 and q_fine:
         acc = np.zeros(len(idx))
         for aid, q in q_fine.items():

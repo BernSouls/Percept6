@@ -104,9 +104,24 @@ class LinkStore:
             return None
         for k in a_keys + b_keys:
             self.add_record_key(k)
-        good = tuple(p for p in pairs
-                     if float(p.score) >= self.min_score
-                     and p.a_key != p.b_key)
+        # [Audit fix] dedupe (a_key, b_key) pairs and require the
+        # pair endpoints to lie on their respective proposed sides:
+        # repeated copies of one match must not satisfy
+        # min_matches, and off-side pairs must not count.
+        _aset, _bset = set(a_keys), set(b_keys)
+        _seen = set()
+        _good = []
+        for p in pairs:
+            if float(p.score) < self.min_score or p.a_key == p.b_key:
+                continue
+            if p.a_key not in _aset or p.b_key not in _bset:
+                continue
+            _k = (p.a_key, p.b_key)
+            if _k in _seen:
+                continue
+            _seen.add(_k)
+            _good.append(p)
+        good = tuple(_good)
         if len(good) < self.min_matches:
             return None
         ga = self.group_of(a_keys[0])

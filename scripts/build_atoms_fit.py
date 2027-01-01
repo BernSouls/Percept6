@@ -493,6 +493,91 @@ def _maxdz(a, b, g):
     return float(vals.max()) if np.all(np.isfinite(vals)) else None
 
 
+def _apply_inner_oof_self_disc(fold_vocab, fold_entries, train_groups,
+                               sessions, negs, rows, artifact, mean,
+                               spread, cap=OOF_MAX_RECORDS_PER_FOLD):
+    """[Audit fix] inner split-half OOF self_disc for a fold vocab.
+
+    The fold vocab is fit on ``train_groups``; its atoms' self_disc
+    is estimated from a deterministic inner split of those same
+    groups (even groups fit an inner vocab, odd groups supply
+    held-out pos/neg pairs whose overlaps -- mapped inner->fold by
+    nearest atom -- form the OOB stats).  Without this, fold vocabs
+    carry self_disc = 0.0, MixtureMetric alpha collapses to 0, and
+    the blend curves are calibrated on d_raw while inference
+    evaluates d_blend at alpha > 0.  Degenerate splits (<2 train
+    groups or no inner pairs) return the vocab unchanged (honest
+    zero-disc fold, surfaced in diagnostics by the caller)."""
+    groups = sorted({g for g in train_groups if g is not None})
+    if len(groups) < 2:
+        return fold_vocab
+    hold = {g for i, g in enumerate(groups) if i % 2 == 1}
+    inner_entries = {f: [e for e in fold_entries[f]
+                         if e[1] is None or e[1] not in hold]
+                     for f in FA.FORMS}
+    inner_vocab = _fit_vocab_from_entries(inner_entries, mean, spread)
+    metric = ME.MixtureMetric(artifact, vocab=inner_vocab)
+    map_fine = {f: _nearest_atom_map(
+        inner_vocab.fine_atoms(f), fold_vocab.fine_atoms(f),
+        mean[f], spread[f]) for f in FA.FORMS}
+    map_coarse = {f: _nearest_atom_map(
+        inner_vocab.coarse_atoms(f), fold_vocab.coarse_atoms(f),
+        mean[f], spread[f]) for f in FA.FORMS}
+    sparse = {f: {"fine": ([], []), "coarse": ([], [])}
+              for f in FA.FORMS}
+
+    def _collect(fa, fb, channels, label):
+        for ch in (channels or ()):
+            form = FA.select_form(ch, fa, fb)
+            both = metric.compare_both_modes(ch, fa, fb)
+            for md, lvl, mp in ((ME.MODE_FINE, "fine", map_fine),
+                                (ME.MODE_COARSE, "coarse", map_coarse)):
+                res = both.get(md)
+                if res is None:
+                    continue
+                ov = (res.fine_overlap if lvl == "fine"
+                      else res.coarse_overlap)
+                mapped: Dict[int, float] = {}
+                for aid, sval in ov.items():
+                    did = mp[form].get(int(aid))
+                    if did is not None:
+                        mapped[did] = max(mapped.get(did, 0.0),
+                                          float(sval))
+                sparse[form][lvl][0 if label else 1].append(mapped)
+
+    n_pairs = 0
+    for (stem, i) in rows:
+        if n_pairs >= int(cap):
+            break
+        recs, data = sessions[stem]
+        r = recs[i]
+        if r.get("instance_group") not in hold:
+            continue
+        fa, fb = _endpoints_of(data, r, None, recs)
+        _collect(fa, fb, r.get("channels") or (), True)
+        n_pairs += 1
+        j = negs.get(stem, {}).get(i)
+        if j is not None and \
+                recs[j].get("instance_group") in hold:
+            _fa2, fb2 = _endpoints_of(data, r, j, recs)
+            _collect(fa, fb2, r.get("channels") or (), False)
+    stats = {}
+    for f in FA.FORMS:
+        for lvl, atoms_fn in (("fine", fold_vocab.fine_atoms),
+                              ("coarse", fold_vocab.coarse_atoms)):
+            pos, neg = sparse[f][lvl]
+            if not pos or not neg:
+                continue
+            for a in atoms_fn(f):
+                aid = int(a.atom_id)
+                stats[(f, lvl, aid)] = (
+                    [dd.get(aid, 0.0) for dd in pos],
+                    [dd.get(aid, 0.0) for dd in neg])
+    if not stats:
+        return fold_vocab
+    return VO.apply_oob_self_disc(fold_vocab, stats)
+
+
 def _crossfit_blend(artifact, mining_dir, stems, sessions, negs,
                     split_map, mean, spread, fit_identity_rows):
     """[Part 3] cross-fit L_c^blend by instance_group + deployable
@@ -551,6 +636,16 @@ def _crossfit_blend(artifact, mining_dir, stems, sessions, negs,
                             if e[1] is None or e[1] in train_groups]
                         for f in FA.FORMS}
         fold_vocab = _fit_vocab_from_entries(fold_entries, mean, spread)
+        # [Audit fix] fold self_disc via inner split-half OOF so
+        # OOF blend distances are calibrated at alpha > 0.
+        fold_vocab = _apply_inner_oof_self_disc(
+            fold_vocab, fold_entries, train_groups, sessions, negs,
+            fit_identity_rows, artifact, mean, spread)
+        diag.setdefault("fold_mean_self_disc_fine", {})[fold] = (
+            float(np.mean([a.self_disc
+                           for f in FA.FORMS
+                           for a in fold_vocab.fine_atoms(f)]))
+            if any(fold_vocab.fine_atoms(f) for f in FA.FORMS) else None)
         metric = ME.MixtureMetric(artifact, vocab=fold_vocab)
         map_fine = {f: _nearest_atom_map(
             fold_vocab.fine_atoms(f), deploy.fine_atoms(f),

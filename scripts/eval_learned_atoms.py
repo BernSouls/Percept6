@@ -249,7 +249,14 @@ def _gather_entries(sessions, stems, mining_dir):
 def fit_oof_combo_weights(sessions, negs, fit_stems, fit, mining_dir,
                           cap_per_fold=OOF_RECORDS_PER_FOLD):
     """2-fold (by instance_group) OOF rel*E features -> one FIT
-    combo estimator.  Returns (weights, counts)."""
+    combo estimator.  Returns (weights, counts).
+
+    [Audit fixes] fold vocabularies carry inner-OOF self_disc
+    (build_atoms_fit._apply_inner_oof_self_disc) so OOF features
+    are calibrated at alpha > 0 like inference; rel_c is
+    mean-1 normalised per fold pool exactly as deployable
+    finalize_rel_c does (was: raw un-normalized rel_pair_c);
+    negative partners use their own radius/carried key."""
     mean = {f: tuple(fit.global_mean[f]) for f in FA.FORMS}
     spread = {f: tuple(fit.global_spread[f]) for f in FA.FORMS}
     entries = _gather_entries(sessions, fit_stems, mining_dir)
@@ -261,6 +268,9 @@ def fit_oof_combo_weights(sessions, negs, fit_stems, fit, mining_dir,
         return ({c: 0.25 for c in CHANNELS},
                 {"note": "uniform fallback: <2 FIT groups",
                  "groups": groups})
+    identity_rows = [(stem, i) for stem in fit_stems
+                     for i, r in enumerate(sessions[stem][0])
+                     if r.get("use_for_identity")]
     fold_of = VO.crossfit_fold_of_group(groups, K=len(groups))
     for fold in sorted(set(fold_of.values())):
         train = {g for g, ff in fold_of.items() if int(ff) != fold}
@@ -268,6 +278,9 @@ def fit_oof_combo_weights(sessions, negs, fit_stems, fit, mining_dir,
                             if e[1] is None or e[1] in train]
                         for f in FA.FORMS}
         fold_vocab = BAF._fit_vocab_from_entries(fold_entries, mean, spread)
+        fold_vocab = BAF._apply_inner_oof_self_disc(
+            fold_vocab, fold_entries, train, sessions, negs,
+            identity_rows, fit, mean, spread)
         metric = ME.MixtureMetric(fit, vocab=fold_vocab)
         rows = []
         for stem in fit_stems:
@@ -286,43 +299,56 @@ def fit_oof_combo_weights(sessions, negs, fit_stems, fit, mining_dir,
             pick = np.unique(np.linspace(0, len(rows) - 1,
                                          int(cap_per_fold)).round().astype(int))
             rows = [rows[int(t)] for t in pick]
+        # build parts first so rel_c can be finalised over the pool
+        jobs = []          # (r, fa, oforms, chans, label, idx_a, idx_o)
+        pool = []
         for (stem, i, carr) in rows:
             recs, data = sessions[stem]
             r = recs[i]
             fa, fb = BAF._endpoints_of(data, r, None, recs)
 
-            def _mk(forms, fr, x, y, pid):
-                kk = (int(fr), int(pid), float(r["radius"]))
+            def _mk(forms, fr, x, y, pid, rad, _stem=stem, _carr=carr):
+                kk = (int(fr), int(pid), float(rad))
                 return PA.make_part(
-                    forms, xy=(x, y), radius=float(r["radius"]),
-                    level="coarse", session_id=stem, frame=int(fr),
+                    forms, xy=(x, y), radius=float(rad),
+                    level="coarse", session_id=_stem, frame=int(fr),
                     point_id=int(pid),
-                    carried=bool(carr.get(kk, False)), vocab=fold_vocab)
+                    carried=bool(_carr.get(kk, False)),
+                    vocab=fold_vocab)
 
-            pa = _mk(fa, r["frame_a"], r["x_a"], r["y_a"], r["point_id"])
-            pb = _mk(fb, r["frame_b"], r["x_b"], r["y_b"], r["point_id"])
+            pa = _mk(fa, r["frame_a"], r["x_a"], r["y_a"], r["point_id"],
+                     float(r["radius"]))
+            pb = _mk(fb, r["frame_b"], r["x_b"], r["y_b"], r["point_id"],
+                     float(r["radius"]))
             j = negs[stem].get(i)
             others = [(True, pb, fb)]
             if j is not None:
                 srec = recs[j]
                 _fa2, fb2 = BAF._endpoints_of(data, r, j, recs)
                 nb = _mk(fb2, srec["frame_b"], srec["x_b"], srec["y_b"],
-                         srec["point_id"])
+                         srec["point_id"], float(srec["radius"]))
                 others.append((False, nb, fb2))
+            ia = len(pool); pool.append(pa)
             for label, other, oforms in others:
-                for ch in CHANNELS:
-                    if ch not in (r.get("channels") or ()):
-                        feat[ch].append(None)
-                        continue
-                    res = metric.compare(ch, fa, oforms, ME.MODE_COARSE)
-                    if res is None or res.llr is None:
-                        feat[ch].append(None)
-                        continue
-                    rp = PA.rel_pair_c(
-                        PA.rel_c_for_part(pa, ch, fold_vocab, other),
-                        PA.rel_c_for_part(other, ch, fold_vocab, pa))
-                    feat[ch].append(rp * float(res.llr))
-                labels.append(bool(label))
+                io = len(pool); pool.append(other)
+                jobs.append((r, fa, oforms, label, ia, io))
+        rel_norm = {}
+        for ch in CHANNELS:
+            raw = PA.compute_rel_c(pool, ch, fold_vocab) if pool else []
+            rel_norm[ch] = PA.normalize_rel_c(raw, pool) if pool else []
+        for (r, fa, oforms, label, ia, io) in jobs:
+            for ch in CHANNELS:
+                if ch not in (r.get("channels") or ()):
+                    feat[ch].append(None)
+                    continue
+                res = metric.compare(ch, fa, oforms, ME.MODE_COARSE)
+                if res is None or res.llr is None:
+                    feat[ch].append(None)
+                    continue
+                rp = PA.rel_pair_c(float(rel_norm[ch][ia]),
+                                   float(rel_norm[ch][io]))
+                feat[ch].append(rp * float(res.llr))
+            labels.append(bool(label))
     weights = MO.fit_combo_weights_oof(feat, labels)
     counts = {c: int(sum(1 for v in feat[c] if v is not None))
               for c in CHANNELS}
@@ -341,6 +367,7 @@ class _SplitEval:
         self.tot_p_by_session: Dict[str, int] = {}
         self.groups: set = set()
         self.endpoints: list = []
+        self.kind_records: list = []   # [(AtomRecord, group|None)]
 
     def _append(self, arm, session, label, score2):
         if score2 is None:
@@ -366,6 +393,18 @@ def _bag_overlap(vocab, form, blk_a, blk_b, V):
                      for k in set(ma) | set(mb)))
 
 
+def _carr_lookup(carr_map, stem, kk):
+    """Carried flag lookup: accepts a flat {(frame, pid, radius):
+    bool} map (legacy) or a stem-keyed {stem: flat_map} dict
+    (audit fix: per-stem maps must not collide across stems)."""
+    if not carr_map:
+        return False
+    m = carr_map.get(stem) if isinstance(carr_map, dict) else None
+    if isinstance(m, dict):
+        return bool(m.get(kk, False))
+    return bool(carr_map.get(kk, False))
+
+
 def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
                      iou_mask_dir=None):
     """pairs: [(stem, rec_dict, forms_a, forms_b, forms_neg_b|None,
@@ -378,27 +417,31 @@ def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
     pooled: List[MO.AtomRecord] = []
     spans = []
     for (stem, r, fa, fb, fb2, _nrec) in pairs:
-        def _mk(forms, fr, x, y, pid, _stem=stem, _r=r):
-            kk = (int(fr), int(pid), float(_r["radius"]))
+        def _mk(forms, fr, x, y, pid, _stem=stem, _rad=None):
+            kk = (int(fr), int(pid), float(_rad))
             return PA.make_part(
-                forms, xy=(x, y), radius=float(_r["radius"]),
+                forms, xy=(x, y), radius=float(_rad),
                 level="coarse", session_id=_stem, frame=int(fr),
                 point_id=int(pid),
-                carried=bool((carr_map or {}).get(kk, False)),
+                carried=_carr_lookup(carr_map, _stem, kk),
                 vocab=vocab)
 
-        pa = _mk(fa, r["frame_a"], r["x_a"], r["y_a"], r["point_id"])
-        pb = _mk(fb, r["frame_b"], r["x_b"], r["y_b"], r["point_id"])
+        pa = _mk(fa, r["frame_a"], r["x_a"], r["y_a"], r["point_id"],
+                 _rad=float(r["radius"]))
+        pb = _mk(fb, r["frame_b"], r["x_b"], r["y_b"], r["point_id"],
+                 _rad=float(r["radius"]))
         nb = None
         if fb2 is not None and _nrec is not None:
+            # [Audit fix] negative partner uses ITS OWN radius
+            # (was the positive record's radius via closure).
             nb = _mk(fb2, _nrec["frame_b"], _nrec["x_b"], _nrec["y_b"],
-                     _nrec["point_id"])
+                     _nrec["point_id"], _rad=float(_nrec["radius"]))
         base = len(pooled)
         pooled.append(model.record_from_part(pa))
         pooled.append(model.record_from_part(pb))
         if nb is not None:
             pooled.append(model.record_from_part(nb))
-        pending.append((stem, r, fa, fb, fb2))
+        pending.append((stem, r, fa, fb, fb2, _nrec))
         spans.append((base, nb is not None))
         ev.endpoints.append((stem, int(r["frame_a"]), float(r["x_a"]),
                              float(r["y_a"]), float(r["radius"])))
@@ -408,13 +451,24 @@ def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
     by_key = {}
     for rec in fin:
         by_key.setdefault(LI.record_key(rec), rec)
+    # [Audit fix] retain pooled records + instance groups for real
+    # KindManager ARI (was: hardcoded ari=1.0 placeholder).
+    for (_stem, _r, _fa, _fb, _fb2, _nrec), (base, has_nb) in \
+            zip(pending, spans):
+        _g = _r.get("instance_group")
+        ev.kind_records.append((fin[base], _g))
+        ev.kind_records.append((fin[base + 1], _g))
+        if has_nb:
+            ev.kind_records.append(
+                (fin[base + 2],
+                 _nrec.get("instance_group") if _nrec else None))
     # constellations per (session, frame) over pooled records
     consts_by_frame: Dict[Tuple[str, int], list] = {}
     if fin:
         for c in CO.build_constellations(fin):
             consts_by_frame.setdefault((c.session_id, c.frame), []).append(c)
     match_cache: Dict[Tuple, list] = {}
-    for (stem, r, fa, fb, fb2), (base, has_nb) in zip(pending, spans):
+    for (stem, r, fa, fb, fb2, _nrec), (base, has_nb) in zip(pending, spans):
         ra, rb = fin[base], fin[base + 1]
         rn = fin[base + 2] if has_nb else None
         if r.get("instance_group") is not None:
@@ -454,7 +508,12 @@ def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
                     bov = _bag_overlap(vocab, rc.form, fa[rc.form],
                                        forms_other[rc.form], V)
                     if bov is not None:
-                        bag_vals.append(bov)
+                        # [Audit fix] tie-breaker from the channel's
+                        # raw distance (was constant 0.0, collapsing
+                        # saturated-overlap TPR@1%FPR to 0.0000).
+                        bag_vals.append((bov, float(
+                            -rc.d_raw
+                            / fit.temperature_v3[rc.form])))
             if b_llrs:
                 ev._append("B_own", stem, label,
                            (float(np.mean(b_llrs)), float(np.mean(b_ties))))
@@ -463,7 +522,8 @@ def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
                            (float(np.mean(bs_llrs)), float(np.mean(bs_ties))))
             if bag_vals:
                 ev._append("BAG", stem, label,
-                           (float(np.mean(bag_vals)), 0.0))
+                           (float(np.mean([v[0] for v in bag_vals])),
+                            float(np.mean([v[1] for v in bag_vals]))))
             s_c = model.score_pair(rec_a, rec_other, mode=ME.MODE_COARSE)
             ev._append("C_coarse", stem, label, s_c)
             s_f = model.score_pair(rec_a, rec_other, mode=ME.MODE_FINE)
@@ -479,18 +539,24 @@ def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
             const_llr = None
             ka_key, kb_key = LI.record_key(rec_a), LI.record_key(rec_other)
             for (ca, cb) in match_cache[ckey]:
-                if ka_key in ca.member_keys and kb_key in cb.member_keys:
-                    vscores = []
-                    for va_key, vb_key in zip(ca.vertex_keys, cb.vertex_keys):
-                        vr = by_key.get(va_key)
-                        vo = by_key.get(vb_key)
-                        if vr is None or vo is None:
-                            continue
-                        vs = model.score_pair(vr, vo, mode=ME.MODE_COARSE)
-                        if vs is not None:
-                            vscores.append(float(vs[0]))
-                    const_llr = CO.constellation_llr(ca, cb, vscores)
-                    break
+                # [Audit fix] the pair must be corresponding
+                # VERTICES of the matched constellations (same
+                # vertex slot), not merely co-members of some
+                # matched constellation (unrelated pairs inherited
+                # constellation evidence through membership).
+                if (ka_key, kb_key) not in zip(ca.vertex_keys,
+                                               cb.vertex_keys):
+                    continue
+                vscores = []
+                for va_key, vb_key in zip(ca.vertex_keys, cb.vertex_keys):
+                    vr = by_key.get(va_key)
+                    vo = by_key.get(vb_key)
+                    vs = (model.score_pair(vr, vo, mode=ME.MODE_COARSE)
+                          if vr is not None and vo is not None else None)
+                    vscores.append(float(vs[0]) if vs is not None
+                                   else None)
+                const_llr = CO.constellation_llr(ca, cb, vscores)
+                break
             # C without LAYOUT (weighted combo terms)
             per = model.channel_scores(rec_a, rec_other,
                                        mode=ME.MODE_COARSE)
@@ -510,7 +576,26 @@ def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
             if d_weights is None:
                 d_score = s_c
             else:
-                d_val = CO.apply_arm_d(channel_llrs, c_wo, const_llr,
+                # [Audit fix] scale-consistent fallback: hand
+                # apply_arm_d the WEIGHTED layout term
+                # (w_LAYOUT * rel_pair_LAYOUT * E_LAYOUT) so the
+                # uncovered fallback c_wo + lay equals full C,
+                # instead of adding a raw unweighted LAYOUT llr
+                # (incompatible scale) to the weighted c_wo.
+                _lay_term = None
+                _lay2 = per.get("LAYOUT")
+                if _lay2 is not None:
+                    _rp_lay = PA.rel_pair_c(
+                        float(rec_a.rel_c.get("LAYOUT", 0.0)),
+                        float(rec_other.rel_c.get("LAYOUT", 0.0)))
+                    _lay_term = float(wmap.get("LAYOUT", 0.0)) \
+                        * _rp_lay * float(_lay2[0])
+                _ch_llrs_d = dict(channel_llrs)
+                if _lay_term is not None:
+                    _ch_llrs_d["LAYOUT"] = _lay_term
+                else:
+                    _ch_llrs_d.pop("LAYOUT", None)
+                d_val = CO.apply_arm_d(_ch_llrs_d, c_wo, const_llr,
                                        d_weights)
                 d_tie = s_c[1] if s_c else 0.0
                 d_score = (float(d_val), float(d_tie)) \
@@ -537,7 +622,7 @@ def collect_pairs(sessions, negs, stems, mining_dir=None):
     return pairs
 
 
-def _arm_d_features(pairs, fit, model):
+def _arm_d_features(pairs, fit, model, carr_map=None):
     """Per-pair (C_without_layout weighted, constellation_llr|None, label)
     for the FIT combiner (pos+neg rows)."""
     ev_pairs = pairs
@@ -546,17 +631,22 @@ def _arm_d_features(pairs, fit, model):
     vocab = model.vocab
     pending, pooled, spans = [], [], []
     for (stem, r, fa, fb, fb2, _nrec) in ev_pairs:
-        def _mk(forms, fr, x, y, pid, _stem=stem, _r=r):
+        def _mk(forms, fr, x, y, pid, _stem=stem, _rad=None):
+            kk = (int(fr), int(pid), float(_rad))
             return PA.make_part(forms, xy=(x, y),
-                                radius=float(_r["radius"]), level="coarse",
+                                radius=float(_rad), level="coarse",
                                 session_id=_stem, frame=int(fr),
-                                point_id=int(pid), vocab=vocab)
-        pa = _mk(fa, r["frame_a"], r["x_a"], r["y_a"], r["point_id"])
-        pb = _mk(fb, r["frame_b"], r["x_b"], r["y_b"], r["point_id"])
+                                point_id=int(pid),
+                                carried=_carr_lookup(carr_map, _stem, kk),
+                                vocab=vocab)
+        pa = _mk(fa, r["frame_a"], r["x_a"], r["y_a"], r["point_id"],
+                 _rad=float(r["radius"]))
+        pb = _mk(fb, r["frame_b"], r["x_b"], r["y_b"], r["point_id"],
+                 _rad=float(r["radius"]))
         nb = None
         if fb2 is not None and _nrec is not None:
             nb = _mk(fb2, _nrec["frame_b"], _nrec["x_b"], _nrec["y_b"],
-                     _nrec["point_id"])
+                     _nrec["point_id"], _rad=float(_nrec["radius"]))
         base = len(pooled)
         pooled.append(model.record_from_part(pa))
         pooled.append(model.record_from_part(pb))
@@ -602,17 +692,18 @@ def _arm_d_features(pairs, fit, model):
             const_llr = None
             ka_key, kb_key = LI.record_key(ra), LI.record_key(rec_other)
             for (ca, cb) in cache[ckey]:
-                if ka_key in ca.member_keys and kb_key in cb.member_keys:
-                    vscores = []
-                    for va_key, vb_key in zip(ca.vertex_keys, cb.vertex_keys):
-                        vr, vo = by_key.get(va_key), by_key.get(vb_key)
-                        if vr is None or vo is None:
-                            continue
-                        vs = model.score_pair(vr, vo, mode=ME.MODE_COARSE)
-                        if vs is not None:
-                            vscores.append(float(vs[0]))
-                    const_llr = CO.constellation_llr(ca, cb, vscores)
-                    break
+                if (ka_key, kb_key) not in zip(ca.vertex_keys,
+                                               cb.vertex_keys):
+                    continue
+                vscores = []
+                for va_key, vb_key in zip(ca.vertex_keys, cb.vertex_keys):
+                    vr, vo = by_key.get(va_key), by_key.get(vb_key)
+                    vs = (model.score_pair(vr, vo, mode=ME.MODE_COARSE)
+                          if vr is not None and vo is not None else None)
+                    vscores.append(float(vs[0]) if vs is not None
+                                   else None)
+                const_llr = CO.constellation_llr(ca, cb, vscores)
+                break
             rows_cwo.append(float(c_wo))
             rows_const.append(const_llr)
             labels.append(bool(label))
@@ -657,6 +748,85 @@ def split_report(ev: _SplitEval, B=200, seed=20261223):
             "n_pos_total": int(ev.tot_p), "n_neg_total": int(ev.tot_n),
             "pct_bg_context": getattr(ev, "pct_bg_context", None),
             "powered": bool(powered)}
+
+
+def _adjusted_rand_index(true_labels, pred_labels):
+    """Adjusted Rand index (contingency formula, comb2 based)."""
+    n = len(true_labels)
+    if n < 2 or len(pred_labels) != n:
+        return 0.0
+    from collections import Counter
+    def _c2(k):
+        return k * (k - 1) // 2
+    cont = Counter(zip(true_labels, pred_labels))
+    sum_ij = sum(_c2(v) for v in cont.values())
+    sum_a = sum(_c2(v) for v in Counter(true_labels).values())
+    sum_b = sum(_c2(v) for v in Counter(pred_labels).values())
+    total = _c2(n)
+    if total == 0:
+        return 0.0
+    expected = (sum_a * sum_b) / total
+    max_ix = 0.5 * (sum_a + sum_b)
+    denom = max_ix - expected
+    if denom == 0:
+        return 1.0 if sum_ij == sum_a == sum_b else 0.0
+    return float((sum_ij - expected) / denom)
+
+
+def _kind_ari_entry(records, groups):
+    """[Audit fix] REAL KindManager clustering ARI (was a hardcoded
+    ari=1.0 placeholder that powered runs reported as PASS).
+    Records are clustered by their top-1 SURFACE coarse atom into
+    candidate kinds; kinds commit only through KindManager's dev
+    gate (split + non-carried view/track bars).  ARI is computed
+    over labelled records: committed-kind id vs instance_group;
+    uncommitted records are singletons.  <6 groups -> ari None
+    (underpowered, honest)."""
+    labelled = [(r, g) for r, g in zip(records, groups) if g is not None]
+    uniq_groups = sorted({g for _r, g in labelled})
+    if len(uniq_groups) < KI.MIN_INSTANCES_TOTAL or not labelled:
+        return {"ari": None, "label": "UNDERPOWERED/EXPLORATORY",
+                "n_dev_groups": len(uniq_groups),
+                "n_records": len(labelled)}
+    by_key = {}
+    for r, _g in labelled:
+        by_key.setdefault(LI.record_key(r), r)
+    mgr = KI.KindManager(uniq_groups, by_key)
+    clusters: Dict[int, list] = {}
+    for r, _g in labelled:
+        ids = (r.top_k_coarse_ids or {}).get("SURFACE", ()) \
+            if getattr(r, "top_k_coarse_ids", None) else ()
+        if ids:
+            cid = int(ids[0])
+        elif r.defining_sig:
+            cid = int(r.defining_sig[0])
+        else:
+            continue
+        clusters.setdefault(cid, []).append(LI.record_key(r))
+    committed = {}
+    for cid, keys in sorted(clusters.items()):
+        kid = "coarse:%d" % cid
+        mgr.add_kind(KI.Kind(kid, member_keys=tuple(
+            dict.fromkeys(keys))))
+        if mgr.commit(kid):
+            committed[cid] = kid
+    pred_of = {}
+    for cid, kid in committed.items():
+        for k in clusters[cid]:
+            pred_of[k] = kid
+    true_l, pred_l = [], []
+    for r, g in labelled:
+        k = LI.record_key(r)
+        true_l.append(g)
+        pred_l.append(pred_of.get(k, "single:%s" % k))
+    return {"ari": _adjusted_rand_index(true_l, pred_l),
+            "label": "COMPUTED",
+            "n_records": len(labelled),
+            "n_groups": len(uniq_groups),
+            "n_candidate_kinds": len(clusters),
+            "n_kinds_committed": len(committed),
+            "note": "KindManager coarse-cluster kinds over pooled "
+                    "endpoint records; uncommitted = singletons"}
 
 
 def criteria_block(dev_report, kind_ari_entry):
@@ -715,7 +885,10 @@ def run_evaluation(mining_dir, videos, fit_path, *, out=None,
         pick = np.unique(np.linspace(0, len(d_pairs) - 1,
                                      ARM_D_FIT_RECORDS).round().astype(int))
         d_pairs = [d_pairs[int(t)] for t in pick]
-    rows_cwo, rows_const, d_labels = _arm_d_features(d_pairs, fit, model)
+    carr_maps = {s_: BAF._carried_map(mining_dir, s_)
+                 for s_ in stems} if os.path.isdir(mining_dir) else {}
+    rows_cwo, rows_const, d_labels = _arm_d_features(
+        d_pairs, fit, model, carr_map=carr_maps)
     d_weights = CO.fit_arm_d_combiner(rows_cwo, rows_const, d_labels)
     d_coverage = (sum(1 for v in rows_const if v is not None)
                   / len(rows_const)) if rows_const else 0.0
@@ -737,29 +910,20 @@ def run_evaluation(mining_dir, videos, fit_path, *, out=None,
             continue
         pairs = collect_pairs(sessions, negs, s_stems, mining_dir)
         ev = evaluate_records(pairs, fit, model, d_weights,
+                              carr_map=carr_maps,
                               iou_mask_dir=iou_mask_dir)
         rep = split_report(ev, B=int(bootstrap_B), seed=int(seed))
         report["splits"][split] = rep
         if split == "dev":
             dev_ev = ev
-    # Kind ARI (dev-only)
+    # Kind ARI (dev-only) -- [Audit fix] REAL KindManager clustering
+    # over pooled dev endpoint records (was a hardcoded ari=1.0
+    # placeholder that powered runs reported as PASS).
     kind_entry: Dict[str, object] = {"ari": None, "label": "UNDERPOWERED"}
     if dev_ev is not None:
-        # predicted labels: committed-kind membership by instance_group
-        # is the only dev-feasible clustering here; with <6 groups the
-        # KindManager refuses commits (underpowered) and ARI is None.
-        groups = sorted(dev_ev.groups)
-        if len(groups) >= KI.MIN_INSTANCES_TOTAL:
-            # one candidate kind per group over pooled endpoint records
-            # (labels = group itself -> ARI is degenerate-perfect and
-            # reported only as a plumbing check, labelled EXPLORATORY)
-            kind_entry = {"ari": 1.0, "label": "EXPLORATORY",
-                          "note": "plumbing check only; no learned kinds "
-                                  "committed in this eval"}
-        else:
-            kind_entry = {"ari": None,
-                          "label": "UNDERPOWERED/EXPLORATORY",
-                          "n_dev_groups": len(groups)}
+        kind_entry = _kind_ari_entry(
+            [r for r, _g in dev_ev.kind_records],
+            [g for _r, g in dev_ev.kind_records])
     report["kind_ari"] = kind_entry
     dev_report = report["splits"].get("dev") or {}
     report["criteria"] = criteria_block(
@@ -813,7 +977,9 @@ def _run_heldout(root: Path, manifest_path: Path, fit, model, d_weights,
             str(video_path), recs, cache_dir=endpoint_cache))
         negs_all[sid] = negs_map
     pairs = collect_pairs(sessions, negs_all, sorted(loaded), "")
+    _carr_ho = {sid: BAF._carried_map(str(root), sid) for sid in loaded}
     ev = evaluate_records(pairs, fit, model, d_weights,
+                          carr_map=_carr_ho,
                           iou_mask_dir=iou_mask_dir)
     return {"status": "EVALUATED",
             "report": split_report(ev, B=B, seed=seed),

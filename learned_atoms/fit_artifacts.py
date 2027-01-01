@@ -348,7 +348,7 @@ def fit_blend_form_curve(form: str, d_pos: Sequence[Optional[float]],
     if len(d_pos) != len(objs_pos) or len(d_neg) != len(objs_neg):
         raise ValueError(
             "distances/objs length mismatch for %s: pos %d/%d neg %d/%d"
-            % (form, len(d_pos), len(objs_pos), len(d_neg), len(o_neg)))
+            % (form, len(d_pos), len(objs_pos), len(d_neg), len(objs_neg)))
     t = float(temperature)
     if not (math.isfinite(t) and t > 0.0):
         raise ValueError("temperature must be finite > 0, got %r" % (t,))
