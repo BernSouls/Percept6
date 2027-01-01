@@ -514,6 +514,17 @@ INTERIOR_EDGE_NOISE_K: float = 2.0
 
 INTERIOR_EDGE_SCALE_PCT: float = 90.0
 
+#: [Stage C] interior-field coarse-pooling percentile (was the
+#: getattr fallback 75.0 at the call site, never declared here).
+#: Ablation (stride-1, 13 frames): 50 vs 75 cuts GT-outside
+#: (clutter) enclosure mass on every cat1/cat3/cat5 GT frame
+#: (-507..-723 px-mass) with white maps bit-identical, and cat3
+#: runner confirmation holds popped-only/coverage (t50 +0.058,
+#: t100 -0.028, n=2 -- see docs/verification/stageC_ablation.md).
+#: Stage F full regen is the validation gate; revert here if
+#: popped-only/coverage regress on any clip.
+INTERIOR_DS_PCTILE: float = 50.0
+
 
 COCIRCULAR_MAX_PATH_ANGLE: float = math.pi / 6.0
 
