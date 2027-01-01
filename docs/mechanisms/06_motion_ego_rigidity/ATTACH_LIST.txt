@@ -18,6 +18,7 @@ tests/test_atoms_part2.py
 tests/test_atoms_part2_5a.py
 tests/test_atoms_part2_5b.py
 tests/test_atoms_part3.py
+tests/test_atoms_part4.py
 tests/test_build_a1_contracts.py
 tests/test_build_atoms_fit_smoke.py
 tests/test_build_b2_repetition_motifs_query.py

@@ -1,3 +1,105 @@
+### caller `learned_atoms/model.py:9-37` (references `fit_combo_weights`)
+
+```python
+the ``carried`` flag.  Records NEVER store LLRs/scores - only
+measurements and parameters; every score is computed on demand by
+``AtomsModel`` from the sealed FIT artifact (globals, sealed
+``L_c^raw`` / ``L_c^blend`` curves, deployable vocabulary).
+
+``AtomsModel`` scoring surface:
+
+* coarse-only fast path and fine mode via
+  ``metric.MixtureMetric`` (masked mixture E_c; basis mismatch is
+  the ONLY hard reject - curve/distance abstentions are None);
+* Arm C combo: ``sum_c w_c * rel_pair_c * E_c`` over available
+  channels with the single FIT estimator weights from
+  :func:`fit_combo_weights_oof` (fold-specific rel_c during FIT
+  cross-fitting -> OOF ``rel_pair_c * E_c`` features -> one
+  ``similarity_scoring.calibration.fit_combo_weights`` fit);
+* fine-mode retrieval shortlist through
+  ``similarity_scoring.retrieval.pre_gate`` (top-M coarse cohort)
+  before comparison;
+* scale-free 3D gate: pure 2D/camera rotation (significant
+  rotation, unit log-scales, rigid residual) or high residual
+  abstains the 3D-dependent score only; 2D scores unaffected.
+  Upstream ``geometry_3d.bundle3d`` / ``verify3d`` products enter
+  as record fields (``rel_pos_3d`` / ``reproj_err``).
+
+``dict_version`` migration (:func:`migrate_records`) re-assigns
+vocabulary ids from the stored forms, then (when a constellation
+builder is injected) rebuilds constellations; the FIT refit and
+dev-gate rerun are the ``build_atoms_fit --full`` pipeline steps
+documented there.  Zero masks, OpenCV-free, LF endings.
+```
+
+### caller `learned_atoms/model.py:40-68` (references `SCHEMA`)
+
+```python
+
+import json
+import math
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Dict, Mapping, Optional, Sequence, Tuple
+
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.metric as ME
+import learned_atoms.parts as PA
+import learned_atoms.tracks as TR
+import learned_atoms.v3_basis as V3
+import learned_atoms.vocab as VO
+
+SCHEMA = "atoms-model-v1"
+DICT_VERSION = 1
+CHANNELS = PA.CHANNELS
+#: 3D neighbour-residual ceiling: 2x the tracks rigidity floor.
+RESIDUAL_MAX_PX_DEFAULT = 2.0 * TR.DEFORM_MIN_PX
+
+
+# ------------------------------------------------------------------- blocks
+def block_to_dict(b: V3.V3Block) -> Dict[str, object]:
+    return {
+        "vec": [float(v) for v in b.vec],
+        "valid": bool(b.valid),
+        "valid_mask": [bool(x) for x in b.valid_mask],
+        "dir_valid": bool(b.dir_valid),
+        "coherence": float(b.coherence),
+```
+
+### caller `learned_atoms/model.py:265-293` (references `fit_combo_weights`)
+
+```python
+                                 "records": out}
+    if constellation_builder is not None:
+        result["constellations"] = constellation_builder(records)
+    return result
+
+
+# ------------------------------------------------------------------ combo fit
+def fit_combo_weights_oof(features_by_channel: Mapping[str, Sequence[Optional[float]]],
+                          labels: Sequence[bool], **kw) -> Dict[str, float]:
+    """ONE FIT combo-weights estimator on OOF ``rel_pair_c * E_c``
+    features (fold-specific rel_c applied during cross-fitting by
+    the caller).  Channels with < MIN_PAIRS_PER_CURVE non-None
+    scored pairs are excluded (weight 0.0); abstentions fill 0.0 in
+    the feature matrix.  Uses
+    ``similarity_scoring.calibration.fit_combo_weights``."""
+    FA._reject_mask_kwargs(kw)
+    from similarity_scoring.calibration import fit_combo_weights as _fcw
+    chans = [c for c in CHANNELS if c in features_by_channel]
+    if not chans:
+        raise ValueError("no known channels in features_by_channel")
+    y = [bool(v) for v in labels]
+    n = len(y)
+    kept: list = []
+    cols: Dict[str, list] = {}
+    for ch in chans:
+        vals = list(features_by_channel[ch])
+        if len(vals) != n:
+            raise ValueError("channel %s length %d != labels %d"
+                             % (ch, len(vals), n))
+```
+
 ### caller `motion_ego_rigidity/dorsal.py:1438-1466` (references `CommonFateSocket`)
 
 ```python
@@ -72,6 +174,7 @@ def _reaches(graph, start, goal):
 - `tests/test_atoms_part2.py`: `test_assign_splits_group_isolation_and_smoke`, `test_assign_splits_stable_under_group_addition`, `test_builder_rejects_unknown_pid_and_frame_reuse`, `test_carried_chains_excluded_from_consensus_voting`, `test_carried_excluded_from_support_and_pairs`, `test_clean_local_deformation_fires_geometric`, `test_detector_flat_image_grid_only`, `test_detector_rejects_3d_grey`, `test_detector_tiers_structure_determinism`, `test_fail_closed_mask_rejection`, `test_fit_affine_ls_matches_lstsq`, `test_flat_grid_chain_retires_after_bad_streak`, `test_grid_cell_corner_endpoint_claims_node_no_duplicate`, `test_grid_chain_keeps_lk_endpoint_not_lattice_node`, `test_high_fb_chains_excluded_from_consensus_voting`, `test_independent_affine_compensation_rejects_drift`, `test_interior_grid_pairs_via_global_consensus`, `test_isolated_point_gets_no_local_consensus`, `test_kf_err_evaluated_at_emitted_point`, `test_nonrigid_deformation_is_geometric`, `test_pan_jitter_08px_no_geometric_pairs`, `test_photometric_positives_colour_surface_only`, `test_pooled_noise_sigma_ignores_deformed_fits`, `test_redetect_requires_matching_kind`, `test_same_radius_matching_only`, `test_trackrow_schema_fields_exact`, `test_translated_clip_consecutive_noncarried_grid_rows`, `test_unlabelled_session_isolation`, `test_yield_reporting`, `test_zero_pairs_identical_frames_50`, `test_zero_pairs_pure_pan`
 - `tests/test_atoms_part2_5a.py`: `test_artifact_roundtrip_and_guards`, `test_blob_layout_abstains_low_coherence`, `test_boundary_collapsed_survives_partial_occlusion`, `test_compute_globals_mean_spread_and_floor`, `test_fit_form_curve_gate_and_neutral_abstain`, `test_fit_kernel_temperature_bisection`, `test_fit_temperature_bisection`, `test_flat_patch_colour_pair_level_abstain`, `test_invariance_gate_exposure_and_rotation`, `test_old_artifact_schema_raises`, `test_raw_distance_mask_overlap_and_value`, `test_split_isolation_and_unlabelled_guards`, `test_textured_patch_layout_valid_small_radius`
 - `tests/test_atoms_part3.py`: `test_1_continuity_at_threshold`, `test_2_mask_and_abstention_invariants`, `test_3_low_self_disc_wide_atom`, `test_4_coarse_parent_fallback`, `test_5_wide_atom_typical_member`, `test_6_monotonicity_and_nan_safety`, `test_crossfit_two_groups_and_c0_underpowered_label`, `test_instance_group_oof_isolation`, `test_mask_kwargs_rejected_and_basis_hard_reject`, `test_two_sided_form_selection`, `test_vocab_and_fit_roundtrip`, `test_vocab_fit_constraints_and_carried_exclusion`, `test_zero_cv2_in_atoms_package`
+- `tests/test_atoms_part4.py`: `test_basis_mismatch_only_hard_reject`, `test_combo_weights_oof_excludes_starved_channels`, `test_model_scoring_and_3d_gate`, `test_part_assignments_and_carried_semantics`, `test_record_roundtrip_and_migration`, `test_rel_c_normalization_and_nms`, `test_shortlist_gates_fine_candidates`, `test_zero_cv2_in_package`
 - `tests/test_build_a1_contracts.py`: `test_absent_is_not_clamped_to_zero_in_texture_contrast`, `test_build_graph_mints_nodes_without_binder_edges`, `test_carrier_to_tangent_matches_gabor_bar_axis`, `test_contour_peak_slot_order_and_endpoint_clamping`, `test_curve_complex_template_hits_skip_absent_sequence_slots`, `test_junction_lens_absent_gaps_are_sentinel_and_none`, `test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize`, `test_population_distance_soft_bumps_are_not_uniform_for_small_axes`, `test_signed_curvature_sequence_on_circle_arc_recovers_one_over_radius`, `test_unknown_sentinel_does_not_collide_with_edge_containment_side_keys`, `test_wrapped_bin_distance_wraps_before_min`
 - `tests/test_build_a2_place.py`: `test_a2_canonical_frame_surface_and_colour_invariant_to_90deg`, `test_a2_cluttered_border_abstains_with_weight_one`, `test_a2_place_stability_under_rotation_and_brightness`, `test_a2_real_pipeline_place_stability`, `test_a2_uniform_border_soft_figure_weight_prefers_object`
 - `tests/test_build_a3_edges_correspondence.py`: `test_a3_amodal_link_surface_fold_border_ownership_symmetry`, `test_a3_arc_with_20deg_tangents_emits_cocircular`, `test_a3_border_ownership_does_not_swallow_vertex_or_amodal_cues`, `test_a3_collinear_corner_junction_and_graded_single_flag`, `test_a3_default_is_hungarian_dustbin_occlusion`, `test_a3_figure_weight_modulates_edges_and_pair_score`, `test_a3_fit_block_sign_contract`, `test_a3_geometry_only_conf_is_rotation_tolerant_and_feature_independent`, `test_a3_local_consistency_beats_single_global_affine_on_piecewise_depth`, `test_a3_parallel_lines_emit_parallel_not_cocircular`, `test_a3_r_geom_drops_on_noisy_alignment_and_conf_is_independent`, `test_a3_sparse_long_range_edges_and_decoupled_geom_photo_fields`, `test_a3_structure_survives_90_degree_rotation`, `test_a3_t_junction_and_vertex_reach_place_flags_and_family`, `test_a3_termination_is_capped_and_part_offset_has_no_agr_gate`

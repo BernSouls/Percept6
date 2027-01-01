@@ -878,6 +878,74 @@ def readout_matrices(pm, surface_lum_only=True):
     #: [Remediation R3/F10] flags derived from the REAL BOUNDARY
 ```
 
+### caller `scripts/bench_atoms_latency.py:28-56` (references `smoothed_grey_grad`)
+
+```python
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import cv2  # scripts-only
+cv2.setNumThreads(1)
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+
+import learned_atoms.detector as detector
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.metric as ME
+import learned_atoms.vocab as VO
+import learned_atoms.v3_basis as V3
+from channels_placemap.placemap_readouts import smoothed_grey_grad
+
+CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "LAYOUT")
+TARGETS_MS = {128: 33.0, 512: 100.0}
+
+
+def _cpu_name():
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.machine() or "unknown"
+
+```
+
+### caller `scripts/bench_atoms_latency.py:85-113` (references `smoothed_grey_grad`)
+
+```python
+            if not ok:
+                break
+            used += 1
+            frame = _resize_short(frame_bgr, short_side)
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            grey_u8 = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+            t0 = time.perf_counter()
+            by_tier = detector.detect_by_tier(grey_u8)
+            t_detect.append((time.perf_counter() - t0) * 1e3)
+
+            radii = sorted(by_tier, reverse=True)
+            cur = {}
+            for r in radii:
+                grey_sm = smoothed_grey_grad(rgb, r)[0]
+                ms = V3.MultiScaleV3(grey_sm, rgb)
+                lst = []
+                for det in by_tier[r][: int(anchors_per_tier)]:
+                    lst.append(((det.x, det.y), ms.forms((det.x, det.y), r)))
+                cur[float(r)] = lst
+            t_extract.append((time.perf_counter() - t0) * 1e3
+                             - t_detect[-1])
+            n_anchors += sum(len(v) for v in cur.values())
+
+            # coarse assignment over every extracted anchor/form
+            t0 = time.perf_counter()
+            if vocab is not None:
+                for lst in cur.values():
+                    for _xy, forms in lst:
+```
+
 ### caller `scripts/build_atoms_fit.py:46-74` (references `smoothed_grey_grad`)
 
 ```python

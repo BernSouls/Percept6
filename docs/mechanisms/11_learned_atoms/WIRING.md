@@ -134,3 +134,31 @@ linking,constellations,kinds}.py`, `scripts/{bench_atoms_latency,
 eval_learned_atoms}.py`, `tests/test_atoms_{part3,part4,part5,
 eval_smoke}.py`. Package gated OFF by default
 (`learned_atoms/__init__.py:9`); v2 golden pin untouched.
+
+### Stage 2 (Part 4) — Parts, full-record model, 3D gate, latency
+
+`parts.py`: Part = full v3 record + tier/anchor; fold-specific
+`rel_c` (top-coarse identity_weight x valid fraction, carried ->
+0.0 appearance-only) feeds OOF `rel_pair_c * E_c` features for the
+single FIT `fit_combo_weights` estimator; deployable rel_c refit
+on full labelled FIT, mean-1 normalised, spatial NMS; top-k coarse
+ids + `defining_sig` at construction.
+`model.py`: AtomRecord stores FULL v3 forms + fine_ids,
+top_k_coarse_ids, defining_sig, level, xy, rel_pos_3d, reproj_err,
+motion, distinctiveness, cluster_disc (None if static),
+visibility_history — NEVER LLRs. `dict_version` migration
+re-assigns from stored forms (+ optional constellation rebuild;
+FIT refit + dev-gate rerun via `build_atoms_fit --full`).
+AtomsModel: coarse-only fast path + fine `retrieval.pre_gate`
+top-M shortlist; hard-reject ONLY on basis_version mismatch;
+scale-free 3D gate (pure 2D/camera rotation or high residual
+abstains 3D only).
+Latency (`scripts/bench_atoms_latency.py`, single-thread, named
+CPU logged): 128px frame extract+assign+compare 635.6ms vs 33ms
+budget, 512px 2345.4ms vs 100ms — NOT met (v3 precompute-bound);
+per-pair compare 0.61ms @128 / 0.71ms @512.
+C vs B dev rerun (2-fold instance_group OOF combo weights
+BOUNDARY 0.55 / COLOUR 0.89 / SURFACE 1.05 / LAYOUT 1.81):
+C-weighted coarse all-TPR@1%FPR 0.9136 vs B 0.8723, fine 0.9118 —
+labelled UNDERPOWERED/EXPLORATORY (n_dev_groups=1, n_dev_neg=6070),
+never PASS on a 1-clip dev split.

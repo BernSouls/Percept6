@@ -1,3 +1,1846 @@
+### `learned_atoms/vocab.py:1-732`
+
+```python
+"""Percept6 Learned Atoms - hierarchical vocabulary (Part 3, spec v11.0).
+
+Deployable vocabulary refit on the FULL labelled FIT split: coarse
+atoms (the fast retrieval/backoff level) and fine atoms (each with
+a ``parent_id`` pointing at its coarse parent).  Fit discipline:
+
+* centres/spreads from FIT blocks only; unlabelled FIT endpoints
+  (``identity=False``) contribute centres/member+view spread only -
+  never identity statistics (no fabricated ``identity_weight=1``);
+* ``carried=True`` endpoints are excluded from member candidates,
+  support counts and promotion entirely;
+* ``member_spread / g`` clipped to [0.25, 2.0], ``view_spread / g``
+  clipped to [0.5, 2.0] (view spread is the mixture sigma input);
+* ``identity_weight`` mean-1 over identity-supported atoms,
+  clipped to [0, 4], shrunk toward 1 by ``n / (n + 30)``;
+* ``bg_share`` is a soft background share (ranking-only; it never
+  enters the mixture evidence ``E_c`` - see metric.py);
+* ``self_disc`` (fine) and ``self_disc_c`` (coarse) are filled from
+  OUT-OF-FOLD cross-fit statistics inside FIT
+  (:func:`apply_oob_self_disc`), shrunk toward the level global
+  when sparse; atoms with no OOB data keep 0.0 (honest no-signal).
+
+Assignment (two-stage, over a mutually-valid dim set ``V``):
+gate survivors by Mahalanobis distance to the atom centre
+(``d_mahal <= C_dust_gate``), rank survivors by a complexity-
+penalised cost, keep the top-3, and softmax with temperature
+``tau`` against ``C_dust_rank``.  No survivors (or none under the
+rank cap) is the dustbin outcome: an empty assignment, which the
+metric treats as no overlap (never as a match).
+
+Cross-fitting is STRICTLY by ``instance_group``:
+:func:`crossfit_fold_of_group` assigns whole groups to folds and
+:func:`pair_oof_fold` only returns a fold when BOTH pair endpoints'
+groups land in it.  Session ids alone never define a fold.
+
+Zero masks (``*mask*`` kwargs raise), basis-version hard reject,
+OpenCV-free, LF endings.
+"""
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.v3_basis as V3
+
+SCHEMA = "atoms-vocab-v1"
+LEVEL_COARSE = "coarse"
+LEVEL_FINE = "fine"
+LEVELS = (LEVEL_COARSE, LEVEL_FINE)
+
+TAU_DEFAULT = 1.0          # assignment softmax temperature (explicit)
+C_DUST_GATE = 2.0          # d_mahal survivor gate
+C_DUST_RANK = 3.0          # rank_cost cap for softmax membership
+ASSIGN_TOPK = 3            # survivors kept for the softmax
+MEMBER_SPREAD_RATIO = (0.25, 2.0)
+VIEW_SPREAD_RATIO = (0.5, 2.0)
+IDENTITY_WEIGHT_MAX = 4.0
+SHRINKAGE_N0 = 30.0        # n / (n + SHRINKAGE_N0) shrinkage
+N_COARSE_DEFAULT = 12
+FINE_PER_COARSE_DEFAULT = 6
+SUBSAMPLE_CAP_DEFAULT = 6000
+
+
+# ------------------------------------------------------------------- atoms
+@dataclass(frozen=True)
+class Atom:
+    """One vocabulary atom (coarse or fine) for one v3 form."""
+    atom_id: int
+    form: str
+    level: str
+    parent_id: int          # fine -> coarse atom_id; coarse -> itself
+    center: Tuple[float, ...]
+    member_spread: Tuple[float, ...]
+    view_spread: Tuple[float, ...]
+    self_disc: float = 0.0
+    identity_weight: float = 0.0
+    bg_share: float = 0.0
+    n_support: int = 0
+    basis_version: str = V3.BASIS_VERSION
+
+    def __post_init__(self) -> None:
+        if self.form not in V3.FORM_DIMS:
+            raise ValueError("unknown form %r" % (self.form,))
+        if self.level not in LEVELS:
+            raise ValueError("unknown level %r" % (self.level,))
+        d = V3.FORM_DIMS[self.form]
+        for name in ("center", "member_spread", "view_spread"):
+            vals = getattr(self, name)
+            if len(vals) != d:
+                raise ValueError("%s must have %d dims" % (name, d))
+            if not all(math.isfinite(float(v)) for v in vals):
+                raise ValueError("%s must be finite" % name)
+        if any(float(v) <= 0.0 for v in self.member_spread) \
+                or any(float(v) <= 0.0 for v in self.view_spread):
+            raise ValueError("atom spreads must be > 0")
+        if not (0.0 <= float(self.self_disc) <= 1.0):
+            raise ValueError("self_disc must be in [0, 1]")
+        if not (0.0 <= float(self.identity_weight) <= IDENTITY_WEIGHT_MAX):
+            raise ValueError("identity_weight must be in [0, 4]")
+        if not (0.0 <= float(self.bg_share) <= 1.0):
+            raise ValueError("bg_share must be in [0, 1]")
+        if int(self.n_support) < 0 or int(self.atom_id) < 0 \
+                or int(self.parent_id) < 0:
+            raise ValueError("ids/support must be non-negative")
+
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "atom_id": int(self.atom_id), "form": self.form,
+            "level": self.level, "parent_id": int(self.parent_id),
+            "center": [float(v) for v in self.center],
+            "member_spread": [float(v) for v in self.member_spread],
+            "view_spread": [float(v) for v in self.view_spread],
+            "self_disc": float(self.self_disc),
+            "identity_weight": float(self.identity_weight),
+            "bg_share": float(self.bg_share),
+            "n_support": int(self.n_support),
+            "basis_version": self.basis_version,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, object]) -> "Atom":
+        return cls(
+            atom_id=int(data["atom_id"]),  # type: ignore[arg-type]
+            form=str(data["form"]), level=str(data["level"]),
+            parent_id=int(data["parent_id"]),  # type: ignore[arg-type]
+            center=tuple(float(v) for v in data["center"]),  # type: ignore[attr-defined]
+            member_spread=tuple(float(v) for v in data["member_spread"]),  # type: ignore[attr-defined]
+            view_spread=tuple(float(v) for v in data["view_spread"]),  # type: ignore[attr-defined]
+            self_disc=float(data.get("self_disc", 0.0)),  # type: ignore[arg-type]
+            identity_weight=float(data.get("identity_weight", 0.0)),  # type: ignore[arg-type]
+            bg_share=float(data.get("bg_share", 0.0)),  # type: ignore[arg-type]
+            n_support=int(data.get("n_support", 0)),  # type: ignore[arg-type]
+            basis_version=str(data.get("basis_version") or V3.BASIS_VERSION))
+
+
+@dataclass(frozen=True)
+class Assignment:
+    """Soft two-stage assignment of one block to atoms of one level."""
+    form: str
+    level: str
+    u: Tuple[Tuple[int, float], ...]          # (atom_id, weight)
+    rank_cost: Tuple[Tuple[int, float], ...]  # kept atoms only
+    d_mahal: Tuple[Tuple[int, float], ...]    # kept atoms only
+    V: Tuple[int, ...] = ()
+    gated: bool = False                       # True = dustbin outcome
+
+    @property
+    def as_map(self) -> Dict[int, float]:
+        return {int(k): float(v) for k, v in self.u}
+
+    def get(self, atom_id: int) -> float:
+        return self.as_map.get(int(atom_id), 0.0)
+
+    def top_atom(self) -> Optional[int]:
+        if not self.u:
+            return None
+        return int(self.u[0][0])
+
+
+@dataclass(frozen=True)
+class HierarchicalVocab:
+    basis_version: str
+    global_spread: Dict[str, Tuple[float, ...]]
+    atoms_by_form: Dict[str, Tuple[Atom, ...]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.basis_version != V3.BASIS_VERSION:
+            raise ValueError("basis_version %r != %r (hard reject)"
+                             % (self.basis_version, V3.BASIS_VERSION))
+        norm: Dict[str, Tuple[Atom, ...]] = {}
+        for form in V3.FORM_DIMS:
+            atoms = tuple(self.atoms_by_form.get(form, ()))
+            g = self.global_spread.get(form)
+            if atoms and (g is None or len(g) != V3.FORM_DIMS[form]):
+                raise ValueError("vocab needs global_spread for %s" % form)
+            coarse_ids = {a.atom_id for a in atoms if a.level == LEVEL_COARSE}
+            seen = set()
+            for a in atoms:
+                if a.form != form:
+                    raise ValueError("atom form %r filed under %r"
+                                     % (a.form, form))
+                if a.basis_version != self.basis_version:
+                    raise ValueError("atom basis_version %r != vocab %r "
+                                     "(hard reject)"
+                                     % (a.basis_version, self.basis_version))
+                key = (a.level, a.atom_id)
+                if key in seen:
+                    raise ValueError("duplicate atom %r" % (key,))
+                seen.add(key)
+                if a.level == LEVEL_FINE and a.parent_id not in coarse_ids:
+                    raise ValueError("fine atom %d parent %d missing"
+                                     % (a.atom_id, a.parent_id))
+            norm[form] = atoms
+        object.__setattr__(self, "atoms_by_form", norm)
+
+    # -- accessors ------------------------------------------------------
+    def atoms(self, form: str, level: Optional[str] = None) -> Tuple[Atom, ...]:
+        out = self.atoms_by_form.get(form, ())
+        if level is None:
+            return out
+        return tuple(a for a in out if a.level == level)
+
+    def coarse_atoms(self, form: str) -> Tuple[Atom, ...]:
+        return self.atoms(form, LEVEL_COARSE)
+
+    def fine_atoms(self, form: str) -> Tuple[Atom, ...]:
+        return self.atoms(form, LEVEL_FINE)
+
+    def get(self, form: str, level: str, atom_id: int) -> Optional[Atom]:
+        for a in self.atoms(form, level):
+            if a.atom_id == int(atom_id):
+                return a
+        return None
+
+    def parent_of(self, form: str, fine_atom_id: int) -> Optional[Atom]:
+        a = self.get(form, LEVEL_FINE, fine_atom_id)
+        if a is None:
+            return None
+        return self.get(form, LEVEL_COARSE, a.parent_id)
+
+    # -- assignment ------------------------------------------------------
+    def assign(self, block: V3.V3Block, form: str, level: str,
+               V: Optional[Sequence[int]] = None, *,
+               tau: float = TAU_DEFAULT, gate: float = C_DUST_GATE,
+               rank_cap: float = C_DUST_RANK, topk: int = ASSIGN_TOPK,
+               **kw) -> Assignment:
+        """Two-stage soft assignment of ``block`` over dims ``V``
+        (default: the block's own valid dims).  Basis mismatch is a
+        hard reject; an invalid block or a fully gated candidate set
+        is an empty (dustbin) assignment, never an exception."""
+        FA._reject_mask_kwargs(kw)
+        if block.basis_version != self.basis_version:
+            raise ValueError("block basis_version %r != vocab %r "
+                             "(hard reject)"
+                             % (block.basis_version, self.basis_version))
+        if form not in V3.FORM_DIMS:
+            raise ValueError("unknown form %r" % (form,))
+        if level not in LEVELS:
+            raise ValueError("unknown level %r" % (level,))
+        atoms = self.atoms(form, level)
+        if V is None:
+            V = tuple(j for j, ok in enumerate(block.valid_mask) if ok) \
+                if block.valid else ()
+        V = tuple(int(j) for j in V)
+        if not block.valid or not V or not atoms:
+            return Assignment(form=form, level=level, u=(), rank_cost=(),
+                              d_mahal=(), V=V, gated=True)
+        x = np.asarray(block.vec, dtype=np.float64)[list(V)]
+        return _assign_vec(x, V, atoms, self.global_spread[form],
+                           form, level, tau, gate, rank_cap, topk)
+
+    # -- OOB self-disc ---------------------------------------------------
+    def with_self_disc(self, updates: Mapping[Tuple[str, str, int], float]
+                       ) -> "HierarchicalVocab":
+        """New vocab with ``self_disc`` replaced per (form, level, id)."""
+        out: Dict[str, Tuple[Atom, ...]] = {}
+        for form, atoms in self.atoms_by_form.items():
+            new = []
+            for a in atoms:
+                key = (form, a.level, a.atom_id)
+                if key in updates:
+                    v = float(updates[key])
+                    if not (0.0 <= v <= 1.0):
+                        raise ValueError("self_disc update out of [0, 1]")
+                    new.append(replace(a, self_disc=v))
+                else:
+                    new.append(a)
+            out[form] = tuple(new)
+        return HierarchicalVocab(basis_version=self.basis_version,
+                                 global_spread=dict(self.global_spread),
+                                 atoms_by_form=out)
+
+    # -- serialization ----------------------------------------------------
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "schema": SCHEMA,
+            "basis_version": self.basis_version,
+            "global_spread": {f: [float(v) for v in self.global_spread[f]]
+                              for f in V3.FORM_DIMS
+                              if f in self.global_spread},
+            "atoms": [a.to_dict()
+                      for f in sorted(self.atoms_by_form)
+                      for a in self.atoms_by_form[f]],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, object]) -> "HierarchicalVocab":
+        if data.get("schema") != SCHEMA:
+            raise ValueError("unknown atoms-vocab schema %r (expected %r)"
+                             % (data.get("schema"), SCHEMA))
+        by_form: Dict[str, List[Atom]] = {f: [] for f in V3.FORM_DIMS}
+        for ad in (data.get("atoms") or []):  # type: ignore[union-attr]
+            a = Atom.from_dict(ad)  # type: ignore[arg-type]
+            by_form[a.form].append(a)
+        return cls(
+            basis_version=str(data["basis_version"]),
+            global_spread={f: tuple(float(v) for v in vals)  # type: ignore[union-attr]
+                           for f, vals in (data.get("global_spread") or {}).items()},
+            atoms_by_form={f: tuple(v) for f, v in by_form.items()})
+
+    def save(self, path) -> None:
+        Path(path).write_text(json.dumps(self.to_dict(), indent=1,
+                                         sort_keys=True) + "\n")
+
+    @classmethod
+    def load(cls, path) -> "HierarchicalVocab":
+        return cls.from_dict(json.loads(Path(path).read_text()))
+
+
+#: Backward-compatible alias (the deployable vocabulary IS hierarchical).
+AtomVocab = HierarchicalVocab
+
+
+def _assign_vec(x: np.ndarray, V: Tuple[int, ...], atoms: Tuple[Atom, ...],
+                g_form: Sequence[float], form: str, level: str,
+                tau: float, gate: float, rank_cap: float,
+                topk: int) -> Assignment:
+    tau = float(tau)
+    if not (math.isfinite(tau) and tau > 0.0):
+        raise ValueError("tau must be finite > 0, got %r" % (tau,))
+    gate = float(gate)
+    rank_cap = float(rank_cap)
+    if not ((math.isfinite(gate) and gate > 0.0)
+            and (math.isfinite(rank_cap) and rank_cap > 0.0)):
+        raise ValueError("gate/rank_cap must be finite > 0")
+    topk = int(topk)
+    if topk < 1:
+        raise ValueError("topk must be >= 1")
+    P = np.array([a.center for a in atoms], dtype=np.float64)[:, list(V)]
+    M = np.array([a.member_spread for a in atoms],
+                 dtype=np.float64)[:, list(V)]
+    gV = np.asarray(g_form, dtype=np.float64)[list(V)]
+    if not np.all(np.isfinite(x)):
+        return Assignment(form=form, level=level, u=(), rank_cost=(),
+                          d_mahal=(), V=V, gated=True)
+    dz = (x[None, :] - P) / M
+    d_mahal = np.mean(dz * dz, axis=1)
+    penalty = np.mean(2.0 * np.log(M / gV[None, :]), axis=1)
+    rank_cost = d_mahal + penalty
+    surv = [i for i in range(len(atoms))
+            if math.isfinite(float(d_mahal[i])) and d_mahal[i] <= gate]
+    if not surv:
+        return Assignment(form=form, level=level, u=(), rank_cost=(),
+                          d_mahal=(), V=V, gated=True)
+    surv.sort(key=lambda i: (float(rank_cost[i]), atoms[i].atom_id))
+    kept = [i for i in surv[:topk] if rank_cost[i] <= rank_cap]
+    if not kept:
+        return Assignment(form=form, level=level, u=(), rank_cost=(),
+                          d_mahal=(), V=V, gated=True)
+    costs = np.array([float(rank_cost[i]) for i in kept])
+    e = np.exp(-(costs - costs.min()) / tau)
+    w = e / float(e.sum())
+    order = sorted(range(len(kept)), key=lambda t: (-float(w[t]), atoms[kept[t]].atom_id))
+    return Assignment(
+        form=form, level=level,
+        u=tuple((atoms[kept[t]].atom_id, float(w[t])) for t in order),
+        rank_cost=tuple(sorted(((atoms[i].atom_id, float(rank_cost[i]))
+                                 for i in kept), key=lambda kv: kv[1])),
+        d_mahal=tuple(sorted(((atoms[i].atom_id, float(d_mahal[i]))
+                              for i in kept), key=lambda kv: kv[1])),
+        V=V, gated=False)
+
+
+# --------------------------------------------------------------- cross-fit
+def crossfit_fold_of_group(groups: Iterable[Optional[str]], K: int = 3,
+                           **kw) -> Dict[str, int]:
+    """Deterministic whole-group fold assignment (sorted round-robin
+    over distinct non-None ``instance_group`` values).  ``None``
+    (unlabelled) groups are never assigned a fold."""
+    FA._reject_mask_kwargs(kw)
+    uniq = sorted({g for g in groups if g is not None})
+    if not uniq:
+        return {}
+    k = max(1, min(int(K), len(uniq)))
+    return {g: (i % k) for i, g in enumerate(uniq)}
+
+
+def pair_oof_fold(group_a: Optional[str], group_b: Optional[str],
+                  fold_of: Mapping[str, int], **kw) -> Optional[int]:
+    """OOF fold for a pair, or None: BOTH endpoints' groups must be
+    assigned to the SAME fold (checked endpoint-wise; a pair whose
+    endpoints straddle folds - or touch an unassigned/unlabelled
+    group - is never OOF)."""
+    FA._reject_mask_kwargs(kw)
+    if group_a is None or group_b is None:
+        return None
+    fa = fold_of.get(group_a)
+    fb = fold_of.get(group_b)
+    if fa is None or fb is None or int(fa) != int(fb):
+        return None
+    return int(fa)
+
+
+# --------------------------------------------------------------------- AUC
+def auc_score(pos_values: Sequence[float], neg_values: Sequence[float],
+              **kw) -> Optional[float]:
+    """Mann-Whitney AUC (ties averaged); None when a class is empty."""
+    FA._reject_mask_kwargs(kw)
+    p = np.asarray([float(v) for v in pos_values
+                    if v is not None and math.isfinite(float(v))])
+    n = np.asarray([float(v) for v in neg_values
+                    if v is not None and math.isfinite(float(v))])
+    if p.size == 0 or n.size == 0:
+        return None
+    vals = np.concatenate([p, n])
+    order = np.argsort(vals, kind="mergesort")
+    ranks = np.empty(vals.size, dtype=np.float64)
+    sorted_vals = vals[order]
+    i = 0
+    while i < vals.size:
+        j = i
+        while j + 1 < vals.size and sorted_vals[j + 1] == sorted_vals[i]:
+            j += 1
+        ranks[order[i:j + 1]] = 0.5 * (i + j) + 1.0
+        i = j + 1
+    rp = float(ranks[:p.size].sum())
+    return float((rp - p.size * (p.size + 1) / 2.0) / (p.size * n.size))
+
+
+OobStats = Mapping[Tuple[str, str, int], Tuple[Sequence[float], Sequence[float]]]
+
+
+def apply_oob_self_disc(vocab: HierarchicalVocab, stats: Mapping[
+        Tuple[str, str, int], Tuple[Sequence[float], Sequence[float]]],
+        **kw) -> HierarchicalVocab:
+    """Fill ``self_disc`` from OOB overlap statistics.
+
+    ``stats`` maps (form, level, atom_id) -> (pos overlaps, neg
+    overlaps) gathered under CROSS-FITTED vocabularies (held-out
+    groups only).  disc = clip(2*(AUC-0.5), 0, 1), shrunk toward
+    the level's global mean disc by ``n/(n+30)`` when sparse.
+    Atoms without OOB data keep 0.0."""
+    FA._reject_mask_kwargs(kw)
+    raw: Dict[Tuple[str, str, int], Tuple[float, int]] = {}
+    for key, (pv, nv) in stats.items():
+        auc = auc_score(list(pv), list(nv))
+        if auc is None:
+            continue
+        disc = min(1.0, max(0.0, 2.0 * (auc - 0.5)))
+        raw[key] = (disc, len(list(pv)) + len(list(nv)))
+    by_level: Dict[Tuple[str, str], List[float]] = {}
+    for (form, level, _aid), (disc, _n) in raw.items():
+        by_level.setdefault((form, level), []).append(disc)
+    gmean = {k: float(np.mean(v)) for k, v in by_level.items() if v}
+    updates: Dict[Tuple[str, str, int], float] = {}
+    for key, (disc, n) in raw.items():
+        form, level, _aid = key
+        w = n / (n + SHRINKAGE_N0)
+        shrunk = w * disc + (1.0 - w) * gmean.get((form, level), 0.0)
+        updates[key] = min(1.0, max(0.0, float(shrunk)))
+    return vocab.with_self_disc(updates)
+
+
+# -------------------------------------------------------------------- fit
+def _eligible(block: V3.V3Block, form: str) -> bool:
+    if not block.valid:
+        return False
+    if form == "COLOUR" and block.chroma_mean < V3.COLOUR_CHROMA_FLOOR:
+        return False
+    return True
+
+
+def _zmatrix(blocks: Sequence[V3.V3Block], mu: np.ndarray,
+             g: np.ndarray) -> np.ndarray:
+    X = np.array([b.vec for b in blocks], dtype=np.float64)
+    Msk = np.array([b.valid_mask for b in blocks], dtype=bool)
+    Z = np.where(Msk, (X - mu[None, :]) / g[None, :], 0.0)
+    return Z
+
+
+def _farthest_point(Z: np.ndarray, k: int, seed_idx: int) -> List[int]:
+    n = Z.shape[0]
+    if n == 0:
+        return []
+    k = max(1, min(int(k), n))
+    chosen = [int(seed_idx) % n]
+    dmin = np.sum((Z - Z[chosen[0]]) ** 2, axis=1)
+    dmin[chosen[0]] = -np.inf
+    while len(chosen) < k:
+        nxt = int(np.argmax(dmin))
+        if not math.isfinite(float(dmin[nxt])):
+            break
+        chosen.append(nxt)
+        d = np.sum((Z - Z[nxt]) ** 2, axis=1)
+        dmin = np.minimum(dmin, d)
+        dmin[nxt] = -np.inf
+    return chosen
+
+
+def _atom_stats(members: Sequence[V3.V3Block], mu: np.ndarray,
+                g: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(center, member_spread, view_spread) x-space for one atom."""
+    d = len(g)
+    X = np.array([b.vec for b in members], dtype=np.float64) \
+        if members else np.zeros((0, d))
+    Msk = np.array([b.valid_mask for b in members], dtype=bool) \
+        if members else np.zeros((0, d), dtype=bool)
+    center = mu.copy()
+    memb = g.copy()
+    lo_m, hi_m = MEMBER_SPREAD_RATIO
+    lo_v, hi_v = VIEW_SPREAD_RATIO
+    for j in range(d):
+        col = X[Msk[:, j], j] if members else np.zeros(0)
+        if col.size:
+            center[j] = float(col.mean())
+            sd = float(col.std(ddof=1)) if col.size > 1 else 0.0
+            memb[j] = min(max(sd, lo_m * g[j]), hi_m * g[j])
+    view = np.minimum(np.maximum(memb, lo_v * g), hi_v * g)
+    return center, memb, view
+
+
+def fit_hierarchical_vocab(
+        blocks_by_form: Mapping[str, Sequence[V3.V3Block]],
+        global_mean: Mapping[str, Sequence[float]],
+        global_spread: Mapping[str, Sequence[float]],
+        *, identity_by_form: Optional[Mapping[str, Sequence[bool]]] = None,
+        carried_by_form: Optional[Mapping[str, Sequence[bool]]] = None,
+        n_coarse: int = N_COARSE_DEFAULT,
+        fine_per_coarse: int = FINE_PER_COARSE_DEFAULT,
+        subsample_cap: int = SUBSAMPLE_CAP_DEFAULT,
+        seed: int = 20261223, **kw) -> HierarchicalVocab:
+    """Refit the deployable hierarchical vocabulary on FIT blocks.
+
+    ``identity_by_form`` / ``carried_by_form`` are aligned with
+    ``blocks_by_form`` when given (default: all identity, none
+    carried).  Carried blocks are excluded before EVERYTHING
+    (centres, spreads, support, promotion); non-identity blocks
+    still shape centres/spreads (view statistics) but never the
+    identity weights.  Clustering is deterministic farthest-point
+    sampling in global-standardised space; final member statistics
+    use ALL eligible blocks assigned to their nearest parents."""
+    FA._reject_mask_kwargs(kw)
+    if int(n_coarse) < 1 or int(fine_per_coarse) < 1:
+        raise ValueError("n_coarse/fine_per_coarse must be >= 1")
+    if int(subsample_cap) < 1:
+        raise ValueError("subsample_cap must be >= 1")
+    atoms_by_form: Dict[str, Tuple[Atom, ...]] = {}
+    form_index = {f: i for i, f in enumerate(sorted(V3.FORM_DIMS))}
+    for form in sorted(V3.FORM_DIMS):
+        blocks = list(blocks_by_form.get(form, ()))
+        ident = list((identity_by_form or {}).get(form, ()))
+        carr = list((carried_by_form or {}).get(form, ()))
+        if ident and len(ident) != len(blocks):
+            raise ValueError("identity flags misaligned for %s" % form)
+        if carr and len(carr) != len(blocks):
+            raise ValueError("carried flags misaligned for %s" % form)
+        for b in blocks:
+            if b.basis_version != V3.BASIS_VERSION:
+                raise ValueError("block basis_version %r != %r (hard "
+                                 "reject)" % (b.basis_version,
+                                              V3.BASIS_VERSION))
+        idx = [i for i, b in enumerate(blocks)
+               if _eligible(b, form) and not (carr and carr[i])]
+        if not idx:
+            atoms_by_form[form] = ()
+            continue
+        mu = np.asarray(global_mean.get(
+            form, (0.0,) * V3.FORM_DIMS[form]), dtype=np.float64)
+        g = np.asarray(global_spread.get(
+            form, (1.0,) * V3.FORM_DIMS[form]), dtype=np.float64)
+        elig = [blocks[i] for i in idx]
+        elig_ident = [bool(ident[i]) if ident else True for i in idx]
+        Z = _zmatrix(elig, mu, g)
+        rng = np.random.default_rng(int(seed) + 1009 * form_index[form])
+        if len(elig) > int(subsample_cap):
+            samp = np.sort(rng.choice(len(elig), size=int(subsample_cap),
+                                      replace=False))
+        else:
+            samp = np.arange(len(elig))
+        Zs = Z[samp]
+        centroid = Zs.mean(axis=0)
+        seed_idx = int(np.argmin(np.sum((Zs - centroid[None, :]) ** 2,
+                                        axis=1)))
+        coarse_seeds = _farthest_point(Zs, int(n_coarse), seed_idx)
+        coarse_centers_z = Zs[coarse_seeds]
+        d2 = np.sum((Z[:, None, :] - coarse_centers_z[None, :, :]) ** 2,
+                    axis=2) if len(elig) * len(coarse_seeds) <= 4_000_000 \
+            else None
+        if d2 is None:  # chunked fallback for very large eligible sets
+            assign_c = np.empty(len(elig), dtype=int)
+            for s in range(0, len(elig), 4096):
+                Dc = np.sum((Z[s:s + 4096, None, :]
+                             - coarse_centers_z[None, :, :]) ** 2, axis=2)
+                assign_c[s:s + 4096] = np.argmin(Dc, axis=1)
+        else:
+            assign_c = np.argmin(d2, axis=1)
+        # fine seeds per coarse cluster (sampled space)
+        fine_parent: List[int] = []
+        fine_seeds_samp: List[int] = []
+        samp_pos = {int(s): t for t, s in enumerate(samp)}
+        for ci in range(len(coarse_seeds)):
+            members_s = [samp_pos[int(s)] for s in samp
+                         if int(assign_c[int(s)]) == ci]
+            if not members_s:
+                continue
+            sub = Zs[members_s]
+            cen = sub.mean(axis=0)
+            s0 = int(np.argmin(np.sum((sub - cen[None, :]) ** 2, axis=1)))
+            picks = _farthest_point(sub, int(fine_per_coarse), s0)
+            for p in picks:
+                fine_parent.append(ci)
+                fine_seeds_samp.append(members_s[int(p)])
+        # assign every eligible block to nearest fine (z-space)
+        fine_centers_z = Zs[fine_seeds_samp]
+        if len(elig) * len(fine_centers_z) <= 4_000_000:
+            Df = np.sum((Z[:, None, :] - fine_centers_z[None, :, :]) ** 2,
+                        axis=2)
+            assign_f = np.argmin(Df, axis=1)
+        else:
+            assign_f = np.empty(len(elig), dtype=int)
+            for s in range(0, len(elig), 4096):
+                Df = np.sum((Z[s:s + 4096, None, :]
+                             - fine_centers_z[None, :, :]) ** 2, axis=2)
+                assign_f[s:s + 4096] = np.argmin(Df, axis=1)
+        global_rate = (float(np.mean(elig_ident)) if elig_ident else 0.0)
+        atoms: List[Atom] = []
+
+        def _weights(member_idx: Sequence[int]) -> float:
+            lab = [elig_ident[i] for i in member_idx]
+            n_lab = sum(1 for v in lab if v)
+            if n_lab == 0 or global_rate <= 0.0:
+                return 0.0
+            rate = n_lab / max(1, len(member_idx))
+            w_raw = min(max(rate / global_rate, 0.0), IDENTITY_WEIGHT_MAX)
+            shrink = n_lab / (n_lab + SHRINKAGE_N0)
+            return 1.0 + (w_raw - 1.0) * shrink
+
+        # coarse atoms first (ids 0..C-1), then fine (own id space)
+        coarse_w_raw: List[float] = []
+        coarse_stats = []
+        for ci in range(len(coarse_seeds)):
+            mem = [i for i in range(len(elig)) if int(assign_c[i]) == ci]
+            coarse_stats.append(mem)
+            coarse_w_raw.append(_weights(mem))
+        fine_w_raw: List[float] = []
+        fine_stats = []
+        for fi in range(len(fine_parent)):
+            mem = [i for i in range(len(elig)) if int(assign_f[i]) == fi]
+            fine_stats.append(mem)
+            fine_w_raw.append(_weights(mem))
+
+        def _finalize(raws: List[float], supports_id: List[int]) -> List[float]:
+            sup = [i for i, n in enumerate(supports_id) if n > 0]
+            if not sup:
+                return [0.0] * len(raws)
+            mean_w = float(np.mean([raws[i] for i in sup]))
+            out = []
+            for i, w in enumerate(raws):
+                if supports_id[i] == 0:
+                    out.append(0.0)
+                elif mean_w > 0.0:
+                    out.append(min(max(w / mean_w, 0.0),
+                                   IDENTITY_WEIGHT_MAX))
+                else:
+                    out.append(1.0)
+            return out
+
+        coarse_id_sup = [sum(1 for i in mem if elig_ident[i])
+                         for mem in coarse_stats]
+        fine_id_sup = [sum(1 for i in mem if elig_ident[i])
+                       for mem in fine_stats]
+        coarse_w = _finalize(coarse_w_raw, coarse_id_sup)
+        fine_w = _finalize(fine_w_raw, fine_id_sup)
+        for ci, mem in enumerate(coarse_stats):
+            center, memb, view = _atom_stats([elig[i] for i in mem], mu, g)
+            atoms.append(Atom(
+                atom_id=ci, form=form, level=LEVEL_COARSE, parent_id=ci,
+                center=tuple(float(v) for v in center),
+                member_spread=tuple(float(v) for v in memb),
+                view_spread=tuple(float(v) for v in view),
+                self_disc=0.0, identity_weight=float(coarse_w[ci]),
+                bg_share=0.0, n_support=len(mem)))
+        for fi, mem in enumerate(fine_stats):
+            center, memb, view = _atom_stats([elig[i] for i in mem], mu, g)
+            atoms.append(Atom(
+                atom_id=fi, form=form, level=LEVEL_FINE,
+                parent_id=int(fine_parent[fi]),
+                center=tuple(float(v) for v in center),
+                member_spread=tuple(float(v) for v in memb),
+                view_spread=tuple(float(v) for v in view),
+                self_disc=0.0, identity_weight=float(fine_w[fi]),
+                bg_share=0.0, n_support=len(mem)))
+        atoms_by_form[form] = tuple(atoms)
+    vocab = HierarchicalVocab(
+        basis_version=V3.BASIS_VERSION,
+        global_spread={f: tuple(float(v) for v in global_spread.get(
+            f, (1.0,) * V3.FORM_DIMS[f])) for f in V3.FORM_DIMS},
+        atoms_by_form=atoms_by_form)
+    # soft bg_share (ranking-only): mean assignment over sampled
+    # eligible blocks per level; renormalised per (form, level).
+    bg_updates: Dict[Tuple[str, str, int], float] = {}
+    for form in sorted(V3.FORM_DIMS):
+        blocks = list(blocks_by_form.get(form, ()))
+        carr = list((carried_by_form or {}).get(form, ()))
+        idx = [i for i, b in enumerate(blocks)
+               if _eligible(b, form) and not (carr and carr[i])]
+        if len(idx) > int(subsample_cap):
+            rng = np.random.default_rng(int(seed) + 77)
+            idx = [idx[int(i)] for i in np.sort(
+                rng.choice(len(idx), size=int(subsample_cap),
+                           replace=False))]
+        for level in LEVELS:
+            acc: Dict[int, float] = {}
+            tot = 0.0
+            for i in idx:
+                a = vocab.assign(blocks[i], form, level)
+                for aid, w in a.u:
+                    acc[aid] = acc.get(aid, 0.0) + w
+                    tot += w
+            if tot > 0.0:
+                for aid, w in acc.items():
+                    bg_updates[(form, level, aid)] = float(w / tot)
+    if bg_updates:
+        rebuilt: Dict[str, Tuple[Atom, ...]] = {}
+        for form, atoms in vocab.atoms_by_form.items():
+            rebuilt[form] = tuple(
+                replace(a, bg_share=float(bg_updates.get(
+                    (form, a.level, a.atom_id), 0.0))) for a in atoms)
+        vocab = HierarchicalVocab(basis_version=vocab.basis_version,
+                                  global_spread=dict(vocab.global_spread),
+                                  atoms_by_form=rebuilt)
+    return vocab
+
+
+#: Alias matching the Part 3 entry-point name.
+fit_vocab = fit_hierarchical_vocab
+
+```
+
+### `channels_placemap/placemap_v2_precompute.py:207-207` — const `V2_SHADOW_CONF`
+
+```python
+V2_SHADOW_CONF = 0.01          # SNR confidence half-saturation luminance
+```
+
+### `channels_placemap/placemap_v2_precompute.py:208-208` — const `V2_SNR_ABSTAIN`
+
+```python
+V2_SNR_ABSTAIN = 0.20          # confidence below this abstains chroma
+```
+
+### `channels_placemap/placemap_v2_precompute.py:209-209` — const `V2_VALID_FRAC_MIN`
+
+```python
+V2_VALID_FRAC_MIN = 0.50       # usable-pixel fraction below this abstains
+```
+
+### `channels_placemap/placemap_v2_precompute.py:438-591` — def `_view_precompute`
+
+```python
+def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
+    """[Build F3 / #8 PERF_TRAP] Per-view masked maps, computed ONCE.
+
+    [Part 3] formerly the v2 descriptor's per-view precompute
+    (``_readouts_v2_for`` consumed these slices); the v2 readout is
+    deleted, but the atoms v3 basis + fit scripts consume this helper
+    directly, so its bit-identity contract is pinned by the golden
+    precompute test.  Computes, once on the full frame: masked
+    (normalized-convolution over ``valid``) ``log_lum_s`` at sigma,
+    sigma*2 and sigma*4; log-opponent planes smoothed over
+    ``valid_col``; their gradients; the Di Zenzo tensor components
+    with ``mag`` and the dominant gradient angle ``ang0``; and the
+    raw-gradient pair.
+
+    Masking: dark (log ~ -9.21) pixels are excluded by normalized
+    convolution instead of bleeding across sigma into valid disks.
+    ``valid_col`` (per-channel clip, strict) gates only the chromatic
+    gradients.  [Build Z8a L3] LUMINANCE validity waives the upper
+    clip UNCONDITIONALLY (``g > V2_SHADOW_MIN & g <= 1.0``): clipped
+    highlights are blind for COLOUR but keep their silhouette in
+    BOUNDARY/SURFACE/STRUCTURE -- the 1-px erosion of ``valid_grad``
+    must not erase a clipped-white object against mid-grey clutter.
+    [S2.2-4] ``valid_col`` intersects the SNR mask with the
+    luminance range UNCONDITIONALLY (clipped/shadow chroma is not
+    evidence); the former ``bright_uniform_border`` waiver is
+    removed -- it was never passed True by any caller, and the
+    Z9.5 F22 retention rationale does not survive a clipped-pixel
+    poisoning audit.
+    """
+    from scipy.ndimage import gaussian_filter as _gf
+    from scipy.ndimage import binary_erosion as _erode
+    g = np.nan_to_num(np.asarray(grey, dtype=np.float64),
+                      nan=0.0, posinf=0.0, neginf=0.0)
+    sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
+    rgb_arr = None
+    if rgb is not None:
+        arr = np.asarray(rgb)
+        if arr.ndim == 3 and arr.shape[:2] == g.shape[:2]:
+            rgb_arr = arr
+    valid_col, lin = _snr_valid_mask(g, rgb_arr)
+    # [Build Z8a L3] decouple luminance validity from colour
+    # validity UNCONDITIONALLY: clipped highlights (g at/above
+    # V2_CLIP_MAX) are blind for COLOUR (valid_col stays strict:
+    # chroma of a clipped channel is meaningless) but NOT for
+    # luminance -- BOUNDARY/SURFACE/STRUCTURE keep the silhouette
+    # of a clipped-white object (e.g. the white cat) against
+    # mid-grey clutter.  Previously the upper clip gated `valid`
+    # too unless the whole frame had a bright uniform border, so
+    # clipped objects vanished from every luminance channel.
+    valid = (g > V2_SHADOW_MIN) & (g <= 1.0)
+    valid_col = valid_col & (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX)
+    valid_grad = (_erode(valid, iterations=1, border_value=1)
+                  if valid.size else valid)
+    valid_col_grad = (_erode(valid_col, iterations=1, border_value=1)
+                      if valid_col.size else valid_col)
+
+    def _masked_smooth(vals, mask, sig, fallback):
+        den = _gf(mask.astype(np.float64), sigma=sig)
+        safe = den > 1e-8
+        num = _gf(np.where(mask, vals, 0.0), sigma=sig)
+        return np.where(safe, num / np.maximum(den, 1e-8), fallback)
+
+    log_raw = np.log(np.maximum(g, 0.0) + V2_LOG_EPS)
+    log_lum_s = _masked_smooth(log_raw, valid, sigma, log_raw)
+    m2 = _masked_smooth(log_raw, valid, 2.0 * sigma, log_lum_s)
+    m3 = _masked_smooth(log_raw, valid, 4.0 * sigma, log_lum_s)
+    surface_maps = (np.abs(np.where(valid, log_raw, log_lum_s) - log_lum_s),
+                    np.abs(log_lum_s - m2),
+                    np.abs(m2 - m3))
+    # [Build Z8b L5a] frozen-contract alignment guard: the 3-band
+    # DoG spectrum consumer (figure.py) relies on exactly three
+    # (H, W)-aligned band maps; assert here at the source.
+    assert len(surface_maps) == 3 and all(
+        m.shape == log_raw.shape for m in surface_maps), \
+        "surface_maps contract: 3-band (H, W) alignment"
+    gy_lg, gx_lg = _grad2_full(log_lum_s)
+    gx_lg = np.where(valid_grad, gx_lg, 0.0)
+    gy_lg = np.where(valid_grad, gy_lg, 0.0)
+    eps = V2_LOG_EPS
+    r_ch, g_ch, b_ch = lin[..., 0], lin[..., 1], lin[..., 2]
+    o1 = (np.log(np.maximum(r_ch, 0.0) + eps)
+          - np.log(np.maximum(g_ch, 0.0) + eps))
+    o2 = (np.log(np.maximum(0.5 * (r_ch + g_ch), 0.0) + eps)
+          - np.log(np.maximum(b_ch, 0.0) + eps))
+    o1_s = _masked_smooth(o1, valid_col, sigma, 0.0)
+    o2_s = _masked_smooth(o2, valid_col, sigma, 0.0)
+    #: [Atoms 2.5a-audit] smoothed CIELAB planes, exposed for the v3
+    #: COLOUR form (luminance-normalized Lab opponents).  Purely
+    #: additive: no v2 consumer reads these keys (golden-pinned).
+    #: When no usable rgb was supplied the planes are zeros (the v3
+    #: COLOUR block then abstains via its SNR/validity gates downstream
+    #: only if masks say so; values are simply uninformative).
+    if rgb_arr is not None:
+        #: [S2.2-4/-15] frame-level colour constancy UNIFIED with the
+        #: m70 colour_fields rule over the lin already computed
+        #: above (no second _rgb_to_lab pass): shared uniform-border
+        #: gate over valid_col border pixels only (clipped/shadow
+        #: border pixels cannot poison the estimate), then the
+        #: shared multiplicative linear-light gains.  valid_col
+        #: carries the same _illuminant_valid_mask definition
+        #: (_snr_valid_mask core, ANDed with the grey SNR terms).
+        #: (The former subtractive smoothed-Lab median rule gated
+        #: on mask-filled planes ignoring valid_col and diverged
+        #: from m70 on the same frame.)
+        _L_lab, _A_lab, _B_lab = _lab_from_linear(lin)
+        _uniform, _mL, _mA, _mB = _uniform_border_stats(
+            _L_lab, _A_lab, _B_lab, valid=valid_col)
+        if _uniform:
+            _L_lab, _A_lab, _B_lab = _lab_from_linear(
+                lin * _border_illuminant_gains(lin, valid=valid_col))
+        l_s = _masked_smooth(_L_lab, valid_col, sigma, 0.0)
+        a_s = _masked_smooth(_A_lab, valid_col, sigma, 0.0)
+        b_s = _masked_smooth(_B_lab, valid_col, sigma, 0.0)
+        a_raw = np.where(valid_col, _A_lab, 0.0)
+        b_raw = np.where(valid_col, _B_lab, 0.0)
+    else:
+        l_s = np.zeros_like(log_raw)
+        a_s = np.zeros_like(log_raw)
+        b_s = np.zeros_like(log_raw)
+        a_raw = np.zeros_like(log_raw)
+        b_raw = np.zeros_like(log_raw)
+    gy_o1, gx_o1 = _grad2_full(o1_s)
+    gy_o2, gx_o2 = _grad2_full(o2_s)
+    gx_o1 = np.where(valid_col_grad, gx_o1, 0.0)
+    gy_o1 = np.where(valid_col_grad, gy_o1, 0.0)
+    gx_o2 = np.where(valid_col_grad, gx_o2, 0.0)
+    gy_o2 = np.where(valid_col_grad, gy_o2, 0.0)
+    jxx = gx_lg * gx_lg + gx_o1 * gx_o1 + gx_o2 * gx_o2
+    jyy = gy_lg * gy_lg + gy_o1 * gy_o1 + gy_o2 * gy_o2
+    jxy = gx_lg * gy_lg + gx_o1 * gy_o1 + gx_o2 * gy_o2
+    #: [Commit G2/F33] shared Di Zenzo tail (elementwise identical)
+    _tr_t, disc, _coh_t, ang0 = structure_tensor_stats(jxx, jyy, jxy)
+    lam_max = 0.5 * (jxx + jyy + disc)
+    mag = np.sqrt(np.maximum(lam_max, 0.0))
+    log_struct = np.where(valid, log_raw, log_lum_s)
+    gy_raw, gx_raw = _grad2_full(log_struct)
+    gx_raw = np.where(valid_grad, gx_raw, 0.0)
+    gy_raw = np.where(valid_grad, gy_raw, 0.0)
+    return {
+        "valid": valid, "valid_col": valid_col,
+        "valid_grad": valid_grad, "valid_col_grad": valid_col_grad,
+        "log_raw": log_raw, "log_lum_s": log_lum_s,
+        "gx_lg": gx_lg, "gy_lg": gy_lg,
+        "gx_o1": gx_o1, "gy_o1": gy_o1, "gx_o2": gx_o2, "gy_o2": gy_o2,
+        #: [Atoms Part 1] smoothed log-opponent planes, exposed for
+        #: the v3 basis (matching/atoms).  Purely additive: no v2
+        #: consumer reads these keys (golden-pinned).
+        "o1_s": o1_s, "o2_s": o2_s,
+        "l_s": l_s, "a_s": a_s, "b_s": b_s,
+        "a_raw": a_raw, "b_raw": b_raw,
+        "mag": mag, "ang0": ang0,
+        "gx_raw": gx_raw, "gy_raw": gy_raw,
+        "surface_maps": surface_maps, "sigma": sigma,
+    }
+```
+
+### `similarity_scoring/calibration.py:119-244` — class `LLRCurve`
+
+```python
+class LLRCurve:
+    """A calibrated LLR curve for one (channel, relation)
+    (exported as ``Evidence`` for backward compatibility -- distinct from
+    contracts.Evidence, the per-pair record).
+
+    ``llr[i]`` is the PAVA-monotone, shrinkage-attenuated log p(stat in
+    quantile bin i | same) / p(stat in bin i | cross) computed for EVERY
+    bin (pure tails included); ``support[i]`` = min(distinct same-label,
+    distinct cross-label objects) behind bin i and ``n_same``/``n_cross``
+    the pair counts -- AUDIT ONLY, score() never floors on them.
+    ``chance`` is frozen at 0.0 (zero-signal contract).
+    """
+    channel: str
+    relation: str
+    edges: Tuple[float, ...]
+    llr: Tuple[float, ...]
+    support: Tuple[int, ...]
+    chance: float
+    n_same: Tuple[int, ...] = ()
+    n_cross: Tuple[int, ...] = ()
+    provenance: Dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.chance != 0.0:
+            raise ValueError(
+                "LLRCurve.chance must be frozen at exactly 0.0 "
+                "(zero-signal contract), got %r" % (self.chance,))
+        k = len(self.edges) - 1
+        if k < 1 or len(self.edges) < 2:
+            raise ValueError("LLRCurve needs >= 2 edges, got %r"
+                             % (self.edges,))
+        if len(self.llr) != k or len(self.support) != k:
+            raise ValueError(
+                "LLRCurve llr/support must have len(edges)-1 = %d bins" % k)
+        if any(s < 0 for s in self.support):
+            raise ValueError("support must be non-negative")
+        if not all(math.isfinite(float(x)) for x in self.llr):
+            raise ValueError("llr must be finite")
+        #: [P0-2] the calibrator output is non-decreasing (isotonic)
+        for a, b in zip(self.llr, self.llr[1:]):
+            if b < a - 1e-9:
+                raise ValueError(
+                    "LLRCurve llr must be non-decreasing (PAVA), "
+                    "got %r then %r" % (a, b))
+        ns = tuple(int(x) for x in self.n_same) or (0,) * k
+        nc = tuple(int(x) for x in self.n_cross) or (0,) * k
+        if len(ns) != k or len(nc) != k:
+            raise ValueError("n_same/n_cross must have %d bins" % k)
+        object.__setattr__(self, "n_same", ns)
+        object.__setattr__(self, "n_cross", nc)
+        #: knot midpoints for continuous interpolation at score time
+        mids = tuple(0.5 * (a + b)
+                     for a, b in zip(self.edges, self.edges[1:]))
+        object.__setattr__(self, "_mids", mids)
+
+    def score(self, value: float) -> float:
+        """Calibrated LLR for a raw agreement in [0, 1].
+
+        Continuous midpoint interpolation of the knots -- NO per-bin floor
+        (a hard ``support < MIN_SUPPORT -> 0`` check zeroed 54% of knots,
+        broke monotonicity at score time, and wiped the discriminative
+        pure tails; the zero-signal guarantee is the CURVE-LEVEL guard in
+        ``fit_evidence`` instead).  Non-decreasing because the knots are.
+        """
+        v = float(value)
+        if not math.isfinite(v):
+            return 0.0
+        v = min(1.0, max(0.0, v))
+        k = len(self.llr)
+        mids = self._mids                                  # type: ignore[attr-defined]
+        if k == 1 or v <= mids[0]:
+            return float(self.llr[0])
+        if v >= mids[-1]:
+            return float(self.llr[-1])
+        j = int(np.searchsorted(mids, v, side="right")) - 1
+        j = min(k - 2, max(0, j))
+        lo, hi = mids[j], mids[j + 1]
+        t = (v - lo) / (hi - lo) if hi > lo else 0.0
+        return float(self.llr[j] + t * (self.llr[j + 1] - self.llr[j]))
+
+    def score2(self, value: float) -> Tuple[float, float]:
+        """(llr, clamped raw value) for tie-break-aware ranking.
+
+        [1C.1] ``score`` flat-clamps beyond the end knots, so every
+        raw value in the top region ties at the same LLR.  Ranking
+        consumers (``fit_artifacts.tpr_at_fpr``) break those ties
+        lexicographically on the returned raw value -- exact, with
+        no epsilon perturbation of the calibrated LLR itself (the
+        zero-signal ``channel_llr == 0.0`` contract is preserved)."""
+        v = float(value)
+        cv = min(1.0, max(0.0, v)) if math.isfinite(v) else 0.0
+        return self.score(value), cv
+
+    @property
+    def max_abs(self) -> float:
+        return float(np.max(np.abs(self.llr))) if self.llr else 0.0
+
+    @classmethod
+    def neutral(cls, channel: str, relation: str,
+                provenance: Optional[Mapping[str, str]] = None) -> "LLRCurve":
+        """The zero-signal curve: exact zeros everywhere, chance 0.0."""
+        return cls(channel=channel, relation=relation, edges=EDGES,
+                   llr=(0.0,) * NBINS, support=(0,) * NBINS, chance=0.0,
+                   provenance=dict(provenance or {}))
+
+    def as_dict(self) -> Dict[str, object]:
+        #: [M15] round float-noise out of the serialized knots/edges
+        return {"channel": self.channel, "relation": self.relation,
+                "edges": [round(float(x), 10) for x in self.edges],
+                "llr": [round(float(x), 6) for x in self.llr],
+                "support": [int(x) for x in self.support],
+                "n_same": [int(x) for x in self.n_same],
+                "n_cross": [int(x) for x in self.n_cross],
+                "chance": float(self.chance),
+                "provenance": dict(self.provenance)}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, object]) -> "LLRCurve":
+        return cls(channel=str(d["channel"]), relation=str(d["relation"]),
+                   edges=tuple(float(x) for x in d["edges"]),  # type: ignore
+                   llr=tuple(float(x) for x in d["llr"]),      # type: ignore
+                   support=tuple(int(x) for x in d["support"]),  # type: ignore
+                   n_same=tuple(int(x) for x in d.get("n_same") or ()),
+                   n_cross=tuple(int(x) for x in d.get("n_cross") or ()),
+                   chance=float(d["chance"]),                  # type: ignore
+                   provenance=dict(d.get("provenance") or {}))  # type: ignore
+```
+
+### `similarity_scoring/calibration.py:543-611` — def `fit_combo_weights`
+
+```python
+def fit_combo_weights(llr_matrix: Sequence[Sequence[float]],
+                      labels: Sequence[bool], *,
+                      channels: Sequence[str] = CHANNELS,
+                      ridge: float = 1.0, shrink_k: float = 8.0,
+                      max_iter: int = 100) -> Dict[str, float]:
+    """[Build J / L2] Non-negative combo weights for channel LLRs.
+
+    Ridge-regularized logistic regression ([Build L] bounded L-BFGS-B
+    on the summed NLL, intercept unpenalized) of same-instance on the
+    per-channel LLRs, fitted on
+    FIT pairs only; weights are clipped to [0, COMBO_WEIGHT_MAX] and
+    shrunk toward their own mean (uniform) by ``s = shrink_k /
+    (min(n_same, n_cross) + shrink_k)`` so low-support fits stay near
+    equal weighting.  The ridge is what stops two correlated channels
+    (e.g. BOUNDARY/SURFACE, corr ~0.7 on same-category lookalikes)
+    from double-counting: the penalty prefers splitting one unit of
+    evidence across duplicates over stacking two units.  Zero-signal
+    input (single class, empty, or all-nonpositive fit) returns the
+    uniform model {ch: 1.0}.
+    """
+    chs = tuple(str(c) for c in channels)
+    uniform = {ch: 1.0 for ch in chs}
+    X = np.atleast_2d(np.asarray(llr_matrix, dtype=np.float64))
+    y = np.asarray(labels, dtype=bool)
+    if y.size == 0 or X.ndim != 2 or X.shape[0] != y.size \
+            or X.shape[1] != len(chs) or not np.isfinite(X).all():
+        raise ValueError("llr_matrix shape %r incompatible with %d labels / "
+                         "%d channels" % (X.shape, y.size, len(chs)))
+    n_same = int(y.sum())
+    n_cross = int((~y).sum())
+    if n_same == 0 or n_cross == 0:
+        return dict(uniform)
+    k = len(chs)
+    Xa = np.hstack([X, np.ones((X.shape[0], 1))])
+    yf = y.astype(np.float64)
+    #: [Build L / #4] bounded L-BFGS-B on the SUMMED (not mean) NLL +
+    #: ridge — the same gradient scaling the undamped Newton loop had
+    #: (Xa.T @ (p - y) + ridge*beta), but with box bounds [0, MAX] on
+    #: the channel weights enforced DURING the fit instead of a
+    #: post-fit np.clip that inflated post-clip logits.  The intercept
+    #: stays free.  ``max_iter`` caps the L-BFGS-B iterations.
+    from scipy.optimize import minimize
+
+    def _nll(beta):
+        z = Xa @ beta
+        return float(np.sum(np.logaddexp(0.0, z) - yf * z)
+                     + 0.5 * float(ridge) * np.sum(beta[:k] ** 2))
+
+    def _grad(beta):
+        z = Xa @ beta
+        p = 1.0 / (1.0 + np.exp(-np.clip(z, -60.0, 60.0)))
+        g = Xa.T @ (p - yf)
+        g[:k] += float(ridge) * beta[:k]
+        return g
+
+    res = minimize(_nll, np.zeros(k + 1, dtype=np.float64), jac=_grad,
+                   method="L-BFGS-B",
+                   bounds=[(0.0, COMBO_WEIGHT_MAX)] * k + [(None, None)],
+                   options={"ftol": 1e-12, "gtol": 1e-10,
+                            "maxiter": int(max_iter)})
+    beta = np.asarray(res.x, dtype=np.float64)
+    w = np.clip(beta[:k], 0.0, COMBO_WEIGHT_MAX)
+    if float(w.max()) <= 0.0:
+        return dict(uniform)
+    n_eff = float(min(n_same, n_cross))
+    s = float(shrink_k) / (n_eff + float(shrink_k))
+    w = (1.0 - s) * w + s * float(w.mean())
+    w = np.clip(w, 0.0, COMBO_WEIGHT_MAX)
+    return {ch: float(w[i]) for i, ch in enumerate(chs)}
+```
+
+### `similarity_scoring/calibration.py:251-382` — def `fit_evidence`
+
+```python
+def fit_evidence(values: Sequence[float], labels: Sequence[bool],
+                 objs_a: Sequence[str], objs_b: Sequence[str],
+                 channel: str, relation: str, *,
+                 alpha: Optional[float] = None,
+                 shrink: Optional[float] = None,
+                 max_abs_llr: Optional[float] = None,
+                 root: Optional[Path] = None) -> LLRCurve:
+    """Fit one monotone LLR curve on fit32 values (P0-1 + P0-2).
+
+    CURVE-LEVEL zero-signal guard: no positive pairs, no negative pairs,
+    or < MIN_SUPPORT distinct objects overall -> exact neutral curve.
+    Otherwise quantile bins; EVERY bin (including pure tails) gets a
+    Jeffreys-smoothed log-odds; knots shrink by the bin's total distinct
+    objects and PAVA is weighted by pair counts (n_same + n_cross).
+    ``support`` = min(per-class distinct objects), audit-only.
+
+    [Build K / L2-fix; Part 4] smoothing is the SOLE path: ``alpha``
+    pseudo-count replacing ALPHA, ``shrink`` replacing SHRINK,
+    ``max_abs_llr`` hard bound on |LLR| (applied after PAVA; clipping
+    preserves monotonicity), and one monotone-preserving 3-tap
+    ([0.25, 0.5, 0.25]) smoothing pass over the PAVA knots so a
+    pure-tail jump ramps over neighbouring bins instead of stepping
+    at a single knot.  (The ``smooth_knots`` opt-in is deleted.)
+    """
+    vals = np.asarray(values, dtype=np.float64)
+    labs = np.asarray(labels, dtype=bool)
+    #: [Audit] drop non-finite evidence rows (aligned across vals /
+    #: labs / objs_a / objs_b) BEFORE the empty/single-class guard and
+    #: the length assert, so a NaN/inf pair can neither poison the
+    #: quantile bins nor masquerade as a class by itself.
+    _keep = np.isfinite(vals)
+    if not _keep.all():
+        vals = vals[_keep]
+        labs = labs[_keep]
+        objs_a = [o for o, _k in zip(objs_a, _keep) if _k]
+        objs_b = [o for o, _k in zip(objs_b, _keep) if _k]
+    if vals.size == 0 or not np.any(labs) or not np.any(~labs):
+        return LLRCurve.neutral(channel, relation)
+    assert len(objs_a) == len(objs_b) == vals.size
+    #: [P0-1 curve-level] too few distinct objects overall -> no evidence
+    if len(set(objs_a) | set(objs_b)) < MIN_SUPPORT:
+        return LLRCurve.neutral(channel, relation)
+
+    #: quantile edges on the pooled fit values (deduped, rounded -- M15);
+    #: [Part 2A1] FIT_NBINS levels warped toward 1 for tail resolution
+    _u = np.linspace(0.0, 1.0, FIT_NBINS + 1)
+    _levels = 1.0 - (1.0 - _u) ** 1.5
+    q = np.quantile(vals, _levels)
+    edges = np.unique(np.round(q, 10))
+    if edges.size < 3:
+        return LLRCurve.neutral(channel, relation)
+    k = edges.size - 1
+
+    n_same = np.zeros(k, dtype=np.int64)
+    n_cross = np.zeros(k, dtype=np.int64)
+    sup = np.zeros(k, dtype=np.int64)
+    tot = np.zeros(k, dtype=np.int64)
+    for b in range(k):
+        lo, hi = float(edges[b]), float(edges[b + 1])
+        #: outer bins are open-ended so M15's edge rounding can never drop
+        #: the min/max value out of every bin (counts must sum to n)
+        if k == 1:
+            mask = np.ones(vals.size, dtype=bool)
+        elif b == 0:
+            mask = vals < hi
+        elif b == k - 1:
+            mask = vals >= lo
+        else:
+            mask = (vals >= lo) & (vals < hi)
+        s_idx = np.flatnonzero(mask & labs)
+        c_idx = np.flatnonzero(mask & ~labs)
+        n_same[b] = s_idx.size
+        n_cross[b] = c_idx.size
+        #: [P0-1 audit] distinct objects per class (both endpoints count)
+        s_objs = {objs_a[i] for i in s_idx} | {objs_b[i] for i in s_idx}
+        c_objs = {objs_a[i] for i in c_idx} | {objs_b[i] for i in c_idx}
+        sup[b] = min(len(s_objs), len(c_objs))
+        #: [P0-2] TOTAL distinct objects in the bin -- the shrink weight
+        tot[b] = len(s_objs | c_objs)
+
+    a_s = ALPHA if alpha is None else float(alpha)
+    s_k = SHRINK if shrink is None else float(shrink)
+    if not (math.isfinite(a_s) and a_s > 0.0):
+        raise ValueError("alpha must be finite > 0, got %r" % (alpha,))
+    if not (math.isfinite(s_k) and s_k >= 0.0):
+        raise ValueError("shrink must be finite >= 0, got %r" % (shrink,))
+    cap = None
+    if max_abs_llr is not None:
+        cap = float(max_abs_llr)
+        if not (math.isfinite(cap) and cap >= 0.0):
+            raise ValueError("max_abs_llr must be finite >= 0, got %r"
+                             % (max_abs_llr,))
+    n_s = int(n_same.sum())
+    n_c = int(n_cross.sum())
+    raw = np.zeros(k, dtype=np.float64)
+    w = np.zeros(k, dtype=np.float64)
+    for b in range(k):
+        #: [bugfix] Jeffreys-smoothed log-odds for EVERY bin, pure tails
+        #: included (the old `continue` wiped exactly the most
+        #: discriminative bins and their evidence)
+        raw[b] = (math.log((n_same[b] + a_s) / (n_s + a_s * k))
+                  - math.log((n_cross[b] + a_s) / (n_c + a_s * k)))
+        #: PAVA weight = pair counts: empty/sparse knots never distort
+        #: well-supported neighbours
+        w[b] = float(n_same[b] + n_cross[b])
+    #: [P0-2] shrink by TOTAL bin distinct objects BEFORE the isotonic fit
+    #: (so PAVA's output stays non-decreasing; min(same,cross) here would
+    #: zero every pure-tail bin -- the Phase-B floor bug)
+    shrunk = [raw[b] * (tot[b] / (tot[b] + s_k)) for b in range(k)]
+    llr_list = _pava_non_decreasing(shrunk, w)
+    if len(llr_list) >= 3:  # [Part 4] knot smoothing sole path
+        #: [Build K] 3-tap smoothing of a non-decreasing sequence stays
+        #: non-decreasing (each output difference is a non-negative
+        #: combination of input differences) while spreading a tail
+        #: jump over the neighbouring knots.
+        sm = list(llr_list)
+        sm[0] = 0.75 * llr_list[0] + 0.25 * llr_list[1]
+        sm[-1] = 0.25 * llr_list[-2] + 0.75 * llr_list[-1]
+        for i in range(1, len(llr_list) - 1):
+            sm[i] = (0.25 * llr_list[i - 1] + 0.5 * llr_list[i]
+                     + 0.25 * llr_list[i + 1])
+        llr_list = sm
+    if cap is not None:
+        llr_list = [min(cap, max(-cap, float(x))) for x in llr_list]
+    llr = tuple(float(x) for x in llr_list)
+    return LLRCurve(channel=channel, relation=relation,
+                    edges=tuple(float(x) for x in edges),
+                    llr=llr,
+                    support=tuple(int(x) for x in sup),
+                    n_same=tuple(int(x) for x in n_same),
+                    n_cross=tuple(int(x) for x in n_cross),
+                    chance=0.0)
+```
+
+### `similarity_scoring/retrieval.py:215-247` — def `pre_gate`
+
+```python
+def pre_gate(query_summary: np.ndarray, cand_summaries: np.ndarray,
+             top_m: int = PRE_GATE_TOP_M) -> Tuple[np.ndarray, np.ndarray]:
+    """Rank stored candidates for a query; return (top indices, cohort-
+    normalized scores for ALL candidates).
+
+    Similarity is a COHORT z-scored cosine: per-dim mean/std over the
+    candidate set (the query transforms with the same stats -- no per-view
+    centering of readouts, this is only the retrieval ranking space), then
+    divisively normalized across the cohort.  The z-scoring validated at
+    20+/32 top-3 vs 13/32 raw cosine by suppressing cohort "hubs" (objects
+    whose summaries sit near the global centre).  `top indices` are the
+    survivors (best first, <= top_m); callers must rank gated-out
+    candidates below every survivor.
+    """
+    q = np.asarray(query_summary, dtype=np.float64)
+    C = np.atleast_2d(np.asarray(cand_summaries, dtype=np.float64))
+    if not len(C):
+        return np.zeros(0, dtype=int), np.zeros(0, dtype=np.float64)
+    mu = C.mean(axis=0)
+    sd = C.std(axis=0) + 1e-9
+    #: clip the robust z so near-constant dims (sd ~ 0 across the cohort)
+    #: cannot blow a hairline query deviation into a dominant term
+    Cz = np.clip((C - mu) / sd, -4.0, 4.0)
+    qz = np.clip((q - mu) / sd, -4.0, 4.0)
+    cn = np.linalg.norm(Cz, axis=1) + 1e-12
+    qn = float(np.linalg.norm(qz)) + 1e-12
+    sims = (Cz @ qz) / (cn * qn)
+    normed = divisive_normalize(sims)
+    #: [v2 determinism] quantize the ULP-noise scale and use the candidate
+    #: index as explicit tie-break: identical content gives identical order.
+    order = np.lexsort((np.arange(sims.size), -np.round(sims, 12)))
+    top = np.asarray(order[:max(int(top_m), 0)], dtype=int)
+    return top, normed
+```
+
+### caller `scripts/analyze_2_5b_phaseE.py:1-25` (references `dz2_vector`)
+
+```python
+#!/usr/bin/env python3
+"""[Phase E] 2.5b hardening analysis on the --full artifact:
+
+  * Wilson 95% CIs for TPR@1%FPR (raw distances, production-gated
+    lists) per form x split, plus rec-cluster bootstrap CIs
+    (pairs sharing a positive/negative record are not independent;
+    Wilson alone is anti-conservative -- both reported, bootstrap
+    is the headline).
+  * Abstention breakdown by cause per form x split:
+    block_invalid / achromatic_pair / mask_overlap_lt_min_dims /
+    scored (replicating dz2_vector's gates on the selected form).
+  * BOUNDARY-collapsed d~0 diagnosis: negative/positive distance
+    mass at exactly 0 / <1e-6 / <1e-3, quantiles, and the raw
+    (mean_mag_inner, mean_mag_outer) vectors of near-zero pairs.
+  * sim_cal vs sim_inv parity + dspace behaviour read from the
+    --full report variants (verification, no recomputation).
+
+Reads atoms_mining/atoms_fit_full.{json,report.json} (build via
+build_atoms_fit.py --full after mine_atom_tracks.py).  Writes
+docs/verification/xray_2_5b/phaseE_analysis.json and prints tables.
+tier_agreement is NOT wired (report-only, unchanged).
+
+[Phase 3.3] bootstrap honesty fix.  The legacy "cluster" bootstrap
+resampled POSITIVE recs only, with the 1%-quantile threshold fixed
+at its full-sample value, and rec ids were bare per-stem indices
+```
+
+### caller `scripts/analyze_2_5b_phaseE.py:80-108` (references `dz2_vector`)
+
+```python
+SEED = 20261223
+
+
+def wilson(k, n, z=1.959964):
+    if n == 0:
+        return (None, None)
+    p = k / n
+    den = 1.0 + z * z / n
+    cen = (p + z * z / (2 * n)) / den
+    half = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
+    return (float(max(0.0, cen - half)), float(min(1.0, cen + half)))
+
+
+def classify_abstain(artifact, form, fa, fb):
+    """Replicate dz2_vector gates for the selected form's blocks."""
+    blk_a = fa.get(form) if hasattr(fa, "get") else None
+    blk_b = fb.get(form) if hasattr(fb, "get") else None
+    if blk_a is None or blk_b is None:
+        return "block_missing"
+    if not (blk_a.valid and blk_b.valid):
+        return "block_invalid"
+    if (blk_a.chroma_mean < V3.COLOUR_CHROMA_FLOOR
+            and blk_b.chroma_mean < V3.COLOUR_CHROMA_FLOOR):
+        return "achromatic_pair"
+    both = sum(1 for x, y in zip(blk_a.valid_mask, blk_b.valid_mask)
+               if x and y)
+    if both < int(V3.MIN_DIMS[form]):
+        return "mask_overlap_lt_min_dims"
+    return "scored"
+```
+
+### caller `scripts/analyze_2_5b_phaseE.py:118-146` (references `tpr_at_fpr`)
+
+```python
+
+
+def _boot_ci(boots):
+    if not boots:
+        return None
+    return [float(np.quantile(boots, 0.025)),
+            float(np.quantile(boots, 0.975))]
+
+
+def _draw_counts(rng, n):
+    return np.bincount(rng.integers(0, n, size=n), minlength=n)
+
+
+def exact_budget_stats(pos, neg, fpr=0.01):
+    """Production tpr_at_fpr semantics in distance space: largest
+    threshold with FP <= fpr * n_neg (strict <), returned as
+    (thr, tpr, fpr_actual, fp_budget).  At small n_neg the budget
+    is 0 FP -- the interpolated-quantile rule silently admits
+    1 FP instead (FPR 0.0303 at n_neg=33)."""
+    pos = np.asarray(pos, float)
+    neg = np.asarray(neg, float)
+    max_fp = int(fpr * len(neg))
+    thr = float(np.sort(neg)[max_fp])
+    return (thr, float((pos < thr).mean()),
+            float((neg < thr).mean()), int(max_fp))
+
+
+def boot_tpr_option_a(pos, pos_rec, thr, rng, n_boot=1000):
+    """[Phase 3.3 Option A, legacy] resample POSITIVE rec-clusters
+```
+
+### caller `scripts/bench_atoms_latency.py:79-107` (references `detect_by_tier`)
+
+```python
+    n_anchors = n_pairs = n_scored = 0
+    prev = None  # tier radius -> list of (xy, forms)
+    used = 0
+    try:
+        while used < int(n_frames):
+            ok, frame_bgr = cap.read()
+            if not ok:
+                break
+            used += 1
+            frame = _resize_short(frame_bgr, short_side)
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            grey_u8 = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+            t0 = time.perf_counter()
+            by_tier = detector.detect_by_tier(grey_u8)
+            t_detect.append((time.perf_counter() - t0) * 1e3)
+
+            radii = sorted(by_tier, reverse=True)
+            cur = {}
+            for r in radii:
+                grey_sm = smoothed_grey_grad(rgb, r)[0]
+                ms = V3.MultiScaleV3(grey_sm, rgb)
+                lst = []
+                for det in by_tier[r][: int(anchors_per_tier)]:
+                    lst.append(((det.x, det.y), ms.forms((det.x, det.y), r)))
+                cur[float(r)] = lst
+            t_extract.append((time.perf_counter() - t0) * 1e3
+                             - t_detect[-1])
+            n_anchors += sum(len(v) for v in cur.values())
+```
+
+### caller `scripts/bench_atoms_latency.py:125-153` (references `MODE_COARSE`)
+
+```python
+                    if not prev_list or made >= int(max_pairs):
+                        continue
+                    parr = np.array([xy for xy, _f in prev_list])
+                    for xy, forms in lst:
+                        if made >= int(max_pairs):
+                            break
+                        d = np.hypot(parr[:, 0] - xy[0], parr[:, 1] - xy[1])
+                        j = int(np.argmin(d))
+                        if float(d[j]) > 2.0 * r:
+                            continue
+                        made += 1
+                        n_pairs += 1
+                        for ch in CHANNELS:
+                            res = metric.compare(
+                                ch, prev_list[j][1], forms, ME.MODE_COARSE)
+                            if res is not None and res.llr is not None:
+                                scored_here += 1
+            t_compare.append((time.perf_counter() - t0) * 1e3)
+            n_scored += scored_here
+            prev = cur
+    finally:
+        cap.release()
+
+    def per(xs, denom):
+        return round(float(statistics.mean(xs)) / denom, 4) \
+            if xs and denom else None
+
+    total = [(a + b + c) for a, b, c in
+             zip(t_extract, t_assign, t_compare)]
+```
+
+### caller `scripts/bench_atoms_latency.py:170-198` (references `AtomsFit`)
+
+```python
+                         <= TARGETS_MS.get(int(short_side), float("inf"))),
+    }
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--video", default="cat1.mov")
+    ap.add_argument("--fit", default="atoms_mining/atoms_fit_full.json")
+    ap.add_argument("--frames", type=int, default=10)
+    ap.add_argument("--anchors-per-tier", type=int, default=60)
+    ap.add_argument("--max-pairs-per-frame", type=int, default=200)
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args(argv)
+
+    fit = FA.AtomsFit.load(args.fit)
+    vocab = VO.HierarchicalVocab.from_dict(fit.vocab) if fit.vocab else None
+    metric = ME.MixtureMetric(fit, vocab=vocab)
+    report = {
+        "video": args.video, "fit": args.fit,
+        "basis_version": fit.basis_version,
+        "cpu": platform.processor() or _cpu_name(),
+        "cpu_count": os.cpu_count(),
+        "opencv_threads": 1,
+        "anchors_per_tier_cap": int(args.anchors_per_tier),
+        "sizes": {},
+    }
+    for short_side in (128, 512):
+        report["sizes"][str(short_side)] = bench_size(
+            args.video, fit, vocab, metric, short_side, args.frames,
+```
+
+### caller `scripts/build_atoms_fit.py:1-21` (references `assign_splits`)
+
+```python
+#!/usr/bin/env python3
+"""Build frozen Learned Atoms FIT artifacts (Part 2.5a raw mode).
+
+Reads mined pair JSONL from ``scripts/mine_atom_tracks.py`` plus the
+source videos, extracts v3 forms at every pair endpoint, and fits
+pair endpoint, and fits - on the FIT split ONLY (instance_group
+disjoint splits via ``tracks.assign_splits``, fail-closed hygiene):
+
+* per-form ``global_mean`` / ``global_spread`` over FIT blocks
+  (unlabelled FIT sessions contribute globals/view-spread only),
+* per-form kernel temperatures ``T_dim`` + ``READOUT_TEMPERATURE_V3``
+  (label-free bisections on FIT negatives),
+* per-form raw LLR curves ``L_c^raw`` over the bounded-kernel
+  distance (abstain < 200 pos + 200 neg).
+
+Negatives are deterministic within-session mismatches: for each
+positive pair, one endpoint-matched other point (same frame pair +
+radius tier, spatially > 2.5 radii away), seeded RNG.  Objects for
+calibration support are ``session:point_id``.
+
+[Part 3] Arm A (the placemap v2 calibration comparison,
+```
+
+### caller `scripts/build_atoms_fit.py:71-99` (references `PairRecord`)
+
+```python
+VOCAB_FINE_PER_COARSE = 6
+VOCAB_SUBSAMPLE_CAP = 6000
+OOF_MAX_RECORDS_PER_FOLD = 20000
+
+
+# ------------------------------------------------------------------ io
+def _load_pairs(mining_dir: str, stem: str) -> List[dict]:
+    path = os.path.join(mining_dir, "%s_pairs.jsonl" % stem)
+    if not os.path.exists(path):
+        raise SystemExit("pairs file not found: %s" % path)
+    with open(path) as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def _pair_records(recs: List[dict]) -> List[tracks.PairRecord]:
+    out = []
+    for r in recs:
+        d = dict(r)
+        d["channels"] = tuple(d.get("channels") or ())
+        out.append(tracks.PairRecord(**d))
+    return out
+
+
+# --------------------------------------------------------------- negatives
+def _make_negatives(recs: List[dict], rng: np.random.Generator
+                    ) -> Dict[int, int]:
+    """positive index -> negative partner index (deterministic).
+
+    Partner: another positive in the same (frame_a, frame_b, radius)
+```
+
+### caller `scripts/build_atoms_fit.py:177-205` (references `extract_forms`)
+
+```python
+                break
+            frame_idx += 1
+            pts = wanted.pop(frame_idx, None)
+            if pts is None:
+                continue
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            by_radius: Dict[float, List[Tuple[float, float]]] = {}
+            for (x, y, rad) in pts:
+                by_radius.setdefault(rad, []).append((x, y))
+            for rad, xy_list in by_radius.items():
+                grey, _s, _x, _y, _gm = smoothed_grey_grad(
+                    rgb, rad)
+                pre = _view_precompute(grey, rgb, rad)
+                for (x, y) in xy_list:
+                    forms = V3.extract_forms(pre, (x, y), rad)
+                    key = data.key(frame_idx, x, y, rad)
+
+                    data.endpoints[key] = (forms,)
+    finally:
+        cap.release()
+    missing = sorted(wanted)
+    if missing:
+        raise SystemExit("video %r ended before frames %s"
+                         % (video_path, missing[:5]))
+    if _cache_file:
+        import pickle as _pickle
+        os.makedirs(cache_dir, exist_ok=True)
+        with open(_cache_file, "wb") as _fh:
+            _pickle.dump(data.endpoints, _fh)
+```
+
+### caller `scripts/diag_atoms_curves.py:1-17` (references `sim_cal`)
+
+```python
+#!/usr/bin/env python3
+"""[Part 2.5b diagnostic (a)] Curve-variant comparison on ONE mined
+corpus.  Variants: sim_cal (current) vs d-space (-d/T) vs sim_inv
+(exp(-d/T)).  Per form x split (dev/test) prints raw TPR@1%FPR
+(score-only on -d/T), post-curve score-only, post-curve tie-broken
+(production score2 semantics), coverage.  FIT split only for curves;
+globals/temps mirror build_atoms_fit.build() exactly.
+"""
+import sys, os, math
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO = os.path.dirname(_HERE)
+sys.path.insert(0, _REPO)
+sys.path.insert(0, _HERE)
+
+import numpy as np
+import build_atoms_fit as BAF
+import learned_atoms.fit_artifacts as FA
+```
+
+### caller `scripts/diag_atoms_curves.py:25-53` (references `select_form`)
+
+```python
+    dz_pos = {f: [] for f in FA.FORMS}
+    dz_neg = {f: [] for f in FA.FORMS}
+    o_pos = {f: [] for f in FA.FORMS}
+    o_neg = {f: [] for f in FA.FORMS}
+    tot = {f: [0, 0] for f in FA.FORMS}
+    for stem in stems:
+        if split_map[stem] != split:
+            continue
+        recs, data = sessions[stem]
+        for i, r in enumerate(recs):
+            if not r.get('use_for_identity'):
+                continue
+            for ch in (r.get('channels') or ()):
+                fa, fb = BAF._endpoints_of(data, r, None, recs)
+                form = FA.select_form(ch, fa, fb)
+                z = FA.dz2_vector(fa[form], fb[form], spread[form],
+                                  V3.MIN_DIMS[form])
+                tot[form][0] += 1
+                dz_pos[form].append(z)
+                o_pos[form].append((BAF._obj(stem, r['point_id']),
+                                    BAF._obj(stem, r['point_id'])))
+                j = negs[stem].get(i)
+                if j is not None:
+                    fa2, fb2 = BAF._endpoints_of(data, r, j, recs)
+                    form2 = FA.select_form(ch, fa2, fb2)
+                    z2 = FA.dz2_vector(fa2[form2], fb2[form2],
+                                       spread[form2], V3.MIN_DIMS[form2])
+                    tot[form2][1] += 1
+                    dz_neg[form2].append(z2)
+```
+
+### caller `scripts/diag_atoms_curves.py:54-82` (references `sim_inv`)
+
+```python
+                    o_neg[form2].append(
+                        (BAF._obj(stem, r['point_id']),
+                         BAF._obj(stem, recs[j]['point_id'])))
+                else:
+                    dz_neg[form].append(None)
+                    o_neg[form].append((BAF._obj(stem, r['point_id']),
+                                        BAF._obj(stem, r['point_id'])))
+    return dz_pos, dz_neg, o_pos, o_neg, tot
+
+
+def _xforms(T):
+    return {
+        'sim_cal': lambda d: FA.sim_cal(d, T),
+        'dspace': lambda d: -float(d) / T,
+        'sim_inv': lambda d: FA.sim_inv(d, T),
+    }
+
+
+def _fit_variant(form, d_pos, o_pos, d_neg, o_neg, xf):
+    vp = [(xf(d), o) for d, o in zip(d_pos, o_pos)
+          if d is not None and math.isfinite(float(d))]
+    vn = [(xf(d), o) for d, o in zip(d_neg, o_neg)
+          if d is not None and math.isfinite(float(d))]
+    if len(vp) < FA.MIN_PAIRS_PER_CURVE or len(vn) < FA.MIN_PAIRS_PER_CURVE:
+        return None
+    curve = fit_evidence([v for v, _ in vp + vn],
+                         [True] * len(vp) + [False] * len(vn),
+                         [o for _, o in vp + vn], [o for _, o in vp + vn],
+                         form, FA.RELATION_RAW)
+```
+
+### caller `scripts/make_xray_2_5b.py:25-53` (references `AtomsFit`)
+
+```python
+spec.loader.exec_module(BAF)
+import learned_atoms.fit_artifacts as FA
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
+MINING = ROOT / "atoms_mining"
+OUT = ROOT / "docs" / "verification" / "xray_2_5b"
+OUT.mkdir(parents=True, exist_ok=True)
+VIDEOS = {"cat1": ROOT / "cat1.mov", "cat3": ROOT / "cat3.mov",
+          "cat5": ROOT / "cat5.mov", "white": Path("/tmp/white.mp4")}
+SPLIT_MAP = {"cat3": "fit", "cat1": "fit", "cat5": "dev", "white": "test"}
+CACHE = "/tmp/atoms_endpoints_cache"
+
+artifact = FA.AtomsFit.load(str(MINING / "atoms_fit_full.json"))
+report = json.loads((MINING / "atoms_fit_full.report.json").read_text())
+assert report["split_map"] == SPLIT_MAP, report["split_map"]
+
+stems = sorted(VIDEOS)
+rng = np.random.default_rng(20261223)
+sessions, negs = {}, {}
+for stem in stems:
+    recs = BAF._load_pairs(str(MINING), stem)
+    negs[stem] = BAF._make_negatives(recs, rng)
+    sessions[stem] = (recs, BAF._extract_session(str(VIDEOS[stem]), recs,
+                                                 cache_dir=CACHE))
+print("sessions extracted (cache-warm expected)", file=sys.stderr)
+
+lists = {}
+```
+
+### caller `scripts/make_xray_2_5b.py:67-95` (references `FORMS`)
+
+```python
+                form, d = artifact.form_distance(
+                    ch, *BAF._endpoints_of(data, r, None, recs))
+                if d is not None and artifact.curves_raw.get(form):
+                    detail.setdefault((form, split), []).append(
+                        (stem, i, None, float(d), 1))
+                j = negs[stem].get(i)
+                if j is not None:
+                    form2, d2 = artifact.form_distance(
+                        ch, *BAF._endpoints_of(data, r, j, recs))
+                    if d2 is not None and artifact.curves_raw.get(form2):
+                        detail.setdefault((form2, split), []).append(
+                            (stem, i, j, float(d2), 0))
+print("detail lists built", file=sys.stderr)
+
+FORMS = list(FA.FORMS)
+
+# ---- 1. raw distance histograms -------------------------------------
+fig, axes = plt.subplots(2, 3, figsize=(15, 8))
+for ax, f in zip(axes.ravel(), FORMS):
+    for split, ls in (("dev", "-"), ("test", "--")):
+        (dp, dn), _ = lists[split][0][f], lists[split][1]
+        if dp:
+            ax.hist(dp, bins=60, alpha=0.45, density=True, ls=ls,
+                    color="tab:blue", label="%s pos" % split)
+        if dn:
+            ax.hist(dn, bins=60, alpha=0.45, density=True, ls=ls,
+                    color="tab:orange", label="%s neg" % split)
+    ax.set_title("%s  raw d (verdict %s)" % (f, report["verdicts"][f]))
+    ax.set_xlabel("raw distance d"); ax.set_ylabel("density")
+```
+
+### caller `scripts/make_xray_2_5b.py:119-147` (references `sim_cal`)
+
+```python
+                       0, len(centers) - 1)
+        idxn = np.clip(np.searchsorted(edges, sn, side="right") - 1,
+                       0, len(centers) - 1)
+        emp, ctr = [], []
+        for b in range(len(centers)):
+            npb = int((idxp == b).sum()); nnb = int((idxn == b).sum())
+            if npb + nnb >= 10:
+                emp.append(np.log((npb + 0.5) / (len(dp) + 0.5))
+                           - np.log((nnb + 0.5) / (len(dn) + 0.5)))
+                ctr.append(centers[b])
+        ax.plot(ctr, emp, "o", ms=4, color="tab:red",
+                label="empirical LLR (dev+test pooled)")
+    ax.axhline(0, color="k", lw=0.8)
+    ax.set_title("%s LLR calibration" % f)
+    ax.set_xlabel("sim_cal bin"); ax.set_ylabel("LLR")
+    ax.legend(fontsize=7)
+fig.suptitle("Part 2.5b: fitted LLR curve vs empirical held-out LLR")
+fig.tight_layout(); fig.savefig(OUT / "llr_calibration.png", dpi=110)
+plt.close(fig)
+
+# ---- 3. ROC + coverage ------------------------------------------------
+def roc(pos, neg):
+    order = np.argsort(-np.concatenate([pos, neg]))
+    y = np.concatenate([np.ones(len(pos)), np.zeros(len(neg))])[order]
+    tp = np.cumsum(y == 1) / max(len(pos), 1)
+    fp = np.cumsum(y == 0) / max(len(neg), 1)
+    return np.concatenate([[0], fp]), np.concatenate([[0], tp])
+
+fig, axes = plt.subplots(2, 3, figsize=(15, 8))
+```
+
+### caller `scripts/mine_atom_tracks.py:1-23` (references `SessionBuilder`)
+
+```python
+#!/usr/bin/env python3
+"""Mine LK track pairs for Percept6 Learned Atoms (Part 2).
+
+The ONLY place cv2 (PyrLK) is used - strictly scripts-only,
+single-threaded for determinism.  Detector + all schema/pairing
+rules live in ``matching/atoms/`` (pure NumPy/SciPy); this script
+is glue: decode frames, step LK chains frame-to-frame, and at
+each keyframe hand detections + LK endpoints + patch photometric
+deltas to ``tracks.SessionBuilder``.  Zero masks (enforced by the
+library, fail-closed).
+
+Usage:
+    python scripts/mine_atom_tracks.py cat1.mov cat3.mov cat5.mov \
+        --out atoms_mining --max-frames 300
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from typing import Dict
+
+```
+
+### caller `scripts/mine_atom_tracks.py:86-114` (references `fit_affine_ls`)
+
+```python
+    raises BOTH medians, so the min stays sensitive to real
+    photometric change while suppressing motion artifacts.
+
+    MEDIAN, not mean: exposure/blur shifts move the whole disk,
+    while a few-px endpoint error on high-frequency texture moves
+    only edge pixels - the median responds to the former and is
+    robust to the latter.  Shadow pixels (grey <= 0.01 in either
+    frame) are excluded so log-noise in the dark cannot masquerade
+    as photometric change."""
+    h, w = log_a.shape
+    out: Dict[int, float] = {}
+    pids_all = [p for p in incoming if p in anchor_pos]
+    if len(pids_all) >= 3:
+        try:
+            A = tracks.fit_affine_ls(
+                np.array([anchor_pos[p] for p in pids_all],
+                         dtype=np.float64),
+                np.array([(incoming[p][0], incoming[p][1])
+                          for p in pids_all], dtype=np.float64))
+            log_bw = cv2.warpAffine(
+                log_b, A.astype(np.float64), (w, h),
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                borderMode=cv2.BORDER_REPLICATE)
+            grey_bw = cv2.warpAffine(
+                grey_b, A.astype(np.float64), (w, h),
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                borderMode=cv2.BORDER_REPLICATE)
+        except Exception:
+            log_bw, grey_bw = log_b, grey_b
+```
+
 ### caller `scripts/mine_atom_tracks.py:225-253` (references `SessionBuilder`)
 
 ```python
@@ -31,89 +1874,3 @@ def mine_video(path: str, *, gap: int = 8, stride: int = 1,
     frame_idx = -1
     proc_idx = -1
 ```
-
-## Pin tests (index only — bodies live in tests/)
-
-- `tests/dense_harness.py`: (helpers)
-- `tests/test_atoms_part1.py`: `test_axial_contrast_independent_of_polarity`, `test_boundary_aligned_to_patch_ang0_invariance`, `test_boundary_chroma_share_isoluminant`, `test_boundary_collapsed_raw_mag_nonconstant`, `test_colour_centre_surround_dims`, `test_empty_disk_no_fabrication`, `test_flat_colour_valid`, `test_form_contracts_and_radii`, `test_golden_precompute_bit_identity`, `test_isoluminant_boundary_valid`, `test_layout_ax_sector_centered_on_ridge`, `test_layout_logcontrast_and_polarity_dims`, `test_layout_separates_junctions`, `test_polar_smooth_cached_per_precompute`, `test_surface_band_ratios_present_and_gated`, `test_tier_agreement_blocks`, `test_two_sided_form_selection`, `test_valid_mask_partial_clipping`, `test_zero_cv2_in_atoms_package`
-- `tests/test_atoms_part2.py`: `test_assign_splits_group_isolation_and_smoke`, `test_assign_splits_stable_under_group_addition`, `test_builder_rejects_unknown_pid_and_frame_reuse`, `test_carried_chains_excluded_from_consensus_voting`, `test_carried_excluded_from_support_and_pairs`, `test_clean_local_deformation_fires_geometric`, `test_detector_flat_image_grid_only`, `test_detector_rejects_3d_grey`, `test_detector_tiers_structure_determinism`, `test_fail_closed_mask_rejection`, `test_fit_affine_ls_matches_lstsq`, `test_flat_grid_chain_retires_after_bad_streak`, `test_grid_cell_corner_endpoint_claims_node_no_duplicate`, `test_grid_chain_keeps_lk_endpoint_not_lattice_node`, `test_high_fb_chains_excluded_from_consensus_voting`, `test_independent_affine_compensation_rejects_drift`, `test_interior_grid_pairs_via_global_consensus`, `test_isolated_point_gets_no_local_consensus`, `test_kf_err_evaluated_at_emitted_point`, `test_nonrigid_deformation_is_geometric`, `test_pan_jitter_08px_no_geometric_pairs`, `test_photometric_positives_colour_surface_only`, `test_pooled_noise_sigma_ignores_deformed_fits`, `test_redetect_requires_matching_kind`, `test_same_radius_matching_only`, `test_trackrow_schema_fields_exact`, `test_translated_clip_consecutive_noncarried_grid_rows`, `test_unlabelled_session_isolation`, `test_yield_reporting`, `test_zero_pairs_identical_frames_50`, `test_zero_pairs_pure_pan`
-- `tests/test_atoms_part2_5a.py`: `test_artifact_roundtrip_and_guards`, `test_blob_layout_abstains_low_coherence`, `test_boundary_collapsed_survives_partial_occlusion`, `test_compute_globals_mean_spread_and_floor`, `test_fit_form_curve_gate_and_neutral_abstain`, `test_fit_kernel_temperature_bisection`, `test_fit_temperature_bisection`, `test_flat_patch_colour_pair_level_abstain`, `test_invariance_gate_exposure_and_rotation`, `test_old_artifact_schema_raises`, `test_raw_distance_mask_overlap_and_value`, `test_split_isolation_and_unlabelled_guards`, `test_textured_patch_layout_valid_small_radius`
-- `tests/test_atoms_part2_5b.py`: `test_endpoint_cache_equivalence`, `test_full_mode_hygiene_fail_closed`, `test_full_mode_report_structure`, `test_variant_transforms_monotone_and_bounded`
-- `tests/test_atoms_part3.py`: `test_1_continuity_at_threshold`, `test_2_mask_and_abstention_invariants`, `test_3_low_self_disc_wide_atom`, `test_4_coarse_parent_fallback`, `test_5_wide_atom_typical_member`, `test_6_monotonicity_and_nan_safety`, `test_crossfit_two_groups_and_c0_underpowered_label`, `test_instance_group_oof_isolation`, `test_mask_kwargs_rejected_and_basis_hard_reject`, `test_two_sided_form_selection`, `test_vocab_and_fit_roundtrip`, `test_vocab_fit_constraints_and_carried_exclusion`, `test_zero_cv2_in_atoms_package`
-- `tests/test_atoms_stage0_live.py`: `test_basis_version_live_v7`, `test_form_dims_live`, `test_min_dims_live`, `test_no_cv2_in_package`, `test_package_disabled_by_default`, `test_radii_live`, `test_structure_deliberately_absent`, `test_tier_agreement_exists_report_only`
-- `tests/test_build_a1_contracts.py`: `test_absent_is_not_clamped_to_zero_in_texture_contrast`, `test_build_graph_mints_nodes_without_binder_edges`, `test_carrier_to_tangent_matches_gabor_bar_axis`, `test_contour_peak_slot_order_and_endpoint_clamping`, `test_curve_complex_template_hits_skip_absent_sequence_slots`, `test_junction_lens_absent_gaps_are_sentinel_and_none`, `test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize`, `test_population_distance_soft_bumps_are_not_uniform_for_small_axes`, `test_signed_curvature_sequence_on_circle_arc_recovers_one_over_radius`, `test_unknown_sentinel_does_not_collide_with_edge_containment_side_keys`, `test_wrapped_bin_distance_wraps_before_min`
-- `tests/test_build_atoms_fit_smoke.py`: `test_build_atoms_fit_two_clip_smoke`, `test_make_negatives_restored_assignment`
-- `tests/test_build_c1_real_stability.py`: `test_graph_flags_reads_junction_sidecar_within_support`, `test_real_128_place_stability_and_scale_normalized_drift`, `test_real_scene_t_and_vertex_junction_signals`, `test_vertex_detector_emits_y_l_and_arrow_subtypes`
-- `tests/test_build_f2_v2_invariants.py`: `test_border_gate_is_one_shared_cielab_rule`, `test_border_illuminant_beats_grey_world_and_clutter_abstains`, `test_border_illuminant_does_not_rescale_global_peak`, `test_pava_coverage_and_dustbin_llr_hooks`, `test_pc_motif_llr_is_real_same_vs_diff_fit_evidence`, `test_vote_mode_default_per_channel_and_vote_conflict`
-- `tests/test_build_f3_audit_fixes.py`: `test_bent_beam_arc_not_beaten_by_s_bend`, `test_border_illuminant_abstains_on_black_border`, `test_bundle3d_accepts_v1_rejects_v2`, `test_color_constancy_linear_light_and_scale_unified`, `test_dense_field_luminance_orientation_is_chroma_free`, `test_extra_agreement_allowlist`, `test_f3b_proposal_matrix_ignores_masked_colour`, `test_f3b_vote_conflict_denominator_excludes_removed_colour`, `test_field_cache_key_uses_all_triple_components`, `test_motif_similarity_v1_and_fails_loud_on_mixed`, `test_pc_eval_motif_llr_symmetric_pairing`, `test_pc_eval_vote_conflict_raw_and_cache_keys`, `test_rgb_to_lab_scale_normalisation_is_unified`, `test_sample_lab_masks_invalid_pixels`, `test_selective_clip_thresholds_are_linear`, `test_surface_activity_is_pure_log_difference_no_floor`, `test_texture_barrier_absolute_floor`, `test_view_precompute_equivalence_and_speed`, `test_w_cross_has_no_w_th_factor`
-- `tests/test_build_g_warp_orbit.py`: `test_binder_module_is_deleted_and_unimported`, `test_bounded_local_warp_deleted`, `test_build_graph_mints_without_binder_edges`, `test_folded_attribute_never_claims_a_position`, `test_match_pair_orbit_wiring_and_graceful_abstention`, `test_orbit_depth_abstains_on_degenerate_view_change`, `test_orbit_depth_abstains_on_rigidity_violation`, `test_orbit_depth_recovers_depth_on_v1`
-- `tests/test_build_h.py`: `test_border_illuminant_applies_no_post_gain_clip`, `test_junction_grid_matches_bruteforce_including_borders`, `test_pose_known_invalid_views_fail_loudly_and_off_by_default`, `test_pose_known_orbit_still_abstains_on_degenerate_views`, `test_pose_known_restricts_candidates_upstream`, `test_query_weighting_prevents_corrupted_channel_dilution`
-- `tests/test_build_i.py`: `test_bag_score_anchor_permutation_purity`, `test_canonical_frame_fusion_no_mixed_frames_overlap_inflation`, `test_chained_covariance_rotation_and_offdiagonals`, `test_depth_sign_resolved_by_depth_order_not_point_count`, `test_image_level_patch_permutation_bag_high_3d_rejects`, `test_orthographic_pose_det_plus_one_and_floors`, `test_place_bundle3d_separate_slots_and_summary`, `test_pose_known_llr_profile_no_out_of_band_leak`, `test_query_weights_agreement_scaled_all_collapse_abstains`, `test_query_weights_agreement_scaled_suppresses_babbling_channel`, `test_rigidity_split_hinged_two_part_splits`, `test_rigidity_split_rigid_object_no_split`, `test_verifier_rejects_descriptor_scrambled_correspondences`, `test_visibility_conditioned_dustbin_both_modes`
-- `tests/test_build_k.py`: `test_l3_mean_one_normalization_and_differentiation`, `test_l3_saturation_guard_and_counts_audit`, `test_l4_nonstacking_invariant_k3_modes`, `test_l4_reliability_only_and_smoothed_agreement`, `test_multiview_pool_parity_constants`, `test_smoothed_llr_monotone_bounded_and_ramped`, `test_smoothed_llr_zero_signal_neutral_and_legacy_default`
-- `tests/test_build_m.py`: `test_camera_pose_validation`, `test_co3d_loader_dicts_and_gz`, `test_colmap_loader`, `test_end_to_end_synthetic_scene`, `test_filter_candidates_equivalence`, `test_frame_graph_band_and_determinism`, `test_fusion_gated_ranking_direction`, `test_fusion_helper_contract`, `test_hygiene_invariants`, `test_match_pair_pose_known_camera_pose_gate`, `test_normalize_scale_invariance`, `test_orbit_depth_equivalence_and_arbitrary_pose`, `test_resolve_camera_rejects_bad_inputs`, `test_tag_pose_equivalence_bundle3d`
-- `tests/test_build_o.py`: `test_adapter_fit_view_pose_rotated_target`, `test_adapter_load_places_wires_geoms`, `test_chromatic_edge_opponent_signal_present`, `test_cohort_matrix_none_becomes_nan_rows_kept`, `test_colmap_txt_comments_blanks_nonmonotonic`, `test_colmap_txt_malformed_raises`, `test_fuse_chained_points_fallbacks`, `test_fuse_chained_points_information_form`, `test_mutual_feat_displacement_cap_rejects_far_identical`, `test_near_coherence_windowed_luminance`, `test_pooled_tensor_not_gated_by_flat_anchor_pixel`, `test_region_degenerate_fallback_keeps_matching_alive`, `test_region_mask_keeps_all_pairs_inside_disk`, `test_shading_continuity_abstains_on_zero_coherence`, `test_surface_edges_never_abstain`, `test_surface_step_floors_pinned_v1_only`, `test_tanh_enrollment_bounds_ordering_mean_one`, `test_tanh_enrollment_extreme_negative_gap_floored`, `test_verify3d_affine_tilt_candidates`, `test_verify3d_correct_and_empty_edges_never_reject`, `test_verify3d_gross_depth_inversion_rejected`, `test_view_precompute_surface_maps_masked_at_clipped_pixels`
-- `tests/test_build_q.py`: `test_deformgraph_all_edges_cut_and_add_after_tear`, `test_deformgraph_single_node_and_no_edges`, `test_eth80_sequential_residual_cached`, `test_fg_mask_kwarg_rejected`, `test_fit_pose_empty_input_safe`, `test_fit_pose_lam_clamp_terminates`, `test_fit_pose_rank_deficient_subset_safe`, `test_fit_pose_singular_whitener_safe`, `test_high_parallax_180_novel_bin_still_reaches_l5`, `test_ortho_from_pose_convention`, `test_partgraph_permutation_null_below_true`, `test_repeated_rejections_trigger_reinit_and_clear_evidence`, `test_require_frame_contract_direct`, `test_runner_depth_frame_mismatch_no_crash`, `test_runner_ego_unobservable_abstains`, `test_runner_reinit_archives_evidence_and_clears_tracks`, `test_runner_static_inplane_no_l5_spam`, `test_scorer_non_stacking`, `test_seam_test_rank_deficient_subsets_safe`, `test_synthetic_sequential_deform_residual`, `test_tracked_map_geom_reuse_guard`, `test_trackidmap_inherit_and_reset`, `test_verify_anchor_allow3d_enforced`, `test_viewbins_ref_dist_zero_is_not_missing`
-- `tests/test_build_s.py`: `test_affine_scale_none_tilted_plane`, `test_drift_uses_anchor_predicted_residuals`, `test_estimator_recovers_twin_depth_order`, `test_fuse_chained_points_drops_sentinel_and_validates`, `test_global_scale_regions_independent`, `test_keyframe_track_id_snapshot`, `test_partgraph_calibrate_permutation_null`, `test_partgraph_dustbin_4_vs_6`, `test_partgraph_legs_vs_spokes`, `test_partgraph_polarity_abstains_isotropic_top`, `test_planar_twin_proper_and_involution`, `test_ptp_per_axis_ortho_scale`, `test_reference_cov_frozen_baseline_and_z_guard`, `test_reinit_clears_all_stage2_state`, `test_require_frame_rejects_stale_despite_consistency`, `test_reslice_child_prunes_and_fallback`, `test_score_uses_child_place_map`, `test_seam_band_margin_classification`, `test_stage3_non_stacking_and_abstention`, `test_stage3_top_unambiguous_only`, `test_verify_staged_recovers_proper_pose`, `test_verify_staged_twin_branch_never_mirror`
-- `tests/test_build_t.py`: `test_lk_fb_filter_keeps_tracks_despite_patch_ssd`, `test_repeated_rejection_triggers_reinit`, `test_split_bg_moving_consensus_fallback`, `test_split_bg_static_consensus_preferred`, `test_stage3_scores_never_stack_into_evidence`, `test_track_gray_gain_invariance`, `test_verified_pose_det_positive`, `test_zero_crash_all_abstained_frames`
-- `tests/test_build_u.py`: `test_border_texture_metric_separates_gradient_from_noise`, `test_featureless_border_refuses_dominant_promotion`, `test_legacy_caller_keeps_static_consensus`, `test_phaseb_steps_receive_observations`, `test_ring_cameras_proper_and_chiral`, `test_rq_decomposition_proper_rotation`, `test_slow_rotator_excluded_from_strict_witnesses`, `test_static_turntable_parallax_from_caller_pose`, `test_textured_border_still_promotes_dominant`
-- `tests/test_build_v.py`: `test_articulated_hinge_stage3_end_to_end`, `test_causal_pair_selection`, `test_child_live_pose_and_per_part_parallax`, `test_deformgraph_metric_units_pairing`, `test_depth_order_dropped_past_80deg_nonplanar`, `test_enroll_stores_per_pin_covariance`, `test_epipolar_band_scale`, `test_grandchild_routing`, `test_meas_depth_uses_head_pid_vintage`, `test_mixed_baseline_pins_stay_rigid`, `test_perspective_relief_outlier_safe`, `test_phaseb_obs_lock_1to1`, `test_reslice_observable_places_nonempty`, `test_rotation_validation`, `test_score_never_stale_child_map`, `test_stage3_world_frame_unification`, `test_staged_accept_capped_with_outlier_pin`, `test_stale_map_guard_abstains`, `test_synth_map_b_centroid_unbiased`
-- `tests/test_build_x.py`: `test_cov_ref_not_scaled_by_sigma`, `test_mask_place_map_helper_and_floor`, `test_phaseb_centered_depths_fall_back_to_ortho`, `test_refresh_2d_preserves_fg_mask_and_view_id`, `test_unobservable_hygiene_and_trust_bypass`
-- `tests/test_calibration_ties.py`: `test_assign_splits_size_balanced`, `test_atomsfit_un_curved_fallback_and_score2`, `test_llr_curve_score2_breaks_top_bin_ties`, `test_tpr_at_fpr_heavy_ties_fast_and_exact`, `test_tpr_at_fpr_lexicographic_tie_break`
-- `tests/test_commit3_support_decoupling.py`: `test_gate_support_count_recorded`, `test_gate_support_union_widens_region_past_mover`, `test_provisional_fg_minority_unions_enclosure_strong_rows`, `test_provisional_fg_sufficient_stays_fg_only`
-- `tests/test_commitD_tracked_frames.py`: `test_F15_antipodal_midpoint_perpendicular_slerp`, `test_F15_directed_frame_continuous_in_coherence`, `test_F17_frame_prior_blends_and_provenance_reported`, `test_F17_objectness_excludes_dense_samples_on_cluttered_border`, `test_F24_border_gate_hysteresis_band`, `test_drift_cap_stales_teleporting_tracks`
-- `tests/test_dorsal_seam_cut.py`: `test_hinge_link_overrides_seam_cut_for_that_pair_only`, `test_legacy_none_parity`, `test_seam_cut_stops_blind_merge_and_tags_provenance`, `test_seam_cut_validation`, `test_seam_keep_vote_cannot_create_or_remove_links`, `test_singleton_fragment_preserved_only_when_opted_in`, `test_spatial_singleton_fragment_tagged_under_preserve`
-- `tests/test_extended_representations.py`: `test_append_only_old_slots_bit_identical`, `test_boundary_extended_coverage_abstention`, `test_boundary_extended_gabor_tied_to_support`, `test_boundary_extended_log_ratio_scale_invariant`, `test_boundary_extended_valid_col_gates_chroma_slots`, `test_boundary_log_ratio_matched_logopp_units`, `test_chroma_only_vs_lum_only_edge`, `test_chroma_share_material_vs_shadow`, `test_colour_axial_triple_fires_zero_gabor`, `test_colour_centre_surround_gated_by_valid_col`, `test_colour_dab_is_vector_norm_hue_rotation_counts`, `test_colour_edge_sided_contrast_slot60`, `test_colour_slot60_isoluminant_edge_fires`, `test_colour_slot60_lab_fallback_scaled`, `test_curvature_circle_vs_straight_edge`, `test_extended_slot_scale_floors`, `test_gabor_wavelengths_scale_below_r10`, `test_pooled_chroma_orientation_gates_invalid_sites`, `test_structure_annulus_valid_fraction_through_readouts_for`, `test_structure_extended_annulus_valid_fraction_counts_valid`, `test_structure_extended_histograms_sum_to_one`, `test_structure_extended_ring_landmark_floor`, `test_structure_extended_valid_col_gates_chroma_hists`, `test_structure_lum_hist_gates_by_valid`, `test_texture_phase_stripes_vs_ramp`
-- `tests/test_h3c_provisional_coverage.py`: `test_minority_union_fires_against_uncapped_strong_count`
-- `tests/test_i4_provisional_dedup.py`: `test_fallback_return_has_no_duplicates`, `test_minority_trigger_uses_unique_strong_count`
-- `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
-- `tests/test_l7_l8_l9_l15b_flags.py`: `test_all_new_flags_default_off`, `test_l15b_region_shape_shadow_attenuation`, `test_l15b_shadow_mean_accepts_array_points`, `test_l15b_surface_member_vertices_sampled`, `test_l15b_surface_shadow_attenuation`, `test_l7_age_once_per_call_and_permanence`, `test_l7_border_frac_veto_and_boundary`, `test_l7_enc_motion_or_rescue`, `test_l7_fg_motion_ego_compensation`, `test_l7_freeze_garbage_kwargs_never_raise`, `test_l7_frozen_guards_flagoff_freezes`, `test_l7_guard_parsers_reject_bool_and_inf`, `test_l7_hold_resets_veto_streak`, `test_l7_note_inert_when_flag_off`, `test_l7_periodic_reg_veto`, `test_l7_provisional_revocation_three_vetoes`, `test_l7_runner_freeze_helpers`, `test_l7_runner_tick_revokes_and_clears_z4_region`, `test_l7_static_tracks_do_not_rescue_low_enclosure`, `test_l7_step_frame_freeze_frame_not_aged`, `test_l8_build_place_map_descriptors_invariant`, `test_l8_interior_map_helper_contract`, `test_l8_nonfinite_interior_abstains`, `test_l8_place_figure_weight_cluttered`, `test_l8_reslice_child_passes_interior`, `test_l8_runner_info_floor`, `test_l8_step_frame_primary_build_passes_interior`, `test_l9_parts2d_live_resolution_in_motion_gate`, `test_l9_static_candidates_when_all_fg_lapsed`, `test_l9_static_readmit_blocked_unless_hold`, `test_l9_static_readmit_hold_admits_without_cold_effects`
-- `tests/test_lenses_audit_fixes.py`: `test_anchor_polarity_clamps_to_declared_span`, `test_anchor_polarity_non_finite_split_abstains`, `test_chain_clip_bin_rejects_bool_and_degenerate_span`, `test_contour_tangent_hairpin_one_sided_fallback`, `test_contour_tangent_is_local_and_ring_aware`, `test_contour_tangent_malformed_ordinal_skipped`, `test_contour_tangent_ring_matches_travel_members`, `test_contourlens_fg_gate_drops_u_contradicted_edge`, `test_contourlens_fg_gate_drops_v_only_contradicted_edge`, `test_contourlens_fg_gate_measures_from_bo_anchor_position`, `test_endstopped_argmax_ignores_low_energy_channels`, `test_endstopped_flat_plateau_emits_nothing`, `test_illusory_strength_is_clamped_before_bin_and_population`, `test_junction_lens_rejects_two_slot_rows`, `test_keypoint_nms_matches_reference_algorithm`, `test_keypoint_nms_non_positive_scales_do_not_produce_nan`, `test_open_polyline_endpoints_do_not_pollute_curvature_histogram`, `test_ownership_contradiction_helper`, `test_region_shape_fold_population_uses_bin_centre`, `test_surface_degraded_fallback_abstains_flat_on_absent_slots`, `test_surface_flank_none_hue_abstains_on_both_paths`, `test_surface_full_pooled_unpopulated_colour_still_governs`, `test_surface_partial_pooled_falls_back_per_axis_to_colour`, `test_surface_partial_pooled_unpopulated_colour_agrees_with_bins`, `test_surface_pooled_material_overrides_colour_in_bins`
-- `tests/test_m36_audit_fixes.py`: `test_anchor_bands_are_disjoint_and_the_lookups_missed`, `test_anchor_bytes_numpy_scalar_is_the_same_bytes`, `test_chain_and_region_anchors_resolve_through_their_producer`, `test_circularity_moves_with_shape`, `test_endstopped_claims_mask_low_energy_channels`, `test_filters_handle_grayscale_and_rgba_shapes`, `test_identical_population_scores_one`, `test_image_area_comes_from_the_frame_shape`, `test_keypoint_variances_are_the_two_axes`, `test_observation_and_dense_field_accept_grayscale`, `test_regularity_is_periodicity_not_brightness_or_smoothness`, `test_roughness_is_normalised_entropy_not_var_times_100`, `test_texture_contrast_is_not_a_two_valued_slot`, `test_texture_richness_guards_absent_and_nonfinite_slots`
-- `tests/test_m38_b_fixes.py`: `test_an_isoluminant_boundary_is_a_wall`, `test_an_unmeasured_hue_is_a_flat_axis_not_bin_zero`, `test_the_field_reads_the_observation_colour`, `test_the_grey_is_bt709_on_linear_light`
-- `tests/test_m38_f6_keypoints.py`: `test_a_blank_frame_emits_nothing`, `test_across_the_edge_is_tighter_than_along_it`, `test_the_floor_does_not_cost_a_real_image_a_keypoint`, `test_the_pair_is_two_numbers`, `test_the_variance_is_not_the_clip_and_has_more_than_one_value`
-- `tests/test_m57_endstop_strength.py`: `test_the_graded_strength_axis_separates_two_terminations_in_the_same_bin`, `test_the_strength_the_lens_reports_is_continuous`, `test_two_sharpnesses_give_different_endstopped_signatures`
-- `tests/test_m57_polarity_split.py`: `test_the_on_and_off_halves_are_separated_and_reach_the_class`, `test_the_reading_is_taken_at_the_subpixel_position`, `test_the_two_sides_of_a_stripe_have_opposite_polarity`
-- `tests/test_m57_scale_invariance.py`: `test_a_keypoint_is_found_at_the_same_relative_scale_at_every_size`, `test_the_endstopped_flank_length_scales_with_the_frame`, `test_the_sigma_ladder_is_the_same_ladder_in_object_units_at_every_size`
-- `tests/test_m57_surface_hue.py`: `test_a_colour_step_and_a_luminance_step_of_the_same_contrast_are_different_hues`, `test_the_flank_reports_its_own_hue_and_the_hue_step`, `test_the_surface_hue_population_follows_the_measured_hue`
-- `tests/test_m57_texture_colour_roles.py`: `test_colour_only_boundary_fires_the_colour_role_and_not_the_texture_role`, `test_texture_only_boundary_fires_the_texture_role_and_not_the_colour_role`, `test_the_two_roles_carry_their_own_class_and_unit_table`
-- `tests/test_m60c_c4_abstain.py`: `test_a_real_turn_is_still_measured`, `test_an_empty_turn_is_absent_not_the_median_level`, `test_the_slot_count_is_unchanged`
-- `tests/test_m60c_c5_curvecomplex.py`: `test_the_anchor_is_unwrapped_from_the_role_tuple`
-- `tests/test_m63_d14_elongation_arm.py`: `test_unmeasured_elongation_preserves_peak_with_absent_slot`
-- `tests/test_m63_d21_chromatic_winner.py`: `test_symmetric_mask_selects_correct_winner`
-- `tests/test_m63_p0_chroma_wiring.py`: `test_chroma_credit_combined_with_luminance`
-- `tests/test_m64_a5_d23.py`: `test_d23_max_is_associative_all_orderings`, `test_d23_max_is_associative_random`, `test_d23_winner_is_the_max`
-- `tests/test_m64_phase2_2_chroma_polarity.py`: `test_polarity_uses_rich_summary_before_field`
-- `tests/test_m70_continuity.py`: `test_kind_vocabularies_are_pairwise_disjoint`
-- `tests/test_m70_correspondence.py`: `test_absolute_colour_shift_preserves_ranking`, `test_bearing_agreement_wraps_at_the_2pi_seam`, `test_coverage_penalty_caps_lucky_pairs`, `test_struct_floor_damps_the_collapse_but_not_a_mid_value`, `test_typed_edge_agreement_rules`
-- `tests/test_m70_hygiene.py`: `test_agreement_matrices_match_scalar_kernel_both_modes`, `test_canonical_keys_are_pure_and_order_independent`, `test_m70_hot_path_never_imports_binder`, `test_median_nn_distance_and_effective_radius`, `test_relational_term_vectorized_matches_scalar_formula`, `test_size_ratio_absent_rules`, `test_symmetric_knn_filter_union_distance_and_identity`, `test_vote_conflict_is_none_for_non_per_channel_source_contract`
-- `tests/test_m70_pack1.py`: `test_abstentions`, `test_affine_report_roundtrip_edge`, `test_affine_shear`, `test_affine_twist`, `test_bundle`, `test_capped_weights`, `test_contours`, `test_contracts`, `test_depths`, `test_distinct_objects`, `test_dorsal_fixes`, `test_ior_firewall_and_local_geometry`, `test_knob`, `test_projection`, `test_proposals_and_fallback`, `test_small_gallery`, `test_socket`, `test_stage1_metric`
-- `tests/test_m70_stress_clutter.py`: `test_bundle_fixed_summary_and_frames`, `test_bundle_freshness_and_views`, `test_centroid_shift_miss_rate`, `test_common_fate_socket_cases`, `test_diagnostics_affine_differential`, `test_diagnostics_pre_gate_differential`, `test_extreme_aspect_ratio`, `test_heavy_clutter_centroid`, `test_illumination_gradient_and_occlusion`, `test_ior_distractor_loop_and_firewall`, `test_knob_adversarial_and_stack_guard`, `test_metrics_summary`, `test_outlier_depth_sensitivity_and_guard`, `test_query_cohort_scaling`, `test_query_view_imbalance_and_extremes`, `test_query_weight_fuzz_1000`, `test_robustness_determinism_and_speed`, `test_salience_targeted_fixes`, `test_speckle_does_not_steal_slots`
-- `tests/test_m70_v2_synthetic.py`: `test_border_ownership_opposite_detections_cancel_to_zero`, `test_channel_similarity_and_modulation_are_bounded_and_monotone`, `test_coarse_gate_region_restricts_query_places`, `test_coarse_gate_ties_are_deterministic`, `test_continuity_emit_mode_validates_and_hard_is_default`, `test_edge_similarity_weights_and_co_present_signal`, `test_edge_terms_are_real_four_component_dict_not_composite_label`, `test_every_m70_module_is_covered_by_the_code_digest`, `test_explicit_vsim_mode_overrides_learned_static_profile_mode`, `test_fit_edge_parameters_loo_fold_does_not_leak_held_out_object`, `test_fit_edge_parameters_prefers_discriminative_term`, `test_fit_edge_parameters_zero_signal_and_low_support_uniform`, `test_fovea_region_isolates_frame_scale_and_summary`, `test_geometry_only_edge_weights_and_co_presence_are_selectable`, `test_geometry_only_weights_ignore_readout_swap_and_coupled_reacts`, `test_independent_per_channel_vote_unaffected_by_vetoing_channels`, `test_llr_curve_score_is_non_decreasing_on_dense_grid_synthetic`, `test_missing_edge_rows_do_not_poison_geometric_edge_terms`, `test_per_channel_voting_converges_to_one_shared_alignment`, `test_readouts_for_rejects_mismatched_nodes_and_dense_pts`, `test_refine_rollback_keeps_pairs_and_affine_in_sync`, `test_robust_affine_downweights_outliers_and_bounds_reject`, `test_signed_border_ownership_flips_with_figure_side`, `test_soft_edge_kind_compat_and_modes`, `test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact`, `test_variable_similarity_is_bounded_and_shrinks_toward_uniform`, `test_variable_similarity_low_support_and_zero_signal_return_uniform`, `test_vote_conflict_metric_behaves_sensibly`, `test_vsim_outputs_exposed_separately_and_raw_node_untouched`
-- `tests/test_m70_v2_v21_upgrades_synthetic.py`: `test_bend_sign_zero_is_neutral_not_c_curve`, `test_coarse_colour_dims_are_written_for_low_frequency_stability`, `test_colour_anchor_lab_slice_excludes_coarse_dims`, `test_comb_geometric_mean_vetoes_one_collapsed_channel`, `test_edge_reciprocity_cue_is_soft_in_extra_agreement`, `test_frame_angle_blend_has_no_180_degree_jump_at_r_norm_012`, `test_junction_type_split_distinguishes_T_from_3d_vertices`
-- `tests/test_m70_v2_v22_synthetic.py`: `test_bilateral_symmetry_accepts_mirror_and_rejects_point_reflection`, `test_channel_distinct_selection_priorities_and_jaccard_diagnostic`, `test_collinear_emitter_weight_matches_geometry_only_weight`, `test_curvature_is_gated_by_gradient_magnitude_floor`, `test_estimate_mirror_axis_prefers_vertical_on_wide_bilateral_shape`, `test_estimated_mirror_axis_reflects_principal_orientation`, `test_flags_use_saturated_presence_not_fraction_of_all_nodes`, `test_long_range_part_offset_survives_weight_floor_and_structure_bands`, `test_oriented_energy_histogram_bins_and_slots`, `test_sidecar_detections_feed_flags_in_readouts`, `test_sidecar_positions_are_read_without_touching_anchor_of_node`, `test_stale_sidecar_ids_without_signature_are_skipped`, `test_step_weights_use_strength_and_gap_not_endpoint_agreement`, `test_structure_slot3_is_local_landmark_density_not_local_extent`, `test_surface_shading_gradient_magnitude_and_directed_frame`, `test_termination_kind_is_in_disjoint_vocabulary_and_weight`, `test_v_shape_is_rejected_by_mutual_tangent_alignment`
-- `tests/test_m70_wiring_smoke.py`: `test_adapter_foveated_center_and_channel_mask`, `test_dorsal_geometry_edge_schema_matches_repo`, `test_pack1_end_to_end_smoke`
-- `tests/test_new_cues.py`: `test_build_2d`, `test_common_fate_pause_holds`, `test_ego_gate_unblocks_parallax_map_build`, `test_ego_regimes`, `test_form_cues_segregated`, `test_fusion_conflict_and_ablation`, `test_looming`, `test_occlusion_and_accretion`, `test_ordinal_pairs_populated_and_ablated`, `test_parallax_order_and_yaw_ambiguity`, `test_ref2d_refresh_on_overlap_drop`, `test_rigidity_2d`, `test_track_mask_and_split`
-- `tests/test_p6ext_audit_fixes.py`: `test_belief_uses_live_evidence_only`, `test_enclosure_colour_fallback_is_2d`, `test_greedy_assignment_nan_row_cannot_steal_place`, `test_greyscale_store_prototype_is_Lstar`, `test_greyscale_texture_on_Lstar_scale`, `test_par_hard_stripping_all_seeds_abstains`, `test_ref2d_population_frame1_stamps`, `test_refresh_2d_inherits_ids_and_reuses_gate`, `test_refresh_2d_stub_maps_without_places`, `test_reinit_clears_positions_and_freeze_state`, `test_scale_helpers_dark_uint8_and_float01_agree`, `test_split_transfers_founded_and_canon_epoch`, `test_static_matched_entry_popped_on_early_return`, `test_step_frame_nan_bg_row`, `test_step_frame_nan_fg_row_alignment`, `test_tracked_view_input_legacy_str_keys`, `test_tracked_view_input_live_prune_keeps_sidecars`, `test_tracked_view_input_moves_unanchored_sidecars`, `test_verify_undercued_slot0_cannot_veto`
-- `tests/test_phaseB_tracked_view.py`: `test_active_anchors_region_only_proposers_guarded`, `test_b2_proposal_cap_never_exceeds_live`, `test_distant_sidecar_follows_ego_not_neighbour_drag`, `test_distant_sidecar_stale_when_ego_abstains`, `test_freeze_enc_contrast_excludes_border_abstain`, `test_no_proposal_when_ego_abstains`, `test_out_of_frame_measured_anchor_dropped_not_clipped`, `test_provisional_motion_seeds_pre_bank`, `test_still_part_proposed_by_colour_continuity`
-- `tests/test_provisional_starve_rescue.py`: `test_all_bg_tracks_rescued_by_enclosure`, `test_fg_enclosure_path_unchanged_when_sufficient`, `test_motion_branch_sufficient_unchanged`, `test_motion_enc_strong_subset_returned`, `test_motion_enc_weak_prefers_enclosure_rescue`, `test_no_enclosure_map_no_unranked_dump`
-- `tests/test_remediationF25_F28.py`: `test_colour_step_floor_is_documented_minimum`, `test_containment_requires_actual_enclosure`, `test_contour_recall_preserved_on_chart_and_cat1`, `test_corner_junction_cues_survive_selection_on_chart`, `test_flat_grey_noise_emits_zero_edges`, `test_geometric_pair_also_emits_corner_and_junction_cues`, `test_long_range_tag_only_on_genuinely_far_pairs`, `test_mirror_axis_abstains_on_circular_cloud`, `test_pooled_tensor_absolute_energy_floor`, `test_surface_local_cap_mirrors_colour`, `test_unique_neighbour_selection_and_reserves`
-- `tests/test_remediationF9_validity.py`: `test_agr_all_invalid_rows_abstain_gap2`, `test_all_invalid_pair_no_photo_agreement_gap2`, `test_dim_agreement_below_coverage_floor_abstains`, `test_dim_agreement_disjoint_masks_abstain`, `test_dim_agreement_joint_dims_only`, `test_dim_agreement_legacy_bit_identical_without_masks`, `test_flat_noise_slots_abstain_e2e`, `test_readout_valid_masks_roundtrip_and_legacy`, `test_textured_slots_stay_alive_e2e`
-- `tests/test_remediationR2_f21_serial.py`: `test_R2_chord_test_symmetric_no_orthogonal_false_fire`, `test_R2_continuity_dist_extent_gapn_support`, `test_R2_graph_flags_vec_denominator_vec_only`, `test_R2_place_figure_weight_uniform_clip_and_abstain`, `test_R2_placemap_serialization_roundtrip`, `test_R2_v2_zero_signed_emits_zero_vector`
-- `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
-- `tests/test_tracking_identity_commit2.py`: `test_bg_identity_kd_fallback_degrades_with_drift`, `test_bg_identity_persistent_ids_exact`, `test_lktracks_cap_raised_to_enrollment`, `test_runner_bg_ids_contract_and_glue`
-- `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
-- `tests/test_z4_flags.py`: `test_cf_smoothing_pulls_isolated_mover`, `test_local_ordinal_locality_gate`, `test_motion_gate_off_is_legacy_passthrough`, `test_motion_gate_region_and_disjoint_rejection`, `test_ref2d_population_admits_new_tracks_without_refresh`, `test_ref2d_population_retires_stale_tracks`, `test_robust_fg_keep_dominant_cluster`, `test_robust_fg_keep_small_or_connected`, `test_z4_flags_default_off`, `test_z4_flags_opt_in`
-- `tests/test_z7b_figure.py`: `test_abstain_band_borderline_and_default_off`, `test_activity_col_isoluminant_centreline`, `test_brown_on_blue_silhouette_typed_at_centreline`, `test_figure_unites_moving_head_still_torso`, `test_flat_empty_honest_abstention_and_typed_errors`, `test_flat_field_all_none_and_motion_abstains`, `test_greyscale_figure_seals_step`, `test_interior_stripe_filled_in_f_preserved_in_b`, `test_parallax_seals_and_abstains_honestly`, `test_place_capture_and_bbox`, `test_same_colour_different_texture_separates`, `test_shadow_centreline_is_luminance_only`
-- `tests/test_z7d_enclosure_seeding.py`: `test_filter_seed_points_appearance_gate_and_abstentions`, `test_filter_seed_points_enclosure_gate_stops_poisoned_belief`, `test_filter_seed_points_rejects_off_object_distractors`, `test_fuse_gain_no_flood_when_consistency_negative`, `test_fuse_gain_vectorised_matches_scalar_reference`, `test_near_not_figure_regression`, `test_shadow_two_part_regressions`
-- `tests/test_z7f_info_consistency.py`: `test_cold_pool_abstains_without_fg_identity`, `test_colour_v2_metadata_excluded_neutrals_abstain`, `test_default_cfg_bit_identical_and_near_not_figure`, `test_eval_harness_persistence_wiring`, `test_freeze_anchor_default_is_legacy`, `test_freeze_anchor_defers_low_info_then_freezes_structured`, `test_freeze_warmup_resets_on_lowinfo_and_proto_jump`, `test_fuse_gain_exterior_plateau_no_glow_interior_no_holes`, `test_grey_normalization_float_uint8_and_dark`, `test_interior_stripe_holefill_survives_in_F_typed_in_B`, `test_orientation_gate_seals_stripes_control_unites`, `test_origin_lut_cold_priority_and_ttl_reset`, `test_pooling_ridges_stay_distinct`, `test_recall_coverage_asymmetric_cross_regime`, `test_regressions_bundle_rasterize_fingerprint_persist`, `test_richness_archetype_ordering`, `test_sample_bilinear_outside_domain_zero`, `test_shading_step_unites_and_hue_step_seals`, `test_shading_trio_audit_criteria`, `test_shadow_achroma_zero_warm_coloured_high`, `test_single_ridge_enclosure_no_clip1_ring_contrast_kept`, `test_slot0_veto_never_emits_verified`, `test_z7e_ttl_decay_guard_untouched`
-- `tests/test_z7g_fixes.py`: `test_bilateral9_no_edge_hole_and_seam_recall`, `test_boundary_magnitude_weighted_richness`, `test_cold_reacquisition_filter`, `test_colour_pair_valid_outer_ring`, `test_colour_prototype_and_ungated_streak_reset`, `test_cumulative_chroma_bound_and_mean_neighbour`, `test_neutral_chroma_floor`, `test_runner_corroboration_trim_and_stale_clear`, `test_runner_ungated_frame_resets_freeze_streak`, `test_scale_normalised_probes_2x_and_thin_limb`, `test_screened_poisson_enclosure_no_midline_cliff`, `test_sideways_translation_parallax_observable`
-- `tests/test_z8a1_fixes.py`: `test_z8a1_1_gyro_witness_recovers_correct_edges`, `test_z8a1_1_parallel_flow_abstains_without_gyro_witness`, `test_z8a1_1_translate_plus_yaw_centred_near_never_inverts`, `test_z8a1_2_common_fate_not_gated_on_drift_valid`, `test_z8a1_3_place_matching_uses_cur_xy`, `test_z8a1_4_visibility_nan_clamps_zero_and_stays_finite`, `test_z8a1_4_visibility_never_reduces_positive_llr`, `test_z8a1_6_border_app_absent_without_modes`, `test_z8a1_6_border_app_abstains_subject_fills_frame`, `test_z8a1_6_border_app_applies_at_plurality_share`, `test_z8a1_6_border_app_fallback_keeps_all_matching_subject`, `test_z8a1_6_border_app_rejects_dominant_border_seeds`
-- `tests/test_z8a_phase1.py`: `test_diffuse_enclosure_bounds_empty_and_ringed`, `test_l12_reinit_clears_witnesses`, `test_l12_score_softens_only_verified_object`, `test_l12_verify_caches_visibility_witness_post_twin`, `test_l14_fg_only_looming_not_drowned_by_background`, `test_l14_gate_cap_reads_tminus1_looming`, `test_l14_looming_subtracts_ego_exactly_once`, `test_l1_pan_sweep_observable_rate`, `test_l1_pure_yaw_abstains`, `test_l1_runner_bg_tracks_feed_parallax_static_set_only`, `test_l1_tilted_plane_preserves_planar_fallback`, `test_l1_two_plane_pan_abstains_without_gyro_witness`, `test_l2a_fuse_gain_gate_and_figure_mask_identity`, `test_l2a_resolved_dag_rasterizes_without_parallax`, `test_l3_clipped_white_paw_keeps_luminance_channels`, `test_sp_assemble_dirichlet_single_count`
-- `tests/test_z8d_phase3.py`: `test_l10_abstains_when_witness_set_would_collapse`, `test_l10_excludes_persist_interior_from_ego_witnesses`, `test_l7_enc_deferral_resets_warmup_streak`, `test_l7_low_enc_contrast_defers_freeze`, `test_l7_runner_contrast_same_frame_and_cached`, `test_l7_unmeasured_or_disabled_never_defers`, `test_l9_static_matched_witness_never_resets_ttl`, `test_p1_border_modes_corners_counted_once`, `test_p1_corroboration_rejects_weak_cold_minority`, `test_p1_depth_order_never_alters_binary_mask`, `test_p1_guardrail_lines_untouched`, `test_p1_parallax_hard_025_seals_diagonal_boundary`, `test_p1_parallax_hard_025_seals_moving_disk`, `test_p1_raw_specialist_maps_never_mutated`, `test_p1_temporal_only_support_never_resets_ttl`, `test_p1_uncorroborated_drift_expires_at_ttl`, `test_p1_vis_zero_positive_llr_keeps_full_weight`
-- `tests/test_z95_checkpoint1.py`: `test_f11_abstained_colour_rows_do_not_inflate_richness`, `test_f11_all_abstained_colour_term_zero`, `test_f14_cf_weights_keyed_by_track_id_bounded`, `test_f1_collision_nearest_wins_loser_unassigned`, `test_f1_far_tracks_never_claim_cat_places`, `test_f2_no_live_ids_legacy_update_only`, `test_f2_prune_floored_at_place_min`, `test_f2_replenished_added_dead_pruned`, `test_f4_hold_still_expands`, `test_f4_veto_relax_abstain_never_expand`, `test_f7_2d_only_valid_map_is_liveness`, `test_f7_reinit_clears_session_state`
-- `tests/test_z95_checkpoint2.py`: `test_both_achroma_shadow_is_zero_pin`, `test_f10_consensus_uint8_dark_frame_is_dark`, `test_f10_texture_ridge_noise_floor`, `test_f12_derived_visibility_radius_occludes_far_pin`, `test_f12_legacy_dustbin_off_unchanged`, `test_f13_diagonal_neighbours_enter_scan`, `test_f15_common_epoch_cohort_restriction`, `test_f15_outliers_do_not_flip_verdict`, `test_f17_diagonal_barrier_sealed`, `test_f18_opposite_hue_below_eps_scores_zero`, `test_f19_collapsed_dst_returns_none`, `test_f6_parallax_similarity_from_inliers`, `test_f6_static_and_pan_drift_valid`, `test_f6_tilted_plane_fallback_not_drift_trusted`, `test_f8_positional_border_fallback_removed`, `test_f9_chromatic_material_step_stays_sealed`, `test_f9_textured_shadow_grows_across_at_default_gate`
-- `tests/test_z95_checkpoint3.py`: `test_f16_link_radius_threaded_to_seed_filter`, `test_f16_synthetic_smoke_runs`, `test_f20_catchup_mint_when_texture_boundary_skipped`, `test_f21_nonplanar_inversion_not_twin_corrected`, `test_f21_planar_scene_still_verifies`, `test_f22_extra_dict_cache_bounded`, `test_f23_crop_translation_invariance`
-- `tests/test_z95_checkpoint4.py`: `test_f15_winsorize_bounds_gross_outliers`, `test_f15_winsorize_preserves_hinge_power`, `test_founding_cohort_restriction`, `test_stage2_enroll_records_epoch`, `test_stage2_test_part_uses_founding_cohort_and_sigma_floor`
-- `tests/test_z95_phaseA_cohort.py`: `test_founding_cohort_fold_cap`, `test_founding_cohort_numeric_epoch_order`, `test_full_coverage_cohort_not_extended`, `test_one_sided_founding_cohort_expands_for_coverage`
-- `tests/test_z95_phaseA_rigidity.py`: `test_articulated_subset_still_non_rigid`, `test_epoch_tiebreak_numeric_not_lexicographic`, `test_epoch_tiebreak_numeric_strings`, `test_moderate_hinge_still_non_rigid`, `test_outlier_exclusion_shrinks_n_keep`, `test_two_gross_outliers_keep_rigid_at_calibrated_noise`
-- `tests/test_z9_phase2.py`: `test_ambiguous_split_abstains_empty_fg`, `test_featureless_border_refuses_promotion_new_module`, `test_reexport_identity`, `test_shaken_camera_twelve_still_points_dominant_wins`, `test_still_camera_keeps_strict_witnesses`, `test_z95_age1_pan_tracks_classified_bg_under_dominant`, `test_z95_age1_static_tracks_classified_bg`, `test_z95_ambiguous_abstains_empty_bg_contract`, `test_z95_fourteen_still_hundred_pan_dominant_bg`

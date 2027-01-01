@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: e462598243692aee346902f3b7a21322a4ea10cd  (commit date 2027-01-01)
+HEAD: 459703ffd95e79a1479f76622b11e530ce097578  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -9,6 +9,7 @@ HEAD: e462598243692aee346902f3b7a21322a4ea10cd  (commit date 2027-01-01)
 - `diagnostics_eval/evaluation.py` (664 lines)
 - `docs/tensor_frame_eval_harness.py` (133 lines)
 - `scripts/analyze_2_5b_phaseE.py` (574 lines)
+- `scripts/bench_atoms_latency.py` (208 lines)
 - `scripts/build_atoms_fit.py` (1207 lines)
 - `scripts/build_wiring_bundles.py` (537 lines)
 - `scripts/co3d_eval_adapter.py` (537 lines)
@@ -41,93 +42,94 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 4: `owned:diagnostics_eval/evaluation.py`
 - block 5: `owned:docs/tensor_frame_eval_harness.py`
 - block 6: `owned:scripts/analyze_2_5b_phaseE.py`
-- block 7: `owned:scripts/build_atoms_fit.py`
-- block 8: `owned:scripts/build_wiring_bundles.py`
-- block 9: `owned:scripts/co3d_eval_adapter.py`
-- block 10: `owned:scripts/diag_atoms_curves.py`
-- block 11: `owned:scripts/eval_figure_iou.py`
-- block 12: `owned:scripts/inspect_channels.py`
-- block 13: `owned:scripts/inspect_memory.py`
-- block 14: `owned:scripts/make_iou_masks.py`
-- block 15: `owned:scripts/make_traces_z8b.py`
-- block 16: `owned:scripts/make_traces_z95.py`
-- block 17: `owned:scripts/make_xray_2_5b.py`
-- block 18: `owned:scripts/make_xray_z8b.py`
-- block 19: `owned:scripts/make_z95_scoreboard.py`
-- block 20: `owned:scripts/mine_atom_tracks.py`
-- block 21: `owned:scripts/pc_eval_build_f.py`
-- block 22: `owned:scripts/pc_eval_build_h.py`
-- block 23: `owned:scripts/pc_eval_build_i.py`
-- block 24: `owned:scripts/pc_eval_build_k.py`
-- block 25: `owned:scripts/pc_eval_build_m.py`
-- block 26: `owned:scripts/pc_eval_video.py`
-- block 27: `ext:attention_memory/memory_attention.py:AttentionConfig`
-- block 28: `ext:attention_memory/memory_attention.py:MemoryAttention`
-- block 29: `ext:channels_placemap/continuity.py:build_channel_geometries`
-- block 30: `ext:channels_placemap/placemap.py:build_place_map`
-- block 31: `ext:channels_placemap/placemap_readouts.py:_sig_family`
-- block 32: `ext:channels_placemap/placemap_readouts.py:smoothed_grey_grad`
-- block 33: `ext:channels_placemap/placemap_v2_precompute.py:OBJECT_CORE_FRAC`
-- block 34: `ext:channels_placemap/placemap_v2_precompute.py:PLACE_MIN`
-- block 35: `ext:channels_placemap/placemap_v2_precompute.py:RING_RADII`
-- block 36: `ext:channels_placemap/placemap_v2_precompute.py:SECTOR_CENTERS`
-- block 37: `ext:channels_placemap/placemap_v2_precompute.py:_rgb_to_lab`
-- block 38: `ext:channels_placemap/placemap_v2_precompute.py:_view_precompute`
-- block 39: `ext:consensus/consensus.py:CAUSE_COLOUR_ONLY`
-- block 40: `ext:consensus/consensus.py:CAUSE_LUMINANCE_ONLY`
-- block 41: `ext:consensus/consensus.py:CAUSE_MOTION_ONLY`
-- block 42: `ext:consensus/consensus.py:CAUSE_MULTI`
-- block 43: `ext:consensus/consensus.py:CAUSE_TEXTURE_ONLY`
-- block 44: `ext:consensus/consensus.py:cause_summary`
-- block 45: `ext:consensus/consensus.py:compute_boundary_layers`
-- block 46: `ext:contracts/contracts.py:CHANNELS`
-- block 47: `ext:contracts/contracts.py:Place`
-- block 48: `ext:contracts/contracts.py:PlaceMap`
-- block 49: `ext:contracts/contracts.py:PlaceReadouts`
-- block 50: `ext:contracts/contracts.py:READOUT_DIMS_V1`
-- block 51: `ext:contracts/digests.py:settings_digest`
-- block 52: `ext:contracts/digests.py:source_digest`
-- block 53: `ext:contracts/m70_digests.py:m70_code_digest`
-- block 54: `ext:enclosure/enclosure.py:_diffuse_enclosure`
-- block 55: `ext:enclosure/enclosure.py:_enclosure_map`
-- block 56: `ext:figure/figure.py:FigureConfig`
-- block 57: `ext:figure/figure.py:SeedFilterConfig`
-- block 58: `ext:figure/figure.py:TemporalFigurePersistence`
-- block 59: `ext:figure/figure.py:border_appearance_modes`
-- block 60: `ext:figure/figure.py:build_figure`
-- block 61: `ext:figure/figure.py:filter_seed_points`
-- block 62: `ext:figure/figure.py:mask_bbox`
-- block 63: `ext:figure/figure.py:place_capture_rate`
-- block 64: `ext:figure/figure.py:rasterize_depth_order`
-- block 65: `ext:figure/figure.py:seeds_from_points`
-- block 66: `ext:fixed_features/filters.py:linear_grey`
-- block 67: `ext:geometry_3d/camera_adapter.py:CameraTable`
-- block 68: `ext:geometry_3d/camera_adapter.py:build_frame_graph`
-- block 69: `ext:geometry_3d/camera_adapter.py:normalize_scale`
-- block 70: `ext:motion_ego_rigidity/accumulate.py:Evidence`
-- block 71: `ext:motion_ego_rigidity/deform.py:DeformGraph`
-- block 72: `ext:motion_ego_rigidity/deform.py:fit_similarity_2d`
-- block 73: `ext:motion_ego_rigidity/dorsal.py:Flow`
-- block 74: `ext:motion_ego_rigidity/dorsal.py:GlobalMotion`
-- block 75: `ext:motion_ego_rigidity/dorsal.py:MotionField`
-- block 76: `ext:motion_ego_rigidity/dorsal.py:motion_parallax_order`
-- block 77: `ext:motion_ego_rigidity/dorsal.py:tracked`
-- block 78: `ext:motion_ego_rigidity/ego.py:EgoRegime`
-- block 79: `ext:motion_ego_rigidity/ego.py:classify_ego_regime`
-- block 80: `ext:motion_ego_rigidity/fg_split.py:_spread_cells`
-- block 81: `ext:motion_ego_rigidity/fg_split.py:split_bg_fg`
-- block 82: `ext:orchestrator/runner.py:Stage1Runner`
-- block 83: `ext:orchestrator/runner.py:build_tracked_map`
-- block 84: `ext:similarity_scoring/calibration.py:fit_evidence`
-- block 85: `ext:similarity_scoring/correspondence.py:NoCorrespondence`
-- block 86: `ext:similarity_scoring/correspondence.py:match_pair`
-- block 87: `ext:similarity_scoring/pipeline.py:StoredObject`
-- block 88: `ext:similarity_scoring/query_weighting.py:query_weights`
-- block 89: `ext:similarity_scoring/recognition.py:ViewGraph`
-- block 90: `ext:similarity_scoring/retrieval.py:STAGE1_CUTOFF`
-- block 91: `caller:attention_memory/attention_wiring.py:31`
-- block 92: `caller:attention_memory/attention_wiring.py:81`
-- block 93: `__PINS__`
+- block 7: `owned:scripts/bench_atoms_latency.py`
+- block 8: `owned:scripts/build_atoms_fit.py`
+- block 9: `owned:scripts/build_wiring_bundles.py`
+- block 10: `owned:scripts/co3d_eval_adapter.py`
+- block 11: `owned:scripts/diag_atoms_curves.py`
+- block 12: `owned:scripts/eval_figure_iou.py`
+- block 13: `owned:scripts/inspect_channels.py`
+- block 14: `owned:scripts/inspect_memory.py`
+- block 15: `owned:scripts/make_iou_masks.py`
+- block 16: `owned:scripts/make_traces_z8b.py`
+- block 17: `owned:scripts/make_traces_z95.py`
+- block 18: `owned:scripts/make_xray_2_5b.py`
+- block 19: `owned:scripts/make_xray_z8b.py`
+- block 20: `owned:scripts/make_z95_scoreboard.py`
+- block 21: `owned:scripts/mine_atom_tracks.py`
+- block 22: `owned:scripts/pc_eval_build_f.py`
+- block 23: `owned:scripts/pc_eval_build_h.py`
+- block 24: `owned:scripts/pc_eval_build_i.py`
+- block 25: `owned:scripts/pc_eval_build_k.py`
+- block 26: `owned:scripts/pc_eval_build_m.py`
+- block 27: `owned:scripts/pc_eval_video.py`
+- block 28: `ext:attention_memory/memory_attention.py:AttentionConfig`
+- block 29: `ext:attention_memory/memory_attention.py:MemoryAttention`
+- block 30: `ext:channels_placemap/continuity.py:build_channel_geometries`
+- block 31: `ext:channels_placemap/placemap.py:build_place_map`
+- block 32: `ext:channels_placemap/placemap_readouts.py:_sig_family`
+- block 33: `ext:channels_placemap/placemap_readouts.py:smoothed_grey_grad`
+- block 34: `ext:channels_placemap/placemap_v2_precompute.py:OBJECT_CORE_FRAC`
+- block 35: `ext:channels_placemap/placemap_v2_precompute.py:PLACE_MIN`
+- block 36: `ext:channels_placemap/placemap_v2_precompute.py:RING_RADII`
+- block 37: `ext:channels_placemap/placemap_v2_precompute.py:SECTOR_CENTERS`
+- block 38: `ext:channels_placemap/placemap_v2_precompute.py:_rgb_to_lab`
+- block 39: `ext:channels_placemap/placemap_v2_precompute.py:_view_precompute`
+- block 40: `ext:consensus/consensus.py:CAUSE_COLOUR_ONLY`
+- block 41: `ext:consensus/consensus.py:CAUSE_LUMINANCE_ONLY`
+- block 42: `ext:consensus/consensus.py:CAUSE_MOTION_ONLY`
+- block 43: `ext:consensus/consensus.py:CAUSE_MULTI`
+- block 44: `ext:consensus/consensus.py:CAUSE_TEXTURE_ONLY`
+- block 45: `ext:consensus/consensus.py:cause_summary`
+- block 46: `ext:consensus/consensus.py:compute_boundary_layers`
+- block 47: `ext:contracts/contracts.py:CHANNELS`
+- block 48: `ext:contracts/contracts.py:Place`
+- block 49: `ext:contracts/contracts.py:PlaceMap`
+- block 50: `ext:contracts/contracts.py:PlaceReadouts`
+- block 51: `ext:contracts/contracts.py:READOUT_DIMS_V1`
+- block 52: `ext:contracts/digests.py:settings_digest`
+- block 53: `ext:contracts/digests.py:source_digest`
+- block 54: `ext:contracts/m70_digests.py:m70_code_digest`
+- block 55: `ext:enclosure/enclosure.py:_diffuse_enclosure`
+- block 56: `ext:enclosure/enclosure.py:_enclosure_map`
+- block 57: `ext:figure/figure.py:FigureConfig`
+- block 58: `ext:figure/figure.py:SeedFilterConfig`
+- block 59: `ext:figure/figure.py:TemporalFigurePersistence`
+- block 60: `ext:figure/figure.py:border_appearance_modes`
+- block 61: `ext:figure/figure.py:build_figure`
+- block 62: `ext:figure/figure.py:filter_seed_points`
+- block 63: `ext:figure/figure.py:mask_bbox`
+- block 64: `ext:figure/figure.py:place_capture_rate`
+- block 65: `ext:figure/figure.py:rasterize_depth_order`
+- block 66: `ext:figure/figure.py:seeds_from_points`
+- block 67: `ext:fixed_features/filters.py:linear_grey`
+- block 68: `ext:geometry_3d/camera_adapter.py:CameraTable`
+- block 69: `ext:geometry_3d/camera_adapter.py:build_frame_graph`
+- block 70: `ext:geometry_3d/camera_adapter.py:normalize_scale`
+- block 71: `ext:motion_ego_rigidity/accumulate.py:Evidence`
+- block 72: `ext:motion_ego_rigidity/deform.py:DeformGraph`
+- block 73: `ext:motion_ego_rigidity/deform.py:fit_similarity_2d`
+- block 74: `ext:motion_ego_rigidity/dorsal.py:Flow`
+- block 75: `ext:motion_ego_rigidity/dorsal.py:GlobalMotion`
+- block 76: `ext:motion_ego_rigidity/dorsal.py:MotionField`
+- block 77: `ext:motion_ego_rigidity/dorsal.py:motion_parallax_order`
+- block 78: `ext:motion_ego_rigidity/dorsal.py:tracked`
+- block 79: `ext:motion_ego_rigidity/ego.py:EgoRegime`
+- block 80: `ext:motion_ego_rigidity/ego.py:classify_ego_regime`
+- block 81: `ext:motion_ego_rigidity/fg_split.py:_spread_cells`
+- block 82: `ext:motion_ego_rigidity/fg_split.py:split_bg_fg`
+- block 83: `ext:orchestrator/runner.py:Stage1Runner`
+- block 84: `ext:orchestrator/runner.py:build_tracked_map`
+- block 85: `ext:similarity_scoring/calibration.py:fit_evidence`
+- block 86: `ext:similarity_scoring/correspondence.py:NoCorrespondence`
+- block 87: `ext:similarity_scoring/correspondence.py:match_pair`
+- block 88: `ext:similarity_scoring/pipeline.py:StoredObject`
+- block 89: `ext:similarity_scoring/query_weighting.py:query_weights`
+- block 90: `ext:similarity_scoring/recognition.py:ViewGraph`
+- block 91: `ext:similarity_scoring/retrieval.py:STAGE1_CUTOFF`
+- block 92: `caller:attention_memory/attention_wiring.py:31`
+- block 93: `caller:attention_memory/attention_wiring.py:81`
+- block 94: `__PINS__`
 
 ### `diagnostics_eval/__init__.py:1-0`
 
@@ -1695,5 +1697,219 @@ def main(argv=None):
 
 if __name__ == "__main__":
     main()
+
+```
+
+### `scripts/bench_atoms_latency.py:1-208`
+
+```python
+#!/usr/bin/env python3
+"""[Part 4] Learned Atoms latency benchmark (scripts-only).
+
+Single-thread CPU benchmark of the production comparison path -
+v3 form extraction + coarse vocabulary assignment + masked
+mixture comparison - at short sides 128px and 512px.  No LK
+tracking anywhere (extraction is per-frame detection, outside
+pytest).  Reports mean/p50 ms per component per frame plus
+per-anchor / per-pair costs, the named CPU, and whether the
+per-frame (extract+assign+compare) total meets the Part 4
+budgets (<= 33 ms @ 128px, <= 100 ms @ 512px).  Numbers are
+measured, never aspirational.
+
+Usage:
+    python scripts/bench_atoms_latency.py --video cat1.mov \
+        --fit atoms_mining/atoms_fit_full.json --frames 10
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import statistics
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import cv2  # scripts-only
+cv2.setNumThreads(1)
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+
+import learned_atoms.detector as detector
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.metric as ME
+import learned_atoms.vocab as VO
+import learned_atoms.v3_basis as V3
+from channels_placemap.placemap_readouts import smoothed_grey_grad
+
+CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "LAYOUT")
+TARGETS_MS = {128: 33.0, 512: 100.0}
+
+
+def _cpu_name():
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.machine() or "unknown"
+
+
+def _resize_short(frame_bgr, short_side):
+    h, w = frame_bgr.shape[:2]
+    s = float(short_side) / float(min(h, w))
+    if abs(s - 1.0) < 1e-9:
+        return frame_bgr
+    return cv2.resize(frame_bgr, (int(round(w * s)), int(round(h * s))),
+                      interpolation=cv2.INTER_AREA)
+
+
+def _summ(xs):
+    return {"mean_ms": round(float(statistics.mean(xs)), 3) if xs else None,
+            "p50_ms": round(float(np.percentile(xs, 50)), 3) if xs else None,
+            "n": len(xs)}
+
+
+def bench_size(video, fit, vocab, metric, short_side, n_frames,
+               anchors_per_tier, max_pairs):
+    cap = cv2.VideoCapture(video)
+    if not cap.isOpened():
+        raise SystemExit("cannot open video %r" % video)
+    t_detect, t_extract, t_assign, t_compare = [], [], [], []
+    n_anchors = n_pairs = n_scored = 0
+    prev = None  # tier radius -> list of (xy, forms)
+    used = 0
+    try:
+        while used < int(n_frames):
+            ok, frame_bgr = cap.read()
+            if not ok:
+                break
+            used += 1
+            frame = _resize_short(frame_bgr, short_side)
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            grey_u8 = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+            t0 = time.perf_counter()
+            by_tier = detector.detect_by_tier(grey_u8)
+            t_detect.append((time.perf_counter() - t0) * 1e3)
+
+            radii = sorted(by_tier, reverse=True)
+            cur = {}
+            for r in radii:
+                grey_sm = smoothed_grey_grad(rgb, r)[0]
+                ms = V3.MultiScaleV3(grey_sm, rgb)
+                lst = []
+                for det in by_tier[r][: int(anchors_per_tier)]:
+                    lst.append(((det.x, det.y), ms.forms((det.x, det.y), r)))
+                cur[float(r)] = lst
+            t_extract.append((time.perf_counter() - t0) * 1e3
+                             - t_detect[-1])
+            n_anchors += sum(len(v) for v in cur.values())
+
+            # coarse assignment over every extracted anchor/form
+            t0 = time.perf_counter()
+            if vocab is not None:
+                for lst in cur.values():
+                    for _xy, forms in lst:
+                        for f in FA.FORMS:
+                            vocab.assign(forms[f], f, VO.LEVEL_COARSE)
+            t_assign.append((time.perf_counter() - t0) * 1e3)
+
+            # nearest-anchor consecutive-frame comparisons (coarse)
+            t0 = time.perf_counter()
+            scored_here = 0
+            if prev is not None:
+                made = 0
+                for r, lst in cur.items():
+                    prev_list = prev.get(r, [])
+                    if not prev_list or made >= int(max_pairs):
+                        continue
+                    parr = np.array([xy for xy, _f in prev_list])
+                    for xy, forms in lst:
+                        if made >= int(max_pairs):
+                            break
+                        d = np.hypot(parr[:, 0] - xy[0], parr[:, 1] - xy[1])
+                        j = int(np.argmin(d))
+                        if float(d[j]) > 2.0 * r:
+                            continue
+                        made += 1
+                        n_pairs += 1
+                        for ch in CHANNELS:
+                            res = metric.compare(
+                                ch, prev_list[j][1], forms, ME.MODE_COARSE)
+                            if res is not None and res.llr is not None:
+                                scored_here += 1
+            t_compare.append((time.perf_counter() - t0) * 1e3)
+            n_scored += scored_here
+            prev = cur
+    finally:
+        cap.release()
+
+    def per(xs, denom):
+        return round(float(statistics.mean(xs)) / denom, 4) \
+            if xs and denom else None
+
+    total = [(a + b + c) for a, b, c in
+             zip(t_extract, t_assign, t_compare)]
+    return {
+        "short_side": int(short_side), "frames": used,
+        "anchors": n_anchors, "pairs": n_pairs,
+        "channel_scores_nonabstain": n_scored,
+        "detect": _summ(t_detect),
+        "extract": _summ(t_extract),
+        "coarse_assign": _summ(t_assign),
+        "compare": _summ(t_compare),
+        "extract_assign_compare_total": _summ(total),
+        "per_anchor_extract_assign_ms": per(
+            [a + b for a, b in zip(t_extract, t_assign)],
+            max(1, n_anchors // max(1, used))),
+        "per_pair_compare_ms": per(t_compare, max(1, n_pairs // max(1, used - 1))) if used > 1 else None,
+        "target_ms": TARGETS_MS.get(int(short_side)),
+        "meets_target": (bool(total)
+                         and float(statistics.mean(total))
+                         <= TARGETS_MS.get(int(short_side), float("inf"))),
+    }
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--video", default="cat1.mov")
+    ap.add_argument("--fit", default="atoms_mining/atoms_fit_full.json")
+    ap.add_argument("--frames", type=int, default=10)
+    ap.add_argument("--anchors-per-tier", type=int, default=60)
+    ap.add_argument("--max-pairs-per-frame", type=int, default=200)
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args(argv)
+
+    fit = FA.AtomsFit.load(args.fit)
+    vocab = VO.HierarchicalVocab.from_dict(fit.vocab) if fit.vocab else None
+    metric = ME.MixtureMetric(fit, vocab=vocab)
+    report = {
+        "video": args.video, "fit": args.fit,
+        "basis_version": fit.basis_version,
+        "cpu": platform.processor() or _cpu_name(),
+        "cpu_count": os.cpu_count(),
+        "opencv_threads": 1,
+        "anchors_per_tier_cap": int(args.anchors_per_tier),
+        "sizes": {},
+    }
+    for short_side in (128, 512):
+        report["sizes"][str(short_side)] = bench_size(
+            args.video, fit, vocab, metric, short_side, args.frames,
+            args.anchors_per_tier, args.max_pairs_per_frame)
+    print(json.dumps(report, indent=1, sort_keys=True))
+    if args.out:
+        Path(args.out).write_text(json.dumps(report, indent=1,
+                                             sort_keys=True) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
 
 ```
