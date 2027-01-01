@@ -210,9 +210,10 @@ class FigureConfig:
     # exempt -- see the F3.4 refinement note in the growth loop);
     # both-pass admissions are never gated.
     dispute_wall_gate: bool = True
-    # [F4/S7] the enc>0.85 parallax waiver fires only inside
+    # [F4/S7] the enc>=0.85 parallax waiver fires only inside
     # enclosure pockets seed-connected to the verified seeds
-    # (legacy False: any enc>0.85 frontier px waives).
+    # (legacy False: any enc>=0.85 frontier px waives).
+    # [Stage B/M5] deep-interior threshold is >= 0.85 everywhere.
     par_waive_connected: bool = True
     step_l_gate: float = 15.0
     shade_l_gate: float = 35.0
@@ -490,6 +491,13 @@ class SeedFilterConfig:
     # torso points must not be vetoed when the subject touches
     # the frame border; >= 2.0 disables the exemption = legacy).
     border_enc_exempt: float = 0.65
+    # [Stage B/M7] opt-in connected exemption: additionally
+    # require the candidate's enc>=border_enc_exempt component to
+    # reach a deep core (enc>=0.85) -- pass point_enc_conn from
+    # connected_interior_points.  Isolated moderately-enclosed
+    # clutter (no interior core) then no longer exempts.  Default
+    # False = legacy raw-threshold exemption, bit-identical.
+    border_enc_connected: bool = False
 
 
 def border_appearance_modes(lab_img, shape, cfg=None):
@@ -540,9 +548,40 @@ def border_appearance_modes(lab_img, shape, cfg=None):
     return modes or None
 
 
+def connected_interior_points(enc_map, pts, exempt_thr: float = 0.65,
+                              deep_thr: float = 0.85) -> np.ndarray:
+    """[Stage B/M7] per-point connected-interior evidence: the
+    point's enc>=``exempt_thr`` component intersects an
+    enc>=``deep_thr`` core.  Torso points inside a sealed subject
+    reach the deep core; isolated clutter pockets (floor,
+    furniture enclosures at enc~0.65-0.8 with no interior core)
+    do not.  Pre-growth/seed-stage analogue of _enc_deep_conn:
+    there are no verified seeds yet at filter time, so deep cores
+    themselves anchor connectivity.  Returns bool (N,) aligned
+    with ``pts`` (all-False on any degenerate input)."""
+    arr = np.asarray(pts, float)
+    out = np.zeros((len(arr),), bool)
+    if enc_map is None or not len(arr):
+        return out
+    enc = np.asarray(enc_map, float)
+    band = enc >= float(exempt_thr)
+    if not band.any() or not (enc >= float(deep_thr)).any():
+        return out
+    _cc, _nc = label(band)
+    _core = np.unique(_cc[enc >= float(deep_thr)])
+    _core = _core[_core > 0]
+    if not _core.size:
+        return out
+    _conn = np.isin(_cc, _core)
+    h, w = enc.shape
+    _xs = np.clip(np.round(arr[:, 0]).astype(int), 0, w - 1)
+    _ys = np.clip(np.round(arr[:, 1]).astype(int), 0, h - 1)
+    return _conn[_ys, _xs]
+
+
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                        belief_mask=None, belief_lab=None, shape=None,
-                       point_enc=None, is_cold=None,
+                       point_enc=None, point_enc_conn=None, is_cold=None,
                        border_modes=None,
                        cfg: Optional[SeedFilterConfig] = None
                        ) -> Tuple[np.ndarray, Dict[str, object]]:
@@ -758,7 +797,16 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             if point_enc is not None and _exempt_thr < 2.0:
                 _pe = np.asarray(point_enc, float).ravel()
                 if _pe.shape == (n,):
-                    _matches = _matches & (_pe < _exempt_thr)
+                    _exempt = _pe >= _exempt_thr
+                    # [Stage B/M7] opt-in: exemption also requires
+                    # connected-interior evidence when supplied.
+                    if bool(getattr(cfg, "border_enc_connected",
+                                    False)) \
+                            and point_enc_conn is not None:
+                        _pcn = np.asarray(point_enc_conn, bool).ravel()
+                        if _pcn.shape == (n,):
+                            _exempt = _exempt & _pcn
+                    _matches = _matches & (~_exempt)
             _top = int(np.argmax([_sh for _ml, _sh in _modes]))
             _top_share = _modes[_top][1]
             _nsurv = max(int(keep.sum()), 1)
@@ -1307,7 +1355,9 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             raise ValueError(
                 f"parallax_corroborated shape {_par_corr.shape} != {shape}")
     # [F4/S7] seed-connected deep-enclosure mask for the waiver:
-    # only pockets connected (through enc>0.85) to the verified
+    # only pockets connected (through enc>=0.85 [Stage B/M5: the
+    # deep threshold is >= 0.85 at every consumer -- contested
+    # band is enc<0.85, deep is its complement]) to the verified
     # seeds count as inside; an unconnected enclosed pocket must
     # not waive the parallax veto at its frontier.
     # [Stage4 deep-exemption] computed whenever the connected
@@ -1317,13 +1367,36 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # enclosed pocket cannot exempt wall crossings into it even
     # on parallax-absent frames.  Consumers gate on their own
     # preconditions (waiver/strip still require _par_eroded).
+    # [Stage B/M4] connectivity is anchored on the KEPT-POINT
+    # CENTRES (seed_info["seed_points"], stamp-clipping always
+    # preserves centres) unioned with the seed mask, instead of
+    # the clipped seed_mask alone: a wall-clipped stamp could
+    # sever the only stamp pixels inside a genuinely connected
+    # deep pocket.  Design decision (pre-growth vs dynamic):
+    # connectivity stays PRE-GROWTH, anchored on verified seed
+    # evidence only.  A dynamic version (extending the connected
+    # set as growth admits pixels) would let the frontier
+    # self-certify: each admission extends the "inside" that
+    # exempts the next crossing.  The cost -- pockets reachable
+    # only through the growth path itself never become exempt --
+    # is the conservative direction, kept deliberately.
     _enc_deep_conn = None
     if bool(getattr(cfg, 'par_waive_connected', False)) \
             and enclosure is not None:
-        _deep = np.asarray(enclosure, float) > 0.85
+        _deep = np.asarray(enclosure, float) >= 0.85
         if _deep.any() and seed_mask.any():
+            _anchor = seed_mask
+            _spts = (seed_info or {}).get("seed_points") \
+                if isinstance(seed_info, dict) else None
+            if _spts:
+                try:
+                    _anchor = seed_mask | seeds_from_points(
+                        [(float(_x), float(_y)) for _x, _y in _spts],
+                        shape, radius=2)
+                except Exception:
+                    _anchor = seed_mask
             _cc_d, _nc_d = label(_deep)
-            _keep_d = np.unique(_cc_d[seed_mask])
+            _keep_d = np.unique(_cc_d[_anchor])
             _keep_d = _keep_d[_keep_d > 0]
             _enc_deep_conn = np.isin(_cc_d, _keep_d) if _keep_d.size \
                 else np.zeros(shape, bool)
@@ -1894,25 +1967,25 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 #: for this arbitration.  Measured cat1 t15: the
                 #: eroded warped-belief mask is EMPTY on coldstart
                 #: frames while par_hard fires inside the closed
-                #: enclosure (11.7% of enc>0.85 vs 4.1% outside;
+                #: enclosure (11.7% of enc>=0.85 vs 4.1% outside;
                 #: 164/508 seed px par_hard) -- nonrigid subject
                 #: motion, not a depth edge -- so the ~eroded term
                 #: vetoed the whole torso frontier (mask 0.0681
                 #: against an enclosure covering 87% unclaimed px;
                 #: parallax ablation alone recovers 0.415, every
                 #: colour/texture gate variant stalls).
-                #: Deep-interior pixels (enc>0.85, past the diffusion
+                #: Deep-interior pixels (enc>=0.85, past the diffusion
                 #: front the dispute witness reads at 0.65) are
                 #: inside by the current frame's own boundary
                 #: evidence: the veto there then requires the
                 #: corroboration map or a colour-step rejection,
                 #: exactly as inside the eroded belief.  Outside
-                #: enc>0.85 the veto is unchanged (replay: cat3
+                #: enc>=0.85 the veto is unchanged (replay: cat3
                 #: mask/capture identical, white t30 capture
                 #: identical; synthetic ridge-seal fixture).
                 _enc_wv = (_enc_deep_conn[ys, xs]
                            if _enc_deep_conn is not None
-                           else (_enc_vals > 0.85))
+                           else (_enc_vals >= 0.85))
                 _par_inside = _par_eroded[ys, xs] | _enc_wv
                 _par_block = par_hard[ys, xs] & (
                     ~_par_inside | _par_corr[ys, xs]
@@ -1952,7 +2025,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             # not raw enc>=0.85: an unconnected enclosed pocket is
             # not interior evidence for THIS figure, so its strong
             # typed walls gate disputed crossings like the
-            # contested band does.  Falls back to enc>0.85 when the
+            # contested band does.  Falls back to enc>=0.85 when the
             # connected mask is unavailable (legacy cfg / no
             # enclosure), bit-identical to the previous term.
             _deep_exempt = (_enc_deep_conn[ys, xs]
@@ -2145,11 +2218,11 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             # par_waive_connected the waiver reads the seed-connected
             # deep-enclosure mask, so the strip must too -- an
             # unconnected deep pocket's ridge must strip here even
-            # though raw enc > 0.85, or closing/fill re-admits what
+            # though raw enc >= 0.85, or closing/fill re-admits what
             # growth rejected.
             _par_inside_full = _par_eroded | (
                 _enc_deep_conn if _enc_deep_conn is not None
-                else (enclosure > 0.85))
+                else (enclosure >= 0.85))
             filled = filled & (~(par_hard
                                  & (~_par_inside_full | _par_corr)))
         else:
