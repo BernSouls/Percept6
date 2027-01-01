@@ -235,21 +235,27 @@ def match_constellations(consts_a: Sequence[Constellation],
 
 
 def constellation_llr(ca: Constellation, cb: Constellation,
-                      vertex_scores: Sequence[float]) -> float:
+                      vertex_scores: Sequence[Optional[float]]
+                      ) -> Optional[float]:
     """Matched-constellation LLR: mean vertex evidence minus a
-    geometric side-ratio penalty (scale-free)."""
+    geometric side-ratio penalty (scale-free).
+
+    [Stage6 deep bug] a missing vertex score (None) ABSTAINS the
+    whole constellation LLR (returns None): the Part II interim
+    charged a hardcoded -1.0 per missing vertex, an uncalibrated
+    constant that invented evidence and let partially-scored
+    constellations compete with fully-scored ones.  Callers treat
+    None as "not covered" (Arm D falls back; fit rows exclude)."""
     if not vertex_scores:
-        return 0.0
+        return None
+    if any(v is None for v in vertex_scores):
+        return None
     pen = 0.0
     for x, y in zip(ca.side_lens, cb.side_lens):
         if x > 0 and y > 0:
             pen += abs(math.log(x / y))
-    # [Audit fix] slot-aligned scores: missing vertices (None)
-    # count as -1.0 LLR evidence instead of being dropped.
-    present = [float(v) for v in vertex_scores if v is not None]
-    missing = len(vertex_scores) - len(present)
-    return float((sum(present) - 1.0 * missing)
-                 / len(vertex_scores) - pen)
+    present = [float(v) for v in vertex_scores]
+    return float(sum(present) / len(present) - pen)
 
 
 def fit_arm_d_combiner(c_without_layout: Sequence[Optional[float]],

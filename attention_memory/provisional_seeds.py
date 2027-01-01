@@ -125,10 +125,15 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                         _pts_p[:, 1]).astype(int), 0, h - 1)
                     _mev = np.asarray(enc_map, float)[_my, _mx]
                     _strong = _pts_p[_mev > 0.5]
-                    if len(_strong) >= 3:
-                        _pts_p = _strong
-                    else:
-                        _pts_p = _strong
+                    # [Stage6b cleanup] both arms of the old
+                    # len>=3 if/else assigned _strong (dead
+                    # branch): the enclosure-supported subset
+                    # unconditionally replaces the motion set
+                    # here -- when it has <3 points the fg /
+                    # rescue / last-resort fallbacks below engage
+                    # (the legacy motion set survives as
+                    # _motion_pts, restored at the last resort).
+                    _pts_p = _strong
                 if len(_pts_p) < 3:
                     # [Phase B/Addendum-3 fix] no
                     # independent motion this frame (cat1
@@ -168,6 +173,18 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                 #: computed ONCE and shared by the minority union
                 #: below and the starve rescue after it (was: two
                 #: _enc_ranked_rows calls on the same rows).
+                #: [Stage6b proof] ranking ALL finite rows here
+                #: (no ~_bgv exclusion, unlike _sel/_rows above) is
+                #: DELIBERATE, not an oversight: the Commit-3
+                #: minority union exists precisely because still
+                #: body tracks ride the dominant background motion
+                #: and are labelled bg -- excluding _bgv rows here
+                #: would remove exactly the points the union is
+                #: meant to rescue (cat1 t15 still body).  The
+                #: _n_strong count below uses the same all-rows
+                #: universe so the <1/3 trigger compares like with
+                #: like; the seed filter + flood gate downstream
+                #: re-judge every unioned point.
                 _ranked_all = (_enc_ranked_rows(_cv[_fin],
                                             enc_map, w, h)
                                if enc_map is not None

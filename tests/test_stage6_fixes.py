@@ -16,6 +16,13 @@
 6. eval bootstrap: session universe is the UNION of both arms.
 7. eval _gather_entries: endpoint ident label accumulated (OR)
    across records sharing a key, not first-record-wins.
+8. [Stage6b] linking.propose: keys registered only after the
+   min_matches gate (rejected proposals leave group state pure).
+9. [Stage6b] constellation_llr: any missing vertex abstains (None);
+   the hardcoded -1.0/missing-vertex charge is gone.
+10. [Stage6b] provisional seeds: dead strong-branch simplified --
+    behaviour pins (strong subset wins; <3 strong falls through to
+    the legacy motion last resort).
 """
 import dataclasses
 import sys
@@ -210,3 +217,65 @@ def test_gather_entries_ident_or_across_records():
     # first endpoint (frame 0) seen only in the non-identity record.
     first = [e for e in surf if e[0][1] == 0]
     assert len(first) == 1 and first[0][2] is False
+
+
+# ------------------------------------------------- 8. linking (Stage6b)
+def test_linking_rejected_proposal_leaves_no_trace():
+    import learned_atoms.linking as LI
+    store = LI.LinkStore(min_matches=2)
+    # only 1 good pair (< min_matches=2): rejected
+    lid = store.propose(["a1", "a2"], ["b1", "b2"],
+                        [LI.PairMatch("a1", "b1", 1.0)])
+    assert lid is None
+    assert store.groups() == []
+    assert store.group_of("a1") is None
+    assert store.group_of("b1") is None
+    # a viable proposal still registers + merges
+    lid = store.propose(["a1", "a2"], ["b1", "b2"],
+                        [LI.PairMatch("a1", "b1", 1.0),
+                         LI.PairMatch("a2", "b2", 1.0)])
+    assert lid is not None
+    assert store.group_of("a1") == frozenset({"a1", "a2", "b1", "b2"})
+
+
+# ------------------------------------------ 9. constellation LLR (Stage6b)
+def test_constellation_llr_any_missing_vertex_abstains():
+    ca = SimpleNamespace(side_lens=(1.0, 1.0, 1.0))
+    cb = SimpleNamespace(side_lens=(1.0, 1.0, 1.0))
+    assert CO.constellation_llr(ca, cb, [2.0, 2.0, 2.0]) == pytest.approx(2.0)
+    assert CO.constellation_llr(ca, cb, [2.0, None, 2.0]) is None
+    assert CO.constellation_llr(ca, cb, []) is None
+
+
+# ------------------------------------------- 10. provisional (Stage6b)
+def _prov_tracks(motion_enc):
+    """Static majority (disp 0, enc 0) + motion rows (disp +5px)."""
+    prev, curr, bgv, encs = [], [], [], []
+    for i in range(10):  # static rows
+        prev.append((100.0 + i, 90.0)); curr.append((100.0 + i, 90.0))
+        bgv.append(False); encs.append(0.0)
+    pts = []
+    for i, e in enumerate(motion_enc):
+        p = (10.0 + 10 * i, 20.0)
+        prev.append(p); curr.append((p[0] + 5.0, p[1]))
+        bgv.append(False); encs.append(e); pts.append(curr[-1])
+    enc_map = np.zeros((120, 160))
+    for (x, y), e in zip(curr, encs):
+        enc_map[int(y), int(x)] = e
+    return (np.array(prev), np.array(curr), np.array(bgv)), enc_map, pts
+
+
+def test_provisional_strong_subset_replaces_motion_set():
+    from attention_memory.provisional_seeds import provisional_seed_points
+    tracks, enc_map, pts = _prov_tracks([0.9, 0.9, 0.9, 0.5])
+    out = provisional_seed_points(tracks, enc_map, 160, 120)
+    # enc>0.5 strict: the 0.5 motion point is dropped
+    assert [tuple(r) for r in out] == pts[:3]
+
+
+def test_provisional_few_strong_falls_to_motion_last_resort():
+    from attention_memory.provisional_seeds import provisional_seed_points
+    tracks, enc_map, pts = _prov_tracks([0.9, 0.9, 0.5, 0.5])
+    out = provisional_seed_points(tracks, enc_map, 160, 120)
+    # <3 strong: fg/rescue paths also <3 -- legacy motion set wins
+    assert [tuple(r) for r in out] == pts

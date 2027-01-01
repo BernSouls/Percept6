@@ -138,12 +138,17 @@ def test_match_constellations_requires_same_form():
     assert len(CO.match_constellations([ca], [cb2])) == 1
 
 
-def test_constellation_llr_missing_vertex_penalty():
+def test_constellation_llr_missing_vertex_abstains():
+    # [Stage6b] was: missing vertices charged a hardcoded -1.0
+    # each ("penalty" pin: full 2.0 vs part 0.0).  A missing vertex
+    # now ABSTAINS the whole constellation LLR (None) -- callers
+    # treat that as uncovered (Arm D fallback / fit exclusion)
+    # instead of inventing uncalibrated evidence.
     ca = _const(); cb = _const(cid=1)
     full = CO.constellation_llr(ca, cb, [2.0, 2.0, 2.0])
     part = CO.constellation_llr(ca, cb, [2.0, None, None])
     assert full == pytest.approx(2.0)
-    assert part == pytest.approx(0.0)
+    assert part is None
 
 
 def test_build_constellations_topk_shapes_coarse_key():

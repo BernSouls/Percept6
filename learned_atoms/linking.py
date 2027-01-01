@@ -102,8 +102,11 @@ class LinkStore:
         b_keys = tuple(dict.fromkeys(str(k) for k in b_keys))
         if not a_keys or not b_keys:
             return None
-        for k in a_keys + b_keys:
-            self.add_record_key(k)
+        # [Stage6 deep bug] add_record_key moved AFTER the
+        # min_matches gate below (see there): registering keys
+        # here mutated _known/_groups even for proposals that are
+        # then rejected, polluting group state with unlinked
+        # singletons from failed proposals.
         # [Audit fix] dedupe (a_key, b_key) pairs and require the
         # pair endpoints to lie on their respective proposed sides:
         # repeated copies of one match must not satisfy
@@ -124,6 +127,11 @@ class LinkStore:
         good = tuple(_good)
         if len(good) < self.min_matches:
             return None
+        # [Stage6] only now (proposal viable) register the keys so
+        # group_of below resolves; rejected proposals above leave
+        # _known/_groups untouched.
+        for k in a_keys + b_keys:
+            self.add_record_key(k)
         ga = self.group_of(a_keys[0])
         gb = self.group_of(b_keys[0])
         if ga is None or gb is None:
