@@ -3369,7 +3369,11 @@ class Stage1Runner:
             # build_figure's 3x3 8-connected dilation would step
             # diagonally across a 1-px diagonal ridge.  Raw
             # layers.motion is untouched.
-            parallax_hard=0.25)  # [Part 4] ridge sole path
+            parallax_hard=0.25,  # [Part 4] ridge sole path
+            # [Stage D2] opt-in hue veto passthrough (default off;
+            # probe via runner._hue_wall_override=True).
+            hue_wall_override=bool(getattr(
+                self, "_hue_wall_override", False)))
         # [F4/S6 + Stage1/N2,N7] boundary-aware stamp: clip stamp
         # px on hard walls so iteration-0 cannot start across
         # them; centres preserved.  Ownership stays caller-side:

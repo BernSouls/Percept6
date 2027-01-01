@@ -210,6 +210,14 @@ class FigureConfig:
     # exempt -- see the F3.4 refinement note in the growth loop);
     # both-pass admissions are never gated.
     dispute_wall_gate: bool = True
+    # hue_wall_override: [Stage D2, opt-in] disputed pixels with
+    # strong hue disagreement (consensus hue_disagree >
+    # shade_dir_du_max=0.25 with chroma_pair_strength >=
+    # shade_dir_cmin=5.0, reusing the shade-direction witnesses)
+    # are vetoed even at enc>=0.85 / inside _enc_deep_conn.  Both-
+    # pass admissions unaffected; shadow pixels exempt.  Default
+    # False (bit-identical legacy).
+    hue_wall_override: bool = False
     # [F4/S7] the enc>=0.85 parallax waiver fires only inside
     # enclosure pockets seed-connected to the verified seeds
     # (legacy False: any enc>=0.85 frontier px waives).
@@ -1571,6 +1579,19 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                              else layers.strength, float)
     _shadow = (np.zeros(shape, float) if layers.shadow is None
                else np.asarray(layers.shadow, float))
+    # [Stage D2] opt-in hue veto map (read-only consensus export):
+    # high-chroma hue disagreement on BOTH flanks.  Asymmetric by
+    # design -- agreement is never evidence here (camouflage-safe),
+    # low chroma abstains (fields are 0 there by construction).
+    _hue_veto = None
+    if bool(getattr(cfg, 'hue_wall_override', False)):
+        _hd = getattr(layers, 'hue_disagree', None)
+        _cps = getattr(layers, 'chroma_pair_strength', None)
+        if _hd is not None and _cps is not None:
+            _hue_veto = ((np.asarray(_hd, float)
+                          > float(cfg.shade_dir_du_max))
+                         & (np.asarray(_cps, float)
+                            >= float(cfg.shade_dir_cmin)))
     for _ in range(shape[0] * shape[1]):
         frontier = binary_dilation(region, structure=_kernel_x) & ~region
         if not frontier.any():
@@ -2038,6 +2059,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                        & (_shadow[ys, xs] < 0.5)
                        & (~_deep_exempt))
             ok = ok & ~(_disputed & _wall_f)
+            # [Stage D2] hue veto overrides BOTH the enc>=0.85
+            # deep exemption AND the _enc_deep_conn exemption:
+            # strong hue disagreement across the disputed
+            # crossing means a different material, however enclosed
+            # it looks.  Shadow pixels are exempt (F9: hue stable
+            # under cast shadow, but the shadow map stays the
+            # authority).  Opt-in; bit-identical when off.
+            if _hue_veto is not None:
+                ok = ok & ~(_disputed & _hue_veto[ys, xs]
+                            & (_shadow[ys, xs] < 0.5))
         if not ok.any():
             break
         _dispute_admitted_px += int((ok & _disputed).sum())
