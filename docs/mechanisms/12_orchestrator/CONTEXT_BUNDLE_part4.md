@@ -1,3 +1,84 @@
+                        self._ref2d_age[_part] = 0
+                    # [Build Z4 opt-in] maintained reference
+                    # population: admit new fg tracks at first
+                    # sight, retire tracks unseen >30 hook
+                    # frames, re-anchor individual tracks older
+                    # than 90 frames.  Overlap then tracks the
+                    # live fg population instead of collapsing
+                    # under fg-label churn (legacy: fixed set,
+                    # 189 refreshes/336 frames on cat1).
+                    self._rig2d_frame = int(
+                        getattr(self, "_rig2d_frame", 0)) + 1
+                    _fr = self._rig2d_frame
+                    _seen = self._ref2d_seen.setdefault(_part, {})
+                    _setat = self._ref2d_set.setdefault(_part, {})
+                    for _t, _xy in _now.items():
+                        _seen[_t] = _fr
+                        if _t not in _ref or \
+                                _fr - int(_setat.get(_t, _fr)) > 90:
+                            _ref[_t] = _xy
+                            _setat[_t] = _fr
+                    for _t in list(_ref.keys()):
+                        if _t not in _now and \
+                                _fr - int(_seen.get(_t, _fr)) > 30:
+                            del _ref[_t]
+                            _seen.pop(_t, None)
+                            _setat.pop(_t, None)
+                    self._ref2d[_part] = _ref
+                    _overlap = sum(1 for _t in _now if _t in _ref)
+                    # [Build Z3] hysteresis: a single transient dip
+                    # below 6 is absorbed (grace count); refresh only
+                    # after 2 consecutive low-overlap frames, or
+                    # immediately when overlap collapses below 3.
+                    # split_ready below still refreshes immediately.
+                    if _overlap < 6 and _now:
+                        self._ref2d_low[_part] = \
+                            int(self._ref2d_low.get(_part, 0)) + 1
+                    else:
+                        self._ref2d_low[_part] = 0
+                    if _overlap < 6 and _now:
+                        self.ref2d_grace_hits += 1
+                    _ids = [t for t in _now if t in _ref]
+                    if _ids:
+                        # place->tid for dorsal component labelling:
+                        # inverted _head_pid_by_tid wins, else the
+                        # nearest-place link on predicted positions.
+                        _near = {}
+                        _pm_cur = (self._pm is not None
+                                   and self._pm.view_id == getattr(
+                                       self, "_cur_view_id", None))
+                        if _pm_cur:
+                            try:
+                                _near = nearest_place_by_tid(
+                                    self._pm,
+                                    getattr(self, "_pred2d", {}) or _now)
+                            except Exception:
+                                _near = {}
+                        _p2t = {str(_pid): _tid for _tid, _pid in _near.items()}
+                        _p2t.update({str(_pid): _tid for _tid, _pid in
+                                     (getattr(self, "_head_pid_by_tid", {})
+                                      or {}).items()})
+                        _scene2d = getattr(self, "last_dorsal_scene", None)
+                        if _scene2d is None and _pm_cur and len(_ids) >= 6:
+                            try:
+                                _pid_of = {str(_tid): _pid for _tid, _pid
+                                           in _near.items()}
+                                _pid_of.update({str(_tid): _pid for _tid, _pid
+                                                in (getattr(
+                                                    self, "_head_pid_by_tid",
+                                                    {}) or {}).items()})
+                                _disp2d = {}
+                                for _t in _ids:
+                                    _pid = _pid_of.get(str(_t))
+                                    if _pid is not None and _t in _ref:
+                                        _disp2d[_pid] = (
+                                            float(_now[_t][0] - _ref[_t][0]),
+                                            float(_now[_t][1] - _ref[_t][1]))
+                                _scene2d = _dorsal.analyze(
+                                    self._pm,
+                                    _dorsal.tracked(self._pm, _disp2d))
+                            except Exception:
+                                _scene2d = None
                         # [Build Z9.5 F15] population mode anchors
                         # each track's ref at a different epoch;
                         # pass the set-at labels so the test fits
@@ -2008,209 +2089,4 @@ def provisional_pop_is_flood(mask, kept_pts, link_radius):
                  or (frac > PROVISIONAL_SPARSE_FRAC
                      and cov < PROVISIONAL_SPARSE_COV_MAX))
     return flood, info
-```
-
-### `attention_memory/provisional_seeds.py:77-276` — def `provisional_seed_points`
-
-```python
-def provisional_seed_points(bg_tracks, enc_map, w, h):
-    """Motion-proposed provisional seed points for cold start.
-
-    Verbatim logic: fg rows whose displacement residual vs the
-    frame median (ego proxy) is >= 1.5px (top-250); if fewer than
-    3, fall back to fg rows ranked by enclosure (top-150, enc > 0.5
-    STRICT — B5's neutral 0.5 abstain must not count as positive
-    enclosure evidence [Cleanup-1]); if that also yields < 3 and an
-    enclosure map exists, fall back further to ALL finite rows
-    ranked by the same bar [Phase 3.2(c) starve rescue].  Returns
-    the (N, 2) point set
-    when >= 3 in-frame points survive, else None; any failure
-    returns None (never raises), matching the original inline
-    try/except-pass.
-    """
-    if bg_tracks is None:
-        return None
-    _lbt = bg_tracks
-    try:
-            _pv = np.asarray(_lbt[0], float)
-            _cv = np.asarray(_lbt[1], float)
-            _bgv = np.asarray(_lbt[2], bool)
-            _fin = (np.isfinite(_pv).all(1)
-                    & np.isfinite(_cv).all(1))
-            if _fin.any() and len(_pv) == len(_cv):
-                _disp = _cv - _pv
-                _med = np.median(_disp[_fin], axis=0)
-                _res = np.linalg.norm(_disp - _med, axis=1)
-                _sel = _fin & (~_bgv) & (_res >= 1.5)
-                _pts_p = _cv[_sel].copy()
-                _res_p = _res[_sel]
-                if len(_pts_p) > 250:
-                    _top = np.argsort(-_res_p)[:250]
-                    _pts_p = _pts_p[_top]
-                _motion_pts = _pts_p.copy()
-                if enc_map is not None and len(_pts_p) >= 3:
-                    # [Phase 3.2(c) refinement] motion-selected fg
-                    # rows can sit on open background (split
-                    # mislabels, camera residual): cat3 t100 had
-                    # 41 motion pts but only 1 passed the seed
-                    # filter's enclosure gate.  Require enclosure
-                    # support (STRICT > 0.5, the Cleanup-1 bar)
-                    # when it exists; the fg/all-rows enclosure
-                    # fallbacks below then engage, with the legacy
-                    # motion set kept as last resort.
-                    _mx = np.clip(np.round(
-                        _pts_p[:, 0]).astype(int), 0, w - 1)
-                    _my = np.clip(np.round(
-                        _pts_p[:, 1]).astype(int), 0, h - 1)
-                    _mev = np.asarray(enc_map, float)[_my, _mx]
-                    _strong = _pts_p[_mev > 0.5]
-                    if len(_strong) >= 3:
-                        _pts_p = _strong
-                    else:
-                        _pts_p = _strong
-                if len(_pts_p) < 3:
-                    # [Phase B/Addendum-3 fix] no
-                    # independent motion this frame (cat1
-                    # t15: residuals ~0.06px -- the split
-                    # abstained for the same reason).
-                    # Motion's honest output is can't-tell:
-                    # propose the fg rows by figure's OWN
-                    # enclosure measurement (top-150 with
-                    # enc > 0.5 STRICT; measured cat1 t15:
-                    # GT tracks 94% >= 0.5 vs background
-                    # 29%), still labelled provisional; the
-                    # seed filter re-checks enclosure/
-                    # border/Lab.  [Cleanup-1] STRICT >:
-                    # B5 encodes border can't-tell as the
-                    # neutral 0.5, which must NOT count as
-                    # positive enclosure evidence here.
-                    # (Proposing all rows flooded 79% of
-                    # the frame -- measured, rejected.)
-                    _rows = _cv[_fin & (~_bgv)]
-                    if len(_rows) and enc_map is not None:
-                        _rx = np.clip(np.round(
-                            _rows[:, 0]).astype(int), 0, w - 1)
-                        _ry = np.clip(np.round(
-                            _rows[:, 1]).astype(int), 0, h - 1)
-                        _ev = np.asarray(
-                            enc_map, float)[_ry, _rx]
-                        _keep_r = _ev > 0.5  # [Cleanup-1] excludes B5 0.5 abstain
-                        _rows = _rows[_keep_r]
-                        _ev = _ev[_keep_r]
-                        if len(_rows) > 150:
-                            _rows = _rows[
-                                np.argsort(-_ev)[:150]]
-                        _pts_p = _rows.copy()
-                    else:
-                        _pts_p = _rows.copy()
-                #: [Commit A] the all-rows enclosure ranking is
-                #: computed ONCE and shared by the minority union
-                #: below and the starve rescue after it (was: two
-                #: _enc_ranked_rows calls on the same rows).
-                _ranked_all = (_enc_ranked_rows(_cv[_fin],
-                                            enc_map, w, h)
-                               if enc_map is not None
-                               else None)
-                # [H3c] enclosure-strong row count BEFORE the
-                # top-150 cap: the minority-union trigger below is
-                # documented ([Commit 3]) as "<1/3 of ALL
-                # enclosure-strong rows", but compared against the
-                # CAPPED sample (<=150), so a 132-point motion
-                # selection over 1129 strong rows (cat3 t25, 12%)
-                # never fired the union and motion-residual bias
-                # (rug LK residuals >=1.5px; torso p50 0.73px) went
-                # uncorrected.  Measure the minority uncapped.
-                _n_strong = 0
-                if enc_map is not None and _fin.any():
-                    _sx = np.clip(np.round(_cv[_fin][:, 0]).astype(int),
-                                  0, w - 1)
-                    _sy = np.clip(np.round(_cv[_fin][:, 1]).astype(int),
-                                  0, h - 1)
-                    _strong_rows = _cv[_fin][np.asarray(
-                        enc_map, float)[_sy, _sx] > 0.5]
-                    # [I4] count UNIQUE points, not raw track rows:
-                    # bg_tracks rows carry duplicated (prev, curr)
-                    # pairs (measured raw/unique 1.44-1.65x, cat5),
-                    # so the H3c "<1/3 of strong rows" trigger
-                    # compared a point count against an inflated
-                    # row count.
-                    _n_strong = len({(round(float(_r[0]), 6),
-                                      round(float(_r[1]), 6))
-                                     for _r in _strong_rows})
-                if enc_map is not None and len(_pts_p) >= 3:
-                    # [Commit 3] decouple provisional support from
-                    # the motion-defined fg split: cat1 t15's
-                    # split labels only the moving head/front paw
-                    # fg (the still body tracks ride the dominant
-                    # background motion), so an fg-only selection
-                    # seeds a head-sized pop (mask_frac 0.067,
-                    # capture 0.33) while the enclosure-strong
-                    # body tracks go unseeded.  When the fg
-                    # selection is a small minority (<1/3) of ALL
-                    # enclosure-strong rows, union the ranked
-                    # all-rows set in -- still the STRICT >0.5
-                    # enclosure bar, still top-150 ranked, and
-                    # the runner's seed filter + cold-start
-                    # flood gate downstream re-judge every point
-                    # (the measured 79% flood was the UNRANKED
-                    # all-rows dump, which stays rejected).  A
-                    # sufficient fg selection (>=1/3 of strong
-                    # rows) is unchanged (legacy pins).
-                    if len(_ranked_all) >= 3 \
-                            and len(_pts_p) * 3 < _n_strong:
-                        # [Commit A] deduplicate the union (fg rows are a
-                        # subset of the all-rows ranking; duplicates
-                        # inflated seed clusters downstream).
-                        _comb = np.vstack([_pts_p, _ranked_all])
-                        _seen = set()
-                        _keep = []
-                        for _ri, _row in enumerate(_comb):
-                            _key = (round(float(_row[0]), 6),
-                                    round(float(_row[1]), 6))
-                            if _key not in _seen:
-                                _seen.add(_key)
-                                _keep.append(_ri)
-                        _pts_p = _comb[np.asarray(_keep, int)]
-                if len(_pts_p) < 3 and enc_map is not None:
-                    # [Phase 3.2(c)] starve rescue: the fg identity
-                    # can be empty while tracks exist (split
-                    # abstained / no fg-matched overlap -- cat3
-                    # t100 fg_empty with 48 matched places).
-                    # Rank ALL finite rows by the same STRICT
-                    # enclosure bar; seed filter + cold-start gate
-                    # downstream re-check everything.  Only
-                    # replaces a <3 fg selection (legacy fg path
-                    # untouched when it yields >= 3).
-                    if len(_ranked_all) > len(_pts_p):
-                        _pts_p = _ranked_all
-                if len(_pts_p) < 3:
-                    # last resort: legacy motion set (enclosure
-                    # alternatives starved; the seed filter still
-                    # judges enclosure on its own).
-                    _pts_p = _motion_pts
-                if len(_pts_p):
-                    # [I4] order-preserving dedup of the returned
-                    # set: duplicated track rows otherwise survive
-                    # as duplicate seed points (cat3 t15: 51 kept,
-                    # 21 unique), inflating downstream cluster
-                    # sizes in the cold-start dominance test
-                    # without adding seed geometry.
-                    _seen = set()
-                    _keep = []
-                    for _ri, _row in enumerate(_pts_p):
-                        _key = (round(float(_row[0]), 6),
-                                round(float(_row[1]), 6))
-                        if _key not in _seen:
-                            _seen.add(_key)
-                            _keep.append(_ri)
-                    _pts_p = _pts_p[np.asarray(_keep, int)]
-                    _inb = ((_pts_p[:, 0] >= 0)
-                            & (_pts_p[:, 0] < w)
-                            & (_pts_p[:, 1] >= 0)
-                            & (_pts_p[:, 1] < h))
-                    _pts_p = _pts_p[_inb]
-                if len(_pts_p) >= 3:
-                    return _pts_p
-    except Exception:
-        return None
 ```

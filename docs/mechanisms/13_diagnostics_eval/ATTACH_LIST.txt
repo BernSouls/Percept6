@@ -12,6 +12,8 @@ scripts/co3d_eval_adapter.py
 scripts/diag_atoms_curves.py
 scripts/eval_figure_iou.py
 scripts/eval_learned_atoms.py
+scripts/f1_probe.py
+scripts/f3_ablate.py
 scripts/inspect_channels.py
 scripts/inspect_memory.py
 scripts/make_iou_masks.py
@@ -31,6 +33,8 @@ tests/test_atoms_eval_smoke.py
 tests/test_atoms_part2.py
 tests/test_atoms_part2_5b.py
 tests/test_atoms_part3.py
+tests/test_audit_fixes_i.py
+tests/test_audit_fixes_ii.py
 tests/test_build_a1_contracts.py
 tests/test_build_atoms_fit_smoke.py
 tests/test_build_b3_wiring_eval.py
@@ -82,6 +86,7 @@ tests/test_phaseE_bootstrap.py
 tests/test_remediationCfold_gate.py
 tests/test_remediationR3_validity_flags.py
 tests/test_rw_fb_logratio_flags.py
+tests/test_stage3_fixes.py
 tests/test_tracking_identity_commit2.py
 tests/test_wiring_contracts.py
 tests/test_z7a_consensus.py

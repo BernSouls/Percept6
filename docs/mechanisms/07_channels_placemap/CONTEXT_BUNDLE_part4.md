@@ -1030,7 +1030,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 from consensus.consensus import compute_boundary_layers
-from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
+from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, resolve_store_mask, seeds_from_points, strong_typed_wall
 from channels_placemap.placemap_v2_precompute import _rgb_to_lab
 from enclosure.enclosure import _enclosure_map
 
@@ -1048,10 +1048,10 @@ def mask_iou(pred: np.ndarray, gt: np.ndarray) -> float:
         raise ValueError(f"shape mismatch {p.shape} vs {g.shape}")
 ```
 
-### caller `scripts/eval_figure_iou.py:124-152` (references `_rgb_to_lab`)
+### caller `scripts/eval_figure_iou.py:128-156` (references `_rgb_to_lab`)
 
 ```python
-    shape = image.shape[:2]
+        belief_mask = None
     kept = np.zeros((0, 2), float)
     finfo = {"reason": "empty_candidates"}
     if cand_pts is not None and len(cand_pts):
@@ -1080,6 +1080,40 @@ def mask_iou(pred: np.ndarray, gt: np.ndarray) -> float:
         # appearance modes the runner feeds the seed filter.
         _bmodes = None
         if image.ndim == 3:
+```
+
+### caller `scripts/eval_figure_iou.py:281-309` (references `_rgb_to_lab`)
+
+```python
+                if kept_origins is not None and len(kept):
+                    _cold = np.asarray(kept)[kept_origins == "cold"]
+                elif kept_origins is None and len(kept):
+                    _cold = np.asarray(kept)   # unlabelled: all cold
+                else:
+                    _cold = np.zeros((0, 2), float)
+                # [Build Z7g] runner parity: corroboration needs
+                # >= 3 cold-kept points to reset the TTL clock.
+                # [F4/S2] runner parity: the stored mask is the
+                # seed-connected Lab-gate trim; the trimmed mask
+                # is also published on the reported region.
+                _smask = region.mask
+                _trim_empty_ev = False
+                if persist.lab is not None and img.ndim == 3:
+                    _lab_ev = np.stack(_rgb_to_lab(img), axis=-1)
+                    # [Audit fix] connectivity from the S6-clipped
+                    # stamp (recomputed from _run_frame's layers),
+                    # not a fresh unclipped stamp.
+                    _stamp_ev = seeds_from_points(
+                        [(float(x), float(y)) for x, y in kept],
+                        img.shape[:2], radius=2) if len(kept) \
+                        else np.zeros(img.shape[:2], bool)
+                    if _layers is not None and len(kept):
+                        _sw_ev = strong_typed_wall(_layers)
+                        if _sw_ev.any():
+                            _stamp_ev = clip_seed_stamp(
+                                _stamp_ev, kept, _sw_ev)
+                    _trim_ev = lab_gate_trim(
+                        region.mask, _lab_ev, persist.lab, 34.0,
 ```
 
 ### caller `scripts/make_xray_z8b.py:21-49` (references `_view_precompute`)
@@ -1762,7 +1796,7 @@ _CAUSE_W = {
 @dataclass(frozen=True)
 ```
 
-### caller `figure/figure.py:852-880` (references `_rgb_to_lab`)
+### caller `figure/figure.py:1014-1042` (references `_rgb_to_lab`)
 
 ```python
             0.0)
@@ -1796,14 +1830,14 @@ def _lab_of(image) -> Optional[np.ndarray]:
 def _norm01_lum(a) -> Optional[np.ndarray]:
 ```
 
-### caller `figure/figure.py:920-948` (references `_rgb_to_lab`)
+### caller `figure/figure.py:1087-1115` (references `_rgb_to_lab`)
 
 ```python
-    ``enclosure``: optional precomputed [0,1] dense enclosure map
-    (see :func:`_enclosure_map`); when given it is used verbatim
-    (after validation) instead of recomputing -- the runner passes
-    the map it already diffused this frame [Build Z7h].  None
     computes it internally.
+    ``debug_out``: [F1] optional diagnostics sink - when a dict is
+    passed it is populated (post-growth) with read-only attribution
+    counters and field copies for telemetry probes.  Purely
+    additive: behaviour with/without the hook is identical.
     """
     cfg = cfg or FigureConfig()
     if layers is None:

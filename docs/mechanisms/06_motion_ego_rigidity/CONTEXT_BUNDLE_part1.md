@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
+HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 

@@ -1,3 +1,92 @@
+                            if self._pm is not None else 0.0))
+                if (_sz > 0 and _zz > 0 and _f > 0
+                        and np.isfinite([_sz, _zz, _f]).all()):
+                    _b = _zz * _zz * math.sqrt(2.0) * SIGMA_FLOOR_PX / (_f * _sz)
+                    if np.isfinite(_b) and 1e-3 < _b < 1e4:
+                        part["baseline"] = float(_b)
+                        part["_baseline_calibrated"] = True
+            except Exception:
+                pass
+        if "R_ref" not in part:
+            R = getattr(self, "_cur_R", None)
+            t = getattr(self, "_cur_t", None)
+            part["R_ref"] = (np.eye(3) if R is None
+                             else np.array(R, float).copy())
+            part["t_ref"] = (np.zeros(3) if t is None
+                             else np.array(t, float).copy())
+        _P_cam = self._backproject(place, z)
+        part["canon"][tid] = self._to_part_frame(
+            _P_cam, part,
+            getattr(self, "_prev_R", "cur"), getattr(self, "_prev_t", "cur"))
+        # [Z9.5 CP4] enrollment epoch + founding frame for the
+        # founding-cohort test restriction (see _founding_cohort).
+        _ep_now = len(getattr(self, "frame_log", []))
+        part.setdefault("_founded_at", _ep_now)
+        part.setdefault("canon_epoch", {})[tid] = _ep_now
+        # [Build V] per-pin enrollment covariance in the part frame,
+        # built from THIS pin's triangulated sigma_z (ray term) plus
+        # lateral tracker term at the sigma_px convention shared
+        # with the scalar-baseline calibration above ([Z9.5 CP4]
+        # 2.0 -> 1.0 with the recalibrated sigma floor), then rotated
+        # by the same linear map that took the point into the part
+        # frame (M = R_ref @ R_epoch^T).  _stage2_test_part consumes
+        # these pin by pin (split rotates them -- never re-rays), so
+        # low-parallax noisy pins carry honestly wide depth
+        # uncertainty instead of Track 0's scalar baseline.
+        if sigma_z is not None:
+            try:
+                _sz = float(sigma_z)
+                if (_sz > 0 and np.isfinite(_sz)
+                        and _P_cam[2] > 1e-9 and np.isfinite(_P_cam).all()):
+                    _f_used = (float(self.focal_px) if self.focal_px
+                               else (max(float(self._pm.extent), 1.0)
+                                     if self._pm is not None else 0.0))
+                    if _f_used > 0:
+                        _ray = _P_cam / _P_cam[2]
+                        _lat = (_P_cam[2] * SIGMA_FLOOR_PX / _f_used) ** 2
+                        _C_cam = (_sz ** 2) * np.outer(_ray, _ray)
+                        _C_cam[0, 0] += _lat
+                        _C_cam[1, 1] += _lat
+                        _R_ep = getattr(self, "_prev_R", None)
+                        if isinstance(_R_ep, str):
+                            _R_ep = getattr(self, "_cur_R", None)
+                        _M = (np.array(part["R_ref"], float)
+                              @ (np.eye(3) if _R_ep is None
+                                 else np.array(_R_ep, float).T))
+                        part.setdefault("cov_ref", {})[tid] = \
+                            _M @ _C_cam @ _M.T
+            except Exception:
+                pass
+        self._track_part[tid] = pid
+
+    def _backproject(self, place: Any, z: float) -> np.ndarray:
+        """Pixel anchor + depth -> camera-frame 3D point."""
+        h, w = self._image.shape[:2]
+        cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
+        f = self.focal_px if self.focal_px else max(float(self._pm.extent), 1.0)
+        return np.array([(place.anchor[0] - cx) * z / f,
+                         (place.anchor[1] - cy) * z / f, float(z)], float)
+
+    def _to_part_frame(self, P: np.ndarray, part: Dict[str, Any],
+                       R: Any = "cur", t: Any = "cur") -> np.ndarray:
+        """Camera point taken at some epoch -> part (reference) frame.
+        R/t default to the current step's extrinsic; pass the previous
+        step's (_prev_R/_prev_t) for previous-epoch measurements."""
+        if isinstance(R, str):
+            R = getattr(self, "_cur_R", None)
+        if isinstance(t, str):
+            t = getattr(self, "_cur_t", None)
+        Pw = P if R is None else np.array(R, float).T @ (P - np.array(t, float))
+        Rr = part.get("R_ref")
+        if Rr is None:
+            return Pw
+        Rr = np.array(Rr, float)
+        C_ref = -Rr.T @ np.array(part.get("t_ref", np.zeros(3)), float)
+        return Rr @ (Pw - C_ref)
+
+    @staticmethod
+    def _frame_to_world(X: np.ndarray, part: Dict[str, Any]) -> np.ndarray:
+        Rr = np.array(part.get("R_ref", np.eye(3)), float)
         tr = np.array(part.get("t_ref", np.zeros(3)), float)
         return Rr.T @ np.asarray(X, float) + (-Rr.T @ tr)
 

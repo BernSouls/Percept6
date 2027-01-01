@@ -2480,7 +2480,7 @@ def serialize_detection(det: "Detection") -> bytes:
     )
 ```
 
-### `enclosure/interior_field.py:472-541` — def `interior_field_for`
+### `enclosure/interior_field.py:578-647` — def `interior_field_for`
 
 ```python
 def interior_field_for(observation: Any = None,
@@ -2555,7 +2555,7 @@ def interior_field_for(observation: Any = None,
     return hit
 ```
 
-### `enclosure/interior_field.py:380-433` — def `interior_weighted_sample`
+### `enclosure/interior_field.py:486-539` — def `interior_weighted_sample`
 
 ```python
 def interior_weighted_sample(

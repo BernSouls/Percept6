@@ -1,3 +1,419 @@
+    contrib["filled_hole_pixels"] = float(n_filled)
+    contrib["seed_pixels"] = float(n_seed)
+    contrib["enclosure_mean_in_mask"] = float(enclosure[mask].mean()) \
+        if mask.any() else 0.0
+    # [Build Z7d] enclosure saturation audit: percentiles, the
+    # fraction clipped at exactly 1.0, and in/out contrast (the Z7c
+    # barrier saturated ~95% of real frames; contrast near 0 with a
+    # clip fraction near 1 flags a saturated field honestly).
+    _enc_out = enclosure[~mask]
+    contrib["enclosure_mean_out_mask"] = float(_enc_out.mean()) \
+        if _enc_out.size else 0.0
+    contrib["enclosure_contrast"] = contrib["enclosure_mean_in_mask"] \
+        - contrib["enclosure_mean_out_mask"]
+    contrib["enclosure_frac_at_1"] = float(np.mean(enclosure >= 1.0 - 1e-6))
+    _ep = np.percentile(enclosure, (10.0, 50.0, 90.0))
+    contrib["enclosure_p10"] = float(_ep[0])
+    contrib["enclosure_p50"] = float(_ep[1])
+    contrib["enclosure_p90"] = float(_ep[2])
+    contrib["ownership_mean_in_mask"] = float(prob[mask].mean()) \
+        if mask.any() else 0.0
+    _shadow = getattr(layers, "shadow", None)
+    if _shadow is not None and contour.any():
+        contrib["shadow_mean_on_contour"] = float(
+            np.asarray(_shadow, float)[contour].mean())
+    if dord is not None:
+        contrib["depth_order_mean_in_mask"] = float(dord[mask].mean()) \
+            if mask.any() else 0.0
+        contrib["depth_order_mean_on_seeds"] = float(dord[seed_mask].mean()) \
+            if n_seed else 0.0
+    _si = dict(seed_info or {})
+    _si["par_hard_px"] = int(par_hard.sum()) if par_hard is not None else 0
+    _si["par_frontier_vetoes"] = int(_par_frontier_vetoes)
+    _si["dispute_admitted_px"] = int(_dispute_admitted_px)
+    _si["dispute_colour_only_px"] = int(_dispute_colour_only_px)
+    _si["dispute_texture_only_px"] = int(_dispute_texture_only_px)
+    _si["frontier_evals"] = int(_frontier_evals)
+    _si["rej_colour_px"] = int(_rej_colour_px)
+    _si["rej_texture_px"] = int(_rej_texture_px)
+    _si["rej_both_px"] = int(_rej_both_px)
+    _si["rej_witness_px"] = int(_rej_witness_px)
+    _si["rej_ridge_px"] = int(_rej_ridge_px)
+    _si["fill_additions_px"] = int(_fill_add_px)
+    _si["fill_rejected"] = bool(_fill_rejected)
+    _si["par_stripped_px"] = int(_par_stripped_px)
+    if _dbg:
+        debug_out.update({
+            "dispute_colour_only_enc_ge_065": int(_dbg_co_enc65),
+            "dispute_colour_only_enc_eq_050": int(_dbg_co_enc50),
+            "par_waived_by_enc_gt_085": int(_dbg_par_waived85),
+            "depth_resets": int(_dbg_depth_resets),
+            "depth_resets_surrounded_by_disputed": int(
+                _dbg_depth_resets_surrounded),
+            "disputed_crossing_strong_wall": int(
+                _dbg_disputed_strong_wall),
+            "global_ok": np.asarray(global_ok, bool).copy(),
+            "near_ok": _dbg_near_dense.copy(),
+            "shade_dir_ok": np.asarray(_shade_dir_ok, bool).copy(),
+            "par_hard": (None if par_hard is None
+                         else np.asarray(par_hard, bool).copy()),
+            "disp_depth": np.asarray(_disp_depth).copy(),
+            "disp_mask": np.asarray(_disp_mask, bool).copy(),
+            "seed_mask": np.asarray(seed_mask, bool).copy(),
+            "region_pre_fill": np.asarray(region, bool).copy(),
+            "d_glob": np.asarray(d_glob, float).copy(),
+        })
+    return FigureRegion(mask=mask, prob=prob, contour=contour,
+                        abstain_reason=None, available=available,
+                        contributions=contrib, seed_pixels=n_seed,
+                        mask_pixels=int(mask.sum()),
+                        enclosure=enclosure, ownership=prob,
+                        seed_source=seed_source,
+                        seed_info=_si)
+
+
+def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
+    """Fraction of place anchors falling inside the figure mask
+    (0.0 when there are no anchors).  Report-only: F never moves
+    places, this audits how the 150-place sample sits vs the figure."""
+    a = np.asarray(anchors, float)
+    m = np.asarray(mask, bool)
+    if a.ndim != 2 or a.shape[1] != 2 or len(a) == 0 or m.ndim != 2:
+        return 0.0
+    h, w = m.shape
+    xs = np.clip(np.round(a[:, 0]).astype(int), 0, w - 1)
+    ys = np.clip(np.round(a[:, 1]).astype(int), 0, h - 1)
+    return float(np.mean(m[ys, xs]))
+
+
+def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
+    """(x0, y0, x1, y1) inclusive bbox of a mask, or None if empty."""
+    m = np.asarray(mask, bool)
+    if m.ndim != 2 or not m.any():
+        return None
+    ys, xs = np.nonzero(m)
+    return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
+
+
+# ----------------------------------------------------------------------
+# [Build Z7e] verified temporal F persistence + dorsal parallax raster
+# ----------------------------------------------------------------------
+def _sample_bilinear(field: np.ndarray, xs: np.ndarray,
+                     ys: np.ndarray) -> np.ndarray:
+    """Bilinear sample of a 2D field at float (xs, ys).
+
+    [Build Z7f audit fix] sample positions outside
+    [0, w-1] x [0, h-1] return 0.0 -- a warped mask pixel whose
+    source left the frame is ABSENT, not smeared in from the
+    border.  (Previously coordinates were clipped to the edge,
+    dragging border values inward and inventing mask support
+    along the frame rim during fast pans.)"""
+    f = np.asarray(field, float)
+    h, w = f.shape[:2]
+    xs = np.asarray(xs, float)
+    ys = np.asarray(ys, float)
+    inside = (xs >= 0.0) & (xs <= w - 1.0) & (ys >= 0.0) & (ys <= h - 1.0)
+    xs_c = np.clip(xs, 0.0, w - 1.0)
+    ys_c = np.clip(ys, 0.0, h - 1.0)
+    x0 = np.floor(xs_c).astype(int)
+    y0 = np.floor(ys_c).astype(int)
+    x1 = np.minimum(x0 + 1, w - 1)
+    y1 = np.minimum(y0 + 1, h - 1)
+    fx = xs_c - x0
+    fy = ys_c - y0
+    sampled = ((1 - fx) * (1 - fy) * f[y0, x0] + fx * (1 - fy) * f[y0, x1]
+               + (1 - fx) * fy * f[y1, x0] + fx * fy * f[y1, x1])
+    return np.where(inside, sampled, 0.0)
+
+
+def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
+                       ref_lab=None, lab_gate=34.0, min_cold=3,
+                       min_frac=0.20, strong_cold=6) -> bool:
+    """[Build Z8d Part 1 #4] cold-corroboration witness for the
+    temporal-persistence TTL reset.
+
+    A pop corroborates (resets TTL + overwrites the stored mask
+    with a fresh prototype) only when ALL hold:
+    * at least ``min_cold`` cold-verified kept seed points;
+    * cold corroboration is substantial: cold points are at
+      least ``min_frac`` of all kept seeds OR at least
+      ``strong_cold`` independent cold points survive.  (A
+      3-point cold minority riding a 90%-temporal cluster --
+      the cat5 tree-lock measured at t236: fg_cold=3 of 51
+      candidates, 27 kept, 10 inside the true cat mask -- must
+      not reset the clock; but 6+ cold points at ~12% share on a
+      temporal-dominated still-cat pop (cat5 t99: 6/51) are
+      genuine tracked-foreground corroboration -- the pure
+      frac>=0.20 form aged those TTLs into coverage loss.)
+    * when a stored pure prototype exists, the median Lab at the
+      cold points lies within ``lab_gate`` of it (cold points on
+      a drifted surface must not re-anchor the track).
+    Genuine still-cat persistence passes (cold pool is the
+    tracked foreground identity, on-prototype by the seed
+    filter's own belief gate).  Non-corroborated pops take the
+    temporal-validation path instead (geometry refresh only,
+    prototype preserved, TTL ages) -- never a hard abstain."""
+    n_cold = 0 if cold_pts is None else len(cold_pts)
+    if n_cold < int(min_cold):
+        return False
+    #: [G5/CF-16] no kept seeds (n_kept 0/None) means nothing exists
+    #: to corroborate: the fraction test below must not be skipped
+    #: into a True by its `if n_kept` guard.  (cold_pts=None already
+    #: abstains via n_cold=0 above.)
+    if not n_kept:
+        return False
+    if n_kept and n_cold < int(strong_cold) \
+            and n_cold / float(n_kept) < float(min_frac):
+        return False
+    if cold_lab_median is not None and ref_lab is not None:
+        if float(np.linalg.norm(
+                np.asarray(cold_lab_median, float)
+                - np.asarray(ref_lab, float))) > float(lab_gate):
+            return False
+    return True
+
+
+@dataclass
+class TemporalFigurePersistence:
+    """Verified-F temporal seed persistence (second seed source).
+
+    Holds the last VERIFIED F mask plus its interior Lab prototype.
+    Per frame the caller warps the mask forward with backward-map
+    flow (cur->prev) and samples interior core points; those points
+    enter :func:`filter_seed_points` gated by the CURRENT frame's
+    enclosure and by Lab consistency to the stored prototype, so
+    drift onto blanket/blinds/shelf self-terminates.  ``ttl`` bounds
+    consecutive unpopped frames: exceeding it drops the state and
+    the caller abstains (no coordinate coasting, no Z4-style
+    hacks).  Refresh happens ONLY through :meth:`store` on a
+    verified pop.  Cold start (no state): no temporal candidates --
+    the caller seeds from matched anchors only.
+    """
+    mask: Optional[np.ndarray] = None
+    lab: Optional[np.ndarray] = None
+    age: int = 0
+    ttl: int = 5
+
+    @property
+    def active(self) -> bool:
+        return self.mask is not None and bool(np.asarray(self.mask).any())
+
+    def clear(self) -> None:
+        self.mask = None
+        self.lab = None
+        self.age = 0
+
+    def store(self, mask: np.ndarray, image: np.ndarray,
+              lab_points: Optional[np.ndarray] = None,
+              preserve_lab: bool = False) -> bool:
+        """Record a verified F mask + interior Lab prototype.
+        Returns False (state untouched) if the mask has no interior
+        to prototype from.
+
+        Prototype purity [Build Z7e]: when ``lab_points`` (the
+        cold-verified kept seed points of this frame) are given,
+        the prototype is the median Lab AT THOSE POINTS -- never
+        over the grown mask, whose frontier may have leaked onto
+        blanket/blinds (a contaminated prototype would then gate
+        temporal points IN instead of out, self-sustaining the
+        leak).  Temporal-only pops pass ``preserve_lab=True`` to
+        refresh the mask geometry while keeping the pure
+        prototype; drifted points then fail the Lab gate and the
+        track self-terminates."""
+        m = np.asarray(mask, bool)
+        if m.ndim != 2 or not m.any():
+            return False
+        if np.ndim(image) == 3 and np.shape(image)[2] == 3:
+            # [Build Z7f audit fix] raw input to _rgb_to_lab
+            # (uint8 preserved; _rgb01 owns scale normalisation).
+            lab = np.stack(_rgb_to_lab(np.asarray(image)), axis=-1)
+        elif np.ndim(image) == 2:
+            # [p6ext audit] greyscale: CIE L* prototype (a/b = 0)
+            # via the same _rgb_to_lab path -- raw grey medians are
+            # NOT L* and gated every temporal point out.
+            lab = np.stack(_rgb_to_lab(np.repeat(
+                np.asarray(image)[..., None], 3, axis=-1)), axis=-1)
+        else:
+            lab = None
+        proto = None
+        if preserve_lab and self.lab is not None:
+            proto = self.lab
+        elif lab_points is not None and len(lab_points) and lab is not None:
+            h, w = m.shape
+            pts = np.asarray(lab_points, float)
+            xs = np.clip(np.round(pts[:, 0]).astype(int), 0, w - 1)
+            ys = np.clip(np.round(pts[:, 1]).astype(int), 0, h - 1)
+            proto = np.median(lab[ys, xs], axis=0)
+        if proto is None:
+            core = binary_erosion(m, structure=np.ones((3, 3), bool),
+                                  iterations=2)
+            src = core if core.any() else m
+            if lab is not None:
+                proto = np.median(lab[src], axis=0)
+            else:
+                proto = np.array(
+                    [float(np.median(np.asarray(image, float)[src])),
+                     0.0, 0.0])
+        # [Build Z7e prototype freeze] a later cold refresh may
+        # only move the prototype when the new seed Lab agrees
+        # with the stored reference (within the seed filter's Lab
+        # gate); a far-off candidate (drifted surface) preserves
+        # the verified reference instead of re-anchoring onto it.
+        if (lab_points is not None and len(lab_points)
+                and self.lab is not None and not preserve_lab):
+            if float(np.linalg.norm(
+                    np.asarray(proto, float) - self.lab)) \
+                    > float(SeedFilterConfig().lab_gate):
+                proto = self.lab
+        self.mask = m.copy()
+        self.lab = np.asarray(proto, float)
+        # NOTE: age is NOT reset here -- the caller reports the
+        # outcome via note_outcome (cold-corroborated pops reset;
+        # temporal-only pops age toward TTL expiry).
+        return True
+
+    def warp_forward(self, flow_cur_to_prev: np.ndarray) \
+            -> Optional[np.ndarray]:
+        """Warp the stored mask onto the current grid.  ``flow`` is
+        dense backward-map flow (H, W, 2): the prev-frame location
+        of current pixel (x, y) is (x + fx, y + fy)."""
+        if not self.active:
+            return None
+        fl = np.asarray(flow_cur_to_prev, float)
+        h, w = self.mask.shape
+        if fl.shape != (h, w, 2):
+            raise ValueError(f"flow shape {fl.shape} != mask {(h, w, 2)}")
+        yy, xx = np.mgrid[0:h, 0:w]
+        sampled = _sample_bilinear(self.mask.astype(float),
+                                   xx + fl[..., 0], yy + fl[..., 1])
+        return sampled > 0.5
+
+    def core_points(self, warped: np.ndarray,
+                    max_points: int = 48) -> np.ndarray:
+        """Interior core candidate points (x, y) from a warped mask:
+        eroded-region samples (distance-peak fallback for thin
+        masks), stride-capped deterministically."""
+        m = np.asarray(warped, bool)
+        if m.ndim != 2 or not m.any():
+            return np.zeros((0, 2), float)
+        core = binary_erosion(m, structure=np.ones((3, 3), bool),
+                              iterations=2)
+        if not core.any():
+            dist = distance_transform_edt(m)
+            core = dist >= max(1.0, 0.7 * float(dist.max()))
+        ys, xs = np.nonzero(core)
+        n = len(xs)
+        if n > int(max_points):
+            sel = np.linspace(0, n - 1, int(max_points)).round().astype(int)
+            xs, ys = xs[sel], ys[sel]
+        return np.column_stack([xs.astype(float), ys.astype(float)])
+
+    def note_outcome(self, popped: bool,
+                     corroborated: bool = False) -> bool:
+        """Age the state by one frame; returns True while it
+        survives.
+
+        [Build Z7e decay] only a COLD-CORROBORATED pop (the frame
+        contributed bank-matched kept seeds) resets the TTL clock.
+        A temporal-only pop -- the stored mask carrying itself --
+        ages the state exactly like a failure: after ``ttl``
+        consecutive uncorroborated frames the state is dropped and
+        the caller abstains, instead of coasting a drifted mask
+        forever (measured on cat3: a 29-frame temporal-only carry
+        onto the white blanket)."""
+        if not self.active:
+            return False
+        if popped and corroborated:
+            self.age = 0
+            return True
+        self.age += 1
+        if self.age > int(self.ttl):
+            self.clear()
+            return False
+        return True
+
+
+def rasterize_depth_order(cue, places, shape,
+                          support_radius: Optional[float] = None
+                          ) -> Optional[np.ndarray]:
+    """Rasterize a dorsal ordinal-depth ``CueResult`` onto a signed
+    [-1, 1] HxW map (+1 = near side of the ordinal edges).
+
+    Returns None whenever the cue abstains (unobservable ego sign,
+    inconsistent epipolar flow, too few static points, ...) -- the
+    caller then passes ``depth_order=None`` and F abstains on the
+    parallax cue honestly.  Place depths come from a weighted
+    least-squares solve over the ordinal edges (near > far by the
+    edge margin, weighted by edge confidence, weakly anchored at
+    0), normalised by max |depth|; the dense map is the
+    nearest-place (Voronoi) fill, lightly smoothed.  The result
+    modulates ownership gain only -- it never labels the figure
+    mask (``near != figure``)."""
+    if cue is None or not getattr(cue, "observable", False):
+        return None
+    edges = getattr(cue, "ordinal_edges", ()) or ()
+    plist = list(places) if places is not None else []
+    if len(plist) < 2 or not edges:
+        return None
+    idx = {}
+    anchors = []
+    for i, p in enumerate(plist):
+        pid = getattr(p, "place_id", None)
+        if pid is None:
+            return None
+        idx[pid] = i
+        anchors.append(tuple(map(float, p.anchor)))
+    rows, rhs = [], []  # [G6] weights list dropped: built, never read
+    for e in edges:
+        ni = idx.get(getattr(e, "near_id", None))
+        fi = idx.get(getattr(e, "far_id", None))
+        if ni is None or fi is None or ni == fi:
+            continue
+        conf = float(getattr(e, "confidence", 0.5) or 0.0)
+        margin = float(getattr(e, "margin", 0.0) or 0.0)
+        w = max(conf, 1e-3)
+        row = np.zeros(len(plist))
+        row[ni] = w
+        row[fi] = -w
+        rows.append(row)
+        rhs.append(w * margin)
+    if not rows:
+        return None
+    A = np.vstack(rows + [0.05 * np.eye(len(plist))])
+    b = np.array(rhs + [0.0] * len(plist))
+    try:
+        d, *_ = np.linalg.lstsq(A, b, rcond=None)
+    except np.linalg.LinAlgError:
+        return None
+    scale = float(np.abs(d).max()) if len(d) else 0.0
+    if not np.isfinite(scale) or scale <= 1e-12:
+        return None
+    d = d / scale
+    h, w = int(shape[0]), int(shape[1])
+    seed = np.ones((h, w), bool)
+    aval = np.zeros((h, w), float)
+    used = np.zeros((h, w), bool)
+    for (ax, ay), dv in zip(anchors, d):
+        xi = int(np.clip(round(ax), 0, w - 1))
+        yi = int(np.clip(round(ay), 0, h - 1))
+        if not used[yi, xi]:
+            seed[yi, xi] = False
+            aval[yi, xi] = dv
+            used[yi, xi] = True
+    # [Build Z7f audit fix] the guard is "no place landed in-frame"
+    # (nothing to rasterize), not "every pixel was landed on" --
+    # the latter wrongly nulled dense-but-valid depth maps.
+    if not used.any():
+        return None
+    _, inds = distance_transform_edt(seed, return_indices=True)
+    out = aval[tuple(inds)]
+    sigma = max(1.0, 0.35 * float(support_radius)) \
+        if support_radius else 2.0
+    out = gaussian_filter(out, sigma=sigma, mode="nearest")
+    return np.clip(out, -1.0, 1.0).astype(np.float32)
+
+```
+
 ### `channels_placemap/placemap_v2_precompute.py:330-380` — def `_rgb_to_lab`
 
 ```python
@@ -140,7 +556,7 @@ CAUSE_MULTI = 5
 CAUSE_TEXTURE_ONLY = 3
 ```
 
-### `enclosure/enclosure.py:249-303` — def `_enclosure_map`
+### `enclosure/enclosure.py:315-369` — def `_enclosure_map`
 
 ```python
 def _enclosure_map(arr: np.ndarray, is_colour: bool,
@@ -455,7 +871,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 from consensus.consensus import compute_boundary_layers
-from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
+from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, resolve_store_mask, seeds_from_points, strong_typed_wall
 from channels_placemap.placemap_v2_precompute import _rgb_to_lab
 from enclosure.enclosure import _enclosure_map
 
@@ -492,6 +908,10 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     Returns the FigureRegion (abstains honestly on empty seeds)."""
     layers = compute_boundary_layers(image, flow=flow)
     shape = image.shape[:2]
+    # [F4/S3] an empty belief mask is belief-ABSENT (runner
+    # parity): never pass an empty gating belief.
+    if belief_mask is not None and not np.asarray(belief_mask).any():
+        belief_mask = None
     kept = np.zeros((0, 2), float)
     finfo = {"reason": "empty_candidates"}
     if cand_pts is not None and len(cand_pts):
@@ -500,10 +920,153 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
         # (runner._frame_enc_map); the eval previously used the
         # unridged map, so seed-filter enclosure gating replayed
         # a different F than production.
-        enc_map, _ = _enclosure_map(image, image.ndim == 3, layers,
-                                    texture_ridge=True)
-        penc = _sample(enc_map, cand_pts, shape)
-        plab = None
+```
+
+### caller `scripts/f1_probe.py:1-18` (references `build_figure`)
+
+```python
+"""[F1] Baseline floor-spill attribution probe.
+
+Drives the REAL runner via scripts/inspect_channels.run_capture
+(bit-exact parity by construction) with figure.figure.build_figure
+wrapped to pass the F1 ``debug_out`` hook, plus a passthrough
+recorder on orchestrator.runner.provisional_seed_points.
+
+Parity gate: for white + cat1 the capture is run twice (hook OFF
+vs ON) and figure masks/probs/seed_info at targets must be
+identical. Metrics are then computed from the ON run.
+
+Outputs: docs/verification/f1_baseline.json + f1_baseline.md
+"""
+import json
+import sys
+import time
+from pathlib import Path
+
+```
+
+### caller `scripts/f1_probe.py:19-47` (references `SeedFilterConfig`)
+
+```python
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import figure.figure as FF  # noqa: E402
+import orchestrator.runner as RUN  # noqa: E402
+import inspect_channels as IC  # noqa: E402
+from attention_memory.provisional_seeds import provisional_pop_is_flood  # noqa: E402
+
+REAL_BUILD = FF.build_figure
+REAL_PROV = RUN.provisional_seed_points
+LINK_RADIUS = float(FF.SeedFilterConfig().link_radius)
+COLOUR_GATE = float(FF.FigureConfig().colour_gate)
+
+BUILD_RECS = []
+PROV_RECS = []
+
+
+def wrapped_build(*args, **kwargs):
+    dbg = {}
+    kwargs["debug_out"] = dbg
+    out = REAL_BUILD(*args, **kwargs)
+    rec = dict(dbg)
+    layers = kwargs.get("layers", args[1] if len(args) > 1 else None)
+    rec["_layers"] = None
+    if layers is not None:
+```
+
+### caller `scripts/f1_probe.py:61-89` (references `build_figure`)
+
+```python
+    if bg_tracks is not None:
+        try:
+            rec["bg_tracks"] = tuple(
+                np.asarray(x).copy() for x in list(bg_tracks)[:3])
+        except Exception:
+            rec["bg_tracks"] = None
+    rec["frame_idx"] = len(BUILD_RECS)
+    PROV_RECS.append(rec)
+    return out
+
+
+def run_tag(tag, path, targets, hook):
+    BUILD_RECS.clear()
+    PROV_RECS.clear()
+    FF.build_figure = wrapped_build if hook else REAL_BUILD
+    RUN.provisional_seed_points = wrapped_prov if hook else REAL_PROV
+    try:
+        frames = IC.load_frames(str(path), stride=CAPTURE_STRIDE)
+        caps, _v0, _r = IC.run_capture(
+            tag, frames, targets, f"/tmp/f1_{tag}_{'on' if hook else 'off'}")
+    finally:
+        FF.build_figure = REAL_BUILD
+        RUN.provisional_seed_points = REAL_PROV
+    return caps, list(BUILD_RECS), list(PROV_RECS)
+
+
+def prov_metrics(rec, mask):
+    try:
+        if rec is None:
+```
+
+### caller `scripts/f3_ablate.py:1-17` (references `FigureConfig`)
+
+```python
+"""[F3 audit] Ablate F2/F3 toggles on white via the live runner.
+
+Monkeypatches figure.figure.FigureConfig with a subclass applying
+toggle overrides (the runner imports it at call time), and/or
+contracts._text params for F2. Reports mask_frac at white targets.
+"""
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import contracts._text as P
+import figure.figure as FF
+```
+
+### caller `scripts/f3_ablate.py:19-47` (references `FigureConfig`)
+
+```python
+
+REAL_CFG = FF.FigureConfig
+
+
+def patched(over):
+    class CfgPatched(REAL_CFG):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            for k, v in over.items():
+                object.__setattr__(self, k, v)
+    return CfgPatched
+
+
+def run_white(over_cfg, over_p, label):
+    FF.FigureConfig = patched(over_cfg) if over_cfg else REAL_CFG
+    saved = {}
+    for k, v in over_p.items():
+        saved[k] = getattr(P, k, None)
+        setattr(P, k, v)
+    # interior_field module cache keyed by fingerprint: param
+    # changes alter the fingerprint, but the _CACHE may still hold
+    # entries under old keys -- keys differ, so safe.
+    try:
+        frames = IC.load_frames(
+            str(ROOT / "zds_32c2f85789855cc883a8483279c75f99.mp4"))
+        caps, _v, _r = IC.run_capture(
+            "white", frames, [15, 30], f"/tmp/f3abl_{label}")
+    finally:
+        FF.FigureConfig = REAL_CFG
 ```
 
 ### caller `scripts/make_traces_z95.py:28-56` (references `border_appearance_modes`)
@@ -634,6 +1197,7 @@ def render_parallax_strip():
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/test_atoms_part2.py`: `test_assign_splits_group_isolation_and_smoke`, `test_assign_splits_stable_under_group_addition`, `test_builder_rejects_unknown_pid_and_frame_reuse`, `test_carried_chains_excluded_from_consensus_voting`, `test_carried_excluded_from_support_and_pairs`, `test_clean_local_deformation_fires_geometric`, `test_detector_flat_image_grid_only`, `test_detector_rejects_3d_grey`, `test_detector_tiers_structure_determinism`, `test_fail_closed_mask_rejection`, `test_fit_affine_ls_matches_lstsq`, `test_flat_grid_chain_retires_after_bad_streak`, `test_grid_cell_corner_endpoint_claims_node_no_duplicate`, `test_grid_chain_keeps_lk_endpoint_not_lattice_node`, `test_high_fb_chains_excluded_from_consensus_voting`, `test_independent_affine_compensation_rejects_drift`, `test_interior_grid_pairs_via_global_consensus`, `test_isolated_point_gets_no_local_consensus`, `test_kf_err_evaluated_at_emitted_point`, `test_nonrigid_deformation_is_geometric`, `test_pan_jitter_08px_no_geometric_pairs`, `test_photometric_positives_colour_surface_only`, `test_pooled_noise_sigma_ignores_deformed_fits`, `test_redetect_requires_matching_kind`, `test_same_radius_matching_only`, `test_trackrow_schema_fields_exact`, `test_translated_clip_consecutive_noncarried_grid_rows`, `test_unlabelled_session_isolation`, `test_yield_reporting`, `test_zero_pairs_identical_frames_50`, `test_zero_pairs_pure_pan`
+- `tests/test_audit_fixes_i.py`: `test_f2_normalise_no_denominator_collapse`, `test_resolve_store_mask_policy`, `test_s6_eval_stamp_clip_real_layers`, `test_s6_runner_source_uses_cause_and_clipped_seeds`, `test_texture_ridge_chroma_dither_immune`
 - `tests/test_build_a1_contracts.py`: `test_absent_is_not_clamped_to_zero_in_texture_contrast`, `test_build_graph_mints_nodes_without_binder_edges`, `test_carrier_to_tangent_matches_gabor_bar_axis`, `test_contour_peak_slot_order_and_endpoint_clamping`, `test_curve_complex_template_hits_skip_absent_sequence_slots`, `test_junction_lens_absent_gaps_are_sentinel_and_none`, `test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize`, `test_population_distance_soft_bumps_are_not_uniform_for_small_axes`, `test_signed_curvature_sequence_on_circle_arc_recovers_one_over_radius`, `test_unknown_sentinel_does_not_collide_with_edge_containment_side_keys`, `test_wrapped_bin_distance_wraps_before_min`
 - `tests/test_build_a2_place.py`: `test_a2_canonical_frame_surface_and_colour_invariant_to_90deg`, `test_a2_cluttered_border_abstains_with_weight_one`, `test_a2_place_stability_under_rotation_and_brightness`, `test_a2_real_pipeline_place_stability`, `test_a2_uniform_border_soft_figure_weight_prefers_object`
 - `tests/test_build_a3_edges_correspondence.py`: `test_a3_amodal_link_surface_fold_border_ownership_symmetry`, `test_a3_arc_with_20deg_tangents_emits_cocircular`, `test_a3_border_ownership_does_not_swallow_vertex_or_amodal_cues`, `test_a3_collinear_corner_junction_and_graded_single_flag`, `test_a3_default_is_hungarian_dustbin_occlusion`, `test_a3_figure_weight_modulates_edges_and_pair_score`, `test_a3_fit_block_sign_contract`, `test_a3_geometry_only_conf_is_rotation_tolerant_and_feature_independent`, `test_a3_local_consistency_beats_single_global_affine_on_piecewise_depth`, `test_a3_parallel_lines_emit_parallel_not_cocircular`, `test_a3_r_geom_drops_on_noisy_alignment_and_conf_is_independent`, `test_a3_sparse_long_range_edges_and_decoupled_geom_photo_fields`, `test_a3_structure_survives_90_degree_rotation`, `test_a3_t_junction_and_vertex_reach_place_flags_and_family`, `test_a3_termination_is_capped_and_part_offset_has_no_agr_gate`
@@ -652,6 +1216,8 @@ def render_parallax_strip():
 - `tests/test_commitD_tracked_frames.py`: `test_F15_antipodal_midpoint_perpendicular_slerp`, `test_F15_directed_frame_continuous_in_coherence`, `test_F17_frame_prior_blends_and_provenance_reported`, `test_F17_objectness_excludes_dense_samples_on_cluttered_border`, `test_F24_border_gate_hysteresis_band`, `test_drift_cap_stales_teleporting_tracks`
 - `tests/test_commitE_ownership_vectors.py`: `test_F21_chord_test_classifies_canonical_geometry`, `test_F21_figure_weight_vector_projection`, `test_F21_graph_flags_aggregates_owner_vector`, `test_F21_place_vec_roundtrip_and_legacy_fallback`, `test_F21_v2_emit_appends_owner_direction_slots`
 - `tests/test_dorsal_seam_cut.py`: `test_hinge_link_overrides_seam_cut_for_that_pair_only`, `test_legacy_none_parity`, `test_seam_cut_stops_blind_merge_and_tags_provenance`, `test_seam_cut_validation`, `test_seam_keep_vote_cannot_create_or_remove_links`, `test_singleton_fragment_preserved_only_when_opted_in`, `test_spatial_singleton_fragment_tagged_under_preserve`
+- `tests/test_f3_growth.py`: `test_f3_s1_border_witness_depth_cap`, `test_f3_s4_proto_from_eroded_core`, `test_f3_s5a_depth_4conn_diagonal_chain`, `test_f3_s5b_grounded_reset_only`, `test_f3_wall_gate_disputed_only`
+- `tests/test_f4_seeds.py`: `test_f4_border_witness_enc_exemption`, `test_f4_s2_lab_gate_trim_seed_connected`, `test_f4_s3_belief_presence_predicate`, `test_f4_s6_clip_seed_stamp`, `test_f4_s7_par_waiver_seed_connected_only`
 - `tests/test_h3b_par_enclosure.py`: `test_exterior_par_ridge_still_seals_outside_enclosure`, `test_interior_par_blob_no_longer_stalls_growth_inside_enclosure`
 - `tests/test_i1_strip_par_consistency.py`: `test_corroborated_ridge_blocks_growth_and_strip`, `test_hole_fill_par_px_inside_enclosure_retained`, `test_strip_agrees_with_waiver_growth_no_strip_inside_enclosure`
 - `tests/test_i4_provisional_dedup.py`: `test_fallback_return_has_no_duplicates`, `test_minority_trigger_uses_unique_strong_count`
@@ -680,6 +1246,9 @@ def render_parallax_strip():
 - `tests/test_remediationR2_f21_serial.py`: `test_R2_chord_test_symmetric_no_orthogonal_false_fire`, `test_R2_continuity_dist_extent_gapn_support`, `test_R2_graph_flags_vec_denominator_vec_only`, `test_R2_place_figure_weight_uniform_clip_and_abstain`, `test_R2_placemap_serialization_roundtrip`, `test_R2_v2_zero_signed_emits_zero_vector`
 - `tests/test_remediationR3_validity_flags.py`: `test_f10_dorsal_occlusion_reads_readout_slots`, `test_f10_inspect_flags_from_readout_slots`, `test_f20_coarse_chroma_masked`, `test_f20_shade_gradient_abstains_deep_invalid`, `test_f6_border_inlier_abstains_without_valid_pixels`, `test_f6_figure_weight_map_valid_only_border`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
+- `tests/test_stage1_fixes.py`: `test_n1_par_strip_connected_removes_ridge_px`, `test_n2_completion_wall_includes_texture_only`, `test_n2_strong_typed_wall_reads_raw_typing`, `test_n4_trim_prototype_fallback`, `test_n7_strength_norm_is_parameterised`
+- `tests/test_stage3_fixes.py`: `test_belief_lab_with_mask_still_gates`, `test_belief_lab_without_mask_does_not_gate`, `test_n5_provisional_union_uses_unique_fg_count`, `test_n6_f1_probe_gt_uses_source_index`, `test_n6_f1_probe_stride_matches_loader`
+- `tests/test_stage4_fixes.py`: `test_deep_exemption_uses_seed_connected_mask`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z7b_figure.py`: `test_abstain_band_borderline_and_default_off`, `test_activity_col_isoluminant_centreline`, `test_brown_on_blue_silhouette_typed_at_centreline`, `test_figure_unites_moving_head_still_torso`, `test_flat_empty_honest_abstention_and_typed_errors`, `test_flat_field_all_none_and_motion_abstains`, `test_greyscale_figure_seals_step`, `test_interior_stripe_filled_in_f_preserved_in_b`, `test_parallax_seals_and_abstains_honestly`, `test_place_capture_and_bbox`, `test_same_colour_different_texture_separates`, `test_shadow_centreline_is_luminance_only`
 - `tests/test_z7c_reconcile.py`: `test_abstain_band_borderline_z7c`, `test_act_col_brown_on_blue_and_isoluminant`, `test_depth_order_near_is_not_figure`, `test_interior_field_dense_act_col_barrier`, `test_moving_head_still_torso_united_stripe_in_f_not_b`, `test_noncat_object_and_empty_scene_abstention`, `test_parallax_unobservable_and_invalid_inputs_abstain`, `test_shadow_hue_change_fails_part1`, `test_shadow_pure_cast_shadow_passes_both_parts`, `test_shadow_specular_highlight_and_flat`, `test_shadow_textured_dark_material_fails_part2`

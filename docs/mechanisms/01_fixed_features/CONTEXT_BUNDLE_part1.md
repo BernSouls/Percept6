@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
+HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -383,8 +383,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 347: `caller:contracts/m70_digests.py:1`
 - block 348: `caller:contracts/m70_digests.py:23`
 - block 349: `caller:diagnostics_eval/evaluation.py:424`
-- block 350: `caller:enclosure/interior_field.py:449`
-- block 351: `caller:enclosure/interior_field.py:490`
+- block 350: `caller:enclosure/interior_field.py:555`
+- block 351: `caller:enclosure/interior_field.py:596`
 - block 352: `caller:motion_ego_rigidity/tracking_view.py:4`
 - block 353: `caller:motion_ego_rigidity/tracking_view.py:52`
 - block 354: `caller:motion_ego_rigidity/tracking_view.py:447`

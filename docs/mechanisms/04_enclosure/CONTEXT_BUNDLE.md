@@ -1,12 +1,12 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
+HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
 - `enclosure/__init__.py` (0 lines)
-- `enclosure/enclosure.py` (303 lines)
-- `enclosure/interior_field.py` (541 lines)
+- `enclosure/enclosure.py` (369 lines)
+- `enclosure/interior_field.py` (647 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -36,7 +36,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 21: `caller:orchestrator/runner.py:2738`
 - block 22: `caller:orchestrator/runner.py:2810`
 - block 23: `caller:scripts/eval_figure_iou.py:55`
-- block 24: `caller:scripts/eval_figure_iou.py:119`
+- block 24: `caller:scripts/eval_figure_iou.py:123`
 - block 25: `caller:scripts/make_xray_z8b.py:20`
 - block 26: `caller:scripts/make_xray_z8b.py:128`
 - block 27: `caller:scripts/make_xray_z8b.py:424`
@@ -45,7 +45,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 30: `caller:contours_ownership/fragment_ownership.py:714`
 - block 31: `caller:figure/figure.py:47`
 - block 32: `caller:figure/figure.py:91`
-- block 33: `caller:figure/figure.py:409`
+- block 33: `caller:figure/figure.py:548`
 - block 34: `caller:fixed_features/v4.py:17`
 - block 35: `caller:fixed_features/v4.py:330`
 - block 36: `caller:fixed_features/v4.py:373`
@@ -57,7 +57,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `enclosure/enclosure.py:1-303`
+### `enclosure/enclosure.py:1-369`
 
 ```python
 """Screened-Poisson enclosure field (extracted from p6ext.figure).
@@ -83,6 +83,7 @@ from scipy.sparse import csc_matrix
 from scipy.sparse.linalg import MatrixRankWarning, spsolve
 
 from contours_ownership.chain_flanks import planes_from_rgb
+import contracts._text as P
 from enclosure.interior_field import _downsample, _edge_magnitude, _normalise_magnitude, _upsample
 
 if TYPE_CHECKING:
@@ -286,11 +287,76 @@ def _texture_ridge(arr: np.ndarray,
     if is_u8 or (lum.size and float(lum.max()) > 1.5):
         lum = lum / 255.0
     from scipy.ndimage import gaussian_filter as _gf, maximum_filter as _mf
-    sm = _gf(lum, 1.0, mode="nearest")
-    gy, gx = np.gradient(sm)
-    jxx = _gf(gx * gx, 2.0, mode="nearest")
-    jyy = _gf(gy * gy, 2.0, mode="nearest")
-    jxy = _gf(gx * gy, 2.0, mode="nearest")
+    #: [F2.3] chroma-aware coherence (INTERIOR_TEXRIDGE_CHROMA):
+    #: `arr.mean(-1)` is blind to isoluminant texture (red/green
+    #: stripes of equal mean read flat, coherence ~0, ridge dead).
+    #: The structure tensor is now summed over the adapted L* plane
+    #: plus the opponent rg/by planes (each gradient-normalised by
+    #: its own p99.5, so no plane dominates by units alone), and the
+    #: texture magnitude is augmented in quadrature by a chroma
+    #: local-std term (0.25 weight: a full opponent swing counts
+    #: like a strong luminance swing; subtle chroma stays under the
+    #: F10 absolute gate below).  Toggle off restores the legacy
+    #: mean-luminance tensor bit-for-bit.
+    _chroma_on = bool(getattr(P, "INTERIOR_TEXRIDGE_CHROMA", True)) \
+        and a.ndim == 3
+    _pl = planes_from_rgb(np.asarray(arr), linear_chroma=True) \
+        if _chroma_on else None
+    if _pl is None or "rg" not in _pl:
+        _chroma_on = False
+    if _chroma_on:
+        jxx = np.zeros((h, w)); jyy = np.zeros((h, w)); jxy = np.zeros((h, w))
+        _tex_c2 = np.zeros((h, w))
+        for _plane in (np.asarray(_pl["lum"], float),
+                       np.asarray(_pl["rg"], float),
+                       np.asarray(_pl["by"], float)):
+            _sm = _gf(_plane, 1.0, mode="nearest")
+            _gy, _gx = np.gradient(_sm)
+            _gm = np.hypot(_gx, _gy)
+            _scale = float(np.percentile(_gm, 99.5)) if _gm.size else 0.0
+            # [Audit fix + Stage2/F2.3] physical gradient-noise
+            # floor, applied as a SMOOTH Wiener weight: a plane
+            # whose p99.5 gradient is at quantization scale (1-LSB
+            # chroma dither on an achromatic frame, p99.5 ~0.0016)
+            # must not be amplified to unit magnitude -- its
+            # isotropic tensor swamps the luminance coherence
+            # (measured pre-fix: striped-frame ridge mean 0.0156
+            # with +-1 LSB R/B dither).  The tensor (power-like)
+            # contribution is weighted by s^2/(s^2+f^2) with
+            # f = 0.01 in adapted plane units (~2.5 LSB/px; real
+            # texture gradients measure ~0.085): at dither scale
+            # the weight is ~0.025 (tensor suppressed ~40x), at
+            # real-texture scale ~0.99, and the response is
+            # CONTINUOUS through f -- the Part I hard gate
+            # (skip-if-below-floor) jumped 0->full weight at
+            # s == f, so two near-identical frames could straddle
+            # the cliff.  A zero-scale plane contributes nothing.
+            # Measured (orthogonal chroma-stripe sweep across f):
+            # hard gate ridge mean jumps 0.231 -> 0.042 between
+            # p99.5 scales 0.0086 and 0.0115; the Wiener weight
+            # moves 0.226 -> 0.223 across the same bracket and
+            # reaches the suppressed state only as s >> f.
+            _floor = 0.01
+            if _scale <= 0.0:
+                continue
+            _w = (_scale * _scale) / (_scale * _scale + _floor * _floor)
+            _gx = _gx / _scale; _gy = _gy / _scale
+            jxx += _w * _gf(_gx * _gx, 2.0, mode="nearest")
+            jyy += _w * _gf(_gy * _gy, 2.0, mode="nearest")
+            jxy += _w * _gf(_gx * _gy, 2.0, mode="nearest")
+        for _kp in ("rg", "by"):
+            _cp = np.asarray(_pl[_kp], float)
+            _m = _gf(_cp, 1.0, mode="nearest")
+            _lstd = np.sqrt(np.maximum(
+                _gf(_cp * _cp, 1.0, mode="nearest") - _m * _m, 0.0))
+            _tex_c2 += _lstd * _lstd
+        tex = np.sqrt(tex * tex + (0.25 ** 2) * _tex_c2)
+    else:
+        sm = _gf(lum, 1.0, mode="nearest")
+        gy, gx = np.gradient(sm)
+        jxx = _gf(gx * gx, 2.0, mode="nearest")
+        jyy = _gf(gy * gy, 2.0, mode="nearest")
+        jxy = _gf(gx * gy, 2.0, mode="nearest")
     coh = np.sqrt((jxx - jyy) ** 2 + 4.0 * jxy ** 2) \
         / np.maximum(jxx + jyy, 1e-12)
     coh = np.clip(coh, 0.0, 1.0)
@@ -366,7 +432,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
 
 ```
 
-### `enclosure/interior_field.py:1-541`
+### `enclosure/interior_field.py:1-647`
 
 ```python
 """perception/interior_field.py -- bounded-diffusion interior/exterior field.
@@ -448,8 +514,64 @@ def interior_fingerprint() -> str:
              #: keyed without it could serve a barrier-built field
              #: under barrier-off parameters (and vice versa).
              bool(getattr(P, "INTERIOR_TEXTURE_BARRIER", False)),
-             "v3-chroma-maxpool-cornercut")
+             #: [F2] the local-floor blend, the speckle-safe pooling
+             #: percentile and the chroma texture ridge all change
+             #: the composed barrier; a field cached without them
+             #: must never be served under them.
+             round(float(getattr(P, "INTERIOR_FLOOR_LOCAL", 1.0)), 3),
+             round(float(getattr(P, "INTERIOR_DS_PCTILE", 75.0)), 3),
+             bool(getattr(P, "INTERIOR_TEXRIDGE_CHROMA", True)),
+             "v4-f2-localfloor-ds75-texchroma")
     return "|".join(str(v) for v in _params() + extra)
+
+
+def _local_floor_map(mag: np.ndarray, k: float, abs_min: float,
+                     block: int = 32) -> np.ndarray:
+    """[F2.1] Per-block ``median + k*1.4826*MAD`` floor, bilinearly
+    upsampled and smoothed -- the local noise floor of each region.
+    Clutter is spatially concentrated (fur, rug): a frame-global
+    floor set by the cluttered region zeroes a genuine contour in
+    a quiet region.  The caller blends
+    ``(1-beta)*global + beta*min(global, local)`` (beta =
+    INTERIOR_FLOOR_LOCAL, default 1.0 = pure min), so the local map
+    can only LOWER the numerator floor where a region is locally
+    quiet; the normalisation scale stays pooled above the GLOBAL
+    floor (Part I audit fix) so scale-minus-floor cannot collapse.
+    On a uniform frame local ~= global up to per-block MAD variation
+    and the blend is a near no-op.  Partial edge blocks pool over
+    valid pixels only ([Stage2/N3])."""
+    from scipy.ndimage import gaussian_filter
+    h, w = mag.shape
+    bh = int(np.ceil(h / block)); bw = int(np.ceil(w / block))
+    padded = np.pad(mag, ((0, bh * block - h), (0, bw * block - w)),
+                    mode="edge")
+    blocks = padded.reshape(bh, block, bw, block).transpose(
+        0, 2, 1, 3).reshape(bh, bw, -1)
+    med = np.median(blocks, axis=2)
+    mad = np.median(np.abs(blocks - med[..., None]), axis=2)
+    # [Stage2/N3] valid-only stats for partial edge blocks: edge
+    # replication let the duplicated border row/column dominate
+    # the block median/MAD (measured: floor 88 from padding vs ~0
+    # valid-only when only the last row carried signal).  Only the
+    # last block row/column can be partial; recompute those blocks
+    # on their valid slices.  Fully-valid blocks unchanged.
+    _partial = []
+    if bh * block > h:
+        _partial += [(bh - 1, bx) for bx in range(bw)]
+    if bw * block > w:
+        _partial += [(by, bw - 1) for by in range(bh - 1)]
+    for _by, _bx in _partial:
+        _v = mag[_by * block:min((_by + 1) * block, h),
+                 _bx * block:min((_bx + 1) * block, w)]
+        med[_by, _bx] = np.median(_v)
+        mad[_by, _bx] = np.median(np.abs(_v - med[_by, _bx]))
+    floor_b = np.maximum(med + k * 1.4826 * mad, abs_min)
+    ys0 = np.arange(bh) * block
+    xs0 = np.arange(bw) * block
+    ycen = ys0 + (np.minimum(block, h - ys0) - 1) / 2.0
+    xcen = xs0 + (np.minimum(block, w - xs0) - 1) / 2.0
+    up = _upsample(floor_b, ycen, xcen, h, w)
+    return gaussian_filter(up, sigma=max(block / 4.0, 1.0), mode="nearest")
 
 
 def _normalise_magnitude(mag: np.ndarray) -> np.ndarray:
@@ -467,12 +589,31 @@ def _normalise_magnitude(mag: np.ndarray) -> np.ndarray:
     #: measured: `edge.max() = 1.000` and 10 % of the frame above half scale on an image whose
     #: luminance is constant.  Half a grey level is the smallest gradient this data can express,
     #: so nothing below it is an edge, whatever the frame's own spread says.
-    floor = max(med + k * 1.4826 * mad,
-                float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0)))
+    abs_min = float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0))
+    floor = max(med + k * 1.4826 * mad, abs_min)
+    #: [F2.1] local/global floor blend (INTERIOR_FLOOR_LOCAL: 1.0 =
+    #: trust the locally-quiet floor where it is lower, 0.0 = the
+    #: legacy frame-global floor bit-for-bit).  The scale stays the
+    #: frame-global p90-above-floor; only the floor adapts.
+    beta = float(getattr(P, "INTERIOR_FLOOR_LOCAL", 1.0))
+    floor_arr = None
+    if beta > 0.0 and mag.ndim == 2 and min(mag.shape) >= 64:
+        floor_arr = (1.0 - beta) * floor + beta * np.minimum(
+            floor, _local_floor_map(mag, k, abs_min))
+    # [Audit fix] the scale pool is thresholded by the GLOBAL
+    # floor (as legacy) even when the numerator floor is local:
+    # thresholding by floor_arr lets quiet-region pixels dominate
+    # `above`, the p90 scale can fall BELOW the global floor, and
+    # `scale - floor` collapses to 1e-12 -- saturating every
+    # above-local-floor pixel to 1.0.  With the global pool,
+    # scale > floor strictly and the range is mutually consistent.
     above = mag[mag > floor]
     if above.size == 0:
         return np.zeros_like(mag)
     scale = float(np.percentile(above, top))
+    if floor_arr is not None:
+        return np.clip((mag - floor_arr) / max(scale - floor, 1e-12),
+                       0.0, 1.0)
     return np.clip((mag - floor) / max(scale - floor, 1e-12), 0.0, 1.0)
 
 
@@ -581,7 +722,8 @@ def _downsample(arr: np.ndarray, work: int):
     MAX, not mean: a barrier anywhere inside a block bars the block, so the
     crossing cost does not shrink as 1/f when the image is larger than the work
     grid (block-mean made the same scene read enclosure 1.00 / 0.78 / 0.39 at
-    256 / 512 / 1024 px). No zero padding enters partial edge blocks.
+    256 / 512 / 1024 px). Partial edge blocks pool over valid pixels only
+    ([Stage2/N3]: NaN-excluded padding, never replicated border pixels).
     """
     h, w = arr.shape
     f = max(1, int(np.ceil(max(h, w) / max(1, work))))
@@ -590,10 +732,40 @@ def _downsample(arr: np.ndarray, work: int):
                 np.arange(w, dtype=np.float64), 1)
     ys = np.arange(0, h, f)
     xs = np.arange(0, w, f)
-    mx = np.maximum.reduceat(
-        np.maximum.reduceat(arr.astype(np.float64), ys, axis=0), xs, axis=1)
     cy = np.diff(np.append(ys, h))
     cx = np.diff(np.append(xs, w))
+    a = arr.astype(np.float64)
+    #: [F2.2] speckle-safe pooling (INTERIOR_DS_PCTILE, default 75;
+    #: >=100 restores the legacy block-MAX bit-for-bit).  Block-MAX
+    #: promoted a lone speckle pixel to a full-strength coarse
+    #: barrier (false pockets); percentile+second-max pooling needs
+    #: either broad support (top quartile) or a corroborating
+    #: second pixel, while a 1-px contour crossing the block --
+    #: >= f supported pixels -- survives at full strength.
+    pct = float(getattr(P, "INTERIOR_DS_PCTILE", 75.0))
+    if pct >= 100.0:
+        mx = np.maximum.reduceat(np.maximum.reduceat(a, ys, axis=0), xs, axis=1)
+    else:
+        hb, wb = len(ys), len(xs)
+        # [Stage2/N3] valid-only partial blocks.  Edge-replication
+        # padding duplicated border pixels into partial edge
+        # blocks: a lone edge speckle corroborated ITSELF in the
+        # second-max term (measured at f=4: edge-block speckle
+        # pooled 1.0 vs interior speckle 0.0) and skewed the
+        # percentile.  NaN padding excludes padded cells from the
+        # percentile; -inf padding keeps them out of second-max.
+        # Fully-valid blocks are bit-identical to the unpadded
+        # computation.
+        padded = np.pad(a, ((0, hb * f - h), (0, wb * f - w)),
+                        mode="constant", constant_values=np.nan)
+        blocks = padded.reshape(hb, f, wb, f).transpose(
+            0, 2, 1, 3).reshape(hb, wb, f * f)
+        mx = np.nanpercentile(blocks, pct, axis=2)
+        if f * f >= 2:
+            binf = np.where(np.isnan(blocks), -np.inf, blocks)
+            second = np.partition(binf, binf.shape[2] - 2,
+                                   axis=2)[:, :, -2]
+            mx = np.maximum(mx, second)
     return mx, ys + (cy - 1) / 2.0, xs + (cx - 1) / 2.0, f
 
 
@@ -1218,7 +1390,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
         import cv2
         from channels_placemap.placemap_v2_precompute import _rgb_to_lab
         from consensus.consensus import compute_boundary_layers
-        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
+        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points, strong_typed_wall, trim_prototype
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -1250,7 +1422,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 from consensus.consensus import compute_boundary_layers
-from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
+from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, resolve_store_mask, seeds_from_points, strong_typed_wall
 from channels_placemap.placemap_v2_precompute import _rgb_to_lab
 from enclosure.enclosure import _enclosure_map
 
@@ -1269,15 +1441,15 @@ def mask_iou(pred: np.ndarray, gt: np.ndarray) -> float:
     union = int((p | g).sum())
 ```
 
-### caller `scripts/eval_figure_iou.py:119-147` (references `_enclosure_map`)
+### caller `scripts/eval_figure_iou.py:123-151` (references `_enclosure_map`)
 
 ```python
-def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
-               enc_min, origins=None, link_radius=None):
-    """One F frame through the production seed filter + growth.
-    Returns the FigureRegion (abstains honestly on empty seeds)."""
     layers = compute_boundary_layers(image, flow=flow)
     shape = image.shape[:2]
+    # [F4/S3] an empty belief mask is belief-ABSENT (runner
+    # parity): never pass an empty gating belief.
+    if belief_mask is not None and not np.asarray(belief_mask).any():
+        belief_mask = None
     kept = np.zeros((0, 2), float)
     finfo = {"reason": "empty_candidates"}
     if cand_pts is not None and len(cand_pts):
@@ -1575,7 +1747,7 @@ class FigureConfig:
     """All thresholds of F.
 ```
 
-### caller `figure/figure.py:409-437` (references `_enclosure_map`)
+### caller `figure/figure.py:548-576` (references `_enclosure_map`)
 
 ```python
     off-object candidates survived both gates and locked F onto
@@ -1714,6 +1886,7 @@ def _region_shape_measurements(poly, observation, closed):
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/test_atoms_part2.py`: `test_assign_splits_group_isolation_and_smoke`, `test_assign_splits_stable_under_group_addition`, `test_builder_rejects_unknown_pid_and_frame_reuse`, `test_carried_chains_excluded_from_consensus_voting`, `test_carried_excluded_from_support_and_pairs`, `test_clean_local_deformation_fires_geometric`, `test_detector_flat_image_grid_only`, `test_detector_rejects_3d_grey`, `test_detector_tiers_structure_determinism`, `test_fail_closed_mask_rejection`, `test_fit_affine_ls_matches_lstsq`, `test_flat_grid_chain_retires_after_bad_streak`, `test_grid_cell_corner_endpoint_claims_node_no_duplicate`, `test_grid_chain_keeps_lk_endpoint_not_lattice_node`, `test_high_fb_chains_excluded_from_consensus_voting`, `test_independent_affine_compensation_rejects_drift`, `test_interior_grid_pairs_via_global_consensus`, `test_isolated_point_gets_no_local_consensus`, `test_kf_err_evaluated_at_emitted_point`, `test_nonrigid_deformation_is_geometric`, `test_pan_jitter_08px_no_geometric_pairs`, `test_photometric_positives_colour_surface_only`, `test_pooled_noise_sigma_ignores_deformed_fits`, `test_redetect_requires_matching_kind`, `test_same_radius_matching_only`, `test_trackrow_schema_fields_exact`, `test_translated_clip_consecutive_noncarried_grid_rows`, `test_unlabelled_session_isolation`, `test_yield_reporting`, `test_zero_pairs_identical_frames_50`, `test_zero_pairs_pure_pan`
+- `tests/test_audit_fixes_i.py`: `test_f2_normalise_no_denominator_collapse`, `test_resolve_store_mask_policy`, `test_s6_eval_stamp_clip_real_layers`, `test_s6_runner_source_uses_cause_and_clipped_seeds`, `test_texture_ridge_chroma_dither_immune`
 - `tests/test_build_a1_contracts.py`: `test_absent_is_not_clamped_to_zero_in_texture_contrast`, `test_build_graph_mints_nodes_without_binder_edges`, `test_carrier_to_tangent_matches_gabor_bar_axis`, `test_contour_peak_slot_order_and_endpoint_clamping`, `test_curve_complex_template_hits_skip_absent_sequence_slots`, `test_junction_lens_absent_gaps_are_sentinel_and_none`, `test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize`, `test_population_distance_soft_bumps_are_not_uniform_for_small_axes`, `test_signed_curvature_sequence_on_circle_arc_recovers_one_over_radius`, `test_unknown_sentinel_does_not_collide_with_edge_containment_side_keys`, `test_wrapped_bin_distance_wraps_before_min`
 - `tests/test_build_f3_audit_fixes.py`: `test_bent_beam_arc_not_beaten_by_s_bend`, `test_border_illuminant_abstains_on_black_border`, `test_bundle3d_accepts_v1_rejects_v2`, `test_color_constancy_linear_light_and_scale_unified`, `test_dense_field_luminance_orientation_is_chroma_free`, `test_extra_agreement_allowlist`, `test_f3b_proposal_matrix_ignores_masked_colour`, `test_f3b_vote_conflict_denominator_excludes_removed_colour`, `test_field_cache_key_uses_all_triple_components`, `test_motif_similarity_v1_and_fails_loud_on_mixed`, `test_pc_eval_motif_llr_symmetric_pairing`, `test_pc_eval_vote_conflict_raw_and_cache_keys`, `test_rgb_to_lab_scale_normalisation_is_unified`, `test_sample_lab_masks_invalid_pixels`, `test_selective_clip_thresholds_are_linear`, `test_surface_activity_is_pure_log_difference_no_floor`, `test_texture_barrier_absolute_floor`, `test_view_precompute_equivalence_and_speed`, `test_w_cross_has_no_w_th_factor`
 - `tests/test_build_g_warp_orbit.py`: `test_binder_module_is_deleted_and_unimported`, `test_bounded_local_warp_deleted`, `test_build_graph_mints_without_binder_edges`, `test_folded_attribute_never_claims_a_position`, `test_match_pair_orbit_wiring_and_graceful_abstention`, `test_orbit_depth_abstains_on_degenerate_view_change`, `test_orbit_depth_abstains_on_rigidity_violation`, `test_orbit_depth_recovers_depth_on_v1`
@@ -1721,6 +1894,9 @@ def _region_shape_measurements(poly, observation, closed):
 - `tests/test_commit3_support_decoupling.py`: `test_gate_support_count_recorded`, `test_gate_support_union_widens_region_past_mover`, `test_provisional_fg_minority_unions_enclosure_strong_rows`, `test_provisional_fg_sufficient_stays_fg_only`
 - `tests/test_commitA_audit_fixes.py`: `test_all_step_frame_drivers_wire_bg_tracked_ids`, `test_map_gates_tracked_cropped_shifted_region`, `test_panel_surface_labels_follow_surface_lum_only_mode`, `test_provisional_ranking_once_and_union_deduped`
 - `tests/test_dorsal_seam_cut.py`: `test_hinge_link_overrides_seam_cut_for_that_pair_only`, `test_legacy_none_parity`, `test_seam_cut_stops_blind_merge_and_tags_provenance`, `test_seam_cut_validation`, `test_seam_keep_vote_cannot_create_or_remove_links`, `test_singleton_fragment_preserved_only_when_opted_in`, `test_spatial_singleton_fragment_tagged_under_preserve`
+- `tests/test_f2_enclosure.py`: `test_f21_local_floor_clean_frame_unchanged`, `test_f21_local_floor_quiet_contour_earns_barrier`, `test_f22_downsample_speckle_vs_contour`, `test_f22_ring_interior_survives_pooling`, `test_f23_texture_ridge_flat_guard`, `test_f23_texture_ridge_isoluminant`, `test_f23_texture_ridge_luminance_no_regression`
+- `tests/test_f3_growth.py`: `test_f3_s1_border_witness_depth_cap`, `test_f3_s4_proto_from_eroded_core`, `test_f3_s5a_depth_4conn_diagonal_chain`, `test_f3_s5b_grounded_reset_only`, `test_f3_wall_gate_disputed_only`
+- `tests/test_f4_seeds.py`: `test_f4_border_witness_enc_exemption`, `test_f4_s2_lab_gate_trim_seed_connected`, `test_f4_s3_belief_presence_predicate`, `test_f4_s6_clip_seed_stamp`, `test_f4_s7_par_waiver_seed_connected_only`
 - `tests/test_h3b_par_enclosure.py`: `test_exterior_par_ridge_still_seals_outside_enclosure`, `test_interior_par_blob_no_longer_stalls_growth_inside_enclosure`
 - `tests/test_h3c_provisional_coverage.py`: `test_minority_union_fires_against_uncapped_strong_count`
 - `tests/test_i1_strip_par_consistency.py`: `test_corroborated_ridge_blocks_growth_and_strip`, `test_hole_fill_par_px_inside_enclosure_retained`, `test_strip_agrees_with_waiver_growth_no_strip_inside_enclosure`
@@ -1749,6 +1925,10 @@ def _region_shape_measurements(poly, observation, closed):
 - `tests/test_provisional_starve_rescue.py`: `test_all_bg_tracks_rescued_by_enclosure`, `test_fg_enclosure_path_unchanged_when_sufficient`, `test_motion_branch_sufficient_unchanged`, `test_motion_enc_strong_subset_returned`, `test_motion_enc_weak_prefers_enclosure_rescue`, `test_no_enclosure_map_no_unranked_dump`
 - `tests/test_remediationF25_F28.py`: `test_colour_step_floor_is_documented_minimum`, `test_containment_requires_actual_enclosure`, `test_contour_recall_preserved_on_chart_and_cat1`, `test_corner_junction_cues_survive_selection_on_chart`, `test_flat_grey_noise_emits_zero_edges`, `test_geometric_pair_also_emits_corner_and_junction_cues`, `test_long_range_tag_only_on_genuinely_far_pairs`, `test_mirror_axis_abstains_on_circular_cloud`, `test_pooled_tensor_absolute_energy_floor`, `test_surface_local_cap_mirrors_colour`, `test_unique_neighbour_selection_and_reserves`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
+- `tests/test_stage1_fixes.py`: `test_n1_par_strip_connected_removes_ridge_px`, `test_n2_completion_wall_includes_texture_only`, `test_n2_strong_typed_wall_reads_raw_typing`, `test_n4_trim_prototype_fallback`, `test_n7_strength_norm_is_parameterised`
+- `tests/test_stage2_fixes.py`: `test_f21_local_floor_lowers_numerator_only`, `test_f23_ridge_exact_position_step_edge`, `test_f23_smooth_floor_no_cliff`, `test_n3_downsample_edge_speckle_not_self_coroborated`, `test_n3_local_floor_partial_block_valid_only`
+- `tests/test_stage3_fixes.py`: `test_belief_lab_with_mask_still_gates`, `test_belief_lab_without_mask_does_not_gate`, `test_n5_provisional_union_uses_unique_fg_count`, `test_n6_f1_probe_gt_uses_source_index`, `test_n6_f1_probe_stride_matches_loader`
+- `tests/test_stage4_fixes.py`: `test_deep_exemption_uses_seed_connected_mask`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z5_fixes.py`: `test_amodal_swallowed_legacy_fires_additive`, `test_bilateral_typed_suppresses_part_offset`, `test_colour_local_threshold_emits_steps`, `test_colour_local_threshold_uniform_view_stays_silent`, `test_colour_step_mode_validated`, `test_containment_typed_suppresses_part_offset`, `test_coverage_fill_reaches_low_texture_region`, `test_mem_coast_holds_when_memory_matches`, `test_mem_coast_relaxes_on_false_lock`, `test_mem_occlusion_relaxes_and_empty_abstains`, `test_mem_off_and_no_ref_abstain`, `test_mem_proposal_rejected_on_false_lock`, `test_mem_small_object_synthetic`, `test_structure_selection_reserves_typed_kinds`, `test_support_radius_pin_honored_and_validated`, `test_z5_flag_removed`
 - `tests/test_z7c_reconcile.py`: `test_abstain_band_borderline_z7c`, `test_act_col_brown_on_blue_and_isoluminant`, `test_depth_order_near_is_not_figure`, `test_interior_field_dense_act_col_barrier`, `test_moving_head_still_torso_united_stripe_in_f_not_b`, `test_noncat_object_and_empty_scene_abstention`, `test_parallax_unobservable_and_invalid_inputs_abstain`, `test_shadow_hue_change_fails_part1`, `test_shadow_pure_cast_shadow_passes_both_parts`, `test_shadow_specular_highlight_and_flat`, `test_shadow_textured_dark_material_fails_part2`

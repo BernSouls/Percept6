@@ -1,4 +1,4 @@
-### `figure/figure.py:1-2255`
+### `figure/figure.py:1-2617`
 
 ```python
 """[Build Z7b] Object-level figure region ``F(x,y)``.
@@ -191,6 +191,32 @@ class FigureConfig:
     # IoU 0.474->0.541, t40 FN 2715->1021; cat3 t50 IoU 0.233->0.448
     # with FP DOWN 8119->6082, hind leg recovered).
     dispute_max_depth: float = 7.0
+    # [F3] growth-loop upgrades (each toggle off restores its
+    # legacy behaviour exactly; see tests/test_f3_growth.py):
+    # proto_eroded: running colour prototype from the eroded
+    # interior reference (excl. disputed + shadow band) once the
+    # interior exists, not the full admitted region incl. rind.
+    proto_eroded: bool = True
+    # depth_nb_4conn: disputed chain depth propagates over
+    # 4-connected adjacency (the frontier kernel), not 8-connected.
+    depth_nb_4conn: bool = True
+    # depth_reset_grounded: both-claims-pass depth reset to 0 only
+    # when 4-adjacent to the grounded (depth-0) core.
+    depth_reset_grounded: bool = True
+    # dispute_border_cap: the enc==0.5 border-abstain witness is
+    # depth-capped (px from the both-pass core); enc>=0.65 keeps
+    # dispute_max_depth.  Legacy == dispute_max_depth.
+    dispute_border_cap: float = 2.0
+    # dispute_wall_gate: disputed-only admissions blocked on
+    # strong un-shadowed (MULTI|TEXTURE_ONLY) walls in the
+    # contested enclosure band (enc<0.85; deep-interior px are
+    # exempt -- see the F3.4 refinement note in the growth loop);
+    # both-pass admissions are never gated.
+    dispute_wall_gate: bool = True
+    # [F4/S7] the enc>0.85 parallax waiver fires only inside
+    # enclosure pockets seed-connected to the verified seeds
+    # (legacy False: any enc>0.85 frontier px waives).
+    par_waive_connected: bool = True
     step_l_gate: float = 15.0
     shade_l_gate: float = 35.0
     texture_coh_hi: float = 0.75
@@ -289,6 +315,114 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
     return mask
 
 
+def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
+                    wall_mask: Optional[np.ndarray]) -> np.ndarray:
+    """[F4/S6] boundary-aware radius-2 seed stamp: stamp pixels
+    lying on a hard wall (par_hard / strong typed wall, caller
+    composed) are clipped so iteration-0 growth cannot start
+    across the wall; the centre pixel of every kept point is
+    always preserved (kept points are filter-verified evidence,
+    e.g. H3b interior seeds on par_hard inside enclosure).
+    ``wall_mask=None`` is the identity (legacy stamp)."""
+    seeds = np.asarray(seeds_mask, bool)
+    if wall_mask is None:
+        return seeds.copy()
+    wall = np.asarray(wall_mask, bool)
+    if wall.shape != seeds.shape or not wall.any():
+        return seeds.copy()
+    out = seeds & ~wall
+    h, w = seeds.shape
+    for (x, y) in (kept_points if kept_points is not None else []):
+        xi, yi = int(round(float(x))), int(round(float(y)))
+        if 0 <= xi < w and 0 <= yi < h:
+            out[yi, xi] = True
+    return out
+
+
+def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
+    """Strong typed-wall mask (MULTI | TEXTURE_ONLY at strength >=
+    ``strength_norm``) reading the UNSUPPRESSED typing
+    (``cause_raw`` / ``strength_raw``) when consensus exported it,
+    falling back to ``cause`` / ``strength`` -- the identical
+    evidence build_figure's in-loop wall gate reads.  [Stage1/N2]
+    Stamp-clip callers must use this: the ridge-assigned typing
+    can demote/suppress walls the raw typing carries."""
+    _cause = np.asarray(layers.cause_raw
+                        if getattr(layers, 'cause_raw', None) is not None
+                        else layers.cause)
+    _strength = np.asarray(
+        layers.strength_raw
+        if getattr(layers, 'strength_raw', None) is not None
+        else layers.strength, float)
+    return ((_cause == CAUSE_MULTI)
+            | (_cause == CAUSE_TEXTURE_ONLY)) \
+        & (_strength >= float(strength_norm))
+
+
+def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
+                  proto_lab: Optional[np.ndarray], gate: float,
+                  seeds_mask: np.ndarray) -> Optional[np.ndarray]:
+    """[F4/S2] seed-connected Lab-gate trim of a grown mask:
+    components of ``mask & (Lab dist to proto <= gate)`` that
+    intersect the seed stamp survive.  Returns None when no
+    prototype/lab evidence exists (caller falls back to the
+    full mask); an all-False array when evidence exists but no
+    seed-connected consistent pixel survives."""
+    if proto_lab is None or lab_img is None:
+        return None
+    m = np.asarray(mask, bool)
+    sm = np.asarray(seeds_mask, bool)
+    dlab = np.sqrt(((np.asarray(lab_img, float)
+                    - np.asarray(proto_lab, float)) ** 2).sum(axis=-1))
+    cand = m & (dlab <= float(gate))
+    cc, _nc = label(cand)
+    keep = np.unique(cc[sm]) if sm.any() else np.zeros((0,), int)
+    keep = keep[keep > 0]
+    if not keep.size:
+        return np.zeros_like(m)
+    return np.isin(cc, keep)
+
+
+def resolve_store_mask(mask: np.ndarray,
+                       trim: Optional[np.ndarray]) -> Optional[np.ndarray]:
+    """[Audit fix S2] persist-store policy for a Lab-gate trim:
+    no trim evidence (``trim is None``) -> the full mask; a
+    non-empty trim -> the trim; an EMPTY trim (evidence existed,
+    zero seed-connected Lab-consistent pixels) -> ``None`` --
+    the caller must not store/publish the untrimmed grown mask
+    (mirrors the temporal branch's ``_store_mask = None``)."""
+    if trim is None:
+        return np.asarray(mask, bool)
+    t = np.asarray(trim, bool)
+    return t if t.any() else None
+
+
+def trim_prototype(persist_lab: Optional[np.ndarray],
+                   cold_median_lab: Optional[np.ndarray]
+                   ) -> Optional[np.ndarray]:
+    """[Stage1/N4] prototype for the corroborated-store Lab trim:
+    the frozen persist prototype when present; on the FIRST pop
+    (``persist.lab is None``) the cold-kept-point median Lab that
+    ``persist.store(lab_points=...)`` is about to install, so a
+    first-pop spill is trimmed against the very prototype that
+    will gate future frames instead of entering belief memory
+    untrimmed."""
+    if persist_lab is not None:
+        return np.asarray(persist_lab, float)
+    if cold_median_lab is not None:
+        return np.asarray(cold_median_lab, float)
+    return None
+
+
+def belief_present(persist_active: bool, warped: Optional[np.ndarray]) -> bool:
+    """[F4/S3] a warped belief gates the seed filter only when
+    persistence is active AND the warped mask is non-empty; an
+    empty warp is belief-ABSENT (coldstart flood gate applies),
+    never a gating belief."""
+    return bool(persist_active and warped is not None
+                and bool(np.asarray(warped).any()))
+
+
 @dataclass(frozen=True)
 class SeedFilterConfig:
     """Knobs of the verified-seed core filter (see
@@ -348,6 +482,11 @@ class SeedFilterConfig:
     border_app_gate: float = 18.0
     border_mode_min_share: float = 0.15
     border_fill_share: float = 0.75
+    # [F4] candidates with point_enc >= border_enc_exempt are
+    # exempt from the border-appearance rejection (enclosure-deep
+    # torso points must not be vetoed when the subject touches
+    # the frame border; >= 2.0 disables the exemption = legacy).
+    border_enc_exempt: float = 0.65
 
 
 def border_appearance_modes(lab_img, shape, cfg=None):
@@ -494,6 +633,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                                "n_lab_bypass_cold": 0,
                                "equal_cluster_abstain": False,
                                "belief_mask_empty": False,
+                               "belief_lab_no_mask_ignored": False,
                                "reason": "ok"}
     if n == 0:
         info["reason"] = "empty_candidates"
@@ -509,6 +649,16 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             belief_mask = None
             belief_lab = None
             info["belief_mask_empty"] = True
+    # [Stage3 belief_lab audit] the step-4 Lab gate keys on
+    # belief_lab ALONE, so a lab handed over with NO belief mask
+    # (stale persist prototype after a failed/empty warp -- the
+    # runner contained this caller-side in Part I; eval trace mode
+    # leaked it) gated candidates with no belief at all, contradicting
+    # belief_present()/CF-11 semantics: no mask = no belief = no Lab
+    # gate.  Nullify here (defence in depth at the callee) and record.
+    if belief_mask is None and belief_lab is not None:
+        belief_lab = None
+        info["belief_lab_no_mask_ignored"] = True
     keep = np.ones(n, bool)
     if pair_cos is not None:
         pc = np.asarray(pair_cos, float).ravel()
@@ -594,6 +744,18 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             _matches = np.zeros(n, bool)
             for _d in _dists:
                 _matches |= _d <= _gate
+            # [F4] enclosure-deep candidates are exempt from the
+            # appearance rejection: torso points inside strong
+            # enclosure must not be vetoed because the subject
+            # touches the frame border and its colour became a
+            # border mode (cat3 audit: 90/111 candidates rejected
+            # at t15; border-strip chain px sit at enc~0.5 and
+            # stay rejected).  Threshold >= 2.0 = legacy.
+            _exempt_thr = float(getattr(cfg, "border_enc_exempt", 0.65))
+            if point_enc is not None and _exempt_thr < 2.0:
+                _pe = np.asarray(point_enc, float).ravel()
+                if _pe.shape == (n,):
+                    _matches = _matches & (_pe < _exempt_thr)
             _top = int(np.argmax([_sh for _ml, _sh in _modes]))
             _top_share = _modes[_top][1]
             _nsurv = max(int(keep.sum()), 1)
@@ -908,7 +1070,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                  seed_info: Optional[Dict[str, object]] = None,
                  enclosure: Optional[np.ndarray] = None,
                  parallax_eroded_mask: Optional[np.ndarray] = None,
-                 parallax_corroborated: Optional[np.ndarray] = None
+                 parallax_corroborated: Optional[np.ndarray] = None,
+                 debug_out: Optional[Dict[str, object]] = None
                  ) -> FigureRegion:
     """Grow the figure region F from verified seeds.
 
@@ -925,6 +1088,10 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     (after validation) instead of recomputing -- the runner passes
     the map it already diffused this frame [Build Z7h].  None
     computes it internally.
+    ``debug_out``: [F1] optional diagnostics sink - when a dict is
+    passed it is populated (post-growth) with read-only attribution
+    counters and field copies for telemetry probes.  Purely
+    additive: behaviour with/without the hook is identical.
     """
     cfg = cfg or FigureConfig()
     if layers is None:
@@ -1136,6 +1303,27 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         if _par_corr.shape != shape:
             raise ValueError(
                 f"parallax_corroborated shape {_par_corr.shape} != {shape}")
+    # [F4/S7] seed-connected deep-enclosure mask for the waiver:
+    # only pockets connected (through enc>0.85) to the verified
+    # seeds count as inside; an unconnected enclosed pocket must
+    # not waive the parallax veto at its frontier.
+    # [Stage4 deep-exemption] computed whenever the connected
+    # waiver is configured (no longer requires a parallax-eroded
+    # mask): the disputed wall gate's deep-interior exemption
+    # reads the same seed-connected definition, so an unconnected
+    # enclosed pocket cannot exempt wall crossings into it even
+    # on parallax-absent frames.  Consumers gate on their own
+    # preconditions (waiver/strip still require _par_eroded).
+    _enc_deep_conn = None
+    if bool(getattr(cfg, 'par_waive_connected', False)) \
+            and enclosure is not None:
+        _deep = np.asarray(enclosure, float) > 0.85
+        if _deep.any() and seed_mask.any():
+            _cc_d, _nc_d = label(_deep)
+            _keep_d = np.unique(_cc_d[seed_mask])
+            _keep_d = _keep_d[_keep_d > 0]
+            _enc_deep_conn = np.isin(_cc_d, _keep_d) if _keep_d.size \
+                else np.zeros(shape, bool)
 
     # [Build Z7f audit revision] shading gate: NO global luminance
     # down-weight anywhere.  Admission requires ALL of:
@@ -1247,6 +1435,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     _rej_ridge_px = 0
     _dispute_colour_only_px = 0
     _dispute_texture_only_px = 0
+    #: [F1] read-only attribution counters (debug_out only; the
+    #: increments below never alter any gate/mask value).
+    _dbg = debug_out is not None
+    _dbg_co_enc65 = 0
+    _dbg_co_enc50 = 0
+    _dbg_par_waived85 = 0
+    _dbg_depth_resets = 0
+    _dbg_depth_resets_surrounded = 0
+    _dbg_disputed_strong_wall = 0
+    _dbg_near_dense = np.zeros(shape, bool) if _dbg else None
     # [Build Z9.5 F17] 4-connected (cross) morphology for the
     # growth frontier + closing: the old 3x3 ones kernel let the
     # frontier leak diagonally through corner-touching 1px
@@ -1261,6 +1459,11 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # ref_src, poisoning the orientation resultant.
     kernel = np.ones((3, 3), bool)
     _kernel_x = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], bool)
+    # [F3] neighbour offsets: _offs4 aligns depth propagation and
+    # the grounded-core test with the 4-connected frontier kernel.
+    _offs4 = ((-1, 0), (1, 0), (0, -1), (0, 1))
+    _offs8 = tuple((dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+                   if (dy, dx) != (0, 0))
     win = int(cfg.texture_window)
     # [Build Z7g perf] coordinate grids hoisted out of the ring
     # loop (Z7f rebuilt two full-frame mgrid arrays per ring).
@@ -1281,6 +1484,17 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # most one step per mask pixel -- e.g. a long thin winding
     # limb); the loop still breaks the moment the frontier is
     # empty or admits nothing.
+    # [F3] wall evidence hoisted out of the post-loop completion
+    # cap so the in-loop disputed wall gate reads the identical
+    # arrays (unsuppressed typing when exported).
+    _cause = np.asarray(layers.cause_raw
+                        if getattr(layers, 'cause_raw', None) is not None
+                        else layers.cause)
+    _strength_w = np.asarray(layers.strength_raw
+                             if getattr(layers, 'strength_raw', None) is not None
+                             else layers.strength, float)
+    _shadow = (np.zeros(shape, float) if layers.shadow is None
+               else np.asarray(layers.shadow, float))
     for _ in range(shape[0] * shape[1]):
         frontier = binary_dilation(region, structure=_kernel_x) & ~region
         if not frontier.any():
@@ -1292,7 +1506,24 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         #: references, _ref_nodisp below), so a disputed chain cannot
         #: recolour the reference and reclassify itself both-pass.
         #: Seed medians when fewer than 3 non-disputed pixels exist.
+        # [F3/S4] the erosion is hoisted above the prototype
+        # source so both read the same iteration-start region;
+        # values are unchanged wherever `interior` was consumed.
+        interior = binary_erosion(region, structure=kernel, iterations=2)
         _proto_src = region & (~_disp_mask)
+        if bool(getattr(cfg, 'proto_eroded', False)) and interior.any():
+            # Eroded interior reference (seeds included, disputed
+            # excluded) minus the shadow band: the frontier rind
+            # can no longer drag the running median onto the
+            # neighbouring material.  Layered fallback keeps the
+            # legacy source whenever exclusion would empty it.
+            _src_e = (interior | seed_mask) & (~_disp_mask)
+            _src_c = _src_e & (_shadow_map
+                               < float(cfg.shadow_step_shadow_min))
+            if int(_src_c.sum()) >= 3:
+                _proto_src = _src_c
+            elif int(_src_e.sum()) >= 3:
+                _proto_src = _src_e
         if int(_proto_src.sum()) >= 3:
             pl = float(np.median(lab_l[_proto_src]))
             pa = float(np.median(lab_a[_proto_src]))
@@ -1334,6 +1565,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             & (np.abs(lab_l[_ys0, _xs0] - _sum_l / _den_nn) <= _step_l) \
             & (np.hypot(lab_a[_ys0, _xs0] - _sum_a / _den_nn,
                         lab_b[_ys0, _xs0] - _sum_b / _den_nn) <= _step_c)
+        if _dbg:
+            _dbg_near_dense[_ys0[_near_ok], _xs0[_near_ok]] = True
         # [Build Z8b L4] cast-shadow step allowance: a SHARP luminance
         # step may be crossed only when the shadow specialist flags
         # the candidate (shadow >= 0.8; synthetic linear-multiply
@@ -1388,7 +1621,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         # Erosion is essential (see git history): referencing the
         # full region lets admitted ramp pixels drag the reference
         # across a material step.
-        interior = binary_erosion(region, structure=kernel, iterations=2)
+        # [F3/S4] `interior` was computed at iteration head (same
+        # region state); see the prototype-source block above.
         # [Build Z7f audit hygiene] the seed core belongs to the
         # reference from iteration 0.  Before the grown region is
         # large enough to have a two-pixel erosion, falling back to
@@ -1513,10 +1747,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         #: pixels both-pass).
         _disputed = _colour_claim & (~_texture_claim)
         _nb_depth = np.full(len(ys), 10 ** 6, np.int64)
-        for _dy in (-1, 0, 1):
-            for _dx in (-1, 0, 1):
-                if _dy == 0 and _dx == 0:
-                    continue
+        for _dy, _dx in (_offs4 if bool(getattr(cfg, 'depth_nb_4conn', False))
+                         else _offs8):
                 _qy = np.clip(ys + _dy, 0, shape[0] - 1)
                 _qx = np.clip(xs + _dx, 0, shape[1] - 1)
                 _in = region[_qy, _qx]
@@ -1534,8 +1766,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         # by the border band; chain depth from both-pass remains
         # the binding constraint.
         _enc_vals = enclosure[ys, xs]
+        # [F3/S1] the enc==0.5 border abstain waives the LEVEL
+        # only within dispute_border_cap px of the both-pass core;
+        # deeper border chains need real enclosure evidence.
+        # dispute_border_cap == dispute_max_depth restores legacy.
+        _border_ok = (_enc_vals == 0.5) & (
+            (_nb_depth + 1) <= int(getattr(cfg, 'dispute_border_cap',
+                                           cfg.dispute_max_depth)))
         _third_witness = ((_enc_vals >= float(cfg.dispute_enc_min))
-                          | (_enc_vals == 0.5)) \
+                          | _border_ok) \
             & ((_nb_depth + 1) <= int(cfg.dispute_max_depth))
         ok = (_colour_claim & _texture_claim) \
             | (_disputed & _third_witness)
@@ -1668,31 +1907,125 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 #: enc>0.85 the veto is unchanged (replay: cat3
                 #: mask/capture identical, white t30 capture
                 #: identical; synthetic ridge-seal fixture).
-                _par_inside = _par_eroded[ys, xs] | (_enc_vals > 0.85)
+                _enc_wv = (_enc_deep_conn[ys, xs]
+                           if _enc_deep_conn is not None
+                           else (_enc_vals > 0.85))
+                _par_inside = _par_eroded[ys, xs] | _enc_wv
                 _par_block = par_hard[ys, xs] & (
                     ~_par_inside | _par_corr[ys, xs]
                     | (~(_near_ok | _shadow_step)))
+                if _dbg:
+                    _dbg_par_waived85 += int((
+                        par_hard[ys, xs] & ok & (~_par_block)
+                        & _enc_wv
+                        & (~_par_corr[ys, xs])).sum())
                 _par_frontier_vetoes += int((_par_block & ok).sum())
                 ok = ok & (~_par_block)
             else:
                 _par_frontier_vetoes += int(
                     (par_hard[ys, xs] & ok).sum())
                 ok = ok & (~par_hard[ys, xs])
+        if bool(getattr(cfg, 'dispute_wall_gate', False)):
+            # [F3.4] disputed-only admissions never cross a strong
+            # un-shadowed typed wall (MULTI|TEXTURE_ONLY at full
+            # strength) -- colour-only agreement is not evidence
+            # the far side is the same surface.  Both-pass pixels
+            # (not _disputed) are deliberately untouched.
+            # [F3.4 refinement, measured] the literal gate
+            # (strength>=strength_norm alone) removed 18-32% of
+            # the white mask and ~50% of cat3's: 83-90% of white's
+            # legitimate disputed admissions sit on MULTI-strong
+            # pixels (subject texture is typed wall -- the
+            # Addendum-4 finding that typed walls line the
+            # object's own outline), strength p50 3.86 there.
+            # Enclosure separates where strength cannot: px at
+            # enc>=0.85 are deep-interior by the field's own
+            # boundary evidence (the H3b "inside" arbitration
+            # threshold) and are exempt; the gate fires in the
+            # contested witness band enc<0.85, which is where a
+            # chain actually crosses out of the subject.
+            # [Stage4 deep-exemption] the exemption reads the
+            # seed-connected deep mask (S7/N1 canonical "inside"),
+            # not raw enc>=0.85: an unconnected enclosed pocket is
+            # not interior evidence for THIS figure, so its strong
+            # typed walls gate disputed crossings like the
+            # contested band does.  Falls back to enc>0.85 when the
+            # connected mask is unavailable (legacy cfg / no
+            # enclosure), bit-identical to the previous term.
+            _deep_exempt = (_enc_deep_conn[ys, xs]
+                            if _enc_deep_conn is not None
+                            else (_enc_vals >= 0.85))
+            _wall_f = (np.isin(_cause[ys, xs],
+                               (CAUSE_MULTI, CAUSE_TEXTURE_ONLY))
+                       & (_strength_w[ys, xs]
+                          >= float(cfg.strength_norm))
+                       & (_shadow[ys, xs] < 0.5)
+                       & (~_deep_exempt))
+            ok = ok & ~(_disputed & _wall_f)
         if not ok.any():
             break
         _dispute_admitted_px += int((ok & _disputed).sum())
-        _dispute_colour_only_px += int(
-            (ok & _colour_claim & ~_texture_claim).sum())
+        _co_ok = ok & _colour_claim & ~_texture_claim
+        _dispute_colour_only_px += int(_co_ok.sum())
         _dispute_texture_only_px += int(
             (ok & ~_colour_claim & _texture_claim).sum())
+        if _dbg and _co_ok.any():
+            _dbg_co_enc65 += int((_co_ok & (_enc_vals >= 0.65)).sum())
+            _dbg_co_enc50 += int((_co_ok & (_enc_vals == 0.5)).sum())
+            # [F3] aligned with the wall-gate evidence (raw typing,
+            # strength>=strength_norm, shadow<0.5): now counts
+            # colour-only admissions that still cross a gated wall
+            # (both-pass pixels are not in _co_ok by construction).
+            _strong_dbg = (np.isin(_cause[ys[_co_ok], xs[_co_ok]],
+                                   (CAUSE_MULTI, CAUSE_TEXTURE_ONLY))
+                           & (_strength_w[ys[_co_ok], xs[_co_ok]]
+                              >= float(cfg.strength_norm))
+                           & (_shadow[ys[_co_ok], xs[_co_ok]] < 0.5))
+            _dbg_disputed_strong_wall += int(_strong_dbg.sum())
         #: [G1/CF-2] depth resets to 0 at both-claims-pass admissions
         #: (reconnection to the agreed core).  The reset is bounded
         #: by CF-1+CF-2: disputed pixels enter neither reference, so
         #: a both-pass re-root requires genuinely subject-like
         #: colour AND texture against clean references -- a leaked
         #: chain cannot manufacture its own both-pass pixels.
-        _new_depth = np.where(_colour_claim & _texture_claim, 0,
+        if bool(getattr(cfg, 'depth_reset_grounded', False)):
+            # [F3/S5b] grounded-core adjacency (4-connected): a
+            # both-pass pixel resets chain depth only when it
+            # touches the depth-0 core.  A both-pass pocket grown
+            # out of a disputed halo keeps its inherited depth
+            # label, so the chain beyond it stays budgeted --
+            # admission itself is unchanged.
+            _grounded = np.zeros(len(ys), bool)
+            for _dy, _dx in _offs4:
+                _gy = np.clip(ys + _dy, 0, shape[0] - 1)
+                _gx = np.clip(xs + _dx, 0, shape[1] - 1)
+                _grounded |= region[_gy, _gx] & (_disp_depth[_gy, _gx] == 0)
+            # [F3/S5b refinement, z95 F9 shadow scene] a
+            # shadow-bypass-witnessed both-pass pixel (consensus
+            # shadow + hue-direction + chroma-ratio all vetted)
+            # is itself grounded evidence: shadow-side pockets
+            # grow surrounded by disputed px and must re-root
+            # there (measured: depth-0-only grounding dropped
+            # the F9 textured-shadow coverage 0.909 -> 0.39).
+            _reset_ok = _grounded | _shadow_bypass
+        else:
+            _reset_ok = np.ones(len(ys), bool)
+        _new_depth = np.where(_colour_claim & _texture_claim & _reset_ok, 0,
                               _nb_depth + 1)
+        if _dbg:
+            _bp_ok = ok & _colour_claim & _texture_claim
+            _dbg_depth_resets += int(_bp_ok.sum())
+            if _bp_ok.any():
+                _rys, _rxs = ys[_bp_ok], xs[_bp_ok]
+                _surr = np.zeros(len(_rys), bool)
+                for _dy in (-1, 0, 1):
+                    for _dx in (-1, 0, 1):
+                        if _dy == 0 and _dx == 0:
+                            continue
+                        _surr |= _disp_mask[
+                            np.clip(_rys + _dy, 0, shape[0] - 1),
+                            np.clip(_rxs + _dx, 0, shape[1] - 1)]
+                _dbg_depth_resets_surrounded += int(_surr.sum())
         _disp_depth[ys[ok], xs[ok]] = _new_depth[ok].astype(np.int16)
         _dm = ok & _disputed
         if _dm.any():
@@ -1732,15 +2065,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # consensus exported it (periodic suppression is then free to
     # serve typing/display only -- it no longer demotes fur
     # MULTI-walls here; cf. the measured cat1 0.542 -> 0.340 flood).
-    _cause = np.asarray(layers.cause_raw
-                        if getattr(layers, 'cause_raw', None) is not None
-                        else layers.cause)
-    _strength_w = np.asarray(layers.strength_raw
-                             if getattr(layers, 'strength_raw', None) is not None
-                             else layers.strength, float)
-    _shadow = (np.zeros(shape, float) if layers.shadow is None
-               else np.asarray(layers.shadow, float))
-    _wall = ((np.isin(_cause, (CAUSE_MULTI, CAUSE_COLOUR_ONLY)))
+    # [F3] _cause/_strength_w/_shadow hoisted pre-loop (identical
+    # arrays; the completion wall cap below reads them unchanged).
+    # [Stage1/N1 audit] TEXTURE_ONLY joins MULTI/COLOUR_ONLY here:
+    # the in-loop disputed gate blocks strong TEXTURE_ONLY
+    # crossings, so the completion cap must not re-add strong
+    # texture-wall rinds the gate rejected (interior sealed
+    # stripes remain protected by the near-exterior geometry).
+    _wall = ((np.isin(_cause, (CAUSE_MULTI, CAUSE_COLOUR_ONLY,
+                                CAUSE_TEXTURE_ONLY)))
              & (_strength_w >= float(cfg.strength_norm))
              & (_shadow < 0.5)
              & (~region))
@@ -1805,7 +2138,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             #: had admitted them; synthetic hole-band px likewise).
             #: Corroborated depth edges still strip everywhere --
             #: the corroboration term is unchanged.
-            _par_inside_full = _par_eroded | (enclosure > 0.85)
+            # [Stage1/N1] SAME inside-definition as growth: under
+            # par_waive_connected the waiver reads the seed-connected
+            # deep-enclosure mask, so the strip must too -- an
+            # unconnected deep pocket's ridge must strip here even
+            # though raw enc > 0.85, or closing/fill re-admits what
+            # growth rejected.
+            _par_inside_full = _par_eroded | (
+                _enc_deep_conn if _enc_deep_conn is not None
+                else (enclosure > 0.85))
             filled = filled & (~(par_hard
                                  & (~_par_inside_full | _par_corr)))
         else:
@@ -1864,397 +2205,3 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     contrib["interior_colour_dist_median"] = float(np.median(d_glob[mask]))
     contrib["interior_b_texture_median"] = float(np.median(tex[mask]))
     contrib["interior_local_std_median"] = float(np.median(lstd[mask]))
-    contrib["filled_hole_pixels"] = float(n_filled)
-    contrib["seed_pixels"] = float(n_seed)
-    contrib["enclosure_mean_in_mask"] = float(enclosure[mask].mean()) \
-        if mask.any() else 0.0
-    # [Build Z7d] enclosure saturation audit: percentiles, the
-    # fraction clipped at exactly 1.0, and in/out contrast (the Z7c
-    # barrier saturated ~95% of real frames; contrast near 0 with a
-    # clip fraction near 1 flags a saturated field honestly).
-    _enc_out = enclosure[~mask]
-    contrib["enclosure_mean_out_mask"] = float(_enc_out.mean()) \
-        if _enc_out.size else 0.0
-    contrib["enclosure_contrast"] = contrib["enclosure_mean_in_mask"] \
-        - contrib["enclosure_mean_out_mask"]
-    contrib["enclosure_frac_at_1"] = float(np.mean(enclosure >= 1.0 - 1e-6))
-    _ep = np.percentile(enclosure, (10.0, 50.0, 90.0))
-    contrib["enclosure_p10"] = float(_ep[0])
-    contrib["enclosure_p50"] = float(_ep[1])
-    contrib["enclosure_p90"] = float(_ep[2])
-    contrib["ownership_mean_in_mask"] = float(prob[mask].mean()) \
-        if mask.any() else 0.0
-    _shadow = getattr(layers, "shadow", None)
-    if _shadow is not None and contour.any():
-        contrib["shadow_mean_on_contour"] = float(
-            np.asarray(_shadow, float)[contour].mean())
-    if dord is not None:
-        contrib["depth_order_mean_in_mask"] = float(dord[mask].mean()) \
-            if mask.any() else 0.0
-        contrib["depth_order_mean_on_seeds"] = float(dord[seed_mask].mean()) \
-            if n_seed else 0.0
-    _si = dict(seed_info or {})
-    _si["par_hard_px"] = int(par_hard.sum()) if par_hard is not None else 0
-    _si["par_frontier_vetoes"] = int(_par_frontier_vetoes)
-    _si["dispute_admitted_px"] = int(_dispute_admitted_px)
-    _si["dispute_colour_only_px"] = int(_dispute_colour_only_px)
-    _si["dispute_texture_only_px"] = int(_dispute_texture_only_px)
-    _si["frontier_evals"] = int(_frontier_evals)
-    _si["rej_colour_px"] = int(_rej_colour_px)
-    _si["rej_texture_px"] = int(_rej_texture_px)
-    _si["rej_both_px"] = int(_rej_both_px)
-    _si["rej_witness_px"] = int(_rej_witness_px)
-    _si["rej_ridge_px"] = int(_rej_ridge_px)
-    _si["fill_additions_px"] = int(_fill_add_px)
-    _si["fill_rejected"] = bool(_fill_rejected)
-    _si["par_stripped_px"] = int(_par_stripped_px)
-    return FigureRegion(mask=mask, prob=prob, contour=contour,
-                        abstain_reason=None, available=available,
-                        contributions=contrib, seed_pixels=n_seed,
-                        mask_pixels=int(mask.sum()),
-                        enclosure=enclosure, ownership=prob,
-                        seed_source=seed_source,
-                        seed_info=_si)
-
-
-def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
-    """Fraction of place anchors falling inside the figure mask
-    (0.0 when there are no anchors).  Report-only: F never moves
-    places, this audits how the 150-place sample sits vs the figure."""
-    a = np.asarray(anchors, float)
-    m = np.asarray(mask, bool)
-    if a.ndim != 2 or a.shape[1] != 2 or len(a) == 0 or m.ndim != 2:
-        return 0.0
-    h, w = m.shape
-    xs = np.clip(np.round(a[:, 0]).astype(int), 0, w - 1)
-    ys = np.clip(np.round(a[:, 1]).astype(int), 0, h - 1)
-    return float(np.mean(m[ys, xs]))
-
-
-def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
-    """(x0, y0, x1, y1) inclusive bbox of a mask, or None if empty."""
-    m = np.asarray(mask, bool)
-    if m.ndim != 2 or not m.any():
-        return None
-    ys, xs = np.nonzero(m)
-    return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
-
-
-# ----------------------------------------------------------------------
-# [Build Z7e] verified temporal F persistence + dorsal parallax raster
-# ----------------------------------------------------------------------
-def _sample_bilinear(field: np.ndarray, xs: np.ndarray,
-                     ys: np.ndarray) -> np.ndarray:
-    """Bilinear sample of a 2D field at float (xs, ys).
-
-    [Build Z7f audit fix] sample positions outside
-    [0, w-1] x [0, h-1] return 0.0 -- a warped mask pixel whose
-    source left the frame is ABSENT, not smeared in from the
-    border.  (Previously coordinates were clipped to the edge,
-    dragging border values inward and inventing mask support
-    along the frame rim during fast pans.)"""
-    f = np.asarray(field, float)
-    h, w = f.shape[:2]
-    xs = np.asarray(xs, float)
-    ys = np.asarray(ys, float)
-    inside = (xs >= 0.0) & (xs <= w - 1.0) & (ys >= 0.0) & (ys <= h - 1.0)
-    xs_c = np.clip(xs, 0.0, w - 1.0)
-    ys_c = np.clip(ys, 0.0, h - 1.0)
-    x0 = np.floor(xs_c).astype(int)
-    y0 = np.floor(ys_c).astype(int)
-    x1 = np.minimum(x0 + 1, w - 1)
-    y1 = np.minimum(y0 + 1, h - 1)
-    fx = xs_c - x0
-    fy = ys_c - y0
-    sampled = ((1 - fx) * (1 - fy) * f[y0, x0] + fx * (1 - fy) * f[y0, x1]
-               + (1 - fx) * fy * f[y1, x0] + fx * fy * f[y1, x1])
-    return np.where(inside, sampled, 0.0)
-
-
-def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
-                       ref_lab=None, lab_gate=34.0, min_cold=3,
-                       min_frac=0.20, strong_cold=6) -> bool:
-    """[Build Z8d Part 1 #4] cold-corroboration witness for the
-    temporal-persistence TTL reset.
-
-    A pop corroborates (resets TTL + overwrites the stored mask
-    with a fresh prototype) only when ALL hold:
-    * at least ``min_cold`` cold-verified kept seed points;
-    * cold corroboration is substantial: cold points are at
-      least ``min_frac`` of all kept seeds OR at least
-      ``strong_cold`` independent cold points survive.  (A
-      3-point cold minority riding a 90%-temporal cluster --
-      the cat5 tree-lock measured at t236: fg_cold=3 of 51
-      candidates, 27 kept, 10 inside the true cat mask -- must
-      not reset the clock; but 6+ cold points at ~12% share on a
-      temporal-dominated still-cat pop (cat5 t99: 6/51) are
-      genuine tracked-foreground corroboration -- the pure
-      frac>=0.20 form aged those TTLs into coverage loss.)
-    * when a stored pure prototype exists, the median Lab at the
-      cold points lies within ``lab_gate`` of it (cold points on
-      a drifted surface must not re-anchor the track).
-    Genuine still-cat persistence passes (cold pool is the
-    tracked foreground identity, on-prototype by the seed
-    filter's own belief gate).  Non-corroborated pops take the
-    temporal-validation path instead (geometry refresh only,
-    prototype preserved, TTL ages) -- never a hard abstain."""
-    n_cold = 0 if cold_pts is None else len(cold_pts)
-    if n_cold < int(min_cold):
-        return False
-    #: [G5/CF-16] no kept seeds (n_kept 0/None) means nothing exists
-    #: to corroborate: the fraction test below must not be skipped
-    #: into a True by its `if n_kept` guard.  (cold_pts=None already
-    #: abstains via n_cold=0 above.)
-    if not n_kept:
-        return False
-    if n_kept and n_cold < int(strong_cold) \
-            and n_cold / float(n_kept) < float(min_frac):
-        return False
-    if cold_lab_median is not None and ref_lab is not None:
-        if float(np.linalg.norm(
-                np.asarray(cold_lab_median, float)
-                - np.asarray(ref_lab, float))) > float(lab_gate):
-            return False
-    return True
-
-
-@dataclass
-class TemporalFigurePersistence:
-    """Verified-F temporal seed persistence (second seed source).
-
-    Holds the last VERIFIED F mask plus its interior Lab prototype.
-    Per frame the caller warps the mask forward with backward-map
-    flow (cur->prev) and samples interior core points; those points
-    enter :func:`filter_seed_points` gated by the CURRENT frame's
-    enclosure and by Lab consistency to the stored prototype, so
-    drift onto blanket/blinds/shelf self-terminates.  ``ttl`` bounds
-    consecutive unpopped frames: exceeding it drops the state and
-    the caller abstains (no coordinate coasting, no Z4-style
-    hacks).  Refresh happens ONLY through :meth:`store` on a
-    verified pop.  Cold start (no state): no temporal candidates --
-    the caller seeds from matched anchors only.
-    """
-    mask: Optional[np.ndarray] = None
-    lab: Optional[np.ndarray] = None
-    age: int = 0
-    ttl: int = 5
-
-    @property
-    def active(self) -> bool:
-        return self.mask is not None and bool(np.asarray(self.mask).any())
-
-    def clear(self) -> None:
-        self.mask = None
-        self.lab = None
-        self.age = 0
-
-    def store(self, mask: np.ndarray, image: np.ndarray,
-              lab_points: Optional[np.ndarray] = None,
-              preserve_lab: bool = False) -> bool:
-        """Record a verified F mask + interior Lab prototype.
-        Returns False (state untouched) if the mask has no interior
-        to prototype from.
-
-        Prototype purity [Build Z7e]: when ``lab_points`` (the
-        cold-verified kept seed points of this frame) are given,
-        the prototype is the median Lab AT THOSE POINTS -- never
-        over the grown mask, whose frontier may have leaked onto
-        blanket/blinds (a contaminated prototype would then gate
-        temporal points IN instead of out, self-sustaining the
-        leak).  Temporal-only pops pass ``preserve_lab=True`` to
-        refresh the mask geometry while keeping the pure
-        prototype; drifted points then fail the Lab gate and the
-        track self-terminates."""
-        m = np.asarray(mask, bool)
-        if m.ndim != 2 or not m.any():
-            return False
-        if np.ndim(image) == 3 and np.shape(image)[2] == 3:
-            # [Build Z7f audit fix] raw input to _rgb_to_lab
-            # (uint8 preserved; _rgb01 owns scale normalisation).
-            lab = np.stack(_rgb_to_lab(np.asarray(image)), axis=-1)
-        elif np.ndim(image) == 2:
-            # [p6ext audit] greyscale: CIE L* prototype (a/b = 0)
-            # via the same _rgb_to_lab path -- raw grey medians are
-            # NOT L* and gated every temporal point out.
-            lab = np.stack(_rgb_to_lab(np.repeat(
-                np.asarray(image)[..., None], 3, axis=-1)), axis=-1)
-        else:
-            lab = None
-        proto = None
-        if preserve_lab and self.lab is not None:
-            proto = self.lab
-        elif lab_points is not None and len(lab_points) and lab is not None:
-            h, w = m.shape
-            pts = np.asarray(lab_points, float)
-            xs = np.clip(np.round(pts[:, 0]).astype(int), 0, w - 1)
-            ys = np.clip(np.round(pts[:, 1]).astype(int), 0, h - 1)
-            proto = np.median(lab[ys, xs], axis=0)
-        if proto is None:
-            core = binary_erosion(m, structure=np.ones((3, 3), bool),
-                                  iterations=2)
-            src = core if core.any() else m
-            if lab is not None:
-                proto = np.median(lab[src], axis=0)
-            else:
-                proto = np.array(
-                    [float(np.median(np.asarray(image, float)[src])),
-                     0.0, 0.0])
-        # [Build Z7e prototype freeze] a later cold refresh may
-        # only move the prototype when the new seed Lab agrees
-        # with the stored reference (within the seed filter's Lab
-        # gate); a far-off candidate (drifted surface) preserves
-        # the verified reference instead of re-anchoring onto it.
-        if (lab_points is not None and len(lab_points)
-                and self.lab is not None and not preserve_lab):
-            if float(np.linalg.norm(
-                    np.asarray(proto, float) - self.lab)) \
-                    > float(SeedFilterConfig().lab_gate):
-                proto = self.lab
-        self.mask = m.copy()
-        self.lab = np.asarray(proto, float)
-        # NOTE: age is NOT reset here -- the caller reports the
-        # outcome via note_outcome (cold-corroborated pops reset;
-        # temporal-only pops age toward TTL expiry).
-        return True
-
-    def warp_forward(self, flow_cur_to_prev: np.ndarray) \
-            -> Optional[np.ndarray]:
-        """Warp the stored mask onto the current grid.  ``flow`` is
-        dense backward-map flow (H, W, 2): the prev-frame location
-        of current pixel (x, y) is (x + fx, y + fy)."""
-        if not self.active:
-            return None
-        fl = np.asarray(flow_cur_to_prev, float)
-        h, w = self.mask.shape
-        if fl.shape != (h, w, 2):
-            raise ValueError(f"flow shape {fl.shape} != mask {(h, w, 2)}")
-        yy, xx = np.mgrid[0:h, 0:w]
-        sampled = _sample_bilinear(self.mask.astype(float),
-                                   xx + fl[..., 0], yy + fl[..., 1])
-        return sampled > 0.5
-
-    def core_points(self, warped: np.ndarray,
-                    max_points: int = 48) -> np.ndarray:
-        """Interior core candidate points (x, y) from a warped mask:
-        eroded-region samples (distance-peak fallback for thin
-        masks), stride-capped deterministically."""
-        m = np.asarray(warped, bool)
-        if m.ndim != 2 or not m.any():
-            return np.zeros((0, 2), float)
-        core = binary_erosion(m, structure=np.ones((3, 3), bool),
-                              iterations=2)
-        if not core.any():
-            dist = distance_transform_edt(m)
-            core = dist >= max(1.0, 0.7 * float(dist.max()))
-        ys, xs = np.nonzero(core)
-        n = len(xs)
-        if n > int(max_points):
-            sel = np.linspace(0, n - 1, int(max_points)).round().astype(int)
-            xs, ys = xs[sel], ys[sel]
-        return np.column_stack([xs.astype(float), ys.astype(float)])
-
-    def note_outcome(self, popped: bool,
-                     corroborated: bool = False) -> bool:
-        """Age the state by one frame; returns True while it
-        survives.
-
-        [Build Z7e decay] only a COLD-CORROBORATED pop (the frame
-        contributed bank-matched kept seeds) resets the TTL clock.
-        A temporal-only pop -- the stored mask carrying itself --
-        ages the state exactly like a failure: after ``ttl``
-        consecutive uncorroborated frames the state is dropped and
-        the caller abstains, instead of coasting a drifted mask
-        forever (measured on cat3: a 29-frame temporal-only carry
-        onto the white blanket)."""
-        if not self.active:
-            return False
-        if popped and corroborated:
-            self.age = 0
-            return True
-        self.age += 1
-        if self.age > int(self.ttl):
-            self.clear()
-            return False
-        return True
-
-
-def rasterize_depth_order(cue, places, shape,
-                          support_radius: Optional[float] = None
-                          ) -> Optional[np.ndarray]:
-    """Rasterize a dorsal ordinal-depth ``CueResult`` onto a signed
-    [-1, 1] HxW map (+1 = near side of the ordinal edges).
-
-    Returns None whenever the cue abstains (unobservable ego sign,
-    inconsistent epipolar flow, too few static points, ...) -- the
-    caller then passes ``depth_order=None`` and F abstains on the
-    parallax cue honestly.  Place depths come from a weighted
-    least-squares solve over the ordinal edges (near > far by the
-    edge margin, weighted by edge confidence, weakly anchored at
-    0), normalised by max |depth|; the dense map is the
-    nearest-place (Voronoi) fill, lightly smoothed.  The result
-    modulates ownership gain only -- it never labels the figure
-    mask (``near != figure``)."""
-    if cue is None or not getattr(cue, "observable", False):
-        return None
-    edges = getattr(cue, "ordinal_edges", ()) or ()
-    plist = list(places) if places is not None else []
-    if len(plist) < 2 or not edges:
-        return None
-    idx = {}
-    anchors = []
-    for i, p in enumerate(plist):
-        pid = getattr(p, "place_id", None)
-        if pid is None:
-            return None
-        idx[pid] = i
-        anchors.append(tuple(map(float, p.anchor)))
-    rows, rhs = [], []  # [G6] weights list dropped: built, never read
-    for e in edges:
-        ni = idx.get(getattr(e, "near_id", None))
-        fi = idx.get(getattr(e, "far_id", None))
-        if ni is None or fi is None or ni == fi:
-            continue
-        conf = float(getattr(e, "confidence", 0.5) or 0.0)
-        margin = float(getattr(e, "margin", 0.0) or 0.0)
-        w = max(conf, 1e-3)
-        row = np.zeros(len(plist))
-        row[ni] = w
-        row[fi] = -w
-        rows.append(row)
-        rhs.append(w * margin)
-    if not rows:
-        return None
-    A = np.vstack(rows + [0.05 * np.eye(len(plist))])
-    b = np.array(rhs + [0.0] * len(plist))
-    try:
-        d, *_ = np.linalg.lstsq(A, b, rcond=None)
-    except np.linalg.LinAlgError:
-        return None
-    scale = float(np.abs(d).max()) if len(d) else 0.0
-    if not np.isfinite(scale) or scale <= 1e-12:
-        return None
-    d = d / scale
-    h, w = int(shape[0]), int(shape[1])
-    seed = np.ones((h, w), bool)
-    aval = np.zeros((h, w), float)
-    used = np.zeros((h, w), bool)
-    for (ax, ay), dv in zip(anchors, d):
-        xi = int(np.clip(round(ax), 0, w - 1))
-        yi = int(np.clip(round(ay), 0, h - 1))
-        if not used[yi, xi]:
-            seed[yi, xi] = False
-            aval[yi, xi] = dv
-            used[yi, xi] = True
-    # [Build Z7f audit fix] the guard is "no place landed in-frame"
-    # (nothing to rasterize), not "every pixel was landed on" --
-    # the latter wrongly nulled dense-but-valid depth maps.
-    if not used.any():
-        return None
-    _, inds = distance_transform_edt(seed, return_indices=True)
-    out = aval[tuple(inds)]
-    sigma = max(1.0, 0.35 * float(support_radius)) \
-        if support_radius else 2.0
-    out = gaussian_filter(out, sigma=sigma, mode="nearest")
-    return np.clip(out, -1.0, 1.0).astype(np.float32)
-
-```

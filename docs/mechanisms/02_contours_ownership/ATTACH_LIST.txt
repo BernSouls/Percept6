@@ -39,6 +39,7 @@ tests/test_closed_loop_z3.py
 tests/test_commitE_ownership_vectors.py
 tests/test_commitG_single_source.py
 tests/test_dorsal_seam_cut.py
+tests/test_f3_growth.py
 tests/test_h3b_par_enclosure.py
 tests/test_i1_strip_par_consistency.py
 tests/test_i3_enclosure_barrier.py
@@ -83,6 +84,7 @@ tests/test_z7h_fixes.py
 tests/test_z8a1_fixes.py
 tests/test_z8a_phase1.py
 tests/test_z8d_phase3.py
+tests/test_z95_checkpoint2.py
 tests/test_z95_checkpoint3.py
 docs/mechanisms/02_contours_ownership/WIRING.md
 docs/mechanisms/02_contours_ownership/CONTEXT_BUNDLE_part1.md

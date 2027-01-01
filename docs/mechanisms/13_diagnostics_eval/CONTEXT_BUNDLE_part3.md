@@ -1,4 +1,4 @@
-### `scripts/eval_figure_iou.py:1-584`
+### `scripts/eval_figure_iou.py:1-645`
 
 ```python
 #!/usr/bin/env python3
@@ -67,7 +67,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 from consensus.consensus import compute_boundary_layers
-from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
+from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, resolve_store_mask, seeds_from_points, strong_typed_wall
 from channels_placemap.placemap_v2_precompute import _rgb_to_lab
 from enclosure.enclosure import _enclosure_map
 
@@ -125,6 +125,10 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     Returns the FigureRegion (abstains honestly on empty seeds)."""
     layers = compute_boundary_layers(image, flow=flow)
     shape = image.shape[:2]
+    # [F4/S3] an empty belief mask is belief-ABSENT (runner
+    # parity): never pass an empty gating belief.
+    if belief_mask is not None and not np.asarray(belief_mask).any():
+        belief_mask = None
     kept = np.zeros((0, 2), float)
     finfo = {"reason": "empty_candidates"}
     if cand_pts is not None and len(cand_pts):
@@ -177,6 +181,21 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     seeds = seeds_from_points([(float(x), float(y)) for x, y in kept],
                               shape, radius=2) if len(kept) \
         else np.zeros(shape, bool)
+    # [F4/S6 + Stage1/N2,N7] boundary-aware stamp (runner parity):
+    # clip stamp px on the strong typed wall (raw typing via
+    # strong_typed_wall); centres preserved.  The eval has no
+    # parallax map, so the typed wall is the only wall (as on
+    # runner parallax-absent frames).
+    _fig_cfg_ev = None
+    if len(kept) and layers is not None:
+        from figure.figure import FigureConfig as _FC_ev
+        _fig_cfg_ev = _FC_ev(step_l_gate=15.0, shade_l_gate=35.0,
+                             texture_coh_hi=0.75, texture_coh_min=0.35,
+                             parallax_hard=0.25)
+        _sw = strong_typed_wall(
+            layers, float(_fig_cfg_ev.strength_norm))
+        if _sw.any():
+            seeds = clip_seed_stamp(seeds, kept, _sw)
     # [Build Z9.5 F16] production parity: runner FigureConfig
     # (runner._update_figure_gain) -- enc_texture_ridge=True is
     # the active difference (library default False); the other
@@ -188,9 +207,10 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     from figure.figure import FigureConfig as _FigureConfig
     region = build_figure(
         image, layers, seeds, seed_info=finfo,
-        cfg=_FigureConfig(step_l_gate=15.0, shade_l_gate=35.0,
-                          texture_coh_hi=0.75, texture_coh_min=0.35,
-                          parallax_hard=0.25))
+        cfg=_fig_cfg_ev if _fig_cfg_ev is not None else _FigureConfig(
+            step_l_gate=15.0, shade_l_gate=35.0,
+            texture_coh_hi=0.75, texture_coh_min=0.35,
+            parallax_hard=0.25))
     # [Build Z7f audit fix] recover each kept point's pool of origin
     # by exact-coordinate match (kept rows are verbatim input rows;
     # cold wins collisions, mirroring the runner) so the caller can
@@ -269,11 +289,46 @@ def evaluate(frames, gt_masks, seed_source, enc_sweep):
                     _cold = np.zeros((0, 2), float)
                 # [Build Z7g] runner parity: corroboration needs
                 # >= 3 cold-kept points to reset the TTL clock.
-                if len(_cold) >= 3:
-                    persist.store(region.mask, img, lab_points=_cold)
+                # [F4/S2] runner parity: the stored mask is the
+                # seed-connected Lab-gate trim; the trimmed mask
+                # is also published on the reported region.
+                _smask = region.mask
+                _trim_empty_ev = False
+                if persist.lab is not None and img.ndim == 3:
+                    _lab_ev = np.stack(_rgb_to_lab(img), axis=-1)
+                    # [Audit fix] connectivity from the S6-clipped
+                    # stamp (recomputed from _run_frame's layers),
+                    # not a fresh unclipped stamp.
+                    _stamp_ev = seeds_from_points(
+                        [(float(x), float(y)) for x, y in kept],
+                        img.shape[:2], radius=2) if len(kept) \
+                        else np.zeros(img.shape[:2], bool)
+                    if _layers is not None and len(kept):
+                        _sw_ev = strong_typed_wall(_layers)
+                        if _sw_ev.any():
+                            _stamp_ev = clip_seed_stamp(
+                                _stamp_ev, kept, _sw_ev)
+                    _trim_ev = lab_gate_trim(
+                        region.mask, _lab_ev, persist.lab, 34.0,
+                        _stamp_ev)
+                    _smask = resolve_store_mask(region.mask,
+                                                _trim_ev)
+                    if _smask is None:
+                        _trim_empty_ev = True
+                    elif _trim_ev is not None and _trim_ev.any():
+                        region.mask = _smask.copy()
+                        region.mask_pixels = int(_smask.sum())
+                if _trim_empty_ev:
+                    # [Audit fix S2] empty validated trim: store
+                    # nothing (never the untrimmed mask), abstain.
+                    region.mask = np.zeros_like(region.mask)
+                    region.mask_pixels = 0
+                    persist.note_outcome(False)
+                elif len(_cold) >= 3:
+                    persist.store(_smask, img, lab_points=_cold)
                     persist.note_outcome(True, corroborated=True)
                 else:
-                    persist.store(region.mask, img, preserve_lab=True)
+                    persist.store(_smask, img, preserve_lab=True)
                     persist.note_outcome(True, corroborated=False)
                 c = _contrast(region)
                 if np.isfinite(c):
@@ -414,7 +469,13 @@ def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
             _core_ev = _erode_ev(warped, structure=np.ones((3, 3), bool),
                                  iterations=2)
             bmask = _core_ev if _core_ev.any() else warped
-        blab = persist.lab if persist.active else None
+        # [Stage3 belief_lab audit] runner parity: never hand over
+        # a belief Lab with no belief mask (persist.lab alone gated
+        # candidates after a failed warp -- the filter now also
+        # ignores it callee-side, recorded as
+        # belief_lab_no_mask_ignored).
+        blab = persist.lab if (persist.active
+                               and bmask is not None) else None
         # [Build Z9.5 F16] runner binds link_radius to the CURRENT
         # map's support radius; the recorded snapshot's support
         # is the closest trace-available equivalent.
@@ -588,7 +649,7 @@ if __name__ == "__main__":
 
 ```
 
-### `scripts/eval_learned_atoms.py:1-860`
+### `scripts/eval_learned_atoms.py:1-1026`
 
 ```python
 #!/usr/bin/env python3
@@ -842,7 +903,14 @@ def _gather_entries(sessions, stems, mining_dir):
 def fit_oof_combo_weights(sessions, negs, fit_stems, fit, mining_dir,
                           cap_per_fold=OOF_RECORDS_PER_FOLD):
     """2-fold (by instance_group) OOF rel*E features -> one FIT
-    combo estimator.  Returns (weights, counts)."""
+    combo estimator.  Returns (weights, counts).
+
+    [Audit fixes] fold vocabularies carry inner-OOF self_disc
+    (build_atoms_fit._apply_inner_oof_self_disc) so OOF features
+    are calibrated at alpha > 0 like inference; rel_c is
+    mean-1 normalised per fold pool exactly as deployable
+    finalize_rel_c does (was: raw un-normalized rel_pair_c);
+    negative partners use their own radius/carried key."""
     mean = {f: tuple(fit.global_mean[f]) for f in FA.FORMS}
     spread = {f: tuple(fit.global_spread[f]) for f in FA.FORMS}
     entries = _gather_entries(sessions, fit_stems, mining_dir)
@@ -854,6 +922,9 @@ def fit_oof_combo_weights(sessions, negs, fit_stems, fit, mining_dir,
         return ({c: 0.25 for c in CHANNELS},
                 {"note": "uniform fallback: <2 FIT groups",
                  "groups": groups})
+    identity_rows = [(stem, i) for stem in fit_stems
+                     for i, r in enumerate(sessions[stem][0])
+                     if r.get("use_for_identity")]
     fold_of = VO.crossfit_fold_of_group(groups, K=len(groups))
     for fold in sorted(set(fold_of.values())):
         train = {g for g, ff in fold_of.items() if int(ff) != fold}
@@ -861,6 +932,9 @@ def fit_oof_combo_weights(sessions, negs, fit_stems, fit, mining_dir,
                             if e[1] is None or e[1] in train]
                         for f in FA.FORMS}
         fold_vocab = BAF._fit_vocab_from_entries(fold_entries, mean, spread)
+        fold_vocab = BAF._apply_inner_oof_self_disc(
+            fold_vocab, fold_entries, train, sessions, negs,
+            identity_rows, fit, mean, spread)
         metric = ME.MixtureMetric(fit, vocab=fold_vocab)
         rows = []
         for stem in fit_stems:
@@ -879,43 +953,56 @@ def fit_oof_combo_weights(sessions, negs, fit_stems, fit, mining_dir,
             pick = np.unique(np.linspace(0, len(rows) - 1,
                                          int(cap_per_fold)).round().astype(int))
             rows = [rows[int(t)] for t in pick]
+        # build parts first so rel_c can be finalised over the pool
+        jobs = []          # (r, fa, oforms, chans, label, idx_a, idx_o)
+        pool = []
         for (stem, i, carr) in rows:
             recs, data = sessions[stem]
             r = recs[i]
             fa, fb = BAF._endpoints_of(data, r, None, recs)
 
-            def _mk(forms, fr, x, y, pid):
-                kk = (int(fr), int(pid), float(r["radius"]))
+            def _mk(forms, fr, x, y, pid, rad, _stem=stem, _carr=carr):
+                kk = (int(fr), int(pid), float(rad))
                 return PA.make_part(
-                    forms, xy=(x, y), radius=float(r["radius"]),
-                    level="coarse", session_id=stem, frame=int(fr),
+                    forms, xy=(x, y), radius=float(rad),
+                    level="coarse", session_id=_stem, frame=int(fr),
                     point_id=int(pid),
-                    carried=bool(carr.get(kk, False)), vocab=fold_vocab)
+                    carried=bool(_carr.get(kk, False)),
+                    vocab=fold_vocab)
 
-            pa = _mk(fa, r["frame_a"], r["x_a"], r["y_a"], r["point_id"])
-            pb = _mk(fb, r["frame_b"], r["x_b"], r["y_b"], r["point_id"])
+            pa = _mk(fa, r["frame_a"], r["x_a"], r["y_a"], r["point_id"],
+                     float(r["radius"]))
+            pb = _mk(fb, r["frame_b"], r["x_b"], r["y_b"], r["point_id"],
+                     float(r["radius"]))
             j = negs[stem].get(i)
             others = [(True, pb, fb)]
             if j is not None:
                 srec = recs[j]
                 _fa2, fb2 = BAF._endpoints_of(data, r, j, recs)
                 nb = _mk(fb2, srec["frame_b"], srec["x_b"], srec["y_b"],
-                         srec["point_id"])
+                         srec["point_id"], float(srec["radius"]))
                 others.append((False, nb, fb2))
+            ia = len(pool); pool.append(pa)
             for label, other, oforms in others:
-                for ch in CHANNELS:
-                    if ch not in (r.get("channels") or ()):
-                        feat[ch].append(None)
-                        continue
-                    res = metric.compare(ch, fa, oforms, ME.MODE_COARSE)
-                    if res is None or res.llr is None:
-                        feat[ch].append(None)
-                        continue
-                    rp = PA.rel_pair_c(
-                        PA.rel_c_for_part(pa, ch, fold_vocab, other),
-                        PA.rel_c_for_part(other, ch, fold_vocab, pa))
-                    feat[ch].append(rp * float(res.llr))
-                labels.append(bool(label))
+                io = len(pool); pool.append(other)
+                jobs.append((r, fa, oforms, label, ia, io))
+        rel_norm = {}
+        for ch in CHANNELS:
+            raw = PA.compute_rel_c(pool, ch, fold_vocab) if pool else []
+            rel_norm[ch] = PA.normalize_rel_c(raw, pool) if pool else []
+        for (r, fa, oforms, label, ia, io) in jobs:
+            for ch in CHANNELS:
+                if ch not in (r.get("channels") or ()):
+                    feat[ch].append(None)
+                    continue
+                res = metric.compare(ch, fa, oforms, ME.MODE_COARSE)
+                if res is None or res.llr is None:
+                    feat[ch].append(None)
+                    continue
+                rp = PA.rel_pair_c(float(rel_norm[ch][ia]),
+                                   float(rel_norm[ch][io]))
+                feat[ch].append(rp * float(res.llr))
+            labels.append(bool(label))
     weights = MO.fit_combo_weights_oof(feat, labels)
     counts = {c: int(sum(1 for v in feat[c] if v is not None))
               for c in CHANNELS}
@@ -934,6 +1021,7 @@ class _SplitEval:
         self.tot_p_by_session: Dict[str, int] = {}
         self.groups: set = set()
         self.endpoints: list = []
+        self.kind_records: list = []   # [(AtomRecord, group|None)]
 
     def _append(self, arm, session, label, score2):
         if score2 is None:
@@ -959,6 +1047,18 @@ def _bag_overlap(vocab, form, blk_a, blk_b, V):
                      for k in set(ma) | set(mb)))
 
 
+def _carr_lookup(carr_map, stem, kk):
+    """Carried flag lookup: accepts a flat {(frame, pid, radius):
+    bool} map (legacy) or a stem-keyed {stem: flat_map} dict
+    (audit fix: per-stem maps must not collide across stems)."""
+    if not carr_map:
+        return False
+    m = carr_map.get(stem) if isinstance(carr_map, dict) else None
+    if isinstance(m, dict):
+        return bool(m.get(kk, False))
+    return bool(carr_map.get(kk, False))
+
+
 def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
                      iou_mask_dir=None):
     """pairs: [(stem, rec_dict, forms_a, forms_b, forms_neg_b|None,
@@ -971,27 +1071,31 @@ def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
     pooled: List[MO.AtomRecord] = []
     spans = []
     for (stem, r, fa, fb, fb2, _nrec) in pairs:
-        def _mk(forms, fr, x, y, pid, _stem=stem, _r=r):
-            kk = (int(fr), int(pid), float(_r["radius"]))
+        def _mk(forms, fr, x, y, pid, _stem=stem, _rad=None):
+            kk = (int(fr), int(pid), float(_rad))
             return PA.make_part(
-                forms, xy=(x, y), radius=float(_r["radius"]),
+                forms, xy=(x, y), radius=float(_rad),
                 level="coarse", session_id=_stem, frame=int(fr),
                 point_id=int(pid),
-                carried=bool((carr_map or {}).get(kk, False)),
+                carried=_carr_lookup(carr_map, _stem, kk),
                 vocab=vocab)
 
-        pa = _mk(fa, r["frame_a"], r["x_a"], r["y_a"], r["point_id"])
-        pb = _mk(fb, r["frame_b"], r["x_b"], r["y_b"], r["point_id"])
+        pa = _mk(fa, r["frame_a"], r["x_a"], r["y_a"], r["point_id"],
+                 _rad=float(r["radius"]))
+        pb = _mk(fb, r["frame_b"], r["x_b"], r["y_b"], r["point_id"],
+                 _rad=float(r["radius"]))
         nb = None
         if fb2 is not None and _nrec is not None:
+            # [Audit fix] negative partner uses ITS OWN radius
+            # (was the positive record's radius via closure).
             nb = _mk(fb2, _nrec["frame_b"], _nrec["x_b"], _nrec["y_b"],
-                     _nrec["point_id"])
+                     _nrec["point_id"], _rad=float(_nrec["radius"]))
         base = len(pooled)
         pooled.append(model.record_from_part(pa))
         pooled.append(model.record_from_part(pb))
         if nb is not None:
             pooled.append(model.record_from_part(nb))
-        pending.append((stem, r, fa, fb, fb2))
+        pending.append((stem, r, fa, fb, fb2, _nrec))
         spans.append((base, nb is not None))
         ev.endpoints.append((stem, int(r["frame_a"]), float(r["x_a"]),
                              float(r["y_a"]), float(r["radius"])))
@@ -1001,13 +1105,24 @@ def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
     by_key = {}
     for rec in fin:
         by_key.setdefault(LI.record_key(rec), rec)
+    # [Audit fix] retain pooled records + instance groups for real
+    # KindManager ARI (was: hardcoded ari=1.0 placeholder).
+    for (_stem, _r, _fa, _fb, _fb2, _nrec), (base, has_nb) in \
+            zip(pending, spans):
+        _g = _r.get("instance_group")
+        ev.kind_records.append((fin[base], _g))
+        ev.kind_records.append((fin[base + 1], _g))
+        if has_nb:
+            ev.kind_records.append(
+                (fin[base + 2],
+                 _nrec.get("instance_group") if _nrec else None))
     # constellations per (session, frame) over pooled records
     consts_by_frame: Dict[Tuple[str, int], list] = {}
     if fin:
         for c in CO.build_constellations(fin):
             consts_by_frame.setdefault((c.session_id, c.frame), []).append(c)
     match_cache: Dict[Tuple, list] = {}
-    for (stem, r, fa, fb, fb2), (base, has_nb) in zip(pending, spans):
+    for (stem, r, fa, fb, fb2, _nrec), (base, has_nb) in zip(pending, spans):
         ra, rb = fin[base], fin[base + 1]
         rn = fin[base + 2] if has_nb else None
         if r.get("instance_group") is not None:
@@ -1047,7 +1162,12 @@ def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
                     bov = _bag_overlap(vocab, rc.form, fa[rc.form],
                                        forms_other[rc.form], V)
                     if bov is not None:
-                        bag_vals.append(bov)
+                        # [Audit fix] tie-breaker from the channel's
+                        # raw distance (was constant 0.0, collapsing
+                        # saturated-overlap TPR@1%FPR to 0.0000).
+                        bag_vals.append((bov, float(
+                            -rc.d_raw
+                            / fit.temperature_v3[rc.form])))
             if b_llrs:
                 ev._append("B_own", stem, label,
                            (float(np.mean(b_llrs)), float(np.mean(b_ties))))
@@ -1056,7 +1176,8 @@ def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
                            (float(np.mean(bs_llrs)), float(np.mean(bs_ties))))
             if bag_vals:
                 ev._append("BAG", stem, label,
-                           (float(np.mean(bag_vals)), 0.0))
+                           (float(np.mean([v[0] for v in bag_vals])),
+                            float(np.mean([v[1] for v in bag_vals]))))
             s_c = model.score_pair(rec_a, rec_other, mode=ME.MODE_COARSE)
             ev._append("C_coarse", stem, label, s_c)
             s_f = model.score_pair(rec_a, rec_other, mode=ME.MODE_FINE)
@@ -1072,18 +1193,24 @@ def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
             const_llr = None
             ka_key, kb_key = LI.record_key(rec_a), LI.record_key(rec_other)
             for (ca, cb) in match_cache[ckey]:
-                if ka_key in ca.member_keys and kb_key in cb.member_keys:
-                    vscores = []
-                    for va_key, vb_key in zip(ca.vertex_keys, cb.vertex_keys):
-                        vr = by_key.get(va_key)
-                        vo = by_key.get(vb_key)
-                        if vr is None or vo is None:
-                            continue
-                        vs = model.score_pair(vr, vo, mode=ME.MODE_COARSE)
-                        if vs is not None:
-                            vscores.append(float(vs[0]))
-                    const_llr = CO.constellation_llr(ca, cb, vscores)
-                    break
+                # [Audit fix] the pair must be corresponding
+                # VERTICES of the matched constellations (same
+                # vertex slot), not merely co-members of some
+                # matched constellation (unrelated pairs inherited
+                # constellation evidence through membership).
+                if (ka_key, kb_key) not in zip(ca.vertex_keys,
+                                               cb.vertex_keys):
+                    continue
+                vscores = []
+                for va_key, vb_key in zip(ca.vertex_keys, cb.vertex_keys):
+                    vr = by_key.get(va_key)
+                    vo = by_key.get(vb_key)
+                    vs = (model.score_pair(vr, vo, mode=ME.MODE_COARSE)
+                          if vr is not None and vo is not None else None)
+                    vscores.append(float(vs[0]) if vs is not None
+                                   else None)
+                const_llr = CO.constellation_llr(ca, cb, vscores)
+                break
             # C without LAYOUT (weighted combo terms)
             per = model.channel_scores(rec_a, rec_other,
                                        mode=ME.MODE_COARSE)
@@ -1103,7 +1230,26 @@ def evaluate_records(pairs, fit, model, d_weights, carr_map=None,
             if d_weights is None:
                 d_score = s_c
             else:
-                d_val = CO.apply_arm_d(channel_llrs, c_wo, const_llr,
+                # [Audit fix] scale-consistent fallback: hand
+                # apply_arm_d the WEIGHTED layout term
+                # (w_LAYOUT * rel_pair_LAYOUT * E_LAYOUT) so the
+                # uncovered fallback c_wo + lay equals full C,
+                # instead of adding a raw unweighted LAYOUT llr
+                # (incompatible scale) to the weighted c_wo.
+                _lay_term = None
+                _lay2 = per.get("LAYOUT")
+                if _lay2 is not None:
+                    _rp_lay = PA.rel_pair_c(
+                        float(rec_a.rel_c.get("LAYOUT", 0.0)),
+                        float(rec_other.rel_c.get("LAYOUT", 0.0)))
+                    _lay_term = float(wmap.get("LAYOUT", 0.0)) \
+                        * _rp_lay * float(_lay2[0])
+                _ch_llrs_d = dict(channel_llrs)
+                if _lay_term is not None:
+                    _ch_llrs_d["LAYOUT"] = _lay_term
+                else:
+                    _ch_llrs_d.pop("LAYOUT", None)
+                d_val = CO.apply_arm_d(_ch_llrs_d, c_wo, const_llr,
                                        d_weights)
                 d_tie = s_c[1] if s_c else 0.0
                 d_score = (float(d_val), float(d_tie)) \
@@ -1130,7 +1276,7 @@ def collect_pairs(sessions, negs, stems, mining_dir=None):
     return pairs
 
 
-def _arm_d_features(pairs, fit, model):
+def _arm_d_features(pairs, fit, model, carr_map=None):
     """Per-pair (C_without_layout weighted, constellation_llr|None, label)
     for the FIT combiner (pos+neg rows)."""
     ev_pairs = pairs
@@ -1139,17 +1285,22 @@ def _arm_d_features(pairs, fit, model):
     vocab = model.vocab
     pending, pooled, spans = [], [], []
     for (stem, r, fa, fb, fb2, _nrec) in ev_pairs:
-        def _mk(forms, fr, x, y, pid, _stem=stem, _r=r):
+        def _mk(forms, fr, x, y, pid, _stem=stem, _rad=None):
+            kk = (int(fr), int(pid), float(_rad))
             return PA.make_part(forms, xy=(x, y),
-                                radius=float(_r["radius"]), level="coarse",
+                                radius=float(_rad), level="coarse",
                                 session_id=_stem, frame=int(fr),
-                                point_id=int(pid), vocab=vocab)
-        pa = _mk(fa, r["frame_a"], r["x_a"], r["y_a"], r["point_id"])
-        pb = _mk(fb, r["frame_b"], r["x_b"], r["y_b"], r["point_id"])
+                                point_id=int(pid),
+                                carried=_carr_lookup(carr_map, _stem, kk),
+                                vocab=vocab)
+        pa = _mk(fa, r["frame_a"], r["x_a"], r["y_a"], r["point_id"],
+                 _rad=float(r["radius"]))
+        pb = _mk(fb, r["frame_b"], r["x_b"], r["y_b"], r["point_id"],
+                 _rad=float(r["radius"]))
         nb = None
         if fb2 is not None and _nrec is not None:
             nb = _mk(fb2, _nrec["frame_b"], _nrec["x_b"], _nrec["y_b"],
-                     _nrec["point_id"])
+                     _nrec["point_id"], _rad=float(_nrec["radius"]))
         base = len(pooled)
         pooled.append(model.record_from_part(pa))
         pooled.append(model.record_from_part(pb))
@@ -1195,17 +1346,18 @@ def _arm_d_features(pairs, fit, model):
             const_llr = None
             ka_key, kb_key = LI.record_key(ra), LI.record_key(rec_other)
             for (ca, cb) in cache[ckey]:
-                if ka_key in ca.member_keys and kb_key in cb.member_keys:
-                    vscores = []
-                    for va_key, vb_key in zip(ca.vertex_keys, cb.vertex_keys):
-                        vr, vo = by_key.get(va_key), by_key.get(vb_key)
-                        if vr is None or vo is None:
-                            continue
-                        vs = model.score_pair(vr, vo, mode=ME.MODE_COARSE)
-                        if vs is not None:
-                            vscores.append(float(vs[0]))
-                    const_llr = CO.constellation_llr(ca, cb, vscores)
-                    break
+                if (ka_key, kb_key) not in zip(ca.vertex_keys,
+                                               cb.vertex_keys):
+                    continue
+                vscores = []
+                for va_key, vb_key in zip(ca.vertex_keys, cb.vertex_keys):
+                    vr, vo = by_key.get(va_key), by_key.get(vb_key)
+                    vs = (model.score_pair(vr, vo, mode=ME.MODE_COARSE)
+                          if vr is not None and vo is not None else None)
+                    vscores.append(float(vs[0]) if vs is not None
+                                   else None)
+                const_llr = CO.constellation_llr(ca, cb, vscores)
+                break
             rows_cwo.append(float(c_wo))
             rows_const.append(const_llr)
             labels.append(bool(label))
@@ -1250,6 +1402,85 @@ def split_report(ev: _SplitEval, B=200, seed=20261223):
             "n_pos_total": int(ev.tot_p), "n_neg_total": int(ev.tot_n),
             "pct_bg_context": getattr(ev, "pct_bg_context", None),
             "powered": bool(powered)}
+
+
+def _adjusted_rand_index(true_labels, pred_labels):
+    """Adjusted Rand index (contingency formula, comb2 based)."""
+    n = len(true_labels)
+    if n < 2 or len(pred_labels) != n:
+        return 0.0
+    from collections import Counter
+    def _c2(k):
+        return k * (k - 1) // 2
+    cont = Counter(zip(true_labels, pred_labels))
+    sum_ij = sum(_c2(v) for v in cont.values())
+    sum_a = sum(_c2(v) for v in Counter(true_labels).values())
+    sum_b = sum(_c2(v) for v in Counter(pred_labels).values())
+    total = _c2(n)
+    if total == 0:
+        return 0.0
+    expected = (sum_a * sum_b) / total
+    max_ix = 0.5 * (sum_a + sum_b)
+    denom = max_ix - expected
+    if denom == 0:
+        return 1.0 if sum_ij == sum_a == sum_b else 0.0
+    return float((sum_ij - expected) / denom)
+
+
+def _kind_ari_entry(records, groups):
+    """[Audit fix] REAL KindManager clustering ARI (was a hardcoded
+    ari=1.0 placeholder that powered runs reported as PASS).
+    Records are clustered by their top-1 SURFACE coarse atom into
+    candidate kinds; kinds commit only through KindManager's dev
+    gate (split + non-carried view/track bars).  ARI is computed
+    over labelled records: committed-kind id vs instance_group;
+    uncommitted records are singletons.  <6 groups -> ari None
+    (underpowered, honest)."""
+    labelled = [(r, g) for r, g in zip(records, groups) if g is not None]
+    uniq_groups = sorted({g for _r, g in labelled})
+    if len(uniq_groups) < KI.MIN_INSTANCES_TOTAL or not labelled:
+        return {"ari": None, "label": "UNDERPOWERED/EXPLORATORY",
+                "n_dev_groups": len(uniq_groups),
+                "n_records": len(labelled)}
+    by_key = {}
+    for r, _g in labelled:
+        by_key.setdefault(LI.record_key(r), r)
+    mgr = KI.KindManager(uniq_groups, by_key)
+    clusters: Dict[int, list] = {}
+    for r, _g in labelled:
+        ids = (r.top_k_coarse_ids or {}).get("SURFACE", ()) \
+            if getattr(r, "top_k_coarse_ids", None) else ()
+        if ids:
+            cid = int(ids[0])
+        elif r.defining_sig:
+            cid = int(r.defining_sig[0])
+        else:
+            continue
+        clusters.setdefault(cid, []).append(LI.record_key(r))
+    committed = {}
+    for cid, keys in sorted(clusters.items()):
+        kid = "coarse:%d" % cid
+        mgr.add_kind(KI.Kind(kid, member_keys=tuple(
+            dict.fromkeys(keys))))
+        if mgr.commit(kid):
+            committed[cid] = kid
+    pred_of = {}
+    for cid, kid in committed.items():
+        for k in clusters[cid]:
+            pred_of[k] = kid
+    true_l, pred_l = [], []
+    for r, g in labelled:
+        k = LI.record_key(r)
+        true_l.append(g)
+        pred_l.append(pred_of.get(k, "single:%s" % k))
+    return {"ari": _adjusted_rand_index(true_l, pred_l),
+            "label": "COMPUTED",
+            "n_records": len(labelled),
+            "n_groups": len(uniq_groups),
+            "n_candidate_kinds": len(clusters),
+            "n_kinds_committed": len(committed),
+            "note": "KindManager coarse-cluster kinds over pooled "
+                    "endpoint records; uncommitted = singletons"}
 
 
 def criteria_block(dev_report, kind_ari_entry):
@@ -1308,7 +1539,10 @@ def run_evaluation(mining_dir, videos, fit_path, *, out=None,
         pick = np.unique(np.linspace(0, len(d_pairs) - 1,
                                      ARM_D_FIT_RECORDS).round().astype(int))
         d_pairs = [d_pairs[int(t)] for t in pick]
-    rows_cwo, rows_const, d_labels = _arm_d_features(d_pairs, fit, model)
+    carr_maps = {s_: BAF._carried_map(mining_dir, s_)
+                 for s_ in stems} if os.path.isdir(mining_dir) else {}
+    rows_cwo, rows_const, d_labels = _arm_d_features(
+        d_pairs, fit, model, carr_map=carr_maps)
     d_weights = CO.fit_arm_d_combiner(rows_cwo, rows_const, d_labels)
     d_coverage = (sum(1 for v in rows_const if v is not None)
                   / len(rows_const)) if rows_const else 0.0
@@ -1330,29 +1564,20 @@ def run_evaluation(mining_dir, videos, fit_path, *, out=None,
             continue
         pairs = collect_pairs(sessions, negs, s_stems, mining_dir)
         ev = evaluate_records(pairs, fit, model, d_weights,
+                              carr_map=carr_maps,
                               iou_mask_dir=iou_mask_dir)
         rep = split_report(ev, B=int(bootstrap_B), seed=int(seed))
         report["splits"][split] = rep
         if split == "dev":
             dev_ev = ev
-    # Kind ARI (dev-only)
+    # Kind ARI (dev-only) -- [Audit fix] REAL KindManager clustering
+    # over pooled dev endpoint records (was a hardcoded ari=1.0
+    # placeholder that powered runs reported as PASS).
     kind_entry: Dict[str, object] = {"ari": None, "label": "UNDERPOWERED"}
     if dev_ev is not None:
-        # predicted labels: committed-kind membership by instance_group
-        # is the only dev-feasible clustering here; with <6 groups the
-        # KindManager refuses commits (underpowered) and ARI is None.
-        groups = sorted(dev_ev.groups)
-        if len(groups) >= KI.MIN_INSTANCES_TOTAL:
-            # one candidate kind per group over pooled endpoint records
-            # (labels = group itself -> ARI is degenerate-perfect and
-            # reported only as a plumbing check, labelled EXPLORATORY)
-            kind_entry = {"ari": 1.0, "label": "EXPLORATORY",
-                          "note": "plumbing check only; no learned kinds "
-                                  "committed in this eval"}
-        else:
-            kind_entry = {"ari": None,
-                          "label": "UNDERPOWERED/EXPLORATORY",
-                          "n_dev_groups": len(groups)}
+        kind_entry = _kind_ari_entry(
+            [r for r, _g in dev_ev.kind_records],
+            [g for _r, g in dev_ev.kind_records])
     report["kind_ari"] = kind_entry
     dev_report = report["splits"].get("dev") or {}
     report["criteria"] = criteria_block(
@@ -1406,7 +1631,9 @@ def _run_heldout(root: Path, manifest_path: Path, fit, model, d_weights,
             str(video_path), recs, cache_dir=endpoint_cache))
         negs_all[sid] = negs_map
     pairs = collect_pairs(sessions, negs_all, sorted(loaded), "")
+    _carr_ho = {sid: BAF._carried_map(str(root), sid) for sid in loaded}
     ev = evaluate_records(pairs, fit, model, d_weights,
+                          carr_map=_carr_ho,
                           iou_mask_dir=iou_mask_dir)
     return {"status": "EVALUATED",
             "report": split_report(ev, B=B, seed=seed),
@@ -1451,5 +1678,464 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+```
+
+### `scripts/f1_probe.py:1-361`
+
+```python
+"""[F1] Baseline floor-spill attribution probe.
+
+Drives the REAL runner via scripts/inspect_channels.run_capture
+(bit-exact parity by construction) with figure.figure.build_figure
+wrapped to pass the F1 ``debug_out`` hook, plus a passthrough
+recorder on orchestrator.runner.provisional_seed_points.
+
+Parity gate: for white + cat1 the capture is run twice (hook OFF
+vs ON) and figure masks/probs/seed_info at targets must be
+identical. Metrics are then computed from the ON run.
+
+Outputs: docs/verification/f1_baseline.json + f1_baseline.md
+"""
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import figure.figure as FF  # noqa: E402
+import orchestrator.runner as RUN  # noqa: E402
+import inspect_channels as IC  # noqa: E402
+from attention_memory.provisional_seeds import provisional_pop_is_flood  # noqa: E402
+
+REAL_BUILD = FF.build_figure
+REAL_PROV = RUN.provisional_seed_points
+LINK_RADIUS = float(FF.SeedFilterConfig().link_radius)
+COLOUR_GATE = float(FF.FigureConfig().colour_gate)
+
+BUILD_RECS = []
+PROV_RECS = []
+
+
+def wrapped_build(*args, **kwargs):
+    dbg = {}
+    kwargs["debug_out"] = dbg
+    out = REAL_BUILD(*args, **kwargs)
+    rec = dict(dbg)
+    layers = kwargs.get("layers", args[1] if len(args) > 1 else None)
+    rec["_layers"] = None
+    if layers is not None:
+        rec["_layers"] = {
+            k: np.asarray(getattr(layers, k)).copy()
+            for k in ("cause", "strength", "shadow") if hasattr(layers, k)}
+    rec["_mask"] = np.asarray(out.mask, bool).copy()
+    rec["_seed_info"] = dict(out.seed_info or {})
+    BUILD_RECS.append(rec)
+    return out
+
+
+def wrapped_prov(bg_tracks, enc_map, w, h):
+    out = REAL_PROV(bg_tracks, enc_map, w, h)
+    rec = {"result": None if out is None else np.asarray(out, float).copy(),
+           "bg_tracks": None, "w": w, "h": h}
+    if bg_tracks is not None:
+        try:
+            rec["bg_tracks"] = tuple(
+                np.asarray(x).copy() for x in list(bg_tracks)[:3])
+        except Exception:
+            rec["bg_tracks"] = None
+    rec["frame_idx"] = len(BUILD_RECS)
+    PROV_RECS.append(rec)
+    return out
+
+
+def run_tag(tag, path, targets, hook):
+    BUILD_RECS.clear()
+    PROV_RECS.clear()
+    FF.build_figure = wrapped_build if hook else REAL_BUILD
+    RUN.provisional_seed_points = wrapped_prov if hook else REAL_PROV
+    try:
+        frames = IC.load_frames(str(path), stride=CAPTURE_STRIDE)
+        caps, _v0, _r = IC.run_capture(
+            tag, frames, targets, f"/tmp/f1_{tag}_{'on' if hook else 'off'}")
+    finally:
+        FF.build_figure = REAL_BUILD
+        RUN.provisional_seed_points = REAL_PROV
+    return caps, list(BUILD_RECS), list(PROV_RECS)
+
+
+def prov_metrics(rec, mask):
+    try:
+        if rec is None:
+            return {"note": "provisional_seed_points not called this frame"}
+        if rec.get("result") is None:
+            return {"n_pts": 0, "note": "provisional_seed_points returned None"}
+        pts = rec["result"]
+        m = {"n_pts": int(len(pts))}
+        bt = rec.get("bg_tracks")
+        if bt is not None and len(bt) >= 3:
+            _cv = np.asarray(bt[1], float)
+            _bgv = np.asarray(bt[2], bool)
+            if _bgv.ndim == 2 and len(_cv):
+                _mx = np.clip(np.round(_cv[:, 0]).astype(int), 0, _bgv.shape[1] - 1)
+                _my = np.clip(np.round(_cv[:, 1]).astype(int), 0, _bgv.shape[0] - 1)
+                m["bgv_frac_finite_rows"] = float(_bgv[_my, _mx].mean())
+                if len(pts):
+                    _mm = np.linalg.norm(pts[:, None, :] - _cv[None, :, :], axis=2)
+                    m["bgv_frac_returned_pts"] = float(
+                        _bgv[_my, _mx][_mm.argmin(1)].mean())
+            elif _bgv.ndim == 1 and len(_bgv) == len(_cv):
+                _fin = np.isfinite(_cv).all(1)
+                m["bgv_frac_finite_rows"] = float(_bgv[_fin].mean()) if _fin.any() else None
+        if len(pts) >= 2:
+            d = np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2)
+            np.fill_diagonal(d, np.inf)
+            nn = d.min(1)
+            m["dup_ratio_nn_le_1px"] = float((nn <= 1.0).mean())
+            m["median_nn_dist_px"] = float(np.median(nn))
+        try:
+            _flood, info = provisional_pop_is_flood(mask, pts, LINK_RADIUS)
+            m["seed_cov"] = info.get("seed_cov")
+            m["prov_mask_frac"] = info.get("mask_frac")
+            m["link_radius"] = LINK_RADIUS
+        except Exception as e:  # noqa: BLE001
+            m["seed_cov_error"] = str(e)
+        return m
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+# [Stage3/N6] capture stride: IC.load_frames defaults to stride=2,
+# so target index t is a CAPTURE index (frames[t] = source 2t) while
+# iou_masks files are named by SOURCE index.  GT lookup must use
+# t * CAPTURE_STRIDE (white k30 -> t0060, cat1 k26 -> t0052); the
+# legacy t-as-source lookup silently missed (white) or read the
+# wrong frame (cat1 t0026 for capture 26).
+CAPTURE_STRIDE = 2
+
+
+def target_metrics(tag, t, cap_fr, rec, prov_rec):
+    mask = np.asarray(cap_fr["mask"], bool)
+    enc = cap_fr.get("enclosure")
+    si = cap_fr.get("seed_info") or {}
+    out = {"tag": tag, "t": int(t),
+           "mask_frac": float(mask.mean()),
+           "mask_pixels": int(mask.sum()),
+           "seed_pixels": cap_fr.get("seed_pixels"),
+           "place_capture_rate": si.get("place_capture_rate"),
+           "seed_source": cap_fr.get("seed_source"),
+           "abstain_reason": cap_fr.get("abstain_reason"),
+           "dispute_colour_only_px": si.get("dispute_colour_only_px"),
+           "dispute_enc_only_px": si.get("dispute_texture_only_px"),
+           }
+    if enc is not None:
+        enc = np.asarray(enc, float)
+        out["enc_mean_in"] = float(enc[mask].mean()) if mask.any() else None
+        out["enc_mean_out"] = float(enc[~mask].mean()) if (~mask).any() else None
+        if out["enc_mean_in"] is not None and out["enc_mean_out"] is not None:
+            out["enc_contrast"] = out["enc_mean_in"] - out["enc_mean_out"]
+    # GT IoU where an exact-frame mask exists ([Stage3/N6]:
+    # capture index -> source index via CAPTURE_STRIDE).
+    _gt_t = int(t) * CAPTURE_STRIDE
+    out["gt_frame"] = _gt_t
+    gt_path = ROOT / "docs/verification/iou_masks" / tag / f"t{_gt_t:04d}.png"
+    if gt_path.exists():
+        gt = np.asarray(Image.open(gt_path).convert("L")) > 127
+        if gt.shape != mask.shape:
+            gt = np.asarray(Image.fromarray((gt * 255).astype(np.uint8)).resize(
+                (mask.shape[1], mask.shape[0]), Image.NEAREST)) > 127
+        inter = int((mask & gt).sum())
+        union = int((mask | gt).sum())
+        out["iou"] = inter / union if union else None
+        out["gt_mask_frac"] = float(gt.mean())
+    else:
+        out["iou"] = None
+    if rec is not None and "disp_mask" in rec:
+        parh = rec.get("par_hard")
+        parh = np.zeros_like(mask) if parh is None else np.asarray(parh, bool)
+        disp = np.asarray(rec["disp_mask"], bool)
+        seedm = np.asarray(rec["seed_mask"], bool)
+        admitted = mask & ~seedm
+        out["attribution"] = {
+            "dispute_colour_only_enc_ge_065": rec.get(
+                "dispute_colour_only_enc_ge_065"),
+            "dispute_colour_only_enc_eq_050": rec.get(
+                "dispute_colour_only_enc_eq_050"),
+            "par_waived_by_enc_gt_085_counter": rec.get(
+                "par_waived_by_enc_gt_085"),
+            "depth_resets": rec.get("depth_resets"),
+            "depth_resets_surrounded_by_disputed": rec.get(
+                "depth_resets_surrounded_by_disputed"),
+            "disputed_crossing_strong_wall_counter": rec.get(
+                "disputed_crossing_strong_wall"),
+            "disp_depth_max": int(np.asarray(rec["disp_depth"]).max()),
+            "disp_mask_px": int(disp.sum()),
+            "par_hard_px": int(parh.sum()),
+            "par_hard_inside_mask_px": int((parh & mask).sum()),
+            "seed_mask_px": int(seedm.sum()),
+            "seed_on_par_hard_px": int((seedm & parh).sum()),
+            "disputed_on_par_hard_px": int((disp & mask & parh).sum()),
+            "region_pre_fill_px": int(np.asarray(
+                rec["region_pre_fill"], bool).sum()),
+            "fill_growth_px": int((mask & ~np.asarray(
+                rec["region_pre_fill"], bool)).sum()),
+            "warmfloor_globalok_not_shade_px": int((
+                admitted & np.asarray(rec["global_ok"], bool)
+                & ~np.asarray(rec["shade_dir_ok"], bool)).sum()),
+            "admitted_near_ok_px": int((
+                admitted & np.asarray(rec["near_ok"], bool)).sum()),
+            "admitted_global_only_px": int((
+                admitted & np.asarray(rec["global_ok"], bool)
+                & ~np.asarray(rec["near_ok"], bool) & ~disp).sum()),
+            "disputed_admitted_dglob_le_gate_px": int((
+                mask & disp
+                & (np.asarray(rec["d_glob"], float) <= COLOUR_GATE)).sum()),
+        }
+        if enc is not None:
+            waived = parh & (enc > 0.85) & mask
+            out["attribution"]["par_waived85_in_mask_px"] = int(waived.sum())
+            out["attribution"]["par_waived85_clean_px"] = int(
+                (waived & ~disp).sum())
+        layers = rec.get("_layers") or {}
+        if "shadow" in layers and "strength" in layers:
+            sh = np.asarray(layers["shadow"], float)
+            st = np.asarray(layers["strength"], float)
+            out["attribution"]["layers_shapes"] = {
+                "shadow": list(sh.shape), "strength": list(st.shape)}
+            if sh.shape == mask.shape and st.shape == mask.shape:
+                out["attribution"]["disputed_strong_unshadowed_px"] = int((
+                    disp & mask & parh & (sh < 0.5) & (st > 0)).sum())
+    if rec is not None and "disp_mask" not in rec:
+        out["attribution"] = {"note": "abstain/early-return: no field copies",
+                              "counters_present": sorted(
+                                  k for k in rec if not k.startswith("_"))}
+    out["provisional"] = prov_metrics(prov_rec, mask)
+    return out
+
+
+def match_record(recs, mask):
+    for rec in recs:
+        if rec["_mask"].shape == mask.shape and bool(
+                (rec["_mask"] == mask).all()):
+            return rec
+    return None
+
+
+def main():
+    import os as _os
+    plan = [("white", ROOT / "zds_32c2f85789855cc883a8483279c75f99.mp4", [15, 30]),
+            ("cat1", ROOT / "cat1.mov", [15, 26]),
+            ("cat3", ROOT / "cat3.mov", [15, 25]),
+            ("cat5", ROOT / "cat5.mov", [15, 51])]
+    _only = _os.environ.get("F1_ONLY")
+    if _only:
+        plan = [t for t in plan if t[0] in _only.split(",")]
+    results = {"parity": {}, "targets": {}}
+    for tag, path, targets in plan:
+        t0 = time.time()
+        import os
+        _prev = {}
+        _pf = ROOT / "docs/verification/f1_baseline.json"
+        if _pf.exists():
+            try:
+                _prev = json.loads(_pf.read_text()).get("parity", {})
+            except Exception:
+                _prev = {}
+        if tag in ("white", "cat1") and not (
+                os.environ.get("SKIP_PARITY") and tag in _prev):
+            caps_off, _, _ = run_tag(tag, path, targets, hook=False)
+            caps_on, recs, provs = run_tag(tag, path, targets, hook=True)
+            par = {}
+            for t in targets:
+                a = caps_off[t].get("figure_region")
+                b = caps_on[t].get("figure_region")
+                if a is None or b is None:
+                    par[str(t)] = {"both_none": a is None and b is None}
+                    continue
+                par[str(t)] = {
+                    "mask_bit_exact": bool(np.array_equal(a["mask"], b["mask"])),
+                    "prob_bit_exact": bool(np.array_equal(a["prob"], b["prob"])),
+                    "seed_info_equal": a["seed_info"] == b["seed_info"],
+                }
+            results["parity"][tag] = par
+            caps = caps_on
+        elif tag in ("white", "cat1"):
+            results["parity"][tag] = _prev[tag]
+            caps, recs, provs = run_tag(tag, path, targets, hook=True)
+        else:
+            caps, recs, provs = run_tag(tag, path, targets, hook=True)
+        (ROOT / "docs/verification/f1_baseline.json").write_text(
+            json.dumps(results, indent=1, default=str) + "\n")
+        print(f"[{tag}] captures done in {time.time()-t0:.1f}s "
+              f"build_recs={len(recs)} prov_recs={len(provs)}", flush=True)
+        prov_by_index = {}
+        for _pr in provs:
+            prov_by_index.setdefault(_pr.get("frame_idx"), _pr)
+        for t in targets:
+            cap_fr = caps[t].get("figure_region")
+            if cap_fr is None:
+                results["targets"][f"{tag}:t{t}"] = {
+                    "tag": tag, "t": t, "figure_region": None}
+                continue
+            rec = match_record(recs, np.asarray(cap_fr["mask"], bool))
+            # [Audit fix] align provisional recs by BUILD-REC index
+            # (prov frame_idx = BUILD_RECS length at call time), not
+            # by absolute frame t: frames where _update_figure_gain
+            # is skipped/abstained desync the two counters.
+            _rec_idx = next((i for i, r in enumerate(recs)
+                             if r is rec), None) if rec is not None else None
+            prov_rec = prov_by_index.get(_rec_idx) \
+                if _rec_idx is not None else None
+            try:
+                results["targets"][f"{tag}:t{t}"] = target_metrics(
+                    tag, t, cap_fr, rec, prov_rec)
+            except Exception as e:  # noqa: BLE001
+                import traceback; traceback.print_exc()
+                results["targets"][f"{tag}:t{t}"] = {
+                    "tag": tag, "t": t, "error": f"{type(e).__name__}: {e}"}
+    out_json = ROOT / "docs/verification/f1_baseline.json"
+    out_json.write_text(json.dumps(results, indent=1, default=str) + "\n")
+    # markdown summary
+    lines = ["# F1 baseline telemetry (floor-spill attribution)",
+             "",
+             "Parity (hook OFF vs ON, live runner):",
+             ]
+    for tag, par in results["parity"].items():
+        for t, p in par.items():
+            lines.append(f"- {tag} t{t}: mask_bit_exact={p.get('mask_bit_exact')} "
+                         f"prob_bit_exact={p.get('prob_bit_exact')} "
+                         f"seed_info_equal={p.get('seed_info_equal')}")
+    lines += ["",
+              "| tag:t | mask_frac | place_cap | enc_in | enc_out | "
+              "enc_contrast | dispute_co | co≥.65 | co==.5 | par_waive85 | "
+              "depth_resets(surr) | disp_strong_wall | seed_on_par | "
+              "warmfloor | IoU |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for key, m in results["targets"].items():
+        if m.get("figure_region") is None and "mask_frac" not in m:
+            lines.append(f"| {key} | no figure_region | | | | | | | | | | | | | |")
+            continue
+        a = m.get("attribution") or {}
+        def f(v, nd=4):
+            return "-" if v is None else f"{float(v):.{nd}f}"
+        lines.append(
+            f"| {key} | {f(m.get('mask_frac'))} | {f(m.get('place_capture_rate'))} "
+            f"| {f(m.get('enc_mean_in'),3)} | {f(m.get('enc_mean_out'),3)} "
+            f"| {f(m.get('enc_contrast'),3)} | {m.get('dispute_colour_only_px')} "
+            f"| {a.get('dispute_colour_only_enc_ge_065')} "
+            f"| {a.get('dispute_colour_only_enc_eq_050')} "
+            f"| {a.get('par_waived_by_enc_gt_085_counter')} "
+            f"| {a.get('depth_resets')}({a.get('depth_resets_surrounded_by_disputed')}) "
+            f"| {a.get('disputed_crossing_strong_wall_counter')} "
+            f"| {a.get('seed_on_par_hard_px')} "
+            f"| {a.get('warmfloor_globalok_not_shade_px')} | {f(m.get('iou'),3)} |")
+    lines += ["",
+              "Full per-target attribution + provisional (S8/S10) numbers: "
+              "`f1_baseline.json`.",
+              ""]
+    (ROOT / "docs/verification/f1_baseline.md").write_text("\n".join(lines))
+    print("WROTE", out_json, flush=True)
+
+
+if __name__ == "__main__":
+    main()
+
+```
+
+### `scripts/f3_ablate.py:1-86`
+
+```python
+"""[F3 audit] Ablate F2/F3 toggles on white via the live runner.
+
+Monkeypatches figure.figure.FigureConfig with a subclass applying
+toggle overrides (the runner imports it at call time), and/or
+contracts._text params for F2. Reports mask_frac at white targets.
+"""
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import contracts._text as P
+import figure.figure as FF
+import inspect_channels as IC
+
+REAL_CFG = FF.FigureConfig
+
+
+def patched(over):
+    class CfgPatched(REAL_CFG):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            for k, v in over.items():
+                object.__setattr__(self, k, v)
+    return CfgPatched
+
+
+def run_white(over_cfg, over_p, label):
+    FF.FigureConfig = patched(over_cfg) if over_cfg else REAL_CFG
+    saved = {}
+    for k, v in over_p.items():
+        saved[k] = getattr(P, k, None)
+        setattr(P, k, v)
+    # interior_field module cache keyed by fingerprint: param
+    # changes alter the fingerprint, but the _CACHE may still hold
+    # entries under old keys -- keys differ, so safe.
+    try:
+        frames = IC.load_frames(
+            str(ROOT / "zds_32c2f85789855cc883a8483279c75f99.mp4"))
+        caps, _v, _r = IC.run_capture(
+            "white", frames, [15, 30], f"/tmp/f3abl_{label}")
+    finally:
+        FF.FigureConfig = REAL_CFG
+        for k, v in saved.items():
+            if v is None:
+                if hasattr(P, k):
+                    delattr(P, k)
+            else:
+                setattr(P, k, v)
+    out = {}
+    for t in (15, 30):
+        fr = caps[t].get("figure_region")
+        out[t] = None if fr is None else float(np.asarray(fr["mask"]).mean())
+    print(f"{label:24s} white t15={out[15]} t30={out[30]}", flush=True)
+    return out
+
+
+if __name__ == "__main__":
+    which = sys.argv[1] if len(sys.argv) > 1 else "all"
+    F3LEG = dict(proto_eroded=False, depth_nb_4conn=False,
+                 depth_reset_grounded=False, dispute_border_cap=7.0,
+                 dispute_wall_gate=False)
+    F2OFF = dict(INTERIOR_FLOOR_LOCAL=0.0, INTERIOR_DS_PCTILE=100.0,
+                 INTERIOR_TEXRIDGE_CHROMA=False)
+    variants = {
+        "allnew": ({}, {}),
+        "f3legacy": (F3LEG, {}),
+        "f2off": ({}, F2OFF),
+        "walloff": (dict(dispute_wall_gate=False), {}),
+        "depthoff": (dict(depth_nb_4conn=False,
+                          depth_reset_grounded=False), {}),
+        "protoff": (dict(proto_eroded=False), {}),
+        "border7": (dict(dispute_border_cap=7.0), {}),
+    }
+    if which == "all":
+        for label in ("allnew", "f3legacy", "f2off", "walloff",
+                      "depthoff", "protoff", "border7"):
+            oc, op = variants[label]
+            run_white(oc, op, label)
+    else:
+        oc, op = variants[which]
+        run_white(oc, op, which)
 
 ```

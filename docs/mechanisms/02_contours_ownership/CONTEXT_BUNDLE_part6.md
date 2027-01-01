@@ -1,4 +1,4 @@
-### `enclosure/interior_field.py:472-541` — def `interior_field_for`
+### `enclosure/interior_field.py:578-647` — def `interior_field_for`
 
 ```python
 def interior_field_for(observation: Any = None,
@@ -73,7 +73,7 @@ def interior_field_for(observation: Any = None,
     return hit
 ```
 
-### `enclosure/interior_field.py:351-377` — def `ownership_from_enclosure`
+### `enclosure/interior_field.py:457-483` — def `ownership_from_enclosure`
 
 ```python
 def ownership_from_enclosure(field: Dict[str, np.ndarray],
@@ -423,6 +423,7 @@ from scipy.sparse import csc_matrix
 from scipy.sparse.linalg import MatrixRankWarning, spsolve
 
 from contours_ownership.chain_flanks import planes_from_rgb
+import contracts._text as P
 from enclosure.interior_field import _downsample, _edge_magnitude, _normalise_magnitude, _upsample
 
 if TYPE_CHECKING:
@@ -436,10 +437,43 @@ if TYPE_CHECKING:
 # untouched).  Calibration (synthetics only, probe table in
 # docs/verification/xray_z7h/findings.md): at kappa=60, k_lam=36 --
 # empty max 0; single-bar behind-region p95 0.000; closed rings
-# r6/r15/r28 interior means 0.69/0.83/0.86 with p95-p5 plateau
 ```
 
-### caller `enclosure/enclosure.py:253-281` (references `planes_from_rgb`)
+### caller `enclosure/enclosure.py:227-255` (references `planes_from_rgb`)
+
+```python
+    from scipy.ndimage import gaussian_filter as _gf, maximum_filter as _mf
+    #: [F2.3] chroma-aware coherence (INTERIOR_TEXRIDGE_CHROMA):
+    #: `arr.mean(-1)` is blind to isoluminant texture (red/green
+    #: stripes of equal mean read flat, coherence ~0, ridge dead).
+    #: The structure tensor is now summed over the adapted L* plane
+    #: plus the opponent rg/by planes (each gradient-normalised by
+    #: its own p99.5, so no plane dominates by units alone), and the
+    #: texture magnitude is augmented in quadrature by a chroma
+    #: local-std term (0.25 weight: a full opponent swing counts
+    #: like a strong luminance swing; subtle chroma stays under the
+    #: F10 absolute gate below).  Toggle off restores the legacy
+    #: mean-luminance tensor bit-for-bit.
+    _chroma_on = bool(getattr(P, "INTERIOR_TEXRIDGE_CHROMA", True)) \
+        and a.ndim == 3
+    _pl = planes_from_rgb(np.asarray(arr), linear_chroma=True) \
+        if _chroma_on else None
+    if _pl is None or "rg" not in _pl:
+        _chroma_on = False
+    if _chroma_on:
+        jxx = np.zeros((h, w)); jyy = np.zeros((h, w)); jxy = np.zeros((h, w))
+        _tex_c2 = np.zeros((h, w))
+        for _plane in (np.asarray(_pl["lum"], float),
+                       np.asarray(_pl["rg"], float),
+                       np.asarray(_pl["by"], float)):
+            _sm = _gf(_plane, 1.0, mode="nearest")
+            _gy, _gx = np.gradient(_sm)
+            _gm = np.hypot(_gx, _gy)
+            _scale = float(np.percentile(_gm, 99.5)) if _gm.size else 0.0
+            # [Audit fix + Stage2/F2.3] physical gradient-noise
+```
+
+### caller `enclosure/enclosure.py:319-347` (references `planes_from_rgb`)
 
 ```python
     retained — never collapsed to a scalar here; see
@@ -1375,6 +1409,7 @@ from fixed_features.derived_base import (  # noqa: F401
 - `tests/test_commitE_ownership_vectors.py`: `test_F21_chord_test_classifies_canonical_geometry`, `test_F21_figure_weight_vector_projection`, `test_F21_graph_flags_aggregates_owner_vector`, `test_F21_place_vec_roundtrip_and_legacy_fallback`, `test_F21_v2_emit_appends_owner_direction_slots`
 - `tests/test_commitG_single_source.py`: `test_G_chain_min_polyline_single_source`, `test_G_live_default_behaviour_unchanged`
 - `tests/test_dorsal_seam_cut.py`: `test_hinge_link_overrides_seam_cut_for_that_pair_only`, `test_legacy_none_parity`, `test_seam_cut_stops_blind_merge_and_tags_provenance`, `test_seam_cut_validation`, `test_seam_keep_vote_cannot_create_or_remove_links`, `test_singleton_fragment_preserved_only_when_opted_in`, `test_spatial_singleton_fragment_tagged_under_preserve`
+- `tests/test_f3_growth.py`: `test_f3_s1_border_witness_depth_cap`, `test_f3_s4_proto_from_eroded_core`, `test_f3_s5a_depth_4conn_diagonal_chain`, `test_f3_s5b_grounded_reset_only`, `test_f3_wall_gate_disputed_only`
 - `tests/test_h3b_par_enclosure.py`: `test_exterior_par_ridge_still_seals_outside_enclosure`, `test_interior_par_blob_no_longer_stalls_growth_inside_enclosure`
 - `tests/test_i1_strip_par_consistency.py`: `test_corroborated_ridge_blocks_growth_and_strip`, `test_hole_fill_par_px_inside_enclosure_retained`, `test_strip_agrees_with_waiver_growth_no_strip_inside_enclosure`
 - `tests/test_i3_enclosure_barrier.py`: `test_clean_control_encloses`, `test_gap_arc_degrades_enclosure`, `test_gap_sector_barrier_is_weak`, `test_striped_closed_annulus_encloses`
@@ -1419,4 +1454,5 @@ from fixed_features.derived_base import (  # noqa: F401
 - `tests/test_z8a1_fixes.py`: `test_z8a1_1_gyro_witness_recovers_correct_edges`, `test_z8a1_1_parallel_flow_abstains_without_gyro_witness`, `test_z8a1_1_translate_plus_yaw_centred_near_never_inverts`, `test_z8a1_2_common_fate_not_gated_on_drift_valid`, `test_z8a1_3_place_matching_uses_cur_xy`, `test_z8a1_4_visibility_nan_clamps_zero_and_stays_finite`, `test_z8a1_4_visibility_never_reduces_positive_llr`, `test_z8a1_6_border_app_absent_without_modes`, `test_z8a1_6_border_app_abstains_subject_fills_frame`, `test_z8a1_6_border_app_applies_at_plurality_share`, `test_z8a1_6_border_app_fallback_keeps_all_matching_subject`, `test_z8a1_6_border_app_rejects_dominant_border_seeds`
 - `tests/test_z8a_phase1.py`: `test_diffuse_enclosure_bounds_empty_and_ringed`, `test_l12_reinit_clears_witnesses`, `test_l12_score_softens_only_verified_object`, `test_l12_verify_caches_visibility_witness_post_twin`, `test_l14_fg_only_looming_not_drowned_by_background`, `test_l14_gate_cap_reads_tminus1_looming`, `test_l14_looming_subtracts_ego_exactly_once`, `test_l1_pan_sweep_observable_rate`, `test_l1_pure_yaw_abstains`, `test_l1_runner_bg_tracks_feed_parallax_static_set_only`, `test_l1_tilted_plane_preserves_planar_fallback`, `test_l1_two_plane_pan_abstains_without_gyro_witness`, `test_l2a_fuse_gain_gate_and_figure_mask_identity`, `test_l2a_resolved_dag_rasterizes_without_parallax`, `test_l3_clipped_white_paw_keeps_luminance_channels`, `test_sp_assemble_dirichlet_single_count`
 - `tests/test_z8d_phase3.py`: `test_l10_abstains_when_witness_set_would_collapse`, `test_l10_excludes_persist_interior_from_ego_witnesses`, `test_l7_enc_deferral_resets_warmup_streak`, `test_l7_low_enc_contrast_defers_freeze`, `test_l7_runner_contrast_same_frame_and_cached`, `test_l7_unmeasured_or_disabled_never_defers`, `test_l9_static_matched_witness_never_resets_ttl`, `test_p1_border_modes_corners_counted_once`, `test_p1_corroboration_rejects_weak_cold_minority`, `test_p1_depth_order_never_alters_binary_mask`, `test_p1_guardrail_lines_untouched`, `test_p1_parallax_hard_025_seals_diagonal_boundary`, `test_p1_parallax_hard_025_seals_moving_disk`, `test_p1_raw_specialist_maps_never_mutated`, `test_p1_temporal_only_support_never_resets_ttl`, `test_p1_uncorroborated_drift_expires_at_ttl`, `test_p1_vis_zero_positive_llr_keeps_full_weight`
+- `tests/test_z95_checkpoint2.py`: `test_both_achroma_shadow_is_zero_pin`, `test_f10_consensus_uint8_dark_frame_is_dark`, `test_f10_texture_ridge_noise_floor`, `test_f12_derived_visibility_radius_occludes_far_pin`, `test_f12_legacy_dustbin_off_unchanged`, `test_f13_diagonal_neighbours_enter_scan`, `test_f15_common_epoch_cohort_restriction`, `test_f15_outliers_do_not_flip_verdict`, `test_f17_diagonal_barrier_sealed`, `test_f18_opposite_hue_below_eps_scores_zero`, `test_f19_collapsed_dst_returns_none`, `test_f6_parallax_similarity_from_inliers`, `test_f6_static_and_pan_drift_valid`, `test_f6_tilted_plane_fallback_not_drift_trusted`, `test_f8_positional_border_fallback_removed`, `test_f9_chromatic_material_step_stays_sealed`, `test_f9_textured_shadow_grows_across_at_default_gate`
 - `tests/test_z95_checkpoint3.py`: `test_f16_link_radius_threaded_to_seed_filter`, `test_f16_synthetic_smoke_runs`, `test_f20_catchup_mint_when_texture_boundary_skipped`, `test_f21_nonplanar_inversion_not_twin_corrected`, `test_f21_planar_scene_still_verifies`, `test_f22_extra_dict_cache_bounded`, `test_f23_crop_translation_invariance`

@@ -1,13 +1,13 @@
 # 04_enclosure — Wiring Map
 
-> Stage-1 audit doc, generated from live code at HEAD `0da90bd`. Verify every claim against the cited lines before relying on it.
+> Stage-1 audit doc, generated from live code at HEAD `0da90bd`; wiring/bundle regen at HEAD `c913afb` (Stages 1–4 audit fixes). Verify every claim against the cited lines before relying on it.
 
 ## Owned Files & Entrypoints
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `enclosure/interior_field.py` | 535 | `interior_field` :249 (chamfer-based), `interior_field_for` :466, `ownership_from_enclosure` :351, `_edge_magnitude` :130, `_normalise_magnitude` :84, `_chamfer` :158 |
-| `enclosure/enclosure.py` (extracted Step 1) | 304 | `_sp_assemble` :55, `_diffuse_enclosure` :115 (screened-Poisson, Z7h live path), `_texture_ridge` :201, `_enclosure_map` :250. `_fuse_gain` stayed in figure (05) |
+| `enclosure/interior_field.py` | 647 | `interior_field` :355 (chamfer-based), `interior_field_for` :578, `ownership_from_enclosure` :457, `_edge_magnitude` :205, `_normalise_magnitude` :140, `_local_floor_map` :91, `_downsample` :281, `_chamfer` :233 |
+| `enclosure/enclosure.py` (extracted Step 1) | 369 | `_sp_assemble` :55, `_diffuse_enclosure` :115 (screened-Poisson, Z7h live path), `_texture_ridge` :201, `_enclosure_map` (same file). `_fuse_gain` stayed in figure (05) |
 
 Live path note: figure's `_enclosure_map` (enclosure.py:250) drives `_diffuse_enclosure` directly from a noise-floor-normalised composed barrier — it does **not** call `interior_field(edge=...)`, whose unconditional texture-orientation barrier "floods textured frames" (enclosure.py _diffuse_enclosure docstring).
 
@@ -41,8 +41,11 @@ Live path note: figure's `_enclosure_map` (enclosure.py:250) drives `_diffuse_en
 - Screened Poisson: `−div(c·∇v) + λv = 0`, `c = 1/(1+60·clip(edge,0,1))` (`_SP_KAPPA=60.0` enclosure.py:49), `λ = 36/min(Hw,Ww)²` (`_SP_K_LAM=36.0` enclosure.py:50) → diffusion length min(Hw,Ww)/6; work grid `_SP_WORK=128` enclosure.py:51 (local floor, NOT `INTERIOR_WORK_SIZE=64`).
 - Output `clip(1 − v_edge/max(v_free,1e-9), 0, 1)` — border-distance decay divided out; free-space solve cached by (Hw,Ww,λ), one sparse solve/frame steady-state.
 - Legacy chamfer path (`interior_field.py`): `INTERIOR_EDGE_PENALTY=6.0`, `ENCLOSURE_SCALE=3.0`, `WORK_SIZE=64`, `EDGE_FLOOR_PCT=95.0`, `EDGE_NOISE_K=2.0`, `EDGE_SCALE_PCT=90.0` (`_text.py:497-511`); `_INF=1e18` :53.
-- Barrier composition: max(lum edge, chroma edge), each normalised vs frame noise floor + p90 scale (`_enclosure_map` docstring :998+).
+- Barrier composition: max(lum edge, chroma edge), each normalised vs frame noise floor + p90 scale (`_enclosure_map` docstring).
 - `INTERIOR_TEXTURE_BARRIER=True` (`_text.py:424`) — chamfer path only; figure path composes its own ridge (`_texture_ridge` enclosure.py:201).
+- **[F2.1] Local floor**: numerator floor = `(1−β)·global + β·min(global, local)`, β=`INTERIOR_FLOOR_LOCAL` (default 1.0 = pure min); local map = per-block `median + k·1.4826·MAD` (`_local_floor_map` :91) bilinearly upsampled + smoothed. The normalisation **scale stays pooled above the GLOBAL floor** (Part I audit fix) so `scale − floor` cannot collapse when a quiet region's local floor dips.
+- **[F2.2/N3] Downsample pooling**: percentile-75 + second-max (`INTERIOR_DS_PCTILE`, default 75; ≥100 restores legacy block-MAX via reduceat). Partial edge blocks pool over **valid pixels only** (NaN-excluded padding — edge replication let a lone edge speckle corroborate itself in second-max; _local_floor_map likewise recomputes partial last-row/col blocks on valid slices). Fully-valid blocks bit-identical to the unpadded computation.
+- **[F2.3] Chroma texture ridge** (`_texture_ridge`, toggle `INTERIOR_TEXRIDGE_CHROMA`): structure tensor summed over L* + rg/by planes, each plane gradient-normalised by its p99.5 and weighted by a **smooth Wiener floor** `s²/(s²+0.01²)` in adapted plane units (Stage 2; replaced the Part I hard skip — measured cliff jump 0.231→0.042 across s≈0.01 became 0.226→0.223). Texture magnitude augmented in quadrature by chroma local-std (0.25 weight). Ridge peaks exactly on step columns (strict-position pin in test_stage2_fixes.py).
 
 ## Cross-Talk: Lateral & Top-Down
 
@@ -59,12 +62,12 @@ No veto/write-back. Both paths (chamfer in `interior_field.py`, Poisson in figur
 - **Texture flood trap**: `interior_field(edge=...)` unconditionally maxes the texture-orientation barrier → floods textured frames (enclosure.py _diffuse_enclosure docstring). The `_enclosure_map` bypass exists because of this.
 - **Degenerate collapse**: <3px frames → all-zero field = "exterior" (enclosure.py _diffuse_enclosure).
 - **Dead reserved keys**: `BO_WEIGHTS` enclosure/convexity/symmetry keys "DEFINED but never consumed" (interior_field.py docstring) — check before wiring anything to them.
-- Downsample is block-MAX (aliases thin barriers on the coarse grid) — `enclosure.interior_field._downsample` reused verbatim by figure.
+- Downsample pooling is percentile-75+second-max by default (block-MAX only at `INTERIOR_DS_PCTILE≥100`) — `enclosure.interior_field._downsample` reused verbatim by figure. Speckle-safe pooling can dilute a 1px contour in a large block unless ≥f supported pixels corroborate (F2.2 measured tradeoff).
 
 ## Pin Tests & Standalone Audit Checklist
 
 ```bash
-.venv/bin/python -m pytest tests/test_z7b_figure.py tests/test_inspect_channels_truth.py -q
+.venv/bin/python -m pytest tests/test_z7b_figure.py tests/test_inspect_channels_truth.py tests/test_f2_enclosure.py tests/test_stage2_fixes.py -q
 ```
 
 Check:

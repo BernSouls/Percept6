@@ -559,7 +559,7 @@
         import cv2
         from channels_placemap.placemap_v2_precompute import _rgb_to_lab
         from consensus.consensus import compute_boundary_layers
-        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
+        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points, strong_typed_wall, trim_prototype
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -871,7 +871,16 @@
                                iterations=2)
                 bmask = _core if _core.any() else warped
                 blab = persist.lab
-                _belief_absent = False
+                # [F4/S3] an empty warped belief is belief-ABSENT,
+                # not a gating belief (flood gate below applies).
+                _belief_absent = not belief_present(persist.active, warped)
+                if _belief_absent:
+                    # [Audit fix] blab leaks with bmask: the
+                    # filter's Lab gate keys on belief_lab alone
+                    # (figure.py), so a stale prototype would gate
+                    # temporal candidates with no belief mask.
+                    bmask = None
+                    blab = None
             # [Build Z7f audit fix] bind the seed filter's linkage
             # radius to this map's support scale (adjacent places
             # sit ~one support radius apart; the 28px library
@@ -1061,6 +1070,25 @@
             # diagonally across a 1-px diagonal ridge.  Raw
             # layers.motion is untouched.
             parallax_hard=0.25)  # [Part 4] ridge sole path
+        # [F4/S6 + Stage1/N2,N7] boundary-aware stamp: clip stamp
+        # px on hard walls so iteration-0 cannot start across
+        # them; centres preserved.  Ownership stays caller-side:
+        # build_figure's seed_mask also feeds the eroded-prototype
+        # source and seed_info/debug accounting, and an internal
+        # clip would over-clip H3b interior rinds that growth
+        # legitimately waives.  Thresholds read from _fig_cfg (no
+        # duplicated literals); the typed wall reads the raw
+        # unsuppressed typing via strong_typed_wall (identical
+        # evidence to the in-loop wall gate).
+        _swall = None
+        if _par_map is not None:
+            _swall = np.asarray(_par_map, float) \
+                >= float(_fig_cfg.parallax_hard)
+        elif layers is not None:
+            _swall = strong_typed_wall(
+                layers, float(_fig_cfg.strength_norm))
+        if _swall is not None and _swall.any():
+            seeds = clip_seed_stamp(seeds, kept, _swall)
         region = build_figure(arr, layers, seeds, depth_order=dord,
                               cfg=_fig_cfg,
                               seed_source=seed_source, seed_info=finfo,
@@ -1154,9 +1182,64 @@
                              _clm, persist.lab,
                              float(_seed_cfg.lab_gate))
             if _corr:
-                persist.store(region.mask, arr,
-                              lab_points=cold_kept_pts)
-                persist.note_outcome(True, corroborated=True)
+                # [F4/S2] corroborated store is the seed-connected
+                # Lab-gate component of the grown mask (legacy
+                # stored the untrimmed mask).
+                _store_mask = region.mask
+                # [Stage1/N4] first-pop gap: with persist.lab None
+                # (nothing stored yet) trim against the cold-point
+                # median prototype store() is about to install, so
+                # an initial spill cannot enter belief untrimmed.
+                _trim_proto = trim_prototype(persist.lab, _clm)
+                if lab_img is not None and _trim_proto is not None \
+                        and len(kept):
+                    # [Audit fix] connectivity from the S6-clipped
+                    # stamp `seeds`, not a fresh unclipped stamp.
+                    _trim = lab_gate_trim(
+                        region.mask, lab_img, _trim_proto,
+                        float(_seed_cfg.lab_gate), seeds)
+                    _store_mask = resolve_store_mask(region.mask,
+                                                     _trim)
+                    if _store_mask is not None and _trim is not None \
+                            and _trim.any():
+                        _store_mask = _trim
+                        # [F4/S2] publish the validated trim on
+                        # the reported region (mask/contour/prob),
+                        # mirroring the temporal branch below.
+                        from scipy.ndimage import binary_erosion \
+                            as _berode_c
+                        from scipy.ndimage import gaussian_filter \
+                            as _gfilt_c
+                        from figure.figure import _fuse_gain as _fg_c
+                        region.mask = _store_mask.copy()
+                        region.mask_pixels = int(_store_mask.sum())
+                        region.contour = region.mask & ~_berode_c(
+                            region.mask)
+                        _pg = np.clip(_gfilt_c(
+                            region.mask.astype(np.float64),
+                            float(_fig_cfg.soft_sigma),
+                            mode="nearest"), 0.0, 1.0)
+                        region.prob = _fg_c(
+                            enc_map, _pg, dord,
+                            tuple(_fig_cfg.ownership_weights))
+                if _store_mask is not None:
+                    persist.store(_store_mask, arr,
+                                  lab_points=cold_kept_pts)
+                    persist.note_outcome(True, corroborated=True)
+                else:
+                    # [Audit fix S2] corroboration contradicted by
+                    # pixel evidence (empty validated trim): store
+                    # nothing and abstain the reported region,
+                    # mirroring the temporal branch below -- never
+                    # fall back to the untrimmed grown mask.
+                    region.mask = np.zeros_like(region.mask)
+                    region.mask_pixels = 0
+                    region.contour = np.zeros_like(region.mask)
+                    region.prob = np.zeros_like(region.prob)
+                    region.ownership = None
+                    region.abstain_reason = \
+                        "corroborated_validation_empty"
+                    persist.note_outcome(False)
             else:
                 # [Build Z7f audit fix] temporal-only geometry
                 # refresh is VALIDATED against the frozen
@@ -1172,18 +1255,15 @@
                 # the outcome ages the TTL like an abstention.)
                 _store_mask = region.mask
                 if persist.lab is not None and lab_img is not None:
-                    from scipy.ndimage import label as _cc_label
-                    _dlab = np.sqrt(
-                        ((lab_img
-                          - np.asarray(persist.lab, float)) ** 2)
-                        .sum(axis=-1))
-                    _candm = region.mask & (_dlab <= float(_seed_cfg.lab_gate))
-                    _cc, _nc = _cc_label(_candm)
-                    _keep = np.unique(_cc[seeds]) if seeds.any() \
-                        else np.zeros((0,), int)
-                    _keep = _keep[_keep > 0]
-                    _vmask = np.isin(_cc, _keep) if _keep.size \
-                        else np.zeros_like(_candm)
+                    # [F4/S2] shared seed-connected Lab-gate trim
+                    # (identical predicate to the corroborated
+                    # store above; publishes below as before).
+                    _vmask = lab_gate_trim(region.mask, lab_img,
+                                           persist.lab,
+                                           float(_seed_cfg.lab_gate),
+                                           seeds)
+                    if _vmask is None:
+                        _vmask = region.mask.copy()
                     region.seed_info["temporal_validated_px"] = \
                         int(_vmask.sum())
                     region.seed_info["temporal_rejected_px"] = \
@@ -2074,84 +2154,3 @@
                         # here -- the branch below owns the counter.
                         _ref = {}  # [Part 4] population unconditional
                         self._ref2d[_part] = _ref
-                        self._ref2d_age[_part] = 0
-                    # [Build Z4 opt-in] maintained reference
-                    # population: admit new fg tracks at first
-                    # sight, retire tracks unseen >30 hook
-                    # frames, re-anchor individual tracks older
-                    # than 90 frames.  Overlap then tracks the
-                    # live fg population instead of collapsing
-                    # under fg-label churn (legacy: fixed set,
-                    # 189 refreshes/336 frames on cat1).
-                    self._rig2d_frame = int(
-                        getattr(self, "_rig2d_frame", 0)) + 1
-                    _fr = self._rig2d_frame
-                    _seen = self._ref2d_seen.setdefault(_part, {})
-                    _setat = self._ref2d_set.setdefault(_part, {})
-                    for _t, _xy in _now.items():
-                        _seen[_t] = _fr
-                        if _t not in _ref or \
-                                _fr - int(_setat.get(_t, _fr)) > 90:
-                            _ref[_t] = _xy
-                            _setat[_t] = _fr
-                    for _t in list(_ref.keys()):
-                        if _t not in _now and \
-                                _fr - int(_seen.get(_t, _fr)) > 30:
-                            del _ref[_t]
-                            _seen.pop(_t, None)
-                            _setat.pop(_t, None)
-                    self._ref2d[_part] = _ref
-                    _overlap = sum(1 for _t in _now if _t in _ref)
-                    # [Build Z3] hysteresis: a single transient dip
-                    # below 6 is absorbed (grace count); refresh only
-                    # after 2 consecutive low-overlap frames, or
-                    # immediately when overlap collapses below 3.
-                    # split_ready below still refreshes immediately.
-                    if _overlap < 6 and _now:
-                        self._ref2d_low[_part] = \
-                            int(self._ref2d_low.get(_part, 0)) + 1
-                    else:
-                        self._ref2d_low[_part] = 0
-                    if _overlap < 6 and _now:
-                        self.ref2d_grace_hits += 1
-                    _ids = [t for t in _now if t in _ref]
-                    if _ids:
-                        # place->tid for dorsal component labelling:
-                        # inverted _head_pid_by_tid wins, else the
-                        # nearest-place link on predicted positions.
-                        _near = {}
-                        _pm_cur = (self._pm is not None
-                                   and self._pm.view_id == getattr(
-                                       self, "_cur_view_id", None))
-                        if _pm_cur:
-                            try:
-                                _near = nearest_place_by_tid(
-                                    self._pm,
-                                    getattr(self, "_pred2d", {}) or _now)
-                            except Exception:
-                                _near = {}
-                        _p2t = {str(_pid): _tid for _tid, _pid in _near.items()}
-                        _p2t.update({str(_pid): _tid for _tid, _pid in
-                                     (getattr(self, "_head_pid_by_tid", {})
-                                      or {}).items()})
-                        _scene2d = getattr(self, "last_dorsal_scene", None)
-                        if _scene2d is None and _pm_cur and len(_ids) >= 6:
-                            try:
-                                _pid_of = {str(_tid): _pid for _tid, _pid
-                                           in _near.items()}
-                                _pid_of.update({str(_tid): _pid for _tid, _pid
-                                                in (getattr(
-                                                    self, "_head_pid_by_tid",
-                                                    {}) or {}).items()})
-                                _disp2d = {}
-                                for _t in _ids:
-                                    _pid = _pid_of.get(str(_t))
-                                    if _pid is not None and _t in _ref:
-                                        _disp2d[_pid] = (
-                                            float(_now[_t][0] - _ref[_t][0]),
-                                            float(_now[_t][1] - _ref[_t][1]))
-                                _scene2d = _dorsal.analyze(
-                                    self._pm,
-                                    _dorsal.tracked(self._pm, _disp2d))
-                            except Exception:
-                                _scene2d = None

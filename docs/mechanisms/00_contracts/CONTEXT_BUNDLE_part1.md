@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
+HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -119,15 +119,15 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 85: `caller:diagnostics_eval/evaluation.py:167`
 - block 86: `caller:diagnostics_eval/evaluation.py:213`
 - block 87: `caller:docs/tensor_frame_eval_harness.py:33`
-- block 88: `caller:enclosure/interior_field.py:1`
-- block 89: `caller:enclosure/interior_field.py:44`
-- block 90: `caller:enclosure/interior_field.py:75`
-- block 91: `caller:fixed_features/_anchors.py:1`
-- block 92: `caller:fixed_features/_anchors.py:33`
-- block 93: `caller:fixed_features/base.py:1`
-- block 94: `caller:fixed_features/base.py:28`
-- block 95: `caller:fixed_features/base.py:58`
-- block 96: `caller:fixed_features/build.py:14`
+- block 88: `caller:enclosure/enclosure.py:19`
+- block 89: `caller:enclosure/enclosure.py:133`
+- block 90: `caller:enclosure/interior_field.py:1`
+- block 91: `caller:enclosure/interior_field.py:44`
+- block 92: `caller:enclosure/interior_field.py:131`
+- block 93: `caller:fixed_features/_anchors.py:1`
+- block 94: `caller:fixed_features/_anchors.py:33`
+- block 95: `caller:fixed_features/base.py:1`
+- block 96: `caller:fixed_features/base.py:28`
 - block 97: `__PINS__`
 
 ### `contracts/__init__.py:1-0`

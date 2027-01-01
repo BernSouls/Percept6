@@ -172,7 +172,7 @@
         import cv2
         from channels_placemap.placemap_v2_precompute import _rgb_to_lab
         from consensus.consensus import compute_boundary_layers
-        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
+        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points, strong_typed_wall, trim_prototype
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -484,7 +484,16 @@
                                iterations=2)
                 bmask = _core if _core.any() else warped
                 blab = persist.lab
-                _belief_absent = False
+                # [F4/S3] an empty warped belief is belief-ABSENT,
+                # not a gating belief (flood gate below applies).
+                _belief_absent = not belief_present(persist.active, warped)
+                if _belief_absent:
+                    # [Audit fix] blab leaks with bmask: the
+                    # filter's Lab gate keys on belief_lab alone
+                    # (figure.py), so a stale prototype would gate
+                    # temporal candidates with no belief mask.
+                    bmask = None
+                    blab = None
             # [Build Z7f audit fix] bind the seed filter's linkage
             # radius to this map's support scale (adjacent places
             # sit ~one support radius apart; the 28px library
@@ -674,6 +683,25 @@
             # diagonally across a 1-px diagonal ridge.  Raw
             # layers.motion is untouched.
             parallax_hard=0.25)  # [Part 4] ridge sole path
+        # [F4/S6 + Stage1/N2,N7] boundary-aware stamp: clip stamp
+        # px on hard walls so iteration-0 cannot start across
+        # them; centres preserved.  Ownership stays caller-side:
+        # build_figure's seed_mask also feeds the eroded-prototype
+        # source and seed_info/debug accounting, and an internal
+        # clip would over-clip H3b interior rinds that growth
+        # legitimately waives.  Thresholds read from _fig_cfg (no
+        # duplicated literals); the typed wall reads the raw
+        # unsuppressed typing via strong_typed_wall (identical
+        # evidence to the in-loop wall gate).
+        _swall = None
+        if _par_map is not None:
+            _swall = np.asarray(_par_map, float) \
+                >= float(_fig_cfg.parallax_hard)
+        elif layers is not None:
+            _swall = strong_typed_wall(
+                layers, float(_fig_cfg.strength_norm))
+        if _swall is not None and _swall.any():
+            seeds = clip_seed_stamp(seeds, kept, _swall)
         region = build_figure(arr, layers, seeds, depth_order=dord,
                               cfg=_fig_cfg,
                               seed_source=seed_source, seed_info=finfo,
@@ -767,9 +795,64 @@
                              _clm, persist.lab,
                              float(_seed_cfg.lab_gate))
             if _corr:
-                persist.store(region.mask, arr,
-                              lab_points=cold_kept_pts)
-                persist.note_outcome(True, corroborated=True)
+                # [F4/S2] corroborated store is the seed-connected
+                # Lab-gate component of the grown mask (legacy
+                # stored the untrimmed mask).
+                _store_mask = region.mask
+                # [Stage1/N4] first-pop gap: with persist.lab None
+                # (nothing stored yet) trim against the cold-point
+                # median prototype store() is about to install, so
+                # an initial spill cannot enter belief untrimmed.
+                _trim_proto = trim_prototype(persist.lab, _clm)
+                if lab_img is not None and _trim_proto is not None \
+                        and len(kept):
+                    # [Audit fix] connectivity from the S6-clipped
+                    # stamp `seeds`, not a fresh unclipped stamp.
+                    _trim = lab_gate_trim(
+                        region.mask, lab_img, _trim_proto,
+                        float(_seed_cfg.lab_gate), seeds)
+                    _store_mask = resolve_store_mask(region.mask,
+                                                     _trim)
+                    if _store_mask is not None and _trim is not None \
+                            and _trim.any():
+                        _store_mask = _trim
+                        # [F4/S2] publish the validated trim on
+                        # the reported region (mask/contour/prob),
+                        # mirroring the temporal branch below.
+                        from scipy.ndimage import binary_erosion \
+                            as _berode_c
+                        from scipy.ndimage import gaussian_filter \
+                            as _gfilt_c
+                        from figure.figure import _fuse_gain as _fg_c
+                        region.mask = _store_mask.copy()
+                        region.mask_pixels = int(_store_mask.sum())
+                        region.contour = region.mask & ~_berode_c(
+                            region.mask)
+                        _pg = np.clip(_gfilt_c(
+                            region.mask.astype(np.float64),
+                            float(_fig_cfg.soft_sigma),
+                            mode="nearest"), 0.0, 1.0)
+                        region.prob = _fg_c(
+                            enc_map, _pg, dord,
+                            tuple(_fig_cfg.ownership_weights))
+                if _store_mask is not None:
+                    persist.store(_store_mask, arr,
+                                  lab_points=cold_kept_pts)
+                    persist.note_outcome(True, corroborated=True)
+                else:
+                    # [Audit fix S2] corroboration contradicted by
+                    # pixel evidence (empty validated trim): store
+                    # nothing and abstain the reported region,
+                    # mirroring the temporal branch below -- never
+                    # fall back to the untrimmed grown mask.
+                    region.mask = np.zeros_like(region.mask)
+                    region.mask_pixels = 0
+                    region.contour = np.zeros_like(region.mask)
+                    region.prob = np.zeros_like(region.prob)
+                    region.ownership = None
+                    region.abstain_reason = \
+                        "corroborated_validation_empty"
+                    persist.note_outcome(False)
             else:
                 # [Build Z7f audit fix] temporal-only geometry
                 # refresh is VALIDATED against the frozen
@@ -785,18 +868,15 @@
                 # the outcome ages the TTL like an abstention.)
                 _store_mask = region.mask
                 if persist.lab is not None and lab_img is not None:
-                    from scipy.ndimage import label as _cc_label
-                    _dlab = np.sqrt(
-                        ((lab_img
-                          - np.asarray(persist.lab, float)) ** 2)
-                        .sum(axis=-1))
-                    _candm = region.mask & (_dlab <= float(_seed_cfg.lab_gate))
-                    _cc, _nc = _cc_label(_candm)
-                    _keep = np.unique(_cc[seeds]) if seeds.any() \
-                        else np.zeros((0,), int)
-                    _keep = _keep[_keep > 0]
-                    _vmask = np.isin(_cc, _keep) if _keep.size \
-                        else np.zeros_like(_candm)
+                    # [F4/S2] shared seed-connected Lab-gate trim
+                    # (identical predicate to the corroborated
+                    # store above; publishes below as before).
+                    _vmask = lab_gate_trim(region.mask, lab_img,
+                                           persist.lab,
+                                           float(_seed_cfg.lab_gate),
+                                           seeds)
+                    if _vmask is None:
+                        _vmask = region.mask.copy()
                     region.seed_info["temporal_validated_px"] = \
                         int(_vmask.sum())
                     region.seed_info["temporal_rejected_px"] = \
@@ -2012,92 +2092,3 @@
                 _zz = float(z)
                 _f = (float(self.focal_px) if self.focal_px
                       else (max(float(self._pm.extent), 1.0)
-                            if self._pm is not None else 0.0))
-                if (_sz > 0 and _zz > 0 and _f > 0
-                        and np.isfinite([_sz, _zz, _f]).all()):
-                    _b = _zz * _zz * math.sqrt(2.0) * SIGMA_FLOOR_PX / (_f * _sz)
-                    if np.isfinite(_b) and 1e-3 < _b < 1e4:
-                        part["baseline"] = float(_b)
-                        part["_baseline_calibrated"] = True
-            except Exception:
-                pass
-        if "R_ref" not in part:
-            R = getattr(self, "_cur_R", None)
-            t = getattr(self, "_cur_t", None)
-            part["R_ref"] = (np.eye(3) if R is None
-                             else np.array(R, float).copy())
-            part["t_ref"] = (np.zeros(3) if t is None
-                             else np.array(t, float).copy())
-        _P_cam = self._backproject(place, z)
-        part["canon"][tid] = self._to_part_frame(
-            _P_cam, part,
-            getattr(self, "_prev_R", "cur"), getattr(self, "_prev_t", "cur"))
-        # [Z9.5 CP4] enrollment epoch + founding frame for the
-        # founding-cohort test restriction (see _founding_cohort).
-        _ep_now = len(getattr(self, "frame_log", []))
-        part.setdefault("_founded_at", _ep_now)
-        part.setdefault("canon_epoch", {})[tid] = _ep_now
-        # [Build V] per-pin enrollment covariance in the part frame,
-        # built from THIS pin's triangulated sigma_z (ray term) plus
-        # lateral tracker term at the sigma_px convention shared
-        # with the scalar-baseline calibration above ([Z9.5 CP4]
-        # 2.0 -> 1.0 with the recalibrated sigma floor), then rotated
-        # by the same linear map that took the point into the part
-        # frame (M = R_ref @ R_epoch^T).  _stage2_test_part consumes
-        # these pin by pin (split rotates them -- never re-rays), so
-        # low-parallax noisy pins carry honestly wide depth
-        # uncertainty instead of Track 0's scalar baseline.
-        if sigma_z is not None:
-            try:
-                _sz = float(sigma_z)
-                if (_sz > 0 and np.isfinite(_sz)
-                        and _P_cam[2] > 1e-9 and np.isfinite(_P_cam).all()):
-                    _f_used = (float(self.focal_px) if self.focal_px
-                               else (max(float(self._pm.extent), 1.0)
-                                     if self._pm is not None else 0.0))
-                    if _f_used > 0:
-                        _ray = _P_cam / _P_cam[2]
-                        _lat = (_P_cam[2] * SIGMA_FLOOR_PX / _f_used) ** 2
-                        _C_cam = (_sz ** 2) * np.outer(_ray, _ray)
-                        _C_cam[0, 0] += _lat
-                        _C_cam[1, 1] += _lat
-                        _R_ep = getattr(self, "_prev_R", None)
-                        if isinstance(_R_ep, str):
-                            _R_ep = getattr(self, "_cur_R", None)
-                        _M = (np.array(part["R_ref"], float)
-                              @ (np.eye(3) if _R_ep is None
-                                 else np.array(_R_ep, float).T))
-                        part.setdefault("cov_ref", {})[tid] = \
-                            _M @ _C_cam @ _M.T
-            except Exception:
-                pass
-        self._track_part[tid] = pid
-
-    def _backproject(self, place: Any, z: float) -> np.ndarray:
-        """Pixel anchor + depth -> camera-frame 3D point."""
-        h, w = self._image.shape[:2]
-        cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
-        f = self.focal_px if self.focal_px else max(float(self._pm.extent), 1.0)
-        return np.array([(place.anchor[0] - cx) * z / f,
-                         (place.anchor[1] - cy) * z / f, float(z)], float)
-
-    def _to_part_frame(self, P: np.ndarray, part: Dict[str, Any],
-                       R: Any = "cur", t: Any = "cur") -> np.ndarray:
-        """Camera point taken at some epoch -> part (reference) frame.
-        R/t default to the current step's extrinsic; pass the previous
-        step's (_prev_R/_prev_t) for previous-epoch measurements."""
-        if isinstance(R, str):
-            R = getattr(self, "_cur_R", None)
-        if isinstance(t, str):
-            t = getattr(self, "_cur_t", None)
-        Pw = P if R is None else np.array(R, float).T @ (P - np.array(t, float))
-        Rr = part.get("R_ref")
-        if Rr is None:
-            return Pw
-        Rr = np.array(Rr, float)
-        C_ref = -Rr.T @ np.array(part.get("t_ref", np.zeros(3)), float)
-        return Rr @ (Pw - C_ref)
-
-    @staticmethod
-    def _frame_to_world(X: np.ndarray, part: Dict[str, Any]) -> np.ndarray:
-        Rr = np.array(part.get("R_ref", np.eye(3)), float)

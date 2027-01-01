@@ -1,3 +1,220 @@
+### `attention_memory/provisional_seeds.py:77-288` — def `provisional_seed_points`
+
+```python
+def provisional_seed_points(bg_tracks, enc_map, w, h):
+    """Motion-proposed provisional seed points for cold start.
+
+    Verbatim logic: fg rows whose displacement residual vs the
+    frame median (ego proxy) is >= 1.5px (top-250); if fewer than
+    3, fall back to fg rows ranked by enclosure (top-150, enc > 0.5
+    STRICT — B5's neutral 0.5 abstain must not count as positive
+    enclosure evidence [Cleanup-1]); if that also yields < 3 and an
+    enclosure map exists, fall back further to ALL finite rows
+    ranked by the same bar [Phase 3.2(c) starve rescue].  Returns
+    the (N, 2) point set
+    when >= 3 in-frame points survive, else None; any failure
+    returns None (never raises), matching the original inline
+    try/except-pass.
+    """
+    if bg_tracks is None:
+        return None
+    _lbt = bg_tracks
+    try:
+            _pv = np.asarray(_lbt[0], float)
+            _cv = np.asarray(_lbt[1], float)
+            _bgv = np.asarray(_lbt[2], bool)
+            _fin = (np.isfinite(_pv).all(1)
+                    & np.isfinite(_cv).all(1))
+            if _fin.any() and len(_pv) == len(_cv):
+                _disp = _cv - _pv
+                _med = np.median(_disp[_fin], axis=0)
+                _res = np.linalg.norm(_disp - _med, axis=1)
+                _sel = _fin & (~_bgv) & (_res >= 1.5)
+                _pts_p = _cv[_sel].copy()
+                _res_p = _res[_sel]
+                if len(_pts_p) > 250:
+                    _top = np.argsort(-_res_p)[:250]
+                    _pts_p = _pts_p[_top]
+                _motion_pts = _pts_p.copy()
+                if enc_map is not None and len(_pts_p) >= 3:
+                    # [Phase 3.2(c) refinement] motion-selected fg
+                    # rows can sit on open background (split
+                    # mislabels, camera residual): cat3 t100 had
+                    # 41 motion pts but only 1 passed the seed
+                    # filter's enclosure gate.  Require enclosure
+                    # support (STRICT > 0.5, the Cleanup-1 bar)
+                    # when it exists; the fg/all-rows enclosure
+                    # fallbacks below then engage, with the legacy
+                    # motion set kept as last resort.
+                    _mx = np.clip(np.round(
+                        _pts_p[:, 0]).astype(int), 0, w - 1)
+                    _my = np.clip(np.round(
+                        _pts_p[:, 1]).astype(int), 0, h - 1)
+                    _mev = np.asarray(enc_map, float)[_my, _mx]
+                    _strong = _pts_p[_mev > 0.5]
+                    if len(_strong) >= 3:
+                        _pts_p = _strong
+                    else:
+                        _pts_p = _strong
+                if len(_pts_p) < 3:
+                    # [Phase B/Addendum-3 fix] no
+                    # independent motion this frame (cat1
+                    # t15: residuals ~0.06px -- the split
+                    # abstained for the same reason).
+                    # Motion's honest output is can't-tell:
+                    # propose the fg rows by figure's OWN
+                    # enclosure measurement (top-150 with
+                    # enc > 0.5 STRICT; measured cat1 t15:
+                    # GT tracks 94% >= 0.5 vs background
+                    # 29%), still labelled provisional; the
+                    # seed filter re-checks enclosure/
+                    # border/Lab.  [Cleanup-1] STRICT >:
+                    # B5 encodes border can't-tell as the
+                    # neutral 0.5, which must NOT count as
+                    # positive enclosure evidence here.
+                    # (Proposing all rows flooded 79% of
+                    # the frame -- measured, rejected.)
+                    _rows = _cv[_fin & (~_bgv)]
+                    if len(_rows) and enc_map is not None:
+                        _rx = np.clip(np.round(
+                            _rows[:, 0]).astype(int), 0, w - 1)
+                        _ry = np.clip(np.round(
+                            _rows[:, 1]).astype(int), 0, h - 1)
+                        _ev = np.asarray(
+                            enc_map, float)[_ry, _rx]
+                        _keep_r = _ev > 0.5  # [Cleanup-1] excludes B5 0.5 abstain
+                        _rows = _rows[_keep_r]
+                        _ev = _ev[_keep_r]
+                        if len(_rows) > 150:
+                            _rows = _rows[
+                                np.argsort(-_ev)[:150]]
+                        _pts_p = _rows.copy()
+                    else:
+                        _pts_p = _rows.copy()
+                #: [Commit A] the all-rows enclosure ranking is
+                #: computed ONCE and shared by the minority union
+                #: below and the starve rescue after it (was: two
+                #: _enc_ranked_rows calls on the same rows).
+                _ranked_all = (_enc_ranked_rows(_cv[_fin],
+                                            enc_map, w, h)
+                               if enc_map is not None
+                               else None)
+                # [H3c] enclosure-strong row count BEFORE the
+                # top-150 cap: the minority-union trigger below is
+                # documented ([Commit 3]) as "<1/3 of ALL
+                # enclosure-strong rows", but compared against the
+                # CAPPED sample (<=150), so a 132-point motion
+                # selection over 1129 strong rows (cat3 t25, 12%)
+                # never fired the union and motion-residual bias
+                # (rug LK residuals >=1.5px; torso p50 0.73px) went
+                # uncorrected.  Measure the minority uncapped.
+                _n_strong = 0
+                if enc_map is not None and _fin.any():
+                    _sx = np.clip(np.round(_cv[_fin][:, 0]).astype(int),
+                                  0, w - 1)
+                    _sy = np.clip(np.round(_cv[_fin][:, 1]).astype(int),
+                                  0, h - 1)
+                    _strong_rows = _cv[_fin][np.asarray(
+                        enc_map, float)[_sy, _sx] > 0.5]
+                    # [I4] count UNIQUE points, not raw track rows:
+                    # bg_tracks rows carry duplicated (prev, curr)
+                    # pairs (measured raw/unique 1.44-1.65x, cat5),
+                    # so the H3c "<1/3 of strong rows" trigger
+                    # compared a point count against an inflated
+                    # row count.
+                    _n_strong = len({(round(float(_r[0]), 6),
+                                      round(float(_r[1]), 6))
+                                     for _r in _strong_rows})
+                if enc_map is not None and len(_pts_p) >= 3:
+                    # [Stage3/N5] unique-count the fg selection for
+                    # the trigger below: _pts_p rows carry duplicated
+                    # track rows (raw/unique 1.44-1.65x measured, cat5)
+                    # while _n_strong was already I4-corrected to
+                    # unique points -- comparing rows*3 against unique
+                    # suppressed the minority union whenever the fg
+                    # selection was duplication-heavy (probe: 40 rows /
+                    # 10 unique fg pts vs 90 unique strong rows never
+                    # fired; unique 10*3 < 90 fires).
+                    _n_pts_u = len({(round(float(_r[0]), 6),
+                                     round(float(_r[1]), 6))
+                                    for _r in _pts_p})
+                    # [Commit 3] decouple provisional support from
+                    # the motion-defined fg split: cat1 t15's
+                    # split labels only the moving head/front paw
+                    # fg (the still body tracks ride the dominant
+                    # background motion), so an fg-only selection
+                    # seeds a head-sized pop (mask_frac 0.067,
+                    # capture 0.33) while the enclosure-strong
+                    # body tracks go unseeded.  When the fg
+                    # selection is a small minority (<1/3) of ALL
+                    # enclosure-strong rows, union the ranked
+                    # all-rows set in -- still the STRICT >0.5
+                    # enclosure bar, still top-150 ranked, and
+                    # the runner's seed filter + cold-start
+                    # flood gate downstream re-judge every point
+                    # (the measured 79% flood was the UNRANKED
+                    # all-rows dump, which stays rejected).  A
+                    # sufficient fg selection (>=1/3 of strong
+                    # rows) is unchanged (legacy pins).
+                    if len(_ranked_all) >= 3 \
+                            and _n_pts_u * 3 < _n_strong:
+                        # [Commit A] deduplicate the union (fg rows are a
+                        # subset of the all-rows ranking; duplicates
+                        # inflated seed clusters downstream).
+                        _comb = np.vstack([_pts_p, _ranked_all])
+                        _seen = set()
+                        _keep = []
+                        for _ri, _row in enumerate(_comb):
+                            _key = (round(float(_row[0]), 6),
+                                    round(float(_row[1]), 6))
+                            if _key not in _seen:
+                                _seen.add(_key)
+                                _keep.append(_ri)
+                        _pts_p = _comb[np.asarray(_keep, int)]
+                if len(_pts_p) < 3 and enc_map is not None:
+                    # [Phase 3.2(c)] starve rescue: the fg identity
+                    # can be empty while tracks exist (split
+                    # abstained / no fg-matched overlap -- cat3
+                    # t100 fg_empty with 48 matched places).
+                    # Rank ALL finite rows by the same STRICT
+                    # enclosure bar; seed filter + cold-start gate
+                    # downstream re-check everything.  Only
+                    # replaces a <3 fg selection (legacy fg path
+                    # untouched when it yields >= 3).
+                    if len(_ranked_all) > len(_pts_p):
+                        _pts_p = _ranked_all
+                if len(_pts_p) < 3:
+                    # last resort: legacy motion set (enclosure
+                    # alternatives starved; the seed filter still
+                    # judges enclosure on its own).
+                    _pts_p = _motion_pts
+                if len(_pts_p):
+                    # [I4] order-preserving dedup of the returned
+                    # set: duplicated track rows otherwise survive
+                    # as duplicate seed points (cat3 t15: 51 kept,
+                    # 21 unique), inflating downstream cluster
+                    # sizes in the cold-start dominance test
+                    # without adding seed geometry.
+                    _seen = set()
+                    _keep = []
+                    for _ri, _row in enumerate(_pts_p):
+                        _key = (round(float(_row[0]), 6),
+                                round(float(_row[1]), 6))
+                        if _key not in _seen:
+                            _seen.add(_key)
+                            _keep.append(_ri)
+                    _pts_p = _pts_p[np.asarray(_keep, int)]
+                    _inb = ((_pts_p[:, 0] >= 0)
+                            & (_pts_p[:, 0] < w)
+                            & (_pts_p[:, 1] >= 0)
+                            & (_pts_p[:, 1] < h))
+                    _pts_p = _pts_p[_inb]
+                if len(_pts_p) >= 3:
+                    return _pts_p
+    except Exception:
+        return None
+```
+
 ### `channels_placemap/continuity.py:349-999` — def `build_channel_geometries`
 
 ```python
@@ -1934,239 +2151,4 @@ class PlaceMap:
                    frame_origin=str(d.get("frame_origin", "") or ""),
                    frame_anisotropy=float(d.get("frame_anisotropy", -1.0)),
                    border_uniform=bool(d.get("border_uniform", False)))
-```
-
-### `enclosure/enclosure.py:249-303` — def `_enclosure_map`
-
-```python
-def _enclosure_map(arr: np.ndarray, is_colour: bool,
-                   layers: BoundaryLayers,
-                   texture_ridge: bool = True) -> Tuple[np.ndarray, np.ndarray]:
-    """Dense enclosure from a *normalised* composed barrier (HxW
-    retained — never collapsed to a scalar here; see
-    :func:`_diffuse_enclosure` for why the diffusion is driven
-    directly).  Returns (interior [0,1], signed [-1,1]).
-
-    Barrier = max(luminance edge, chroma edge), each normalised to
-    [0,1] against the frame's own noise floor + p90 scale:
-    ``_edge_magnitude(lum)`` for luminance, and — colour frames —
-    ``_normalise_magnitude`` over the *pre-dilation* ``act_col`` map
-    (``layers.colour_pre``; pooled ``layers.colour`` only as a
-    pre-Z7d fallback).  The Z7c version fed the pooled act_col map
-    clipped to [0,1], bypassing all normalisation: cost flooded and
-    the enclosure clipped to 1.0 across ~95% of real frames.
-    Greyscale frames have no chroma barrier: luminance edge only."""
-    if is_colour:
-        pl = planes_from_rgb(arr, linear_chroma=True)
-        if pl is not None and "lum" in pl:
-            lum = np.asarray(pl["lum"], float)
-        else:
-            # [p6ext audit] fallback: reduce RGB to 2D luminance
-            # (_edge_magnitude takes 2D) and scale by dtype BEFORE
-            # dividing -- unconditional /255 crushed [0, 1] floats.
-            _fb = np.asarray(arr, float)
-            if _fb.ndim == 3:
-                _fb = _fb.mean(axis=-1)
-            if np.asarray(arr).dtype == np.uint8 or \
-                    (_fb.size and float(_fb.max()) > 1.5):
-                _fb = _fb / 255.0
-            lum = _fb
-        lum = np.asarray(lum, float)
-        edge = _edge_magnitude(lum)
-        act = getattr(layers, "colour_pre", None)
-        if act is None:
-            act = layers.colour  # pre-Z7d layers: pooled fallback
-        if act is not None:
-            e_col = _normalise_magnitude(np.asarray(act, float))
-            edge = np.maximum(edge, e_col)
-    else:
-        lum = np.asarray(arr, float)
-        if np.asarray(arr).dtype == np.uint8 or \
-                (lum.size and float(lum.max()) > 1.5):
-            lum = lum / 255.0
-        edge = _edge_magnitude(lum)
-    if texture_ridge:
-        # [Build Z8b L6a] ridge-gated texture barrier augmentation.
-        # Explicit flag: callers can compute/inspect raw (False) and
-        # augmented (True) enclosures independently; raw layers are
-        # never mutated.  NEVER raw texture/lstd into the barrier.
-        edge = np.maximum(edge, _texture_ridge(arr, layers))
-    interior = _diffuse_enclosure(arr.shape[:2], np.clip(edge, 0.0, 1.0))
-    signed = (2.0 * interior - 1.0).astype(np.float32)
-    return interior, signed
-```
-
-### `figure/figure.py:118-224` — class `FigureConfig`
-
-```python
-class FigureConfig:
-    """All thresholds of F.
-
-    ``colour_gate``: Lab distance from the running region prototype a
-    frontier pixel may have and still join (22 Lab units ~ a clearly
-    different surface; measured fur-vs-seed spreads are <10).
-    ``texture_gate``: allowance, in L* units, on |local-std(pixel) -
-    local region mean local-std| (default 3.0; measured: within-fur
-    deviation from local mean p90 ≈ 2, flat-vs-noisy material step
-    ≈ 8 — see growth comment).
-    ``close_radius``: morphological closing radius (px) bridging
-    narrow rejected channels in the surround before hole-filling
-    (interior stripe completion).
-    ``texture_window``: neighbourhood size (px) of the local texture
-    reference.
-    ``parallax_hard``: parallax evidence at/above which a pixel is a
-    hard depth edge that growth never crosses.
-    ``strength_norm``: B.strength value treated as full weight in
-    the REPORTING barrier map.
-    ``ownership_weights``: per-cue weights of the border-ownership
-    gain fusion (enclosure / consistency / parallax depth order).
-    ``step_l_gate`` / ``shade_l_gate`` [Build Z7f audit revision]:
-    the shading admission pair.  ``step_l_gate`` bounds the L* step
-    between the candidate and the MEAN of its admitted 3x3
-    neighbours [Build Z7g: the Z7f all-neighbours ``&=`` test let
-    one speckle fur pixel veto every valid neighbour; the mean
-    keeps the step seal while diluting single-pixel outliers]
-    (~15 L*; chroma neighbours are bounded by ``colour_gate``)
-    -- a sharp material step seals at the first pixel while a
-    gradual ramp walks.  ``shade_l_gate`` bounds cumulative
-    |L* - L*_seed| (~35; never > 100), and [Build Z7g] cumulative
-    chroma drift from the seed prototype is bounded by the same
-    ``colour_gate``: a shading walk may traverse L* but never
-    walks hue onto another material.  There is deliberately NO
-    global luminance down-weight: the audit showed loosening all
-    L* steps everywhere also loosens them at object boundaries.
-    ``texture_coh_hi`` / ``texture_coh_min`` [Build Z7f audit
-    revision]: the energy-gated ridge block.  A frontier pixel with
-    coherence > ``texture_coh_hi`` AND trace above the interior
-    noise floor is blocked when its orientation is incoherent with
-    the admitted interior neighbourhood (double-angle resultant <
-    ``texture_coh_min``).  Dominant-angle matching is absent by
-    design.  ``texture_window`` neighbourhoods are read at TWO
-    scales for local std (3x3 fine, 9x9 coarse), both gated by
-    ``texture_gate``.
-    """
-    colour_gate: float = 22.0
-    texture_gate: float = 3.0
-    # [Phase B/Addendum-4] disputed-admission third witness: when
-    # the colour claim passes but the texture claim fails on a
-    # frontier pixel [G1/CF-1: texture-only disagreement no longer
-    # reaches the witness], the pixel is admitted only if
-    # the enclosure wall measurement at the pixel says it sits on
-    # the same side as the agreed core (enclosure >= this gate).
-    # Both-pass admits as before; both-fail rejects.  texture_gate
-    # itself is NOT loosened (measured cat3 floor flood at wider
-    # gates).
-    dispute_enc_min: float = 0.65
-    # [Phase B/Addendum-4 fix] disputed chains are depth-capped:
-    # a disputed pixel's chain depth (disputed-only rings from the
-    # nearest both-claims-pass pixel) must stay <= this many px.
-    # Measured necessities on cat1: the enclosure field saturates
-    # (frac>=0.5 almost everywhere) and typed walls also line the
-    # object's own outline, so neither alone arbitrates -- but
-    # paw/head recoveries sit within a few px of the agreed core
-    # while the t40 sofa flood chained tens of px of disputed-only
-    # admissions.  Depth bounds the chain; hole-fill still closes
-    # interiors beyond the admitted rim.  Calibrated on traces:
-    # offline sweep favoured depth5+enc0.8 but that starved the
-    # persist chain at t51; shipped depth7 + enc>=0.65 (cat1 mean
-    # IoU 0.474->0.541, t40 FN 2715->1021; cat3 t50 IoU 0.233->0.448
-    # with FP DOWN 8119->6082, hind leg recovered).
-    dispute_max_depth: float = 7.0
-    step_l_gate: float = 15.0
-    shade_l_gate: float = 35.0
-    texture_coh_hi: float = 0.75
-    texture_coh_min: float = 0.35
-    texture_window: int = 7
-    close_radius: int = 2
-    parallax_hard: float = 0.8
-    parallax_report_weight: float = 0.5
-    min_seed_pixels: int = 5
-    soft_sigma: float = 1.0         # prob-edge softening (px)
-    strength_norm: float = 2.0
-    # [Build Z8b Phase 2A] specialist gates (measure-first; see
-    # docs/verification/xray_z8b/findings.md probe tables).
-    # [Part 4] L5a DELETED: the 3-band DoG spectrum gate (parked
-    # since the Step-1 unwind, then verified negative -- step bleed
-    # collapsed cat3 recall to 0.000) plus its stacked abstention
-    # heuristics are gone, not parked.
-    # [Build Z9.5 F9] floor 0.8 -> 0.5: on TEXTURED subjects the
-    # consensus likelihood at the crossing pixel measures 0.5-0.7
-    # (its Part-2 uniformity term is depressed by texture
-    # variance), so the 0.8 floor sealed every textured cast
-    # shadow while clean flat scenes read 0.985+.  The allowance
-    # stays layered: |du| stability + chroma ratio bounds +
-    # seed drift still gate every crossing pixel, and material
-    # steps (shadow ~0, chromaticity fails consensus Part 1)
-    # stay sealed -- pinned by test.
-    shadow_step_shadow_min: float = 0.5   # L4: cast-shadow step allowance, shadow-likelihood floor
-    shadow_step_du_max: float = 0.12      # L4: unit-chroma-direction stability for the step allowance
-    shade_dir_du_max: float = 0.25        # L4: hue-direction match to seed for drift widening
-    shade_dir_cmin: float = 5.0           # L4: chroma-magnitude floor for direction witnesses
-    # [Part 4] enc_texture_ridge removed: texture-ridge augmentation
-    # is the sole enclosure path (was runner opt-in True).
-    ownership_weights: Tuple[Tuple[str, float], ...] = (
-        ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
-```
-
-### `figure/figure.py:290-347` — class `SeedFilterConfig`
-
-```python
-class SeedFilterConfig:
-    """Knobs of the verified-seed core filter (see
-    :func:`filter_seed_points`).  ``app_cos_min``: minimum per-pair
-    multi-cue descriptor cosine vs the matched bank anchor.
-    ``lab_gate``: Lab distance to the belief prototype a candidate
-    may have (same units family as FigureConfig.colour_gate, wider
-    because a single place sample is noisier than the region median
-    it is compared against).  ``link_radius``: single-linkage
-    clustering radius (px) for spatial coherence — callers pass the
-    place web's support radius (the same scale memory matching
-    uses for pairing; adjacent places sit ~one support radius
-    apart).  ``core_frac_min``: fraction of a cluster's points that
-    must fall inside the warped belief mask for the cluster to count
-    as core.  ``dominance_min``: cold-start (no belief)
-    largest-cluster share of survivors (strict).  ``border_frac``:
-    frame-border strip (fraction of W/H) rejected when enough
-    interior candidates remain (runner Z5 precedent).
-    ``min_cluster_points``/``min_kept_points``: abstention floors —
-    3 points ≈ 39 seed pixels at the default disc radius, above
-    build_figure's own 5-pixel floor with margin for one bad point.
-    ``enc_min``: minimum enclosure value at a seed point
-    (enclosure-supported interior evidence; calibrated on cat1/cat5
-    candidate distributions — legitimate kept points measure
-    >= 0.33, border/background junk <= 0.12 — cat3 was NOT used).
-    ``cold_reacq_cos`` / ``cold_reacq_frac`` [Build Z7g]: a cluster
-    OUTSIDE the warped belief mask may still re-acquire when it is
-    a verified COLD foreground cluster (see
-    :func:`filter_seed_points` step 5)."""
-    app_cos_min: float = 0.45
-    enc_min: float = 0.30
-    lab_gate: float = 34.0
-    link_radius: float = 28.0
-    core_frac_min: float = 0.5
-    dominance_min: float = 0.5
-    border_frac: float = 0.02
-    min_cluster_points: int = 3
-    min_kept_points: int = 3
-    cold_reacq_cos: float = 0.65
-    cold_reacq_frac: float = 0.80
-    # [Build Z8a.1 #6] frame-border "not figure" APPEARANCE witness:
-    # the caller summarises the frame-border strip as dominant
-    # appearance MODES (greedy cover, each >= border_mode_min_share
-    # of strip pixels, medians in Lab).  Candidates within
-    # ``border_app_gate`` of any mode match the border background.
-    # A single median + dispersion was measured WRONG for this
-    # (cat1/cat5 borders are multi-surface: dispersion 17-30 yet
-    # uniformly background except a small subject touch), hence
-    # modes.  Abstentions: no modes -> absent; one mode covering
-    # >= border_fill_share (0.75: dominance, not plurality) of the
-    # strip AND matching >= that share of survivors -> the subject
-    # likely fills the frame, abstain.  [Measured on cat1 t53: top
-    # share 0.51 with a background-majority candidate pool tripped
-    # a 0.5 threshold and blocked a correct application; true
-    # fills-frame borders are >=0.75 one appearance, and the
-    # min_cluster_points fallback below is the second guard.]
-    border_app_gate: float = 18.0
-    border_mode_min_share: float = 0.15
-    border_fill_share: float = 0.75
 ```

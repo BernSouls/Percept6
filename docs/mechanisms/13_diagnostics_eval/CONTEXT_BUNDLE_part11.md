@@ -1,4 +1,4 @@
-### `figure/figure.py:900-1914` — def `build_figure`
+### `figure/figure.py:1062-2276` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -9,7 +9,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                  seed_info: Optional[Dict[str, object]] = None,
                  enclosure: Optional[np.ndarray] = None,
                  parallax_eroded_mask: Optional[np.ndarray] = None,
-                 parallax_corroborated: Optional[np.ndarray] = None
+                 parallax_corroborated: Optional[np.ndarray] = None,
+                 debug_out: Optional[Dict[str, object]] = None
                  ) -> FigureRegion:
     """Grow the figure region F from verified seeds.
 
@@ -26,6 +27,10 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     (after validation) instead of recomputing -- the runner passes
     the map it already diffused this frame [Build Z7h].  None
     computes it internally.
+    ``debug_out``: [F1] optional diagnostics sink - when a dict is
+    passed it is populated (post-growth) with read-only attribution
+    counters and field copies for telemetry probes.  Purely
+    additive: behaviour with/without the hook is identical.
     """
     cfg = cfg or FigureConfig()
     if layers is None:
@@ -237,6 +242,27 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         if _par_corr.shape != shape:
             raise ValueError(
                 f"parallax_corroborated shape {_par_corr.shape} != {shape}")
+    # [F4/S7] seed-connected deep-enclosure mask for the waiver:
+    # only pockets connected (through enc>0.85) to the verified
+    # seeds count as inside; an unconnected enclosed pocket must
+    # not waive the parallax veto at its frontier.
+    # [Stage4 deep-exemption] computed whenever the connected
+    # waiver is configured (no longer requires a parallax-eroded
+    # mask): the disputed wall gate's deep-interior exemption
+    # reads the same seed-connected definition, so an unconnected
+    # enclosed pocket cannot exempt wall crossings into it even
+    # on parallax-absent frames.  Consumers gate on their own
+    # preconditions (waiver/strip still require _par_eroded).
+    _enc_deep_conn = None
+    if bool(getattr(cfg, 'par_waive_connected', False)) \
+            and enclosure is not None:
+        _deep = np.asarray(enclosure, float) > 0.85
+        if _deep.any() and seed_mask.any():
+            _cc_d, _nc_d = label(_deep)
+            _keep_d = np.unique(_cc_d[seed_mask])
+            _keep_d = _keep_d[_keep_d > 0]
+            _enc_deep_conn = np.isin(_cc_d, _keep_d) if _keep_d.size \
+                else np.zeros(shape, bool)
 
     # [Build Z7f audit revision] shading gate: NO global luminance
     # down-weight anywhere.  Admission requires ALL of:
@@ -348,6 +374,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     _rej_ridge_px = 0
     _dispute_colour_only_px = 0
     _dispute_texture_only_px = 0
+    #: [F1] read-only attribution counters (debug_out only; the
+    #: increments below never alter any gate/mask value).
+    _dbg = debug_out is not None
+    _dbg_co_enc65 = 0
+    _dbg_co_enc50 = 0
+    _dbg_par_waived85 = 0
+    _dbg_depth_resets = 0
+    _dbg_depth_resets_surrounded = 0
+    _dbg_disputed_strong_wall = 0
+    _dbg_near_dense = np.zeros(shape, bool) if _dbg else None
     # [Build Z9.5 F17] 4-connected (cross) morphology for the
     # growth frontier + closing: the old 3x3 ones kernel let the
     # frontier leak diagonally through corner-touching 1px
@@ -362,6 +398,11 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # ref_src, poisoning the orientation resultant.
     kernel = np.ones((3, 3), bool)
     _kernel_x = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], bool)
+    # [F3] neighbour offsets: _offs4 aligns depth propagation and
+    # the grounded-core test with the 4-connected frontier kernel.
+    _offs4 = ((-1, 0), (1, 0), (0, -1), (0, 1))
+    _offs8 = tuple((dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+                   if (dy, dx) != (0, 0))
     win = int(cfg.texture_window)
     # [Build Z7g perf] coordinate grids hoisted out of the ring
     # loop (Z7f rebuilt two full-frame mgrid arrays per ring).
@@ -382,6 +423,17 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # most one step per mask pixel -- e.g. a long thin winding
     # limb); the loop still breaks the moment the frontier is
     # empty or admits nothing.
+    # [F3] wall evidence hoisted out of the post-loop completion
+    # cap so the in-loop disputed wall gate reads the identical
+    # arrays (unsuppressed typing when exported).
+    _cause = np.asarray(layers.cause_raw
+                        if getattr(layers, 'cause_raw', None) is not None
+                        else layers.cause)
+    _strength_w = np.asarray(layers.strength_raw
+                             if getattr(layers, 'strength_raw', None) is not None
+                             else layers.strength, float)
+    _shadow = (np.zeros(shape, float) if layers.shadow is None
+               else np.asarray(layers.shadow, float))
     for _ in range(shape[0] * shape[1]):
         frontier = binary_dilation(region, structure=_kernel_x) & ~region
         if not frontier.any():
@@ -393,7 +445,24 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         #: references, _ref_nodisp below), so a disputed chain cannot
         #: recolour the reference and reclassify itself both-pass.
         #: Seed medians when fewer than 3 non-disputed pixels exist.
+        # [F3/S4] the erosion is hoisted above the prototype
+        # source so both read the same iteration-start region;
+        # values are unchanged wherever `interior` was consumed.
+        interior = binary_erosion(region, structure=kernel, iterations=2)
         _proto_src = region & (~_disp_mask)
+        if bool(getattr(cfg, 'proto_eroded', False)) and interior.any():
+            # Eroded interior reference (seeds included, disputed
+            # excluded) minus the shadow band: the frontier rind
+            # can no longer drag the running median onto the
+            # neighbouring material.  Layered fallback keeps the
+            # legacy source whenever exclusion would empty it.
+            _src_e = (interior | seed_mask) & (~_disp_mask)
+            _src_c = _src_e & (_shadow_map
+                               < float(cfg.shadow_step_shadow_min))
+            if int(_src_c.sum()) >= 3:
+                _proto_src = _src_c
+            elif int(_src_e.sum()) >= 3:
+                _proto_src = _src_e
         if int(_proto_src.sum()) >= 3:
             pl = float(np.median(lab_l[_proto_src]))
             pa = float(np.median(lab_a[_proto_src]))
@@ -435,6 +504,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             & (np.abs(lab_l[_ys0, _xs0] - _sum_l / _den_nn) <= _step_l) \
             & (np.hypot(lab_a[_ys0, _xs0] - _sum_a / _den_nn,
                         lab_b[_ys0, _xs0] - _sum_b / _den_nn) <= _step_c)
+        if _dbg:
+            _dbg_near_dense[_ys0[_near_ok], _xs0[_near_ok]] = True
         # [Build Z8b L4] cast-shadow step allowance: a SHARP luminance
         # step may be crossed only when the shadow specialist flags
         # the candidate (shadow >= 0.8; synthetic linear-multiply
@@ -489,7 +560,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         # Erosion is essential (see git history): referencing the
         # full region lets admitted ramp pixels drag the reference
         # across a material step.
-        interior = binary_erosion(region, structure=kernel, iterations=2)
+        # [F3/S4] `interior` was computed at iteration head (same
+        # region state); see the prototype-source block above.
         # [Build Z7f audit hygiene] the seed core belongs to the
         # reference from iteration 0.  Before the grown region is
         # large enough to have a two-pixel erosion, falling back to
@@ -614,10 +686,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         #: pixels both-pass).
         _disputed = _colour_claim & (~_texture_claim)
         _nb_depth = np.full(len(ys), 10 ** 6, np.int64)
-        for _dy in (-1, 0, 1):
-            for _dx in (-1, 0, 1):
-                if _dy == 0 and _dx == 0:
-                    continue
+        for _dy, _dx in (_offs4 if bool(getattr(cfg, 'depth_nb_4conn', False))
+                         else _offs8):
                 _qy = np.clip(ys + _dy, 0, shape[0] - 1)
                 _qx = np.clip(xs + _dx, 0, shape[1] - 1)
                 _in = region[_qy, _qx]
@@ -635,8 +705,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         # by the border band; chain depth from both-pass remains
         # the binding constraint.
         _enc_vals = enclosure[ys, xs]
+        # [F3/S1] the enc==0.5 border abstain waives the LEVEL
+        # only within dispute_border_cap px of the both-pass core;
+        # deeper border chains need real enclosure evidence.
+        # dispute_border_cap == dispute_max_depth restores legacy.
+        _border_ok = (_enc_vals == 0.5) & (
+            (_nb_depth + 1) <= int(getattr(cfg, 'dispute_border_cap',
+                                           cfg.dispute_max_depth)))
         _third_witness = ((_enc_vals >= float(cfg.dispute_enc_min))
-                          | (_enc_vals == 0.5)) \
+                          | _border_ok) \
             & ((_nb_depth + 1) <= int(cfg.dispute_max_depth))
         ok = (_colour_claim & _texture_claim) \
             | (_disputed & _third_witness)
@@ -769,31 +846,125 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 #: enc>0.85 the veto is unchanged (replay: cat3
                 #: mask/capture identical, white t30 capture
                 #: identical; synthetic ridge-seal fixture).
-                _par_inside = _par_eroded[ys, xs] | (_enc_vals > 0.85)
+                _enc_wv = (_enc_deep_conn[ys, xs]
+                           if _enc_deep_conn is not None
+                           else (_enc_vals > 0.85))
+                _par_inside = _par_eroded[ys, xs] | _enc_wv
                 _par_block = par_hard[ys, xs] & (
                     ~_par_inside | _par_corr[ys, xs]
                     | (~(_near_ok | _shadow_step)))
+                if _dbg:
+                    _dbg_par_waived85 += int((
+                        par_hard[ys, xs] & ok & (~_par_block)
+                        & _enc_wv
+                        & (~_par_corr[ys, xs])).sum())
                 _par_frontier_vetoes += int((_par_block & ok).sum())
                 ok = ok & (~_par_block)
             else:
                 _par_frontier_vetoes += int(
                     (par_hard[ys, xs] & ok).sum())
                 ok = ok & (~par_hard[ys, xs])
+        if bool(getattr(cfg, 'dispute_wall_gate', False)):
+            # [F3.4] disputed-only admissions never cross a strong
+            # un-shadowed typed wall (MULTI|TEXTURE_ONLY at full
+            # strength) -- colour-only agreement is not evidence
+            # the far side is the same surface.  Both-pass pixels
+            # (not _disputed) are deliberately untouched.
+            # [F3.4 refinement, measured] the literal gate
+            # (strength>=strength_norm alone) removed 18-32% of
+            # the white mask and ~50% of cat3's: 83-90% of white's
+            # legitimate disputed admissions sit on MULTI-strong
+            # pixels (subject texture is typed wall -- the
+            # Addendum-4 finding that typed walls line the
+            # object's own outline), strength p50 3.86 there.
+            # Enclosure separates where strength cannot: px at
+            # enc>=0.85 are deep-interior by the field's own
+            # boundary evidence (the H3b "inside" arbitration
+            # threshold) and are exempt; the gate fires in the
+            # contested witness band enc<0.85, which is where a
+            # chain actually crosses out of the subject.
+            # [Stage4 deep-exemption] the exemption reads the
+            # seed-connected deep mask (S7/N1 canonical "inside"),
+            # not raw enc>=0.85: an unconnected enclosed pocket is
+            # not interior evidence for THIS figure, so its strong
+            # typed walls gate disputed crossings like the
+            # contested band does.  Falls back to enc>0.85 when the
+            # connected mask is unavailable (legacy cfg / no
+            # enclosure), bit-identical to the previous term.
+            _deep_exempt = (_enc_deep_conn[ys, xs]
+                            if _enc_deep_conn is not None
+                            else (_enc_vals >= 0.85))
+            _wall_f = (np.isin(_cause[ys, xs],
+                               (CAUSE_MULTI, CAUSE_TEXTURE_ONLY))
+                       & (_strength_w[ys, xs]
+                          >= float(cfg.strength_norm))
+                       & (_shadow[ys, xs] < 0.5)
+                       & (~_deep_exempt))
+            ok = ok & ~(_disputed & _wall_f)
         if not ok.any():
             break
         _dispute_admitted_px += int((ok & _disputed).sum())
-        _dispute_colour_only_px += int(
-            (ok & _colour_claim & ~_texture_claim).sum())
+        _co_ok = ok & _colour_claim & ~_texture_claim
+        _dispute_colour_only_px += int(_co_ok.sum())
         _dispute_texture_only_px += int(
             (ok & ~_colour_claim & _texture_claim).sum())
+        if _dbg and _co_ok.any():
+            _dbg_co_enc65 += int((_co_ok & (_enc_vals >= 0.65)).sum())
+            _dbg_co_enc50 += int((_co_ok & (_enc_vals == 0.5)).sum())
+            # [F3] aligned with the wall-gate evidence (raw typing,
+            # strength>=strength_norm, shadow<0.5): now counts
+            # colour-only admissions that still cross a gated wall
+            # (both-pass pixels are not in _co_ok by construction).
+            _strong_dbg = (np.isin(_cause[ys[_co_ok], xs[_co_ok]],
+                                   (CAUSE_MULTI, CAUSE_TEXTURE_ONLY))
+                           & (_strength_w[ys[_co_ok], xs[_co_ok]]
+                              >= float(cfg.strength_norm))
+                           & (_shadow[ys[_co_ok], xs[_co_ok]] < 0.5))
+            _dbg_disputed_strong_wall += int(_strong_dbg.sum())
         #: [G1/CF-2] depth resets to 0 at both-claims-pass admissions
         #: (reconnection to the agreed core).  The reset is bounded
         #: by CF-1+CF-2: disputed pixels enter neither reference, so
         #: a both-pass re-root requires genuinely subject-like
         #: colour AND texture against clean references -- a leaked
         #: chain cannot manufacture its own both-pass pixels.
-        _new_depth = np.where(_colour_claim & _texture_claim, 0,
+        if bool(getattr(cfg, 'depth_reset_grounded', False)):
+            # [F3/S5b] grounded-core adjacency (4-connected): a
+            # both-pass pixel resets chain depth only when it
+            # touches the depth-0 core.  A both-pass pocket grown
+            # out of a disputed halo keeps its inherited depth
+            # label, so the chain beyond it stays budgeted --
+            # admission itself is unchanged.
+            _grounded = np.zeros(len(ys), bool)
+            for _dy, _dx in _offs4:
+                _gy = np.clip(ys + _dy, 0, shape[0] - 1)
+                _gx = np.clip(xs + _dx, 0, shape[1] - 1)
+                _grounded |= region[_gy, _gx] & (_disp_depth[_gy, _gx] == 0)
+            # [F3/S5b refinement, z95 F9 shadow scene] a
+            # shadow-bypass-witnessed both-pass pixel (consensus
+            # shadow + hue-direction + chroma-ratio all vetted)
+            # is itself grounded evidence: shadow-side pockets
+            # grow surrounded by disputed px and must re-root
+            # there (measured: depth-0-only grounding dropped
+            # the F9 textured-shadow coverage 0.909 -> 0.39).
+            _reset_ok = _grounded | _shadow_bypass
+        else:
+            _reset_ok = np.ones(len(ys), bool)
+        _new_depth = np.where(_colour_claim & _texture_claim & _reset_ok, 0,
                               _nb_depth + 1)
+        if _dbg:
+            _bp_ok = ok & _colour_claim & _texture_claim
+            _dbg_depth_resets += int(_bp_ok.sum())
+            if _bp_ok.any():
+                _rys, _rxs = ys[_bp_ok], xs[_bp_ok]
+                _surr = np.zeros(len(_rys), bool)
+                for _dy in (-1, 0, 1):
+                    for _dx in (-1, 0, 1):
+                        if _dy == 0 and _dx == 0:
+                            continue
+                        _surr |= _disp_mask[
+                            np.clip(_rys + _dy, 0, shape[0] - 1),
+                            np.clip(_rxs + _dx, 0, shape[1] - 1)]
+                _dbg_depth_resets_surrounded += int(_surr.sum())
         _disp_depth[ys[ok], xs[ok]] = _new_depth[ok].astype(np.int16)
         _dm = ok & _disputed
         if _dm.any():
@@ -833,15 +1004,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # consensus exported it (periodic suppression is then free to
     # serve typing/display only -- it no longer demotes fur
     # MULTI-walls here; cf. the measured cat1 0.542 -> 0.340 flood).
-    _cause = np.asarray(layers.cause_raw
-                        if getattr(layers, 'cause_raw', None) is not None
-                        else layers.cause)
-    _strength_w = np.asarray(layers.strength_raw
-                             if getattr(layers, 'strength_raw', None) is not None
-                             else layers.strength, float)
-    _shadow = (np.zeros(shape, float) if layers.shadow is None
-               else np.asarray(layers.shadow, float))
-    _wall = ((np.isin(_cause, (CAUSE_MULTI, CAUSE_COLOUR_ONLY)))
+    # [F3] _cause/_strength_w/_shadow hoisted pre-loop (identical
+    # arrays; the completion wall cap below reads them unchanged).
+    # [Stage1/N1 audit] TEXTURE_ONLY joins MULTI/COLOUR_ONLY here:
+    # the in-loop disputed gate blocks strong TEXTURE_ONLY
+    # crossings, so the completion cap must not re-add strong
+    # texture-wall rinds the gate rejected (interior sealed
+    # stripes remain protected by the near-exterior geometry).
+    _wall = ((np.isin(_cause, (CAUSE_MULTI, CAUSE_COLOUR_ONLY,
+                                CAUSE_TEXTURE_ONLY)))
              & (_strength_w >= float(cfg.strength_norm))
              & (_shadow < 0.5)
              & (~region))
@@ -906,7 +1077,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             #: had admitted them; synthetic hole-band px likewise).
             #: Corroborated depth edges still strip everywhere --
             #: the corroboration term is unchanged.
-            _par_inside_full = _par_eroded | (enclosure > 0.85)
+            # [Stage1/N1] SAME inside-definition as growth: under
+            # par_waive_connected the waiver reads the seed-connected
+            # deep-enclosure mask, so the strip must too -- an
+            # unconnected deep pocket's ridge must strip here even
+            # though raw enc > 0.85, or closing/fill re-admits what
+            # growth rejected.
+            _par_inside_full = _par_eroded | (
+                _enc_deep_conn if _enc_deep_conn is not None
+                else (enclosure > 0.85))
             filled = filled & (~(par_hard
                                  & (~_par_inside_full | _par_corr)))
         else:
@@ -1009,6 +1188,27 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     _si["fill_additions_px"] = int(_fill_add_px)
     _si["fill_rejected"] = bool(_fill_rejected)
     _si["par_stripped_px"] = int(_par_stripped_px)
+    if _dbg:
+        debug_out.update({
+            "dispute_colour_only_enc_ge_065": int(_dbg_co_enc65),
+            "dispute_colour_only_enc_eq_050": int(_dbg_co_enc50),
+            "par_waived_by_enc_gt_085": int(_dbg_par_waived85),
+            "depth_resets": int(_dbg_depth_resets),
+            "depth_resets_surrounded_by_disputed": int(
+                _dbg_depth_resets_surrounded),
+            "disputed_crossing_strong_wall": int(
+                _dbg_disputed_strong_wall),
+            "global_ok": np.asarray(global_ok, bool).copy(),
+            "near_ok": _dbg_near_dense.copy(),
+            "shade_dir_ok": np.asarray(_shade_dir_ok, bool).copy(),
+            "par_hard": (None if par_hard is None
+                         else np.asarray(par_hard, bool).copy()),
+            "disp_depth": np.asarray(_disp_depth).copy(),
+            "disp_mask": np.asarray(_disp_mask, bool).copy(),
+            "seed_mask": np.asarray(seed_mask, bool).copy(),
+            "region_pre_fill": np.asarray(region, bool).copy(),
+            "d_glob": np.asarray(d_glob, float).copy(),
+        })
     return FigureRegion(mask=mask, prob=prob, contour=contour,
                         abstain_reason=None, available=available,
                         contributions=contrib, seed_pixels=n_seed,
@@ -1018,7 +1218,34 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `figure/figure.py:398-731` — def `filter_seed_points`
+### `figure/figure.py:315-336` — def `clip_seed_stamp`
+
+```python
+def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
+                    wall_mask: Optional[np.ndarray]) -> np.ndarray:
+    """[F4/S6] boundary-aware radius-2 seed stamp: stamp pixels
+    lying on a hard wall (par_hard / strong typed wall, caller
+    composed) are clipped so iteration-0 growth cannot start
+    across the wall; the centre pixel of every kept point is
+    always preserved (kept points are filter-verified evidence,
+    e.g. H3b interior seeds on par_hard inside enclosure).
+    ``wall_mask=None`` is the identity (legacy stamp)."""
+    seeds = np.asarray(seeds_mask, bool)
+    if wall_mask is None:
+        return seeds.copy()
+    wall = np.asarray(wall_mask, bool)
+    if wall.shape != seeds.shape or not wall.any():
+        return seeds.copy()
+    out = seeds & ~wall
+    h, w = seeds.shape
+    for (x, y) in (kept_points if kept_points is not None else []):
+        xi, yi = int(round(float(x))), int(round(float(y)))
+        if 0 <= xi < w and 0 <= yi < h:
+            out[yi, xi] = True
+    return out
+```
+
+### `figure/figure.py:537-893` — def `filter_seed_points`
 
 ```python
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
@@ -1117,6 +1344,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                                "n_lab_bypass_cold": 0,
                                "equal_cluster_abstain": False,
                                "belief_mask_empty": False,
+                               "belief_lab_no_mask_ignored": False,
                                "reason": "ok"}
     if n == 0:
         info["reason"] = "empty_candidates"
@@ -1132,6 +1360,16 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             belief_mask = None
             belief_lab = None
             info["belief_mask_empty"] = True
+    # [Stage3 belief_lab audit] the step-4 Lab gate keys on
+    # belief_lab ALONE, so a lab handed over with NO belief mask
+    # (stale persist prototype after a failed/empty warp -- the
+    # runner contained this caller-side in Part I; eval trace mode
+    # leaked it) gated candidates with no belief at all, contradicting
+    # belief_present()/CF-11 semantics: no mask = no belief = no Lab
+    # gate.  Nullify here (defence in depth at the callee) and record.
+    if belief_mask is None and belief_lab is not None:
+        belief_lab = None
+        info["belief_lab_no_mask_ignored"] = True
     keep = np.ones(n, bool)
     if pair_cos is not None:
         pc = np.asarray(pair_cos, float).ravel()
@@ -1217,6 +1455,18 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             _matches = np.zeros(n, bool)
             for _d in _dists:
                 _matches |= _d <= _gate
+            # [F4] enclosure-deep candidates are exempt from the
+            # appearance rejection: torso points inside strong
+            # enclosure must not be vetoed because the subject
+            # touches the frame border and its colour became a
+            # border mode (cat3 audit: 90/111 candidates rejected
+            # at t15; border-strip chain px sit at enc~0.5 and
+            # stay rejected).  Threshold >= 2.0 = legacy.
+            _exempt_thr = float(getattr(cfg, "border_enc_exempt", 0.65))
+            if point_enc is not None and _exempt_thr < 2.0:
+                _pe = np.asarray(point_enc, float).ravel()
+                if _pe.shape == (n,):
+                    _matches = _matches & (_pe < _exempt_thr)
             _top = int(np.argmax([_sh for _ml, _sh in _modes]))
             _top_share = _modes[_top][1]
             _nsurv = max(int(keep.sum()), 1)
@@ -1357,7 +1607,34 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     return out.astype(np.float64), info
 ```
 
-### `figure/figure.py:1931-1937` — def `mask_bbox`
+### `figure/figure.py:359-380` — def `lab_gate_trim`
+
+```python
+def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
+                  proto_lab: Optional[np.ndarray], gate: float,
+                  seeds_mask: np.ndarray) -> Optional[np.ndarray]:
+    """[F4/S2] seed-connected Lab-gate trim of a grown mask:
+    components of ``mask & (Lab dist to proto <= gate)`` that
+    intersect the seed stamp survive.  Returns None when no
+    prototype/lab evidence exists (caller falls back to the
+    full mask); an all-False array when evidence exists but no
+    seed-connected consistent pixel survives."""
+    if proto_lab is None or lab_img is None:
+        return None
+    m = np.asarray(mask, bool)
+    sm = np.asarray(seeds_mask, bool)
+    dlab = np.sqrt(((np.asarray(lab_img, float)
+                    - np.asarray(proto_lab, float)) ** 2).sum(axis=-1))
+    cand = m & (dlab <= float(gate))
+    cc, _nc = label(cand)
+    keep = np.unique(cc[sm]) if sm.any() else np.zeros((0,), int)
+    keep = keep[keep > 0]
+    if not keep.size:
+        return np.zeros_like(m)
+    return np.isin(cc, keep)
+```
+
+### `figure/figure.py:2293-2299` — def `mask_bbox`
 
 ```python
 def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
@@ -1369,7 +1646,7 @@ def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
     return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
 ```
 
-### `figure/figure.py:1917-1928` — def `place_capture_rate`
+### `figure/figure.py:2279-2290` — def `place_capture_rate`
 
 ```python
 def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
@@ -1386,7 +1663,7 @@ def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
     return float(np.mean(m[ys, xs]))
 ```
 
-### `figure/figure.py:2178-2255` — def `rasterize_depth_order`
+### `figure/figure.py:2540-2617` — def `rasterize_depth_order`
 
 ```python
 def rasterize_depth_order(cue, places, shape,
@@ -1469,7 +1746,24 @@ def rasterize_depth_order(cue, places, shape,
     return np.clip(out, -1.0, 1.0).astype(np.float32)
 ```
 
-### `figure/figure.py:274-286` — def `seeds_from_points`
+### `figure/figure.py:383-394` — def `resolve_store_mask`
+
+```python
+def resolve_store_mask(mask: np.ndarray,
+                       trim: Optional[np.ndarray]) -> Optional[np.ndarray]:
+    """[Audit fix S2] persist-store policy for a Lab-gate trim:
+    no trim evidence (``trim is None``) -> the full mask; a
+    non-empty trim -> the trim; an EMPTY trim (evidence existed,
+    zero seed-connected Lab-consistent pixels) -> ``None`` --
+    the caller must not store/publish the untrimmed grown mask
+    (mirrors the temporal branch's ``_store_mask = None``)."""
+    if trim is None:
+        return np.asarray(mask, bool)
+    t = np.asarray(trim, bool)
+    return t if t.any() else None
+```
+
+### `figure/figure.py:300-312` — def `seeds_from_points`
 
 ```python
 def seeds_from_points(points: Sequence[Tuple[float, float]],
@@ -1485,6 +1779,29 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
                 if (xx - xi) ** 2 + (yy - yi) ** 2 <= r * r:
                     mask[yy, xx] = True
     return mask
+```
+
+### `figure/figure.py:339-356` — def `strong_typed_wall`
+
+```python
+def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
+    """Strong typed-wall mask (MULTI | TEXTURE_ONLY at strength >=
+    ``strength_norm``) reading the UNSUPPRESSED typing
+    (``cause_raw`` / ``strength_raw``) when consensus exported it,
+    falling back to ``cause`` / ``strength`` -- the identical
+    evidence build_figure's in-loop wall gate reads.  [Stage1/N2]
+    Stamp-clip callers must use this: the ridge-assigned typing
+    can demote/suppress walls the raw typing carries."""
+    _cause = np.asarray(layers.cause_raw
+                        if getattr(layers, 'cause_raw', None) is not None
+                        else layers.cause)
+    _strength = np.asarray(
+        layers.strength_raw
+        if getattr(layers, 'strength_raw', None) is not None
+        else layers.strength, float)
+    return ((_cause == CAUSE_MULTI)
+            | (_cause == CAUSE_TEXTURE_ONLY)) \
+        & (_strength >= float(strength_norm))
 ```
 
 ### `fixed_features/filters.py:262-299` — def `linear_grey`
@@ -1918,436 +2235,4 @@ class Evidence:
     def reset(self):
         self.log.clear()
         self.archive.clear()
-```
-
-### `motion_ego_rigidity/deform.py:108-397` — class `DeformGraph`
-
-```python
-class DeformGraph:
-    def __init__(self, projector, sigma_px=1.0, spacing_frac=0.4, k_skin=3, knn=4,
-                 sigma_edge=0.05, sigma_rot=0.1, sigma_move=0.2,
-                 cut=0.25, join=0.08, k_frames=5):
-        self.proj, self.sigma_px = projector, sigma_px
-        self.frac, self.k_skin, self.knn = spacing_frac, k_skin, knn
-        self.se, self.sr, self.sm = sigma_edge, sigma_rot, sigma_move
-        self.cut, self.join, self.k_frames = cut, join, k_frames
-        self.G = None
-
-    def build(self, points):
-        """Start an anchor epoch. Node layout and scales are frozen until the next build."""
-        ids = sorted(points, key=str)
-        X = np.array([points[i] for i in ids], float)
-        if len(X) < 2 or not np.isfinite(X).all():
-            raise ValueError("need >=2 points with real 3D positions")
-        r = np.linalg.norm(X - X.mean(0), axis=1)
-        self.spacing = self.frac * max(r.max(), 1e-9)
-        sel = [int(r.argmax())]
-        d = np.linalg.norm(X - X[sel[0]], axis=1)
-        while d.max() > self.spacing:                 # farthest point sampling
-            sel.append(int(d.argmax()))
-            d = np.minimum(d, np.linalg.norm(X - X[sel[-1]], axis=1))
-        self.G, self.Q = X[sel].copy(), X[sel].copy()
-        self.R = np.tile(np.eye(3), (len(sel), 1, 1))
-        self.rest = dict(zip(ids, X))
-        self.cut_set, self.count = set(), {}
-        self._reskin()
-
-    def add(self, pid, X_cam):
-        """Newborn attaches by CURRENT-frame (Q) distance -- see
-        [Build Q] note: nearest control node a = argmin ||Q - X_cam||
-        in the CURRENT deformed frame; rest position is
-        G[a] + R[a]^T (X - Q[a]).  A new control node is born only
-        if that rest position is > spacing from every existing
-        node.  After a hinge tear (cut_set), a newborn near the
-        tear therefore attaches to whichever side is currently
-        nearest in the camera frame, which need not be its
-        rest-space neighbour; add() before tearing (or accept the
-        camera-frame semantics).  Edge cases verified in
-        tests/test_build_q.py: M == 1 (single control node, no
-        edges) steps/predicts cleanly; len(E) == 0 (all edges cut)
-        degrades to prior-only motion for unsupported nodes.
-        """
-        X = np.asarray(X_cam, float)
-        if self.G is None or not np.isfinite(X).all():
-            raise ValueError("build first; newborns need a real 3D position")
-        a = int(np.linalg.norm(self.Q - X, axis=1).argmin())
-        rest = self.G[a] + self.R[a].T @ (X - self.Q[a])
-        self.rest[pid] = rest
-        if np.linalg.norm(self.G - rest, axis=1).min() > self.spacing:
-            self.G = np.vstack([self.G, rest])
-            self.Q = np.vstack([self.Q, X])
-            self.R = np.concatenate([self.R, self.R[a:a + 1]])
-        self._reskin()
-
-    def remove(self, ids):
-        for p in ids:
-            self.rest.pop(p, None)
-        self._reskin()
-
-    def predict(self, R, t):
-        self.Q = self.Q @ R.T + t
-        self.R = R @ self.R
-
-    def cut_by_labels(self, labels):
-        """[L15a] Instant, label-driven cuts.  ``labels`` maps track
-        id -> split label (e.g. 0/1 from a confirmed rigidity split).
-        Each labeled track votes for its primary control node
-        ``I[n, 0]`` (fallback: its highest-W skin entry when that
-        weight is zero).  [L15a audit fix] a node that received
-        ZERO primary votes additionally collects fallback votes
-        from labeled tracks whose skin weight ``W[n, k] > 0.1`` at
-        that node -- primary voters are never diluted.  A node's
-        label is the STRICT majority of its votes; a 50/50 node
-        (or a still-voteless node) abstains.
-        Every candidate edge whose endpoints carry differing strict
-        labels joins ``cut_set`` immediately (counters reset to 0)
-        and ``_reskin()`` runs once if anything was added.  The
-        strain-hysteresis join path in :meth:`step` is untouched:
-        a cut added here rejoins only through that same hysteresis.
-
-        Returns the number of edges NEWLY added to ``cut_set``
-        (0 when the graph is unbuilt/degenerate or labels empty).
-        """
-        if self.G is None or len(self.G) <= 1 or not labels:
-            return 0
-        ids = getattr(self, "ids", None)
-        if not ids:
-            return 0
-        votes = {}
-        for n, pid in enumerate(ids):
-            if pid not in labels:
-                continue
-            wrow = self.W[n]
-            if float(wrow[0]) > 0.0:
-                node = int(self.I[n, 0])
-            else:
-                # Highest-W fallback among this track's skin entries.
-                if not np.isfinite(wrow).any() or float(wrow.max()) <= 0.0:
-                    continue
-                node = int(self.I[n, int(np.argmax(wrow))])
-            if not (0 <= node < len(self.G)):
-                continue
-            votes.setdefault(node, {}).setdefault(
-                labels[pid], 0)
-            votes[node][labels[pid]] += 1
-        # [L15a audit fix] fallback votes for voteless nodes only:
-        # strong skin entries (W > 0.1) of labeled tracks whose
-        # primary node is elsewhere still evidence this node's
-        # allegiance, without diluting nodes that have primaries.
-        # (The primary-voted set is snapshotted first: fallback
-        # votes accumulate into `votes` itself.)
-        _primary_nodes = set(votes)
-        for n, pid in enumerate(ids):
-            if pid not in labels:
-                continue
-            wrow = self.W[n]
-            for k in range(wrow.shape[0]):
-                if float(wrow[k]) <= 0.1:
-                    continue
-                node = int(self.I[n, k])
-                if not (0 <= node < len(self.G)) \
-                        or node in _primary_nodes:
-                    continue
-                votes.setdefault(node, {}).setdefault(
-                    labels[pid], 0)
-                votes[node][labels[pid]] += 1
-        node_label = {}
-        for node, counts in votes.items():
-            total = sum(counts.values())
-            lab, cnt = max(counts.items(), key=lambda kv: kv[1])
-            if cnt * 2 > total:      # strict majority; 50/50 abstains
-                node_label[node] = lab
-        added = 0
-        for e in self._pairs():
-            i, j = e
-            if i not in node_label or j not in node_label:
-                continue
-            if node_label[i] == node_label[j]:
-                continue
-            self.count[e] = 0
-            if e not in self.cut_set:
-                self.cut_set.add(e)
-                added += 1
-        if added:
-            self._reskin()
-        return added
-
-    def _pairs(self):
-        """Candidate edges: kNN in REST space."""
-        M = len(self.G)
-        d = np.linalg.norm(self.G[:, None] - self.G[None], axis=2)
-        nb = np.argsort(d, axis=1)[:, 1:self.knn + 1]
-        return sorted({tuple(sorted((a, int(b)))) for a in range(M) for b in nb[a]})
-
-    def _edges(self):
-        return np.array([e for e in self._pairs() if e not in self.cut_set], int).reshape(-1, 2)
-
-    def _reskin(self):
-        M, E = len(self.G), self._edges()
-        A = coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(M, M))
-        label = connected_components(A, directed=False)[1]
-        self.ids = list(self.rest)
-        K = min(self.k_skin, M)
-        self.I = np.zeros((len(self.ids), K), int)
-        self.W = np.zeros((len(self.ids), K))
-        for n, pid in enumerate(self.ids):
-            d = np.linalg.norm(self.G - self.rest[pid], axis=1)
-            comp = np.flatnonzero(label == label[d.argmin()])
-            near = comp[np.argsort(d[comp])][:K]
-            w = np.exp(-(d[near] / self.spacing) ** 2) + 1e-12
-            self.I[n, :len(near)] = near
-            self.W[n, :len(near)] = w / w.sum()
-
-    def _points(self, R, Q, rows):
-        X = np.array([self.rest[self.ids[n]] for n in rows]).reshape(-1, 3)
-        I = self.I[rows]
-        Y = np.einsum("nkij,nkj->nki", R[I], X[:, None] - self.G[I]) + Q[I]
-        return (Y * self.W[rows][..., None]).sum(1)
-
-    def positions(self):
-        rows = np.arange(len(self.ids))
-        return dict(zip(self.ids, self._points(self.R, self.Q, rows)))
-
-    def step(self, obs, aniso_meta=None):
-        """obs: {id: (uv, weight)}. Returns (positions, info).
-
-        [L11; Part 4 sole path] ``aniso_meta`` maps track id ->
-        ``(theta, var_across, var_along, dim)`` (see
-        :func:`_aniso_params`).  When metadata is supplied the
-        per-observation data residual is projected onto the
-        keypoint's (normal, tangent) axes and scaled by
-        ``(sigma_n, sigma_t)`` -- still exactly 2 residual rows per
-        observation, so the sparsity pattern ``S`` below is unchanged.
-        Missing/invalid metadata falls back to the isotropic row for
-        that observation.  (The ``enable_anisotropic_kp`` flag is
-        deleted; meta presence is the switch.)"""
-        # [p6ext audit] the weight must be finite too: an inf/nan
-        # weight passed `> 0` and poisoned the sqrt-weighted solve.
-        o = np.array([n for n, p in enumerate(self.ids) if p in obs and obs[p][1] > 0
-                      and np.isfinite(obs[p][1])
-                      and np.isfinite(obs[p][0]).all()], int)
-        if len(o) == 0:
-            return self.positions(), dict(n_obs=0, prior_driven_frac=1.0)
-        uv = np.array([obs[self.ids[n]][0] for n in o], float)
-        sw = np.sqrt([obs[self.ids[n]][1] for n in o])[:, None]
-        M, G, Q0, R0 = len(self.G), self.G, self.Q.copy(), self.R.copy()
-        E = self._edges()
-        a, b = E[:, 0], E[:, 1]
-        length = np.maximum(np.linalg.norm(G[a] - G[b], axis=1), 1e-9)
-
-        def unpack(x):
-            x = x.reshape(M, 6)
-            return Rotation.from_rotvec(x[:, :3]).as_matrix() @ R0, Q0 + x[:, 3:], x
-
-        def arap(R, Q, i, j):
-            return np.einsum("eij,ej->ei", R[i], G[j] - G[i]) - (Q[j] - Q[i])
-
-        # [L11] per-observation anisotropy params (None = isotropic row).
-        _aniso = [None] * len(o)
-        if aniso_meta:  # [Part 4] meta presence is the switch
-            for r, n in enumerate(o):
-                _aniso[r] = _aniso_params(aniso_meta.get(self.ids[n]),
-                                          self.sigma_px)
-        _use_aniso = any(p is not None for p in _aniso)
-
-        def residual(x):
-            R, Q, d = unpack(x)
-            _res = self.proj.project(self._points(R, Q, o)) - uv
-            if _use_aniso:
-                _data = np.empty_like(_res)
-                for r, _p in enumerate(_aniso):
-                    _w = float(sw[r, 0])
-                    if _p is None:
-                        _data[r] = _res[r] * _w / self.sigma_px
-                    else:
-                        (_nx, _ny), (_tx, _ty), _sn, _st = _p
-                        _data[r, 0] = (_res[r, 0] * _nx
-                                       + _res[r, 1] * _ny) * _w / _sn
-                        _data[r, 1] = (_res[r, 0] * _tx
-                                       + _res[r, 1] * _ty) * _w / _st
-                out = [_data.ravel()]
-            else:
-                out = [(_res * sw / self.sigma_px).ravel()]
-            if len(E):
-                s = (self.se * length)[:, None]
-                rot = Rotation.from_matrix(R[a].transpose(0, 2, 1) @ R[b]).as_rotvec()
-                out.append(np.hstack([arap(R, Q, a, b) / s, arap(R, Q, b, a) / s,
-                                      rot / self.sr]).ravel())
-            out.append(np.hstack([d[:, :3] / self.sr, d[:, 3:] / (self.sm * self.spacing)]).ravel())
-            return np.concatenate(out)
-
-        S = lil_matrix((2 * len(o) + 9 * len(E) + 6 * M, 6 * M), dtype=int)
-        for r, n in enumerate(o):
-            for q in self.I[n][self.W[n] > 0]:
-                S[2 * r:2 * r + 2, 6 * q:6 * q + 6] = 1
-        base = 2 * len(o)
-        for r, e in enumerate(E):
-            for q in e:
-                S[base + 9 * r:base + 9 * r + 9, 6 * q:6 * q + 6] = 1
-        base += 9 * len(E)
-        for q in range(M):
-            S[base + 6 * q:base + 6 * q + 6, 6 * q:6 * q + 6] = 1
-
-        sol = least_squares(residual, np.zeros(6 * M), jac_sparsity=S, loss="huber",
-                            f_scale=1.5, max_nfev=25)
-        self.R, self.Q, _ = unpack(sol.x)
-
-        support = np.zeros(M, int)
-        for n in o:
-            support[self.I[n][self.W[n] > 0.1]] += 1
-        changed = False
-        for e in self._pairs():
-            i, j = e
-            if not (support[i] and support[j]):
-                continue                                  # unobserved: counter frozen
-            ln = max(np.linalg.norm(G[i] - G[j]), 1e-9)
-            strain = max(np.linalg.norm(arap(self.R, self.Q, [i], [j])),
-                         np.linalg.norm(arap(self.R, self.Q, [j], [i]))) / ln
-            flip = strain < self.join if e in self.cut_set else strain > self.cut
-            self.count[e] = self.count.get(e, 0) + 1 if flip else 0
-            if self.count[e] >= self.k_frames:
-                self.cut_set ^= {e}
-                self.count[e] = 0
-                changed = True
-        if changed:
-            self._reskin()
-        return self.positions(), dict(n_obs=len(o),
-                                      prior_driven_frac=float((support < 3).mean()))
-```
-
-### `motion_ego_rigidity/deform.py:82-105` — def `fit_similarity_2d`
-
-```python
-def fit_similarity_2d(src, dst, w=None):
-    """dst ~ s R src + t, or None if degenerate."""
-    src, dst = np.asarray(src, float), np.asarray(dst, float)
-    w = np.ones(len(src)) if w is None else np.asarray(w, float)
-    if len(src) < 2 or w.sum() <= 0:
-        return None
-    w = w / w.sum()
-    a, b = w @ src, w @ dst
-    X, Y = src - a, dst - b
-    var = w @ (X ** 2).sum(1)
-    if var < 1e-12:
-        return None
-    # [Build Z9.5 F19] degenerate collapsed dst (all points equal)
-    # carries no similarity: s would be 0 and every prediction
-    # collapses onto the dst centroid, poisoning pred_xy.
-    if float((Y ** 2).sum()) < 1e-12:
-        return None
-    U, S, Vt = np.linalg.svd((Y * w[:, None]).T @ X)
-    D = np.diag([1.0, np.sign(np.linalg.det(U @ Vt))])
-    R = U @ D @ Vt
-    s = np.trace(np.diag(S) @ D) / var
-    if not np.isfinite(s) or float(s) <= 1e-6:
-        return None
-    return s, R, b - s * R @ a
-```
-
-### `motion_ego_rigidity/dorsal.py:219-264` — class `Flow`
-
-```python
-class Flow:
-    place_id: str
-    vx: float = 0.
-    vy: float = 0.
-    coherence: float = 0.
-    normal_only: bool = False
-    confidence: float = 0.
-    state: str = ''
-    reason: str = ''
-
-    def __post_init__(self):
-        c = _clip(self.confidence)
-        if not isfinite(self.speed) or not isfinite(self.coherence):
-            raise ValueError('nonfinite flow')
-        coherence = max(0., min(1., float(self.coherence)))
-        object.__setattr__(self, 'coherence', coherence)
-        state = self.state or ('aperture_1d' if self.normal_only else
-                               'measured' if c else 'unmeasurable')
-        if state not in ('measured', 'aperture_1d', 'unmeasurable') or (state == 'measured' and not c):
-            raise ValueError('invalid flow state or confidence')
-        normal = state == 'aperture_1d'
-        reason = ('measured_zero' if not self.speed else 'ok') if state == 'measured' else (
-            'aperture_1d' if normal else self.reason or 'missing')
-        object.__setattr__(self, 'state', state)
-        object.__setattr__(self, 'reason', reason)
-        object.__setattr__(self, 'normal_only', normal)
-        object.__setattr__(self, 'confidence', min(c, .1) if normal else 0. if state == 'unmeasurable' else c)
-
-    @property
-    def speed(self):
-        return hypot(self.vx, self.vy)
-
-    @property
-    def direction(self):
-        return angle(self.vy, self.vx)
-
-    @property
-    def observable(self):
-        return self.state == 'measured'
-
-    def to_dict(self):
-        return vars(self).copy()
-
-    @classmethod
-    def from_dict(cls, d):
-        return cls(**d)
-```
-
-### `motion_ego_rigidity/dorsal.py:415-448` — class `GlobalMotion`
-
-```python
-class GlobalMotion:
-    center: Point
-    translation: Point = (0., 0.)
-    expansion: float = 0.
-    spin: float = 0.
-    confidence: float = 0.
-
-    def __post_init__(self):
-        object.__setattr__(self, 'confidence', _clip(self.confidence))
-
-    def to_dict(self):
-        return vars(self).copy()
-
-    @classmethod
-    def from_dict(cls, d):
-        return cls(**dict(d, center=tuple(d['center']), translation=tuple(d['translation'])))
-
-    def predict(self, point):
-        x, y = (a-b for a, b in zip(point, self.center))
-        return (self.translation[0]+self.expansion*x-self.spin*y,
-                self.translation[1]+self.spin*x+self.expansion*y)
-
-    @property
-    def divergence(self):
-        return 2*self.expansion
-
-    @property
-    def curl(self):
-        return 2*self.spin
-
-    @property
-    def ttc(self):
-        rate = hypot(1+self.expansion, self.spin)-1
-        return 1/rate if self.confidence and rate > .001 else None
-```
-
-### `motion_ego_rigidity/dorsal.py:268-280` — class `MotionField`
-
-```python
-class MotionField:
-    samples: Tuple[Flow, ...]
-
-    @property
-    def place_ids(self):
-        return tuple(f.place_id for f in self.samples)
-
-    def to_dict(self):
-        return {'samples': [f.to_dict() for f in self.samples]}
-
-    @classmethod
-    def from_dict(cls, d):
-        return cls(tuple(map(Flow.from_dict, d['samples'])))
 ```

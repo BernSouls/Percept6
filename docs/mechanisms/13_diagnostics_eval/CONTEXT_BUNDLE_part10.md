@@ -1697,7 +1697,7 @@ def m70_code_digest(root: Path | None = None) -> str:
     return source_digest(base, (p.name for p in base.glob("*.py")))
 ```
 
-### `enclosure/enclosure.py:114-197` — def `_diffuse_enclosure`
+### `enclosure/enclosure.py:115-198` — def `_diffuse_enclosure`
 
 ```python
 def _diffuse_enclosure(shape: Tuple[int, int],
@@ -1786,7 +1786,7 @@ def _diffuse_enclosure(shape: Tuple[int, int],
     return enc.astype(np.float32)
 ```
 
-### `enclosure/enclosure.py:249-303` — def `_enclosure_map`
+### `enclosure/enclosure.py:315-369` — def `_enclosure_map`
 
 ```python
 def _enclosure_map(arr: np.ndarray, is_colour: bool,
@@ -1846,7 +1846,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     return interior, signed
 ```
 
-### `figure/figure.py:118-224` — class `FigureConfig`
+### `figure/figure.py:118-250` — class `FigureConfig`
 
 ```python
 class FigureConfig:
@@ -1922,6 +1922,32 @@ class FigureConfig:
     # IoU 0.474->0.541, t40 FN 2715->1021; cat3 t50 IoU 0.233->0.448
     # with FP DOWN 8119->6082, hind leg recovered).
     dispute_max_depth: float = 7.0
+    # [F3] growth-loop upgrades (each toggle off restores its
+    # legacy behaviour exactly; see tests/test_f3_growth.py):
+    # proto_eroded: running colour prototype from the eroded
+    # interior reference (excl. disputed + shadow band) once the
+    # interior exists, not the full admitted region incl. rind.
+    proto_eroded: bool = True
+    # depth_nb_4conn: disputed chain depth propagates over
+    # 4-connected adjacency (the frontier kernel), not 8-connected.
+    depth_nb_4conn: bool = True
+    # depth_reset_grounded: both-claims-pass depth reset to 0 only
+    # when 4-adjacent to the grounded (depth-0) core.
+    depth_reset_grounded: bool = True
+    # dispute_border_cap: the enc==0.5 border-abstain witness is
+    # depth-capped (px from the both-pass core); enc>=0.65 keeps
+    # dispute_max_depth.  Legacy == dispute_max_depth.
+    dispute_border_cap: float = 2.0
+    # dispute_wall_gate: disputed-only admissions blocked on
+    # strong un-shadowed (MULTI|TEXTURE_ONLY) walls in the
+    # contested enclosure band (enc<0.85; deep-interior px are
+    # exempt -- see the F3.4 refinement note in the growth loop);
+    # both-pass admissions are never gated.
+    dispute_wall_gate: bool = True
+    # [F4/S7] the enc>0.85 parallax waiver fires only inside
+    # enclosure pockets seed-connected to the verified seeds
+    # (legacy False: any enc>0.85 frontier px waives).
+    par_waive_connected: bool = True
     step_l_gate: float = 15.0
     shade_l_gate: float = 35.0
     texture_coh_hi: float = 0.75
@@ -1958,7 +1984,7 @@ class FigureConfig:
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 ```
 
-### `figure/figure.py:290-347` — class `SeedFilterConfig`
+### `figure/figure.py:424-486` — class `SeedFilterConfig`
 
 ```python
 class SeedFilterConfig:
@@ -2019,9 +2045,14 @@ class SeedFilterConfig:
     border_app_gate: float = 18.0
     border_mode_min_share: float = 0.15
     border_fill_share: float = 0.75
+    # [F4] candidates with point_enc >= border_enc_exempt are
+    # exempt from the border-appearance rejection (enclosure-deep
+    # torso points must not be vetoed when the subject touches
+    # the frame border; >= 2.0 disables the exemption = legacy).
+    border_enc_exempt: float = 0.65
 ```
 
-### `figure/figure.py:2019-2175` — class `TemporalFigurePersistence`
+### `figure/figure.py:2381-2537` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:
@@ -2183,7 +2214,7 @@ class TemporalFigurePersistence:
         return True
 ```
 
-### `figure/figure.py:350-395` — def `border_appearance_modes`
+### `figure/figure.py:489-534` — def `border_appearance_modes`
 
 ```python
 def border_appearance_modes(lab_img, shape, cfg=None):

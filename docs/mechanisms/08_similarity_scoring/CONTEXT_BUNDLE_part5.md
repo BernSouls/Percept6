@@ -1265,7 +1265,7 @@ OOF_MAX_RECORDS_PER_FOLD = 20000
 # ------------------------------------------------------------------ io
 ```
 
-### caller `scripts/build_atoms_fit.py:905-933` (references `fit_evidence`)
+### caller `scripts/build_atoms_fit.py:1000-1028` (references `fit_evidence`)
 
 ```python
 
@@ -1299,7 +1299,7 @@ def _fit_variant_curve(form, d_pos, o_pos, d_neg, o_neg, xf):
                 form, FA.RELATION_RAW)
 ```
 
-### caller `scripts/build_atoms_fit.py:977-1005` (references `SCHEMA`)
+### caller `scripts/build_atoms_fit.py:1072-1100` (references `SCHEMA`)
 
 ```python
                     if _s22 is not None:
@@ -2371,16 +2371,16 @@ def fit_profile(fit_views: dict,
         min_support=3, mode=VS.ACTIVE_VSIM_MODE)
 ```
 
-### caller `learned_atoms/constellations.py:215-243` (references `fit_combo_weights`)
+### caller `learned_atoms/constellations.py:228-256` (references `fit_combo_weights`)
 
 ```python
-    if not vertex_scores:
-        return 0.0
-    pen = 0.0
-    for x, y in zip(ca.side_lens, cb.side_lens):
         if x > 0 and y > 0:
             pen += abs(math.log(x / y))
-    return float(sum(float(v) for v in vertex_scores)
+    # [Audit fix] slot-aligned scores: missing vertices (None)
+    # count as -1.0 LLR evidence instead of being dropped.
+    present = [float(v) for v in vertex_scores if v is not None]
+    missing = len(vertex_scores) - len(present)
+    return float((sum(present) - 1.0 * missing)
                  / len(vertex_scores) - pen)
 
 

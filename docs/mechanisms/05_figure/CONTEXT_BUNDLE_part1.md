@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
+HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
 - `figure/__init__.py` (0 lines)
-- `figure/figure.py` (2255 lines)
+- `figure/figure.py` (2617 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -32,11 +32,16 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 18: `caller:scripts/eval_figure_iou.py:15`
 - block 19: `caller:scripts/eval_figure_iou.py:53`
 - block 20: `caller:scripts/eval_figure_iou.py:108`
-- block 21: `caller:scripts/make_traces_z95.py:28`
-- block 22: `caller:scripts/make_traces_z95.py:214`
-- block 23: `caller:scripts/make_xray_z8b.py:296`
-- block 24: `caller:scripts/make_xray_z8b.py:330`
-- block 25: `__PINS__`
+- block 21: `caller:scripts/f1_probe.py:1`
+- block 22: `caller:scripts/f1_probe.py:19`
+- block 23: `caller:scripts/f1_probe.py:61`
+- block 24: `caller:scripts/f3_ablate.py:1`
+- block 25: `caller:scripts/f3_ablate.py:19`
+- block 26: `caller:scripts/make_traces_z95.py:28`
+- block 27: `caller:scripts/make_traces_z95.py:214`
+- block 28: `caller:scripts/make_xray_z8b.py:296`
+- block 29: `caller:scripts/make_xray_z8b.py:330`
+- block 30: `__PINS__`
 
 ### `figure/__init__.py:1-0`
 

@@ -1599,6 +1599,43 @@ class MemoryAttention:
         return cand.anchors[ps.cand_idx[sel]], pair_cos[sel]
 ```
 
+### `attention_memory/provisional_seeds.py:27-58` — def `provisional_pop_is_flood`
+
+```python
+def provisional_pop_is_flood(mask, kept_pts, link_radius):
+    """(is_flood, info) for a provisional-source grown mask.
+
+    Flood signature: the grown region covers a large frame
+    fraction while the kept seed points support only a small part
+    of it (seeds clustered on enclosed background; growth leaked
+    through stripped exterior walls).  ``info`` carries the
+    measured maskfrac + seed-coverage for seed_info reporting.
+    """
+    m = np.asarray(mask, bool)
+    h, w = m.shape
+    frac = float(m.mean()) if m.size else 0.0
+    info = {"mask_frac": frac, "seed_cov": None}
+    if frac <= PROVISIONAL_SPARSE_FRAC:
+        return False, info
+    cov = 0.0
+    pts = np.asarray(kept_pts, float) if kept_pts is not None \
+        else np.zeros((0, 2))
+    if len(pts):
+        from scipy.ndimage import binary_dilation
+        sm = np.zeros((h, w), bool)
+        xi = np.clip(np.round(pts[:, 0]).astype(int), 0, w - 1)
+        yi = np.clip(np.round(pts[:, 1]).astype(int), 0, h - 1)
+        sm[yi, xi] = True
+        dil = binary_dilation(
+            sm, iterations=max(1, int(round(float(link_radius)))))
+        cov = float((m & dil).sum()) / max(int(m.sum()), 1)
+    info["seed_cov"] = cov
+    flood = bool(frac > PROVISIONAL_MASK_FRAC_MAX
+                 or (frac > PROVISIONAL_SPARSE_FRAC
+                     and cov < PROVISIONAL_SPARSE_COV_MAX))
+    return flood, info
+```
+
 ### `channels_placemap/continuity.py:349-999` — def `build_channel_geometries`
 
 ```python

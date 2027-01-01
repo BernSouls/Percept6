@@ -1,16 +1,16 @@
 # CONTEXT BUNDLE — 11_learned_atoms
 
-HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
+HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
 - `learned_atoms/__init__.py` (11 lines)
-- `learned_atoms/constellations.py` (271 lines)
+- `learned_atoms/constellations.py` (284 lines)
 - `learned_atoms/detector.py` (165 lines)
 - `learned_atoms/fit_artifacts.py` (666 lines)
-- `learned_atoms/kinds.py` (221 lines)
-- `learned_atoms/linking.py` (249 lines)
-- `learned_atoms/metric.py` (347 lines)
+- `learned_atoms/kinds.py` (247 lines)
+- `learned_atoms/linking.py` (264 lines)
+- `learned_atoms/metric.py` (352 lines)
 - `learned_atoms/model.py` (522 lines)
 - `learned_atoms/parts.py` (220 lines)
 - `learned_atoms/tracks.py` (1050 lines)
@@ -83,7 +83,7 @@ __all__ = ["learned_atoms"]
 
 ```
 
-### `learned_atoms/constellations.py:1-271`
+### `learned_atoms/constellations.py:1-284`
 
 ```python
 """Percept6 Learned Atoms - constellations (Arm D) (Part 5, Stage 3).
@@ -125,16 +125,21 @@ NN_DEFAULT = 6
 TOPK_DEFAULT = 3
 
 
-def _vertex_coarse_key(rec, form: str = "SURFACE") -> int:
+def _vertex_coarse_key(rec, form: str = "SURFACE",
+                       top_k: int = TOPK_DEFAULT) -> Tuple[int, ...]:
+    """Per-vertex coarse key: the record's top-`top_k` coarse ids
+    for `form` (audit fix: top_k was validated but unused; the
+    coarse key now carries all top_k ids per vertex, flattened by
+    the caller).  Falls back to the defining signature."""
     ids = rec.top_k_coarse_ids.get(form, ()) if rec.top_k_coarse_ids else ()
     if ids:
-        return int(ids[0])
+        return tuple(int(x) for x in ids[: int(top_k)])
     if rec.defining_sig:
         try:
-            return int(rec.defining_sig[FA.FORMS.index(form)])
+            return (int(rec.defining_sig[FA.FORMS.index(form)]),)
         except (ValueError, IndexError):
-            return -1
-    return -1
+            return (-1,)
+    return (-1,)
 
 
 @dataclass(frozen=True)
@@ -252,7 +257,9 @@ def build_constellations(records: Sequence, *, nn: int = NN_DEFAULT,
             frame=int(anchor.frame), anchor_key=LI.record_key(anchor),
             member_keys=tuple(LI.record_key(m) for m in members),
             vertex_keys=tuple(LI.record_key(v) for v in verts),
-            coarse_key=tuple(_vertex_coarse_key(v, form) for v in verts),
+            coarse_key=tuple(
+                kid for v in verts
+                for kid in _vertex_coarse_key(v, form, top_k)),
             side_lens=tuple(float(x) for x in sides),
             area_norm=float(area_norm), turn=float(turn),
             axis_rel=axis_rel, form=form))
@@ -287,6 +294,8 @@ def match_constellations(consts_a: Sequence[Constellation],
     pairs = []
     for ca in consts_a:
         for cb in by_key.get(tuple(ca.coarse_key), ()):
+            if ca.form != cb.form:
+                continue  # [Audit fix] forms must agree to match
             if ca.turn != cb.turn and ca.area_norm >= AREA_NORM_MIN \
                     and cb.area_norm >= AREA_NORM_MIN:
                 continue  # chirality mismatch on well-formed triangles
@@ -306,7 +315,11 @@ def constellation_llr(ca: Constellation, cb: Constellation,
     for x, y in zip(ca.side_lens, cb.side_lens):
         if x > 0 and y > 0:
             pen += abs(math.log(x / y))
-    return float(sum(float(v) for v in vertex_scores)
+    # [Audit fix] slot-aligned scores: missing vertices (None)
+    # count as -1.0 LLR evidence instead of being dropped.
+    present = [float(v) for v in vertex_scores if v is not None]
+    missing = len(vertex_scores) - len(present)
+    return float((sum(present) - 1.0 * missing)
                  / len(vertex_scores) - pen)
 
 
@@ -884,7 +897,7 @@ def fit_blend_form_curve(form: str, d_pos: Sequence[Optional[float]],
     if len(d_pos) != len(objs_pos) or len(d_neg) != len(objs_neg):
         raise ValueError(
             "distances/objs length mismatch for %s: pos %d/%d neg %d/%d"
-            % (form, len(d_pos), len(objs_pos), len(d_neg), len(o_neg)))
+            % (form, len(d_pos), len(objs_pos), len(d_neg), len(objs_neg)))
     t = float(temperature)
     if not (math.isfinite(t) and t > 0.0):
         raise ValueError("temperature must be finite > 0, got %r" % (t,))
@@ -1203,7 +1216,7 @@ class AtomsFit:
 
 ```
 
-### `learned_atoms/kinds.py:1-221`
+### `learned_atoms/kinds.py:1-247`
 
 ```python
 """Percept6 Learned Atoms - dev-gated kinds (Part 5, Stage 3).
@@ -1292,6 +1305,12 @@ class Kind:
                    dict_version=DICT_VERSION)
 
 
+def _record_key_of(r) -> str:
+    """Record key for validation records (AtomRecord-shaped)."""
+    from learned_atoms.linking import record_key as _rk
+    return _rk(r)
+
+
 def _noncarried_counts(records: Sequence) -> Tuple[int, int]:
     """(distinct non-carried views, distinct non-carried tracks)."""
     views = set()
@@ -1374,11 +1393,31 @@ class KindManager:
         snapshot = (tuple(ka.member_keys), tuple(kb.member_keys),
                     ka.status, kb.status, ka.use_count, kb.use_count,
                     ka.self_disc, kb.self_disc)
-        base_score = float(score_fn(self._records_of(ka)))
+        # [Audit fix] discovery/validation separation: both scores
+        # are computed on the VALIDATION records restricted to the
+        # kind(s) under test -- records outside validation_records
+        # (discovery pool) never influence the merge decision.
+        def _val_for(keys):
+            kset = set(keys)
+            out = []
+            for r in validation_records:
+                try:
+                    rk = _record_key_of(r)
+                except Exception:
+                    continue
+                if rk in kset:
+                    out.append(r)
+            return out
+
+        _val_a = _val_for(ka.member_keys)
+        _val_merged = _val_for(tuple(dict.fromkeys(
+            ka.member_keys + kb.member_keys)))
+        if not _val_a and not _val_merged:
+            return False
+        base_score = float(score_fn(_val_a))
         merged_keys = tuple(dict.fromkeys(ka.member_keys + kb.member_keys))
         ka.member_keys = merged_keys
-        merged_score = float(score_fn(
-            [self._records[k] for k in merged_keys if k in self._records]))
+        merged_score = float(score_fn(_val_merged))
         if merged_score > base_score:
             # absorb b into a (b stays as an empty retired alias)
             ka.use_count = int(snapshot[4]) + int(snapshot[5])
@@ -1430,7 +1469,7 @@ class KindManager:
 
 ```
 
-### `learned_atoms/linking.py:1-249`
+### `learned_atoms/linking.py:1-264`
 
 ```python
 """Percept6 Learned Atoms - reversible linking (Part 5, spec v11.0 Stage 3).
@@ -1539,9 +1578,24 @@ class LinkStore:
             return None
         for k in a_keys + b_keys:
             self.add_record_key(k)
-        good = tuple(p for p in pairs
-                     if float(p.score) >= self.min_score
-                     and p.a_key != p.b_key)
+        # [Audit fix] dedupe (a_key, b_key) pairs and require the
+        # pair endpoints to lie on their respective proposed sides:
+        # repeated copies of one match must not satisfy
+        # min_matches, and off-side pairs must not count.
+        _aset, _bset = set(a_keys), set(b_keys)
+        _seen = set()
+        _good = []
+        for p in pairs:
+            if float(p.score) < self.min_score or p.a_key == p.b_key:
+                continue
+            if p.a_key not in _aset or p.b_key not in _bset:
+                continue
+            _k = (p.a_key, p.b_key)
+            if _k in _seen:
+                continue
+            _seen.add(_k)
+            _good.append(p)
+        good = tuple(_good)
         if len(good) < self.min_matches:
             return None
         ga = self.group_of(a_keys[0])
@@ -1685,7 +1739,7 @@ class LinkStore:
 
 ```
 
-### `learned_atoms/metric.py:1-347`
+### `learned_atoms/metric.py:1-352`
 
 ```python
 """Percept6 Learned Atoms - masked mixture metric (Part 3, spec v11.0).
@@ -1820,7 +1874,12 @@ def _sigma(V: Tuple[int, ...], g: np.ndarray, alpha: float,
            q_fine: Mapping[int, float], q_coarse: Mapping[int, float]
            ) -> np.ndarray:
     idx = list(V)
-    sigma = (1.0 - alpha) * g[idx]
+    # [Audit fix] the (1-alpha) shrink applies only to the share
+    # of alpha backed by actual overlap evidence: with zero
+    # overlap (e.g. alpha_override > 0 on an empty-overlap pair)
+    # shrinking g artificially reduces background variance.
+    _eff = (float(a_f) if q_fine else 0.0) + (float(a_c) if q_coarse else 0.0)
+    sigma = (1.0 - _eff) * g[idx]
     if vocab is not None and a_f > 0.0 and q_fine:
         acc = np.zeros(len(idx))
         for aid, q in q_fine.items():

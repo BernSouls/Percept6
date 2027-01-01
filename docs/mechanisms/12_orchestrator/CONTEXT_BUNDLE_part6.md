@@ -1,4 +1,270 @@
-### `figure/figure.py:2019-2175` — class `TemporalFigurePersistence`
+### `enclosure/enclosure.py:315-369` — def `_enclosure_map`
+
+```python
+def _enclosure_map(arr: np.ndarray, is_colour: bool,
+                   layers: BoundaryLayers,
+                   texture_ridge: bool = True) -> Tuple[np.ndarray, np.ndarray]:
+    """Dense enclosure from a *normalised* composed barrier (HxW
+    retained — never collapsed to a scalar here; see
+    :func:`_diffuse_enclosure` for why the diffusion is driven
+    directly).  Returns (interior [0,1], signed [-1,1]).
+
+    Barrier = max(luminance edge, chroma edge), each normalised to
+    [0,1] against the frame's own noise floor + p90 scale:
+    ``_edge_magnitude(lum)`` for luminance, and — colour frames —
+    ``_normalise_magnitude`` over the *pre-dilation* ``act_col`` map
+    (``layers.colour_pre``; pooled ``layers.colour`` only as a
+    pre-Z7d fallback).  The Z7c version fed the pooled act_col map
+    clipped to [0,1], bypassing all normalisation: cost flooded and
+    the enclosure clipped to 1.0 across ~95% of real frames.
+    Greyscale frames have no chroma barrier: luminance edge only."""
+    if is_colour:
+        pl = planes_from_rgb(arr, linear_chroma=True)
+        if pl is not None and "lum" in pl:
+            lum = np.asarray(pl["lum"], float)
+        else:
+            # [p6ext audit] fallback: reduce RGB to 2D luminance
+            # (_edge_magnitude takes 2D) and scale by dtype BEFORE
+            # dividing -- unconditional /255 crushed [0, 1] floats.
+            _fb = np.asarray(arr, float)
+            if _fb.ndim == 3:
+                _fb = _fb.mean(axis=-1)
+            if np.asarray(arr).dtype == np.uint8 or \
+                    (_fb.size and float(_fb.max()) > 1.5):
+                _fb = _fb / 255.0
+            lum = _fb
+        lum = np.asarray(lum, float)
+        edge = _edge_magnitude(lum)
+        act = getattr(layers, "colour_pre", None)
+        if act is None:
+            act = layers.colour  # pre-Z7d layers: pooled fallback
+        if act is not None:
+            e_col = _normalise_magnitude(np.asarray(act, float))
+            edge = np.maximum(edge, e_col)
+    else:
+        lum = np.asarray(arr, float)
+        if np.asarray(arr).dtype == np.uint8 or \
+                (lum.size and float(lum.max()) > 1.5):
+            lum = lum / 255.0
+        edge = _edge_magnitude(lum)
+    if texture_ridge:
+        # [Build Z8b L6a] ridge-gated texture barrier augmentation.
+        # Explicit flag: callers can compute/inspect raw (False) and
+        # augmented (True) enclosures independently; raw layers are
+        # never mutated.  NEVER raw texture/lstd into the barrier.
+        edge = np.maximum(edge, _texture_ridge(arr, layers))
+    interior = _diffuse_enclosure(arr.shape[:2], np.clip(edge, 0.0, 1.0))
+    signed = (2.0 * interior - 1.0).astype(np.float32)
+    return interior, signed
+```
+
+### `figure/figure.py:118-250` — class `FigureConfig`
+
+```python
+class FigureConfig:
+    """All thresholds of F.
+
+    ``colour_gate``: Lab distance from the running region prototype a
+    frontier pixel may have and still join (22 Lab units ~ a clearly
+    different surface; measured fur-vs-seed spreads are <10).
+    ``texture_gate``: allowance, in L* units, on |local-std(pixel) -
+    local region mean local-std| (default 3.0; measured: within-fur
+    deviation from local mean p90 ≈ 2, flat-vs-noisy material step
+    ≈ 8 — see growth comment).
+    ``close_radius``: morphological closing radius (px) bridging
+    narrow rejected channels in the surround before hole-filling
+    (interior stripe completion).
+    ``texture_window``: neighbourhood size (px) of the local texture
+    reference.
+    ``parallax_hard``: parallax evidence at/above which a pixel is a
+    hard depth edge that growth never crosses.
+    ``strength_norm``: B.strength value treated as full weight in
+    the REPORTING barrier map.
+    ``ownership_weights``: per-cue weights of the border-ownership
+    gain fusion (enclosure / consistency / parallax depth order).
+    ``step_l_gate`` / ``shade_l_gate`` [Build Z7f audit revision]:
+    the shading admission pair.  ``step_l_gate`` bounds the L* step
+    between the candidate and the MEAN of its admitted 3x3
+    neighbours [Build Z7g: the Z7f all-neighbours ``&=`` test let
+    one speckle fur pixel veto every valid neighbour; the mean
+    keeps the step seal while diluting single-pixel outliers]
+    (~15 L*; chroma neighbours are bounded by ``colour_gate``)
+    -- a sharp material step seals at the first pixel while a
+    gradual ramp walks.  ``shade_l_gate`` bounds cumulative
+    |L* - L*_seed| (~35; never > 100), and [Build Z7g] cumulative
+    chroma drift from the seed prototype is bounded by the same
+    ``colour_gate``: a shading walk may traverse L* but never
+    walks hue onto another material.  There is deliberately NO
+    global luminance down-weight: the audit showed loosening all
+    L* steps everywhere also loosens them at object boundaries.
+    ``texture_coh_hi`` / ``texture_coh_min`` [Build Z7f audit
+    revision]: the energy-gated ridge block.  A frontier pixel with
+    coherence > ``texture_coh_hi`` AND trace above the interior
+    noise floor is blocked when its orientation is incoherent with
+    the admitted interior neighbourhood (double-angle resultant <
+    ``texture_coh_min``).  Dominant-angle matching is absent by
+    design.  ``texture_window`` neighbourhoods are read at TWO
+    scales for local std (3x3 fine, 9x9 coarse), both gated by
+    ``texture_gate``.
+    """
+    colour_gate: float = 22.0
+    texture_gate: float = 3.0
+    # [Phase B/Addendum-4] disputed-admission third witness: when
+    # the colour claim passes but the texture claim fails on a
+    # frontier pixel [G1/CF-1: texture-only disagreement no longer
+    # reaches the witness], the pixel is admitted only if
+    # the enclosure wall measurement at the pixel says it sits on
+    # the same side as the agreed core (enclosure >= this gate).
+    # Both-pass admits as before; both-fail rejects.  texture_gate
+    # itself is NOT loosened (measured cat3 floor flood at wider
+    # gates).
+    dispute_enc_min: float = 0.65
+    # [Phase B/Addendum-4 fix] disputed chains are depth-capped:
+    # a disputed pixel's chain depth (disputed-only rings from the
+    # nearest both-claims-pass pixel) must stay <= this many px.
+    # Measured necessities on cat1: the enclosure field saturates
+    # (frac>=0.5 almost everywhere) and typed walls also line the
+    # object's own outline, so neither alone arbitrates -- but
+    # paw/head recoveries sit within a few px of the agreed core
+    # while the t40 sofa flood chained tens of px of disputed-only
+    # admissions.  Depth bounds the chain; hole-fill still closes
+    # interiors beyond the admitted rim.  Calibrated on traces:
+    # offline sweep favoured depth5+enc0.8 but that starved the
+    # persist chain at t51; shipped depth7 + enc>=0.65 (cat1 mean
+    # IoU 0.474->0.541, t40 FN 2715->1021; cat3 t50 IoU 0.233->0.448
+    # with FP DOWN 8119->6082, hind leg recovered).
+    dispute_max_depth: float = 7.0
+    # [F3] growth-loop upgrades (each toggle off restores its
+    # legacy behaviour exactly; see tests/test_f3_growth.py):
+    # proto_eroded: running colour prototype from the eroded
+    # interior reference (excl. disputed + shadow band) once the
+    # interior exists, not the full admitted region incl. rind.
+    proto_eroded: bool = True
+    # depth_nb_4conn: disputed chain depth propagates over
+    # 4-connected adjacency (the frontier kernel), not 8-connected.
+    depth_nb_4conn: bool = True
+    # depth_reset_grounded: both-claims-pass depth reset to 0 only
+    # when 4-adjacent to the grounded (depth-0) core.
+    depth_reset_grounded: bool = True
+    # dispute_border_cap: the enc==0.5 border-abstain witness is
+    # depth-capped (px from the both-pass core); enc>=0.65 keeps
+    # dispute_max_depth.  Legacy == dispute_max_depth.
+    dispute_border_cap: float = 2.0
+    # dispute_wall_gate: disputed-only admissions blocked on
+    # strong un-shadowed (MULTI|TEXTURE_ONLY) walls in the
+    # contested enclosure band (enc<0.85; deep-interior px are
+    # exempt -- see the F3.4 refinement note in the growth loop);
+    # both-pass admissions are never gated.
+    dispute_wall_gate: bool = True
+    # [F4/S7] the enc>0.85 parallax waiver fires only inside
+    # enclosure pockets seed-connected to the verified seeds
+    # (legacy False: any enc>0.85 frontier px waives).
+    par_waive_connected: bool = True
+    step_l_gate: float = 15.0
+    shade_l_gate: float = 35.0
+    texture_coh_hi: float = 0.75
+    texture_coh_min: float = 0.35
+    texture_window: int = 7
+    close_radius: int = 2
+    parallax_hard: float = 0.8
+    parallax_report_weight: float = 0.5
+    min_seed_pixels: int = 5
+    soft_sigma: float = 1.0         # prob-edge softening (px)
+    strength_norm: float = 2.0
+    # [Build Z8b Phase 2A] specialist gates (measure-first; see
+    # docs/verification/xray_z8b/findings.md probe tables).
+    # [Part 4] L5a DELETED: the 3-band DoG spectrum gate (parked
+    # since the Step-1 unwind, then verified negative -- step bleed
+    # collapsed cat3 recall to 0.000) plus its stacked abstention
+    # heuristics are gone, not parked.
+    # [Build Z9.5 F9] floor 0.8 -> 0.5: on TEXTURED subjects the
+    # consensus likelihood at the crossing pixel measures 0.5-0.7
+    # (its Part-2 uniformity term is depressed by texture
+    # variance), so the 0.8 floor sealed every textured cast
+    # shadow while clean flat scenes read 0.985+.  The allowance
+    # stays layered: |du| stability + chroma ratio bounds +
+    # seed drift still gate every crossing pixel, and material
+    # steps (shadow ~0, chromaticity fails consensus Part 1)
+    # stay sealed -- pinned by test.
+    shadow_step_shadow_min: float = 0.5   # L4: cast-shadow step allowance, shadow-likelihood floor
+    shadow_step_du_max: float = 0.12      # L4: unit-chroma-direction stability for the step allowance
+    shade_dir_du_max: float = 0.25        # L4: hue-direction match to seed for drift widening
+    shade_dir_cmin: float = 5.0           # L4: chroma-magnitude floor for direction witnesses
+    # [Part 4] enc_texture_ridge removed: texture-ridge augmentation
+    # is the sole enclosure path (was runner opt-in True).
+    ownership_weights: Tuple[Tuple[str, float], ...] = (
+        ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
+```
+
+### `figure/figure.py:424-486` — class `SeedFilterConfig`
+
+```python
+class SeedFilterConfig:
+    """Knobs of the verified-seed core filter (see
+    :func:`filter_seed_points`).  ``app_cos_min``: minimum per-pair
+    multi-cue descriptor cosine vs the matched bank anchor.
+    ``lab_gate``: Lab distance to the belief prototype a candidate
+    may have (same units family as FigureConfig.colour_gate, wider
+    because a single place sample is noisier than the region median
+    it is compared against).  ``link_radius``: single-linkage
+    clustering radius (px) for spatial coherence — callers pass the
+    place web's support radius (the same scale memory matching
+    uses for pairing; adjacent places sit ~one support radius
+    apart).  ``core_frac_min``: fraction of a cluster's points that
+    must fall inside the warped belief mask for the cluster to count
+    as core.  ``dominance_min``: cold-start (no belief)
+    largest-cluster share of survivors (strict).  ``border_frac``:
+    frame-border strip (fraction of W/H) rejected when enough
+    interior candidates remain (runner Z5 precedent).
+    ``min_cluster_points``/``min_kept_points``: abstention floors —
+    3 points ≈ 39 seed pixels at the default disc radius, above
+    build_figure's own 5-pixel floor with margin for one bad point.
+    ``enc_min``: minimum enclosure value at a seed point
+    (enclosure-supported interior evidence; calibrated on cat1/cat5
+    candidate distributions — legitimate kept points measure
+    >= 0.33, border/background junk <= 0.12 — cat3 was NOT used).
+    ``cold_reacq_cos`` / ``cold_reacq_frac`` [Build Z7g]: a cluster
+    OUTSIDE the warped belief mask may still re-acquire when it is
+    a verified COLD foreground cluster (see
+    :func:`filter_seed_points` step 5)."""
+    app_cos_min: float = 0.45
+    enc_min: float = 0.30
+    lab_gate: float = 34.0
+    link_radius: float = 28.0
+    core_frac_min: float = 0.5
+    dominance_min: float = 0.5
+    border_frac: float = 0.02
+    min_cluster_points: int = 3
+    min_kept_points: int = 3
+    cold_reacq_cos: float = 0.65
+    cold_reacq_frac: float = 0.80
+    # [Build Z8a.1 #6] frame-border "not figure" APPEARANCE witness:
+    # the caller summarises the frame-border strip as dominant
+    # appearance MODES (greedy cover, each >= border_mode_min_share
+    # of strip pixels, medians in Lab).  Candidates within
+    # ``border_app_gate`` of any mode match the border background.
+    # A single median + dispersion was measured WRONG for this
+    # (cat1/cat5 borders are multi-surface: dispersion 17-30 yet
+    # uniformly background except a small subject touch), hence
+    # modes.  Abstentions: no modes -> absent; one mode covering
+    # >= border_fill_share (0.75: dominance, not plurality) of the
+    # strip AND matching >= that share of survivors -> the subject
+    # likely fills the frame, abstain.  [Measured on cat1 t53: top
+    # share 0.51 with a background-majority candidate pool tripped
+    # a 0.5 threshold and blocked a correct application; true
+    # fills-frame borders are >=0.75 one appearance, and the
+    # min_cluster_points fallback below is the second guard.]
+    border_app_gate: float = 18.0
+    border_mode_min_share: float = 0.15
+    border_fill_share: float = 0.75
+    # [F4] candidates with point_enc >= border_enc_exempt are
+    # exempt from the border-appearance rejection (enclosure-deep
+    # torso points must not be vetoed when the subject touches
+    # the frame border; >= 2.0 disables the exemption = legacy).
+    border_enc_exempt: float = 0.65
+```
+
+### `figure/figure.py:2381-2537` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:
@@ -160,7 +426,7 @@ class TemporalFigurePersistence:
         return True
 ```
 
-### `figure/figure.py:808-860` — def `_fuse_gain`
+### `figure/figure.py:970-1022` — def `_fuse_gain`
 
 ```python
 def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
@@ -218,7 +484,19 @@ def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
     return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
 ```
 
-### `figure/figure.py:350-395` — def `border_appearance_modes`
+### `figure/figure.py:414-420` — def `belief_present`
+
+```python
+def belief_present(persist_active: bool, warped: Optional[np.ndarray]) -> bool:
+    """[F4/S3] a warped belief gates the seed filter only when
+    persistence is active AND the warped mask is non-empty; an
+    empty warp is belief-ABSENT (coldstart flood gate applies),
+    never a gating belief."""
+    return bool(persist_active and warped is not None
+                and bool(np.asarray(warped).any()))
+```
+
+### `figure/figure.py:489-534` — def `border_appearance_modes`
 
 ```python
 def border_appearance_modes(lab_img, shape, cfg=None):
@@ -269,7 +547,7 @@ def border_appearance_modes(lab_img, shape, cfg=None):
     return modes or None
 ```
 
-### `figure/figure.py:900-1914` — def `build_figure`
+### `figure/figure.py:1062-2276` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -280,7 +558,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                  seed_info: Optional[Dict[str, object]] = None,
                  enclosure: Optional[np.ndarray] = None,
                  parallax_eroded_mask: Optional[np.ndarray] = None,
-                 parallax_corroborated: Optional[np.ndarray] = None
+                 parallax_corroborated: Optional[np.ndarray] = None,
+                 debug_out: Optional[Dict[str, object]] = None
                  ) -> FigureRegion:
     """Grow the figure region F from verified seeds.
 
@@ -297,6 +576,10 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     (after validation) instead of recomputing -- the runner passes
     the map it already diffused this frame [Build Z7h].  None
     computes it internally.
+    ``debug_out``: [F1] optional diagnostics sink - when a dict is
+    passed it is populated (post-growth) with read-only attribution
+    counters and field copies for telemetry probes.  Purely
+    additive: behaviour with/without the hook is identical.
     """
     cfg = cfg or FigureConfig()
     if layers is None:
@@ -508,6 +791,27 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         if _par_corr.shape != shape:
             raise ValueError(
                 f"parallax_corroborated shape {_par_corr.shape} != {shape}")
+    # [F4/S7] seed-connected deep-enclosure mask for the waiver:
+    # only pockets connected (through enc>0.85) to the verified
+    # seeds count as inside; an unconnected enclosed pocket must
+    # not waive the parallax veto at its frontier.
+    # [Stage4 deep-exemption] computed whenever the connected
+    # waiver is configured (no longer requires a parallax-eroded
+    # mask): the disputed wall gate's deep-interior exemption
+    # reads the same seed-connected definition, so an unconnected
+    # enclosed pocket cannot exempt wall crossings into it even
+    # on parallax-absent frames.  Consumers gate on their own
+    # preconditions (waiver/strip still require _par_eroded).
+    _enc_deep_conn = None
+    if bool(getattr(cfg, 'par_waive_connected', False)) \
+            and enclosure is not None:
+        _deep = np.asarray(enclosure, float) > 0.85
+        if _deep.any() and seed_mask.any():
+            _cc_d, _nc_d = label(_deep)
+            _keep_d = np.unique(_cc_d[seed_mask])
+            _keep_d = _keep_d[_keep_d > 0]
+            _enc_deep_conn = np.isin(_cc_d, _keep_d) if _keep_d.size \
+                else np.zeros(shape, bool)
 
     # [Build Z7f audit revision] shading gate: NO global luminance
     # down-weight anywhere.  Admission requires ALL of:
@@ -619,6 +923,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     _rej_ridge_px = 0
     _dispute_colour_only_px = 0
     _dispute_texture_only_px = 0
+    #: [F1] read-only attribution counters (debug_out only; the
+    #: increments below never alter any gate/mask value).
+    _dbg = debug_out is not None
+    _dbg_co_enc65 = 0
+    _dbg_co_enc50 = 0
+    _dbg_par_waived85 = 0
+    _dbg_depth_resets = 0
+    _dbg_depth_resets_surrounded = 0
+    _dbg_disputed_strong_wall = 0
+    _dbg_near_dense = np.zeros(shape, bool) if _dbg else None
     # [Build Z9.5 F17] 4-connected (cross) morphology for the
     # growth frontier + closing: the old 3x3 ones kernel let the
     # frontier leak diagonally through corner-touching 1px
@@ -633,6 +947,11 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # ref_src, poisoning the orientation resultant.
     kernel = np.ones((3, 3), bool)
     _kernel_x = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], bool)
+    # [F3] neighbour offsets: _offs4 aligns depth propagation and
+    # the grounded-core test with the 4-connected frontier kernel.
+    _offs4 = ((-1, 0), (1, 0), (0, -1), (0, 1))
+    _offs8 = tuple((dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+                   if (dy, dx) != (0, 0))
     win = int(cfg.texture_window)
     # [Build Z7g perf] coordinate grids hoisted out of the ring
     # loop (Z7f rebuilt two full-frame mgrid arrays per ring).
@@ -653,6 +972,17 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # most one step per mask pixel -- e.g. a long thin winding
     # limb); the loop still breaks the moment the frontier is
     # empty or admits nothing.
+    # [F3] wall evidence hoisted out of the post-loop completion
+    # cap so the in-loop disputed wall gate reads the identical
+    # arrays (unsuppressed typing when exported).
+    _cause = np.asarray(layers.cause_raw
+                        if getattr(layers, 'cause_raw', None) is not None
+                        else layers.cause)
+    _strength_w = np.asarray(layers.strength_raw
+                             if getattr(layers, 'strength_raw', None) is not None
+                             else layers.strength, float)
+    _shadow = (np.zeros(shape, float) if layers.shadow is None
+               else np.asarray(layers.shadow, float))
     for _ in range(shape[0] * shape[1]):
         frontier = binary_dilation(region, structure=_kernel_x) & ~region
         if not frontier.any():
@@ -664,7 +994,24 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         #: references, _ref_nodisp below), so a disputed chain cannot
         #: recolour the reference and reclassify itself both-pass.
         #: Seed medians when fewer than 3 non-disputed pixels exist.
+        # [F3/S4] the erosion is hoisted above the prototype
+        # source so both read the same iteration-start region;
+        # values are unchanged wherever `interior` was consumed.
+        interior = binary_erosion(region, structure=kernel, iterations=2)
         _proto_src = region & (~_disp_mask)
+        if bool(getattr(cfg, 'proto_eroded', False)) and interior.any():
+            # Eroded interior reference (seeds included, disputed
+            # excluded) minus the shadow band: the frontier rind
+            # can no longer drag the running median onto the
+            # neighbouring material.  Layered fallback keeps the
+            # legacy source whenever exclusion would empty it.
+            _src_e = (interior | seed_mask) & (~_disp_mask)
+            _src_c = _src_e & (_shadow_map
+                               < float(cfg.shadow_step_shadow_min))
+            if int(_src_c.sum()) >= 3:
+                _proto_src = _src_c
+            elif int(_src_e.sum()) >= 3:
+                _proto_src = _src_e
         if int(_proto_src.sum()) >= 3:
             pl = float(np.median(lab_l[_proto_src]))
             pa = float(np.median(lab_a[_proto_src]))
@@ -706,6 +1053,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             & (np.abs(lab_l[_ys0, _xs0] - _sum_l / _den_nn) <= _step_l) \
             & (np.hypot(lab_a[_ys0, _xs0] - _sum_a / _den_nn,
                         lab_b[_ys0, _xs0] - _sum_b / _den_nn) <= _step_c)
+        if _dbg:
+            _dbg_near_dense[_ys0[_near_ok], _xs0[_near_ok]] = True
         # [Build Z8b L4] cast-shadow step allowance: a SHARP luminance
         # step may be crossed only when the shadow specialist flags
         # the candidate (shadow >= 0.8; synthetic linear-multiply
@@ -760,7 +1109,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         # Erosion is essential (see git history): referencing the
         # full region lets admitted ramp pixels drag the reference
         # across a material step.
-        interior = binary_erosion(region, structure=kernel, iterations=2)
+        # [F3/S4] `interior` was computed at iteration head (same
+        # region state); see the prototype-source block above.
         # [Build Z7f audit hygiene] the seed core belongs to the
         # reference from iteration 0.  Before the grown region is
         # large enough to have a two-pixel erosion, falling back to
@@ -885,10 +1235,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         #: pixels both-pass).
         _disputed = _colour_claim & (~_texture_claim)
         _nb_depth = np.full(len(ys), 10 ** 6, np.int64)
-        for _dy in (-1, 0, 1):
-            for _dx in (-1, 0, 1):
-                if _dy == 0 and _dx == 0:
-                    continue
+        for _dy, _dx in (_offs4 if bool(getattr(cfg, 'depth_nb_4conn', False))
+                         else _offs8):
                 _qy = np.clip(ys + _dy, 0, shape[0] - 1)
                 _qx = np.clip(xs + _dx, 0, shape[1] - 1)
                 _in = region[_qy, _qx]
@@ -906,8 +1254,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         # by the border band; chain depth from both-pass remains
         # the binding constraint.
         _enc_vals = enclosure[ys, xs]
+        # [F3/S1] the enc==0.5 border abstain waives the LEVEL
+        # only within dispute_border_cap px of the both-pass core;
+        # deeper border chains need real enclosure evidence.
+        # dispute_border_cap == dispute_max_depth restores legacy.
+        _border_ok = (_enc_vals == 0.5) & (
+            (_nb_depth + 1) <= int(getattr(cfg, 'dispute_border_cap',
+                                           cfg.dispute_max_depth)))
         _third_witness = ((_enc_vals >= float(cfg.dispute_enc_min))
-                          | (_enc_vals == 0.5)) \
+                          | _border_ok) \
             & ((_nb_depth + 1) <= int(cfg.dispute_max_depth))
         ok = (_colour_claim & _texture_claim) \
             | (_disputed & _third_witness)
@@ -1040,31 +1395,125 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 #: enc>0.85 the veto is unchanged (replay: cat3
                 #: mask/capture identical, white t30 capture
                 #: identical; synthetic ridge-seal fixture).
-                _par_inside = _par_eroded[ys, xs] | (_enc_vals > 0.85)
+                _enc_wv = (_enc_deep_conn[ys, xs]
+                           if _enc_deep_conn is not None
+                           else (_enc_vals > 0.85))
+                _par_inside = _par_eroded[ys, xs] | _enc_wv
                 _par_block = par_hard[ys, xs] & (
                     ~_par_inside | _par_corr[ys, xs]
                     | (~(_near_ok | _shadow_step)))
+                if _dbg:
+                    _dbg_par_waived85 += int((
+                        par_hard[ys, xs] & ok & (~_par_block)
+                        & _enc_wv
+                        & (~_par_corr[ys, xs])).sum())
                 _par_frontier_vetoes += int((_par_block & ok).sum())
                 ok = ok & (~_par_block)
             else:
                 _par_frontier_vetoes += int(
                     (par_hard[ys, xs] & ok).sum())
                 ok = ok & (~par_hard[ys, xs])
+        if bool(getattr(cfg, 'dispute_wall_gate', False)):
+            # [F3.4] disputed-only admissions never cross a strong
+            # un-shadowed typed wall (MULTI|TEXTURE_ONLY at full
+            # strength) -- colour-only agreement is not evidence
+            # the far side is the same surface.  Both-pass pixels
+            # (not _disputed) are deliberately untouched.
+            # [F3.4 refinement, measured] the literal gate
+            # (strength>=strength_norm alone) removed 18-32% of
+            # the white mask and ~50% of cat3's: 83-90% of white's
+            # legitimate disputed admissions sit on MULTI-strong
+            # pixels (subject texture is typed wall -- the
+            # Addendum-4 finding that typed walls line the
+            # object's own outline), strength p50 3.86 there.
+            # Enclosure separates where strength cannot: px at
+            # enc>=0.85 are deep-interior by the field's own
+            # boundary evidence (the H3b "inside" arbitration
+            # threshold) and are exempt; the gate fires in the
+            # contested witness band enc<0.85, which is where a
+            # chain actually crosses out of the subject.
+            # [Stage4 deep-exemption] the exemption reads the
+            # seed-connected deep mask (S7/N1 canonical "inside"),
+            # not raw enc>=0.85: an unconnected enclosed pocket is
+            # not interior evidence for THIS figure, so its strong
+            # typed walls gate disputed crossings like the
+            # contested band does.  Falls back to enc>0.85 when the
+            # connected mask is unavailable (legacy cfg / no
+            # enclosure), bit-identical to the previous term.
+            _deep_exempt = (_enc_deep_conn[ys, xs]
+                            if _enc_deep_conn is not None
+                            else (_enc_vals >= 0.85))
+            _wall_f = (np.isin(_cause[ys, xs],
+                               (CAUSE_MULTI, CAUSE_TEXTURE_ONLY))
+                       & (_strength_w[ys, xs]
+                          >= float(cfg.strength_norm))
+                       & (_shadow[ys, xs] < 0.5)
+                       & (~_deep_exempt))
+            ok = ok & ~(_disputed & _wall_f)
         if not ok.any():
             break
         _dispute_admitted_px += int((ok & _disputed).sum())
-        _dispute_colour_only_px += int(
-            (ok & _colour_claim & ~_texture_claim).sum())
+        _co_ok = ok & _colour_claim & ~_texture_claim
+        _dispute_colour_only_px += int(_co_ok.sum())
         _dispute_texture_only_px += int(
             (ok & ~_colour_claim & _texture_claim).sum())
+        if _dbg and _co_ok.any():
+            _dbg_co_enc65 += int((_co_ok & (_enc_vals >= 0.65)).sum())
+            _dbg_co_enc50 += int((_co_ok & (_enc_vals == 0.5)).sum())
+            # [F3] aligned with the wall-gate evidence (raw typing,
+            # strength>=strength_norm, shadow<0.5): now counts
+            # colour-only admissions that still cross a gated wall
+            # (both-pass pixels are not in _co_ok by construction).
+            _strong_dbg = (np.isin(_cause[ys[_co_ok], xs[_co_ok]],
+                                   (CAUSE_MULTI, CAUSE_TEXTURE_ONLY))
+                           & (_strength_w[ys[_co_ok], xs[_co_ok]]
+                              >= float(cfg.strength_norm))
+                           & (_shadow[ys[_co_ok], xs[_co_ok]] < 0.5))
+            _dbg_disputed_strong_wall += int(_strong_dbg.sum())
         #: [G1/CF-2] depth resets to 0 at both-claims-pass admissions
         #: (reconnection to the agreed core).  The reset is bounded
         #: by CF-1+CF-2: disputed pixels enter neither reference, so
         #: a both-pass re-root requires genuinely subject-like
         #: colour AND texture against clean references -- a leaked
         #: chain cannot manufacture its own both-pass pixels.
-        _new_depth = np.where(_colour_claim & _texture_claim, 0,
+        if bool(getattr(cfg, 'depth_reset_grounded', False)):
+            # [F3/S5b] grounded-core adjacency (4-connected): a
+            # both-pass pixel resets chain depth only when it
+            # touches the depth-0 core.  A both-pass pocket grown
+            # out of a disputed halo keeps its inherited depth
+            # label, so the chain beyond it stays budgeted --
+            # admission itself is unchanged.
+            _grounded = np.zeros(len(ys), bool)
+            for _dy, _dx in _offs4:
+                _gy = np.clip(ys + _dy, 0, shape[0] - 1)
+                _gx = np.clip(xs + _dx, 0, shape[1] - 1)
+                _grounded |= region[_gy, _gx] & (_disp_depth[_gy, _gx] == 0)
+            # [F3/S5b refinement, z95 F9 shadow scene] a
+            # shadow-bypass-witnessed both-pass pixel (consensus
+            # shadow + hue-direction + chroma-ratio all vetted)
+            # is itself grounded evidence: shadow-side pockets
+            # grow surrounded by disputed px and must re-root
+            # there (measured: depth-0-only grounding dropped
+            # the F9 textured-shadow coverage 0.909 -> 0.39).
+            _reset_ok = _grounded | _shadow_bypass
+        else:
+            _reset_ok = np.ones(len(ys), bool)
+        _new_depth = np.where(_colour_claim & _texture_claim & _reset_ok, 0,
                               _nb_depth + 1)
+        if _dbg:
+            _bp_ok = ok & _colour_claim & _texture_claim
+            _dbg_depth_resets += int(_bp_ok.sum())
+            if _bp_ok.any():
+                _rys, _rxs = ys[_bp_ok], xs[_bp_ok]
+                _surr = np.zeros(len(_rys), bool)
+                for _dy in (-1, 0, 1):
+                    for _dx in (-1, 0, 1):
+                        if _dy == 0 and _dx == 0:
+                            continue
+                        _surr |= _disp_mask[
+                            np.clip(_rys + _dy, 0, shape[0] - 1),
+                            np.clip(_rxs + _dx, 0, shape[1] - 1)]
+                _dbg_depth_resets_surrounded += int(_surr.sum())
         _disp_depth[ys[ok], xs[ok]] = _new_depth[ok].astype(np.int16)
         _dm = ok & _disputed
         if _dm.any():
@@ -1104,15 +1553,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # consensus exported it (periodic suppression is then free to
     # serve typing/display only -- it no longer demotes fur
     # MULTI-walls here; cf. the measured cat1 0.542 -> 0.340 flood).
-    _cause = np.asarray(layers.cause_raw
-                        if getattr(layers, 'cause_raw', None) is not None
-                        else layers.cause)
-    _strength_w = np.asarray(layers.strength_raw
-                             if getattr(layers, 'strength_raw', None) is not None
-                             else layers.strength, float)
-    _shadow = (np.zeros(shape, float) if layers.shadow is None
-               else np.asarray(layers.shadow, float))
-    _wall = ((np.isin(_cause, (CAUSE_MULTI, CAUSE_COLOUR_ONLY)))
+    # [F3] _cause/_strength_w/_shadow hoisted pre-loop (identical
+    # arrays; the completion wall cap below reads them unchanged).
+    # [Stage1/N1 audit] TEXTURE_ONLY joins MULTI/COLOUR_ONLY here:
+    # the in-loop disputed gate blocks strong TEXTURE_ONLY
+    # crossings, so the completion cap must not re-add strong
+    # texture-wall rinds the gate rejected (interior sealed
+    # stripes remain protected by the near-exterior geometry).
+    _wall = ((np.isin(_cause, (CAUSE_MULTI, CAUSE_COLOUR_ONLY,
+                                CAUSE_TEXTURE_ONLY)))
              & (_strength_w >= float(cfg.strength_norm))
              & (_shadow < 0.5)
              & (~region))
@@ -1177,7 +1626,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             #: had admitted them; synthetic hole-band px likewise).
             #: Corroborated depth edges still strip everywhere --
             #: the corroboration term is unchanged.
-            _par_inside_full = _par_eroded | (enclosure > 0.85)
+            # [Stage1/N1] SAME inside-definition as growth: under
+            # par_waive_connected the waiver reads the seed-connected
+            # deep-enclosure mask, so the strip must too -- an
+            # unconnected deep pocket's ridge must strip here even
+            # though raw enc > 0.85, or closing/fill re-admits what
+            # growth rejected.
+            _par_inside_full = _par_eroded | (
+                _enc_deep_conn if _enc_deep_conn is not None
+                else (enclosure > 0.85))
             filled = filled & (~(par_hard
                                  & (~_par_inside_full | _par_corr)))
         else:
@@ -1280,6 +1737,27 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     _si["fill_additions_px"] = int(_fill_add_px)
     _si["fill_rejected"] = bool(_fill_rejected)
     _si["par_stripped_px"] = int(_par_stripped_px)
+    if _dbg:
+        debug_out.update({
+            "dispute_colour_only_enc_ge_065": int(_dbg_co_enc65),
+            "dispute_colour_only_enc_eq_050": int(_dbg_co_enc50),
+            "par_waived_by_enc_gt_085": int(_dbg_par_waived85),
+            "depth_resets": int(_dbg_depth_resets),
+            "depth_resets_surrounded_by_disputed": int(
+                _dbg_depth_resets_surrounded),
+            "disputed_crossing_strong_wall": int(
+                _dbg_disputed_strong_wall),
+            "global_ok": np.asarray(global_ok, bool).copy(),
+            "near_ok": _dbg_near_dense.copy(),
+            "shade_dir_ok": np.asarray(_shade_dir_ok, bool).copy(),
+            "par_hard": (None if par_hard is None
+                         else np.asarray(par_hard, bool).copy()),
+            "disp_depth": np.asarray(_disp_depth).copy(),
+            "disp_mask": np.asarray(_disp_mask, bool).copy(),
+            "seed_mask": np.asarray(seed_mask, bool).copy(),
+            "region_pre_fill": np.asarray(region, bool).copy(),
+            "d_glob": np.asarray(d_glob, float).copy(),
+        })
     return FigureRegion(mask=mask, prob=prob, contour=contour,
                         abstain_reason=None, available=available,
                         contributions=contrib, seed_pixels=n_seed,
@@ -1289,7 +1767,34 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `figure/figure.py:1971-2015` — def `corroboration_ok`
+### `figure/figure.py:315-336` — def `clip_seed_stamp`
+
+```python
+def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
+                    wall_mask: Optional[np.ndarray]) -> np.ndarray:
+    """[F4/S6] boundary-aware radius-2 seed stamp: stamp pixels
+    lying on a hard wall (par_hard / strong typed wall, caller
+    composed) are clipped so iteration-0 growth cannot start
+    across the wall; the centre pixel of every kept point is
+    always preserved (kept points are filter-verified evidence,
+    e.g. H3b interior seeds on par_hard inside enclosure).
+    ``wall_mask=None`` is the identity (legacy stamp)."""
+    seeds = np.asarray(seeds_mask, bool)
+    if wall_mask is None:
+        return seeds.copy()
+    wall = np.asarray(wall_mask, bool)
+    if wall.shape != seeds.shape or not wall.any():
+        return seeds.copy()
+    out = seeds & ~wall
+    h, w = seeds.shape
+    for (x, y) in (kept_points if kept_points is not None else []):
+        xi, yi = int(round(float(x))), int(round(float(y)))
+        if 0 <= xi < w and 0 <= yi < h:
+            out[yi, xi] = True
+    return out
+```
+
+### `figure/figure.py:2333-2377` — def `corroboration_ok`
 
 ```python
 def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
@@ -1339,7 +1844,7 @@ def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
     return True
 ```
 
-### `figure/figure.py:398-731` — def `filter_seed_points`
+### `figure/figure.py:537-893` — def `filter_seed_points`
 
 ```python
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
@@ -1438,6 +1943,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                                "n_lab_bypass_cold": 0,
                                "equal_cluster_abstain": False,
                                "belief_mask_empty": False,
+                               "belief_lab_no_mask_ignored": False,
                                "reason": "ok"}
     if n == 0:
         info["reason"] = "empty_candidates"
@@ -1453,6 +1959,16 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             belief_mask = None
             belief_lab = None
             info["belief_mask_empty"] = True
+    # [Stage3 belief_lab audit] the step-4 Lab gate keys on
+    # belief_lab ALONE, so a lab handed over with NO belief mask
+    # (stale persist prototype after a failed/empty warp -- the
+    # runner contained this caller-side in Part I; eval trace mode
+    # leaked it) gated candidates with no belief at all, contradicting
+    # belief_present()/CF-11 semantics: no mask = no belief = no Lab
+    # gate.  Nullify here (defence in depth at the callee) and record.
+    if belief_mask is None and belief_lab is not None:
+        belief_lab = None
+        info["belief_lab_no_mask_ignored"] = True
     keep = np.ones(n, bool)
     if pair_cos is not None:
         pc = np.asarray(pair_cos, float).ravel()
@@ -1538,6 +2054,18 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             _matches = np.zeros(n, bool)
             for _d in _dists:
                 _matches |= _d <= _gate
+            # [F4] enclosure-deep candidates are exempt from the
+            # appearance rejection: torso points inside strong
+            # enclosure must not be vetoed because the subject
+            # touches the frame border and its colour became a
+            # border mode (cat3 audit: 90/111 candidates rejected
+            # at t15; border-strip chain px sit at enc~0.5 and
+            # stay rejected).  Threshold >= 2.0 = legacy.
+            _exempt_thr = float(getattr(cfg, "border_enc_exempt", 0.65))
+            if point_enc is not None and _exempt_thr < 2.0:
+                _pe = np.asarray(point_enc, float).ravel()
+                if _pe.shape == (n,):
+                    _matches = _matches & (_pe < _exempt_thr)
             _top = int(np.argmax([_sh for _ml, _sh in _modes]))
             _top_share = _modes[_top][1]
             _nsurv = max(int(keep.sum()), 1)
@@ -1676,448 +2204,4 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     info["seed_points"] = [[float(x), float(y)] for x, y in
                            out.astype(np.float64)]
     return out.astype(np.float64), info
-```
-
-### `figure/figure.py:2178-2255` — def `rasterize_depth_order`
-
-```python
-def rasterize_depth_order(cue, places, shape,
-                          support_radius: Optional[float] = None
-                          ) -> Optional[np.ndarray]:
-    """Rasterize a dorsal ordinal-depth ``CueResult`` onto a signed
-    [-1, 1] HxW map (+1 = near side of the ordinal edges).
-
-    Returns None whenever the cue abstains (unobservable ego sign,
-    inconsistent epipolar flow, too few static points, ...) -- the
-    caller then passes ``depth_order=None`` and F abstains on the
-    parallax cue honestly.  Place depths come from a weighted
-    least-squares solve over the ordinal edges (near > far by the
-    edge margin, weighted by edge confidence, weakly anchored at
-    0), normalised by max |depth|; the dense map is the
-    nearest-place (Voronoi) fill, lightly smoothed.  The result
-    modulates ownership gain only -- it never labels the figure
-    mask (``near != figure``)."""
-    if cue is None or not getattr(cue, "observable", False):
-        return None
-    edges = getattr(cue, "ordinal_edges", ()) or ()
-    plist = list(places) if places is not None else []
-    if len(plist) < 2 or not edges:
-        return None
-    idx = {}
-    anchors = []
-    for i, p in enumerate(plist):
-        pid = getattr(p, "place_id", None)
-        if pid is None:
-            return None
-        idx[pid] = i
-        anchors.append(tuple(map(float, p.anchor)))
-    rows, rhs = [], []  # [G6] weights list dropped: built, never read
-    for e in edges:
-        ni = idx.get(getattr(e, "near_id", None))
-        fi = idx.get(getattr(e, "far_id", None))
-        if ni is None or fi is None or ni == fi:
-            continue
-        conf = float(getattr(e, "confidence", 0.5) or 0.0)
-        margin = float(getattr(e, "margin", 0.0) or 0.0)
-        w = max(conf, 1e-3)
-        row = np.zeros(len(plist))
-        row[ni] = w
-        row[fi] = -w
-        rows.append(row)
-        rhs.append(w * margin)
-    if not rows:
-        return None
-    A = np.vstack(rows + [0.05 * np.eye(len(plist))])
-    b = np.array(rhs + [0.0] * len(plist))
-    try:
-        d, *_ = np.linalg.lstsq(A, b, rcond=None)
-    except np.linalg.LinAlgError:
-        return None
-    scale = float(np.abs(d).max()) if len(d) else 0.0
-    if not np.isfinite(scale) or scale <= 1e-12:
-        return None
-    d = d / scale
-    h, w = int(shape[0]), int(shape[1])
-    seed = np.ones((h, w), bool)
-    aval = np.zeros((h, w), float)
-    used = np.zeros((h, w), bool)
-    for (ax, ay), dv in zip(anchors, d):
-        xi = int(np.clip(round(ax), 0, w - 1))
-        yi = int(np.clip(round(ay), 0, h - 1))
-        if not used[yi, xi]:
-            seed[yi, xi] = False
-            aval[yi, xi] = dv
-            used[yi, xi] = True
-    # [Build Z7f audit fix] the guard is "no place landed in-frame"
-    # (nothing to rasterize), not "every pixel was landed on" --
-    # the latter wrongly nulled dense-but-valid depth maps.
-    if not used.any():
-        return None
-    _, inds = distance_transform_edt(seed, return_indices=True)
-    out = aval[tuple(inds)]
-    sigma = max(1.0, 0.35 * float(support_radius)) \
-        if support_radius else 2.0
-    out = gaussian_filter(out, sigma=sigma, mode="nearest")
-    return np.clip(out, -1.0, 1.0).astype(np.float32)
-```
-
-### `figure/figure.py:274-286` — def `seeds_from_points`
-
-```python
-def seeds_from_points(points: Sequence[Tuple[float, float]],
-                      shape: Tuple[int, int], radius: int = 2) -> np.ndarray:
-    """Rasterise (x, y) seed points into a bool mask of small discs."""
-    h, w = shape
-    mask = np.zeros((h, w), bool)
-    r = int(radius)
-    for (x, y) in points:
-        xi, yi = int(round(float(x))), int(round(float(y)))
-        for yy in range(max(0, yi - r), min(h, yi + r + 1)):
-            for xx in range(max(0, xi - r), min(w, xi + r + 1)):
-                if (xx - xi) ** 2 + (yy - yi) ** 2 <= r * r:
-                    mask[yy, xx] = True
-    return mask
-```
-
-### `fixed_features/keypoints.py:801-835` — def `as_detections`
-
-```python
-def as_detections(image: Any, t: int = 0, **kw: Any) -> Tuple[List[Any], Dict[Any, Tuple[float, float, float]]]:
-    """(detections, anchor -> position) for one image.
-
-    The position map is the part that makes the writer real: the binder looks a
-    node's position up by its anchor, so every keypoint hands it its own
-    sub-pixel (x, y) with z = 0.
-    """
-    from contracts.types import Detection
-    pts = detect(image, **kw)
-    dets: List[Any] = []
-    pos: Dict[Any, Tuple[float, float, float]] = {}
-    # [M38 / F6] z IS A SALIENCE, SO IT MUST BE ON ONE SCALE.  `z = p.resp` handed the binder a
-    # Harris response (order 1e-2), a LoG magnitude (order 1e1) and a gradient magnitude (order
-    # 1e-1) as if they were the same quantity: a blob outranked every corner by three orders of
-    # magnitude for no reason but its units.  Each kind is divided by its own maximum, so z is the
-    # detection's strength RELATIVE TO ITS OWN KIND and a cross-kind comparison is meaningful.
-    _zmax: Dict[str, float] = {}
-    for _p in pts:
-        _zmax[_p.kind] = max(_zmax.get(_p.kind, 0.0), abs(float(_p.resp)))
-    for i, p in enumerate(pts):
-        a = anchor_of(p, i)
-        pos[a] = (float(p.x), float(p.y), 0.0)
-        _m = _zmax.get(p.kind, 0.0)
-        _z = (abs(float(p.resp)) / _m) if _m > 0.0 else 0.0
-        d = Detection(k=LENS_OF_KIND.get(p.kind, "Keypoint"),
-                      source_layer=0, scale=0, sigma=signature_of(p),
-                      alpha=a, z=float(_z), t=int(t), rho=())
-        # The detection's own measured place, so the writer fix carries it even
-        # if the map lookup is bypassed by a caller.
-        object.__setattr__(d, "_place_pos", (float(p.x), float(p.y)))
-        # [L11] the anisotropy side-car (not identity: see
-        # core/types.py `_kp_aniso`), for opt-in anisotropic consumers.
-        object.__setattr__(d, "_kp_aniso", aniso_meta_of(p))
-        dets.append(d)
-    return dets, pos
-```
-
-### `fixed_features/local_difference.py:190-197` — class `DenseField`
-
-```python
-class DenseField:
-    """The field of one image: its nodes plus the maps they were read from."""
-
-    nodes: Tuple[DenseNode, ...]
-    #: per-scale (activity, energy, coherence) maps, for the measurements in
-    #: `coverage`/`stability` and for a test that wants to look at the field.
-    maps: Dict[str, Any] = field(default_factory=dict)
-    stats: Dict[str, Any] = field(default_factory=dict)
-```
-
-### `geometry_3d/camera_adapter.py:44-64` — def `validate_rotation`
-
-```python
-def validate_rotation(R, *, tol: float = _ROT_TOL) -> np.ndarray:
-    """Return ``R`` as a float64 (3, 3) array after validating it is a
-    finite proper rotation: orthonormal within ``tol`` and det = +1.
-    Raises ValueError otherwise (loudly -- a reflection or NaN pose
-    must never silently enter the geometry path)."""
-    A = np.asarray(R, dtype=np.float64)
-    if A.shape != (3, 3):
-        raise ValueError("rotation must be 3x3, got shape %r" % (A.shape,))
-    if not np.isfinite(A).all():
-        raise ValueError("rotation contains non-finite values")
-    err = float(np.max(np.abs(A @ A.T - np.eye(3))))
-    if err > tol:
-        raise ValueError(
-            "rotation not orthonormal (max |R R^T - I| = %.3g > %g)"
-            % (err, tol))
-    det = float(np.linalg.det(A))
-    if abs(det - 1.0) > tol:
-        raise ValueError(
-            "rotation determinant must be +1 (got %.6g); reflections "
-            "and scalings are rejected" % det)
-    return A
-```
-
-### `geometry_3d/verify3d.py:581-614` — def `cloud_depth_order_edges`
-
-```python
-def cloud_depth_order_edges(points_by_id, pin_pairs, *, pose=None,
-                            min_dz: float = 0.0):
-    """LIVE depth-order edges from triangulated cloud depth differences.
-
-    ``pin_pairs``: iterable of (pin_a, pin_b) candidate adjacencies
-    (e.g. neighbouring pins in an enrolled view).  For each pair present
-    in ``points_by_id`` the NEARER pin is the one with smaller camera z
-    under ``pose`` when a pose is supplied (pose-transported ordering:
-    the enrolled view nearest the query supplies the ordering, which is
-    then tested under the fitted query pose); with ``pose=None`` the
-    canonical cloud z orders the pair.  Pairs with |dz| <= ``min_dz``
-    are dropped as uninformative.  Returns [(near_id, far_id), ...] in
-    deterministic (sorted-pair) order.  This replaces the Build I eval's
-    dorsal-``analyze`` edges, which were vacuous ([0, 0]) because
-    ``lift_places_3d`` without camera motion yields no observable depths.
-    """
-    pairs = sorted({(a, b) if a <= b else (b, a) for a, b in pin_pairs})
-    usable = [(a, b) for a, b in pairs
-              if a in points_by_id and b in points_by_id and a != b]
-    if not usable:
-        return []
-    if pose is not None:
-        _, z = predict_points(pose, [points_by_id[a] for a, _ in usable])
-        _, zb = predict_points(pose, [points_by_id[b] for _, b in usable])
-        dz = np.asarray(z) - np.asarray(zb)
-    else:
-        dz = np.array([float(points_by_id[a][2])
-                       - float(points_by_id[b][2]) for a, b in usable])
-    out = []
-    for (a, b), d in zip(usable, dz):
-        if abs(float(d)) <= float(min_dz):
-            continue
-        out.append((a, b) if d < 0 else (b, a))
-    return out
-```
-
-### `geometry_3d/verify3d.py:617-629` — def `depth_order_agreement`
-
-```python
-def depth_order_agreement(pose: OrthographicPose, points_by_id,
-                          edges) -> Tuple[int, int]:
-    """(agreements, total) over ``(near_id, far_id)`` edges: the near
-    pin must project strictly in front (smaller camera z)."""
-    pairs = [(a, b) for a, b in edges
-             if a in points_by_id and b in points_by_id]
-    near = [a for a, _ in pairs]
-    far = [b for _, b in pairs]
-    if not near:
-        return (0, 0)
-    _, z = predict_points(pose, [points_by_id[k] for k in near])
-    _, zf = predict_points(pose, [points_by_id[k] for k in far])
-    return (int((np.asarray(z) < np.asarray(zf)).sum()), len(near))
-```
-
-### `geometry_3d/verify3d.py:532-557` — def `planar_twin`
-
-```python
-def planar_twin(pose: OrthographicPose, points3d) -> OrthographicPose:
-    """Proper-SO(3) depth-sign twin (det = +1) of ``pose`` for a
-    (near-)planar cloud [Build S / A1]: reflect rows 0-1 across the
-    cloud plane (their plane-normal components flip sign), rebuild
-    row 3 as u1 x u2, and shift t so the cloud centroid projects
-    identically.  Projects identically on the cloud plane; off-plane
-    it is the other +-tilt twin.  Exact involution.  Unlike
-    :func:`flipped_pose` (det = -1) this twin is a valid rotation
-    and may be returned as a pose."""
-    X = np.asarray(points3d, dtype=float)
-    R = np.asarray(pose.R, dtype=float)
-    t = np.asarray(pose.t, dtype=float)
-    xm = X.mean(axis=0)
-    _, _, Vt = np.linalg.svd(X - xm)
-    n = Vt[2]
-    H = np.eye(3) - 2.0 * np.outer(n, n)
-    rows = R[:2] @ H
-    u1 = rows[0] / float(np.linalg.norm(rows[0]))
-    w = rows[1] - float(rows[1] @ u1) * u1
-    u2 = w / float(np.linalg.norm(w))
-    Rp = np.array([u1, u2, np.cross(u1, u2)])
-    tp = t + pose.scale * (R[:2] @ xm - Rp[:2] @ xm)
-    out = OrthographicPose(R=tuple(tuple(map(float, r)) for r in Rp),
-                           t=tuple(map(float, tp)), scale=pose.scale)
-    assert abs(out.det - 1.0) < 1e-9
-    return out
-```
-
-### `geometry_3d/verify3d.py:673-784` — def `verify_cloud`
-
-```python
-def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
-                 scale=None,
-                 visibility_radius_px=None, gate_px=None,
-                 accept_median_px: float = 2.0, min_correspondences: int = 4,
-                 min_visible_fraction: float = 0.5,
-                 pose_huber_px: Optional[float] = None,
-                 depth_order_edges: Sequence = ()):
-    """Verify a gallery cloud against a query view.
-
-    ``cloud``: pin_id -> (x, y, z) (canonical ref frame) or (pin_id, xyz)
-    pairs.  ``correspondences``: pin_id -> query anchor (x, y), OR
-    pin_id -> query place_id when ``query_pm`` is supplied (anchors are
-    resolved from it).  ``dustbin_llr``: optional calibrated curve;
-    matched pins score ``LLR(pair_q)``, unmatched penalties use
-    ``LLR(0)`` (visibility-conditioned only when the opt-in flag is on).
-    """
-    ids, X = _cloud_arrays(cloud)
-    by_id = {pid: X[i] for i, pid in enumerate(ids)}
-    if query_pm is not None:
-        anchors = {p.place_id: p.anchor for p in query_pm.places}
-        corr = {k: anchors[v] for k, v in correspondences.items()
-                if k in by_id and v in anchors}
-    else:
-        corr = {k: v for k, v in correspondences.items() if k in by_id}
-    if gate_px is None:
-        gate_px = float(max(1.0, 0.25 * (X.max() - X.min())))
-    if not (math.isfinite(gate_px) and gate_px > 0
-            and math.isfinite(accept_median_px) and accept_median_px >= 0
-            and isinstance(min_correspondences, int)
-            and min_correspondences >= 4
-            and 0.0 <= min_visible_fraction <= 1.0):
-        raise ValueError("invalid verification controls")
-    if len(corr) < min_correspondences:
-        return VerificationResult(
-            False, None, (), None, len(ids), len(corr),
-            tuple([True] * len(ids)), len(ids), 0, len(ids), 0, -math.inf,
-            (0, 0), (0, 0), "too_few_correspondences")
-    paired_ids = [pid for pid in ids if pid in corr]
-    Xp = np.array([by_id[pid] for pid in paired_ids], dtype=float)
-    xp = np.array([corr[pid] for pid in paired_ids], dtype=float)
-    try:
-        pose = estimate_orthographic_pose(
-            Xp, xp, scale=scale,
-            depth_order_edges=(list(depth_order_edges)
-                               if depth_order_edges else None),
-            points_by_id=by_id,
-            **({} if pose_huber_px is None
-               else {"huber_px": float(pose_huber_px)}))
-    except ValueError as exc:
-        return VerificationResult(
-            False, None, (), None, len(ids), len(corr),
-            tuple([True] * len(ids)), len(ids), 0, len(ids), 0, -math.inf,
-            (0, 0), (0, 0), "pose_failed:%s" % exc)
-    xy_pred, _ = pose.project(Xp)
-    residuals = np.linalg.norm(xp - xy_pred, axis=1)
-    xy_all, z_all = pose.project(X)
-    # [Build Z9.5 F12 / Part 4] pin footprint radius: half the median
-    # nearest-neighbour spacing of the PROJECTED pins (pose-scale
-    # consistent by construction) when the caller supplies none.
-    # (radius None previously disabled occlusion modelling entirely;
-    # the dustbin is now unconditional, so the radius is derived.)
-    _vis_radius = visibility_radius_px
-    if _vis_radius is None and len(xy_all) > 1:
-        _d2 = ((xy_all[:, None, :] - xy_all[None, :, :]) ** 2).sum(axis=2)
-        np.fill_diagonal(_d2, np.inf)
-        _nn = np.sqrt(_d2.min(axis=1))
-        _vis_radius = 0.5 * float(np.median(_nn))
-    visible = predict_visible(xy_all, z_all, radius_px=_vis_radius)
-    matched = np.array([pid in corr for pid in ids])
-    vis_matched = int((visible & matched).sum())
-    vis_unmatched = int((visible & ~matched).sum())
-    occ_unmatched = int((~visible & ~matched).sum())
-    agree = depth_order_agreement(pose, by_id, depth_order_edges)
-    agree_flip = depth_order_agreement(flipped_pose(pose), by_id,
-                                       depth_order_edges)
-
-    def _llr(q):
-        return float(dustbin_llr.score(q)) if dustbin_llr is not None \
-            else None
-
-    score = 0.0
-    for r in residuals:
-        q = min(1.0, max(0.0, 1.0 - float(r) / gate_px))
-        v = _llr(q)
-        score += v if v is not None else -float(r)
-    penalty = _llr(0.0)
-    if penalty is None:
-        penalty = -float(gate_px)
-    score += penalty * vis_unmatched
-    # [Part 4] occluded unmatched pins abstain (no penalty) -- sole path.
-    median_resid = float(np.median(residuals))
-    frac = vis_matched / max(1, int(visible.sum()))
-    #: [Build O] coherent depth_order use: reject only GENUINE gross
-    #: inversions -- enough edges to mean something AND strictly
-    #: fewer agreements than the flipped twin (agree < agree_flip).
-    #: Uninformative depth order (few/no edges, ties) never rejects;
-    #: the empty-edges path is unchanged (agree total 0).
-    _depth_inverted = bool(
-        depth_order_edges and agree[1] >= DEPTH_ORDER_MIN_TOTAL
-        and agree[0] < agree_flip[0])
-    accepted = bool(median_resid <= accept_median_px
-                    and vis_matched >= min_correspondences
-                    and frac >= min_visible_fraction
-                    and not _depth_inverted)
-    _reason = ("depth_order_inverted" if _depth_inverted
-               else ("ok" if accepted else "rejected"))
-    return VerificationResult(
-        accepted, pose, tuple(map(float, residuals)), median_resid,
-        len(ids), len(corr), tuple(bool(v) for v in visible),
-        int(visible.sum()), vis_matched, vis_unmatched, occ_unmatched,
-        float(score), agree, agree_flip,
-        _reason)
-```
-
-### `motion_ego_rigidity/accumulate.py:4-57` — class `Evidence`
-
-```python
-class Evidence:
-    """score(part_id, {track_id: quality}) -> {object_id: llr or None}.
-    Your scorer applies model_prior and condition_confidence, once."""
-
-    def __init__(self, score):
-        self.score, self.log = score, []
-        # [Build W] finalized segments archived by _reinit: entries
-        # already scored into a dead segment stay countable in
-        # totals() forever (they were real observations), while the
-        # live log restarts clean with the new segment.  Entries are
-        # MOVED (never copied), so archive + log always partition
-        # the full history -- no double-counting across reinit.
-        self.archive = []
-
-    def __call__(self, part_id, bin_key, info, place_map=None):
-        # [Build V] place_map is forwarded only when explicitly
-        # supplied (split-keyframe replay scoring a masked per-child
-        # map); legacy 2-arg scorers and callers are untouched.
-        _kw = {} if place_map is None else {"place_map": place_map}
-        for obj, llr in self.score(part_id, info, **_kw).items():
-            if llr is not None and np.isfinite(llr):
-                self.log.append((part_id, bin_key, obj, float(llr)))
-
-    @property
-    def n_total(self):
-        """Entries across archived segments + the live segment."""
-        return len(self.archive) + len(self.log)
-
-    def totals(self):
-        out = {}
-        for _, _, obj, llr in self.archive + self.log:
-            out[obj] = out.get(obj, 0.0) + llr
-        return out
-
-    def archive_segment(self):
-        """Finalize the live segment across a tracking reinit
-        [Build W]: move (not copy) log entries into the archive so
-        totals() keeps them while the new segment starts empty.
-        Archived entries are immutable from here on -- drop_part
-        prunes only the live log, so recycled part ids after a
-        reinit can never delete or double-count a dead segment's
-        evidence."""
-        if self.log:
-            self.archive.extend(self.log)
-            self.log = []
-
-    def drop_part(self, part_id):          # before re-slicing after a split
-        # Live segment only: archived (finalized) entries belong to
-        # dead segments and must survive part-id recycling [Build W].
-        self.log = [e for e in self.log if e[0] != part_id]
-
-    def reset(self):
-        self.log.clear()
-        self.archive.clear()
 ```

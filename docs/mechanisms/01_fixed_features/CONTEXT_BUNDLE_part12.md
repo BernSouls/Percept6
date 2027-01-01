@@ -1257,7 +1257,7 @@ def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
     return _cached_view(root, label, vname, img.shape, img.tobytes(), PLACE_MIN,
 ```
 
-### caller `enclosure/interior_field.py:449-477` (references `opponent_channels`)
+### caller `enclosure/interior_field.py:555-583` (references `opponent_channels`)
 
 ```python
     `_raw_image` is what `get_luminance` falls back to; the same source gives the colour, and the
@@ -1291,7 +1291,7 @@ def interior_field_for(observation: Any = None,
     reachable."""
 ```
 
-### caller `enclosure/interior_field.py:490-518` (references `luminance_adapt`)
+### caller `enclosure/interior_field.py:596-624` (references `luminance_adapt`)
 
 ```python
         # the fingerprint it was computed under is still the current one.

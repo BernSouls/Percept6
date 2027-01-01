@@ -736,6 +736,74 @@ def evaluate(pa, pb, tf_xy, dphi, tol):
         devs.append(abs(wrap(pb.places[k].frame_angle - p.frame_angle - dphi)))
 ```
 
+### caller `enclosure/enclosure.py:19-47` (references `INTERIOR_EDGE_PENALTY`)
+
+```python
+from scipy.ndimage import maximum_filter
+from scipy.sparse import csc_matrix
+from scipy.sparse.linalg import MatrixRankWarning, spsolve
+
+from contours_ownership.chain_flanks import planes_from_rgb
+import contracts._text as P
+from enclosure.interior_field import _downsample, _edge_magnitude, _normalise_magnitude, _upsample
+
+if TYPE_CHECKING:
+    from consensus.consensus import BoundaryLayers
+
+
+# [Build Z7h] screened-Poisson enclosure constants, dedicated to
+# this solver -- deliberately NOT perception.interior_field's
+# INTERIOR_EDGE_PENALTY / INTERIOR_ENCLOSURE_SCALE, whose chamfer
+# cost/scale semantics they do not share (interior_field itself is
+# untouched).  Calibration (synthetics only, probe table in
+# docs/verification/xray_z7h/findings.md): at kappa=60, k_lam=36 --
+# empty max 0; single-bar behind-region p95 0.000; closed rings
+# r6/r15/r28 interior means 0.69/0.83/0.86 with p95-p5 plateau
+# spread <= 0.01 and outside max 0.000; off-centre ring flat with
+# out mean 0.004 / out p95 0.021; open-C clearly below closed;
+# soft rings (e=0.5/0.25) contrasts 0.67/0.49; 3px-gap and
+# border-touch rings honest with no cliff; speckle clutter
+# (e=0.15-0.30) mean 0.018 / p95 0.060 (background not inflated).
+# Work size 128 vs 96 benchmarked at 720x1280: 128 steady-state
+# ~50-70 ms/frame (free solve cached) with clutter out-mean 0.053
+# vs 96 at ~32-44 ms but out-mean 0.085 -- 128 keeps the Z7f
+# resolution floor at chamfer-parity cost (Z7g 4-wall chamfer
+```
+
+### caller `enclosure/enclosure.py:133-161` (references `INTERIOR_WORK_SIZE`)
+
+```python
+    steady state).  The output ``clip(1 - v_edge/max(v_free,1e-9),
+    0, 1)`` divides out the border-distance decay; by the maximum
+    principle ``v_edge <= v_free`` pointwise, so the field is
+    bounded and smooth -- no Voronoi switch, no box shadow, no
+    wake behind a bar beyond the screening length.
+
+    [Build Z7d, retained] F drives the diffusion directly from a
+    barrier composed through the module's noise-floor
+    normalisation (luminance + chroma only), never via
+    ``interior_field(edge=...)``, which unconditionally maxes in
+    the raw texture-orientation barrier that floods textured
+    frames (see :func:`_enclosure_map`).  Down/upsampling reuses
+    ``perception.interior_field``'s block-MAX ``_downsample`` and
+    bilinear ``_upsample`` verbatim; the work floor is local
+    (``_SP_WORK``), not ``INTERIOR_WORK_SIZE``.
+    """
+    h, w = int(shape[0]), int(shape[1])
+    if h < 3 or w < 3:
+        return np.zeros((h, w), np.float32)
+    e, ycen, xcen, _f = _downsample(np.asarray(edge, np.float64),
+                                    _SP_WORK)
+    hw, ww = e.shape
+    if min(hw, ww) < 3:
+        return np.zeros((h, w), np.float32)
+    lam = _SP_K_LAM / float(min(hw, ww)) ** 2
+    cond = 1.0 / (1.0 + _SP_KAPPA * np.clip(e, 0.0, 1.0))
+    cond[0, :] = cond[-1, :] = cond[:, 0] = cond[:, -1] = 1.0
+    A, rhs = _sp_assemble(cond, lam)
+    with warnings.catch_warnings():
+```
+
 ### caller `enclosure/interior_field.py:1-29` (references `INTERIOR_EDGE_PENALTY`)
 
 ```python
@@ -804,16 +872,16 @@ def interior_fingerprint() -> str:
              #: identity: a cached field built without them must never be served under them.
 ```
 
-### caller `enclosure/interior_field.py:75-103` (references `INTERIOR_EDGE_NOISE_K`)
+### caller `enclosure/interior_field.py:131-159` (references `INTERIOR_EDGE_NOISE_K`)
 
 ```python
-             #: [Build Z7f audit fix] the texture barrier changes the
-             #: field exactly like the chroma barrier does; a cache
-             #: keyed without it could serve a barrier-built field
-             #: under barrier-off parameters (and vice versa).
-             bool(getattr(P, "INTERIOR_TEXTURE_BARRIER", False)),
-             "v3-chroma-maxpool-cornercut")
-    return "|".join(str(v) for v in _params() + extra)
+    floor_b = np.maximum(med + k * 1.4826 * mad, abs_min)
+    ys0 = np.arange(bh) * block
+    xs0 = np.arange(bw) * block
+    ycen = ys0 + (np.minimum(block, h - ys0) - 1) / 2.0
+    xcen = xs0 + (np.minimum(block, w - xs0) - 1) / 2.0
+    up = _upsample(floor_b, ycen, xcen, h, w)
+    return gaussian_filter(up, sigma=max(block / 4.0, 1.0), mode="nearest")
 
 
 def _normalise_magnitude(mag: np.ndarray) -> np.ndarray:
@@ -831,11 +899,11 @@ def _normalise_magnitude(mag: np.ndarray) -> np.ndarray:
     #: measured: `edge.max() = 1.000` and 10 % of the frame above half scale on an image whose
     #: luminance is constant.  Half a grey level is the smallest gradient this data can express,
     #: so nothing below it is an edge, whatever the frame's own spread says.
-    floor = max(med + k * 1.4826 * mad,
-                float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0)))
-    above = mag[mag > floor]
-    if above.size == 0:
-        return np.zeros_like(mag)
+    abs_min = float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0))
+    floor = max(med + k * 1.4826 * mad, abs_min)
+    #: [F2.1] local/global floor blend (INTERIOR_FLOOR_LOCAL: 1.0 =
+    #: trust the locally-quiet floor where it is lower, 0.0 = the
+    #: legacy frame-global floor bit-for-bit).  The scale stays the
 ```
 
 ### caller `fixed_features/_anchors.py:1-25` (references `PEAK_ANCHOR_BASE`)
@@ -964,74 +1032,6 @@ _DEFAULT_LENS_DETECTION_CAP = 64  # unchanged; retains legacy semantics
                                   # for event-based lenses (Onset).
 ```
 
-### caller `fixed_features/base.py:58-86` (references `PRESENCE_EMA_BETA`)
-
-```python
-
-_LENS_DETECTION_CAPS: Dict[str, int] = {
-    "Orientation": _FIELD_TILING_LENS_CAP,  # [v9] raised from 128; the
-                                            # 128 cap dropped 80-90% of
-                                            # gradient-gate survivors on
-                                            # GRID_N=32.
-    "Color": _FIELD_TILING_LENS_CAP,
-    "Texture": _FIELD_TILING_LENS_CAP,
-    "Position": _FIELD_TILING_LENS_CAP,
-    "Boundary": _FIELD_TILING_LENS_CAP,
-    "Polarity": _FIELD_TILING_LENS_CAP,  # [B.30] per-anchor field lens
-    "OrientationPol": _FIELD_TILING_LENS_CAP,  # [option (b)] per-anchor
-}
-_ONSET_WINDOW = 10  # Steps over which onset response decays
-# Presence EMA decay now lives in parameters.py as PRESENCE_EMA_BETA
-# (single source of truth with sensory_floor's خ²_T).
-
-
-# =============================================================================
-# LENS STATE
-# =============================================================================
-
-
-def _init_lens_state() -> Dict[str, Any]:
-    """Per-lens homeostatic state. Structurally identical to the binder
-    threshold mechanism of آ§2.7 (خ¸_channel_base, r_bar, C, F, M_prev)."""
-    return {
-        "theta": P.THETA_CHANNEL_BASE_INIT,
-        "r_bar": 0.0,
-```
-
-### caller `fixed_features/build.py:14-42` (references `Subgraph`)
-
-```python
-anchors, positions and signatures are unchanged) and simply never builds
-edges.  ``subgraph.edges`` / ``edge_params`` / ``weights`` come back empty.
-"""
-from __future__ import annotations
-
-import math
-import time
-from collections import Counter, defaultdict
-from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
-
-import numpy as np
-
-if TYPE_CHECKING:
-    from contracts.graph_types import Subgraph
-
-
-@dataclass
-class ImageGraph:
-    """One image's graph, in the exact types the matcher consumes."""
-
-    name: str
-    #: the pipeline's situation window (core.graph_types.Subgraph)
-    subgraph: Subgraph
-    #: node id -> (lens_type, TypedSignature)   (the SignatureProvider view)
-    sigs: Dict[int, Tuple[str, Any]]
-    #: node id -> observation anchor it was first bound from
-    node_anchor: Dict[int, Any]
-    #: [v2.2] node id -> (x, y) position recorded for EVERY graph node
-```
-
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/conftest.py`: (helpers)
@@ -1045,6 +1045,8 @@ class ImageGraph:
 - `tests/test_atoms_part4.py`: `test_basis_mismatch_only_hard_reject`, `test_combo_weights_oof_excludes_starved_channels`, `test_model_scoring_and_3d_gate`, `test_part_assignments_and_carried_semantics`, `test_record_roundtrip_and_migration`, `test_rel_c_normalization_and_nms`, `test_shortlist_gates_fine_candidates`, `test_zero_cv2_in_package`
 - `tests/test_atoms_part5.py`: `test_arm_d_combiner_fit`, `test_arm_d_non_stacking_replacement`, `test_constellation_attachment_and_coverage`, `test_constellation_collinear_turn_gated_zero`, `test_constellation_matching_and_isosceles_order`, `test_kind_dev_split_and_commit_bars`, `test_kind_merge_optimistic_with_exact_rollback`, `test_kind_retire_lowest_use_then_self_disc`, `test_kind_strict_gate_and_roundtrip`, `test_link_requires_five_matches_and_undo_exact`, `test_link_roundtrip`, `test_link_undo_lifo_and_roles`, `test_zero_cv2_in_package`
 - `tests/test_atoms_stage0_live.py`: `test_basis_version_live_v7`, `test_form_dims_live`, `test_min_dims_live`, `test_no_cv2_in_package`, `test_package_disabled_by_default`, `test_radii_live`, `test_structure_deliberately_absent`, `test_tier_agreement_exists_report_only`
+- `tests/test_audit_fixes_i.py`: `test_f2_normalise_no_denominator_collapse`, `test_resolve_store_mask_policy`, `test_s6_eval_stamp_clip_real_layers`, `test_s6_runner_source_uses_cause_and_clipped_seeds`, `test_texture_ridge_chroma_dither_immune`
+- `tests/test_audit_fixes_ii.py`: `test_adjusted_rand_index_basics`, `test_build_constellations_topk_shapes_coarse_key`, `test_carr_lookup_stem_keyed_and_flat`, `test_constellation_llr_missing_vertex_penalty`, `test_fit_blend_curve_length_mismatch_raises_valueerror`, `test_inner_oof_self_disc_populates_fold_vocab`, `test_kind_ari_entry_is_computed_not_hardcoded`, `test_linkstore_dedup_repeated_pairs`, `test_linkstore_membership_filter`, `test_match_constellations_requires_same_form`, `test_propose_merge_scores_validation_records_only`, `test_sigma_no_overlap_no_shrink_under_override`
 - `tests/test_build_a1_contracts.py`: `test_absent_is_not_clamped_to_zero_in_texture_contrast`, `test_build_graph_mints_nodes_without_binder_edges`, `test_carrier_to_tangent_matches_gabor_bar_axis`, `test_contour_peak_slot_order_and_endpoint_clamping`, `test_curve_complex_template_hits_skip_absent_sequence_slots`, `test_junction_lens_absent_gaps_are_sentinel_and_none`, `test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize`, `test_population_distance_soft_bumps_are_not_uniform_for_small_axes`, `test_signed_curvature_sequence_on_circle_arc_recovers_one_over_radius`, `test_unknown_sentinel_does_not_collide_with_edge_containment_side_keys`, `test_wrapped_bin_distance_wraps_before_min`
 - `tests/test_build_a2_place.py`: `test_a2_canonical_frame_surface_and_colour_invariant_to_90deg`, `test_a2_cluttered_border_abstains_with_weight_one`, `test_a2_place_stability_under_rotation_and_brightness`, `test_a2_real_pipeline_place_stability`, `test_a2_uniform_border_soft_figure_weight_prefers_object`
 - `tests/test_build_a3_edges_correspondence.py`: `test_a3_amodal_link_surface_fold_border_ownership_symmetry`, `test_a3_arc_with_20deg_tangents_emits_cocircular`, `test_a3_border_ownership_does_not_swallow_vertex_or_amodal_cues`, `test_a3_collinear_corner_junction_and_graded_single_flag`, `test_a3_default_is_hungarian_dustbin_occlusion`, `test_a3_figure_weight_modulates_edges_and_pair_score`, `test_a3_fit_block_sign_contract`, `test_a3_geometry_only_conf_is_rotation_tolerant_and_feature_independent`, `test_a3_local_consistency_beats_single_global_affine_on_piecewise_depth`, `test_a3_parallel_lines_emit_parallel_not_cocircular`, `test_a3_r_geom_drops_on_noisy_alignment_and_conf_is_independent`, `test_a3_sparse_long_range_edges_and_decoupled_geom_photo_fields`, `test_a3_structure_survives_90_degree_rotation`, `test_a3_t_junction_and_vertex_reach_place_flags_and_family`, `test_a3_termination_is_capped_and_part_offset_has_no_agr_gate`
@@ -1088,6 +1090,8 @@ class ImageGraph:
 - `tests/test_commitG_single_source.py`: `test_G_chain_min_polyline_single_source`, `test_G_live_default_behaviour_unchanged`
 - `tests/test_dorsal_seam_cut.py`: `test_hinge_link_overrides_seam_cut_for_that_pair_only`, `test_legacy_none_parity`, `test_seam_cut_stops_blind_merge_and_tags_provenance`, `test_seam_cut_validation`, `test_seam_keep_vote_cannot_create_or_remove_links`, `test_singleton_fragment_preserved_only_when_opted_in`, `test_spatial_singleton_fragment_tagged_under_preserve`
 - `tests/test_extended_representations.py`: `test_append_only_old_slots_bit_identical`, `test_boundary_extended_coverage_abstention`, `test_boundary_extended_gabor_tied_to_support`, `test_boundary_extended_log_ratio_scale_invariant`, `test_boundary_extended_valid_col_gates_chroma_slots`, `test_boundary_log_ratio_matched_logopp_units`, `test_chroma_only_vs_lum_only_edge`, `test_chroma_share_material_vs_shadow`, `test_colour_axial_triple_fires_zero_gabor`, `test_colour_centre_surround_gated_by_valid_col`, `test_colour_dab_is_vector_norm_hue_rotation_counts`, `test_colour_edge_sided_contrast_slot60`, `test_colour_slot60_isoluminant_edge_fires`, `test_colour_slot60_lab_fallback_scaled`, `test_curvature_circle_vs_straight_edge`, `test_extended_slot_scale_floors`, `test_gabor_wavelengths_scale_below_r10`, `test_pooled_chroma_orientation_gates_invalid_sites`, `test_structure_annulus_valid_fraction_through_readouts_for`, `test_structure_extended_annulus_valid_fraction_counts_valid`, `test_structure_extended_histograms_sum_to_one`, `test_structure_extended_ring_landmark_floor`, `test_structure_extended_valid_col_gates_chroma_hists`, `test_structure_lum_hist_gates_by_valid`, `test_texture_phase_stripes_vs_ramp`
+- `tests/test_f2_enclosure.py`: `test_f21_local_floor_clean_frame_unchanged`, `test_f21_local_floor_quiet_contour_earns_barrier`, `test_f22_downsample_speckle_vs_contour`, `test_f22_ring_interior_survives_pooling`, `test_f23_texture_ridge_flat_guard`, `test_f23_texture_ridge_isoluminant`, `test_f23_texture_ridge_luminance_no_regression`
+- `tests/test_f3_growth.py`: `test_f3_s1_border_witness_depth_cap`, `test_f3_s4_proto_from_eroded_core`, `test_f3_s5a_depth_4conn_diagonal_chain`, `test_f3_s5b_grounded_reset_only`, `test_f3_wall_gate_disputed_only`
 - `tests/test_graph_cache.py`: `test_graph_cache_normalizes_strided_pixels`, `test_graph_cache_reuses_identical_pixels_and_invalidates_inputs`, `test_graph_source_identity_ignores_matching_code`
 - `tests/test_h1_actcol_parity.py`: `test_achromatic_ripple_wall_quiet_both`, `test_dark_shadow_chromatic_ripple_contained`, `test_denominator_parity_all_modes`, `test_isoluminant_hue_step_fires_both`, `test_linear_grey_equals_opponent_lum_all_dtypes`, `test_normaliser_modes_agree`, `test_shadow_seam_invariant_in_both`
 - `tests/test_h6_shade_floor.py`: `test_cancelling_texture_disk_floor_below_box`, `test_constant_and_blank_fields`, `test_floor_form_med_plus_1p25_mad`, `test_sparse_smooth_shading_disk_floor_above_box`
@@ -1169,6 +1173,8 @@ class ImageGraph:
 - `tests/test_remediationR3_validity_flags.py`: `test_f10_dorsal_occlusion_reads_readout_slots`, `test_f10_inspect_flags_from_readout_slots`, `test_f20_coarse_chroma_masked`, `test_f20_shade_gradient_abstains_deep_invalid`, `test_f6_border_inlier_abstains_without_valid_pixels`, `test_f6_figure_weight_map_valid_only_border`
 - `tests/test_remediationR4_polish.py`: `test_boundary27_validity_gated_on_coherence`, `test_extended_slot12_invalid_when_meanabs_zero`, `test_soft_centres_align_with_hard_bins`, `test_structure_sym_requires_jointly_valid_slots`, `test_surface30_validity_gated_on_shade_presence`, `test_surface_lum_block_cleared_without_tensor`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
+- `tests/test_stage1_fixes.py`: `test_n1_par_strip_connected_removes_ridge_px`, `test_n2_completion_wall_includes_texture_only`, `test_n2_strong_typed_wall_reads_raw_typing`, `test_n4_trim_prototype_fallback`, `test_n7_strength_norm_is_parameterised`
+- `tests/test_stage2_fixes.py`: `test_f21_local_floor_lowers_numerator_only`, `test_f23_ridge_exact_position_step_edge`, `test_f23_smooth_floor_no_cliff`, `test_n3_downsample_edge_speckle_not_self_coroborated`, `test_n3_local_floor_partial_block_valid_only`
 - `tests/test_tracking_identity_commit2.py`: `test_bg_identity_kd_fallback_degrades_with_drift`, `test_bg_identity_persistent_ids_exact`, `test_lktracks_cap_raised_to_enrollment`, `test_runner_bg_ids_contract_and_glue`
 - `tests/test_tracking_view_stale_wipe.py`: `test_explicit_keep_ids_still_wins`, `test_stale_prune_keeps_new_nodes_dataclass_graph`, `test_stale_prune_keeps_new_nodes_namespace_graph`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`

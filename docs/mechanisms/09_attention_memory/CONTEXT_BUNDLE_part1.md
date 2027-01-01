@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 09_attention_memory
 
-HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
+HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -11,7 +11,7 @@ HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
 - `attention_memory/freeze_witnesses.py` (159 lines)
 - `attention_memory/memory_attention.py` (1202 lines)
 - `attention_memory/partgraph.py` (160 lines)
-- `attention_memory/provisional_seeds.py` (276 lines)
+- `attention_memory/provisional_seeds.py` (288 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -34,11 +34,14 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 14: `caller:orchestrator/runner.py:21`
 - block 15: `caller:orchestrator/runner.py:320`
 - block 16: `caller:orchestrator/runner.py:423`
-- block 17: `caller:scripts/eval_figure_iou.py:358`
-- block 18: `caller:similarity_scoring/pipeline.py:292`
-- block 19: `caller:similarity_scoring/pipeline.py:385`
-- block 20: `caller:similarity_scoring/pipeline.py:414`
-- block 21: `__PINS__`
+- block 17: `caller:scripts/eval_figure_iou.py:413`
+- block 18: `caller:scripts/f1_probe.py:1`
+- block 19: `caller:scripts/f1_probe.py:62`
+- block 20: `caller:scripts/f1_probe.py:103`
+- block 21: `caller:similarity_scoring/pipeline.py:292`
+- block 22: `caller:similarity_scoring/pipeline.py:385`
+- block 23: `caller:similarity_scoring/pipeline.py:414`
+- block 24: `__PINS__`
 
 ### `attention_memory/__init__.py:1-0`
 
@@ -1920,7 +1923,7 @@ def build_2d(clouds_2d, plane_ratio=0.2) -> Graph:
 
 ```
 
-### `attention_memory/provisional_seeds.py:1-276`
+### `attention_memory/provisional_seeds.py:1-288`
 
 ```python
 """Pre-bank provisional seed proposals (extracted from runner).
@@ -2124,6 +2127,18 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                                       round(float(_r[1]), 6))
                                      for _r in _strong_rows})
                 if enc_map is not None and len(_pts_p) >= 3:
+                    # [Stage3/N5] unique-count the fg selection for
+                    # the trigger below: _pts_p rows carry duplicated
+                    # track rows (raw/unique 1.44-1.65x measured, cat5)
+                    # while _n_strong was already I4-corrected to
+                    # unique points -- comparing rows*3 against unique
+                    # suppressed the minority union whenever the fg
+                    # selection was duplication-heavy (probe: 40 rows /
+                    # 10 unique fg pts vs 90 unique strong rows never
+                    # fired; unique 10*3 < 90 fires).
+                    _n_pts_u = len({(round(float(_r[0]), 6),
+                                     round(float(_r[1]), 6))
+                                    for _r in _pts_p})
                     # [Commit 3] decouple provisional support from
                     # the motion-defined fg split: cat1 t15's
                     # split labels only the moving head/front paw
@@ -2143,7 +2158,7 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                     # sufficient fg selection (>=1/3 of strong
                     # rows) is unchanged (legacy pins).
                     if len(_ranked_all) >= 3 \
-                            and len(_pts_p) * 3 < _n_strong:
+                            and _n_pts_u * 3 < _n_strong:
                         # [Commit A] deduplicate the union (fg rows are a
                         # subset of the all-rows ranking; duplicates
                         # inflated seed clusters downstream).
@@ -2346,7 +2361,7 @@ class Stage1Runner:
                  accept_median_px: float = 2.0,
 ```
 
-### caller `scripts/eval_figure_iou.py:358-386` (references `AttentionConfig`)
+### caller `scripts/eval_figure_iou.py:413-441` (references `AttentionConfig`)
 
 ```python
                 np.full(len(pts), "temporal")
@@ -2378,6 +2393,99 @@ def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
                 pts_list.append(pr[0])
                 pc_list.append(pr[1])
                 origins.append("cold")
+```
+
+### caller `scripts/f1_probe.py:1-20` (references `provisional_seed_points`)
+
+```python
+"""[F1] Baseline floor-spill attribution probe.
+
+Drives the REAL runner via scripts/inspect_channels.run_capture
+(bit-exact parity by construction) with figure.figure.build_figure
+wrapped to pass the F1 ``debug_out`` hook, plus a passthrough
+recorder on orchestrator.runner.provisional_seed_points.
+
+Parity gate: for white + cat1 the capture is run twice (hook OFF
+vs ON) and figure masks/probs/seed_info at targets must be
+identical. Metrics are then computed from the ON run.
+
+Outputs: docs/verification/f1_baseline.json + f1_baseline.md
+"""
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+```
+
+### caller `scripts/f1_probe.py:62-90` (references `provisional_seed_points`)
+
+```python
+        try:
+            rec["bg_tracks"] = tuple(
+                np.asarray(x).copy() for x in list(bg_tracks)[:3])
+        except Exception:
+            rec["bg_tracks"] = None
+    rec["frame_idx"] = len(BUILD_RECS)
+    PROV_RECS.append(rec)
+    return out
+
+
+def run_tag(tag, path, targets, hook):
+    BUILD_RECS.clear()
+    PROV_RECS.clear()
+    FF.build_figure = wrapped_build if hook else REAL_BUILD
+    RUN.provisional_seed_points = wrapped_prov if hook else REAL_PROV
+    try:
+        frames = IC.load_frames(str(path), stride=CAPTURE_STRIDE)
+        caps, _v0, _r = IC.run_capture(
+            tag, frames, targets, f"/tmp/f1_{tag}_{'on' if hook else 'off'}")
+    finally:
+        FF.build_figure = REAL_BUILD
+        RUN.provisional_seed_points = REAL_PROV
+    return caps, list(BUILD_RECS), list(PROV_RECS)
+
+
+def prov_metrics(rec, mask):
+    try:
+        if rec is None:
+            return {"note": "provisional_seed_points not called this frame"}
+```
+
+### caller `scripts/f1_probe.py:103-131` (references `provisional_pop_is_flood`)
+
+```python
+                if len(pts):
+                    _mm = np.linalg.norm(pts[:, None, :] - _cv[None, :, :], axis=2)
+                    m["bgv_frac_returned_pts"] = float(
+                        _bgv[_my, _mx][_mm.argmin(1)].mean())
+            elif _bgv.ndim == 1 and len(_bgv) == len(_cv):
+                _fin = np.isfinite(_cv).all(1)
+                m["bgv_frac_finite_rows"] = float(_bgv[_fin].mean()) if _fin.any() else None
+        if len(pts) >= 2:
+            d = np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2)
+            np.fill_diagonal(d, np.inf)
+            nn = d.min(1)
+            m["dup_ratio_nn_le_1px"] = float((nn <= 1.0).mean())
+            m["median_nn_dist_px"] = float(np.median(nn))
+        try:
+            _flood, info = provisional_pop_is_flood(mask, pts, LINK_RADIUS)
+            m["seed_cov"] = info.get("seed_cov")
+            m["prov_mask_frac"] = info.get("mask_frac")
+            m["link_radius"] = LINK_RADIUS
+        except Exception as e:  # noqa: BLE001
+            m["seed_cov_error"] = str(e)
+        return m
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+# [Stage3/N6] capture stride: IC.load_frames defaults to stride=2,
+# so target index t is a CAPTURE index (frames[t] = source 2t) while
+# iou_masks files are named by SOURCE index.  GT lookup must use
+# t * CAPTURE_STRIDE (white k30 -> t0060, cat1 k26 -> t0052); the
 ```
 
 ### caller `similarity_scoring/pipeline.py:292-320` (references `coarse_gate_with_circle`)
@@ -2446,38 +2554,4 @@ def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
                    "n_bundles": len(bundles),
                    "multi_view_objects": [o.object_id for o in top_objects
                                           if len(o.views) >= 2],
-```
-
-### caller `similarity_scoring/pipeline.py:414-442` (references `circle_region`)
-
-```python
-                   "dorsal": {k: v for k, v in dorsal_state.items()
-                              if k != "scene"}})
-
-    # ---- 4. salience + attention
-    circles = ()
-    region = config.region
-    if config.circle is not None:
-        circles = (config.circle,)
-        if region is None:
-            region = AW.circle_region(config.circle)
-    elif config.salience_image is not None:
-        smap = SAL.build_salience_map(config.salience_image)
-        circles = SAL.propose_circles(smap)
-        if circles and region is None:
-            region = AW.circle_region(circles[0])
-    stages.append({"stage": "salience_attention",
-                   "n_circles": len(circles),
-                   "region": list(region) if region is not None else None})
-
-    # ---- 5. ONE shared correspondence per surviving view pair
-    per_view = []
-    per_object = {}
-    if config.unified_fusion:
-        #: [Build L / #7] SINGLE pass-1 match_pair per candidate
-        #: (llr_profile attached so pairs/by_channel are identical to
-        #: the unified call; its legacy combined is DISCARDED),
-        #: cohort LLRs from pass-1 by_channel, ONE condition_confidence
-        #: (config.condition_mode forwarded — reliability_only /
-        #: smoothed_agreement survive intact), then the unified sum
 ```

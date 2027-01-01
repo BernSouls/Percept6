@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
+HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -33,15 +33,15 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 19: `caller:scripts/inspect_channels.py:1097`
 - block 20: `caller:scripts/eval_figure_iou.py:52`
 - block 21: `caller:scripts/eval_figure_iou.py:109`
-- block 22: `caller:scripts/eval_figure_iou.py:367`
+- block 22: `caller:scripts/eval_figure_iou.py:422`
 - block 23: `caller:scripts/make_xray_z8b.py:18`
 - block 24: `caller:scripts/make_xray_z8b.py:125`
-- block 25: `caller:enclosure/enclosure.py:13`
-- block 26: `caller:enclosure/enclosure.py:187`
-- block 27: `caller:enclosure/enclosure.py:236`
+- block 25: `caller:enclosure/enclosure.py:14`
+- block 26: `caller:enclosure/enclosure.py:188`
+- block 27: `caller:enclosure/enclosure.py:302`
 - block 28: `caller:figure/figure.py:90`
-- block 29: `caller:figure/figure.py:720`
-- block 30: `caller:figure/figure.py:886`
+- block 29: `caller:figure/figure.py:340`
+- block 30: `caller:figure/figure.py:882`
 - block 31: `__PINS__`
 
 ### `consensus/__init__.py:1-0`
@@ -1297,7 +1297,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         import cv2
         from channels_placemap.placemap_v2_precompute import _rgb_to_lab
         from consensus.consensus import compute_boundary_layers
-        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
+        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points, strong_typed_wall, trim_prototype
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -1433,7 +1433,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 from consensus.consensus import compute_boundary_layers
-from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
+from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, resolve_store_mask, seeds_from_points, strong_typed_wall
 from channels_placemap.placemap_v2_precompute import _rgb_to_lab
 from enclosure.enclosure import _enclosure_map
 
@@ -1468,6 +1468,10 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     Returns the FigureRegion (abstains honestly on empty seeds)."""
     layers = compute_boundary_layers(image, flow=flow)
     shape = image.shape[:2]
+    # [F4/S3] an empty belief mask is belief-ABSENT (runner
+    # parity): never pass an empty gating belief.
+    if belief_mask is not None and not np.asarray(belief_mask).any():
+        belief_mask = None
     kept = np.zeros((0, 2), float)
     finfo = {"reason": "empty_candidates"}
     if cand_pts is not None and len(cand_pts):
@@ -1477,13 +1481,9 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
         # unridged map, so seed-filter enclosure gating replayed
         # a different F than production.
         enc_map, _ = _enclosure_map(image, image.ndim == 3, layers,
-                                    texture_ridge=True)
-        penc = _sample(enc_map, cand_pts, shape)
-        plab = None
-        if image.ndim == 3:
 ```
 
-### caller `scripts/eval_figure_iou.py:367-395` (references `_bank`)
+### caller `scripts/eval_figure_iou.py:422-450` (references `_bank`)
 
 ```python
 
@@ -1585,10 +1585,9 @@ SHEETS = {'cat1': [15,26,28,38,40,52,53,54], 'cat5': [51,236,239],
         # of pooled-support pixels (colour >= tau) whose pre-pool
 ```
 
-### caller `enclosure/enclosure.py:13-41` (references `BoundaryLayers`)
+### caller `enclosure/enclosure.py:14-42` (references `BoundaryLayers`)
 
 ```python
-from __future__ import annotations
 
 import warnings
 from typing import TYPE_CHECKING, Dict, Tuple
@@ -1599,6 +1598,7 @@ from scipy.sparse import csc_matrix
 from scipy.sparse.linalg import MatrixRankWarning, spsolve
 
 from contours_ownership.chain_flanks import planes_from_rgb
+import contracts._text as P
 from enclosure.interior_field import _downsample, _edge_magnitude, _normalise_magnitude, _upsample
 
 if TYPE_CHECKING:
@@ -1619,7 +1619,7 @@ if TYPE_CHECKING:
 # border-touch rings honest with no cliff; speckle clutter
 ```
 
-### caller `enclosure/enclosure.py:187-215` (references `BoundaryLayers`)
+### caller `enclosure/enclosure.py:188-216` (references `BoundaryLayers`)
 
 ```python
     # enclosure evidence -- a contour touching the frame edge is
@@ -1653,7 +1653,7 @@ def _texture_ridge(arr: np.ndarray,
     is_u8 = np.asarray(arr).dtype == np.uint8
 ```
 
-### caller `enclosure/enclosure.py:236-264` (references `BoundaryLayers`)
+### caller `enclosure/enclosure.py:302-330` (references `BoundaryLayers`)
 
 ```python
     # on a near-flat frame a 2/255 ripple (tex ~0.039, far below
@@ -1721,7 +1721,41 @@ _CAUSE_W = {
 class FigureConfig:
 ```
 
-### caller `figure/figure.py:720-748` (references `BoundaryLayers`)
+### caller `figure/figure.py:340-368` (references `CAUSE_MULTI`)
+
+```python
+    """Strong typed-wall mask (MULTI | TEXTURE_ONLY at strength >=
+    ``strength_norm``) reading the UNSUPPRESSED typing
+    (``cause_raw`` / ``strength_raw``) when consensus exported it,
+    falling back to ``cause`` / ``strength`` -- the identical
+    evidence build_figure's in-loop wall gate reads.  [Stage1/N2]
+    Stamp-clip callers must use this: the ridge-assigned typing
+    can demote/suppress walls the raw typing carries."""
+    _cause = np.asarray(layers.cause_raw
+                        if getattr(layers, 'cause_raw', None) is not None
+                        else layers.cause)
+    _strength = np.asarray(
+        layers.strength_raw
+        if getattr(layers, 'strength_raw', None) is not None
+        else layers.strength, float)
+    return ((_cause == CAUSE_MULTI)
+            | (_cause == CAUSE_TEXTURE_ONLY)) \
+        & (_strength >= float(strength_norm))
+
+
+def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
+                  proto_lab: Optional[np.ndarray], gate: float,
+                  seeds_mask: np.ndarray) -> Optional[np.ndarray]:
+    """[F4/S2] seed-connected Lab-gate trim of a grown mask:
+    components of ``mask & (Lab dist to proto <= gate)`` that
+    intersect the seed stamp survive.  Returns None when no
+    prototype/lab evidence exists (caller falls back to the
+    full mask); an all-False array when evidence exists but no
+    seed-connected consistent pixel survives."""
+    if proto_lab is None or lab_img is None:
+```
+
+### caller `figure/figure.py:882-910` (references `BoundaryLayers`)
 
 ```python
     if len(kept_idx) < int(cfg.min_kept_points):
@@ -1755,49 +1789,18 @@ def _barrier_weight(layers: BoundaryLayers, cfg: FigureConfig,
         if m.any():
 ```
 
-### caller `figure/figure.py:886-914` (references `BoundaryLayers`)
-
-```python
-        # dark uint8 frame with max <= 1 missed the > 1.5 test).
-        is_u8 = np.asarray(a).dtype == np.uint8
-        arr = np.asarray(a, np.float64)
-    except (TypeError, ValueError):
-        return None
-    if arr.ndim != 2 or arr.size == 0:
-        return None
-    if not np.isfinite(arr).all():
-        return None
-    if is_u8 or float(arr.max()) > 1.5:
-        arr = arr / 255.0
-    return np.clip(arr, 0.0, 1.0)
-
-
-def build_figure(image, layers: BoundaryLayers, seeds,
-                 parallax: Optional[np.ndarray] = None,
-                 depth_order: Optional[np.ndarray] = None, *,
-                 cfg: Optional[FigureConfig] = None,
-                 seed_source: str = "cold_anchors",
-                 seed_info: Optional[Dict[str, object]] = None,
-                 enclosure: Optional[np.ndarray] = None,
-                 parallax_eroded_mask: Optional[np.ndarray] = None,
-                 parallax_corroborated: Optional[np.ndarray] = None
-                 ) -> FigureRegion:
-    """Grow the figure region F from verified seeds.
-
-    ``image``: (H,W,3) RGB or (H,W) grey (same conventions as B).
-    ``layers``: BoundaryLayers for the same frame.
-    ``seeds``: bool HxW verified-seed mask (see module contract).
-```
-
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/test_atoms_part2.py`: `test_assign_splits_group_isolation_and_smoke`, `test_assign_splits_stable_under_group_addition`, `test_builder_rejects_unknown_pid_and_frame_reuse`, `test_carried_chains_excluded_from_consensus_voting`, `test_carried_excluded_from_support_and_pairs`, `test_clean_local_deformation_fires_geometric`, `test_detector_flat_image_grid_only`, `test_detector_rejects_3d_grey`, `test_detector_tiers_structure_determinism`, `test_fail_closed_mask_rejection`, `test_fit_affine_ls_matches_lstsq`, `test_flat_grid_chain_retires_after_bad_streak`, `test_grid_cell_corner_endpoint_claims_node_no_duplicate`, `test_grid_chain_keeps_lk_endpoint_not_lattice_node`, `test_high_fb_chains_excluded_from_consensus_voting`, `test_independent_affine_compensation_rejects_drift`, `test_interior_grid_pairs_via_global_consensus`, `test_isolated_point_gets_no_local_consensus`, `test_kf_err_evaluated_at_emitted_point`, `test_nonrigid_deformation_is_geometric`, `test_pan_jitter_08px_no_geometric_pairs`, `test_photometric_positives_colour_surface_only`, `test_pooled_noise_sigma_ignores_deformed_fits`, `test_redetect_requires_matching_kind`, `test_same_radius_matching_only`, `test_trackrow_schema_fields_exact`, `test_translated_clip_consecutive_noncarried_grid_rows`, `test_unlabelled_session_isolation`, `test_yield_reporting`, `test_zero_pairs_identical_frames_50`, `test_zero_pairs_pure_pan`
+- `tests/test_audit_fixes_i.py`: `test_f2_normalise_no_denominator_collapse`, `test_resolve_store_mask_policy`, `test_s6_eval_stamp_clip_real_layers`, `test_s6_runner_source_uses_cause_and_clipped_seeds`, `test_texture_ridge_chroma_dither_immune`
 - `tests/test_build_a1_contracts.py`: `test_absent_is_not_clamped_to_zero_in_texture_contrast`, `test_build_graph_mints_nodes_without_binder_edges`, `test_carrier_to_tangent_matches_gabor_bar_axis`, `test_contour_peak_slot_order_and_endpoint_clamping`, `test_curve_complex_template_hits_skip_absent_sequence_slots`, `test_junction_lens_absent_gaps_are_sentinel_and_none`, `test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize`, `test_population_distance_soft_bumps_are_not_uniform_for_small_axes`, `test_signed_curvature_sequence_on_circle_arc_recovers_one_over_radius`, `test_unknown_sentinel_does_not_collide_with_edge_containment_side_keys`, `test_wrapped_bin_distance_wraps_before_min`
 - `tests/test_build_g_warp_orbit.py`: `test_binder_module_is_deleted_and_unimported`, `test_bounded_local_warp_deleted`, `test_build_graph_mints_without_binder_edges`, `test_folded_attribute_never_claims_a_position`, `test_match_pair_orbit_wiring_and_graceful_abstention`, `test_orbit_depth_abstains_on_degenerate_view_change`, `test_orbit_depth_abstains_on_rigidity_violation`, `test_orbit_depth_recovers_depth_on_v1`
 - `tests/test_build_t.py`: `test_lk_fb_filter_keeps_tracks_despite_patch_ssd`, `test_repeated_rejection_triggers_reinit`, `test_split_bg_moving_consensus_fallback`, `test_split_bg_static_consensus_preferred`, `test_stage3_scores_never_stack_into_evidence`, `test_track_gray_gain_invariance`, `test_verified_pose_det_positive`, `test_zero_crash_all_abstained_frames`
 - `tests/test_build_u.py`: `test_border_texture_metric_separates_gradient_from_noise`, `test_featureless_border_refuses_dominant_promotion`, `test_legacy_caller_keeps_static_consensus`, `test_phaseb_steps_receive_observations`, `test_ring_cameras_proper_and_chiral`, `test_rq_decomposition_proper_rotation`, `test_slow_rotator_excluded_from_strict_witnesses`, `test_static_turntable_parallax_from_caller_pose`, `test_textured_border_still_promotes_dominant`
 - `tests/test_build_x.py`: `test_cov_ref_not_scaled_by_sigma`, `test_mask_place_map_helper_and_floor`, `test_phaseb_centered_depths_fall_back_to_ortho`, `test_refresh_2d_preserves_fg_mask_and_view_id`, `test_unobservable_hygiene_and_trust_bypass`
 - `tests/test_dorsal_seam_cut.py`: `test_hinge_link_overrides_seam_cut_for_that_pair_only`, `test_legacy_none_parity`, `test_seam_cut_stops_blind_merge_and_tags_provenance`, `test_seam_cut_validation`, `test_seam_keep_vote_cannot_create_or_remove_links`, `test_singleton_fragment_preserved_only_when_opted_in`, `test_spatial_singleton_fragment_tagged_under_preserve`
+- `tests/test_f3_growth.py`: `test_f3_s1_border_witness_depth_cap`, `test_f3_s4_proto_from_eroded_core`, `test_f3_s5a_depth_4conn_diagonal_chain`, `test_f3_s5b_grounded_reset_only`, `test_f3_wall_gate_disputed_only`
+- `tests/test_f4_seeds.py`: `test_f4_border_witness_enc_exemption`, `test_f4_s2_lab_gate_trim_seed_connected`, `test_f4_s3_belief_presence_predicate`, `test_f4_s6_clip_seed_stamp`, `test_f4_s7_par_waiver_seed_connected_only`
 - `tests/test_h1_actcol_parity.py`: `test_achromatic_ripple_wall_quiet_both`, `test_dark_shadow_chromatic_ripple_contained`, `test_denominator_parity_all_modes`, `test_isoluminant_hue_step_fires_both`, `test_linear_grey_equals_opponent_lum_all_dtypes`, `test_normaliser_modes_agree`, `test_shadow_seam_invariant_in_both`
 - `tests/test_h3b_par_enclosure.py`: `test_exterior_par_ridge_still_seals_outside_enclosure`, `test_interior_par_blob_no_longer_stalls_growth_inside_enclosure`
 - `tests/test_h5a_actlum_parity.py`: `test_denominator_parity_all_modes`, `test_low_contrast_steps_still_fire_in_both`, `test_two_lsb_step_suppressed_in_dense_map`, `test_wall_ripple_quiet_in_both`, `test_weber_eps_constants_match_and_calibrated`
@@ -1821,6 +1824,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
 - `tests/test_periodic_wall_separation.py`: `test_default_off_exports_none_and_bitidentical`, `test_figure_mask_identical_with_suppression_separated`, `test_isolated_step_untouched`, `test_legacy_layers_without_raw_fallback`, `test_suppressed_exports_raw_bitidentical_to_off`, `test_wall_evidence_raw_equals_off_typed_demoted`
 - `tests/test_phaseB_figure.py`: `test_b3_fallback_excludes_neutral_abstain`, `test_disputed_head_admitted_by_enclosure_witness`, `test_disputed_witness_border_abstain_is_neutral`, `test_enclosure_abstains_at_frame_borders`, `test_fb_consistency_abstains_motion`, `test_motion_valid_mask_distinguishes_abstain`, `test_periodic_suppression_synthetic_and_default_off`, `test_phaseD_white_skip_and_stats_flush`, `test_phaseD_xray_harness_titles_axes_white`, `test_thin_ridge_assign_no_isotropic_widening`, `test_wall_blocks_disputed_head`, `test_xray_figure_panel_renders_runner_region`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
+- `tests/test_stage1_fixes.py`: `test_n1_par_strip_connected_removes_ridge_px`, `test_n2_completion_wall_includes_texture_only`, `test_n2_strong_typed_wall_reads_raw_typing`, `test_n4_trim_prototype_fallback`, `test_n7_strength_norm_is_parameterised`
+- `tests/test_stage4_fixes.py`: `test_deep_exemption_uses_seed_connected_mask`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z7a_consensus.py`: `test_consensus_bitwise_deterministic`, `test_eval_script_pins_cv2_single_thread`, `test_flat_frame_is_honest_zero`, `test_greyscale_abstains_on_colour`, `test_interior_reflectance_stripe_preserved_in_B`, `test_isoluminant_colour_only_preserved`, `test_motion_only_observable_and_honest_abstention`, `test_multi_cue_stronger_than_single_cue`, `test_shadow_not_upgraded_at_centreline`, `test_texture_only_at_matched_mean_and_hue`, `test_typed_errors_only`, `test_unscorable_anchor_weak_keyframe_abstains_not_relaxes`, `test_unseen_object_typed_ring_empty_interior`
 - `tests/test_z7b_figure.py`: `test_abstain_band_borderline_and_default_off`, `test_activity_col_isoluminant_centreline`, `test_brown_on_blue_silhouette_typed_at_centreline`, `test_figure_unites_moving_head_still_torso`, `test_flat_empty_honest_abstention_and_typed_errors`, `test_flat_field_all_none_and_motion_abstains`, `test_greyscale_figure_seals_step`, `test_interior_stripe_filled_in_f_preserved_in_b`, `test_parallax_seals_and_abstains_honestly`, `test_place_capture_and_bbox`, `test_same_colour_different_texture_separates`, `test_shadow_centreline_is_luminance_only`

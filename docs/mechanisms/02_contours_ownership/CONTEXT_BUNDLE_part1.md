@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 02_contours_ownership
 
-HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
+HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -121,34 +121,35 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 98: `caller:consensus/consensus.py:69`
 - block 99: `caller:consensus/consensus.py:238`
 - block 100: `caller:enclosure/enclosure.py:9`
-- block 101: `caller:enclosure/enclosure.py:253`
-- block 102: `caller:fixed_features/chain_lens.py:1`
-- block 103: `caller:fixed_features/chain_lens.py:34`
-- block 104: `caller:fixed_features/chain_lens.py:120`
-- block 105: `caller:fixed_features/corner_lens.py:25`
-- block 106: `caller:fixed_features/corner_lens.py:176`
-- block 107: `caller:fixed_features/derived_base.py:133`
-- block 108: `caller:fixed_features/derived_common.py:1`
-- block 109: `caller:fixed_features/derived_common.py:837`
-- block 110: `caller:fixed_features/derived_common.py:1029`
-- block 111: `caller:fixed_features/keypoints.py:52`
-- block 112: `caller:fixed_features/keypoints.py:804`
-- block 113: `caller:fixed_features/local_difference.py:189`
-- block 114: `caller:fixed_features/local_difference.py:332`
-- block 115: `caller:fixed_features/local_difference.py:541`
-- block 116: `caller:fixed_features/observation_2d.py:9`
-- block 117: `caller:fixed_features/observation_2d.py:297`
-- block 118: `caller:fixed_features/observation_2d.py:357`
-- block 119: `caller:fixed_features/peak_lens.py:1`
-- block 120: `caller:fixed_features/peak_lens.py:32`
-- block 121: `caller:fixed_features/peak_lens.py:97`
-- block 122: `caller:fixed_features/v2.py:6`
-- block 123: `caller:fixed_features/v2.py:136`
-- block 124: `caller:fixed_features/v2.py:275`
-- block 125: `caller:fixed_features/v4.py:15`
-- block 126: `caller:fixed_features/v4.py:514`
-- block 127: `caller:fixed_features/v4.py:575`
-- block 128: `__PINS__`
+- block 101: `caller:enclosure/enclosure.py:227`
+- block 102: `caller:enclosure/enclosure.py:319`
+- block 103: `caller:fixed_features/chain_lens.py:1`
+- block 104: `caller:fixed_features/chain_lens.py:34`
+- block 105: `caller:fixed_features/chain_lens.py:120`
+- block 106: `caller:fixed_features/corner_lens.py:25`
+- block 107: `caller:fixed_features/corner_lens.py:176`
+- block 108: `caller:fixed_features/derived_base.py:133`
+- block 109: `caller:fixed_features/derived_common.py:1`
+- block 110: `caller:fixed_features/derived_common.py:837`
+- block 111: `caller:fixed_features/derived_common.py:1029`
+- block 112: `caller:fixed_features/keypoints.py:52`
+- block 113: `caller:fixed_features/keypoints.py:804`
+- block 114: `caller:fixed_features/local_difference.py:189`
+- block 115: `caller:fixed_features/local_difference.py:332`
+- block 116: `caller:fixed_features/local_difference.py:541`
+- block 117: `caller:fixed_features/observation_2d.py:9`
+- block 118: `caller:fixed_features/observation_2d.py:297`
+- block 119: `caller:fixed_features/observation_2d.py:357`
+- block 120: `caller:fixed_features/peak_lens.py:1`
+- block 121: `caller:fixed_features/peak_lens.py:32`
+- block 122: `caller:fixed_features/peak_lens.py:97`
+- block 123: `caller:fixed_features/v2.py:6`
+- block 124: `caller:fixed_features/v2.py:136`
+- block 125: `caller:fixed_features/v2.py:275`
+- block 126: `caller:fixed_features/v4.py:15`
+- block 127: `caller:fixed_features/v4.py:514`
+- block 128: `caller:fixed_features/v4.py:575`
+- block 129: `__PINS__`
 
 ### `contours_ownership/__init__.py:1-0`
 

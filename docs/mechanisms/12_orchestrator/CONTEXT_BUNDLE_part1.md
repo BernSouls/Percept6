@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 12_orchestrator
 
-HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
+HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
 - `orchestrator/__init__.py` (0 lines)
-- `orchestrator/runner.py` (5546 lines)
+- `orchestrator/runner.py` (5626 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -41,61 +41,67 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 27: `ext:figure/figure.py:SeedFilterConfig`
 - block 28: `ext:figure/figure.py:TemporalFigurePersistence`
 - block 29: `ext:figure/figure.py:_fuse_gain`
-- block 30: `ext:figure/figure.py:border_appearance_modes`
-- block 31: `ext:figure/figure.py:build_figure`
-- block 32: `ext:figure/figure.py:corroboration_ok`
-- block 33: `ext:figure/figure.py:filter_seed_points`
-- block 34: `ext:figure/figure.py:rasterize_depth_order`
-- block 35: `ext:figure/figure.py:seeds_from_points`
-- block 36: `ext:fixed_features/keypoints.py:as_detections`
-- block 37: `ext:fixed_features/local_difference.py:DenseField`
-- block 38: `ext:geometry_3d/camera_adapter.py:validate_rotation`
-- block 39: `ext:geometry_3d/verify3d.py:cloud_depth_order_edges`
-- block 40: `ext:geometry_3d/verify3d.py:depth_order_agreement`
-- block 41: `ext:geometry_3d/verify3d.py:planar_twin`
-- block 42: `ext:geometry_3d/verify3d.py:verify_cloud`
-- block 43: `ext:motion_ego_rigidity/accumulate.py:Evidence`
-- block 44: `ext:motion_ego_rigidity/deform.py:DeformGraph`
-- block 45: `ext:motion_ego_rigidity/deform.py:fit_similarity_2d`
-- block 46: `ext:motion_ego_rigidity/ego.py:EgoRegime`
-- block 47: `ext:motion_ego_rigidity/ego.py:_spread`
-- block 48: `ext:motion_ego_rigidity/ego.py:classify_ego_regime`
-- block 49: `ext:motion_ego_rigidity/ego.py:estimate_ego`
-- block 50: `ext:motion_ego_rigidity/ego_cohort.py:_ego_similarity_2d`
-- block 51: `ext:motion_ego_rigidity/ego_cohort.py:_epoch_order`
-- block 52: `ext:motion_ego_rigidity/ego_cohort.py:_founding_cohort`
-- block 53: `ext:motion_ego_rigidity/keyframe.py:AnchorResult`
-- block 54: `ext:motion_ego_rigidity/keyframe.py:KeyframeController`
-- block 55: `ext:motion_ego_rigidity/keyframe.py:PartObs`
-- block 56: `ext:motion_ego_rigidity/keyframe.py:Ports`
-- block 57: `ext:motion_ego_rigidity/keyframe.py:Status`
-- block 58: `ext:motion_ego_rigidity/keyframe.py:TopDownBelief`
-- block 59: `ext:motion_ego_rigidity/projectors.py:Ortho`
-- block 60: `ext:motion_ego_rigidity/projectors.py:Pinhole`
-- block 61: `ext:motion_ego_rigidity/projectors.py:fit_pose`
-- block 62: `ext:motion_ego_rigidity/rigidity.py:Persist`
-- block 63: `ext:motion_ego_rigidity/rigidity.py:perspective_relief_px`
-- block 64: `ext:motion_ego_rigidity/rigidity.py:reference_cov`
-- block 65: `ext:motion_ego_rigidity/rigidity.py:rigidity_2d_test`
-- block 66: `ext:motion_ego_rigidity/rigidity.py:rigidity_test`
-- block 67: `ext:motion_ego_rigidity/rigidity.py:seam_test`
-- block 68: `ext:motion_ego_rigidity/tracking_view.py:tracked_view_input`
-- block 69: `ext:similarity_scoring/correspondence.py:NoCorrespondence`
-- block 70: `ext:similarity_scoring/correspondence.py:match_pair`
-- block 71: `ext:similarity_scoring/correspondence_score.py:_unified_channel_sum`
-- block 72: `caller:scripts/inspect_channels.py:1`
-- block 73: `caller:scripts/inspect_channels.py:100`
-- block 74: `caller:scripts/inspect_channels.py:171`
-- block 75: `caller:scripts/inspect_memory.py:51`
-- block 76: `caller:scripts/inspect_memory.py:1618`
-- block 77: `caller:scripts/make_traces_z8b.py:28`
-- block 78: `caller:scripts/make_traces_z95.py:1`
-- block 79: `caller:scripts/make_traces_z95.py:42`
-- block 80: `caller:scripts/make_traces_z95.py:93`
-- block 81: `caller:scripts/pc_eval_video.py:1`
-- block 82: `caller:scripts/pc_eval_video.py:48`
-- block 83: `caller:scripts/pc_eval_video.py:672`
-- block 84: `__PINS__`
+- block 30: `ext:figure/figure.py:belief_present`
+- block 31: `ext:figure/figure.py:border_appearance_modes`
+- block 32: `ext:figure/figure.py:build_figure`
+- block 33: `ext:figure/figure.py:clip_seed_stamp`
+- block 34: `ext:figure/figure.py:corroboration_ok`
+- block 35: `ext:figure/figure.py:filter_seed_points`
+- block 36: `ext:figure/figure.py:lab_gate_trim`
+- block 37: `ext:figure/figure.py:rasterize_depth_order`
+- block 38: `ext:figure/figure.py:resolve_store_mask`
+- block 39: `ext:figure/figure.py:seeds_from_points`
+- block 40: `ext:figure/figure.py:strong_typed_wall`
+- block 41: `ext:figure/figure.py:trim_prototype`
+- block 42: `ext:fixed_features/keypoints.py:as_detections`
+- block 43: `ext:fixed_features/local_difference.py:DenseField`
+- block 44: `ext:geometry_3d/camera_adapter.py:validate_rotation`
+- block 45: `ext:geometry_3d/verify3d.py:cloud_depth_order_edges`
+- block 46: `ext:geometry_3d/verify3d.py:depth_order_agreement`
+- block 47: `ext:geometry_3d/verify3d.py:planar_twin`
+- block 48: `ext:geometry_3d/verify3d.py:verify_cloud`
+- block 49: `ext:motion_ego_rigidity/accumulate.py:Evidence`
+- block 50: `ext:motion_ego_rigidity/deform.py:DeformGraph`
+- block 51: `ext:motion_ego_rigidity/deform.py:fit_similarity_2d`
+- block 52: `ext:motion_ego_rigidity/ego.py:EgoRegime`
+- block 53: `ext:motion_ego_rigidity/ego.py:_spread`
+- block 54: `ext:motion_ego_rigidity/ego.py:classify_ego_regime`
+- block 55: `ext:motion_ego_rigidity/ego.py:estimate_ego`
+- block 56: `ext:motion_ego_rigidity/ego_cohort.py:_ego_similarity_2d`
+- block 57: `ext:motion_ego_rigidity/ego_cohort.py:_epoch_order`
+- block 58: `ext:motion_ego_rigidity/ego_cohort.py:_founding_cohort`
+- block 59: `ext:motion_ego_rigidity/keyframe.py:AnchorResult`
+- block 60: `ext:motion_ego_rigidity/keyframe.py:KeyframeController`
+- block 61: `ext:motion_ego_rigidity/keyframe.py:PartObs`
+- block 62: `ext:motion_ego_rigidity/keyframe.py:Ports`
+- block 63: `ext:motion_ego_rigidity/keyframe.py:Status`
+- block 64: `ext:motion_ego_rigidity/keyframe.py:TopDownBelief`
+- block 65: `ext:motion_ego_rigidity/projectors.py:Ortho`
+- block 66: `ext:motion_ego_rigidity/projectors.py:Pinhole`
+- block 67: `ext:motion_ego_rigidity/projectors.py:fit_pose`
+- block 68: `ext:motion_ego_rigidity/rigidity.py:Persist`
+- block 69: `ext:motion_ego_rigidity/rigidity.py:perspective_relief_px`
+- block 70: `ext:motion_ego_rigidity/rigidity.py:reference_cov`
+- block 71: `ext:motion_ego_rigidity/rigidity.py:rigidity_2d_test`
+- block 72: `ext:motion_ego_rigidity/rigidity.py:rigidity_test`
+- block 73: `ext:motion_ego_rigidity/rigidity.py:seam_test`
+- block 74: `ext:motion_ego_rigidity/tracking_view.py:tracked_view_input`
+- block 75: `ext:similarity_scoring/correspondence.py:NoCorrespondence`
+- block 76: `ext:similarity_scoring/correspondence.py:match_pair`
+- block 77: `ext:similarity_scoring/correspondence_score.py:_unified_channel_sum`
+- block 78: `caller:scripts/inspect_channels.py:1`
+- block 79: `caller:scripts/inspect_channels.py:100`
+- block 80: `caller:scripts/inspect_channels.py:171`
+- block 81: `caller:scripts/inspect_memory.py:51`
+- block 82: `caller:scripts/inspect_memory.py:1618`
+- block 83: `caller:scripts/make_traces_z8b.py:28`
+- block 84: `caller:scripts/make_traces_z95.py:1`
+- block 85: `caller:scripts/make_traces_z95.py:42`
+- block 86: `caller:scripts/make_traces_z95.py:93`
+- block 87: `caller:scripts/pc_eval_video.py:1`
+- block 88: `caller:scripts/pc_eval_video.py:48`
+- block 89: `caller:scripts/pc_eval_video.py:672`
+- block 90: `__PINS__`
 
 ### `orchestrator/__init__.py:1-0`
 

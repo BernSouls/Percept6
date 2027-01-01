@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 08_similarity_scoring
 
-HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
+HEAD: c913afbd1ad3c35f9e75a7596b165e0bf8bb7dcb  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -63,8 +63,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 36: `caller:orchestrator/runner.py:111`
 - block 37: `caller:orchestrator/runner.py:428`
 - block 38: `caller:scripts/build_atoms_fit.py:48`
-- block 39: `caller:scripts/build_atoms_fit.py:905`
-- block 40: `caller:scripts/build_atoms_fit.py:977`
+- block 39: `caller:scripts/build_atoms_fit.py:1000`
+- block 40: `caller:scripts/build_atoms_fit.py:1072`
 - block 41: `caller:scripts/co3d_eval_adapter.py:48`
 - block 42: `caller:scripts/co3d_eval_adapter.py:237`
 - block 43: `caller:scripts/co3d_eval_adapter.py:327`
@@ -96,7 +96,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 69: `caller:diagnostics_eval/evaluation.py:173`
 - block 70: `caller:diagnostics_eval/evaluation.py:232`
 - block 71: `caller:diagnostics_eval/evaluation.py:266`
-- block 72: `caller:learned_atoms/constellations.py:215`
+- block 72: `caller:learned_atoms/constellations.py:228`
 - block 73: `caller:learned_atoms/fit_artifacts.py:5`
 - block 74: `caller:learned_atoms/fit_artifacts.py:63`
 - block 75: `caller:learned_atoms/fit_artifacts.py:278`
