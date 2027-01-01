@@ -1,8 +1,11 @@
 # ATTACH_LIST for 11_learned_atoms — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
 learned_atoms/__init__.py
+learned_atoms/constellations.py
 learned_atoms/detector.py
 learned_atoms/fit_artifacts.py
+learned_atoms/kinds.py
+learned_atoms/linking.py
 learned_atoms/metric.py
 learned_atoms/model.py
 learned_atoms/parts.py
@@ -16,10 +19,12 @@ tests/test_atoms_part2_5a.py
 tests/test_atoms_part2_5b.py
 tests/test_atoms_part3.py
 tests/test_atoms_part4.py
+tests/test_atoms_part5.py
 tests/test_atoms_stage0_live.py
 tests/test_build_a1_contracts.py
 tests/test_build_a3_edges_correspondence.py
 tests/test_build_atoms_fit_smoke.py
+tests/test_build_b1_variable_similarity.py
 tests/test_build_b2_repetition_motifs_query.py
 tests/test_build_c1_real_stability.py
 tests/test_build_c2_structure.py
@@ -46,7 +51,9 @@ tests/test_build_y.py
 tests/test_calibration_ties.py
 tests/test_closed_loop_z3.py
 tests/test_commit3_support_decoupling.py
+tests/test_commitB_selection_masks_scale.py
 tests/test_commitD_tracked_frames.py
+tests/test_commitF_calibration.py
 tests/test_dorsal_seam_cut.py
 tests/test_extended_representations.py
 tests/test_h3c_provisional_coverage.py
@@ -57,7 +64,10 @@ tests/test_lenses_audit_fixes.py
 tests/test_m36_audit_fixes.py
 tests/test_m38_b_fixes.py
 tests/test_m38_f6_keypoints.py
+tests/test_m42_node_rule.py
+tests/test_m57_content_windows.py
 tests/test_m57_endstop_strength.py
+tests/test_m57_no_lattice.py
 tests/test_m57_polarity_split.py
 tests/test_m57_scale_invariance.py
 tests/test_m57_surface_hue.py
@@ -72,10 +82,12 @@ tests/test_m64_phase2_2_chroma_polarity.py
 tests/test_m70_audit_fixes.py
 tests/test_m70_continuity.py
 tests/test_m70_correspondence.py
+tests/test_m70_frontend_isolation.py
 tests/test_m70_hygiene.py
 tests/test_m70_pack1.py
 tests/test_m70_stress_clutter.py
 tests/test_m70_v2_synthetic.py
+tests/test_m70_v2_v21_synthetic.py
 tests/test_m70_v2_v21_upgrades_synthetic.py
 tests/test_m70_v2_v22_synthetic.py
 tests/test_m70_wiring_smoke.py
@@ -83,14 +95,18 @@ tests/test_new_cues.py
 tests/test_p6ext.py
 tests/test_p6ext_audit_fixes.py
 tests/test_phaseB_tracked_view.py
+tests/test_postH_fixup.py
 tests/test_provisional_starve_rescue.py
+tests/test_remediationCfold_gate.py
 tests/test_remediationF25_F28.py
 tests/test_remediationF9_validity.py
 tests/test_remediationR2_f21_serial.py
+tests/test_remediationR4_polish.py
 tests/test_rw_fb_logratio_flags.py
 tests/test_tracking_identity_commit2.py
 tests/test_wiring_contracts.py
 tests/test_z4_flags.py
+tests/test_z5_fixes.py
 tests/test_z7b_figure.py
 tests/test_z7c_reconcile.py
 tests/test_z7d_enclosure_seeding.py

@@ -1,3 +1,37 @@
+### caller `learned_atoms/fit_artifacts.py:278-306` (references `LLRCurve`)
+
+```python
+    for _ in range(200):
+        mid = math.sqrt(lo * hi)
+        if float(np.mean(np.exp(-ds / mid))) > target:
+            hi = mid
+        else:
+            lo = mid
+    return float(math.sqrt(lo * hi))
+
+
+# ----------------------------------------------------------------- curves
+def fit_form_curve(form: str, d_pos: Sequence[Optional[float]],
+                   objs_pos: Sequence[Tuple[str, str]],
+                   d_neg: Sequence[Optional[float]],
+                   objs_neg: Sequence[Tuple[str, str]],
+                   temperature: float, **kw) -> Optional[LLRCurve]:
+    """Fit L_c^raw for one form, or None (abstain) when either class
+    has < MIN_PAIRS_PER_CURVE valid (finite, non-abstained) pairs or
+    the calibrator returns the neutral zero-signal curve."""
+    _reject_mask_kwargs(kw)
+    if form not in FORMS:
+        raise ValueError("unknown form %r" % (form,))
+    # [Audit] zip would silently truncate mismatched lists — fail loud.
+    if len(d_pos) != len(objs_pos) or len(d_neg) != len(objs_neg):
+        raise ValueError(
+            "distances/objs length mismatch for %s: pos %d/%d neg %d/%d"
+            % (form, len(d_pos), len(objs_pos), len(d_neg), len(objs_neg)))
+    t = float(temperature)
+    if not (math.isfinite(t) and t > 0.0):
+        raise ValueError("temperature must be finite > 0, got %r" % (t,))
+```
+
 ### caller `learned_atoms/model.py:9-37` (references `fit_combo_weights`)
 
 ```python

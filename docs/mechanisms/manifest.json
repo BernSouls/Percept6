@@ -170,8 +170,11 @@
     "11_learned_atoms": {
       "files": [
         "learned_atoms/__init__.py",
+        "learned_atoms/constellations.py",
         "learned_atoms/detector.py",
         "learned_atoms/fit_artifacts.py",
+        "learned_atoms/kinds.py",
+        "learned_atoms/linking.py",
         "learned_atoms/metric.py",
         "learned_atoms/model.py",
         "learned_atoms/parts.py",

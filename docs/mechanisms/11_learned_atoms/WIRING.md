@@ -162,3 +162,18 @@ BOUNDARY 0.55 / COLOUR 0.89 / SURFACE 1.05 / LAYOUT 1.81):
 C-weighted coarse all-TPR@1%FPR 0.9136 vs B 0.8723, fine 0.9118 —
 labelled UNDERPOWERED/EXPLORATORY (n_dev_groups=1, n_dev_neg=6070),
 never PASS on a 1-clip dev split.
+
+### Stage 3 (Part 5) — Linking, Constellations (D), Kinds
+
+`linking.py`: reversible >=5-match links with exact LIFO undo;
+roles core/context/unknown from the accepted match graph;
+hidden/OOF never context. `constellations.py`: anchor + 6NN,
+top-k (k=2..3) coarse vertex keys with the (defining_sig,
+opp_side_len, adj_side_ratio, axis_rel) tie-break, area-gated
+turn (area_norm >= 0.08 else 0), <=1 per instance, cross-frame
+matching, Arm D NON-STACKING combiner replacing covered LAYOUT
+terms, coverage logging. `kinds.py`: dev-only decisions
+(>=6 instances split >=3 discover + >=3 validation, commit >=3
+non-carried views + >=10 non-carried tracks, retire lowest use
+then self_disc, optimistic merge + dev rollback, strict dev
+gate, dict_version migration). Suites: atoms 109 passed.

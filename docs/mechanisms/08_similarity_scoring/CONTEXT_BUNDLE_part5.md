@@ -2371,6 +2371,40 @@ def fit_profile(fit_views: dict,
         min_support=3, mode=VS.ACTIVE_VSIM_MODE)
 ```
 
+### caller `learned_atoms/constellations.py:215-243` (references `fit_combo_weights`)
+
+```python
+    if not vertex_scores:
+        return 0.0
+    pen = 0.0
+    for x, y in zip(ca.side_lens, cb.side_lens):
+        if x > 0 and y > 0:
+            pen += abs(math.log(x / y))
+    return float(sum(float(v) for v in vertex_scores)
+                 / len(vertex_scores) - pen)
+
+
+def fit_arm_d_combiner(c_without_layout: Sequence[Optional[float]],
+                       constellation_llr_values: Sequence[Optional[float]],
+                       labels: Sequence[bool], **kw) -> Dict[str, float]:
+    """FIT the non-stacking Arm D combiner on (C_llr, constellation_llr):
+    one ``fit_combo_weights`` fit over the two features; channels
+    under MIN_PAIRS_PER_CURVE non-None are zeroed by the estimator
+    guard in model.fit_combo_weights_oof-style counting here."""
+    FA._reject_mask_kwargs(kw)
+    feats = {
+        "C": [None if v is None else float(v)
+              for v in c_without_layout],
+        "CONST": [None if v is None else float(v)
+                  for v in constellation_llr_values],
+    }
+    from similarity_scoring.calibration import fit_combo_weights as _fcw
+    kept = [k for k in ("C", "CONST")
+            if sum(1 for v in feats[k] if v is not None)
+            >= FA.MIN_PAIRS_PER_CURVE]
+    out = {"C": 0.0, "CONST": 0.0}
+```
+
 ### caller `learned_atoms/fit_artifacts.py:5-33` (references `fit_evidence`)
 
 ```python
@@ -2437,38 +2471,4 @@ def _reject_mask_kwargs(kw: dict) -> None:
 def compute_globals(blocks_by_form: Mapping[str, Iterable[V3.V3Block]],
                     **kw) -> Tuple[Dict[str, Tuple[float, ...]],
                                    Dict[str, Tuple[float, ...]]]:
-```
-
-### caller `learned_atoms/fit_artifacts.py:278-306` (references `LLRCurve`)
-
-```python
-    for _ in range(200):
-        mid = math.sqrt(lo * hi)
-        if float(np.mean(np.exp(-ds / mid))) > target:
-            hi = mid
-        else:
-            lo = mid
-    return float(math.sqrt(lo * hi))
-
-
-# ----------------------------------------------------------------- curves
-def fit_form_curve(form: str, d_pos: Sequence[Optional[float]],
-                   objs_pos: Sequence[Tuple[str, str]],
-                   d_neg: Sequence[Optional[float]],
-                   objs_neg: Sequence[Tuple[str, str]],
-                   temperature: float, **kw) -> Optional[LLRCurve]:
-    """Fit L_c^raw for one form, or None (abstain) when either class
-    has < MIN_PAIRS_PER_CURVE valid (finite, non-abstained) pairs or
-    the calibrator returns the neutral zero-signal curve."""
-    _reject_mask_kwargs(kw)
-    if form not in FORMS:
-        raise ValueError("unknown form %r" % (form,))
-    # [Audit] zip would silently truncate mismatched lists — fail loud.
-    if len(d_pos) != len(objs_pos) or len(d_neg) != len(objs_neg):
-        raise ValueError(
-            "distances/objs length mismatch for %s: pos %d/%d neg %d/%d"
-            % (form, len(d_pos), len(objs_pos), len(d_neg), len(objs_neg)))
-    t = float(temperature)
-    if not (math.isfinite(t) and t > 0.0):
-        raise ValueError("temperature must be finite > 0, got %r" % (t,))
 ```

@@ -1,12 +1,15 @@
 # CONTEXT BUNDLE — 11_learned_atoms
 
-HEAD: 459703ffd95e79a1479f76622b11e530ce097578  (commit date 2027-01-01)
+HEAD: a5acea93e279637ea42a313dc0a8aff1acf5be23  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
 - `learned_atoms/__init__.py` (11 lines)
+- `learned_atoms/constellations.py` (271 lines)
 - `learned_atoms/detector.py` (165 lines)
 - `learned_atoms/fit_artifacts.py` (666 lines)
+- `learned_atoms/kinds.py` (221 lines)
+- `learned_atoms/linking.py` (249 lines)
 - `learned_atoms/metric.py` (347 lines)
 - `learned_atoms/model.py` (522 lines)
 - `learned_atoms/parts.py` (220 lines)
@@ -21,41 +24,44 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 - block 1: `__HEADER__`
 - block 2: `owned:learned_atoms/__init__.py`
-- block 3: `owned:learned_atoms/detector.py`
-- block 4: `owned:learned_atoms/fit_artifacts.py`
-- block 5: `owned:learned_atoms/metric.py`
-- block 6: `owned:learned_atoms/model.py`
-- block 7: `owned:learned_atoms/parts.py`
-- block 8: `owned:learned_atoms/tracks.py`
-- block 9: `owned:learned_atoms/v3_basis.py`
-- block 10: `owned:learned_atoms/vocab.py`
-- block 11: `ext:channels_placemap/placemap_v2_precompute.py:V2_SHADOW_CONF`
-- block 12: `ext:channels_placemap/placemap_v2_precompute.py:V2_SNR_ABSTAIN`
-- block 13: `ext:channels_placemap/placemap_v2_precompute.py:V2_VALID_FRAC_MIN`
-- block 14: `ext:channels_placemap/placemap_v2_precompute.py:_view_precompute`
-- block 15: `ext:similarity_scoring/calibration.py:LLRCurve`
-- block 16: `ext:similarity_scoring/calibration.py:fit_combo_weights`
-- block 17: `ext:similarity_scoring/calibration.py:fit_evidence`
-- block 18: `ext:similarity_scoring/retrieval.py:pre_gate`
-- block 19: `caller:scripts/analyze_2_5b_phaseE.py:1`
-- block 20: `caller:scripts/analyze_2_5b_phaseE.py:80`
-- block 21: `caller:scripts/analyze_2_5b_phaseE.py:118`
-- block 22: `caller:scripts/bench_atoms_latency.py:79`
-- block 23: `caller:scripts/bench_atoms_latency.py:125`
-- block 24: `caller:scripts/bench_atoms_latency.py:170`
-- block 25: `caller:scripts/build_atoms_fit.py:1`
-- block 26: `caller:scripts/build_atoms_fit.py:71`
-- block 27: `caller:scripts/build_atoms_fit.py:177`
-- block 28: `caller:scripts/diag_atoms_curves.py:1`
-- block 29: `caller:scripts/diag_atoms_curves.py:25`
-- block 30: `caller:scripts/diag_atoms_curves.py:54`
-- block 31: `caller:scripts/make_xray_2_5b.py:25`
-- block 32: `caller:scripts/make_xray_2_5b.py:67`
-- block 33: `caller:scripts/make_xray_2_5b.py:119`
-- block 34: `caller:scripts/mine_atom_tracks.py:1`
-- block 35: `caller:scripts/mine_atom_tracks.py:86`
-- block 36: `caller:scripts/mine_atom_tracks.py:225`
-- block 37: `__PINS__`
+- block 3: `owned:learned_atoms/constellations.py`
+- block 4: `owned:learned_atoms/detector.py`
+- block 5: `owned:learned_atoms/fit_artifacts.py`
+- block 6: `owned:learned_atoms/kinds.py`
+- block 7: `owned:learned_atoms/linking.py`
+- block 8: `owned:learned_atoms/metric.py`
+- block 9: `owned:learned_atoms/model.py`
+- block 10: `owned:learned_atoms/parts.py`
+- block 11: `owned:learned_atoms/tracks.py`
+- block 12: `owned:learned_atoms/v3_basis.py`
+- block 13: `owned:learned_atoms/vocab.py`
+- block 14: `ext:channels_placemap/placemap_v2_precompute.py:V2_SHADOW_CONF`
+- block 15: `ext:channels_placemap/placemap_v2_precompute.py:V2_SNR_ABSTAIN`
+- block 16: `ext:channels_placemap/placemap_v2_precompute.py:V2_VALID_FRAC_MIN`
+- block 17: `ext:channels_placemap/placemap_v2_precompute.py:_view_precompute`
+- block 18: `ext:similarity_scoring/calibration.py:LLRCurve`
+- block 19: `ext:similarity_scoring/calibration.py:fit_combo_weights`
+- block 20: `ext:similarity_scoring/calibration.py:fit_evidence`
+- block 21: `ext:similarity_scoring/retrieval.py:pre_gate`
+- block 22: `caller:scripts/analyze_2_5b_phaseE.py:1`
+- block 23: `caller:scripts/analyze_2_5b_phaseE.py:80`
+- block 24: `caller:scripts/analyze_2_5b_phaseE.py:118`
+- block 25: `caller:scripts/bench_atoms_latency.py:79`
+- block 26: `caller:scripts/bench_atoms_latency.py:125`
+- block 27: `caller:scripts/bench_atoms_latency.py:170`
+- block 28: `caller:scripts/build_atoms_fit.py:1`
+- block 29: `caller:scripts/build_atoms_fit.py:71`
+- block 30: `caller:scripts/build_atoms_fit.py:177`
+- block 31: `caller:scripts/diag_atoms_curves.py:1`
+- block 32: `caller:scripts/diag_atoms_curves.py:25`
+- block 33: `caller:scripts/diag_atoms_curves.py:54`
+- block 34: `caller:scripts/make_xray_2_5b.py:25`
+- block 35: `caller:scripts/make_xray_2_5b.py:67`
+- block 36: `caller:scripts/make_xray_2_5b.py:119`
+- block 37: `caller:scripts/mine_atom_tracks.py:1`
+- block 38: `caller:scripts/mine_atom_tracks.py:86`
+- block 39: `caller:scripts/mine_atom_tracks.py:225`
+- block 40: `__PINS__`
 
 ### `learned_atoms/__init__.py:1-11`
 
@@ -71,6 +77,283 @@ golden-pinned (tests/fixtures/v2_golden.json).
 learned_atoms = False
 
 __all__ = ["learned_atoms"]
+
+```
+
+### `learned_atoms/constellations.py:1-271`
+
+```python
+"""Percept6 Learned Atoms - constellations (Arm D) (Part 5, Stage 3).
+
+A constellation is an anchor record plus its 6 nearest neighbours
+in the same (session, frame).  Its identity key is the top-k
+(k <= 3) COARSE vertex keys of the chosen triangle vertices,
+ordered by the deterministic tie-break ``(defining_sig,
+opp_side_len, adj_side_ratio, axis_rel)`` so (A, A, B) isosceles
+patterns - where two vertices share a coarse key - order stably.
+``area_norm`` (area / max_side^2, scale-free) gates the turn sign:
+below ``AREA_NORM_MIN`` (0.08) the turn is reported as exactly 0
+(collinear patterns carry no chirality evidence).
+
+Matching across frames requires the same coarse vertex key; the
+constellation LLR combines mean vertex pair evidence (Arm C
+scores) with a geometric side-ratio penalty.  Arm D is
+NON-STACKING: :func:`apply_arm_d` REPLACES the covered LAYOUT
+pair term with ``constellation_llr`` (never adds both), using the
+single FIT-fitted two-feature combiner
+(:func:`fit_arm_d_combiner` on ``(C_llr_without_layout,
+constellation_llr)``).  At most one constellation per instance
+(anchor record) is kept.  Coverage is logged by
+:func:`coverage_report`.
+
+Zero masks, OpenCV-free, LF endings.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.linking as LI
+
+AREA_NORM_MIN = 0.08
+NN_DEFAULT = 6
+TOPK_DEFAULT = 3
+
+
+def _vertex_coarse_key(rec, form: str = "SURFACE") -> int:
+    ids = rec.top_k_coarse_ids.get(form, ()) if rec.top_k_coarse_ids else ()
+    if ids:
+        return int(ids[0])
+    if rec.defining_sig:
+        try:
+            return int(rec.defining_sig[FA.FORMS.index(form)])
+        except (ValueError, IndexError):
+            return -1
+    return -1
+
+
+@dataclass(frozen=True)
+class Constellation:
+    const_id: int
+    session_id: str
+    frame: int
+    anchor_key: str
+    member_keys: Tuple[str, ...]
+    vertex_keys: Tuple[str, ...]           # record keys, key order
+    coarse_key: Tuple[int, ...]            # coarse vertex ids, tie-broken order
+    side_lens: Tuple[float, ...]           # (opp v0, opp v1, opp v2) / max_side
+    area_norm: float
+    turn: float                            # gated: 0 when area_norm < AREA_NORM_MIN
+    axis_rel: Mapping[str, float] = field(default_factory=dict)
+    form: str = "SURFACE"
+
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "const_id": int(self.const_id), "session_id": self.session_id,
+            "frame": int(self.frame), "anchor_key": self.anchor_key,
+            "member_keys": list(self.member_keys),
+            "vertex_keys": list(self.vertex_keys),
+            "coarse_key": [int(x) for x in self.coarse_key],
+            "side_lens": [float(x) for x in self.side_lens],
+            "area_norm": float(self.area_norm), "turn": float(self.turn),
+            "axis_rel": {k: float(v) for k, v in self.axis_rel.items()},
+            "form": self.form,
+        }
+
+
+def _xy(rec) -> Tuple[float, float]:
+    return (float(rec.xy[0]), float(rec.xy[1]))
+
+
+def _dist(p, q) -> float:
+    return math.hypot(p[0] - q[0], p[1] - q[1])
+
+
+def _triangle_geometry(verts):
+    """(side_lens_norm, area_norm, turn_raw, axis_rel per vertex)."""
+    (x0, y0), (x1, y1), (x2, y2) = [v.xy for v in verts]
+    s01 = math.hypot(x1 - x0, y1 - y0)
+    s12 = math.hypot(x2 - x1, y2 - y1)
+    s20 = math.hypot(x0 - x2, y0 - y2)
+    mx = max(s01, s12, s20, 1e-12)
+    area2 = abs((x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)) / 2.0
+    area_norm = area2 / (mx * mx)
+    cross = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+    turn_raw = 1.0 if cross > 0 else (-1.0 if cross < 0 else 0.0)
+    # axis = longest side direction
+    sides = [(s01, (x0, y0), (x1, y1)), (s12, (x1, y1), (x2, y2)),
+             (s20, (x2, y2), (x0, y0))]
+    _ls, pa, pb = max(sides, key=lambda t: t[0])
+    axis_ang = math.atan2(pb[1] - pa[1], pb[0] - pa[0])
+    rel = []
+    for v in verts:
+        ang = math.atan2(v.xy[1] - pa[1], v.xy[0] - pa[0]) - axis_ang
+        rel.append(abs(math.atan2(math.sin(ang), math.cos(ang))))
+    return (s12 / mx, s20 / mx, s01 / mx), area_norm, turn_raw, rel
+
+
+def _order_vertices(verts, form: str):
+    """Deterministic tie-break for (A,A,B) isosceles ambiguity:
+    sort by (defining_sig, opp_side_len, adj_side_ratio, axis_rel)."""
+    if len(verts) != 3:
+        return tuple(verts)
+    sides_norm, _an, _tr, rel = _triangle_geometry(verts)
+    rows = []
+    for i, v in enumerate(verts):
+        opp = sides_norm[i]
+        adj = [sides_norm[j] for j in range(3) if j != i]
+        ratio = (min(adj) / max(adj)) if max(adj) > 0 else 0.0
+        rows.append((tuple(float(x) for x in v.defining_sig),
+                     float(opp), float(ratio), float(rel[i]), i))
+    rows.sort(key=lambda r: (r[0], r[1], r[2], r[3], r[4]))
+    return tuple(verts[int(r[4])] for r in rows)
+
+
+def build_constellations(records: Sequence, *, nn: int = NN_DEFAULT,
+                         top_k: int = TOPK_DEFAULT,
+                         form: str = "SURFACE", **kw) -> List[Constellation]:
+    """Anchor + 6NN constellations per (session, frame); at most one
+    per anchor instance (the anchor's own candidate)."""
+    FA._reject_mask_kwargs(kw)
+    if not (2 <= int(top_k) <= 3):
+        raise ValueError("top_k must be in 2..3 (spec k=2..3*)")
+    groups: Dict[Tuple[str, int], list] = {}
+    for rec in records:
+        groups.setdefault((rec.session_id, int(rec.frame)), []).append(rec)
+    out: List[Constellation] = []
+    # deterministic anchor order: distinctiveness desc, key asc
+    anchors = sorted(records,
+                     key=lambda r: (-float(r.distinctiveness),
+                                    LI.record_key(r)))
+    for anchor in anchors:
+        sibs = groups[(anchor.session_id, int(anchor.frame))]
+        nbrs = sorted((r for r in sibs if r is not anchor),
+                      key=lambda r: (_dist(anchor.xy, r.xy),
+                                     LI.record_key(r)))[: int(nn)]
+        members = [anchor] + list(nbrs)
+        if len(members) < 3:
+            continue
+        # triangle vertices: top distinctive members (anchor forced v0 pool)
+        ranked = sorted(members,
+                        key=lambda r: (-float(r.distinctiveness),
+                                       LI.record_key(r)))[:3]
+        verts = _order_vertices(tuple(ranked), form)
+        sides, area_norm, turn_raw, rel = _triangle_geometry(verts)
+        turn = turn_raw if area_norm >= AREA_NORM_MIN else 0.0
+        axis_rel = {LI.record_key(v): float(rel[i])
+                    for i, v in enumerate(verts)}
+        out.append(Constellation(
+            const_id=len(out), session_id=anchor.session_id,
+            frame=int(anchor.frame), anchor_key=LI.record_key(anchor),
+            member_keys=tuple(LI.record_key(m) for m in members),
+            vertex_keys=tuple(LI.record_key(v) for v in verts),
+            coarse_key=tuple(_vertex_coarse_key(v, form) for v in verts),
+            side_lens=tuple(float(x) for x in sides),
+            area_norm=float(area_norm), turn=float(turn),
+            axis_rel=axis_rel, form=form))
+    return out
+
+
+def coverage_report(constellations: Sequence[Constellation],
+                    records: Sequence) -> Dict[str, object]:
+    """Constellation coverage logging (records in ≥1 constellation)."""
+    covered = set()
+    for c in constellations:
+        covered.update(c.member_keys)
+    n = len(records)
+    return {
+        "n_records": int(n),
+        "n_constellations": int(len(constellations)),
+        "n_records_covered": int(sum(1 for r in records
+                                     if LI.record_key(r) in covered)),
+        "coverage_frac": (len([1 for r in records
+                                if LI.record_key(r) in covered]) / n
+                          if n else 0.0),
+    }
+
+
+def match_constellations(consts_a: Sequence[Constellation],
+                         consts_b: Sequence[Constellation]
+                         ) -> List[Tuple[Constellation, Constellation]]:
+    """Pairs with identical coarse vertex keys (deterministic order)."""
+    by_key: Dict[Tuple[int, ...], List[Constellation]] = {}
+    for c in consts_b:
+        by_key.setdefault(tuple(c.coarse_key), []).append(c)
+    pairs = []
+    for ca in consts_a:
+        for cb in by_key.get(tuple(ca.coarse_key), ()):
+            if ca.turn != cb.turn and ca.area_norm >= AREA_NORM_MIN \
+                    and cb.area_norm >= AREA_NORM_MIN:
+                continue  # chirality mismatch on well-formed triangles
+            pairs.append((ca, cb))
+    pairs.sort(key=lambda p: (p[0].anchor_key, p[0].const_id,
+                              p[1].const_id))
+    return pairs
+
+
+def constellation_llr(ca: Constellation, cb: Constellation,
+                      vertex_scores: Sequence[float]) -> float:
+    """Matched-constellation LLR: mean vertex evidence minus a
+    geometric side-ratio penalty (scale-free)."""
+    if not vertex_scores:
+        return 0.0
+    pen = 0.0
+    for x, y in zip(ca.side_lens, cb.side_lens):
+        if x > 0 and y > 0:
+            pen += abs(math.log(x / y))
+    return float(sum(float(v) for v in vertex_scores)
+                 / len(vertex_scores) - pen)
+
+
+def fit_arm_d_combiner(c_without_layout: Sequence[Optional[float]],
+                       constellation_llr_values: Sequence[Optional[float]],
+                       labels: Sequence[bool], **kw) -> Dict[str, float]:
+    """FIT the non-stacking Arm D combiner on (C_llr, constellation_llr):
+    one ``fit_combo_weights`` fit over the two features; channels
+    under MIN_PAIRS_PER_CURVE non-None are zeroed by the estimator
+    guard in model.fit_combo_weights_oof-style counting here."""
+    FA._reject_mask_kwargs(kw)
+    feats = {
+        "C": [None if v is None else float(v)
+              for v in c_without_layout],
+        "CONST": [None if v is None else float(v)
+                  for v in constellation_llr_values],
+    }
+    from similarity_scoring.calibration import fit_combo_weights as _fcw
+    kept = [k for k in ("C", "CONST")
+            if sum(1 for v in feats[k] if v is not None)
+            >= FA.MIN_PAIRS_PER_CURVE]
+    out = {"C": 0.0, "CONST": 0.0}
+    if not kept or not labels or not any(labels) or all(labels):
+        return out
+    matrix = [[(float(feats[k][i]) if feats[k][i] is not None else 0.0)
+               for k in kept] for i in range(len(labels))]
+    w = _fcw(matrix, list(labels), channels=tuple(kept))
+    for k in kept:
+        out[k] = float(w[k])
+    return out
+
+
+def apply_arm_d(c_channel_llrs: Mapping[str, Optional[float]],
+                c_llr_without_layout: float,
+                constellation_llr_value: Optional[float],
+                weights: Mapping[str, float], *,
+                layout_channel: str = "LAYOUT") -> float:
+    """Non-stacking Arm D combination: when a constellation covers
+    the pair, its LLR REPLACES the LAYOUT term (w_C * C_without_layout
+    + w_CONST * constellation_llr); otherwise fall back to full C
+    (including the LAYOUT term when present)."""
+    if constellation_llr_value is not None:
+        return float(float(weights.get("C", 0.0)) * float(c_llr_without_layout)
+                     + float(weights.get("CONST", 0.0))
+                     * float(constellation_llr_value))
+    total = float(c_llr_without_layout)
+    lay = c_channel_llrs.get(layout_channel)
+    if lay is not None:
+        total += float(lay)
+    return total
 
 ```
 
@@ -914,6 +1197,488 @@ class AtomsFit:
     @classmethod
     def load(cls, path) -> "AtomsFit":
         return cls.from_dict(json.loads(Path(path).read_text()))
+
+```
+
+### `learned_atoms/kinds.py:1-221`
+
+```python
+"""Percept6 Learned Atoms - dev-gated kinds (Part 5, Stage 3).
+
+Kind decisions are DEV-ONLY: the dev instance groups are split
+into a *discover* half and a *validation* half (each >= 3 groups,
+>= 6 total - otherwise the kind programme is UNDERPOWERED and no
+commit happens).  A kind can COMMIT only with >= 6* instances
+split >= 3 discover + >= 3 validation, >= 3 non-carried views and
+>= 10 non-carried tracks (carried records never count).  Retirement
+picks the lowest use count, then the lowest ``self_disc``.
+Merges are optimistic with dev rollback: tentatively merge,
+re-score on the validation half through the strict dev gate, and
+restore the exact pre-merge state when validation does not
+strictly improve.  Kind stores migrate by ``dict_version``
+(re-assign-on-migrate; future versions hard-reject).
+
+Zero masks, OpenCV-free, LF endings.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+import learned_atoms.fit_artifacts as FA
+
+SCHEMA = "atoms-kinds-v1"
+DICT_VERSION = 1
+MIN_INSTANCES_TOTAL = 6
+MIN_PER_HALF = 3
+MIN_NONCARRIED_VIEWS = 3
+MIN_NONCARRIED_TRACKS = 10
+STATUS_CANDIDATE = "candidate"
+STATUS_COMMITTED = "committed"
+STATUS_RETIRED = "retired"
+
+
+def dev_split(instance_groups: Iterable[Optional[str]], **kw
+              ) -> Optional[Dict[str, Tuple[str, ...]]]:
+    """Deterministic discover/validation split of dev groups.
+
+    Returns {"discover": (...), "validation": (...)} with >=
+    MIN_PER_HALF groups each (sorted round-robin), or None when
+    fewer than MIN_INSTANCES_TOTAL distinct labelled groups exist
+    (UNDERpowered - no kind decisions may be taken)."""
+    FA._reject_mask_kwargs(kw)
+    groups = sorted({g for g in instance_groups if g is not None})
+    if len(groups) < MIN_INSTANCES_TOTAL:
+        return None
+    discover = tuple(g for i, g in enumerate(groups) if i % 2 == 0)
+    validation = tuple(g for i, g in enumerate(groups) if i % 2 == 1)
+    if len(discover) < MIN_PER_HALF or len(validation) < MIN_PER_HALF:
+        return None
+    return {"discover": discover, "validation": validation}
+
+
+@dataclass
+class Kind:
+    kind_id: str
+    member_keys: Tuple[str, ...] = ()
+    use_count: int = 0
+    self_disc: float = 0.0
+    status: str = STATUS_CANDIDATE
+    dict_version: int = DICT_VERSION
+
+    def to_dict(self) -> Dict[str, object]:
+        return {"kind_id": self.kind_id,
+                "member_keys": list(self.member_keys),
+                "use_count": int(self.use_count),
+                "self_disc": float(self.self_disc),
+                "status": self.status,
+                "dict_version": int(self.dict_version)}
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, object]) -> "Kind":
+        ver = int(data.get("dict_version", DICT_VERSION))  # type: ignore[arg-type]
+        if ver > DICT_VERSION:
+            raise ValueError("future kind dict_version %d > %d "
+                             "(hard reject)" % (ver, DICT_VERSION))
+        return cls(kind_id=str(data["kind_id"]),
+                   member_keys=tuple(str(x) for x in  # type: ignore[index]
+                                     (data.get("member_keys") or ())),
+                   use_count=int(data.get("use_count", 0)),  # type: ignore[arg-type]
+                   self_disc=float(data.get("self_disc", 0.0)),  # type: ignore[arg-type]
+                   status=str(data.get("status", STATUS_CANDIDATE)),
+                   dict_version=DICT_VERSION)
+
+
+def _noncarried_counts(records: Sequence) -> Tuple[int, int]:
+    """(distinct non-carried views, distinct non-carried tracks)."""
+    views = set()
+    tracks = set()
+    for r in records:
+        if getattr(r, "carried", False):
+            continue
+        views.add((r.session_id, int(r.frame)))
+        tracks.add((r.session_id, int(r.point_id)))
+    return len(views), len(tracks)
+
+
+class KindManager:
+    """Dev-only kind registry with commit/retire/merge discipline."""
+
+    def __init__(self, dev_groups: Iterable[Optional[str]],
+                 records_by_key: Mapping[str, object]) -> None:
+        self.split = dev_split(dev_groups)
+        self._records = dict(records_by_key)
+        self.kinds: Dict[str, Kind] = {}
+
+    # -- registry ---------------------------------------------------------
+    def add_kind(self, kind: Kind) -> None:
+        self.kinds[kind.kind_id] = kind
+
+    def _records_of(self, kind: Kind) -> list:
+        return [self._records[k] for k in kind.member_keys
+                if k in self._records]
+
+    def can_commit(self, kind: Kind) -> Tuple[bool, str]:
+        if self.split is None:
+            return False, "underpowered: <6 dev instance_groups"
+        n_views, n_tracks = _noncarried_counts(self._records_of(kind))
+        if n_views < MIN_NONCARRIED_VIEWS:
+            return False, "non-carried views %d < %d" % (
+                n_views, MIN_NONCARRIED_VIEWS)
+        if n_tracks < MIN_NONCARRIED_TRACKS:
+            return False, "non-carried tracks %d < %d" % (
+                n_tracks, MIN_NONCARRIED_TRACKS)
+        return True, ""
+
+    def commit(self, kind_id: str, **kw) -> bool:
+        """Dev-gated commit; False (reason via can_commit) when the
+        evidence bars are unmet - never a silent commit."""
+        FA._reject_mask_kwargs(kw)
+        kind = self.kinds[kind_id]
+        ok, _reason = self.can_commit(kind)
+        if not ok:
+            return False
+        kind.status = STATUS_COMMITTED
+        return True
+
+    def retire_lowest(self, **kw) -> Optional[str]:
+        """Retire the lowest-use kind (tie: lowest self_disc)."""
+        FA._reject_mask_kwargs(kw)
+        live = [k for k in self.kinds.values()
+                if k.status != STATUS_RETIRED]
+        if not live:
+            return None
+        victim = min(live, key=lambda k: (int(k.use_count),
+                                          float(k.self_disc), k.kind_id))
+        victim.status = STATUS_RETIRED
+        return victim.kind_id
+
+    def touch(self, kind_id: str, n: int = 1) -> None:
+        self.kinds[kind_id].use_count += int(n)
+
+    # -- optimistic merge with dev rollback ----------------------------------
+    def propose_merge(self, kind_a: str, kind_b: str,
+                      score_fn: Callable[[Sequence], float],
+                      validation_records: Sequence, **kw) -> bool:
+        """Tentatively merge two kinds; keep the merge only when
+        ``score_fn`` (kind-records -> validation quality) strictly
+        improves over kind_a alone (strict dev gate), else restore
+        the exact pre-merge state.  Returns True when kept."""
+        FA._reject_mask_kwargs(kw)
+        if self.split is None:
+            return False
+        ka, kb = self.kinds[kind_a], self.kinds[kind_b]
+        snapshot = (tuple(ka.member_keys), tuple(kb.member_keys),
+                    ka.status, kb.status, ka.use_count, kb.use_count,
+                    ka.self_disc, kb.self_disc)
+        base_score = float(score_fn(self._records_of(ka)))
+        merged_keys = tuple(dict.fromkeys(ka.member_keys + kb.member_keys))
+        ka.member_keys = merged_keys
+        merged_score = float(score_fn(
+            [self._records[k] for k in merged_keys if k in self._records]))
+        if merged_score > base_score:
+            # absorb b into a (b stays as an empty retired alias)
+            ka.use_count = int(snapshot[4]) + int(snapshot[5])
+            ka.self_disc = max(float(snapshot[6]), float(snapshot[7]))
+            kb.member_keys = ()
+            kb.status = STATUS_RETIRED
+            return True
+        # rollback: exact restoration
+        (ka.member_keys, kb.member_keys, ka.status, kb.status,
+         ka.use_count, kb.use_count, ka.self_disc, kb.self_disc) = snapshot
+        ka.member_keys = tuple(ka.member_keys)
+        kb.member_keys = tuple(kb.member_keys)
+        return False
+
+    def strict_dev_gate(self, current_score: float,
+                        candidate_score: float, **kw) -> bool:
+        """Strict improvement only (ties reject)."""
+        FA._reject_mask_kwargs(kw)
+        return float(candidate_score) > float(current_score)
+
+    # -- serialization / migration ----------------------------------------------
+    def to_dict(self) -> Dict[str, object]:
+        return {"schema": SCHEMA, "dict_version": DICT_VERSION,
+                "split": ({"discover": list(self.split["discover"]),
+                           "validation": list(self.split["validation"])}
+                          if self.split else None),
+                "kinds": [k.to_dict() for k in
+                          sorted(self.kinds.values(), key=lambda k: k.kind_id)]}
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, object],
+                  records_by_key: Mapping[str, object]) -> "KindManager":
+        if data.get("schema") not in (None, SCHEMA):
+            raise ValueError("unknown kinds schema %r" % (data.get("schema"),))
+        ver = int(data.get("dict_version", DICT_VERSION))  # type: ignore[arg-type]
+        if ver > DICT_VERSION:
+            raise ValueError("future kinds dict_version %d (hard reject)"
+                             % ver)
+        split = data.get("split")
+        groups: list = []
+        if split:
+            groups = list(split.get("discover") or []) \
+                + list(split.get("validation") or [])  # type: ignore[attr-defined]
+        mgr = cls(groups, records_by_key)
+        for kd in (data.get("kinds") or []):  # type: ignore[union-attr]
+            kind = Kind.from_dict(kd)  # type: ignore[arg-type]
+            mgr.kinds[kind.kind_id] = kind
+        return mgr
+
+```
+
+### `learned_atoms/linking.py:1-249`
+
+```python
+"""Percept6 Learned Atoms - reversible linking (Part 5, spec v11.0 Stage 3).
+
+A *link* merges two record groups on the strength of pairwise
+matches: it is accepted only with at least ``min_matches`` (5)
+pairwise matches at or above ``min_score`` spanning the two
+groups.  Accepted links are exactly reversible: each link stores
+the pre-merge partition it replaced, and :meth:`LinkStore.undo`
+restores it bit-for-bit (LIFO across intersecting links - an
+out-of-order undo that would corrupt a later merge raises).
+
+Member roles inside a group derive from the accepted pairwise
+match graph: degree >= 2 -> ``core``, degree 1 -> ``context``,
+otherwise (including every member of no accepted link) ->
+``unknown``.  Hidden/OOF records are NEVER context (or core):
+edges touching a hidden key are excluded from degree counts and
+the hidden record's role is forced to ``unknown``.
+
+Zero masks, basis-agnostic (records are keyed, not scored here),
+OpenCV-free, LF endings.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+import learned_atoms.fit_artifacts as FA
+
+MIN_MATCHES_DEFAULT = 5
+ROLE_CORE = "core"
+ROLE_CONTEXT = "context"
+ROLE_UNKNOWN = "unknown"
+
+
+def record_key(rec) -> str:
+    """Stable record identity key for linking/constellation stages."""
+    return "%s:%s:%s" % (rec.session_id, int(rec.point_id), int(rec.frame))
+
+
+@dataclass(frozen=True)
+class PairMatch:
+    a_key: str
+    b_key: str
+    score: float
+    tie: float = 0.0
+
+
+@dataclass(frozen=True)
+class LinkRecord:
+    link_id: int
+    a_keys: Tuple[str, ...]
+    b_keys: Tuple[str, ...]
+    pairs: Tuple[PairMatch, ...]
+    score: float                      # mean pairwise score
+    seq: int                          # acceptance order
+
+
+class LinkStore:
+    """Reversible ≥5-match group linking over keyed records."""
+
+    def __init__(self, min_matches: int = MIN_MATCHES_DEFAULT,
+                 min_score: float = 0.0) -> None:
+        if int(min_matches) < 1:
+            raise ValueError("min_matches must be >= 1")
+        self.min_matches = int(min_matches)
+        self.min_score = float(min_score)
+        self._known: set = set()
+        self._groups: List[frozenset] = []      # partition of _known
+        self._links: Dict[int, LinkRecord] = {}
+        self._undo_stack: Dict[int, Tuple[int, Tuple[frozenset, ...]]] = {}
+        self._next_id = 1
+        self._seq = 0
+
+    # -- membership --------------------------------------------------------
+    def add_record_key(self, key: str) -> None:
+        if key not in self._known:
+            self._known.add(str(key))
+            self._groups.append(frozenset([str(key)]))
+
+    def add_record(self, rec) -> str:
+        key = record_key(rec)
+        self.add_record_key(key)
+        return key
+
+    def groups(self) -> List[frozenset]:
+        return [frozenset(g) for g in self._groups]
+
+    def group_of(self, key: str) -> Optional[frozenset]:
+        for g in self._groups:
+            if key in g:
+                return g
+        return None
+
+    # -- linking ---------------------------------------------------------------
+    def propose(self, a_keys: Iterable[str], b_keys: Iterable[str],
+                pairs: Sequence[PairMatch], **kw) -> Optional[int]:
+        """Accept a ≥5-match link merging the groups containing
+        ``a_keys`` and ``b_keys``; return its link_id or None when
+        fewer than ``min_matches`` pairs clear ``min_score`` (or
+        the sides are empty / already one group)."""
+        FA._reject_mask_kwargs(kw)
+        a_keys = tuple(dict.fromkeys(str(k) for k in a_keys))
+        b_keys = tuple(dict.fromkeys(str(k) for k in b_keys))
+        if not a_keys or not b_keys:
+            return None
+        for k in a_keys + b_keys:
+            self.add_record_key(k)
+        good = tuple(p for p in pairs
+                     if float(p.score) >= self.min_score
+                     and p.a_key != p.b_key)
+        if len(good) < self.min_matches:
+            return None
+        ga = self.group_of(a_keys[0])
+        gb = self.group_of(b_keys[0])
+        if ga is None or gb is None:
+            return None
+        if ga == gb and set(a_keys) <= ga and set(b_keys) <= gb:
+            # already linked: extra pairs just strengthen (recorded,
+            # partition unchanged - undo restores the same partition)
+            merged = ga
+            snapshot = (ga,)
+            touched = [ga]
+        else:
+            member_groups = [g for g in self._groups
+                             if g & (set(a_keys) | set(b_keys))]
+            merged = frozenset().union(*member_groups) if member_groups \
+                else frozenset(a_keys) | frozenset(b_keys)
+            snapshot = tuple(member_groups)
+            touched = member_groups
+        link_id = self._next_id
+        self._next_id += 1
+        self._seq += 1
+        rec = LinkRecord(link_id=link_id, a_keys=a_keys, b_keys=b_keys,
+                         pairs=good,
+                         score=float(sum(float(p.score) for p in good)
+                                     / len(good)),
+                         seq=self._seq)
+        self._links[link_id] = rec
+        # snapshot: (creation seq, pre-merge groups) for exact undo
+        self._undo_stack[link_id] = (self._seq, snapshot)
+        if touched:
+            self._groups = [g for g in self._groups if g not in touched]
+            self._groups.append(merged)
+        return link_id
+
+    def undo(self, link_id: int, **kw) -> None:
+        """Exact undo of an accepted link (LIFO over intersecting
+        links): restores the pre-merge partition precisely."""
+        FA._reject_mask_kwargs(kw)
+        if int(link_id) not in self._undo_stack:
+            raise ValueError("unknown link_id %r" % (link_id,))
+        seq, snapshot = self._undo_stack[int(link_id)]
+        merged_keys = set()
+        for g in snapshot:
+            merged_keys |= set(g)
+        # any later link whose snapshot intersects ours blocks LIFO undo
+        for other_id, (other_seq, other_snap) in self._undo_stack.items():
+            if other_seq <= seq:
+                continue
+            other_keys = set()
+            for g in other_snap:
+                other_keys |= set(g)
+            if other_keys & merged_keys:
+                raise ValueError(
+                    "link %d must be undone before link %d (LIFO)"
+                    % (other_id, link_id))
+        # remove the merged group(s) covering our keys and restore
+        self._groups = [g for g in self._groups
+                        if not (set(g) & merged_keys)]
+        # keys that only existed in our snapshot but were never in a
+        # group (defensive): re-add as singletons
+        restored = [frozenset(g) for g in snapshot]
+        covered = set()
+        for g in restored:
+            covered |= set(g)
+        for k in sorted(merged_keys - covered):
+            restored.append(frozenset([k]))
+        self._groups.extend(restored)
+        del self._undo_stack[int(link_id)]
+        del self._links[int(link_id)]
+
+    # -- roles -----------------------------------------------------------------
+    def role_of(self, key: str, hidden_keys: Iterable[str] = (),
+                **kw) -> str:
+        """core (match degree ≥2) | context (degree 1) | unknown.
+        Hidden/OOF keys are always unknown and their edges never
+        count toward anyone's degree."""
+        FA._reject_mask_kwargs(kw)
+        hidden = {str(k) for k in hidden_keys}
+        key = str(key)
+        if key in hidden:
+            return ROLE_UNKNOWN
+        deg = 0
+        for link in self._links.values():
+            for p in link.pairs:
+                if p.a_key in hidden or p.b_key in hidden:
+                    continue
+                if p.a_key == key or p.b_key == key:
+                    deg += 1
+        if deg >= 2:
+            return ROLE_CORE
+        if deg == 1:
+            return ROLE_CONTEXT
+        return ROLE_UNKNOWN
+
+    # -- serialization ------------------------------------------------------------
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "schema": "atoms-links-v1",
+            "min_matches": self.min_matches, "min_score": self.min_score,
+            "known": sorted(self._known),
+            "groups": [sorted(g) for g in self._groups],
+            "next_id": self._next_id, "seq": self._seq,
+            "links": [{
+                "link_id": int(l.link_id),
+                "a_keys": list(l.a_keys), "b_keys": list(l.b_keys),
+                "pairs": [[p.a_key, p.b_key, float(p.score),
+                           float(p.tie)] for p in l.pairs],
+                "score": float(l.score), "seq": int(l.seq),
+            } for l in sorted(self._links.values(),
+                              key=lambda x: x.seq)],
+            "undo": {str(k): [int(seq), [sorted(g) for g in snap]]
+                     for k, (seq, snap) in self._undo_stack.items()},
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, object]) -> "LinkStore":
+        store = cls(min_matches=int(data.get("min_matches",  # type: ignore[arg-type]
+                                             MIN_MATCHES_DEFAULT)),
+                    min_score=float(data.get("min_score", 0.0)))  # type: ignore[arg-type]
+        for k in (data.get("known") or []):  # type: ignore[union-attr]
+            store.add_record_key(str(k))
+        store._groups = [frozenset(str(x) for x in g)
+                         for g in (data.get("groups") or [])]  # type: ignore[union-attr]
+        store._next_id = int(data.get("next_id", 1))  # type: ignore[arg-type]
+        store._seq = int(data.get("seq", 0))  # type: ignore[arg-type]
+        for ld in (data.get("links") or []):  # type: ignore[union-attr]
+            rec = LinkRecord(
+                link_id=int(ld["link_id"]),
+                a_keys=tuple(str(x) for x in ld["a_keys"]),  # type: ignore[index]
+                b_keys=tuple(str(x) for x in ld["b_keys"]),  # type: ignore[index]
+                pairs=tuple(PairMatch(str(p[0]), str(p[1]), float(p[2]),  # type: ignore[index]
+                                      float(p[3]) if len(p) > 3 else 0.0)
+                            for p in ld["pairs"]),  # type: ignore[attr-defined]
+                score=float(ld["score"]), seq=int(ld["seq"]))  # type: ignore[index]
+            store._links[rec.link_id] = rec
+        for k, (seq, snap) in (data.get("undo") or {}).items():  # type: ignore[union-attr]
+            store._undo_stack[int(k)] = (
+                int(seq), tuple(frozenset(str(x) for x in g) for g in snap))
+        return store
 
 ```
 
@@ -1795,231 +2560,5 @@ class AtomsModel:
     @classmethod
     def load(cls, path) -> "AtomsModel":
         return cls.from_dict(json.loads(Path(path).read_text()))
-
-```
-
-### `learned_atoms/parts.py:1-220`
-
-```python
-"""Percept6 Learned Atoms - detection parts (Part 4, spec v11.0 Stage 2).
-
-A ``Part`` is one detection at one radii tier: session/group/point
-identity, anchor, tier radius, the FULL v3 form record, and the
-vocabulary assignments made at construction (fine atom ids, top-k
-coarse atom ids, ``defining_sig``).  Parts are the unit Arm C
-scores; ``model.AtomRecord`` wraps a Part with the stored 3D/motion
-fields.
-
-Semantics (package invariants):
-
-* Carried parts (``carried=True`` - tracked/propagated, not freshly
-  detected) are APPEARANCE-ONLY: ``identity_eligible`` is False and
-  their ``rel_c`` is 0.0, so they never contribute identity support
-  or promotion evidence downstream.
-* ``rel_c`` is a per-channel part reliability: the identity weight
-  of the part's top coarse atom for the channel's selected form
-  times the block's valid-dim fraction (0.0 when carried or no
-  coarse atom survives).  During FIT cross-fitting a FOLD-SPECIFIC
-  rel_c (train-fold vocabulary weights) produces the OOF features
-  ``rel_pair_c * E_c`` for the single FIT combo-weights estimator
-  (``model.fit_combo_weights_oof``); the deployable rel_c is refit
-  on full labelled FIT, mean-1 normalised over non-carried parts
-  (:func:`normalize_rel_c`) with spatial NMS available for
-  candidate pruning (:func:`spatial_nms`).
-* Basis consistency hard-rejects at construction (mixed
-  basis_version inside one part, or != live BASIS_VERSION).
-
-Zero masks (``*mask*`` kwargs raise), OpenCV-free, LF endings.
-"""
-from __future__ import annotations
-
-from dataclasses import dataclass
-from typing import Dict, Mapping, Optional, Sequence, Tuple
-
-import learned_atoms.fit_artifacts as FA
-import learned_atoms.v3_basis as V3
-import learned_atoms.vocab as VO
-
-CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "LAYOUT")
-TOPK_COARSE_DEFAULT = 3
-
-
-@dataclass(frozen=True)
-class Part:
-    session_id: str
-    instance_group: Optional[str]
-    point_id: int
-    frame: int
-    xy: Tuple[float, float]
-    radius: float
-    level: str                       # tier label ("coarse"/"medium"/"fine")
-    forms: Mapping[str, V3.V3Block]  # FULL v3 record (all six forms)
-    fine_ids: Mapping[str, Tuple[int, ...]] = ()
-    top_k_coarse_ids: Mapping[str, Tuple[int, ...]] = ()
-    defining_sig: Tuple[float, ...] = ()
-    carried: bool = False
-    basis_version: str = V3.BASIS_VERSION
-
-    @property
-    def identity_eligible(self) -> bool:
-        """Carried parts are appearance-only (never identity support)."""
-        return not self.carried
-
-
-def _top_ids(vocab: Optional[VO.HierarchicalVocab], form: str, level: str,
-             block: V3.V3Block, k: int) -> Tuple[int, ...]:
-    if vocab is None or not block.valid:
-        return ()
-    asg = vocab.assign(block, form, level)
-    return tuple(aid for aid, _w in asg.u[:int(k)])
-
-
-def make_part(forms: Mapping[str, V3.V3Block], *, xy, radius: float,
-              level: str, session_id: str = "",
-              instance_group: Optional[str] = None, point_id: int = -1,
-              frame: int = -1, carried: bool = False,
-              vocab: Optional[VO.HierarchicalVocab] = None,
-              top_k: int = TOPK_COARSE_DEFAULT, **kw) -> Part:
-    """Validated Part constructor; computes vocabulary assignments.
-
-    ``defining_sig`` is the per-form top-coarse-id tuple in
-    ``FA.FORMS`` order (-1 where no coarse atom survives) - the
-    lexicographic signature constellation tie-breaks consume.
-    Basis mismatch (mixed inside the part, or vs the vocabulary)
-    is a hard reject."""
-    FA._reject_mask_kwargs(kw)
-    if not forms:
-        raise ValueError("part requires at least one form block")
-    versions = {b.basis_version for b in forms.values()}
-    if len(versions) != 1:
-        raise ValueError("mixed basis_version inside one part: %r "
-                         "(hard reject)" % (sorted(versions),))
-    basis = next(iter(versions))
-    if basis != V3.BASIS_VERSION:
-        raise ValueError("part basis_version %r != %r (hard reject)"
-                         % (basis, V3.BASIS_VERSION))
-    if vocab is not None and vocab.basis_version != basis:
-        raise ValueError("vocab basis_version %r != part %r (hard reject)"
-                         % (vocab.basis_version, basis))
-    fine_ids: Dict[str, Tuple[int, ...]] = {}
-    top_k_ids: Dict[str, Tuple[int, ...]] = {}
-    sig: list = []
-    for form in FA.FORMS:
-        block = forms.get(form)
-        if block is None:
-            sig.append(-1.0)
-            continue
-        fids = _top_ids(vocab, form, VO.LEVEL_FINE, block, TOPK_COARSE_DEFAULT)
-        cids = _top_ids(vocab, form, VO.LEVEL_COARSE, block, int(top_k))
-        fine_ids[form] = fids
-        top_k_ids[form] = cids
-        sig.append(float(cids[0]) if cids else -1.0)
-    return Part(session_id=str(session_id), instance_group=instance_group,
-                point_id=int(point_id), frame=int(frame),
-                xy=(float(xy[0]), float(xy[1])), radius=float(radius),
-                level=str(level), forms=dict(forms), fine_ids=fine_ids,
-                top_k_coarse_ids=top_k_ids, defining_sig=tuple(sig),
-                carried=bool(carried), basis_version=basis)
-
-
-def _selected_form(channel: str, part: Part, other: Optional[Part] = None
-                   ) -> str:
-    """Form the two-sided selector picks for this channel/profile."""
-    if other is not None:
-        return FA.select_form(channel, part.forms, other.forms)
-    if channel == "BOUNDARY":
-        return "BOUNDARY-full" if part.forms["BOUNDARY-full"].dir_valid \
-            else "BOUNDARY-collapsed"
-    if channel == "LAYOUT":
-        return "LAYOUT-pol" if part.forms["LAYOUT-pol"].polarity_valid \
-            else "LAYOUT-ax"
-    return channel
-
-
-def rel_c_for_part(part: Part, channel: str,
-                   vocab: Optional[VO.HierarchicalVocab],
-                   other: Optional[Part] = None, **kw) -> float:
-    """Per-channel part reliability in [0, ~]: top-coarse identity
-    weight x valid-dim fraction of the selected form block.
-    Carried parts and gated-out parts score 0.0; with the
-    deployable (full-FIT refit) vocabulary the batch is then
-    mean-1 normalised by :func:`normalize_rel_c`."""
-    FA._reject_mask_kwargs(kw)
-    if part.carried:
-        return 0.0
-    form = _selected_form(channel, part, other)
-    block = part.forms.get(form)
-    if block is None or not block.valid:
-        return 0.0
-    valid_frac = block.valid_dims / max(1, len(block.vec))
-    if vocab is None:
-        return float(valid_frac)
-    cids = part.top_k_coarse_ids.get(form, ())
-    if not cids:
-        return 0.0
-    atom = vocab.get(form, VO.LEVEL_COARSE, int(cids[0]))
-    if atom is None:
-        return 0.0
-    return float(atom.identity_weight) * float(valid_frac)
-
-
-def rel_pair_c(rel_a: float, rel_b: float) -> float:
-    """Pair reliability: weakest link (min). OOF features are
-    ``rel_pair_c * E_c`` per channel."""
-    return float(min(float(rel_a), float(rel_b)))
-
-
-def compute_rel_c(parts: Sequence[Part], channel: str,
-                  vocab: Optional[VO.HierarchicalVocab], **kw
-                  ) -> list:
-    """Per-part rel_c values for ONE channel, aligned with
-    ``parts`` (fold-specific when ``vocab`` is a train-fold vocab
-    during FIT cross-fitting)."""
-    FA._reject_mask_kwargs(kw)
-    return [rel_c_for_part(p, channel, vocab) for p in parts]
-
-
-def normalize_rel_c(values: Sequence[float], parts: Sequence[Part],
-                    **kw) -> list:
-    """Mean-1 normalisation over non-carried parts (deployable rel_c
-    convention).  Zero-mean input stays zero (honest no-signal);
-    carried entries remain 0.0."""
-    FA._reject_mask_kwargs(kw)
-    if len(values) != len(parts):
-        raise ValueError("values/parts length mismatch")
-    live = [float(v) for v, p in zip(values, parts) if not p.carried]
-    if not live:
-        return [0.0] * len(values)
-    mean_v = sum(live) / len(live)
-    if mean_v <= 0.0:
-        return [0.0] * len(values)
-    return [0.0 if p.carried else float(v) / mean_v
-            for v, p in zip(values, parts)]
-
-
-def spatial_nms(parts: Sequence[Part], values: Sequence[float],
-                min_dist_frac: float = 0.5, **kw) -> list:
-    """Greedy spatial NMS indices: keep highest-value parts first,
-    suppress any part within ``min_dist_frac * radius`` of a kept
-    part (same session/frame).  Returns kept indices (value desc)."""
-    FA._reject_mask_kwargs(kw)
-    if len(values) != len(parts):
-        raise ValueError("values/parts length mismatch")
-    order = sorted(range(len(parts)), key=lambda i: (-float(values[i]), i))
-    kept: list = []
-    for i in order:
-        p = parts[i]
-        suppressed = False
-        for j in kept:
-            q = parts[j]
-            if q.session_id != p.session_id or q.frame != p.frame:
-                continue
-            d = ((p.xy[0] - q.xy[0]) ** 2 + (p.xy[1] - q.xy[1]) ** 2) ** 0.5
-            if d < float(min_dist_frac) * max(p.radius, q.radius):
-                suppressed = True
-                break
-        if not suppressed:
-            kept.append(i)
-    return kept
 
 ```
