@@ -905,7 +905,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                  seed_info: Optional[Dict[str, object]] = None,
                  enclosure: Optional[np.ndarray] = None,
                  parallax_eroded_mask: Optional[np.ndarray] = None,
-                 parallax_corroborated: Optional[np.ndarray] = None
+                 parallax_corroborated: Optional[np.ndarray] = None,
+                 debug_out: Optional[Dict[str, object]] = None
                  ) -> FigureRegion:
     """Grow the figure region F from verified seeds.
 
@@ -922,6 +923,10 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     (after validation) instead of recomputing -- the runner passes
     the map it already diffused this frame [Build Z7h].  None
     computes it internally.
+    ``debug_out``: [F1] optional diagnostics sink - when a dict is
+    passed it is populated (post-growth) with read-only attribution
+    counters and field copies for telemetry probes.  Purely
+    additive: behaviour with/without the hook is identical.
     """
     cfg = cfg or FigureConfig()
     if layers is None:
@@ -1244,6 +1249,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     _rej_ridge_px = 0
     _dispute_colour_only_px = 0
     _dispute_texture_only_px = 0
+    #: [F1] read-only attribution counters (debug_out only; the
+    #: increments below never alter any gate/mask value).
+    _dbg = debug_out is not None
+    _dbg_co_enc65 = 0
+    _dbg_co_enc50 = 0
+    _dbg_par_waived85 = 0
+    _dbg_depth_resets = 0
+    _dbg_depth_resets_surrounded = 0
+    _dbg_disputed_strong_wall = 0
+    _dbg_near_dense = np.zeros(shape, bool) if _dbg else None
     # [Build Z9.5 F17] 4-connected (cross) morphology for the
     # growth frontier + closing: the old 3x3 ones kernel let the
     # frontier leak diagonally through corner-touching 1px
@@ -1331,6 +1346,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             & (np.abs(lab_l[_ys0, _xs0] - _sum_l / _den_nn) <= _step_l) \
             & (np.hypot(lab_a[_ys0, _xs0] - _sum_a / _den_nn,
                         lab_b[_ys0, _xs0] - _sum_b / _den_nn) <= _step_c)
+        if _dbg:
+            _dbg_near_dense[_ys0[_near_ok], _xs0[_near_ok]] = True
         # [Build Z8b L4] cast-shadow step allowance: a SHARP luminance
         # step may be crossed only when the shadow specialist flags
         # the candidate (shadow >= 0.8; synthetic linear-multiply
@@ -1669,6 +1686,11 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 _par_block = par_hard[ys, xs] & (
                     ~_par_inside | _par_corr[ys, xs]
                     | (~(_near_ok | _shadow_step)))
+                if _dbg:
+                    _dbg_par_waived85 += int((
+                        par_hard[ys, xs] & ok & (~_par_block)
+                        & (_enc_vals > 0.85)
+                        & (~_par_corr[ys, xs])).sum())
                 _par_frontier_vetoes += int((_par_block & ok).sum())
                 ok = ok & (~_par_block)
             else:
@@ -1678,10 +1700,21 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         if not ok.any():
             break
         _dispute_admitted_px += int((ok & _disputed).sum())
-        _dispute_colour_only_px += int(
-            (ok & _colour_claim & ~_texture_claim).sum())
+        _co_ok = ok & _colour_claim & ~_texture_claim
+        _dispute_colour_only_px += int(_co_ok.sum())
         _dispute_texture_only_px += int(
             (ok & ~_colour_claim & _texture_claim).sum())
+        if _dbg and _co_ok.any():
+            _dbg_co_enc65 += int((_co_ok & (_enc_vals >= 0.65)).sum())
+            _dbg_co_enc50 += int((_co_ok & (_enc_vals == 0.5)).sum())
+            _cause_dbg = np.asarray(layers.cause)[ys[_co_ok], xs[_co_ok]]
+            _shad_dbg = getattr(layers, "shadow", None)
+            _strong_dbg = np.isin(_cause_dbg,
+                                  (CAUSE_MULTI, CAUSE_TEXTURE_ONLY))
+            if _shad_dbg is not None:
+                _strong_dbg &= (np.asarray(_shad_dbg, float)[
+                    ys[_co_ok], xs[_co_ok]] < 0.5)
+            _dbg_disputed_strong_wall += int(_strong_dbg.sum())
         #: [G1/CF-2] depth resets to 0 at both-claims-pass admissions
         #: (reconnection to the agreed core).  The reset is bounded
         #: by CF-1+CF-2: disputed pixels enter neither reference, so
@@ -1690,6 +1723,20 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         #: chain cannot manufacture its own both-pass pixels.
         _new_depth = np.where(_colour_claim & _texture_claim, 0,
                               _nb_depth + 1)
+        if _dbg:
+            _bp_ok = ok & _colour_claim & _texture_claim
+            _dbg_depth_resets += int(_bp_ok.sum())
+            if _bp_ok.any():
+                _rys, _rxs = ys[_bp_ok], xs[_bp_ok]
+                _surr = np.zeros(len(_rys), bool)
+                for _dy in (-1, 0, 1):
+                    for _dx in (-1, 0, 1):
+                        if _dy == 0 and _dx == 0:
+                            continue
+                        _surr |= _disp_mask[
+                            np.clip(_rys + _dy, 0, shape[0] - 1),
+                            np.clip(_rxs + _dx, 0, shape[1] - 1)]
+                _dbg_depth_resets_surrounded += int(_surr.sum())
         _disp_depth[ys[ok], xs[ok]] = _new_depth[ok].astype(np.int16)
         _dm = ok & _disputed
         if _dm.any():
@@ -1905,6 +1952,27 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     _si["fill_additions_px"] = int(_fill_add_px)
     _si["fill_rejected"] = bool(_fill_rejected)
     _si["par_stripped_px"] = int(_par_stripped_px)
+    if _dbg:
+        debug_out.update({
+            "dispute_colour_only_enc_ge_065": int(_dbg_co_enc65),
+            "dispute_colour_only_enc_eq_050": int(_dbg_co_enc50),
+            "par_waived_by_enc_gt_085": int(_dbg_par_waived85),
+            "depth_resets": int(_dbg_depth_resets),
+            "depth_resets_surrounded_by_disputed": int(
+                _dbg_depth_resets_surrounded),
+            "disputed_crossing_strong_wall": int(
+                _dbg_disputed_strong_wall),
+            "global_ok": np.asarray(global_ok, bool).copy(),
+            "near_ok": _dbg_near_dense.copy(),
+            "shade_dir_ok": np.asarray(_shade_dir_ok, bool).copy(),
+            "par_hard": (None if par_hard is None
+                         else np.asarray(par_hard, bool).copy()),
+            "disp_depth": np.asarray(_disp_depth).copy(),
+            "disp_mask": np.asarray(_disp_mask, bool).copy(),
+            "seed_mask": np.asarray(seed_mask, bool).copy(),
+            "region_pre_fill": np.asarray(region, bool).copy(),
+            "d_glob": np.asarray(d_glob, float).copy(),
+        })
     return FigureRegion(mask=mask, prob=prob, contour=contour,
                         abstain_reason=None, available=available,
                         contributions=contrib, seed_pixels=n_seed,
