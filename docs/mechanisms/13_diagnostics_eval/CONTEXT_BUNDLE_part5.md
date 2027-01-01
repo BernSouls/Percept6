@@ -1,2220 +1,2231 @@
-### `scripts/make_xray_2_5b.py:1-298`
+### `scripts/inspect_memory.py:1-1796`
 
 ```python
-"""[Part 2.5b] verification artifacts for docs/verification/xray_2_5b/:
-raw-distance histograms, LLR calibration, ROC/coverage, FP/FN
-thumbnails (all six forms, dev+test) + summary.json embedding the
---full report, artifact hash, and run1->run2 before/after table.
+"""Memory X-ray inspector (READ-ONLY): see what Percept6 holds per frame.
 
-Mirrors build_atoms_fit.build() exactly (sorted stems, seed
-20261223, _make_negatives order, warm endpoint cache) and reuses
-production _split_form_lists so numbers match the report.
+Runs the exact Build-Z3 closed-loop setup (the former
+``scripts/pc_eval_cues_video.py`` harness, deleted Phase 1;
+``closed_loop_on``: ego gate +
+rigidity-2D + ordinal depth edges + top-down feedback + a SEPARATE
+``accumulate_2d`` Evidence sink; strict 2D contract
+``depths=None, R_cam_part=None, c_cam=None, fg_mask=None``) over a
+video, snapshots the runner's live holdings after every frame as
+plain data, then renders:
+
+  * a full multi-panel X-ray PNG (real frame + L0 tracks/ego,
+    front-end DenseField lenses + ImageGraph, PlaceMap + boundary
+    flags, the 4 segregated channels BOUNDARY/COLOUR/SURFACE/
+    STRUCTURE, motion/common-fate/ordinal depth, rigidity/parts/
+    TopDownBelief + every cue's abstain reason, and a standalone
+    black-background "Pure Memory" panel next to the real frame),
+  * a 2-panel Real | Pure Memory comparison PNG,
+  * a compact animated MP4 (GIF fallback) over the most active
+    contiguous window.
+
+Zero production edits: this script only IMPORTS the stack and reads
+public runner state after ``step_frame``.  ``cv2``/``PIL``/
+``matplotlib`` are used strictly inside this script (never in
+``p6ext/`` or ``matching/m70/``).
+
+DenseField map names are inspected dynamically from
+``ViewInput.fields.dense.maps`` at enrollment (never guessed).
+Tracked rebuilds use a zero-Gabor view (empty dense field), so the
+lenses panel honestly shows the enrollment (frame-0) maps/graph.
+
+Usage:
+  .venv/bin/python scripts/inspect_memory.py --video cat1.mov \\
+      --stride 2 --width 128 --out-dir docs/verification/xray
 """
-import hashlib
-import importlib.util
+from __future__ import annotations
+
+import argparse
 import json
-import subprocess
 import sys
+import tempfile
+import textwrap
+import time
+import traceback
+from collections import Counter
 from pathlib import Path
 
 import cv2
-import numpy as np
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-spec = importlib.util.spec_from_file_location(
-    "build_atoms_fit", ROOT / "scripts" / "build_atoms_fit.py")
-BAF = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(BAF)
-import learned_atoms.fit_artifacts as FA
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-
-MINING = ROOT / "atoms_mining"
-OUT = ROOT / "docs" / "verification" / "xray_2_5b"
-OUT.mkdir(parents=True, exist_ok=True)
-VIDEOS = {"cat1": ROOT / "cat1.mov", "cat3": ROOT / "cat3.mov",
-          "cat5": ROOT / "cat5.mov", "white": Path("/tmp/white.mp4")}
-SPLIT_MAP = {"cat3": "fit", "cat1": "fit", "cat5": "dev", "white": "test"}
-CACHE = "/tmp/atoms_endpoints_cache"
-
-artifact = FA.AtomsFit.load(str(MINING / "atoms_fit_full.json"))
-report = json.loads((MINING / "atoms_fit_full.report.json").read_text())
-assert report["split_map"] == SPLIT_MAP, report["split_map"]
-
-stems = sorted(VIDEOS)
-rng = np.random.default_rng(20261223)
-sessions, negs = {}, {}
-for stem in stems:
-    recs = BAF._load_pairs(str(MINING), stem)
-    negs[stem] = BAF._make_negatives(recs, rng)
-    sessions[stem] = (recs, BAF._extract_session(str(VIDEOS[stem]), recs,
-                                                 cache_dir=CACHE))
-print("sessions extracted (cache-warm expected)", file=sys.stderr)
-
-lists = {}
-detail = {}  # (form, split) -> list of (stem, rec_i, rec_j_or_None, d, label)
-for split in ("dev", "test"):
-    per_form, per_tot, per_chan, per_chan_tot = BAF._split_form_lists(
-        artifact, stems, sessions, negs, SPLIT_MAP, split)
-    lists[split] = (per_form, per_tot)
-    for stem in stems:
-        if SPLIT_MAP[stem] != split:
-            continue
-        recs, data = sessions[stem]
-        for i, r in enumerate(recs):
-            if not r.get("use_for_identity"):
-                continue
-            for ch in (r.get("channels") or ()):
-                form, d = artifact.form_distance(
-                    ch, *BAF._endpoints_of(data, r, None, recs))
-                if d is not None and artifact.curves_raw.get(form):
-                    detail.setdefault((form, split), []).append(
-                        (stem, i, None, float(d), 1))
-                j = negs[stem].get(i)
-                if j is not None:
-                    form2, d2 = artifact.form_distance(
-                        ch, *BAF._endpoints_of(data, r, j, recs))
-                    if d2 is not None and artifact.curves_raw.get(form2):
-                        detail.setdefault((form2, split), []).append(
-                            (stem, i, j, float(d2), 0))
-print("detail lists built", file=sys.stderr)
-
-FORMS = list(FA.FORMS)
-
-# ---- 1. raw distance histograms -------------------------------------
-fig, axes = plt.subplots(2, 3, figsize=(15, 8))
-for ax, f in zip(axes.ravel(), FORMS):
-    for split, ls in (("dev", "-"), ("test", "--")):
-        (dp, dn), _ = lists[split][0][f], lists[split][1]
-        if dp:
-            ax.hist(dp, bins=60, alpha=0.45, density=True, ls=ls,
-                    color="tab:blue", label="%s pos" % split)
-        if dn:
-            ax.hist(dn, bins=60, alpha=0.45, density=True, ls=ls,
-                    color="tab:orange", label="%s neg" % split)
-    ax.set_title("%s  raw d (verdict %s)" % (f, report["verdicts"][f]))
-    ax.set_xlabel("raw distance d"); ax.set_ylabel("density")
-    ax.legend(fontsize=7)
-fig.suptitle("Part 2.5b: raw form-distance distributions, dev (cat5) + test (white)")
-fig.tight_layout(); fig.savefig(OUT / "hist_raw_distance.png", dpi=110)
-plt.close(fig)
-
-# ---- 2. LLR calibration ----------------------------------------------
-fig, axes = plt.subplots(2, 3, figsize=(15, 8))
-for ax, f in zip(axes.ravel(), FORMS):
-    curve = artifact.curves_raw[f]
-    edges = np.asarray(curve.edges, dtype=float)
-    llr = np.asarray(curve.llr, dtype=float)
-    T = float(artifact.temperature_v3[f])
-    centers = 0.5 * (edges[:-1] + edges[1:])
-    ax.step(centers, llr, where="mid", color="tab:blue",
-            label="fitted curve LLR (FIT)")
-    dp = lists["dev"][0][f][0] + lists["test"][0][f][0]
-    dn = lists["dev"][0][f][1] + lists["test"][0][f][1]
-    if dp and dn:
-        def _sim(darr):
-            z = np.clip(np.asarray(darr, dtype=float) / T, -60.0, 60.0)
-            return 1.0 / (1.0 + np.exp(z))
-        sp = _sim(dp); sn = _sim(dn)
-        idxp = np.clip(np.searchsorted(edges, sp, side="right") - 1,
-                       0, len(centers) - 1)
-        idxn = np.clip(np.searchsorted(edges, sn, side="right") - 1,
-                       0, len(centers) - 1)
-        emp, ctr = [], []
-        for b in range(len(centers)):
-            npb = int((idxp == b).sum()); nnb = int((idxn == b).sum())
-            if npb + nnb >= 10:
-                emp.append(np.log((npb + 0.5) / (len(dp) + 0.5))
-                           - np.log((nnb + 0.5) / (len(dn) + 0.5)))
-                ctr.append(centers[b])
-        ax.plot(ctr, emp, "o", ms=4, color="tab:red",
-                label="empirical LLR (dev+test pooled)")
-    ax.axhline(0, color="k", lw=0.8)
-    ax.set_title("%s LLR calibration" % f)
-    ax.set_xlabel("sim_cal bin"); ax.set_ylabel("LLR")
-    ax.legend(fontsize=7)
-fig.suptitle("Part 2.5b: fitted LLR curve vs empirical held-out LLR")
-fig.tight_layout(); fig.savefig(OUT / "llr_calibration.png", dpi=110)
-plt.close(fig)
-
-# ---- 3. ROC + coverage ------------------------------------------------
-def roc(pos, neg):
-    order = np.argsort(-np.concatenate([pos, neg]))
-    y = np.concatenate([np.ones(len(pos)), np.zeros(len(neg))])[order]
-    tp = np.cumsum(y == 1) / max(len(pos), 1)
-    fp = np.cumsum(y == 0) / max(len(neg), 1)
-    return np.concatenate([[0], fp]), np.concatenate([[0], tp])
-
-fig, axes = plt.subplots(2, 3, figsize=(15, 8))
-for ax, f in zip(axes.ravel(), FORMS):
-    T = float(artifact.temperature_v3[f])
-    for split, ls in (("dev", "-"), ("test", "--")):
-        dp, dn = lists[split][0][f]
-        if dp and dn:
-            fp, tp = roc([-d / T for d in dp], [-d / T for d in dn])
-            ax.plot(fp, tp, ls, label=split, lw=1.4)
-    ax.axhline(0.5, color="gray", lw=0.8, ls=":")
-    ax.axvline(0.01, color="gray", lw=0.8, ls=":")
-    ax.plot([0.01], [0.5], "kx")
-    ax.set_xlim(0, 0.2); ax.set_ylim(0, 1.02)
-    ax.set_title("%s  raw ROC (x = 1%% FPR, - = 0.50 floor)  %s"
-                 % (f, report["verdicts"][f]))
-    ax.set_xlabel("FPR"); ax.set_ylabel("TPR"); ax.legend(fontsize=8)
-fig.suptitle("Part 2.5b: raw-score ROC per form (dev solid, test dashed)")
-fig.tight_layout(); fig.savefig(OUT / "roc_raw.png", dpi=110)
-plt.close(fig)
-
-fig, ax = plt.subplots(figsize=(11, 4.5))
-x = np.arange(len(FORMS)); wdt = 0.35
-for k, split in enumerate(("dev", "test")):
-    covs, tots = [], []
-    for f in FORMS:
-        e = report["variants"][split][f]
-        covs.append(e.get("coverage") or 0.0)
-        tots.append(e.get("raw_tpr") or 0.0)
-    ax.bar(x + (k - 0.5) * wdt, covs, wdt, label="%s coverage" % split)
-    ax.bar(x + (k - 0.5) * wdt, tots, wdt, alpha=0.45,
-           label="%s raw TPR@1%%FPR" % split)
-ax.set_xticks(x); ax.set_xticklabels(FORMS, rotation=20)
-ax.axhline(FA.REPORT_FLOOR_TPR, color="r", ls="--",
-           label="reporting floor %.2f" % FA.REPORT_FLOOR_TPR)
-ax.set_ylabel("fraction"); ax.legend(fontsize=8)
-ax.set_title("Part 2.5b: coverage (solid) and raw TPR@1%FPR (translucent) per form")
-fig.tight_layout(); fig.savefig(OUT / "coverage_tpr.png", dpi=110)
-plt.close(fig)
-
-# ---- 4. FP/FN thumbnails ----------------------------------------------
-caps = {}
-def frame(stem, idx):
-    if stem not in caps:
-        caps[stem] = cv2.VideoCapture(str(VIDEOS[stem]))
-    cap = caps[stem]
-    cap.set(cv2.CAP_PROP_POS_FRAMES, int(idx))
-    ok, fr = cap.read()
-    return fr if ok else None
-
-def crop(fr, x, y, r):
-    if fr is None:
-        return np.zeros((32, 32, 3), np.uint8)
-    h, w = fr.shape[:2]; s = max(8, int(round(1.5 * r)))
-    xi, yi = int(round(x)), int(round(y))
-    x0, x1 = max(0, xi - s), min(w, xi + s)
-    y0, y1 = max(0, yi - s), min(h, yi + s)
-    return cv2.resize(fr[y0:y1, x0:x1], (64, 64))
-
-cells = []
-for f in FORMS:
-    for kind in ("FN", "FP"):
-        pool = []
-        for split in ("dev", "test"):
-            want = 1 if kind == "FN" else 0
-            pool += [(d, st, i, j) for (st, i, j, d, lab)
-                     in detail.get((f, split), []) if lab == want]
-        pool.sort(reverse=(kind == "FN"))
-        for d, st, i, j in pool[:2]:
-            recs = sessions[st][0]
-            r = recs[i]
-            fa = frame(st, r["frame_a"])
-            ca = crop(fa, r["x_a"], r["y_a"], float(r["radius"]))
-            src = recs[j] if j is not None else r
-            fb = frame(st, src["frame_b"] if j is not None else r["frame_b"])
-            cb = crop(fb, src["x_b"], src["y_b"], float(r["radius"]))
-            cells.append((f, kind, st, d, ca, cb))
-for c in caps.values():
-    c.release()
-
-by_form = {}
-for cell in cells:
-    by_form.setdefault(cell[0], []).append(cell)
-fig, axes = plt.subplots(len(FORMS), 8, figsize=(17, 13))
-for fi, f in enumerate(FORMS):
-    fc = by_form.get(f, [])
-    fn = [c for c in fc if c[1] == "FN"][:2]
-    fp = [c for c in fc if c[1] == "FP"][:2]
-    seq = [("FN", c) for c in fn] + [("FP", c) for c in fp]
-    for ci in range(8):
-        ax = axes[fi, ci]
-        if ci // 2 < len(seq):
-            kind, (_, _, st, d, ca, cb) = seq[ci // 2]
-            img = ca if ci % 2 == 0 else cb
-            ax.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-            if ci % 2 == 0:
-                ax.set_title("%s %s %s d=%.3f" % (kind, f, st, d),
-                             fontsize=9)
-            else:
-                ax.set_title("B", fontsize=9)
-        ax.axis("off")
-fig.suptitle("Part 2.5b worst errors per form (A|B patch pairs): "
-             "FN = largest-d positives, FP = smallest-d negatives")
-fig.tight_layout(); fig.savefig(OUT / "fp_fn_thumbnails.png", dpi=110)
-plt.close(fig)
-
-# ---- 5. summary.json ----------------------------------------------------
-sha = subprocess.check_output(["git", "rev-parse", "HEAD"],
-                              cwd=str(ROOT)).decode().strip()
-ahash = hashlib.sha256((MINING / "atoms_fit_full.json").read_bytes()).hexdigest()
-before_after = {
-    "note": ("run1: FIT=cat3 / DEV=cat1 / TEST=cat5+white (hash-assignment "
-             "imbalance) vs run2/--full: FIT=cat1+cat3 / DEV=cat5 / "
-             "TEST=white (balanced override).  Metric: raw (pre-curve) "
-             "tie-broken TPR@1%FPR."),
-    "forms": {},
-}
-RUN1 = {"BOUNDARY-full": (0.8009, 0.6761), "BOUNDARY-collapsed": (0.2410, 0.3432),
-        "COLOUR": (0.5366, 0.7566), "SURFACE": (0.5435, 0.5045),
-        "LAYOUT-pol": (0.9678, 0.9526), "LAYOUT-ax": (0.4323, 0.5721)}
-for f in FORMS:
-    rd = report["variants"]["dev"][f].get("raw_tpr")
-    rt = report["variants"]["test"][f].get("raw_tpr")
-    before_after["forms"][f] = {
-        "run1_raw_dev": RUN1[f][0], "run2_raw_dev": rd,
-        "run1_raw_test": RUN1[f][1], "run2_raw_test": rt,
-        "verdict": report["verdicts"][f],
-    }
-summary = {
-    "part": "2.5b",
-    "git_sha": sha,
-    "artifact": "atoms_mining/atoms_fit_full.json",
-    "artifact_sha256": ahash,
-    "mode": artifact.mode,
-    "schema": FA.SCHEMA,
-    "basis_version": artifact.basis_version,
-    "report": report,
-    "before_after_raw_tpr": before_after,
-    "curve_variant_verdict": (
-        "KEEP production sim_cal.  On both splits (run1 hash-assignment "
-        "and run2 balanced) sim_cal and sim_inv give byte-identical "
-        "tie-broken TPR@1%FPR (score-only == tie-broken == raw on every "
-        "form after 2.5a curve work); dspace score-only collapses to "
-        "0.0000 on every form/split (single-bin collapse), tie-broken "
-        "recovers raw.  COLOUR run1 dev score-only dip (0.5236 vs raw "
-        "0.5366) does not reproduce on the balanced split (0.7326 == raw)."),
-    "tier_agreement": report["tier_agreement"],
-    "files": ["hist_raw_distance.png", "llr_calibration.png", "roc_raw.png",
-              "coverage_tpr.png", "fp_fn_thumbnails.png", "summary.json"],
-}
-(OUT / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
-print("wrote artifacts to", OUT)
-for p in sorted(OUT.iterdir()):
-    print(p.name, p.stat().st_size)
-
-```
-
-### `scripts/make_xray_z8b.py:1-537`
-
-```python
-"""Build Z8b X-Ray renderer (committed generator): sheets (7-panel)
-+ clips + stats from Z8b trace pkls into docs/verification/xray_z8b/.
-Panel-2 cause colours match scripts/inspect_channels.py legend;
-pre-pool share counts pixels at/above the active tau (not >0);
-sheet titles carry the per-gate survival chain with explicit pool
-math; the title encΔ and Panel-4 μin/μout are ONE definition
-(mask-pixel means, production contrib enclosure_contrast) [Z7h R4];
-Panel 4 renders the stored production enclosure map.
-
-[Build Z8a.1 #5] reporting separation: motion-parallax
-observability is counted from the per-frame cue_edges provenance
-(seed_info.cue_edges["motion_parallax"] > 0) and reported
-SEPARATELY from dord_figs (depth_order_present) and
-frames_with_any_depth_order; the Z8a generator conflated all
-three into "parallax_observable_frames" (collapsed values
-0/11/16/8).  Actual kept seed points (seed_info.seed_points)
-are drawn in red on every sheet, distinct from the uniform
-150-place coverage web (white dots, Panel 7).  par_hard
-counters (par_hard_px / par_frontier_vetoes / par_stripped_px)
-are aggregated per clip when the trace generation recorded
-them (Z8a.1+ traces; earlier traces report 0 with
-frames_with_par_report=0)."""
-import sys, os, json, pickle, argparse
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_REPO = os.path.dirname(_HERE)
-sys.path.insert(0, _REPO); sys.path.insert(0, os.path.join(_REPO, 'scripts'))
-import cv2; cv2.setNumThreads(1)
-import numpy as np
-import matplotlib; matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-from inspect_channels import load_frames
-from consensus.consensus import compute_boundary_layers
-from collections import Counter
-from enclosure.enclosure import _diffuse_enclosure, _enclosure_map
-from channels_placemap.placemap_v2_precompute import _view_precompute
-
-_ap = argparse.ArgumentParser()
-_ap.add_argument('--trace-prefix', default='/tmp/z8b_trace_')
-_ap.add_argument('--out', default=os.path.join(_REPO, 'docs/verification/xray_z8b'))
-_ap.add_argument('--z7h-stats', default=os.path.join(_REPO, 'docs/verification/xray_z7h/stats.json'))
-_args = _ap.parse_args()
-OUT = _args.out
-os.makedirs(OUT, exist_ok=True)
-PATHS = {'cat1': 'cat1.mov', 'cat5': 'cat5.mov', 'cat3': 'cat3.mov',
-         'white': 'zds_32c2f85789855cc883a8483279c75f99.mp4'}
-SHEETS = {'cat1': [15,26,28,38,40,52,53,54], 'cat5': [51,236,239],
-          'cat3': [100], 'white': [5,60,115]}
-CLIPS = {'cat1': (12,58), 'cat5': (232,244), 'cat3': (90,100), 'white': (0,120)}
-# [Build Z7g] colours match scripts/inspect_channels.py exactly:
-# amber=luminance_only (1.0,0.65,0.17) cyan=colour_only (0,0.78,1.0)
-# lime=texture_only (0.49,1.0,0.30) magenta=motion_only (1.0,0.30,1.0)
-# white=multi_cue; shadow overlay is violet (distinct from white).
-CAUSE_RGB = {0:(0,0,0), 1:(255,166,43), 2:(0,199,255), 3:(125,255,76),
-             4:(255,77,255), 5:(255,255,255)}
-LEGEND = ("legend: amber=luminance_only  cyan=colour_only  "
-          "lime=texture_only  magenta=motion_only  white=multi_cue  "
-          "violet=shadow(>0.5)")
-try:
-    z7g_stats = json.load(open(_args.z7h_stats))
-except Exception:
-    z7g_stats = {}
-
-def flow_of(a, b):
-    g0 = cv2.cvtColor(a, cv2.COLOR_RGB2GRAY); g1 = cv2.cvtColor(b, cv2.COLOR_RGB2GRAY)
-    return np.asarray(cv2.calcOpticalFlowFarneback(g0,g1,None,0.5,3,15,3,5,1.2,0), float)
-
-def enc_stats(enc, mask):
-    out = {'enc_p50': float(np.median(enc)), 'frac_at_1': float(np.mean(enc>=0.999)),
-           'frac_ge_0.7': float(np.mean(enc>=0.7))}
-    if mask is not None and mask.any() and (~mask).any():
-        out['enc_contrast_in_minus_out'] = float(enc[mask].mean()-enc[~mask].mean())
-        out['enc_mean_in_mask'] = float(enc[mask].mean())
-        out['enc_mean_out_mask'] = float(enc[~mask].mean())
-        out['frac_at_1_in_mask'] = float(np.mean(enc[mask]>=0.999))
-        out['frac_at_1_out_mask'] = float(np.mean(enc[~mask]>=0.999))
-        out['frac_ge_0.7_in_mask'] = float(np.mean(enc[mask]>=0.7))
-        out['frac_ge_0.7_out_mask'] = float(np.mean(enc[~mask]>=0.7))
-    else:
-        out['enc_contrast_in_minus_out'] = None
-        out['enc_mean_in_mask'] = None
-        out['enc_mean_out_mask'] = None
-        out['frac_at_1_in_mask'] = None
-        out['frac_at_1_out_mask'] = out['frac_at_1']
-        out['frac_ge_0.7_in_mask'] = None
-        out['frac_ge_0.7_out_mask'] = out['frac_ge_0.7']
-    at1 = enc>=0.999; H = enc.shape[0]
-    out['at1_left_half_share'] = float(at1[:, :enc.shape[1]//2].sum()/max(at1.sum(),1))
-    out['at1_top_half_share'] = float(at1[:H//2].sum()/max(at1.sum(),1))
-    return out
-
-def render(tag):
-    d = pickle.load(open(f'{_args.trace_prefix}{tag}.pkl','rb'))
-    frames = load_frames(PATHS[tag], stride=1, width=128)
-    figs, places = d['figures'], d['places']
-    stats = {}
-    # freeze block
-    fl = d['freeze_log']; ff = d['freeze_frame']
-    stats[f'freeze_{tag}'] = {
-        'freeze_frame': ff,
-        'info_at_freeze': fl[ff]['info'] if ff is not None else None,
-        'deferred_low_info_total': fl[max(fl)]['deferred'] if fl else 0,
-        'bank_size_final': fl[max(fl)]['bank'] if fl else 0}
-    # regime census
-    acts = Counter(); reasons = Counter(); guarded = 0
-    for v in d['verdicts'].values():
-        acts[v['action']] += 1; reasons[v['reason']] += 1; guarded += int(v['regime_guarded'])
-    stats[f'regime_{tag}'] = {'n_verdicts': len(d['verdicts']), 'actions': dict(acts),
-                              'reasons': dict(reasons), 'n_regime_guarded': guarded,
-                              'n_reason_regime_mismatch': reasons.get('regime_mismatch',0)}
-    # [Build Z8a.1 #5] three SEPARATE counts (were collapsed):
-    # motion-parallax observability from cue provenance, raster
-    # presence (dord_figs), any-cue depth-order edges.
-    def _mp_obs(_f):
-        _ce = ((_f.get('seed_info') or {}).get('cue_edges', {}) or {})
-        return int(_ce.get('motion_parallax', 0) or 0) > 0
-    _n_mp = sum(1 for f in figs.values() if _mp_obs(f))
-    _n_dord = sum(1 for f in figs.values() if f.get('depth_order_present'))
-    _n_any = sum(1 for f in figs.values()
-                 if any(((f.get('seed_info') or {}).get('cue_edges', {}) or {}).values()))
-    stats[f'parallax_{tag}'] = {'motion_parallax_observable_frames': _n_mp,
-                                'dord_figs': _n_dord,
-                                'frames_with_any_depth_order': _n_any,
-                                'total_frames': len(figs)}
-    # [Build Z8a L2a] per-cue edge totals from seed_info provenance
-    _ce = Counter()
-    for _f in figs.values():
-        for _k, _v in ((_f.get('seed_info') or {}).get('cue_edges', {}) or {}).items():
-            _ce[_k] += int(_v)
-    stats[f'cue_edges_{tag}'] = {'edge_totals': dict(_ce),
-        'frames_with_any': sum(1 for _f in figs.values()
-                               if any(((_f.get('seed_info') or {}).get('cue_edges', {}) or {}).values())),
-        'frames': len(figs)}
-    # sheets
-    for t in SHEETS[tag]:
-        f = figs.get(t)
-        if f is None:
-            print(f'  !! {tag} t{t} no figure'); continue
-        img = frames[t]
-        lay = compute_boundary_layers(img, flow=flow_of(frames[t-1], img) if t>0 else None)
-        enc = f.get('enclosure')
-        if enc is None:
-            enc, _ = _enclosure_map(img, True, lay)
-        enc = np.asarray(enc, float)
-        mask = f['mask']; frac = float(mask.mean())
-        pl = places.get(t)
-        cap = float(np.mean(mask[pl[:,1].astype(int).clip(0,mask.shape[0]-1),
-                                 pl[:,0].astype(int).clip(0,mask.shape[1]-1)])) if pl is not None and len(pl) else 0.0
-        es = enc_stats(enc, mask if f['abstain_reason'] is None else None)
-        si = f['seed_info'] or {}
-        pooled = np.asarray(lay.colour, float) if getattr(lay,'colour',None) is not None else np.zeros(mask.shape)
-        pre = np.asarray(lay.colour_pre, float) if getattr(lay,'colour_pre',None) is not None else np.zeros(mask.shape)
-        # [Build Z7g] share at the ACTIVE threshold tau: fraction
-        # of pooled-support pixels (colour >= tau) whose pre-pool
-        # value also reaches tau.  (Z7f counted >0, which reads
-        # ~1.00 everywhere because smoothed opponents are rarely
-        # exactly zero.)
-        _tau = 0.25
-        supp = pooled >= _tau
-        bleed = float(np.mean(pre[supp] >= _tau)) if supp.any() else 0.0
-        cause = np.asarray(lay.cause)
-        bimg = np.zeros((*mask.shape,3), np.uint8)
-        for code, rgb in CAUSE_RGB.items():
-            bimg[cause==code] = rgb
-        sh = np.asarray(lay.shadow, float) if getattr(lay,'shadow',None) is not None else np.zeros(mask.shape)
-        bimg = np.where((sh>0.5)[...,None], (bimg.astype(float)*0.4+np.array([176.,102.,255.])*0.6).astype(np.uint8), bimg)
-        ncol = float(np.mean(cause==2)); multi = float(np.mean(cause==5))
-        par_txt = 'present' if f.get('depth_order_present') else 'absent'
-        _mp_txt = 'obs' if int(((si.get('cue_edges') or {}).get('motion_parallax', 0) or 0)) > 0 else 'abs'
-        z7g = z7g_stats.get(f'{tag}_t{t:04d}')
-        z7g_txt = f" | Z7h: frac={z7g['frac']:.3f} abst={z7g['abstain']}" if z7g else ''
-        _sv = si.get('survival') or {}
-        _pool = (_sv.get('fg_cold') + _sv.get('temporal_pool')) \
-            if (_sv.get('fg_cold') is not None
-                and _sv.get('temporal_pool') is not None) else 'n/a'
-        _surv_txt = (f"surv matched={_sv.get('matched')} fg={_sv.get('fg_cold')} "
-                     f"tmp={_sv.get('temporal_pool')} pool={_pool} app={_sv.get('n_app_ok')} "
-                     f"enc={_sv.get('n_enc_ok')} lab={_sv.get('n_lab_ok')} "
-                     f"clus={_sv.get('n_cluster_kept')} kept={_sv.get('kept')}"
-                     f" empty_stage={si.get('empty_stage')}") if _sv else f"seeds={si.get('kept')}/{si.get('n_cand')} ({si.get('reason')})"
-        d_txt = 'n/a' if es['enc_contrast_in_minus_out'] is None else f"{es['enc_contrast_in_minus_out']:.2f}"
-        title = (f"{tag} t={t}: F seed_source={f['seed_source']} abstain={f['abstain_reason']} "
-                 f"frac={frac:.3f} cap={cap:.3g} | encΔ(μin−μout)={d_txt} clip1={es['frac_at_1']:.2f} | dord={par_txt} mp={_mp_txt}{z7g_txt}\n"
-                 f"{_surv_txt}")
-        fig, axs = plt.subplots(1, 7, figsize=(15.5, 3.4))
-        axs[0].imshow(img)
-        _sp = si.get('seed_points') or []
-        if _sp:
-            _spa = np.asarray(_sp, float)
-            axs[0].scatter(_spa[:,0], _spa[:,1], s=16, c='red', marker='x', linewidths=0.8)
-        axs[0].set_title(f'RGB x=kept seeds ({len(_sp)})', fontsize=8)
-        axs[1].imshow(bimg); axs[1].set_title(f"B pooled + shadow\nncol={ncol:.2f} multi={multi:.2f}", fontsize=8)
-        p99 = np.percentile(pre, 99) if pre.size else 1.0
-        axs[2].imshow(np.clip(pre/max(p99,1e-9),0,1), cmap='gray')
-        axs[2].set_title(f"B colour_pre (display)\nshare@tau={bleed:.2f}", fontsize=8)
-        axs[3].imshow(enc, cmap='inferno', vmin=0, vmax=1)
-        _min = 'n/a' if es['enc_mean_in_mask'] is None else f"{es['enc_mean_in_mask']:.3f}"
-        _mout = 'n/a' if es['enc_mean_out_mask'] is None else f"{es['enc_mean_out_mask']:.3f}"
-        axs[3].set_title(f"enclosure\nμin={_min} μout={_mout} Δ=title encΔ", fontsize=8)
-        axs[4].text(0.5,0.5, f"depth-order raster: {par_txt}\nmotion_parallax: {_mp_txt}", ha='center', va='center', fontsize=9)
-        axs[4].set_title('real parallax raster', fontsize=8)
-        ov = img.copy().astype(float)*0.45
-        prob = np.asarray(f['prob'], float)
-        ov[prob>0.5] = ov[prob>0.5]*0.4 + np.array([255,140,0])*0.6
-        axs[5].imshow(ov.astype(np.uint8)); axs[5].set_title(f"F gain + contour\nsrc={f['seed_source']}", fontsize=8)
-        ov2 = img.copy().astype(float)
-        ov2[mask] = ov2[mask]*0.45 + np.array([0,180,180])*0.55
-        axs[6].imshow(ov2.astype(np.uint8))
-        if pl is not None and len(pl):
-            axs[6].scatter(pl[:,0], pl[:,1], s=2, c='white')
-        if _sp:
-            _spa = np.asarray(_sp, float)
-            axs[6].scatter(_spa[:,0], _spa[:,1], s=22, c='red', marker='x', linewidths=0.9)
-        axs[6].set_title(f'mask+web+seeds x({len(_sp)})', fontsize=7)
-        for ax in axs: ax.axis('off')
-        fig.suptitle(title, fontsize=8.5)
-        fig.text(0.5, 0.015, LEGEND, ha='center', fontsize=8, family='monospace')
-        fig.tight_layout(rect=[0,0.05,1,0.88])
-        sp = f'{OUT}/sheet_{tag}_t{t:04d}.png'
-        fig.savefig(sp, dpi=100); plt.close(fig)
-        stats[f'{tag}_t{t:04d}'] = {
-            'seed_source': f['seed_source'], 'abstain': f['abstain_reason'],
-            'frac': frac, 'capture': cap,
-            'filter': {'kept': si.get('kept'), 'n_cand': si.get('n_cand'),
-                       'n_enc_ok': si.get('n_enc_ok'), 'n_lab_ok': si.get('n_lab_ok'),
-                       'n_app_ok': si.get('n_app_ok'), 'reason': si.get('reason')},
-            'clip1_audit': es, 'dilation': {'tau': _tau, 'colour_bleed_frac_of_pooled_at_tau': bleed},
-            'survival': si.get('survival'), 'empty_stage': si.get('empty_stage'),
-            'parallax': {'depth_order_present': bool(f.get('depth_order_present')),
-                         'motion_parallax_observable': bool(_mp_txt == 'obs')},
-            'n_seed_points': len(_sp),
-            # [Build Z8d Part 1 #5] per-sheet par_hard counters
-            # (previously only clip-summed).
-            'par_hard': {'par_hard_px': si.get('par_hard_px'),
-                         'par_frontier_vetoes': si.get('par_frontier_vetoes'),
-                         'par_stripped_px': si.get('par_stripped_px')},
-            'border_app': si.get('border_app'),
-            'n_border_app_rejected': si.get('n_border_app_rejected'),
-            'border_stats': {'border_app': si.get('border_app'),
-                             'n_border_app_rejected': si.get('n_border_app_rejected'),
-                             'n_border_rejected': si.get('n_border_rejected')},
-            'z7h_comparison': {'frac': z7g['frac'], 'abstain': z7g['abstain']} if z7g else None}
-        if tag == 'white':
-            _im = np.asarray(img).astype(int)
-            _wall = (_im.min(axis=2) > 180) & ((_im.max(axis=2) - _im.min(axis=2)) < 25)
-            if _wall.any():
-                stats[f'{tag}_t{t:04d}']['white_wall'] = {
-                    'wall_frac': float(_wall.mean()),
-                    'ncol_wall': float(np.mean(cause[_wall] == 2)),
-                    'multi_wall': float(np.mean(cause[_wall] == 5)),
-                    'none_wall': float(np.mean(cause[_wall] == 0))}
-        print(f'  sheet {tag} t{t}: src={f["seed_source"]} abst={f["abstain_reason"]} frac={frac:.3f} cap={cap:.3f}')
-    # clip
-    lo, hi = CLIPS[tag]
-    h, w = frames[lo].shape[:2]
-    vw = cv2.VideoWriter(f'{OUT}/clip_{tag}_F_t{lo}-{hi}.mp4', cv2.VideoWriter_fourcc(*'mp4v'), 8, (w,h))
-    src_c = Counter(); pop = 0; frs = []; caps = []; reasons = Counter(); empty_c = 0
-    for t in range(lo, hi+1):
-        f = figs.get(t)
-        if f is None: continue
-        fr = frames[t].copy().astype(float)
-        prob = np.asarray(f['prob'], float)
-        fr[prob>0.5] = fr[prob>0.5]*0.35 + np.array([255,140,0])*0.65
-        m = f['mask']
-        cont = m & ~cv2.erode(m.astype(np.uint8), np.ones((3,3),np.uint8)).astype(bool)
-        fr[cont] = [0,220,220]
-        fr = np.clip(fr, 0, 255).astype(np.uint8)
-        lab = f"t={t} {f['seed_source']} " + (f"frac={float(m.mean()):.2f}" if f['abstain_reason'] is None else f"abstain={f['abstain_reason']}")
-        cv2.putText(fr, lab, (6,16), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255,255,0), 1, cv2.LINE_AA)
-        vw.write(cv2.cvtColor(np.clip(fr,0,255).astype(np.uint8), cv2.COLOR_RGB2BGR))
-        src_c[f['seed_source']] += 1
-        r = (f['seed_info'] or {}).get('reason')
-        reasons[r] += 1
-        if r == 'empty_candidates': empty_c += 1
-        if f['abstain_reason'] is None:
-            pop += 1; frs.append(float(m.mean()))
-            pl = places.get(t)
-            if pl is not None and len(pl):
-                caps.append(float(np.mean(m[pl[:,1].astype(int).clip(0,h-1), pl[:,0].astype(int).clip(0,w-1)])))
-    vw.release()
-    stats[f'clip_{tag}'] = {'range': [lo,hi], 'n_frames': hi-lo+1, 'popped': pop,
-        'abstained': hi-lo+1-pop, 'seed_source_breakdown': dict(src_c),
-        'filter_reasons': dict(reasons), 'empty_candidates': empty_c,
-        'median_frac_popped': float(np.median(frs)) if frs else None,
-        'median_capture_popped': float(np.median(caps)) if caps else None,
-        'motion_parallax_observable_frames': sum(
-            1 for t in range(lo,hi+1)
-            if int((((figs.get(t,{}).get('seed_info') or {}).get('cue_edges', {}) or {}).get('motion_parallax', 0) or 0)) > 0),
-        'dord_figs': sum(1 for t in range(lo,hi+1) if figs.get(t,{}).get('depth_order_present')),
-        'par_hard': {
-            'par_hard_px_total': sum(int((figs.get(t,{}).get('seed_info') or {}).get('par_hard_px', 0) or 0) for t in range(lo,hi+1)),
-            'par_frontier_vetoes_total': sum(int((figs.get(t,{}).get('seed_info') or {}).get('par_frontier_vetoes', 0) or 0) for t in range(lo,hi+1)),
-            'par_stripped_px_total': sum(int((figs.get(t,{}).get('seed_info') or {}).get('par_stripped_px', 0) or 0) for t in range(lo,hi+1)),
-            'frames_with_par_report': sum(1 for t in range(lo,hi+1) if 'par_hard_px' in (figs.get(t,{}).get('seed_info') or {}))}}
-    print(f'  clip {tag} t{lo}-{hi}: popped {pop}/{hi-lo+1} {dict(src_c)}')
-    return stats
-
-def render_parallax_strip():
-    """[Build Z8a.1 #1] synthetic parallax honesty strip:
-    (a) lateral two-plane pan + VERIFIED EgoObs -> parallel flow
-    ABSTAINS yaw_translation_ambiguity, 0 edges (the Z8a shortcut
-    is closed: ego fit alone cannot witness no-rotation);
-    (b) same flow + independent gyro witness -> observable,
-    near>far sign-correct (raster shown);
-    (c) convergent radial two-plane flow -> observable sign-
-    correct WITHOUT any gyro witness (FOE branch);
-    (d) pure yaw -> ego PLANAR_2D, dorsal abstains (0 false edges)."""
-    from contracts.contracts import Place, PlaceMap, PlaceReadouts
-    from motion_ego_rigidity.dorsal import MotionField, Flow, GlobalMotion, motion_parallax_order, tracked
-    from motion_ego_rigidity.ego import EgoRegime, classify_ego_regime
-    from figure.figure import build_figure, rasterize_depth_order, seeds_from_points
-    rng = np.random.default_rng(7)
-    near = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
-    far = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
-    prev = np.vstack([near, far]); cur = prev.copy()
-    cur[:30] += [12., 0.]; cur[30:] += [4., 0.]
-    cur += rng.normal(0, 0.08, cur.shape)
-    obs = classify_ego_regime(prev, cur, np.ones(len(prev), bool), (640, 480), noise_px=0.35)
-    ids = [f"p{i}" for i in range(60)]
-    places = tuple(Place(i, "v", "o", "sample", tuple(map(float, a)), (320., 240.), 200., 0., 0., 0., 0., 3, 8) for i, a in zip(ids, prev))
-    ro = tuple(PlaceReadouts(i, (0.,)*17, (0.,)*8, (0.,)*10, (0.,)*24) for i in ids)
-    pm = PlaceMap("v", "o", (320., 240.), 200., 30., places, ro)
-    disp = {ids[i]: tuple(cur[i]-prev[i]) for i in range(60)}
-    field = tracked(pm, disp)
-    fw0 = {p: 0.0 for p in ids}
-    cue_verified = motion_parallax_order(pm, field, GlobalMotion((320., 240.)), obs, fg_weights=fw0)
-    cue_gyro = motion_parallax_order(pm, field, GlobalMotion((320., 240.)), obs, fg_weights=fw0, gyro_omega=(0.0, 0.0))
-    cue_bare = motion_parallax_order(pm, field, GlobalMotion((320., 240.)), EgoRegime.TRANSLATION_PARALLAX, fg_weights=fw0)
-    def _sign(cue):
-        ok = tot = 0
-        for e in cue.ordinal_edges:
-            i, j = int(e.near_id[1:]), int(e.far_id[1:]); tot += 1; ok += int(i < 30 and j >= 30)
-        return ok, tot
-    ok_g, tot_g = _sign(cue_gyro)
-    dord = rasterize_depth_order(cue_gyro, pm.places, (480, 640), support_radius=30.) if cue_gyro.observable else None
-    # (c) convergent radial two-plane flow about the centre
-    cen = np.array([320., 240.])
-    cur_r = prev.copy()
-    cur_r[:30] = cen + 1.05 * (prev[:30] - cen)
-    cur_r[30:] = cen + 1.015 * (prev[30:] - cen)
-    cur_r += rng.normal(0, 0.08, cur_r.shape)
-    field_r = tracked(pm, {ids[i]: tuple(cur_r[i]-prev[i]) for i in range(60)})
-    cue_rad = motion_parallax_order(pm, field_r, GlobalMotion((320., 240.)), obs, fg_weights=fw0)
-    ok_r, tot_r = _sign(cue_rad)
-    dord_r = rasterize_depth_order(cue_rad, pm.places, (480, 640), support_radius=30.) if cue_rad.observable else None
-    # (d) pure yaw
-    th = 0.02; Rm = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
-    prev_y = prev[:40].copy()
-    cur_y = (prev_y-cen)@Rm.T + cen + np.array([2., 0.]) + rng.normal(0, 0.08, prev_y.shape)
-    obs_y = classify_ego_regime(prev_y, cur_y, np.ones(40, bool), (640, 480), noise_px=0.35)
-    ids_y = [f"p{i}" for i in range(40)]
-    pm_y = PlaceMap("v", "o", (320., 240.), 200., 30., places[:40], ro[:40])
-    field_y = tracked(pm_y, {ids_y[i]: tuple(cur_y[i]-prev_y[i]) for i in range(40)})
-    cue_y = motion_parallax_order(pm_y, field_y, GlobalMotion((320., 240.)), obs_y, fg_weights={p: 0.0 for p in ids_y})
-    fig, axs = plt.subplots(1, 4, figsize=(19, 5))
-    axs[0].set_facecolor("black")
-    for i, a in enumerate(prev):
-        c = "red" if i < 30 else "cyan"
-        axs[0].plot(a[0], a[1], "o", color=c, ms=4)
-        axs[0].arrow(a[0], a[1], (cur[i,0]-prev[i,0])/3, 0, color=c, head_width=3)
-    axs[0].set_xlim(0, 640); axs[0].set_ylim(480, 0); axs[0].axis("off")
-    axs[0].set_title(f"(a) lateral pan flow\nverified EgoObs: {cue_verified.abstain_reason} edges={len(cue_verified.ordinal_edges)}\nbare label: {cue_bare.abstain_reason}", fontsize=9)
-    axs[1].imshow(dord, cmap="RdBu_r", vmin=-1, vmax=1) if dord is not None else axs[1].imshow(np.zeros((480,640)))
-    axs[1].axis("off"); axs[1].set_title(f"(b) + gyro witness: observable={cue_gyro.observable}\nedges={len(cue_gyro.ordinal_edges)} sign={ok_g}/{tot_g}", fontsize=9)
-    axs[2].imshow(dord_r, cmap="RdBu_r", vmin=-1, vmax=1) if dord_r is not None else axs[2].imshow(np.zeros((480,640)))
-    axs[2].axis("off"); axs[2].set_title(f"(c) convergent radial, no gyro: {cue_rad.abstain_reason}\nobs={cue_rad.observable} edges={len(cue_rad.ordinal_edges)} sign={ok_r}/{tot_r}", fontsize=9)
-    axs[3].set_facecolor("black")
-    for i, a in enumerate(prev_y):
-        axs[3].plot(a[0], a[1], "o", color="yellow", ms=4)
-        v = cur_y[i]-prev_y[i]; axs[3].arrow(a[0], a[1], v[0]/3, v[1]/3, color="yellow", head_width=3)
-    axs[3].set_xlim(0, 640); axs[3].set_ylim(480, 0); axs[3].axis("off")
-    axs[3].set_title(f"(d) pure yaw -> ego {obs_y.regime.name}\ndorsal: {cue_y.abstain_reason} edges={len(cue_y.ordinal_edges)}", fontsize=9)
-    fig.suptitle("Z8a.1 synthetic parallax honesty: parallel shortcut OFF (gyro witness only), convergent FOE branch live, pure yaw abstains (near != figure)", fontsize=10)
-    fig.tight_layout(rect=[0, 0, 1, 0.92])
-    out = f"{OUT}/synthetic_parallax_strip.png"
-    fig.savefig(out, dpi=110); plt.close(fig)
-    print(f"  parallax strip -> {out} verified_abstain={cue_verified.abstain_reason} gyro_edges={len(cue_gyro.ordinal_edges)} sign={ok_g}/{tot_g} radial_obs={cue_rad.observable} sign_r={ok_r}/{tot_r}")
-    return {"verified_obs_abstain": cue_verified.abstain_reason,
-            "verified_obs_edges": len(cue_verified.ordinal_edges),
-            "bare_label_abstain": cue_bare.abstain_reason,
-            "gyro_observable": bool(cue_gyro.observable),
-            "gyro_n_edges": len(cue_gyro.ordinal_edges),
-            "gyro_sign_correct": ok_g, "gyro_sign_total": tot_g,
-            "radial_observable": bool(cue_rad.observable),
-            "radial_abstain": cue_rad.abstain_reason,
-            "radial_n_edges": len(cue_rad.ordinal_edges),
-            "radial_sign_correct": ok_r, "radial_sign_total": tot_r,
-            "yaw_ego_regime": obs_y.regime.name, "yaw_dorsal_abstain": cue_y.abstain_reason,
-            "yaw_edges": len(cue_y.ordinal_edges)}
-
-def render_l3_strip():
-    """[Build Z8a L3] clipped-white readout: COLOUR blind at the paw
-    (COLOUR[7]=1) while luminance validity keeps BOUNDARY[16]>0.05
-    at the rim and STRUCTURE nonzero."""
-    import types as _t
-    import channels_placemap.placemap as PM
-    import fixed_features.frontend as FE
-    from fixed_features.filters import linear_grey
-    h, w = 192, 256
-    rng = np.random.default_rng(11)
-    img = np.full((h, w, 3), 128, dtype=np.uint8)
-    img = np.clip(img.astype(float) + rng.normal(0, 6, (h, w, 1)), 0, 255).astype(np.uint8)
-    yy, xx = np.mgrid[0:h, 0:w]
-    blob = (xx-128)**2 + (yy-96)**2 <= 30**2
-    img[blob] = (255, 255, 255)
-    anchors, sigs, nodes = {}, {}, []; u = 0
-    for y in range(8, h-4, 8):
-        for x in range(8, w-4, 8):
-            anchors[u] = (float(x), float(y)); cls = "Corner" if (x+y) % 2 == 0 else "Blob"
-            sigs[u] = (cls, _t.SimpleNamespace(class_=cls.upper()))
-            nodes.append(_t.SimpleNamespace(x=float(x), y=float(y), activity=0.5, theta=0.2, coh=0.7, scale_index=0, chroma=(0.0, 0.0))); u += 1
-    field = _t.SimpleNamespace(nodes=tuple(nodes), maps={})
-    graph = _t.SimpleNamespace(subgraph=_t.SimpleNamespace(anchor_of_node=anchors), sigs=sigs, node_positions={})
-    pm = PM.build_place_map("unused", view_id="s:0", object_id="o/1", view_input=FE.ViewInput(FE.ViewFields(img, field), graph), descriptor_version="v1")  # [Part 3] was "v2"
-    reads = {r.place_id: r for r in pm.readouts}
-    rim_b16 = 0.0; centre_col7 = None; struct_rim = 0.0
-    for p in pm.places:
-        d = float(np.hypot(p.anchor[0]-128, p.anchor[1]-96)); r = reads[p.place_id]
-        if d <= 10 and centre_col7 is None: centre_col7 = float(r.colour[7])
-        if 20 <= d <= 42:
-            rim_b16 = max(rim_b16, float(r.boundary[16])); struct_rim = max(struct_rim, float(np.linalg.norm(r.structure)))
-    pc = _view_precompute(linear_grey(img), img, 8.0)  # [S2.2-4] bright_uniform_border kwarg removed
-    fig, axs = plt.subplots(1, 4, figsize=(16, 4))
-    axs[0].imshow(img); axs[0].set_title("clipped white paw on mid-grey", fontsize=9)
-    axs[1].imshow(pc["valid"].astype(float), cmap="gray", vmin=0, vmax=1); axs[1].set_title(f"valid (luminance) centre={bool(pc['valid'][96,128])}", fontsize=9)
-    axs[2].imshow(pc["valid_col"].astype(float), cmap="gray", vmin=0, vmax=1); axs[2].set_title(f"valid_col centre={bool(pc['valid_col'][96,128])}", fontsize=9)
-    axs[3].imshow(pc["mag"], cmap="inferno"); axs[3].set_title(f"DiZenzo mag (lum grads on)\nrim BOUNDARY[16] max={rim_b16:.3f}", fontsize=9)
-    for ax in axs: ax.axis("off")
-    fig.suptitle(f"Z8b L3 decoupling: COLOUR[7]={centre_col7} (blind) | rim BOUNDARY[16]={rim_b16:.3f} | STRUCTURE norm={struct_rim:.3f}", fontsize=10)
-    fig.tight_layout(rect=[0, 0, 1, 0.9])
-    out = f"{OUT}/synthetic_l3_strip.png"
-    fig.savefig(out, dpi=110); plt.close(fig)
-    print(f"  L3 strip -> {out} col7={centre_col7} rimB16={rim_b16:.3f}")
-    return {"centre_valid": bool(pc["valid"][96, 128]), "centre_valid_col": bool(pc["valid_col"][96, 128]),
-            "centre_COLOUR7": centre_col7, "rim_BOUNDARY16_max": rim_b16, "rim_STRUCTURE_max": struct_rim}
-
-def render_enclosure_strip():
-    """[Build Z7h] synthetic screened-Poisson probe strip: edge map
-    (top) and production _diffuse_enclosure output (bottom) for the
-    calibration scenes.  Numbers in stats['synthetic_enclosure_probe']
-    are computed through the production path."""
-    HH, WW = 96, 128
-    yy, xx = np.mgrid[0:HH, 0:WW]
-    rC = np.sqrt((xx - 64) ** 2 + (yy - 48) ** 2)
-    def ring(cx, cy, rad, val=1.0, gap=None):
-        rr = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
-        e = np.zeros((HH, WW)); m = np.abs(rr - rad) <= 1.5
-        if gap is not None:
-            ang = np.degrees(np.arctan2(yy - cy, xx - cx))
-            m &= ~((ang > gap[0]) & (ang < gap[1]))
-        e[m] = val
-        return e
-    scenes = {}
-    scenes['empty'] = np.zeros((HH, WW))
-    b = np.zeros((HH, WW)); b[48, 40:89] = 1.0; scenes['bar_h'] = b
-    b = np.zeros((HH, WW)); b[24:73, 64] = 1.0; scenes['bar_v'] = b
-    scenes['ring_r6'] = ring(64, 48, 6)
-    scenes['ring_r15'] = ring(64, 48, 15)
-    scenes['ring_r28'] = ring(64, 48, 28)
-    scenes['offcenter_r15'] = ring(32, 32, 15)
-    scenes['open_C_r15'] = ring(64, 48, 15, gap=(-30, 30))
-    scenes['soft_ring_0.5'] = ring(64, 48, 15, val=0.5)
-    scenes['soft_ring_0.25'] = ring(64, 48, 15, val=0.25)
-    e = ring(64, 48, 15); e[32:35, 63:66] = 0.0; scenes['ring_gap_3px'] = e
-    scenes['border_touch_r18'] = ring(18, 18, 18)
-    rng = np.random.default_rng(0)
-    e = np.zeros((HH, WW))
-    for _ in range(40):
-        y, x = rng.integers(4, 92), rng.integers(4, 124)
-        ln = int(rng.integers(2, 7)); v = float(rng.uniform(0.15, 0.30))
-        if rng.random() < 0.5: e[y, x:x + ln] = v
-        else: e[y:y + ln, x] = v
-    scenes['clutter_speckles'] = e
-    names = list(scenes)
-    stats = {}
-    fig, axs = plt.subplots(2, len(names), figsize=(2.1 * len(names), 4.6))
-    for j, name in enumerate(names):
-        edge = scenes[name]
-        enc = _diffuse_enclosure((HH, WW), edge)
-        axs[0][j].imshow(edge, cmap='gray', vmin=0, vmax=1)
-        axs[0][j].set_title(name, fontsize=8)
-        axs[1][j].imshow(enc, cmap='inferno', vmin=0, vmax=1)
-        s = {}
-        if name == 'empty':
-            s['max'] = float(enc.max()); lab = f"max={s['max']:.3f}"
-        elif name in ('bar_h', 'bar_v'):
-            beh = enc[(yy >= 68) & (xx >= 40) & (xx < 89) & (yy < 88)] if name == 'bar_h' \
-                else enc[(xx >= 84) & (yy >= 24) & (yy < 73) & (xx < 124)]
-            s['p95_all'] = float(np.percentile(enc, 95))
-            s['behind_p95'] = float(np.percentile(beh, 95))
-            s['behind_max'] = float(beh.max())
-            lab = f"beh p95={s['behind_p95']:.3f}"
-        elif name.startswith('ring_r'):
-            rad = int(name[6:]); inn = enc[rC <= rad * 0.5]
-            s['in_mean'] = float(inn.mean())
-            s['plateau_spread_p95_p5'] = float(np.percentile(inn, 95) - np.percentile(inn, 5))
-            s['out_max'] = float(enc[rC >= rad + 8].max())
-            lab = f"in={s['in_mean']:.2f} spr={s['plateau_spread_p95_p5']:.2f}"
-        elif name == 'offcenter_r15':
-            ro = np.sqrt((xx - 32) ** 2 + (yy - 32) ** 2)
-            inn = enc[ro <= 7]; out = enc[ro >= 23]
-            s['in_mean'] = float(inn.mean())
-            s['plateau_spread_p95_p5'] = float(np.percentile(inn, 95) - np.percentile(inn, 5))
-            s['out_mean'] = float(out.mean()); s['out_p95'] = float(np.percentile(out, 95))
-            lab = f"in={s['in_mean']:.2f} outμ={s['out_mean']:.3f}"
-        elif name == 'open_C_r15':
-            s['in_mean'] = float(enc[rC <= 5].mean()); lab = f"in={s['in_mean']:.2f} (closed 0.83)"
-        elif name.startswith('soft_ring'):
-            s['contrast_in_minus_out'] = float(enc[rC <= 7].mean() - enc[rC >= 23].mean())
-            lab = f"contrast={s['contrast_in_minus_out']:.2f}"
-        elif name == 'ring_gap_3px':
-            s['in_mean'] = float(enc[rC <= 7].mean()); lab = f"in={s['in_mean']:.2f}"
-        elif name == 'border_touch_r18':
-            rb = np.sqrt((xx - 18) ** 2 + (yy - 18) ** 2)
-            s['in_mean'] = float(enc[rb <= 8].mean()); lab = f"in={s['in_mean']:.2f}"
-        elif name == 'clutter_speckles':
-            s['mean'] = float(enc.mean()); s['p95'] = float(np.percentile(enc, 95)); s['max'] = float(enc.max())
-            lab = f"mean={s['mean']:.3f} p95={s['p95']:.2f}"
-        axs[1][j].set_title(lab, fontsize=8)
-        stats[name] = s
-    for ax in axs.ravel(): ax.axis('off')
-    fig.suptitle('synthetic screened-Poisson enclosure probe [Z7h]: edge (top) -> enclosure (bottom); '
-                 'no box shadows / wakes; plateaus flat', fontsize=10)
-    fig.tight_layout(rect=[0, 0, 1, 0.92])
-    out = f"{OUT}/synthetic_enclosure_strip.png"
-    fig.savefig(out, dpi=100); plt.close(fig)
-    print(f"  enclosure strip -> {out}")
-    return stats
-
-allstats = {}
-for tag in ('cat1','cat5','cat3','white'):
-    print(f'== {tag}')
-    allstats.update(render(tag))
-allstats['synthetic_parallax'] = render_parallax_strip()
-allstats['synthetic_l3_decoupling'] = render_l3_strip()
-allstats['synthetic_enclosure_probe'] = render_enclosure_strip()
-json.dump(allstats, open(f'{OUT}/stats.json','w'), indent=1)
-print('ALL RENDER DONE ->', OUT)
-
-```
-
-### `scripts/make_z95_scoreboard.py:1-127`
-
-```python
-"""[Build Z9.5] scoreboard assembler against CORRECTED GT masks.
-
-Same protocol as scripts/make_z9_scoreboard.py (risk-coverage,
-whole-frame baseline, pre/post-freeze split, all_frames vs
-popped_only -- never mixed), stages regenerated under Z9.5
-production defaults with L10 OFF:
-
-  Z9.5_unprompted             (border witness ON, production)
-  Z9.5_prompted               (GT fg_mask prompt until slot-0
-                               freeze, cap 60f -- separate rows)
-  Z9.5_unprompted_borderOFF   (border witness ablated OFF)
-
-Reads /tmp/z95_traces/iou_<stage>_<tag>.json (eval_figure_iou.py
---fig-iou) + trace pkls; writes
-docs/verification/xray_z9_5/scoreboard.json and stats.json
-(freeze_frame / crashes / frames_run / static_matched_total /
-bank_size per tag x stage).  (Z9 reference scoreboard deleted in
-the Phase 1 cleanup; superseded by the z9_5 board written here.)
-"""
-import json, os, pickle, sys
-
-STAGES = [
-    ("Z9.5_unprompted", "/tmp/z95_traces/iou_unp_{tag}.json", "/tmp/z95_traces/unp_{tag}.pkl"),
-    ("Z9.5_prompted", "/tmp/z95_traces/iou_pro_{tag}.json", "/tmp/z95_traces/pro_{tag}.pkl"),
-    ("Z9.5_unprompted_borderOFF", "/tmp/z95_traces/iou_boff_{tag}.json", "/tmp/z95_traces/boff_{tag}.pkl"),
-]
-TAGS = ["cat1", "cat5", "cat3", "white"]
-
-
-def _freeze_frame(pkl):
-    try:
-        with open(pkl, "rb") as f:
-            d = pickle.load(f)
-        ff = d.get("freeze_frame")
-        return int(ff) if ff is not None else None
-    except Exception:
-        return None
-
-
-def _agg(rows):
-    if not rows:
-        return None
-    popped = [r for r in rows if r["status"] == "popped"]
-    wrong = [r for r in popped if r["iou"] < 0.10]
-    med = sorted(r["iou"] for r in rows)
-    n = len(med)
-    median = med[n // 2] if n % 2 else 0.5 * (med[n // 2 - 1] + med[n // 2])
-    return {
-        "n": n, "n_popped": len(popped),
-        "coverage": len(popped) / n,
-        "iou_mean_all_frames": sum(r["iou"] for r in rows) / n,
-        "iou_median_all_frames": median,
-        "iou_mean_popped_only": (sum(r["iou"] for r in popped) / len(popped)
-                                 if popped else None),
-        "n_wrong_masks_iou_lt_0.10": len(wrong),
-        "whole_frame_baseline_iou_mean": sum(r["gt_frac"] for r in rows) / n,
-    }
-
-
-def main(out_path):
-    board = {}
-    for tag in TAGS:
-        board[tag] = {}
-        for stage, jpat, ppat in STAGES:
-            jp, pp = jpat.format(tag=tag), ppat.format(tag=tag)
-            if not os.path.exists(jp):
-                continue
-            rows = json.load(open(jp))["rows"]
-            ff = _freeze_frame(pp)
-            entry = _agg(rows)
-            entry["freeze_frame"] = ff
-            entry["rows"] = {int(r["t"]): r["iou"] for r in rows}
-            entry["status"] = {int(r["t"]): r["status"] for r in rows}
-            if ff is not None:
-                entry["pre_freeze_all_frames"] = _agg(
-                    [r for r in rows if r["t"] < ff])
-                entry["post_freeze_all_frames"] = _agg(
-                    [r for r in rows if r["t"] >= ff])
-            board[tag][stage] = entry
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    json.dump(board, open(out_path, "w"), indent=1)
-    # stats.json: per tag x stage trace counters (Z9 schema)
-    stats = {}
-    for tag in TAGS:
-        stats[tag] = {}
-        for stage, _jpat, ppat in STAGES:
-            pp = ppat.format(tag=tag)
-            if not os.path.exists(pp):
-                continue
-            try:
-                with open(pp, "rb") as f:
-                    d = pickle.load(f)
-            except Exception:
-                continue
-            sm_total = 0
-            for fig in (d.get("figures") or {}).values():
-                si = fig.get("seed_info") or {}
-                sm_total += int(si.get("static_matched", 0) or 0)
-            stats[tag][stage] = {
-                "freeze_frame": d.get("freeze_frame"),
-                "crashes": d.get("crashes"),
-                "frames_run": d.get("frames_run"),
-                "static_matched_total": sm_total,
-                "bank_size": len(d.get("bank") or []),
-                "prompted": bool(d.get("prompted")),
-                "border_witness": d.get("border_witness"),
-                "l10_enabled": d.get("l10_enabled"),
-            }
-    stats_path = os.path.join(os.path.dirname(out_path), "stats.json")
-    json.dump(stats, open(stats_path, "w"), indent=1)
-    print(f"wrote {stats_path}")
-    for tag in TAGS:
-        print(f"== {tag}")
-        for stage, e in board[tag].items():
-            po = e["iou_mean_popped_only"]
-            print(f"  {stage:24s} freeze={e['freeze_frame']} "
-                  f"all={e['iou_mean_all_frames']:.3f} "
-                  f"popOnly={po if po is None else round(po,3)} "
-                  f"cov={e['coverage']:.2f} "
-                  f"wrong={e['n_wrong_masks_iou_lt_0.10']} "
-                  f"wholeFrame={e['whole_frame_baseline_iou_mean']:.3f}")
-    print(f"wrote {out_path}")
-
-
-if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1
-         else "docs/verification/xray_z9_5/scoreboard.json")
-
-```
-
-### `scripts/mine_atom_tracks.py:1-400`
-
-```python
-#!/usr/bin/env python3
-"""Mine LK track pairs for Percept6 Learned Atoms (Part 2).
-
-The ONLY place cv2 (PyrLK) is used - strictly scripts-only,
-single-threaded for determinism.  Detector + all schema/pairing
-rules live in ``matching/atoms/`` (pure NumPy/SciPy); this script
-is glue: decode frames, step LK chains frame-to-frame, and at
-each keyframe hand detections + LK endpoints + patch photometric
-deltas to ``tracks.SessionBuilder``.  Zero masks (enforced by the
-library, fail-closed).
-
-Usage:
-    python scripts/mine_atom_tracks.py cat1.mov cat3.mov cat5.mov \
-        --out atoms_mining --max-frames 300
-"""
-from __future__ import annotations
-
-import argparse
-import json
-import os
-import sys
-from typing import Dict
-
-import numpy as np
-
-import cv2  # scripts-only: never import from matching/atoms
-cv2.setNumThreads(1)
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
-
-import learned_atoms.detector as detector
-import learned_atoms.tracks as tracks
-
-LK_WIN = (25, 25)
-LK_CRITERIA = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01)
-
-#: spec v11.0 dual FB gates: per-step chain max <= 1.0 px (the
-#: builder's step_fb_err gate) AND direct keyframe->frame->
-#: keyframe LK FB <= 1.5 px across the whole gap.  The direct
-#: error is folded onto the step scale (direct * 1.0/1.5) so the
-#: single schema field enforces both.  A direct track that LK
-#: cannot measure at all (status=0, common on legitimately
-#: deforming texture) folds NOTHING: absence of a measurement is
-#: not a bad measurement, and the chained per-step FB remains
-#: the fallback evidence.
-KF_DIRECT_FB_MAX = 1.5
-STEP_FB_MAX_LK = 1.0
-_KF_FB_SCALE = STEP_FB_MAX_LK / KF_DIRECT_FB_MAX
-_KF_FB_CAP = 3.0 * KF_DIRECT_FB_MAX
-
-
-def _to_grey(frame_bgr: np.ndarray) -> np.ndarray:
-    g = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
-    return g.astype(np.float32) / 255.0
-
-
-_OFFSET_CACHE: Dict = {}
-
-
-def _disk_offsets(radius: float, stride: int = 2) -> np.ndarray:
-    key = (float(radius), int(stride))
-    if key not in _OFFSET_CACHE:
-        r = int(np.ceil(radius))
-        yy, xx = np.mgrid[-r:r + 1:stride, -r:r + 1:stride]
-        m = (xx.astype(np.float64) ** 2 + yy.astype(np.float64) ** 2
-             <= float(radius) ** 2)
-        _OFFSET_CACHE[key] = np.column_stack(
-            [xx[m].astype(int), yy[m].astype(int)])
-    return _OFFSET_CACHE[key]
-
-
-def _photo_deltas(log_a: np.ndarray, log_b: np.ndarray,
-                  grey_a: np.ndarray, grey_b: np.ndarray,
-                  anchor_pos: dict, incoming: dict,
-                  radii: dict) -> Dict[int, float]:
-    """Median |d log-lum| over each point's disk (both-valid pixels),
-    comparing the PREVIOUS KEYFRAME patch at the anchor row position
-    vs the CURRENT keyframe.  Two motion compensations are computed
-    and the SMALLER median taken [Audit C9]: (a) global-affine warp
-    of the current frame into the previous keyframe, both patches
-    sampled at the anchor (accurate for camera motion, but a
-    single global warp mis-aligns a moving foreground); (b) the
-    current patch sampled at the point's own LK ENDPOINT (per-point
-    motion, but edge-sensitive).  Genuine exposure/blur change
-    raises BOTH medians, so the min stays sensitive to real
-    photometric change while suppressing motion artifacts.
-
-    MEDIAN, not mean: exposure/blur shifts move the whole disk,
-    while a few-px endpoint error on high-frequency texture moves
-    only edge pixels - the median responds to the former and is
-    robust to the latter.  Shadow pixels (grey <= 0.01 in either
-    frame) are excluded so log-noise in the dark cannot masquerade
-    as photometric change."""
-    h, w = log_a.shape
-    out: Dict[int, float] = {}
-    pids_all = [p for p in incoming if p in anchor_pos]
-    if len(pids_all) >= 3:
-        try:
-            A = tracks.fit_affine_ls(
-                np.array([anchor_pos[p] for p in pids_all],
-                         dtype=np.float64),
-                np.array([(incoming[p][0], incoming[p][1])
-                          for p in pids_all], dtype=np.float64))
-            log_bw = cv2.warpAffine(
-                log_b, A.astype(np.float64), (w, h),
-                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
-                borderMode=cv2.BORDER_REPLICATE)
-            grey_bw = cv2.warpAffine(
-                grey_b, A.astype(np.float64), (w, h),
-                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
-                borderMode=cv2.BORDER_REPLICATE)
-        except Exception:
-            log_bw, grey_bw = log_b, grey_b
-    else:
-        log_bw, grey_bw = log_b, grey_b
-    by_radius: Dict[float, list] = {}
-    for pid, (ex, ey, _fb) in incoming.items():
-        by_radius.setdefault(float(radii[pid]), []).append(pid)
-    for radius, pids in by_radius.items():
-        offs = _disk_offsets(radius)
-        ox, oy = offs[:, 0][None, :], offs[:, 1][None, :]
-        ax = np.array([anchor_pos[p][0] for p in pids])[:, None]
-        ay = np.array([anchor_pos[p][1] for p in pids])[:, None]
-        bx = np.array([incoming[p][0] for p in pids])[:, None]
-        by = np.array([incoming[p][1] for p in pids])[:, None]
-        xa, ya = np.round(ax).astype(int) + ox, np.round(ay).astype(int) + oy
-        xb, yb = np.round(bx).astype(int) + ox, np.round(by).astype(int) + oy
-        va = (xa >= 0) & (xa < w) & (ya >= 0) & (ya < h)
-        both = va
-        la = log_a[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
-        lb = log_bw[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
-        ga = grey_a[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
-        gb = grey_bw[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
-        ok = both & (ga > 0.01) & (gb > 0.01)
-        diff = np.where(ok, np.abs(lb - la), np.nan)
-        cnt = ok.sum(axis=1)
-        with np.errstate(all="ignore"):
-            med = np.nanmedian(diff, axis=1)
-        # (b) endpoint-sampled comparison on the unwarped frame
-        vb = (xb >= 0) & (xb < w) & (yb >= 0) & (yb < h)
-        lb2 = log_b[np.clip(yb, 0, h - 1), np.clip(xb, 0, w - 1)]
-        gb2 = grey_b[np.clip(yb, 0, h - 1), np.clip(xb, 0, w - 1)]
-        ok2 = va & vb & (ga > 0.01) & (gb2 > 0.01)
-        diff2 = np.where(ok2, np.abs(lb2 - la), np.nan)
-        cnt2 = ok2.sum(axis=1)
-        with np.errstate(all="ignore"):
-            med2 = np.nanmedian(diff2, axis=1)
-        for i, pid in enumerate(pids):
-            cands = []
-            if cnt[i] >= 8 and np.isfinite(med[i]):
-                cands.append(float(med[i]))
-            if cnt2[i] >= 8 and np.isfinite(med2[i]):
-                cands.append(float(med2[i]))
-            out[pid] = min(cands) if cands else 0.0
-    return out
-
-
-def _lk_step(prev_grey_u8: np.ndarray, grey_u8: np.ndarray,
-             active: dict, chain_fb: dict):
-    """One PyrLK step + backward check; updates active/chain_fb in place."""
-    if not active:
-        return
-    pids = sorted(active)
-    pts = np.array([active[p] for p in pids], dtype=np.float32).reshape(-1, 1, 2)
-    nxt, status, _err = cv2.calcOpticalFlowPyrLK(
-        prev_grey_u8, grey_u8, pts, None, winSize=LK_WIN, maxLevel=3,
-        criteria=LK_CRITERIA)
-    if nxt is None or status is None:
-        active.clear()
-        chain_fb.clear()
-        return
-    back, bstatus, _e2 = cv2.calcOpticalFlowPyrLK(
-        grey_u8, prev_grey_u8, nxt, None, winSize=LK_WIN, maxLevel=3,
-        criteria=LK_CRITERIA)
-    if back is None or bstatus is None:
-        active.clear()
-        chain_fb.clear()
-        return
-    nxt2 = nxt.reshape(-1, 2).astype(np.float64)
-    back2 = back.reshape(-1, 2).astype(np.float64) if back is not None \
-        else np.full_like(nxt2, np.nan)
-    fb = np.linalg.norm(back2 - pts.reshape(-1, 2).astype(np.float64),
-                        axis=1)
-    ok = (status.reshape(-1).astype(bool)
-          & bstatus.reshape(-1).astype(bool) & np.isfinite(fb))
-    new_active, new_fb = {}, {}
-    for i, pid in enumerate(pids):
-        if ok[i]:
-            new_active[pid] = nxt2[i]
-            new_fb[pid] = max(float(chain_fb.get(pid, 0.0)), float(fb[i]))
-    active.clear()
-    active.update(new_active)
-    chain_fb.clear()
-    chain_fb.update(new_fb)
-
-
-def _direct_kf_fb(prev_kf_u8: np.ndarray, grey_u8: np.ndarray,
-                  anchor_pos: dict, incoming: dict) -> Dict[int, float]:
-    """Direct prev-keyframe -> current -> prev-keyframe LK FB errors
-    (px) for the fed chains, seeded at their ANCHOR positions.
-    Catches smooth multi-frame drift that the per-step FB max
-    cannot see.  Only MEASURABLE tracks are reported: a failed
-    direct track (expected on deforming texture even for perfect
-    chains) is omitted so the caller folds nothing - the chained
-    per-step FB remains the fallback evidence, not a cap penalty."""
-    pids = sorted(incoming)
-    if not pids:
-        return {}
-    pts0 = np.array([anchor_pos[p] for p in pids],
-                    dtype=np.float32).reshape(-1, 1, 2)
-    fwd, st, _e = cv2.calcOpticalFlowPyrLK(
-        prev_kf_u8, grey_u8, pts0, None, winSize=LK_WIN, maxLevel=3,
-        criteria=LK_CRITERIA)
-    if fwd is None or st is None:
-        return {}
-    back, bst, _e2 = cv2.calcOpticalFlowPyrLK(
-        grey_u8, prev_kf_u8, fwd, None, winSize=LK_WIN, maxLevel=3,
-        criteria=LK_CRITERIA)
-    if back is None or bst is None:
-        return {}
-    fb = np.linalg.norm(
-        back.reshape(-1, 2).astype(np.float64)
-        - pts0.reshape(-1, 2).astype(np.float64), axis=1)
-    ok = (st.reshape(-1).astype(bool) & bst.reshape(-1).astype(bool)
-          & np.isfinite(fb))
-    return {p: float(min(fb[i], _KF_FB_CAP))
-            for i, p in enumerate(pids) if ok[i]}
-
-
-def mine_video(path: str, *, gap: int = 8, stride: int = 1,
-               max_frames=None, max_points_per_tier: int = 700,
-               grid_spacing_frac: float = 1.25,
-               instance_group=None, labelled: bool = True,
-               max_carried_streak: int = 3):
-    session_id = os.path.splitext(os.path.basename(path))[0]
-    group = (instance_group if instance_group is not None
-             else (session_id if labelled else None))
-    builder = tracks.SessionBuilder(session_id, group)
-    cap = cv2.VideoCapture(path)
-    if not cap.isOpened():
-        raise SystemExit("cannot open video %r" % path)
-    active: dict = {}
-    chain_fb: dict = {}
-    anchor_pos: dict = {}
-    radii: dict = {}
-    carried_streak: dict = {}
-    prev_grey_u8 = None
-    prev_kf_log = None
-    prev_kf_grey = None
-    prev_kf_u8 = None
-    frame_idx = -1
-    proc_idx = -1
-    n_keyframes = 0
-    try:
-        while True:
-            ok, frame = cap.read()
-            if not ok:
-                break
-            frame_idx += 1
-            if max_frames is not None and frame_idx >= int(max_frames):
-                break
-            if stride > 1 and frame_idx % stride:
-                continue
-            proc_idx += 1
-            grey = _to_grey(frame)
-            grey_u8 = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            #: keyframes counted in PROCESSED frames: with stride>1
-            #: the old frame_idx % gap test silently stretched the
-            #: gap to lcm(gap, stride).
-            is_kf = (proc_idx % max(1, gap) == 0)
-            if prev_grey_u8 is not None and active:
-                _lk_step(prev_grey_u8, grey_u8, active, chain_fb)
-            prev_grey_u8 = grey_u8
-            if not is_kf:
-                continue
-            n_keyframes += 1
-            dets = detector.detect(
-                grey, max_points_per_tier=max_points_per_tier,
-                grid_spacing_frac=grid_spacing_frac)
-            if n_keyframes == 1:
-                rows = builder.add_keyframe(frame_idx, dets)
-            else:
-                incoming = {pid: (float(xy[0]), float(xy[1]),
-                                  float(chain_fb.get(pid, 0.0)))
-                            for pid, xy in active.items()
-                            if pid in anchor_pos}
-                direct_fb = _direct_kf_fb(prev_kf_u8, grey_u8,
-                                          anchor_pos, incoming)
-                incoming = {
-                    pid: (x, y, max(
-                        fb, direct_fb[pid] * _KF_FB_SCALE)
-                        if pid in direct_fb else fb)
-                    for pid, (x, y, fb) in incoming.items()}
-                log_b = np.log(np.maximum(grey, 1e-3))
-                pdeltas = _photo_deltas(prev_kf_log, log_b, prev_kf_grey,
-                                        grey, anchor_pos, incoming, radii)
-                rows = builder.add_keyframe(frame_idx, dets,
-                                            incoming=incoming,
-                                            photo_deltas=pdeltas)
-            prev_kf_log = np.log(np.maximum(grey, 1e-3))
-            prev_kf_grey = grey
-            prev_kf_u8 = grey_u8
-            active = {r.point_id: np.array([r.x, r.y], dtype=np.float64)
-                      for r in rows}
-            chain_fb = {r.point_id: 0.0 for r in rows}
-            anchor_pos = {r.point_id: (float(r.x), float(r.y))
-                          for r in rows}
-            radii = {r.point_id: float(r.radius) for r in rows}
-            carried_streak = {
-                r.point_id: (carried_streak.get(r.point_id, 0) + 1
-                             if r.carried else 0) for r in rows}
-            # retire chains LK keeps alive but the detector has not
-            # re-found for several keyframes (zombie bound)
-            for pid in [p for p, s in carried_streak.items()
-                        if s >= int(max_carried_streak)]:
-                active.pop(pid, None)
-                anchor_pos.pop(pid, None)
-                radii.pop(pid, None)
-                chain_fb.pop(pid, None)
-            if n_keyframes % 10 == 0:
-                print("  [%s] keyframe %d (frame %d): %d rows, "
-                      "%d pairs so far" % (session_id, n_keyframes,
-                                           frame_idx, len(builder.rows),
-                                           len(builder.pairs)),
-                      file=sys.stderr)
-    finally:
-        cap.release()
-    rows, pairs = builder.finalize()
-    return session_id, rows, pairs
-
-
-def _write_jsonl(path: str, records) -> None:
-    import dataclasses
-    with open(path, "w") as f:
-        for rec in records:
-            f.write(json.dumps(dataclasses.asdict(rec)) + "\n")
-
-
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("videos", nargs="+")
-    ap.add_argument("--out", default="atoms_mining")
-    ap.add_argument("--gap", type=int, default=8,
-                    help="keyframe gap in frames")
-    ap.add_argument("--stride", type=int, default=1)
-    ap.add_argument("--max-frames", type=int, default=None)
-    ap.add_argument("--max-points-per-tier", type=int, default=700)
-    ap.add_argument("--grid-spacing-frac", type=float, default=1.25)
-    ap.add_argument("--max-carried-streak", type=int, default=3)
-    ap.add_argument("--unlabelled", action="store_true",
-                    help="instance_group=None (fit-view-spread only)")
-    ap.add_argument("--group", action="append", default=[],
-                    metavar="STEM=GROUP",
-                    help="map a video stem to an instance_group "
-                         "(repeatable; default: stem itself)")
-    args = ap.parse_args(argv)
-    group_map: Dict[str, str] = {}
-    for item in args.group:
-        if "=" not in item:
-            ap.error("--group expects STEM=GROUP, got %r" % item)
-        k, v = item.split("=", 1)
-        group_map[k.strip()] = v.strip()
-    os.makedirs(args.out, exist_ok=True)
-    sessions, all_pairs = [], []
-    for path in args.videos:
-        stem = os.path.splitext(os.path.basename(path))[0]
-        sid, rows, pairs = mine_video(
-            path, gap=args.gap, stride=args.stride,
-            max_frames=args.max_frames,
-            max_points_per_tier=args.max_points_per_tier,
-            grid_spacing_frac=args.grid_spacing_frac,
-            instance_group=group_map.get(stem),
-            labelled=not args.unlabelled,
-            max_carried_streak=args.max_carried_streak)
-        _write_jsonl(os.path.join(args.out, "%s_rows.jsonl" % sid), rows)
-        _write_jsonl(os.path.join(args.out, "%s_pairs.jsonl" % sid), pairs)
-        sessions.append(sid)
-        all_pairs.extend(pairs)
-        carried = sum(1 for r in rows if r.carried)
-        print("%s: rows=%d (carried=%d, support=%d) pairs=%d"
-              % (sid, len(rows), carried, tracks.support_count(rows),
-                 len(pairs)))
-    report = tracks.yield_report(all_pairs, sessions)
-    print("\nper-session per-channel positives:")
-    for s in sessions:
-        print("  %-8s %s" % (s, {c: report.counts[(s, c)]
-                                 for c in tracks.CHANNELS}))
-    print("median positives/channel/session: %s" % report.medians)
-    low = [c for c, v in report.medians.items() if v < 50]
-    if low:
-        print("WARNING: median < 50 for %s - yield below Part-2 "
-              "smoke criterion" % ", ".join(low))
-        return 2
-    print("smoke criterion met (all channel medians >= 50)")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-```
-
-### `scripts/pc_eval_build_f.py:1-829`
-
-```python
-#!/usr/bin/env python3
-"""Build F2 PC handoff runner: one atomic FIT-only v2 calibration + 2 fast
-diagnostics + compact same-category smoke check.
-
-This script is intentionally compact and disk-cached.  It does NOT run
-multi-axis sweeps.  A non-time-limited PC run does exactly:
-
-1. ONE atomic v2 FIT-only calibration on ``eth_1_1..eth_8_1`` (strictly
-   disjoint from CONFIRM): fits ``READOUT_SCALES`` and
-   ``READOUT_TEMPERATURE``, then fits weighted-PAVA ``LLR(coverage)`` and
-   ``LLR(dustbin)`` at ``c_out = 0`` from same-category + cross-category FIT
-   pairs and writes ``fit.json``.
-2. Phase 3 Diagnostic #1 -- Motif ``|LLR|`` distribution fitted on FIT;
-   recommends parking motifs if ``|LLR| ~ 0``.
-3. Phase 3 Diagnostic #2 -- post-affine residual distribution on confirm
-   same-object 000-000 -> 090-022 turns: quantifies plane vs smooth depth vs
-   occlusion discontinuity residuals to size ``dorsal.orbit_depth`` / bounded
-   local warp follow-up.
-4. Compact same-category smoke check (``--per-category 3``): per-channel +
-   combined correlation matrix (COLOUR<->SURFACE and BOUNDARY<->STRUCTURE
-   decorrelation) and ``vote_conflict`` rate.
-
-Example (from the repository root):
-
-    python scripts/pc_eval_build_f.py --cache-dir pc_eval_build_f_cache \
-        --size 128 --per-category 3
-
-All image-derived views and geometries are cached under ``--cache-dir``;
-repeated runs reuse them and reuse ``fit.json`` unless ``--refit``.
-"""
-from __future__ import annotations
-
-import argparse
-import hashlib
-import json
-import math
-import sys
-from itertools import combinations
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
-
+cv2.setNumThreads(1)  # [Build Z7a determinism] see pc_eval_video.py
 import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
 
-from contracts.contracts import CHANNELS
-import contracts.contracts as CT
-import similarity_scoring.calibration as CAL
-import channels_placemap.continuity as CON
-import similarity_scoring.correspondence as COR
-import diagnostics_eval.diagnostics as DIAG
-import diagnostics_eval.evaluation as EV
-import fixed_features.frontend as frontend
-import similarity_scoring.motifs as MO
-import contracts.m70_digests as DG
-import channels_placemap.placemap as PM
-from channels_placemap.placemap_v2_precompute import PLACE_MIN
-from similarity_scoring.recognition import ViewGraph
+import matplotlib  # noqa: E402
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.collections import LineCollection  # noqa: E402
+from matplotlib.patches import FancyArrowPatch, Polygon, Rectangle  # noqa: E402
 
-FIT_FOLDER = "1"
-CONFIRM_FOLDERS = ("2", "3", "4", "5", "6", "7", "8", "9", "10")
-DEFAULT_SIZE = 128
+import pc_eval_video as PEV  # noqa: E402
+from motion_ego_rigidity.accumulate import Evidence
+from orchestrator.runner import Stage1Runner
 
+try:
+    from scipy.spatial import ConvexHull
+except Exception:  # pragma: no cover
+    ConvexHull = None
 
-# --------------------------------------------------------------- utilities
-def _sha1(obj: Any) -> str:
-    blob = json.dumps(obj, sort_keys=True, default=str).encode("utf-8")
-    return hashlib.sha1(blob).hexdigest()
+DPI_FULL = 150
+CUE_COLORS = {"motion_parallax": "#4db8ff", "occlusion": "#ffb84d",
+              "texture_gradient": "#7dff6a"}
+COMP_COLORS = ["#ff6b6b", "#4db8ff", "#ffd166", "#7dff6a", "#c792ff",
+               "#ff9f43", "#54a0ff", "#5f27cd"]
 
 
-def _json_write(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-    tmp.replace(path)
-
-
-def _parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--cache-dir", default="pc_eval_build_f_cache",
-                    help="disk cache directory for images, views and fit.json")
-    ap.add_argument("--out", default=None,
-                    help="results JSON (default: <cache-dir>/results.json)")
-    ap.add_argument("--eth-path", default=None,
-                    help="ETH-80 directory (default: ETH80_PATH/auto)")
-    ap.add_argument("--size", type=int, default=DEFAULT_SIZE)
-    ap.add_argument("--per-category", type=int, default=3,
-                    help="confirm objects per category for smoke check "
-                         "(default 3; must be >= 2)")
-    ap.add_argument("--max-pairs", type=int, default=64,
-                    help="deterministic cap on same-category smoke pairs")
-    ap.add_argument("--refit", action="store_true",
-                    help="refit FIT-only v2 calibration even if fit.json exists")
-    return ap.parse_args(argv)
-
-
-# ------------------------------------------------------- ETH-80 discovery
-def _find_eth80(explicit: Optional[str]) -> Path:
-    if explicit:
-        p = Path(explicit)
-        if p.is_dir():
-            return p
-        raise FileNotFoundError("--eth-path not found: %s" % explicit)
-    p = EV.find_eth80()
-    if p is None:
-        raise FileNotFoundError(
-            "ETH-80 not reachable; pass --eth-path or set ETH80_PATH")
-    return Path(p)
-
-
-def _category_folders(eth: Path, cat: str) -> List[Path]:
-    d = eth / cat
-    folders = [f for f in d.iterdir()
-               if f.is_dir() and f.name.lower() != "maps"
-               and any(f.glob("*.png"))]
-    return sorted(folders, key=lambda p: int(p.name)
-                  if p.name.isdigit() else 999)
-
-
-def _split_selection(eth: Path, per_category: int
-                     ) -> Tuple[Dict[str, Path], Dict[str, List[Path]]]:
-    if per_category < 2:
-        raise ValueError("--per-category must be >= 2")
-    fit: Dict[str, Path] = {}
-    confirm: Dict[str, List[Path]] = {}
-    cats = sorted(c.name for c in eth.iterdir()
-                  if c.is_dir() and _category_folders(eth, c.name))
-    for cat in cats:
-        folders = _category_folders(eth, cat)
-        fit_folder = next((f for f in folders if f.name == FIT_FOLDER), None)
-        if fit_folder is None:
-            raise ValueError("missing FIT folder %s/%s" % (cat, FIT_FOLDER))
-        fit["eth_%s_%s" % (cat, fit_folder.name)] = fit_folder
-        picks = [f for f in folders if f.name in CONFIRM_FOLDERS]
-        if len(picks) < per_category:
-            raise ValueError("category %s has only %d confirm folders"
-                             % (cat, len(picks)))
-        confirm[cat] = picks[:per_category]
-    return fit, confirm
-
-
-# ------------------------------------------------------- image/view cache
-def _variant_image(eth: Path, cat: str, folder: Path, variant: str,
-                   size: int, cache_dir: Path) -> Tuple[Path, str]:
-    label = "eth_%s_%s" % (cat, folder.name)
-    img_dir = cache_dir / "images"
-    img_dir.mkdir(parents=True, exist_ok=True)
-    path = img_dir / ("%s_%s_%dx%d.png" % (label, variant, size, size))
-    if path.exists():
-        return path, label
-    files = sorted(folder.glob("*.png"))
-    base_path = next((f for f in files if "-000-000" in f.name), files[0])
-    rot_path = next((f for f in files if f.stem.endswith("-090-022")), None)
-    with Image.open(base_path) as im:
-        base = np.asarray(im.convert("RGB").resize((size, size)))
-    if variant == "base":
-        img = base
-    elif variant == "rot90":
-        if rot_path is not None:
-            with Image.open(rot_path) as im:
-                img = np.asarray(im.convert("RGB").resize((size, size)))
-        else:
-            img = np.ascontiguousarray(np.rot90(base, 1))
-    elif variant == "warm":
-        img = np.clip(base.astype(np.float64) * np.array([1.25, 1.02, 0.80]),
-                      0, 255).astype(np.uint8)
-    else:
-        raise ValueError("unknown variant %r" % (variant,))
-    Image.fromarray(img).save(path)
-    return path, label
-
-
-def _code_digests() -> Dict[str, str]:
-    """[Build F3 / #9] live code provenance digests for cache keys.
-
-    ``digests.provenance`` stamps settings + frontend + the artifact-kind
-    code digest.  Cache entries keyed WITHOUT these (the old behaviour)
-    were silently reused after perception/placemap/continuity edits --
-    the exact stale-cache failure mode that makes a PC run lie.
-    """
+# ---------------------------------------------------------------- helpers
+def _f(x, default=0.0):
     try:
-        return dict(DG.provenance(kind="code"))
-    except Exception:
-        return {"m70_code_digest": DG.m70_code_digest()}
+        v = float(x)
+    except (TypeError, ValueError):
+        return default
+    return v if np.isfinite(v) else default
 
 
-def _places_cache_key(label: str, variant: str, size: int,
-                      colour_constancy: Optional[str],
-                      surface_lum_only: bool,
-                      descriptor_version: str,
-                      code_digests: Optional[Dict[str, str]] = None) -> str:
-    return _sha1(dict(label=label, variant=variant, size=size,
-                      colour_constancy=colour_constancy,
-                      surface_lum_only=bool(surface_lum_only),
-                      descriptor_version=descriptor_version,
-                      code_digests=(code_digests
-                                    if code_digests is not None
-                                    else _code_digests())))
+def _fmt_counts(counts, keys=None, total=None):
+    """Short two-line counts string (never overflows a panel)."""
+    if not counts:
+        return "edges=none"
+    ks = [k for k in (keys or counts.keys()) if k in counts]
+    parts = [f"{k.split('_')[-1][:4] if '_' in k else k}={counts[k]}" for k in ks]
+    out = " ".join(parts)
+    if total is not None:
+        out += f" tot={total}"
+    return out[:118]
 
 
-def load_or_build_places(cache_dir: Path, path: Path, label: str,
-                         variant: str, *, size: int,
-                         colour_constancy: Optional[str] = None,
-                         surface_lum_only: bool = True,
-                         descriptor_version: str = "v1") -> PM.PlaceMap:
-    key = _places_cache_key(label, variant, size, colour_constancy,
-                            surface_lum_only, descriptor_version)
-    fp = cache_dir / "maps" / (key + ".json")
-    if fp.exists():
-        return CT.PlaceMap.from_dict(json.loads(fp.read_text("utf-8")))
-    view = frontend.load_view(str(path))
-    pm = PM.build_place_map(
-        str(path), view_id="%s:%s" % (label, variant),
-        object_id="obj/%s" % label, view_input=view,
-        target=PLACE_MIN, colour_constancy=colour_constancy,
-        surface_lum_only=surface_lum_only,
-        descriptor_version=descriptor_version)
-    _json_write(fp, pm.to_dict())
-    return pm
+def lab_to_rgb01(L, a, b):
+    """CIELAB (D65) -> sRGB in [0,1]; vectorised, approximation for display."""
+    L = np.asarray(L, float); a = np.asarray(a, float); b = np.asarray(b, float)
+    fy = (L + 16.0) / 116.0
+    fx = fy + a / 500.0
+    fz = fy - b / 200.0
+    def finv(f):
+        cube = f ** 3
+        return np.where(cube > 0.008856, cube, (f - 16.0 / 116.0) / 7.787)
+    X = 0.95047 * finv(fx); Z = 1.08883 * finv(fz)
+    Y = np.where(L > 903.3 * 0.008856, fy ** 3, L / 903.3)
+    r = 3.2406 * X - 1.5372 * Y - 0.4986 * Z
+    g = -0.9689 * X + 1.8760 * Y + 0.0415 * Z
+    bl = 0.0557 * X - 0.2040 * Y + 1.0570 * Z
+    def gamma(c):
+        return np.where(c <= 0.0031308, 12.92 * c,
+                        1.055 * np.power(np.maximum(c, 0.0), 1.0 / 2.4) - 0.055)
+    return np.clip(np.stack([gamma(r), gamma(g), gamma(bl)], axis=-1), 0, 1)
 
 
-def load_or_build_view(cache_dir: Path, path: Path, label: str,
-                       variant: str, *, size: int,
-                       colour_constancy: Optional[str] = None,
-                       surface_lum_only: bool = True,
-                       descriptor_version: str = "v1") -> ViewGraph:
-    pm = load_or_build_places(
-        cache_dir, path, label, variant, size=size,
-        colour_constancy=colour_constancy,
-        surface_lum_only=surface_lum_only,
-        descriptor_version=descriptor_version)
-    scales = CT.readout_scales_for(descriptor_version)
-    temps = CT.readout_temperature_for(descriptor_version)
-    #: [Build F3 / #9] geoms key carries the edge-graph mode + descriptor
-    #: version + code digests (was: scales/temps only -- stale geometries
-    #: survived continuity/perception edits).
-    key = _sha1(dict(label=label, variant=variant, size=size,
-                     edge_graph_mode="hybrid",
-                     colour_constancy=colour_constancy,
-                     surface_lum_only=bool(surface_lum_only),
-                     descriptor_version=descriptor_version,
-                     scales=scales, temps=temps,
-                     code_digests=_code_digests()))
-    fp = cache_dir / "geoms" / (key + ".json")
-    if fp.exists():
-        raw = json.loads(fp.read_text("utf-8"))
-        geoms = {ch: CT.ChannelGeometry.from_dict(raw["channels"][ch])
-                 for ch in CHANNELS}
-        return ViewGraph(pm, geoms)
-    view = frontend.load_view(str(path))
-    geoms = CON.build_channel_geometries(
-        pm, str(path), edge_graph_mode="hybrid", view_fields=view.fields)
-    _json_write(fp, {"channels": {ch: geoms[ch].to_dict()
-                                  for ch in CHANNELS}})
-    return ViewGraph(pm, geoms)
-
-
-def _apply_fit(fit: Dict[str, Any]) -> CAL.CalibratedLLRProfile:
-    scales = fit.get("scales", fit.get("READOUT_SCALES"))
-    temps = fit.get("temps", fit.get("READOUT_TEMPERATURE"))
-    for ch in CHANNELS:
-        floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
-        vals = []
-        for k, raw in enumerate(scales[ch]):
-            vals.append(max(float(raw), float(floors.get(k, 0.0)), 1e-6))
-        CT.READOUT_SCALES[ch] = tuple(vals)
-        CT.READOUT_TEMPERATURE[ch] = float(temps[ch])
-    cov = fit.get("coverage_llr")
-    dust = fit.get("dustbin_llr")
-    if not isinstance(cov, dict) or not isinstance(dust, dict):
-        raise ValueError("fit.json missing PAVA coverage_llr/dustbin_llr")
-    return CAL.CalibratedLLRProfile.from_dict(
-        {"coverage": cov, "dustbin": dust})
-
-
-# ------------------------------------------- 1. FIT-only v2 calibration
-def _dim_agreement_mean(d2: np.ndarray, temp: float) -> float:
-    return float(np.mean(np.exp(-d2 / max(temp, 1e-12))))
-
-
-def _match_pair(ga: ViewGraph, gb: ViewGraph, *,
-                   llr_profile=None) -> Optional[Dict[str, Any]]:
-    try:
-        return COR.match_pair(
-            ga.places, gb.places, geoms_a=ga.channels, geoms_b=gb.channels,
-            vote_mode="per_channel", llr_profile=llr_profile,
-            c_out=(0.0 if llr_profile is not None else None))
-    except COR.NoCorrespondence:
-        return None
-
-
-def calibrate_fit(eth: Path, cache_dir: Path, size: int,
-                     fit: Dict[str, Path], refit: bool) -> Dict[str, Any]:
-    fp = cache_dir / "fit.json"
-    _fit_key = dict(size=int(size), code_digests=_code_digests())
-    if fp.exists() and not refit:
+def _hull(ax, pts, fc, alpha=0.18, ec=None, lw=1.2):
+    pts = np.asarray(pts, float)
+    if len(pts) >= 3 and ConvexHull is not None:
         try:
-            data = json.loads(fp.read_text("utf-8"))
-            #: [Build F3 / #9] a stored fit is reusable ONLY for the same
-            #: (size, code) key it was written under.
-            if data.get("cache_key") != _fit_key:
-                raise ValueError("fit.json cache_key mismatch")
-            _apply_fit(data)
-            print("[fit] loaded FIT-only v2 calibration from %s" % fp)
-            return data
-        except (ValueError, KeyError):
-            print("[fit] stale/incomplete %s -> refitting" % fp)
-    mats: Dict[Tuple[str, str], np.ndarray] = {}
-    for label, folder in sorted(fit.items()):
-        cat = label.split("_")[1]
-        for vname in ("base", "rot90"):
-            path, _ = _variant_image(eth, cat, folder, vname, size, cache_dir)
-            pm = load_or_build_places(
-                cache_dir, path, label, vname, size=size,
-                descriptor_version="v1")
-            mats[(label, vname)] = {
-                ch: np.asarray([getattr(r, ch.lower())
-                                for r in pm.readouts], dtype=np.float64)
-                for ch in CHANNELS}
-    labels = sorted(fit)
-    scales: Dict[str, List[float]] = {}
-    temps: Dict[str, float] = {}
-    target = math.exp(-1.0)
-    for ch in CHANNELS:
-        dim = CT.READOUT_DIMS_V1[ch]
-        all_vals = np.concatenate(
-            [mats[(lb, v)][ch].reshape(-1, dim)
-             for lb in labels for v in ("base", "rot90")], axis=0)
-        std = np.std(all_vals, axis=0)
-        floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
-        sc = np.asarray([max(float(std[k]), float(floors.get(k, 0.05)),
-                            1e-6) for k in range(dim)], dtype=np.float64)
-        scales[ch] = [float(v) for v in sc]
-        cross_d2 = []
-        for i, a in enumerate(labels):
-            A = mats[(a, "base")][ch] / sc
-            for b in labels[i + 1:]:
-                B = mats[(b, "base")][ch] / sc
-                d2 = (A[:, None, :] - B[None, :, :]) ** 2
-                if d2.shape[0] * d2.shape[1] > 40000:
-                    rng = np.random.default_rng(0)
-                    ai = rng.integers(0, d2.shape[0], 200)
-                    bi = rng.integers(0, d2.shape[1], 200)
-                    d2 = d2[ai, bi]
-                cross_d2.append(d2.reshape(-1, dim))
-        d2_all = np.concatenate(cross_d2, axis=0)
-        lo, hi = 1e-4, 1.0
-        while _dim_agreement_mean(d2_all, hi) < target and hi < 1e4:
-            hi *= 2.0
-        if _dim_agreement_mean(d2_all, hi) < target:
-            temps[ch] = float(hi)
-        elif _dim_agreement_mean(d2_all, lo) > target:
-            temps[ch] = float(lo)
-        else:
-            for _ in range(48):
-                mid = math.sqrt(lo * hi)
-                if _dim_agreement_mean(d2_all, mid) < target:
-                    lo = mid
-                else:
-                    hi = mid
-            temps[ch] = float(math.sqrt(lo * hi))
-    base_fit = {"scales": scales, "temps": temps}
-    # Apply scales/temps before building scored FIT geometries.
-    for ch in CHANNELS:
-        floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
-        CT.READOUT_SCALES[ch] = tuple(
-            max(float(x), float(floors.get(k, 0.0)), 1e-6)
-            for k, x in enumerate(scales[ch]))
-        CT.READOUT_TEMPERATURE[ch] = float(temps[ch])
+            hull = ConvexHull(pts)
+            poly = Polygon(pts[hull.vertices], closed=True, facecolor=fc,
+                           alpha=alpha, edgecolor=ec or fc, lw=lw)
+            ax.add_patch(poly)
+            return
+        except Exception:
+            pass
+    if len(pts):
+        x0, y0 = pts.min(0); x1, y1 = pts.max(0)
+        ax.add_patch(Rectangle((x0, y0), max(x1 - x0, 2), max(y1 - y0, 2),
+                               facecolor=fc, alpha=alpha,
+                               edgecolor=ec or fc, lw=lw))
 
-    # Build FIT views (base/rot90/warm) with the fitted scales/temps.
-    views: Dict[Tuple[str, str], ViewGraph] = {}
-    for label, folder in sorted(fit.items()):
-        cat = label.split("_")[1]
-        for vname in ("base", "rot90", "warm"):
-            path, _ = _variant_image(eth, cat, folder, vname, size, cache_dir)
-            views[(label, vname)] = load_or_build_view(
-                cache_dir, path, label, vname, size=size,
-                descriptor_version="v1")
-    # Same-category FIT pairs = same FIT object across views; cross-object
-    # FIT pairs = different FIT objects.  Never uses CONFIRM/EVAL.
-    pair_specs: List[Tuple[str, str, str, str, bool]] = []
-    for label in labels:
-        pair_specs.append((label, "base", label, "rot90", True))
-        pair_specs.append((label, "base", label, "warm", True))
-        pair_specs.append((label, "rot90", label, "warm", True))
-    #: [Build F3 / #9] symmetric cross-object pairing over ALL view
-    #: combinations (was base-base only): the coverage/dustbin negative
-    #: class must see rot90/warm view effects too.
-    for i, a in enumerate(labels):
-        for b in labels[i + 1:]:
-            for va in ("base", "rot90", "warm"):
-                for vb in ("base", "rot90", "warm"):
-                    pair_specs.append((a, va, b, vb, False))
 
-    cov_vals: List[float] = []
-    cov_labels: List[bool] = []
-    cov_oa: List[str] = []
-    cov_ob: List[str] = []
-    q_vals: List[float] = []
-    q_labels: List[bool] = []
-    q_oa: List[str] = []
-    q_ob: List[str] = []
-    n_same = n_cross = 0
-    for la, va, lb, vb, same in pair_specs:
-        res = _match_pair(views[(la, va)], views[(lb, vb)])
-        if res is None:
+def _hull_coherent(ax, pts, support, fc, alpha=0.18):
+    """[Build Z6] alpha-shape (concave) rendering of a common-fate
+    component: Delaunay triangles whose circumradius exceeds
+    0.75*support are dropped, so the filled region follows the
+    component's actual point support.  A percolated component
+    (velocity-homogeneous chain from the head cluster to frame-edge
+    places, cat1 t26) therefore renders as its true sparse support
+    instead of a convex hull coning translucent fill across empty
+    frame regions; a compact component still renders as one filled
+    blob.  The grouping-side fixes in dorsal.analyze (recursive
+    rigidity split + MST-gap split) handle the separable cases;
+    this keeps the picture honest for the percolated remainder."""
+    pts = np.asarray(pts, float)
+    if len(pts) < 3:
+        _hull(ax, pts, fc, alpha=alpha)
+        return
+    if support and support > 0:
+        # 0.75*support: triangles bridging sparse chain gaps (the
+        # cat1 t26 strip: circumradii ~1-1.5x support) stay unfilled,
+        # while intra-cluster triangles (spacing/support ~0.5) fill.
+        r_max = 0.75 * float(support)
+    else:
+        d = np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2)
+        np.fill_diagonal(d, np.inf)
+        r_max = 1.5 * float(np.median(d.min(axis=1)))
+    try:
+        from scipy.spatial import Delaunay
+        tri = Delaunay(pts)
+    except Exception:
+        _hull(ax, pts, fc, alpha=alpha)
+        return
+    kept = 0
+    for simplex in tri.simplices:
+        p = pts[simplex]
+        la = float(np.linalg.norm(p[1] - p[2]))
+        lb = float(np.linalg.norm(p[0] - p[2]))
+        lc = float(np.linalg.norm(p[0] - p[1]))
+        det = abs(float(np.cross(p[1] - p[0], p[2] - p[0])))
+        if det < 1e-9:
             continue
-        scores = res["scores"]
-        cov_vals.append(float(scores["coverage"]))
-        cov_labels.append(bool(same))
-        cov_oa.append(la)
-        cov_ob.append(lb)
-        if same:
-            n_same += 1
-        else:
-            n_cross += 1
-        #: [Build F3 / #9] dustbin LLR is fitted on ALL FEASIBLE candidate
-        #: pairs (the assignment's candidate distribution), not only the
-        #: Hungarian survivors (`pair_qualities`) -- fitting on survivors
-        #: truncates the negative class at exactly the dustbin's job.
-        _cand = res.get("candidate_qualities") or res.get("pair_qualities", ())
-        for q in _cand:
-            q_vals.append(float(q))
-            q_labels.append(bool(same))
-            q_oa.append(la)
-            q_ob.append(lb)
-    if not cov_vals or n_same == 0 or n_cross == 0:
-        raise RuntimeError("FIT LLR calibration needs same and cross FIT pairs")
-    coverage_curve = CAL.fit_coverage_llr(
-        cov_vals, cov_labels, cov_oa, cov_ob)
-    dustbin_curve = CAL.fit_dustbin_llr(
-        q_vals, q_labels, q_oa, q_ob) if q_vals else CAL.LLRCurve.neutral(
-            CAL.DUSTBIN_CHANNEL, CAL.DUSTBIN_RELATION)
-    out = dict(
-        cache_key=_fit_key,
-        status="fit_only_calibrated_atomic_v2",
-        fit_objects=labels,
-        fit_folders=[str(fit[k]) for k in labels],
-        fit_scope="eth_1_1..eth_8_1 (strictly disjoint from CONFIRM)",
-        descriptor_dims=dict(CT.READOUT_DIMS_V1),
-        scales=scales, temps=temps,
-        READOUT_SCALES=scales, READOUT_TEMPERATURE=temps,
-        c_out=0.0,
-        coverage_llr=coverage_curve.as_dict(),
-        dustbin_llr=dustbin_curve.as_dict(),
-        calibration_pairs=dict(
-            same_category_fit_pairs=n_same,
-            cross_category_fit_pairs=n_cross,
-            coverage_values=len(cov_vals),
-            dustbin_candidate_values=len(q_vals),
-            dustbin_statistic_source=("all feasible candidate pairs "
-                                      "(candidate_qualities)"),
-            same_category_definition=("same FIT object across base/rot90/warm "
-                                      "views; FIT has one object/category"),
-            cross_category_definition="different FIT objects/categories"),
-        dustbin=dict(c_out=0.0, statistic="pair_quality in [0,1]",
-                     cost="-LLR(pair_quality) at c_out=0; no uncalibrated "
-                          "topology penalty"),
-        coverage_hook="logit(base) + LLR(coverage) after fusion; no multiply/floor",
-        provisional_on_same_category_lookalikes=True,
-        same_category_caveat=(
-            "FIT has one object per category: same-category pairs are same "
-            "FIT-object view pairs (base<->rot90/warm), cross-category pairs "
-            "are different FIT objects. Treat this first fit.json as "
-            "provisional until recalibrated on multi-object same-category "
-            "pairs (e.g. apple1 vs apple2)."),
-        note="FIT-only (eth_*_1); no CONFIRM/EVAL outcomes used")
-    _json_write(fp, out)
-    print("[fit] wrote FIT-only atomic v2 calibration to %s (temps=%s)"
-          % (fp, {k: round(v, 4) for k, v in temps.items()}))
+        if la * lb * lc / (2.0 * det) <= r_max:
+            ax.add_patch(Polygon(p, closed=True, facecolor=fc,
+                                 alpha=alpha, edgecolor="none", lw=0))
+            kept += 1
+    if not kept:
+        _hull(ax, pts, fc, alpha=alpha)
+
+
+def _seg_lines(ax, xy_a, xy_b, color, lw=1.0, alpha=0.6, style="solid",
+               zorder=3):
+    if len(xy_a) == 0:
+        return
+    segs = np.stack([np.asarray(xy_a, float), np.asarray(xy_b, float)],
+                    axis=1)
+    lc = LineCollection(segs, colors=color, linewidths=lw, alpha=alpha,
+                        linestyles=style, zorder=zorder)
+    ax.add_collection(lc)
+
+
+def _img_ax(ax, snap, title, bg="#000000"):
+    h, w = snap["shape"]
+    ax.set_xlim(0, w); ax.set_ylim(h, 0)
+    ax.set_aspect("equal")
+    ax.set_facecolor(bg)
+    ax.set_xticks([]); ax.set_yticks([])
+    for sp in ax.spines.values():
+        sp.set_color("#444444")
+    ax.set_title(title, color="#e8e8e8", fontsize=10, loc="left", pad=6)
+
+
+def _text_box(ax, x, y, s, size=8, color="#dddddd", ha="left"):
+    ax.text(x, y, s, transform=ax.transAxes, fontsize=size, color=color,
+            ha=ha, va="top", family="monospace",
+            bbox=dict(facecolor="#000000", alpha=0.55, edgecolor="#333333",
+                      boxstyle="round,pad=0.3"), zorder=20)
+
+
+# ------------------------------------------------------------ snapshotting
+def _geom_subset(geoms, idx_of):
+    """Panel-relevant edge subsets (by place INDEX) + full kind counts."""
+    keep = {
+        "BOUNDARY": {"contour_collinear": 600, "contour_cocircular": 600,
+                     "amodal_link": 600, "border_ownership": 600},
+        "COLOUR": {"colour_smooth": 400, "contrast_step": 100000},
+        "SURFACE": {"surface_fold": 300},
+        "STRUCTURE": {"bilateral_symmetry": 100000, "containment": 100000,
+                      "part_offset": 300},
+    }
+    out = {}
+    if not geoms:
+        return out
+    for ch, caps in keep.items():
+        g = geoms.get(ch)
+        if g is None:
+            continue
+        counts = Counter(e.kind for e in g.edges)
+        by_kind = {}
+        for kind, cap in caps.items():
+            es = [e for e in g.edges if e.kind == kind
+                  and e.a in idx_of and e.b in idx_of]
+            es.sort(key=lambda e: -e.weight)
+            es = es[:cap]
+            if es:
+                by_kind[kind] = (
+                    np.array([idx_of[e.a] for e in es], np.int32),
+                    np.array([idx_of[e.b] for e in es], np.int32),
+                    np.array([e.weight for e in es], np.float32))
+        out[ch] = {"edges": by_kind, "counts": dict(counts),
+                   "n_total": len(g.edges)}
     return out
 
 
-# ----------------------------------- 2. Phase 3 Diagnostic #1: motifs
-def _quantiles(vals: Sequence[float]) -> Dict[str, float]:
-    a = np.asarray([float(v) for v in vals if np.isfinite(float(v))],
-                   dtype=np.float64)
-    if not a.size:
-        return dict(n=0, median=0.0, p90=0.0, p95=0.0, max=0.0)
-    return dict(n=int(a.size), median=float(np.median(a)),
-                p90=float(np.percentile(a, 90)),
-                p95=float(np.percentile(a, 95)),
-                max=float(a.max()))
-
-
-def motif_pair_llr(keys_by_view: Dict[Tuple[str, str], Any], *,
-                   views: Sequence[str] = ("base", "rot90", "warm")
-                   ) -> Dict[str, Any]:
-    """Real motif LLR from FIT same-object vs different-object pairs.
-
-    For every FIT pair compute motif-key Jaccard agreement in [0,1], then fit
-    a calibrated PAVA LLR curve with ``calibration.fit_evidence``.  Generic
-    motifs present in all objects give no same-vs-different separation, so
-    the curve stays near zero (unlike a recurrence-weight log-odds proxy).
-    """
-    labels = sorted({lab for lab, _v in keys_by_view})
-    specs: List[Tuple[str, str, str, str, bool]] = []
-    for label in labels:
-        present = [v for v in views if (label, v) in keys_by_view]
-        for va, vb in combinations(present, 2):
-            specs.append((label, va, label, vb, True))
-    #: [Build F3 / #9] SYMMETRIC cross-object pairing: every ordered
-    #: (va, vb) view combination across different objects (was base-base
-    #: only, so the negative class never saw rot90/warm view effects).
-    if all((lab, "base") in keys_by_view for lab in labels):
-        for i, a in enumerate(labels):
-            for b in labels[i + 1:]:
-                for va in views:
-                    for vb in views:
-                        if (a, va) in keys_by_view and (b, vb) in keys_by_view:
-                            specs.append((a, va, b, vb, False))
-    vals: List[float] = []
-    labs: List[bool] = []
-    oa: List[str] = []
-    ob: List[str] = []
-    same_vals: List[float] = []
-    diff_vals: List[float] = []
-    for la, va, lb, vb, same in specs:
-        ka = set(keys_by_view[(la, va)])
-        kb = set(keys_by_view[(lb, vb)])
-        union = ka | kb
-        val = (len(ka & kb) / float(len(union))) if union else 0.0
-        vals.append(float(val))
-        labs.append(bool(same))
-        oa.append(la)
-        ob.append(lb)
-        (same_vals if same else diff_vals).append(float(val))
-    if not vals or not same_vals or not diff_vals:
-        curve = CAL.LLRCurve.neutral("MOTIF", "pair_key_jaccard")
-    else:
-        curve = CAL.fit_evidence(vals, labs, oa, ob,
-                                 "MOTIF", "pair_key_jaccard")
-    q = _quantiles([abs(float(x)) for x in curve.llr])
-    by_viewpair: Dict[str, Dict[str, Any]] = {}
-    for (la, va, lb, vb, same), val in zip(specs, vals):
-        bk = "%s:%s|%s" % (va, vb, "same" if same else "cross")
-        by_viewpair.setdefault(bk, []).append(float(val))
-    breakdown = {k: dict(n=len(v), mean=float(np.mean(v)))
-                 for k, v in sorted(by_viewpair.items())}
-    return dict(
-        llr_curve=curve.as_dict(),
-        abs_llr_distribution=q,
-        n_same_pairs=int(len(same_vals)),
-        n_cross_pairs=int(len(diff_vals)),
-        jaccard_by_viewpair=breakdown,
-        mean_motif_jaccard_same=(float(np.mean(same_vals))
-                                 if same_vals else None),
-        mean_motif_jaccard_cross=(float(np.mean(diff_vals))
-                                  if diff_vals else None),
-        n_pairs=int(len(vals)))
-
-
-def diagnose_motif_llr(eth: Path, cache_dir: Path, size: int,
-                       fit: Dict[str, Path],
-                       fit_data: Dict[str, Any]) -> Dict[str, Any]:
-    """Diagnostic #1: real FIT same-vs-different motif LLR distribution."""
-    fit_views = []
-    keys_by_view: Dict[Tuple[str, str], Any] = {}
-    for label, folder in sorted(fit.items()):
-        cat = label.split("_")[1]
-        for vname in ("base", "rot90", "warm"):
-            path, _ = _variant_image(eth, cat, folder, vname, size, cache_dir)
-            vg = load_or_build_view(
-                cache_dir, path, label, vname, size=size,
-                descriptor_version="v1")
-            fit_views.append((label, "%s:%s" % (label, vname),
-                              vg.places, vg.channels))
-            motifs = MO.extract_motifs(vg.places, vg.channels)
-            keys_by_view[(label, vname)] = {m.key for m in motifs}
-    model = MO.MotifModel.fit(fit_views, min_views=2)
-    #: [Build F3 / #9] the LLR is over the keys the MotifModel actually
-    #: carries (recurrence-weight > 0), not every extracted key --
-    #: unfiltered keys include single-view flukes the model never uses.
-    _live = {k for k, w in model.weights.items() if float(w) > 0.0}
-    keys_by_view = {kk: (vv & _live) for kk, vv in keys_by_view.items()}
-    stats = motif_pair_llr(keys_by_view)
-    q = stats["abs_llr_distribution"]
-    recommend_park = (q["n"] == 0 or q["p95"] <= 0.05
-                      or q["max"] <= 0.10)
-    return dict(
-        diagnostic="phase3_motif_llr_on_FIT",
-        source="MotifModel.fit + calibration.fit_evidence on FIT "
-               "base/rot90/warm pairs",
-        n_motif_keys=int(len(model.weights)),
-        motif_pair_llr=stats,
-        n_same_pairs=stats["n_same_pairs"],
-        n_cross_pairs=stats["n_cross_pairs"],
-        mean_motif_jaccard_same=stats["mean_motif_jaccard_same"],
-        mean_motif_jaccard_cross=stats["mean_motif_jaccard_cross"],
-        llr_curve=stats["llr_curve"],
-        abs_llr_distribution=q,
-        llr_definition=("calibration.fit_evidence PAVA LLR of FIT "
-                        "same-object vs different-object motif key Jaccard"),
-        recommend_park_motif=bool(recommend_park),
-        interpretation=("|LLR| ~ 0: park motif wiring"
-                        if recommend_park else
-                        "non-trivial FIT same-vs-different motif |LLR|: "
-                        "keep wiring"))
-
-
-# --------------------------- 3. Phase 3 Diagnostic #2: residual distributions
-def _smoke_views(cache_dir: Path, eth: Path,
-                 confirm: Dict[str, List[Path]], size: int
-                 ) -> Dict[Tuple[str, str], ViewGraph]:
-    views: Dict[Tuple[str, str], ViewGraph] = {}
-    for cat, folders in confirm.items():
-        for folder in folders:
-            label = "eth_%s_%s" % (cat, folder.name)
-            for variant in ("base", "rot90"):
-                path, _ = _variant_image(eth, cat, folder, variant, size,
-                                         cache_dir)
-                views[(label, variant)] = load_or_build_view(
-                    cache_dir, path, label, variant, size=size,
-                    descriptor_version="v1")
-    return views
-
-
-def _classify_residual(norm_vals: Sequence[float]) -> str:
-    a = np.asarray(norm_vals, dtype=np.float64)
-    if not a.size:
-        return "unobservable"
-    p90 = float(np.percentile(a, 90))
-    mx = float(a.max())
-    if p90 <= 0.02:
-        return "plane"
-    if p90 <= 0.10 and mx <= 0.25:
-        return "smooth_depth"
-    return "occlusion_discontinuity"
-
-
-def diagnose_post_affine_residual(views: Dict[Tuple[str, str], ViewGraph],
-                                  labels: Sequence[str], *,
-                                  llr_profile=None) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
-    """Diagnostic #2 on confirm same-object base -> rot90 turns."""
-    rows: List[Dict[str, Any]] = []
-    all_norms: List[float] = []
-    counts = {"plane": 0, "smooth_depth": 0, "occlusion_discontinuity": 0,
-              "unobservable": 0}
-    match_cache: List[Dict[str, Any]] = []
-    for label in labels:
-        if (label, "base") not in views or (label, "rot90") not in views:
+def _extract_static(view0):
+    """Enrollment lenses + ImageGraph, inspected dynamically."""
+    maps = {}
+    for k, v in (view0.fields.dense.maps or {}).items():
+        a = np.asarray(v)
+        maps[str(k)] = a.copy()
+    graph = view0.graph
+    anchors = graph.subgraph.anchor_of_node or {}
+    sigs = graph.sigs or {}
+    xy, lens = [], []
+    for nid, p in anchors.items():
+        try:
+            xy.append((float(p[0]), float(p[1])))
+        except Exception:
             continue
-        res = _match_pair(views[(label, "base")],
-                             views[(label, "rot90")],
-                             llr_profile=llr_profile)
-        if res is None:
-            counts["unobservable"] += 1
-            continue
-        rep = DIAG.post_affine_residual_report(
-            views[(label, "base")].places, views[(label, "rot90")].places,
-            res["alignment"], a_matrix=res.get("a_matrix"),
-            translation=res.get("translation"),
-            source_center=res.get("a_center"))
-        if not rep.get("observable"):
-            counts["unobservable"] += 1
-            rows.append(dict(label=label, observable=False,
-                             reason=rep.get("reason")))
-            continue
-        norms = [float(r["norm_normalized"]) for r in rep["pairs"]]
-        all_norms.extend(norms)
-        cls = _classify_residual(norms)
-        counts[cls] += 1
-        rows.append(dict(
-            label=label, observable=True, residual_class=cls,
-            n_pairs=int(rep["n_pairs"]),
-            median_norm=float(rep["normalized"]["median"]),
-            p90_norm=float(rep["normalized"]["p90"]),
-            max_norm=float(rep["normalized"]["max"]),
-            frac_gt_5pct=float(rep["normalized"]["frac_gt_threshold"])))
-        match_cache.append(res)
-    n_obs = sum(counts[k] for k in ("plane", "smooth_depth",
-                                    "occlusion_discontinuity"))
-    frac = {k: (float(counts[k]) / n_obs if n_obs else 0.0)
-            for k in counts}
-    rec = []
-    if frac["smooth_depth"] > 0.20:
-        rec.append("wire bounded local warp / smooth depth residual")
-    if frac["occlusion_discontinuity"] > 0.10:
-        rec.append("wire dorsal.orbit_depth for discontinuity residual")
-    if not rec:
-        rec.append("global affine adequate on FIT/CONFIRM turns; defer "
-                   "orbit_depth / local warp")
-    out = dict(
-        diagnostic="phase3_post_affine_residual_distribution",
-        scope="confirm same-object 000-000 -> 090-022 turns",
-        n_pairs_observable=int(n_obs),
-        class_counts=counts,
-        class_fractions=frac,
-        residual_norm_distribution=_quantiles(all_norms),
-        per_pair=rows,
-        recommendation=rec)
-    return out, match_cache
-
-
-# --------------------------- 4. compact same-category smoke check
-def _sample_pairs(seq: Sequence[Any], cap: int) -> List[Any]:
-    if cap <= 0 or len(seq) <= cap:
-        return list(seq)
-    idx = np.linspace(0, len(seq) - 1, int(cap)).astype(int)
-    return [seq[int(i)] for i in idx]
-
-
-def smoke_same_category(views: Dict[Tuple[str, str], ViewGraph],
-                        confirm: Dict[str, List[Path]], *,
-                        max_pairs: int,
-                        llr_profile=None) -> Dict[str, Any]:
-    labels = ["eth_%s_%s" % (cat, f.name)
-              for cat, fs in confirm.items() for f in fs]
-    specs: List[Tuple[str, str, str, str]] = []
-    for cat, folders in confirm.items():
-        cats_labels = ["eth_%s_%s" % (cat, f.name) for f in folders]
-        for i, la in enumerate(cats_labels):
-            for lb in cats_labels[i + 1:]:
-                for va, vb in (("base", "base"), ("base", "rot90"),
-                               ("rot90", "base"), ("rot90", "rot90")):
-                    specs.append((la, va, lb, vb))
-    specs = _sample_pairs(specs, max_pairs)
-    names = list(CHANNELS) + ["COMBINED"]
-    vecs: Dict[str, List[float]] = {n: [] for n in names}
-    conflicts: List[float] = []
-    n_ok = 0
-    for la, va, lb, vb in specs:
-        res = _match_pair(views[(la, va)], views[(lb, vb)],
-                             llr_profile=llr_profile)
-        if res is None:
-            continue
-        sc = res["scores"]
-        for ch in CHANNELS:
-            vecs[ch].append(float(sc["by_channel"][ch]))
-        vecs["COMBINED"].append(float(sc["combined"]))
-        #: [Build F3 / #9] vote_conflict is already a raw [0, 1] fraction
-        #: (differing channels / all channels); average it RAW.
-        conflicts.append(float(res.get("vote_conflict") or 0.0))
-        n_ok += 1
-    mat = np.zeros((len(names), len(names)), dtype=np.float64)
-    for i in range(len(names)):
-        for j in range(len(names)):
-            a = np.asarray(vecs[names[i]], dtype=np.float64)
-            b = np.asarray(vecs[names[j]], dtype=np.float64)
-            if a.size >= 2 and float(np.std(a)) > 1e-12 and float(np.std(b)) > 1e-12:
-                mat[i, j] = float(np.corrcoef(a, b)[0, 1])
-            else:
-                mat[i, j] = 1.0 if i == j else 0.0
-    idx = {n: k for k, n in enumerate(names)}
-    checks = {
-        "COLOUR_vs_SURFACE_abs_corr": abs(float(mat[idx["COLOUR"], idx["SURFACE"]])),
-        "BOUNDARY_vs_STRUCTURE_abs_corr": abs(float(mat[idx["BOUNDARY"], idx["STRUCTURE"]])),
-        "COLOUR_vs_SURFACE_decorrelated": abs(float(mat[idx["COLOUR"], idx["SURFACE"]])) < 0.5,
-        "BOUNDARY_vs_STRUCTURE_decorrelated": abs(float(mat[idx["BOUNDARY"], idx["STRUCTURE"]])) < 0.5,
+        s = sigs.get(nid)
+        lens.append(str(s[0]) if s else "?")
+    edges = [(int(a), int(b)) for a, b in (graph.subgraph.edges or ())]
+    return {
+        "maps": maps,
+        "frame0_image": np.asarray(view0.fields.image).copy(),
+        "graph_xy": (np.array(xy, float).reshape(-1, 2) if xy
+                     else np.zeros((0, 2))),
+        "graph_lens": lens,
+        "graph_edges": edges,
+        "graph_n_nodes": len(graph.subgraph.nodes or ()),
+        "graph_n_positions": len(graph.node_positions or {}),
+        "det_counts": {k: dict(v) for k, v in
+                       (graph.det_counts or {}).items()},
+        "t_junctions": list(graph.t_junction_positions or ()),
+        "vertex_junctions": list(graph.vertex_junction_positions or ()),
     }
-    return dict(
-        smoke="same_category_confirm",
-        per_category=int(len(next(iter(confirm.values())))) if confirm else 0,
-        n_objects=len(labels),
-        n_pairs_requested=len(specs),
-        n_pairs_matched=n_ok,
-        correlation_labels=names,
-        correlation_matrix=np.round(mat, 4).tolist(),
-        decorrelation_checks=checks,
-        vote_conflict_rate=(float(np.mean(conflicts)) if conflicts else None),
-        vote_conflict_median=(float(np.median(conflicts))
-                              if conflicts else None),
-        vote_conflict_count=int(sum(1 for c in conflicts if c > 0)),
-        vote_conflict_sum=float(sum(conflicts)),
-        llr_profile_applied=bool(llr_profile is not None),
-        c_out=(0.0 if llr_profile is not None else 0.5))
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    args = _parse_args(argv)
-    eth = _find_eth80(args.eth_path)
-    cache_dir = Path(args.cache_dir)
-    out_path = Path(args.out) if args.out else cache_dir / "results.json"
-    fit, confirm = _split_selection(eth, args.per_category)
-    print("[setup] ETH-80=%s FIT=%d confirm_categories=%d per_category=%d"
-          % (eth, len(fit), len(confirm), args.per_category))
+def _extract_snap(runner, evidence2d, t, fr, ids, prev_xy, cur_xy,
+                  bg_mask, split_mode):
+    snap = {"t": t, "image": np.asarray(fr).copy(),
+            "shape": (int(fr.shape[0]), int(fr.shape[1])),
+            "ids": [int(i) for i in ids] if len(ids) else [],
+            "prev": np.asarray(prev_xy, float).copy(),
+            "cur": np.asarray(cur_xy, float).copy(),
+            "bg": np.asarray(bg_mask, bool).copy(),
+            "split_mode": str(split_mode), "crash": None}
+    fl = runner.frame_log[-1] if runner.frame_log else {}
+    snap["tracked"] = bool(fl.get("tracked_map"))
+    snap["frame_log"] = {k: str(v) for k, v in fl.items()}
+    # ego
+    obs = getattr(runner, "last_ego_obs", None)
+    if obs is None:
+        snap["ego"] = None
+    else:
+        tr = getattr(obs, "transform_2d", None)
+        snap["ego"] = {
+            "regime": getattr(obs.regime, "name", str(obs.regime)),
+            "observable": bool(getattr(obs, "observable", False)),
+            "confidence": _f(getattr(obs, "confidence", 0.0)),
+            "abstain": str(getattr(obs, "abstain_reason", "")),
+            "drift_valid": bool(getattr(obs, "drift_valid", False)),
+            "parallax_score": _f(getattr(obs, "parallax_score", 0.0)),
+            "transform": None if tr is None else (
+                _f(tr[0]), np.asarray(tr[1], float).tolist(),
+                np.asarray(tr[2], float).tolist()),
+        }
+    # placemap + readouts
+    pm = runner.current_map
+    geoms = runner.current_geoms
+    idx_of = {}
+    if pm is None:
+        snap["pm"] = None; snap["geoms"] = {}; snap["idx_of"] = {}
+    else:
+        idx_of = {p.place_id: i for i, p in enumerate(pm.places)}
+        rods = {r.place_id: r for r in pm.readouts}
+        flag_names = sorted({k for p in pm.places for k, _ in p.edge_flags})
+        flags = {name: np.array([dict(p.edge_flags).get(name, 0.0)
+                                 for p in pm.places], np.float32)
+                 for name in flag_names}
+        def col(name, j, d=0.0):
+            return np.array([_f(getattr(rods[p.place_id], name, ())[j], d)
+                             if len(getattr(rods[p.place_id], name, ())) > j
+                             else d for p in pm.places], np.float32)
+        colour = np.zeros((len(pm.places), 8), np.float32)
+        surface = np.zeros((len(pm.places), 10), np.float32)
+        for i, p in enumerate(pm.places):
+            ro = rods[p.place_id]
+            c = np.asarray(ro.colour, float); s = np.asarray(ro.surface, float)
+            colour[i, :min(8, len(c))] = c[:8]
+            surface[i, :min(10, len(s))] = s[:10]
+        snap["pm"] = {
+            "view_id": str(pm.view_id),
+            "centroid": tuple(map(float, pm.centroid)),
+            "extent": _f(pm.extent), "support": _f(pm.support_radius),
+            "anchors": np.array([p.anchor for p in pm.places],
+                                float).reshape(-1, 2),
+            "fw": np.array([p.figure_weight for p in pm.places], np.float32),
+            "frame_angle": np.array([p.frame_angle for p in pm.places],
+                                     np.float32),
+            "landmarks": [str(p.landmark) for p in pm.places],
+            "flags": flags,
+            "b_strength": col("boundary", 16),
+            "b_dim": len(pm.readouts[0].boundary) if pm.readouts else 0,
+            "colour": colour, "surface": surface,
+            "struct_norm": np.array(
+                [float(np.linalg.norm(np.asarray(rods[p.place_id].structure,
+                                                  float)))
+                 for p in pm.places], np.float32),
+        }
+        snap["geoms"] = _geom_subset(geoms, idx_of)
+        snap["idx_of"] = idx_of
+    # place_to_tid (current)
+    snap["place_to_tid"] = {str(k): v for k, v in
+                            (getattr(runner, "_last_place_to_tid", {})
+                             or {}).items()}
+    # cues
+    cues = []
+    for c in getattr(runner, "last_cue_results", ()) or ():
+        edges = []
+        for e in getattr(c, "ordinal_edges", ()) or ():
+            edges.append((str(e.near_id), str(e.far_id), str(e.source_cue),
+                          _f(e.confidence), _f(getattr(e, "margin", 0.0)),
+                          idx_of.get(str(e.near_id), -1),
+                          idx_of.get(str(e.far_id), -1)))
+        vals = {}
+        for k, v in dict(getattr(c, "values", {}) or {}).items():
+            vals[str(k)] = (float(v) if isinstance(v, (int, float))
+                            and np.isfinite(float(v)) else str(v)[:40])
+        pw_i, pw_w = [], []
+        if c.source_cue == "common_fate":
+            for pid, w in dict(getattr(c, "place_weights", {}) or {}).items():
+                if str(pid) in idx_of:
+                    pw_i.append(idx_of[str(pid)]); pw_w.append(_f(w))
+        cues.append({"source": str(c.source_cue),
+                     "observable": bool(c.observable),
+                     "confidence": _f(c.confidence),
+                     "abstain": str(c.abstain_reason),
+                     "regime": str(getattr(c, "regime", "") or ""),
+                     "values": vals, "edges": edges,
+                     "pw_idx": np.array(pw_i, np.int32),
+                     "pw_w": np.array(pw_w, np.float32)})
+    snap["cues"] = cues
+    # dorsal scene
+    sc = getattr(runner, "last_dorsal_scene", None)
+    if sc is None:
+        snap["scene"] = None
+    else:
+        comps = []
+        for comp in sc.components:
+            comps.append({
+                "idx": [idx_of[p] for p in comp.place_ids if p in idx_of],
+                "centroid": tuple(map(float, comp.centroid)),
+                "bounds": tuple(map(float, comp.bounds)),
+                "velocity": tuple(map(float, comp.velocity)),
+                "n_ids": len(comp.place_ids)})
+        gedges = {}
+        gcounts = Counter(e.kind for e in sc.geometry.edges)
+        for kind in ("motion_opposition", "looming_pair", "common_fate"):
+            es = [e for e in sc.geometry.edges if e.kind == kind
+                  and e.a in idx_of and e.b in idx_of]
+            if es:
+                gedges[kind] = (
+                    np.array([idx_of[e.a] for e in es], np.int32),
+                    np.array([idx_of[e.b] for e in es], np.int32),
+                    np.array([e.weight for e in es], np.float32))
+        ri, rv, rc = [], [], []
+        for s in sc.residual.samples:
+            if str(s.place_id) in idx_of and _f(s.confidence) > 0:
+                ri.append(idx_of[str(s.place_id)])
+                rv.append((_f(s.vx), _f(s.vy))); rc.append(_f(s.confidence))
+        gm = sc.global_motion
+        snap["scene"] = {
+            "components": comps, "edges": gedges,
+            "edge_counts": dict(gcounts),
+            "resid_idx": np.array(ri, np.int32),
+            "resid_v": (np.array(rv, float).reshape(-1, 2) if rv
+                        else np.zeros((0, 2))),
+            "resid_conf": np.array(rc, np.float32),
+            "global": {"translation": tuple(map(float, gm.translation)),
+                       "expansion": _f(gm.expansion), "spin": _f(gm.spin),
+                       "confidence": _f(gm.confidence),
+                       "center": tuple(map(float, gm.center))}}
+    # ordinal fusion
+    snap["ordinal_pairs"] = [(str(a), str(b)) for a, b in
+                             (getattr(runner, "_ordinal_pairs", ()) or ())]
+    snap["ordinal_conf"] = [(str(a), str(b), _f(v)) for (a, b), v in
+                            dict(getattr(runner, "last_ordinal_conf", {})
+                                 or {}).items()]
+    snap["ord_consistency"] = dict(getattr(runner,
+                                           "last_ordinal_consistency", {})
+                                   or {})
+    # rigidity + ref2d + positions
+    rig = getattr(runner, "last_rigidity_2d", None)
+    snap["rigidity"] = None if rig is None else {
+        "verdict": str(rig.verdict), "observable": bool(rig.observable),
+        "confidence": _f(rig.confidence), "abstain": str(rig.abstain_reason),
+        "split_ready": bool(rig.split_ready), "motion_px": _f(rig.motion_px),
+        "p_value": (None if rig.p_value is None else _f(rig.p_value)),
+        "labels": [(k, int(v)) for k, v in dict(rig.labels or {}).items()]}
+    ref = (getattr(runner, "_ref2d", {}) or {}).get("part", {}) or {}
+    snap["ref2d"] = {"tids": list(ref.keys()),
+                     "xy": (np.array([ref[k] for k in ref], float)
+                            .reshape(-1, 2) if ref else np.zeros((0, 2))),
+                     "age": int((getattr(runner, "_ref2d_age", {})
+                                 or {}).get("part", 0))}
+    pos = getattr(runner, "_positions2d", {}) or {}
+    snap["positions"] = {"tids": list(pos.keys()),
+                         "xy": (np.array([pos[k] for k in pos], float)
+                                .reshape(-1, 2) if pos else np.zeros((0, 2)))}
+    # belief
+    bel = getattr(runner, "last_top_down_belief", None)
+    snap["belief"] = None if bel is None else {
+        "active": bool(bel.active), "source": str(bel.source),
+        "confidence": _f(bel.confidence),
+        "bbox": (tuple(map(float, bel.expected_fg_bbox))
+                 if bel.expected_fg_bbox else None),
+        "points": (np.array([tuple(map(float, p))
+                             for p in bel.expected_fg_points], float)
+                   .reshape(-1, 2)
+                   if bel.expected_fg_points else np.zeros((0, 2))),
+        "n_labels": len(bel.part_labels or {}),
+        "suppress": list(bel.suppress_from_ego or ())}
+    snap["stage3_2d_scores"] = {str(k): _f(v) for k, v in
+                                dict(getattr(runner, "stage3_2d_scores", {})
+                                     or {}).items()}
+    snap["stage3_2d_matches"] = int(sum(
+        1 for e in (getattr(runner, "stage3_log", []) or [])
+        if isinstance(e, dict) and e.get("kind") == "stage3_2d"))
+    snap["acc2d_n"] = int(evidence2d.n_total) if evidence2d else 0
+    snap["parts2d"] = sorted((getattr(runner, "_parts2d", {}) or {}).keys())
+    om = getattr(runner, "last_object_model_2d", None)
+    if om is None:
+        snap["obj2d"] = None
+    else:
+        fw = dict(getattr(om, "fg_weights", {}) or {})
+        snap["obj2d"] = {
+            "parts": list(getattr(om, "parts", ()) or ()),
+            "fg_bbox": (tuple(map(float, om.fg_bbox)) if om.fg_bbox else None),
+            "n_ordinal": len(getattr(om, "ordinal_pairs", ()) or ()),
+            "n_fw": len(fw),
+            "stale_fw": int(sum(1 for k in fw if str(k) not in idx_of))}
+    g2 = getattr(runner, "last_graph_2d", None)
+    snap["graph2d"] = None if g2 is None else {
+        "nodes": np.array(g2.nodes, float).copy(),
+        "edges": np.array(g2.edges, float).copy()}
+    fs = getattr(runner, "last_form_summary", None)
+    snap["form_summary"] = (None if fs is None else
+                            {k: _f(v) for k, v in vars(fs).items()})
+    av = getattr(runner, "last_attention_verdict", None)
+    if av is None:
+        snap["attention"] = None
+    else:
+        snap["attention"] = {
+            "action": str(av.action), "reason": str(av.reason),
+            "combined": (None if av.combined_score is None
+                         else _f(av.combined_score)),
+            "median": (None if av.median_score is None
+                       else _f(av.median_score)),
+            "n_matched": int(av.n_matched),
+            "kf_count": int(av.active_kf_count),
+            "best_kf": av.best_kf,
+            "cues": {k: (None if v is None else _f(v))
+                     for k, v in (av.cue_scores or {}).items()}}
+    return snap
 
-    fit_data = calibrate_fit(eth, cache_dir, args.size, fit, args.refit)
-    profile = _apply_fit(fit_data)
-    print("[fit] coverage LLR |knots|=%d dustbin LLR |knots|=%d c_out=0"
-          % (len(fit_data["coverage_llr"]["llr"]),
-             len(fit_data["dustbin_llr"]["llr"])))
 
-    motif_diag = diagnose_motif_llr(eth, cache_dir, args.size, fit, fit_data)
-    print("[diag1] motif |LLR| median=%.4f p95=%.4f max=%.4f park=%s"
-          % (motif_diag["abs_llr_distribution"]["median"],
-             motif_diag["abs_llr_distribution"]["p95"],
-             motif_diag["abs_llr_distribution"]["max"],
-             motif_diag["recommend_park_motif"]))
+# ------------------------------------------------------------------ panels
+def _draw_tracks(ax, snap, with_ego=True):
+    prev, cur, bg, ids = snap["prev"], snap["cur"], snap["bg"], snap["ids"]
+    bel = snap.get("belief") or {}
+    suppress = set(bel.get("suppress", ()) or ())
+    if len(cur):
+        step = max(1, len(cur) // 600)
+        _seg_lines(ax, prev[::step], cur[::step], "#8899aa", lw=0.5,
+                   alpha=0.35, zorder=2)
+        is_sup = np.array([i in suppress for i in ids], bool) \
+            if suppress else np.zeros(len(ids), bool)
+        if (~bg & ~is_sup).any():
+            ax.scatter(cur[~bg & ~is_sup, 0], cur[~bg & ~is_sup, 1], s=9,
+                       c="#ff9f43", edgecolors="k", linewidths=0.3, zorder=4)
+        if (bg & ~is_sup).any():
+            ax.scatter(cur[bg & ~is_sup, 0], cur[bg & ~is_sup, 1], s=4,
+                       c="#4dd0e1", edgecolors="none", alpha=0.8, zorder=4)
+        if is_sup.any():
+            ax.scatter(cur[is_sup, 0], cur[is_sup, 1], s=55, marker="x",
+                       c="#ff4dff", linewidths=1.2, zorder=5)
+    ego = snap.get("ego") or {}
+    tr = ego.get("transform")
+    if with_ego and tr:
+        s_, R_, t_ = tr[0], np.asarray(tr[1], float), np.asarray(tr[2], float)
+        h, w = snap["shape"]
+        gx, gy = np.meshgrid(np.linspace(8, w - 8, 6),
+                             np.linspace(8, h - 8, 8))
+        P = np.stack([gx.ravel(), gy.ravel()], axis=1)
+        D = (s_ * P @ R_.T + t_) - P
+        ax.quiver(P[:, 0], P[:, 1], D[:, 0] * 3, D[:, 1] * 3,
+                  color="#7dff6a", scale=1, scale_units="xy", width=0.004,
+                  alpha=0.9, zorder=6)
+    n_sup = int(sum(1 for i in ids if i in suppress)) if suppress else 0
+    txt = (f"ego={ego.get('regime','?')} conf={ego.get('confidence',0):.2f} "
+           f"({ego.get('abstain','?')})\n"
+           f"tracks={len(ids)} bg={int(snap['bg'].sum()) if len(ids) else 0} "
+           f"fg={len(ids)-int(snap['bg'].sum()) if len(ids) else 0} "
+           f"supp={n_sup}\n"
+           f"split={snap.get('split_mode','?')}"
+           + (" (ego field x3)" if (with_ego and tr) else ""))
+    _text_box(ax, 0.02, 0.98, txt, size=8)
 
-    views = _smoke_views(cache_dir, eth, confirm, args.size)
-    confirm_labels = ["eth_%s_%s" % (cat, f.name)
-                      for cat, fs in confirm.items() for f in fs]
-    residual_diag, _ = diagnose_post_affine_residual(
-        views, confirm_labels, llr_profile=profile)
-    print("[diag2] post-affine residual classes=%s norm_median=%.4f "
-          "norm_p90=%.4f"
-          % (residual_diag["class_fractions"],
-             residual_diag["residual_norm_distribution"]["median"],
-             residual_diag["residual_norm_distribution"]["p90"]))
 
-    smoke = smoke_same_category(views, confirm, max_pairs=args.max_pairs,
-                                llr_profile=profile)
-    print("[smoke] pairs=%d vote_conflict_rate=%s COLOUR-SURFACE=%.3f "
-          "BOUNDARY-STRUCTURE=%.3f"
-          % (smoke["n_pairs_matched"], smoke["vote_conflict_rate"],
-             smoke["decorrelation_checks"]["COLOUR_vs_SURFACE_abs_corr"],
-             smoke["decorrelation_checks"]["BOUNDARY_vs_STRUCTURE_abs_corr"]))
+def _draw_places(ax, snap, s_min=18, s_max=150):
+    pm = snap.get("pm")
+    if not pm:
+        return "no PlaceMap this frame"
+    xy, fw = pm["anchors"], pm["fw"]
+    sc = ax.scatter(xy[:, 0], xy[:, 1], s=s_min + (s_max - s_min) * fw,
+                    c=fw, cmap="plasma", vmin=0, vmax=1, alpha=0.75,
+                    edgecolors="#111111", linewidths=0.4, zorder=5)
+    return (f"places={len(xy)} fw[min/mean/max]={fw.min():.2f}/{fw.mean():.2f}/{fw.max():.2f}\n"
+            f"extent={pm['extent']:.0f}px supp={pm['support']:.0f}px "
+            f"cent=({pm['centroid'][0]:.0f},{pm['centroid'][1]:.0f})")
 
-    out = dict(
-        schema="pc_eval_build_f2_v1",
-        engine=dict(descriptor_version="v1", dims=dict(CT.READOUT_DIMS_V1),
-                    c_out_for_profile=0.0,
-                    fit_path=str(cache_dir / "fit.json")),
-        fit_calibration=fit_data,
-        diagnostic_1_motif_llr=motif_diag,
-        diagnostic_2_post_affine_residual=residual_diag,
-        smoke_same_category=smoke)
-    _json_write(out_path, out)
-    print("[done] wrote %s" % out_path)
-    return 0
+
+def _draw_pure_memory(ax, snap):
+    ax.set_facecolor("#000000")
+    pm = snap.get("pm")
+    if not pm:
+        ax.text(0.5, 0.5, "pure memory: NO PlaceMap\nthis frame",
+                transform=ax.transAxes, color="#888888", ha="center",
+                va="center", fontsize=11, family="monospace")
+        return
+    xy = pm["anchors"]
+    idx_of = snap["idx_of"]
+    # common-fate blobs (components)
+    sc = snap.get("scene")
+    if sc:
+        for ci, comp in enumerate(sc["components"]):
+            if comp["idx"]:
+                _hull_coherent(ax, xy[comp["idx"]], pm.get("support"),
+                               COMP_COLORS[ci % len(COMP_COLORS)],
+                               alpha=0.15)
+    # contours (BOUNDARY subset)
+    geoms = snap.get("geoms") or {}
+    bnd = (geoms.get("BOUNDARY") or {}).get("edges") or {}
+    for kind, col in (("contour_collinear", "#9db8d2"),
+                      ("contour_cocircular", "#6fa8dc"),
+                      ("amodal_link", "#ff9f43"),
+                      ("border_ownership", "#ffd166")):
+        if kind in bnd:
+            ai, bi, w = bnd[kind]
+            _seg_lines(ax, xy[ai], xy[bi], col, lw=0.7, alpha=0.38)
+    # symmetry links
+    st = (geoms.get("STRUCTURE") or {}).get("edges") or {}
+    if "bilateral_symmetry" in st:
+        ai, bi, w = st["bilateral_symmetry"]
+        _seg_lines(ax, xy[ai], xy[bi], "#4dd0e1", lw=1.2, alpha=0.8)
+    # texture sticks
+    surf = pm["surface"]
+    if surf.shape[1] >= 7:
+        energy = surf[:, 0] + surf[:, 1] + surf[:, 2]
+        hi = np.percentile(energy, 90) if len(energy) else 1.0
+        inten = np.clip(energy / max(hi, 1e-9), 0.15, 1.0)
+        phi = 0.5 * np.arctan2(surf[:, 5], surf[:, 4]) + pm["frame_angle"]
+        ln = 4.0 + 10.0 * np.clip(surf[:, 6], 0, 1)
+        dx, dy = np.cos(phi) * ln / 2, np.sin(phi) * ln / 2
+        segs = np.stack([np.stack([xy[:, 0] - dx, xy[:, 1] - dy], axis=1),
+                         np.stack([xy[:, 0] + dx, xy[:, 1] + dy], axis=1)],
+                        axis=1)
+        cols = np.stack([inten, inten * 0.85,
+                         1.0 - 0.6 * inten], axis=1)
+        ax.add_collection(LineCollection(segs, colors=cols, linewidths=1.1,
+                                         zorder=4))
+    # chroma dots (inner a*,b*)
+    col = pm["colour"]
+    h, w = snap["shape"]
+    img = snap["image"]
+    gx = np.clip(xy[:, 0].astype(int), 0, w - 1)
+    gy = np.clip(xy[:, 1].astype(int), 0, h - 1)
+    lum = img[gy, gx].astype(float).mean(axis=1) / 255.0 * 100.0
+    rgb = lab_to_rgb01(lum, col[:, 0], col[:, 1])
+    ok = col[:, 7] <= 0.5
+    if ok.any():
+        ax.scatter(xy[ok, 0], xy[ok, 1], s=26, c=rgb[ok],
+                   edgecolors="#eeeeee", linewidths=0.5, zorder=6)
+    if (~ok).any():
+        ax.scatter(xy[~ok, 0], xy[~ok, 1], s=26, marker="s",
+                   facecolors="none", edgecolors="#666666", zorder=6)
+    # split seam hulls ([Build Z6] alpha-shape: rigidity labels are
+    # a principal-axis spatial bisection, so one label can wrap from
+    # the head to frame-edge tracks -- cat1 t26 cone was THIS hull,
+    # not the common-fate component hull)
+    rig = snap.get("rigidity") or {}
+    pos = snap.get("positions") or {}
+    if rig.get("labels") and len(pos.get("tids", ())):
+        pmap = {t: i for i, t in enumerate(pos["tids"])}
+        for lab, c in ((0, "#4db8ff"), (1, "#ffb84d")):
+            pts = [pos["xy"][pmap[t]] for t, v in rig["labels"]
+                   if v == lab and t in pmap]
+            if pts:
+                _hull_coherent(ax, np.array(pts), pm.get("support"), c,
+                               alpha=0.13)
+                ax.scatter([p[0] for p in pts], [p[1] for p in pts],
+                           s=14, c=c, alpha=0.9, zorder=7)
+    # fused ordinal arrows
+    fused = snap.get("ordinal_pairs") or []
+    drawn = 0
+    for (n_, f_) in fused[:80]:
+        if n_ in idx_of and f_ in idx_of:
+            a = FancyArrowPatch(xy[idx_of[n_]], xy[idx_of[f_]],
+                                arrowstyle="-|>", mutation_scale=11,
+                                color="#ffffff", lw=1.6, alpha=0.9,
+                                zorder=8)
+            ax.add_patch(a); drawn += 1
+    # belief
+    bel = snap.get("belief") or {}
+    if bel.get("bbox"):
+        x0, y0, x1, y1 = bel["bbox"]
+        ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False,
+                               edgecolor="#ff4dff", lw=1.8, zorder=9))
+        if len(bel.get("points", ())):
+            ax.scatter(bel["points"][:, 0], bel["points"][:, 1], s=18,
+                       c="#ff4dff", marker="D", zorder=9)
+    # place outlines (figure weight)
+    ax.scatter(xy[:, 0], xy[:, 1], s=9 + 60 * pm["fw"], facecolors="none",
+               edgecolors="#ffffff", alpha=0.35, linewidths=0.4, zorder=5)
+
+
+def _ordinal_arrows(ax, xy, idx_of, snap, max_n=140):
+    """Cue edges (thin, colour by cue) + fused (thick white) + conflicts."""
+    fused = {(a, b) for a, b in snap.get("ordinal_pairs") or ()}
+    conf_map = {(a, b): c for a, b, c in snap.get("ordinal_conf") or ()}
+    cand = []
+    for c in snap.get("cues") or ():
+        for (n_, f_, cue, cf_, _m, ni, fi) in c["edges"]:
+            cand.append((cf_, n_, f_, cue, ni, fi))
+    cand.sort(reverse=True)
+    conflicts = 0
+    for cf_, n_, f_, cue, ni, fi in cand[:max_n]:
+        if ni < 0 or fi < 0:
+            continue
+        if (f_, n_) in fused:
+            conflicts += 1
+            mid = (xy[ni] + xy[fi]) / 2
+            ax.text(mid[0], mid[1], "✕", color="#ff3355", fontsize=10,
+                    ha="center", va="center", zorder=12)
+            continue
+        ar = FancyArrowPatch(xy[ni], xy[fi], arrowstyle="-|>",
+                             mutation_scale=9, color=CUE_COLORS.get(
+                                 cue, "#cccccc"), lw=1.0,
+                             alpha=0.35 + 0.6 * min(cf_, 1.0), zorder=8)
+        ax.add_patch(ar)
+    for (n_, f_) in list(fused)[:max_n]:
+        if n_ in idx_of and f_ in idx_of:
+            cf_ = conf_map.get((n_, f_), 0.5)
+            ar = FancyArrowPatch(xy[idx_of[n_]], xy[idx_of[f_]],
+                                 arrowstyle="-|>", mutation_scale=13,
+                                 color="#ffffff", lw=2.0,
+                                 alpha=0.4 + 0.6 * min(cf_, 1.0), zorder=9)
+            ax.add_patch(ar)
+    return conflicts, len(cand)
+
+
+def _abstain_lines(snap):
+    lines = []
+    ego = snap.get("ego")
+    if ego:
+        lines.append(f"ego: {ego['regime']} obs={ego['observable']} "
+                     f"conf={ego['confidence']:.2f} reason={ego['abstain']}")
+    else:
+        lines.append("ego: (none)")
+    for c in snap.get("cues") or ():
+        lines.append(f"{c['source']}: obs={c['observable']} "
+                     f"conf={c['confidence']:.2f} n_edges={len(c['edges'])} "
+                     f"reason={c['abstain']}")
+    rig = snap.get("rigidity")
+    if rig:
+        lines.append(f"rigidity2d: {rig['verdict']} obs={rig['observable']} "
+                     f"conf={rig['confidence']:.2f} split={rig['split_ready']} "
+                     f"reason={rig['abstain']}")
+    oc = snap.get("ord_consistency") or {}
+    lines.append(f"ordinal_consistency: checked={oc.get('checked',0)} "
+                 f"agree={oc.get('agree',0)} frac={oc.get('frac')}")
+    s3 = snap.get("stage3_2d_scores") or {}
+    lines.append(f"stage3_2d: matches={snap.get('stage3_2d_matches',0)} "
+                 f"scores={ {k: round(v,3) for k,v in list(s3.items())[:4]} }")
+    lines.append(f"accumulate_2d_n={snap.get('acc2d_n',0)} (separate sink)")
+    bel = snap.get("belief") or {}
+    lines.append(f"belief: active={bel.get('active')} "
+                 f"src={bel.get('source')} conf={bel.get('confidence',0):.2f} "
+                 f"labels={bel.get('n_labels',0)} suppress={len(bel.get('suppress',()) or ())}")
+    _fl = snap.get('frame_log') or {}
+    lines.append(f"tracked={snap.get('tracked')} geoms_reused={_fl.get('geoms_reused')} "
+                 f"resid_med={_fl.get('residual_med_px')}")
+    if snap.get("crash"):
+        lines.append(f"CRASH: {snap['crash']}")
+    return lines
+
+
+# panel drawers (each: ax, snap, static) ----------------------------------
+def p_real_l0(ax, snap, static=None):
+    ax.imshow(snap["image"])
+    _draw_tracks(ax, snap, with_ego=True)
+    info = _draw_places(ax, snap, s_min=6, s_max=42)
+    _img_ax(ax, snap, "1 · Real + L0 tracks/ego\n(cyan bg · orange fg · ✕ suppressed)")
+    _text_box(ax, 0.02, 0.30, info, size=7.5)
+
+
+def p_pure(ax, snap, static=None):
+    _draw_pure_memory(ax, snap)
+    nfused = len(snap.get("ordinal_pairs") or ())
+    _img_ax(ax, snap, f"PURE MEMORY — no photo\nfused near→far arrows={nfused}",
+            bg="#000000")
+
+
+def p_placemap(ax, snap, static=None):
+    ax.imshow((snap["image"].astype(float) * 0.45).astype(np.uint8))
+    pm = snap.get("pm")
+    if not pm:
+        _img_ax(ax, snap, "3 · PlaceMap + boundary flags — (none)")
+        ax.text(0.5, 0.5, "no PlaceMap\n(tracked rebuild abstained)",
+                transform=ax.transAxes, color="#cccccc", ha="center",
+                va="center", fontsize=11, family="monospace")
+        return
+    xy = pm["anchors"]
+    info = _draw_places(ax, snap)
+    # boundary-flag markers (graded presence; threshold shown)
+    TH = 0.5
+    flags = pm["flags"]
+    specs = [("t_junction", "^", "#ffd166"), ("vertex_junction", "D", "#ff6b6b"),
+             ("termination", "x", "#7dff6a"), ("corner", "+", "#cccccc"),
+             ("junction", "o", "#c792ff")]
+    counts = {}
+    for name, mk, c in specs:
+        if name in flags:
+            m = flags[name] > TH
+            counts[name] = int(m.sum())
+            if m.any():
+                ax.scatter(xy[m, 0], xy[m, 1], s=70, marker=mk, c=c,
+                           edgecolors="k", linewidths=0.5, zorder=7)
+    # border_own signed ticks (bo_sign=+1: +value ticks +frame side)
+    bo = flags.get("border_own")
+    if bo is not None:
+        pos = bo > 0.02; neg = bo < -0.02
+        th = pm["frame_angle"]
+        ux, uy = np.cos(th), np.sin(th)
+        for mask, sgn, c in ((pos, 1, "#2eff8f"), (neg, -1, "#ff3355")):
+            if mask.any():
+                ln = 4.0 + 8.0 * np.minimum(np.abs(bo[mask]), 1.0)
+                x0 = xy[mask, 0] + sgn * 2 * ux[mask]
+                y0 = xy[mask, 1] + sgn * 2 * uy[mask]
+                _seg_lines(ax, np.stack([x0, y0], 1),
+                           np.stack([x0 + sgn * ln * ux[mask],
+                                     y0 + sgn * ln * uy[mask]], 1),
+                           c, lw=1.4, alpha=0.85, zorder=7)
+        counts["border_own+"] = int(pos.sum()); counts["border_own-"] = int(neg.sum())
+    cx, cy = pm["centroid"]
+    ax.plot([cx], [cy], marker="+", ms=13, mew=2, color="#ffffff", zorder=8)
+    _img_ax(ax, snap, "3 · PlaceMap + boundary flags\n"
+                      "▲ t-jct ◆ vertex ✕ term · ticks=border_own")
+    cs = " ".join(f"{k}={v}" for k, v in counts.items())
+    # [Build Z6] wrap the flag list: a long single line overflowed
+    # the panel banner (cat5 Panel 3 flags>0.5).
+    _cs = "\n".join(textwrap.wrap(f"flags>{TH}: {cs}", width=52))
+    _text_box(ax, 0.02, 0.98, info + "\n" + _cs, size=7.5)
+
+
+def p_boundary(ax, snap, static=None):
+    pm = snap.get("pm")
+    ax.set_facecolor("#0a0a0a")
+    if not pm:
+        _img_ax(ax, snap, "4 · BOUNDARY — (no map)", bg="#0a0a0a"); return
+    ax.imshow((snap["image"].astype(float) * 0.18).astype(np.uint8))
+    xy = pm["anchors"]
+    bnd = (snap.get("geoms") or {}).get("BOUNDARY") or {}
+    for kind, col in (("contour_collinear", "#9db8d2"),
+                      ("contour_cocircular", "#6fa8dc"),
+                      ("amodal_link", "#ff9f43"),
+                      ("border_ownership", "#ffd166")):
+        if kind in (bnd.get("edges") or {}):
+            ai, bi, w = bnd["edges"][kind]
+            _seg_lines(ax, xy[ai], xy[bi], col, lw=0.8,
+                       alpha=0.55, zorder=3)
+    s = pm["b_strength"]
+    ax.scatter(xy[:, 0], xy[:, 1], s=15 + 160 * np.clip(s / max(np.percentile(s, 95), 1e-9), 0, 1),
+               c="#ffffff", alpha=0.5, edgecolors="none", zorder=4)
+    counts = bnd.get("counts") or {}
+    shown = {k: len(v[0]) for k, v in (bnd.get("edges") or {}).items()}
+    _img_ax(ax, snap, "4 · BOUNDARY\ncontour/amodal/ownership + strength", bg="#0a0a0a")
+    # [Build Z6] abbreviated + wrapped: the raw dict repr overflowed
+    # the banner (cat5/cat1 BOUNDARY panel).
+    _abr = {"contour_collinear": "coll", "contour_cocircular": "cocirc",
+            "amodal_link": "amodal", "border_ownership": "bordown"}
+    _shown = " ".join(f"{_abr.get(k, k)}={v}" for k, v in shown.items())
+    _shown = "\n".join(textwrap.wrap("shown " + _shown, width=52))
+    _text_box(ax, 0.02, 0.98,
+              f"b[16] mean={s.mean():.3f} max={s.max():.3f} dim={pm['b_dim']}\n"
+              + _fmt_counts(counts, ["contour_collinear","contour_cocircular",
+                                    "amodal_link","border_ownership"],
+                            bnd.get("n_total"))
+              + "\n" + _shown, size=7)
+
+
+def p_colour(ax, snap, static=None):
+    pm = snap.get("pm")
+    if not pm:
+        _img_ax(ax, snap, "4 · COLOUR — (no map)", bg="#0a0a0a"); return
+    xy = pm["anchors"]; col = pm["colour"]
+    h, w = snap["shape"]; img = snap["image"]
+    gx = np.clip(xy[:, 0].astype(int), 0, w - 1); gy = np.clip(xy[:, 1].astype(int), 0, h - 1)
+    lum = img[gy, gx].astype(float).mean(axis=1) / 255.0 * 100.0
+    rgb_i = lab_to_rgb01(lum, col[:, 0], col[:, 1])
+    rgb_o = lab_to_rgb01(lum, col[:, 2], col[:, 3])
+    ok = col[:, 7] <= 0.5
+    geoms = snap.get("geoms") or {}
+    ce = (geoms.get("COLOUR") or {}).get("edges") or {}
+    if "colour_smooth" in ce:
+        ai, bi, wt = ce["colour_smooth"]
+        _seg_lines(ax, xy[ai], xy[bi], "#3d5a73", lw=0.6, alpha=0.5, zorder=2)
+    if "contrast_step" in ce:
+        ai, bi, wt = ce["contrast_step"]
+        _seg_lines(ax, xy[ai], xy[bi], "#ff6b6b", lw=1.4, alpha=0.9, zorder=3)
+    if ok.any():
+        ax.scatter(xy[ok, 0], xy[ok, 1], s=55, c=rgb_o[ok], edgecolors="#000", linewidths=0.4, zorder=4)
+        ax.scatter(xy[ok, 0], xy[ok, 1], s=22, c=rgb_i[ok], edgecolors="#fff", linewidths=0.5, zorder=5)
+    if (~ok).any():
+        ax.scatter(xy[~ok, 0], xy[~ok, 1], s=55, marker="s", facecolors="none",
+                   edgecolors="#777777", linewidths=1.0, zorder=5)
+        ax.scatter(xy[~ok, 0], xy[~ok, 1], s=30, marker="x", c="#777777", zorder=6)
+    counts = (geoms.get("COLOUR") or {}).get("counts") or {}
+    _img_ax(ax, snap, "4 · COLOUR (a*,b*→RGB approx)\ninner dot · outer ring · grey ✕=abstained", bg="#0a0a0a")
+    _text_box(ax, 0.02, 0.98,
+              f"valid={int(ok.sum())} abst={int((~ok).sum())} (c[7]>0.5)\n"
+              f"c[6]={col[:,6].mean():.2f} " + _fmt_counts(
+                  counts, ["colour_smooth","contrast_step","colour_continues"]), size=7)
+
+
+def p_surface(ax, snap, static=None):
+    pm = snap.get("pm")
+    if not pm:
+        _img_ax(ax, snap, "4 · SURFACE — (no map)", bg="#0a0a0a"); return
+    xy = pm["anchors"]; surf = pm["surface"]
+    geoms = snap.get("geoms") or {}
+    fe = ((geoms.get("SURFACE") or {}).get("edges") or {})
+    if surf.shape[1] >= 7:
+        energy = surf[:, 0] + surf[:, 1] + surf[:, 2]
+        hi = np.percentile(energy, 90) if len(energy) else 1.0
+        inten = np.clip(energy / max(hi, 1e-9), 0.1, 1.0)
+        phi = 0.5 * np.arctan2(surf[:, 5], surf[:, 4]) + pm["frame_angle"]
+        ln = 3.0 + 11.0 * np.clip(surf[:, 6], 0, 1)
+        dx, dy = np.cos(phi) * ln / 2, np.sin(phi) * ln / 2
+        segs = np.stack([np.stack([xy[:, 0] - dx, xy[:, 1] - dy], axis=1),
+                         np.stack([xy[:, 0] + dx, xy[:, 1] + dy], axis=1)], axis=1)
+        cols = np.stack([inten, 1.0 - 0.5 * inten, 1.0 - inten], axis=1)
+        ax.add_collection(LineCollection(segs, colors=cols, linewidths=1.3, zorder=5))
+    if "surface_fold" in fe:
+        ai, bi, wt = fe["surface_fold"]
+        _seg_lines(ax, xy[ai], xy[bi], "#ff9f43", lw=1.6, alpha=0.9, zorder=4)
+    ax.scatter(xy[:, 0], xy[:, 1], s=8, c="#ffffff", alpha=0.6, zorder=6)
+    counts = (geoms.get("SURFACE") or {}).get("counts") or {}
+    _img_ax(ax, snap, "4 · SURFACE\nsticks len=s[6] colour=DoG · orange=fold", bg="#0a0a0a")
+    _text_box(ax, 0.02, 0.98,
+              f"s[6]={surf[:,6].mean():.2f} DoG={surf[:,:3].mean():.3f}\n"
+              + _fmt_counts(counts, ["surface_fold","texture_boundary",
+                                     "fold_step","texture_consistent",
+                                     "shading_continuity"]), size=7)
+
+
+def p_structure(ax, snap, static=None):
+    pm = snap.get("pm")
+    if not pm:
+        _img_ax(ax, snap, "4 · STRUCTURE — (no map)", bg="#0a0a0a"); return
+    xy = pm["anchors"]
+    geoms = snap.get("geoms") or {}
+    se = (geoms.get("STRUCTURE") or {}).get("edges") or {}
+    for kind, col, lw in (("part_offset", "#54627a", 0.6),
+                          ("containment", "#c792ff", 1.2),
+                          ("bilateral_symmetry", "#4dd0e1", 1.5)):
+        if kind in se:
+            ai, bi, wt = se[kind]
+            _seg_lines(ax, xy[ai], xy[bi], col, lw=lw, alpha=0.65, zorder=3)
+    nrm = pm["struct_norm"]
+    ax.scatter(xy[:, 0], xy[:, 1], s=20 + 120 * nrm / max(nrm.max(), 1e-9),
+               c=nrm, cmap="viridis", alpha=0.9, edgecolors="#000", linewidths=0.3, zorder=5)
+    counts = (geoms.get("STRUCTURE") or {}).get("counts") or {}
+    _img_ax(ax, snap, "4 · STRUCTURE\ndot size=‖structure‖ readout", bg="#0a0a0a")
+    _text_box(ax, 0.02, 0.98,
+              f"norm={nrm.mean():.3f}/{nrm.max():.3f}\n"
+              + _fmt_counts(counts, ["bilateral_symmetry","containment",
+                                     "part_offset","radial_layout","adjacency"]), size=7)
+
+
+def p_motion(ax, snap, static=None):
+    pm = snap.get("pm")
+    ax.imshow((snap["image"].astype(float) * 0.5).astype(np.uint8))
+    if not pm:
+        _img_ax(ax, snap, "5 · Motion / common-fate / ordinal — (no map)")
+        return
+    xy = pm["anchors"]
+    sc = snap.get("scene")
+    src_note = ""
+    if sc and len(sc["resid_idx"]):
+        ri, rv, rc = sc["resid_idx"], sc["resid_v"], sc["resid_conf"]
+        ax.quiver(xy[ri, 0], xy[ri, 1], rv[:, 0] * 2, rv[:, 1] * 2,
+                  rc, cmap="viridis", scale=1, scale_units="xy", width=0.005,
+                  alpha=0.95, zorder=6)
+        src_note = f"residual flow (dorsal scene, x2) n={len(ri)}"
+    else:
+        cur, prev, bg = snap["cur"], snap["prev"], snap["bg"]
+        if len(cur) and (~bg).any():
+            d = (cur - prev)[~bg]
+            step = max(1, len(d) // 300)
+            ax.quiver(cur[~bg][::step, 0], cur[~bg][::step, 1],
+                      d[::step, 0] * 2, d[::step, 1] * 2, color="#ffb84d",
+                      scale=1, scale_units="xy", width=0.005, alpha=0.8, zorder=6)
+            src_note = "raw fg displacement (no dorsal scene)"
+    if sc:
+        for ci, comp in enumerate(sc["components"]):
+            c = COMP_COLORS[ci % len(COMP_COLORS)]
+            if comp["idx"]:
+                _hull_coherent(ax, xy[comp["idx"]], pm.get("support"), c,
+                               alpha=0.22)
+            vx, vy = comp["velocity"]
+            ax.annotate("", xy=(comp["centroid"][0] + vx * 3,
+                                comp["centroid"][1] + vy * 3),
+                        xytext=comp["centroid"],
+                        arrowprops=dict(arrowstyle="-|>", color=c, lw=1.6),
+                        zorder=7)
+        for kind, col, ls in (("motion_opposition", "#ffb84d", (0, (4, 2))),
+                              ("looming_pair", "#ff4dff", (0, (1, 1.5))),
+                              ("common_fate", "#7dff6a", "solid")):
+            if kind in sc["edges"]:
+                ai, bi, wt = sc["edges"][kind]
+                _seg_lines(ax, xy[ai], xy[bi], col, lw=1.3, alpha=0.8,
+                           style=ls, zorder=5)
+        gm = sc["global"]
+        src_note += (f" | global t=({gm['translation'][0]:.1f},"
+                     f"{gm['translation'][1]:.1f}) exp={gm['expansion']:.3f} "
+                     f"spin={gm['spin']:.3f}")
+    conflicts, ncand = _ordinal_arrows(ax, xy, snap["idx_of"], snap)
+    # common-fate weights (current-view only)
+    for c in snap.get("cues") or ():
+        if c["source"] == "common_fate" and len(c["pw_idx"]):
+            ax.scatter(xy[c["pw_idx"], 0], xy[c["pw_idx"], 1],
+                       s=30 + 300 * np.clip(c["pw_w"], 0, 1), c=c["pw_w"],
+                       cmap="autumn", alpha=0.55, edgecolors="#fff",
+                       linewidths=0.3, zorder=4)
+    _img_ax(ax, snap, "5 · Motion / common-fate / ordinal\n"
+                      "hulls+velocity · fused=white cue=colour ✕=conflict")
+    ec = (sc or {}).get("edge_counts") or {}
+    _text_box(ax, 0.02, 0.98,
+              f"{src_note}\n"
+              + _fmt_counts(ec, ["motion_opposition","looming_pair",
+                                 "common_fate","spatial_anchor"])
+              + f"\ncue_edges={ncand} fused={len(snap.get('ordinal_pairs') or ())} "
+                f"conflicts={conflicts}", size=7)
+
+
+def p_rigidity(ax, snap, static=None):
+    ax.imshow((snap["image"].astype(float) * 0.55).astype(np.uint8))
+    rig = snap.get("rigidity") or {}
+    verdict = rig.get("verdict", "?")
+    tint = {"rigid": "#2eff8f", "non_rigid": "#ff4d6d"}.get(verdict, "#999999")
+    ref, pos = snap.get("ref2d") or {}, snap.get("positions") or {}
+    pmap = {t: i for i, t in enumerate(pos.get("tids", ()))}
+    common = [t for t in ref.get("tids", ()) if t in pmap]
+    step = max(1, len(common) // 500)
+    shown = common[::step]
+    if shown:
+        rmap = {t: i for i, t in enumerate(ref["tids"])}
+        ra = ref["xy"][[rmap[t] for t in shown]]
+        cb = pos["xy"][[pmap[t] for t in shown]]
+        _seg_lines(ax, ra, cb, tint, lw=0.7, alpha=0.5, zorder=3)
+    labels = rig.get("labels") or []
+    if labels and len(pos.get("tids", ())):
+        for lab, c in ((0, "#4db8ff"), (1, "#ffb84d")):
+            pts = np.array([pos["xy"][pmap[t]] for t, v in labels
+                            if v == lab and t in pmap]).reshape(-1, 2)
+            if len(pts):
+                if rig.get("split_ready"):
+                    _sup = (snap.get("pm") or {}).get("support")
+                    _hull_coherent(ax, pts, _sup, c, alpha=0.20)
+                ax.scatter(pts[:, 0], pts[:, 1], s=26, c=c, alpha=0.95,
+                           edgecolors="k", linewidths=0.4, zorder=6)
+        if rig.get("split_ready") and len(labels) >= 2:
+            c0 = np.array([pos["xy"][pmap[t]] for t, v in labels
+                           if v == 0 and t in pmap]).reshape(-1, 2)
+            c1 = np.array([pos["xy"][pmap[t]] for t, v in labels
+                           if v == 1 and t in pmap]).reshape(-1, 2)
+            if len(c0) and len(c1):
+                m0, m1 = c0.mean(0), c1.mean(0)
+                mid = (m0 + m1) / 2
+                d = m1 - m0; d = d / max(np.linalg.norm(d), 1e-9)
+                perp = np.array([-d[1], d[0]])
+                ax.plot([mid[0] - perp[0] * 90, mid[0] + perp[0] * 90],
+                        [mid[1] - perp[1] * 90, mid[1] + perp[1] * 90],
+                        color="#ffffff", lw=2, ls="--", zorder=8)
+    bel = snap.get("belief") or {}
+    if bel.get("bbox"):
+        x0, y0, x1, y1 = bel["bbox"]
+        ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False,
+                               edgecolor="#ff4dff", lw=2, zorder=9))
+        if len(bel.get("points", ())):
+            ax.scatter(bel["points"][:, 0], bel["points"][:, 1], s=22,
+                       c="#ff4dff", marker="D", zorder=9)
+    _img_ax(ax, snap, f"6 · Rigidity2D ({verdict})\nref→cur lines · split seam · belief")
+    _text_box(ax, 0.02, 0.98,
+              f"motion={rig.get('motion_px',0):.1f}px ref_age={ref.get('age')}\n"
+              f"ref_n={len(ref.get('tids',()))} shown={len(shown)} labels={len(labels)}\n"
+              f"split={rig.get('split_ready')} parts2d={snap.get('parts2d')}\n"
+              f"belief={bel.get('active')}@{bel.get('confidence',0):.2f} {bel.get('source')}",
+              size=7.5)
+
+
+def p_text(ax, snap, static=None):
+    ax.set_facecolor("#0d0d0d")
+    ax.set_xticks([]); ax.set_yticks([])
+    for sp in ax.spines.values():
+        sp.set_color("#444444")
+    ax.set_title("cue abstentions (live, every cue)", color="#e8e8e8",
+                 fontsize=10, loc="left")
+    body = "\n".join(_abstain_lines(snap))
+    att = snap.get("attention")
+    if att:
+        def _fmt(v):
+            return "  ·" if v is None else f"{v:.2f}"
+        cues = att.get("cues") or {}
+        head = (f"attention: {att['action']} kf={att['kf_count']} "
+                f"best={att['best_kf']} matched={att['n_matched']}\n"
+                f"  med={_fmt(att['median'])} "
+                f"mean={_fmt(att['combined'])} "
+                + " ".join(f"{k[:4]}={_fmt(cues.get(k))}" for k in
+                           ("COLOUR", "SURFACE", "BOUNDARY",
+                            "STRUCTURE", "COVERAGE"))
+                + f"\n  reason={att['reason']}\n")
+        body = head + body
+    ax.text(0.03, 0.96, body, transform=ax.transAxes, fontsize=7.2,
+            color="#dddddd", va="top", ha="left", family="monospace")
+    # confidence bar (belief)
+    bel = snap.get("belief") or {}
+    conf = bel.get("confidence", 0.0)
+    ax.add_patch(Rectangle((0.03, 0.02), 0.94, 0.05, transform=ax.transAxes,
+                           facecolor="#222222", edgecolor="#555555",
+                           clip_on=False))
+    ax.add_patch(Rectangle((0.03, 0.02), 0.94 * min(conf, 1.0), 0.05,
+                           transform=ax.transAxes,
+                           facecolor="#ff4dff" if bel.get("active") else "#666666",
+                           edgecolor="none", clip_on=False))
+    ax.plot([0.03 + 0.94 * 0.6] * 2, [0.015, 0.075], transform=ax.transAxes,
+            color="#ffffff", lw=1.2, clip_on=False)
+    ax.text(0.03, 0.085, f"belief confidence={conf:.2f} (white tick=0.6 gate)",
+            transform=ax.transAxes, fontsize=7, color="#bbbbbb", va="bottom")
+
+
+PANEL_FUNCS = [("real", p_real_l0), ("pure", p_pure),
+               ("placemap", p_placemap), ("boundary", p_boundary),
+               ("colour", p_colour), ("surface", p_surface),
+               ("structure", p_structure), ("motion", p_motion),
+               ("rigidity", p_rigidity), ("text", p_text)]
+
+
+def _draw_one(ax, fn, snap, static):
+    try:
+        fn(ax, snap, static)
+    except Exception:
+        ax.clear()
+        h, w = snap["shape"]
+        ax.set_xlim(0, w); ax.set_ylim(h, 0); ax.set_aspect("equal")
+        ax.text(0.5, 0.5, "PANEL ERROR\n" + traceback.format_exc()[-600:],
+                transform=ax.transAxes, color="#ff8888", ha="center",
+                va="center", fontsize=7, family="monospace")
+
+
+def _lens_cmap(key):
+    if "mask" in key:
+        return "gray"
+    if "_col_" in key:
+        return "plasma"
+    if "_lum_" in key:
+        return "gray"
+    return "inferno"
+
+
+def render_full(snap, static, tag, out_path):
+    """Aspect-true portrait layout: fig 19x30in @105dpi.
+
+    R1: Real+L0 | Pure Memory | PlaceMap | ImageGraph(enrollment)
+    R2: DenseField lenses (6x2 thumbs, shapes labeled)
+    R3: BOUNDARY | COLOUR | SURFACE | STRUCTURE
+    R4: Motion/ordinal | Rigidity | abstain text (wide)
+    """
+    fig = plt.figure(figsize=(19, 30), dpi=105)
+    fig.patch.set_facecolor("#0d0d0d")
+    gs = fig.add_gridspec(4, 4, height_ratios=[8.2, 3.6, 8.2, 8.6],
+                          hspace=0.38, wspace=0.07,
+                          left=0.025, right=0.99, top=0.955, bottom=0.015)
+    ego = snap.get("ego") or {}
+    rig = snap.get("rigidity") or {}
+    bel = snap.get("belief") or {}
+    fig.suptitle(
+        f"MEMORY X-RAY · {tag} t={snap['t']} (strided) · ego={ego.get('regime')} "
+        f"({ego.get('abstain')}) · tracked={snap['tracked']} · "
+        f"fused={len(snap.get('ordinal_pairs') or ())} · rigidity={rig.get('verdict')} "
+        f"split={rig.get('split_ready')} · belief={bel.get('active')}@{bel.get('confidence',0):.2f}",
+        color="#ffffff", fontsize=14, y=0.99)
+    fn = dict(PANEL_FUNCS)
+    ax1 = fig.add_subplot(gs[0, 0]); _draw_one(ax1, fn["real"], snap, static)
+    ax2 = fig.add_subplot(gs[0, 1]); _draw_one(ax2, fn["pure"], snap, static)
+    ax3 = fig.add_subplot(gs[0, 2]); _draw_one(ax3, fn["placemap"], snap, static)
+    # ImageGraph (enrollment frame0 image + nodes; edges as stored)
+    axg = fig.add_subplot(gs[0, 3])
+    try:
+        im0 = static["frame0_image"]
+        axg.imshow(im0)
+        xy = static["graph_xy"]
+        if len(xy):
+            lens = static["graph_lens"]
+            uniq = sorted(set(lens))
+            cmap = plt.get_cmap("tab10")
+            for li, ln in enumerate(uniq[:12]):
+                m = np.array([x == ln for x in lens])
+                if m.any():
+                    axg.scatter(xy[m, 0], xy[m, 1], s=4, alpha=0.8,
+                                color=cmap(li % 10), label=f"{ln}x{int(m.sum())}",
+                                zorder=4)
+            h0, w0 = im0.shape[:2]
+            axg.set_xlim(0, w0); axg.set_ylim(h0, 0); axg.set_aspect("equal")
+            axg.set_xticks([]); axg.set_yticks([])
+            for sp in axg.spines.values():
+                sp.set_color("#444444")
+            axg.legend(fontsize=7, loc="lower left", facecolor="#000000",
+                       labelcolor="#dddddd", framealpha=0.75)
+        axg.set_title(f"2b · ImageGraph @ enrollment\n"
+                      f"edges={len(static['graph_edges'])} nodes={static['graph_n_nodes']} "
+                      f"anchors={len(xy)}", color="#e8e8e8", fontsize=10, loc="left")
+        _text_box(axg, 0.02, 0.98,
+                  f"t_jct={len(static['t_junctions'])} vertex={len(static['vertex_junctions'])}\n"
+                  + "\n".join(f"{k}:{sum(v.values())}" for k, v in
+                              list(static["det_counts"].items())[:3]), size=7.5)
+    except Exception:
+        axg.text(0.5, 0.5, "graph panel error\n" + traceback.format_exc()[-400:],
+                 transform=axg.transAxes, color="#ff8888", ha="center",
+                 fontsize=7, family="monospace")
+    # Row 2: lenses with dedicated title strip
+    from matplotlib.gridspec import GridSpecFromSubplotSpec
+    lens_outer = GridSpecFromSubplotSpec(2, 1, gs[1, 0:4],
+                                         height_ratios=[0.55, 3.2], hspace=0.05)
+    axt = fig.add_subplot(lens_outer[0, 0]); axt.axis("off")
+    axt.text(0.0, 0.95, "2 · Front-end lenses — DenseField.maps @ enrollment view0 "
+                        "(6x2 thumbs, aspect-squeezed; tracked rebuilds: zero-Gabor, dense empty)",
+             transform=axt.transAxes, color="#e8e8e8", fontsize=11, va="top")
+    keys = sorted(static["maps"].keys())
+    if keys:
+        n = len(keys); ncol = 6; nrow = int(np.ceil(n / ncol))
+        inner = GridSpecFromSubplotSpec(nrow, ncol, lens_outer[1, 0],
+                                        hspace=0.85, wspace=0.3)
+        for i, k in enumerate(keys):
+            a = np.asarray(static["maps"][k], float)
+            m_ax = fig.add_subplot(inner[i // ncol, i % ncol])
+            if a.dtype == bool:
+                m_ax.imshow(a, cmap="gray", vmin=0, vmax=1, aspect="auto")
+            else:
+                lo, hi = np.nanpercentile(a, [2, 98])
+                im = m_ax.imshow(np.clip(a, lo, hi), cmap=_lens_cmap(k),
+                                 aspect="auto")
+                try:
+                    fig.colorbar(im, ax=m_ax, fraction=0.045, pad=0.02)
+                except Exception:
+                    pass
+            m_ax.set_title(f"{k} {a.shape} [{np.nanmin(a):.2g},{np.nanmax(a):.2g}]",
+                           fontsize=7.5, color="#cccccc")
+            m_ax.set_xticks([]); m_ax.set_yticks([])
+        for i in range(n, nrow * ncol):
+            ax_ = fig.add_subplot(inner[i // ncol, i % ncol]); ax_.axis("off")
+    else:
+        fig.text(0.05, 0.62, "DenseField.maps EMPTY (inspected dynamically)",
+                 color="#ff8888", fontsize=12)
+    # Row 3: four channels
+    for ci, name in enumerate(("boundary", "colour", "surface", "structure")):
+        axx = fig.add_subplot(gs[2, ci]); _draw_one(axx, fn[name], snap, static)
+    # Row 4: motion | rigidity | text(wide)
+    ax8 = fig.add_subplot(gs[3, 0]); _draw_one(ax8, fn["motion"], snap, static)
+    ax9 = fig.add_subplot(gs[3, 1]); _draw_one(ax9, fn["rigidity"], snap, static)
+    ax10 = fig.add_subplot(gs[3, 2:4]); _draw_one(ax10, fn["text"], snap, static)
+    fig.savefig(out_path, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+
+def render_compare(snap, out_path, tag=""):
+    fig, axes = plt.subplots(1, 2, figsize=(11, 9.8), dpi=150)
+    fig.patch.set_facecolor("#0d0d0d")
+    fig.subplots_adjust(left=0.03, right=0.98, top=0.88, bottom=0.04, wspace=0.08)
+    ax = axes[0]
+    ax.imshow(snap["image"])
+    h, w = snap["shape"]
+    ax.set_xlim(0, w); ax.set_ylim(h, 0); ax.set_aspect("equal")
+    ax.set_xticks([]); ax.set_yticks([])
+    ax.set_title("REAL FRAME (photo)", color="#ffffff", fontsize=13, pad=10)
+    ax2 = axes[1]
+    _draw_pure_memory(ax2, snap)
+    ax2.set_xlim(0, w); ax2.set_ylim(h, 0); ax2.set_aspect("equal")
+    ax2.set_xticks([]); ax2.set_yticks([])
+    ego = (snap.get("ego") or {}).get("regime", "?")
+    ax2.set_title(f"PURE MEMORY (no photo) · ego={ego}",
+                  color="#ffffff", fontsize=13, pad=10)
+    for a in axes:
+        for sp in a.spines.values():
+            sp.set_color("#444444")
+    fig.suptitle(f"{tag} t={snap['t']}: real world  vs  Percept6 world",
+                 color="#ffffff", fontsize=14, y=0.97)
+    fig.savefig(out_path, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+
+def render_compact_frame(fig, axes, snap, static, tag):
+    """1x4 portrait row: Real+L0 | Pure | Motion | Rigidity (+ bottom text strip)."""
+    for ax in axes:
+        ax.clear()
+    short = ["real + L0 tracks/ego", "PURE MEMORY (no photo)",
+             "motion / common-fate / ordinal", "rigidity2d / belief"]
+    for ax, fn, ttl in zip(axes, (p_real_l0, p_pure, p_motion, p_rigidity),
+                           short):
+        _draw_one(ax, fn, snap, static)
+        ax.set_title(ttl, color="#e8e8e8", fontsize=11, loc="left", pad=8)
+    ego = (snap.get("ego") or {}).get("regime", "?")
+    bel = snap.get("belief") or {}
+    fig.suptitle(f"{tag} t={snap['t']}  ego={ego}  "
+                 f"fused={len(snap.get('ordinal_pairs') or ())}  "
+                 f"split={(snap.get('rigidity') or {}).get('split_ready')}  "
+                 f"belief={bel.get('active')}@{bel.get('confidence',0):.2f}",
+                 color="#ffffff", fontsize=13, y=0.985)
+    strip = "  ·  ".join(_abstain_lines(snap)[:5])
+    old = getattr(fig, "_xray_strip", None)
+    if old is not None:
+        try:
+            old.remove()
+        except Exception:
+            pass
+    fig._xray_strip = fig.text(0.01, 0.015, strip[:230], fontsize=8,
+                               color="#cccccc", family="monospace",
+                               va="bottom")
+    fig.canvas.draw()
+    buf = np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy()
+    return buf
+
+
+
+# ------------------------------------------------------------- Z4 metrics
+def compute_metrics(snap):
+    """Unsupervised per-frame diagnostics (no GT): place concentration,
+    belief bbox area, cf component sizes/spans, ordinal edge lengths."""
+    h, w = snap["shape"]
+    diag = float(np.hypot(w, h))
+    pm = snap.get("pm")
+    out = {"t": snap["t"], "n_places": 0, "place_fg_frac": None,
+           "place_in_bbox_frac": None, "anchor_spread_frac": None,
+           "fw_mean_in": None, "fw_mean_out": None, "fw_mass_share_in": None,
+           "belief_bbox_area_frac": None,
+           "cf_n_components": 0, "cf_component_median_size": None,
+           "cf_component_max_span_frac": None, "cf_small_components": 0,
+           "ordinal_median_len_frac": None, "ordinal_n": 0,
+           "ref2d_n": len((snap.get("ref2d") or {}).get("tids", ()))}
+    if pm:
+        xy = pm["anchors"]; fw = np.asarray(pm["fw"], float)
+        out["n_places"] = int(len(xy))
+        if len(xy) >= 4:
+            _axy = np.asarray(xy, float).reshape(-1, 2)
+            _amed = np.median(_axy, axis=0)
+            _ar = np.linalg.norm(_axy - _amed, axis=1)
+            out["anchor_spread_frac"] = float(
+                np.percentile(_ar, 90) / diag)
+        fg_idx = None
+        for c in snap.get("cues") or ():
+            if c["source"] == "common_fate" and len(c.get("pw_idx", ())):
+                fg_idx = np.array([i for i, ww in zip(c["pw_idx"], c["pw_w"])
+                                   if ww >= 0.5], int)
+                break
+        if fg_idx is None or len(fg_idx) == 0:
+            out["place_fg_frac"] = 0.0
+        else:
+            m = np.zeros(len(xy), bool); m[fg_idx] = True
+            out["place_fg_frac"] = float(m.mean())
+            out["fw_mean_in"] = float(fw[m].mean()) if m.any() else None
+            out["fw_mean_out"] = float(fw[~m].mean()) if (~m).any() else None
+            tot = float(fw.sum())
+            out["fw_mass_share_in"] = float(fw[m].sum() / tot) if tot > 0 else None
+    bel = snap.get("belief") or {}
+    if bel.get("bbox"):
+        x0, y0, x1, y1 = bel["bbox"]
+        out["belief_bbox_area_frac"] = float(
+            max(x1 - x0, 0) * max(y1 - y0, 0) / float(w * h))
+        if pm is not None:
+            _xy = np.asarray(pm["anchors"], float).reshape(-1, 2)
+            if len(_xy):
+                _in = ((_xy[:, 0] >= x0) & (_xy[:, 0] <= x1)
+                       & (_xy[:, 1] >= y0) & (_xy[:, 1] <= y1))
+                out["place_in_bbox_frac"] = float(_in.mean())
+    sc = snap.get("scene")
+    if sc and sc.get("components"):
+        sizes = [len(c["idx"]) for c in sc["components"]]
+        out["cf_n_components"] = int(len(sizes))
+        out["cf_component_median_size"] = float(np.median(sizes))
+        out["cf_small_components"] = int(sum(1 for v in sizes if v <= 3))
+        spans = []
+        for c in sc["components"]:
+            b = c["bounds"]
+            spans.append(float(np.hypot(b[2] - b[0], b[3] - b[1])) / diag)
+        out["cf_component_max_span_frac"] = float(max(spans)) if spans else None
+    idx_of = snap.get("idx_of") or {}
+    pairs = snap.get("ordinal_pairs") or ()
+    out["ordinal_n"] = int(len(pairs))
+    if pm and pairs:
+        xy = pm["anchors"]
+        lens = [float(np.linalg.norm(xy[idx_of[a]] - xy[idx_of[b]])) / diag
+                for a, b in pairs if a in idx_of and b in idx_of]
+        if lens:
+            out["ordinal_median_len_frac"] = float(np.median(lens))
+    return out
+
+
+def aggregate_metrics(rows):
+    def med(key):
+        vals = [r[key] for r in rows if r.get(key) is not None]
+        return float(np.median(vals)) if vals else None
+    def mx(key):
+        vals = [r[key] for r in rows if r.get(key) is not None]
+        return float(max(vals)) if vals else None
+    act = [r for r in rows if (r.get("belief_bbox_area_frac") or 0) > 0]
+    return {"frames": len(rows),
+            "place_fg_frac_med": med("place_fg_frac"),
+            "place_in_bbox_frac_med": med("place_in_bbox_frac"),
+            "anchor_spread_frac_med": med("anchor_spread_frac"),
+            "fw_mean_in_med": med("fw_mean_in"),
+            "fw_mean_out_med": med("fw_mean_out"),
+            "fw_mass_share_in_med": med("fw_mass_share_in"),
+            "belief_bbox_area_frac_med_active": med(
+                "belief_bbox_area_frac") if act else None,
+            "belief_bbox_area_frac_max_active": mx(
+                "belief_bbox_area_frac") if act else None,
+            "belief_active_frames": len(act),
+            "cf_component_median_size_med": med("cf_component_median_size"),
+            "cf_component_max_span_frac_med": med("cf_component_max_span_frac"),
+            "cf_small_components_med": med("cf_small_components"),
+            "ordinal_median_len_frac_med": med("ordinal_median_len_frac"),
+            "ordinal_median_len_frac_max": mx("ordinal_median_len_frac")}
+
+# -------------------------------------------------------------- selection
+def _cf_cue(snap):
+    for c in snap.get("cues") or ():
+        if c["source"] == "common_fate":
+            return c
+    return None
+
+
+def _cf_score(snap):
+    c = _cf_cue(snap)
+    if c is None:
+        return (0, 0.0, 0)
+    return (1 if c["observable"] else 0, c["confidence"],
+            int((c["pw_w"] > 0.5).sum()) if len(c["pw_w"]) else 0)
+
+
+def _fused_score(snap):
+    return (len(snap.get("ordinal_pairs") or ()),
+            float(sum(v for _a, _b, v in snap.get("ordinal_conf") or ())))
+
+
+def select_keys(snaps):
+    keys = {}
+    ok = [s for s in snaps if not s.get("crash")]
+    # first tracked
+    for s in ok:
+        if s["tracked"]:
+            keys["first_tracked"] = (s["t"], f"first tracked_map frame (places="
+                                     f"{len((s.get('pm') or {}).get('anchors', []))})")
+            break
+    # peak common fate
+    if ok:
+        best = max(ok, key=lambda s: (_cf_score(s), -s["t"]))
+        keys["peak_common_fate"] = (best["t"],
+                                    f"cf observable={_cf_cue(best)['observable'] if _cf_cue(best) else '?'} "
+                                    f"conf={_cf_score(best)[1]:.3f} strong_weights={_cf_score(best)[2]}")
+    # split_ready (first)
+    for s in ok:
+        if (s.get("rigidity") or {}).get("split_ready"):
+            keys["split_ready"] = (s["t"], "first split_ready frame")
+            break
+    # peak fused
+    if ok:
+        best = max(ok, key=lambda s: (_fused_score(s), -s["t"]))
+        keys["peak_fused_ordinal"] = (best["t"], f"fused pairs={_fused_score(best)[0]} "
+                                                 f"conf_sum={_fused_score(best)[1]:.2f}")
+    # belief transition: first active->inactive, else first active, else max conf
+    prev = False
+    chosen = None
+    for s in ok:
+        act = bool((s.get("belief") or {}).get("active"))
+        if prev and not act:
+            chosen = (s["t"], "first active->inactive decay transition")
+            break
+        prev = act
+    if chosen is None:
+        for s in ok:
+            if (s.get("belief") or {}).get("active"):
+                chosen = (s["t"], "first belief-active frame (no decay transition in run)")
+                break
+    if chosen is None and ok:
+        best = max(ok, key=lambda s: ((s.get("belief") or {}).get("confidence", 0), -s["t"]))
+        chosen = (best["t"], "belief never active; max-confidence frame (fallback)")
+    if chosen:
+        keys["belief_transition"] = chosen
+    # UNOBSERVABLE ego (prefer with PlaceMap, most places)
+    unobs = [s for s in ok if (s.get("ego") or {}).get("regime") == "UNOBSERVABLE"]
+    if unobs:
+        withpm = [s for s in unobs if s.get("pm")]
+        pool = withpm or unobs
+        best = max(pool, key=lambda s: (len((s.get("pm") or {}).get("anchors", [])), -s["t"]))
+        keys["ego_unobservable"] = (best["t"],
+                                    f"UNOBSERVABLE ({(best.get('ego') or {}).get('abstain')}), "
+                                    f"places={len((best.get('pm') or {}).get('anchors', []))}")
+    return keys
+
+
+def choose_window(snaps, W, forced_start=None):
+    ok_idx = [i for i, s in enumerate(snaps) if not s.get("crash")]
+    if not ok_idx:
+        return (0, 0)
+    if forced_start is not None:
+        start = int(np.clip(forced_start, 0, max(len(snaps) - 1, 0)))
+        return (start, min(len(snaps), start + max(W, 1)))
+    def act(s):
+        return (10.0 * bool((s.get("rigidity") or {}).get("split_ready"))
+                + 2.0 * _cf_score(s)[0] + 0.3 * len(s.get("ordinal_pairs") or ())
+                + 1.0 * bool((s.get("belief") or {}).get("active")))
+    scores = np.array([act(s) for s in snaps])
+    W = max(1, min(W, len(snaps)))
+    csum = np.concatenate([[0], np.cumsum(scores)])
+    sums = csum[W:] - csum[:-W] if len(snaps) >= W else np.array([0.0])
+    best_i = int(np.argmax(sums)) if len(sums) else 0
+    return (best_i, best_i + W)
+
+
+# ------------------------------------------------------------------- main
+def load_video(path, width, max_frames, stride):
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise SystemExit(f"cannot open video: {path}")
+    frames, idx, total = [], 0, 0
+    while True:
+        ok, fr = cap.read()
+        if not ok:
+            break
+        total += 1
+        if idx % stride == 0:
+            fr = cv2.cvtColor(fr, cv2.COLOR_BGR2RGB)
+            h, w = fr.shape[:2]
+            nh = max(1, round(h * width / w))
+            frames.append(cv2.resize(fr, (width, nh),
+                                     interpolation=cv2.INTER_AREA))
+            if max_frames and len(frames) >= max_frames:
+                break
+        idx += 1
+    cap.release()
+    return frames, total
+
+
+def write_video(frames_rgb, out_path, fps):
+    """Try mp4v; validate by reopening; GIF fallback via PIL. Returns (path, kind)."""
+    out_path = Path(out_path)
+    if out_path.suffix.lower() == ".gif":
+        gif_path = out_path
+    else:
+        gif_path = out_path.with_suffix(".gif")
+        h, w = frames_rgb[0].shape[:2]
+        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+        vw = cv2.VideoWriter(str(out_path), fourcc, fps, (w, h))
+        ok_write = vw.isOpened()
+        if ok_write:
+            for f in frames_rgb:
+                vw.write(cv2.cvtColor(f, cv2.COLOR_RGB2BGR))
+        vw.release()
+        if ok_write and out_path.exists() and out_path.stat().st_size > 10000:
+            cap = cv2.VideoCapture(str(out_path))
+            n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)); cap.release()
+            if n >= max(1, len(frames_rgb) // 2):
+                if out_path.stat().st_size <= 8_000_000:
+                    return str(out_path), "mp4"
+                small = [cv2.resize(f, (int(f.shape[1] * 0.75),
+                                        int(f.shape[0] * 0.75)),
+                                    interpolation=cv2.INTER_AREA)
+                         for f in frames_rgb]
+                vw2 = cv2.VideoWriter(str(out_path), fourcc, fps,
+                                      (small[0].shape[1], small[0].shape[0]))
+                if vw2.isOpened():
+                    for f in small:
+                        vw2.write(cv2.cvtColor(f, cv2.COLOR_RGB2BGR))
+                vw2.release()
+                return str(out_path), "mp4-downscaled-75pct"
+    # GIF fallback (downscaled, <=800px wide)
+    pil = []
+    for f in frames_rgb:
+        im = Image.fromarray(f)
+        if im.width > 800:
+            im = im.resize((800, round(im.height * 800 / im.width)))
+        pil.append(im)
+    if pil:
+        pil[0].save(str(gif_path), save_all=True, append_images=pil[1:],
+                    duration=int(1000 / max(fps, 1)), loop=0)
+        return str(gif_path), "gif"
+    return str(gif_path), "gif-empty"
+
+
+def regen_index(out_dir):
+    out_dir = Path(out_dir)
+    files = sorted(p.name for p in out_dir.iterdir()
+                   if p.suffix.lower() in (".png", ".mp4", ".gif", ".json", ".md"))
+    def sz(n):
+        b = (out_dir / n).stat().st_size
+        return f"{b/1024:.0f} KB" if b < 1024 * 1024 else f"{b/1024/1024:.1f} MB"
+    rows = "\n".join(
+        f'<div class="f"><a href="{n}">{n}</a> <span>{sz(n)}</span></div>'
+        for n in files if not n.endswith("compare.png") or True)
+    html = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
+<title>Percept6 Memory X-Ray</title><style>
+body{{background:#111;color:#ddd;font-family:system-ui,sans-serif;margin:24px}}
+a{{color:#7dd3fc}} .f{{margin:4px 0}} span{{color:#888;font-size:.85em}}
+video{{max-width:100%;border:1px solid #444}} .v{{margin:16px 0}}
+</style></head><body><h1>Percept6 — Memory X-Ray gallery</h1>
+<p>Read-only inspector renders. Full X-ray PNGs show all panels; <b>*_compare_*.png</b>
+is Real Frame | Pure Memory (no photo). Videos are animated compact X-rays.</p>
+{rows}
+<h2>Regenerate</h2><pre>.venv/bin/python scripts/inspect_memory.py --video cat1.mov --stride 2 --width 128 --out-dir docs/verification/xray
+.venv/bin/python scripts/inspect_memory.py --video cat5.mov --stride 2 --width 128 --out-dir docs/verification/xray</pre>
+</body></html>"""
+    (out_dir / "index.html").write_text(html)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--video", required=True)
+    ap.add_argument("--stride", type=int, default=2)
+    ap.add_argument("--width", type=int, default=128)
+    ap.add_argument("--max-frames", type=int, default=0)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--out-dir", default="docs/verification/xray")
+    ap.add_argument("--mp4", default=None,
+                    help="MP4/GIF output path (default: <out-dir>/<tag>_xray.mp4)")
+    ap.add_argument("--mp4-frames", type=int, default=75,
+                    help="contiguous strided frames in the animated window (0=skip)")
+    ap.add_argument("--window-start", type=int, default=None,
+                    help="force animation window start (strided frame index)")
+    ap.add_argument("--fps", type=float, default=8)
+    ap.add_argument("--key-frames", dest="key_frames", action="store_true",
+                    default=True, help="render 6 key-frame X-rays (default)")
+    ap.add_argument("--no-key-frames", dest="key_frames", action="store_false")
+    ap.add_argument("--enable-z4", action="store_true",
+                    help="enable Build-Z4 opt-in runner fixes (cf smoothing, "
+                         "robust belief bbox, local ordinal edges, ref2d "
+                         "population, motion-gated places)")
+    ap.add_argument("--enable-z5", action="store_true",
+                    help="enable Build-Z5 fixes on top of Z4 (implies --enable-z4): "
+                         "pinned support, object-region persistence, additive "
+                         "boundary cues, typed STRUCTURE, local COLOUR steps, "
+                         "coverage-fill place pool")
+    ap.add_argument("--only-frame", type=int, default=None,
+                    help="render only this strided frame index as key 'only_frame'")
+    args = ap.parse_args()
+
+    tag = Path(args.video).stem
+    out_dir = Path(args.out_dir); out_dir.mkdir(parents=True, exist_ok=True)
+    frames, total_read = load_video(args.video, args.width,
+                                    args.max_frames, args.stride)
+    if not frames:
+        raise SystemExit(f"no frames decoded from {args.video}")
+    print(f"[{tag}] decoded {len(frames)} strided frames (file total {total_read})",
+          flush=True)
+    tmp_root = tempfile.mkdtemp(prefix="xray_")
+    _z5_enroll = {}  # [Commit G2/F29] coverage_fill kwarg removed (sole path)
+    stored, view0 = PEV.enroll(frames, tag, tmp_root, **_z5_enroll)
+    static = _extract_static(view0)
+    print(f"[{tag}] dense maps: {sorted(static['maps'])}; graph nodes="
+          f"{static['graph_n_nodes']} edges={len(static['graph_edges'])}", flush=True)
+    # exact closed_loop_on setup (ex-pc_eval_cues_video.py)
+    z4_kw = {}
+    if args.enable_z4 or args.enable_z5:
+        z4_kw = dict()
+    # [Part 4] enable_z5_fixes removed: Z5 bundle is unconditional.
+    runner = Stage1Runner(
+        [stored], llr_profile=PEV.harness_profile(),
+        enable_ego_gate=True, enable_rigidity_2d=True,
+        allow_ordinal_depth_edges=True, enable_top_down_feedback=True,
+        **z4_kw)
+    evidence2d = Evidence(runner._score)
+    runner.controller.ports.accumulate_2d = evidence2d
+    tracker = PEV.LKTracks()
+    tracker.seed_from_graph(view0.graph.subgraph.anchor_of_node)
+    grays = [PEV._track_gray(f) for f in frames]
+    tracks_by_t = [None] * len(frames)
+    for t in range(1, len(frames)):
+        tracks_by_t[t] = tracker.step(grays[t - 1], grays[t])
+
+    snaps, crashes = [], 0
+    t0 = time.time()
+    for t, fr in enumerate(frames):
+        if t == 0:
+            ids, prev_xy = [], np.zeros((0, 2))
+            cur_xy = np.zeros((0, 2)); bg_mask = np.zeros(0, bool)
+            fg_ids = []; split_mode = "init"
+        else:
+            ids, prev_xy, cur_xy, ages = tracks_by_t[t]
+            wh = (fr.shape[1], fr.shape[0])
+            _bt, _bstd = PEV._border_textured(grays[t])
+            if len(ids):
+                bg_mask, split_mode = PEV.split_bg_fg(
+                    prev_xy, cur_xy, ages, wh, bg_disp_px=1.0,
+                    seed=args.seed + t, border_textured=_bt,
+                    return_mode=True)
+                # split_bg_fg may return bare mask if return_mode unsupported
+                if isinstance(bg_mask, np.ndarray) and isinstance(split_mode, np.ndarray):
+                    split_mode = ""
+            else:
+                bg_mask = np.zeros(0, bool); split_mode = "empty"
+            fg_ids = [i for i, b in zip(ids, bg_mask) if not b]
+            if isinstance(split_mode, str) and split_mode.startswith("abstain"): fg_ids = []  # [Z9.5 Bug A] abstain: honest unobservable ego, never fg = ~bg
+        try:
+            runner.step_frame(
+                image=fr, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg_mask,
+                tracked_ids=fg_ids, bg_tracked_ids=list(ids),
+                view_id=f"tracked:{t}", object_id=tag,
+                depths=None, prev_graph=view0.graph if t == 0 else None,
+                fg_mask=None, R_cam_part=None, c_cam=None, ref_dist=None,
+                part_id="part")
+        except Exception as e:
+            crashes += 1
+            snap = {"t": t, "image": np.asarray(fr).copy(),
+                    "shape": (int(fr.shape[0]), int(fr.shape[1])),
+                    "ids": [], "prev": np.zeros((0, 2)),
+                    "cur": np.zeros((0, 2)), "bg": np.zeros(0, bool),
+                    "split_mode": str(split_mode),
+                    "crash": f"{type(e).__name__}: {e}", "tracked": False,
+                    "frame_log": {}, "ego": None, "pm": None, "geoms": {},
+                    "idx_of": {}, "cues": [], "scene": None}
+            snaps.append(snap)
+            continue
+        snaps.append(_extract_snap(runner, evidence2d, t, fr, ids,
+                                   prev_xy, cur_xy, bg_mask, split_mode))
+        if (t + 1) % 50 == 0 or t == len(frames) - 1:
+            print(f"[{tag}] t={t} elapsed={time.time()-t0:.0f}s "
+                  f"crashes={crashes}", flush=True)
+
+    by_t = {s["t"]: s for s in snaps}
+    keys = select_keys(snaps)
+    if args.only_frame is not None:
+        keys = {"only_frame": (int(args.only_frame), "explicit --only-frame")}
+    manifest = []
+    if args.key_frames:
+        for label, (t, why) in keys.items():
+            snap = by_t.get(t)
+            if snap is None:
+                continue
+            full = out_dir / f"{tag}_xray_{label}_t{t:04d}.png"
+            comp = out_dir / f"{tag}_compare_{label}_t{t:04d}.png"
+            render_full(snap, static, f"{tag} t={t}", str(full))
+            render_compare(snap, str(comp), tag=tag)
+            manifest += [full.name, comp.name]
+            print(f"[{tag}] key {label} t={t}: {why}", flush=True)
+    video_path = None
+    win = None
+    if args.mp4_frames and args.mp4_frames > 0:
+        win = choose_window(snaps, args.mp4_frames, args.window_start)
+        wsnaps = [s for s in snaps[win[0]:win[1]] if not s.get("crash")] \
+            or snaps[win[0]:win[1]]
+        fig, axes = plt.subplots(1, 4, figsize=(17, 8.2), dpi=100)
+        fig.patch.set_facecolor("#0d0d0d")
+        fig.subplots_adjust(left=0.008, right=0.995, top=0.90, bottom=0.13,
+                            wspace=0.04)
+        frames_rgb = []
+        for s in wsnaps:
+            frames_rgb.append(render_compact_frame(fig, axes, s,
+                                                   static, tag))
+        plt.close(fig)
+        mp4_out = Path(args.mp4) if args.mp4 else out_dir / f"{tag}_xray.mp4"
+        video_path, kind = write_video(frames_rgb, str(mp4_out), args.fps)
+        print(f"[{tag}] animation window t={win[0]}..{win[1]-1} "
+              f"({len(wsnaps)} frames) -> {video_path} ({kind})", flush=True)
+
+    metric_rows = [compute_metrics(s) for s in snaps]
+    metrics_agg = aggregate_metrics(metric_rows)
+    stats = {
+        "z4_enabled": bool(args.enable_z4 or args.enable_z5),
+        "z5_enabled": bool(args.enable_z5),
+        "z4_metrics_agg": metrics_agg,
+        "z4_metrics_per_frame": metric_rows,
+        "runner_counters": {
+            "ref2d_refreshes": int(getattr(runner, "ref2d_refreshes", 0)),
+            "ref2d_grace_hits": int(getattr(runner, "ref2d_grace_hits", 0)),
+            "top_down_decay_events": int(getattr(
+                runner, "top_down_decay_events", 0)),
+            "stage3_2d_matches": int(sum(
+                1 for e in getattr(runner, "stage3_log", [])
+                if isinstance(e, dict) and e.get("kind") == "stage3_2d")),
+            "split_ready_frames": int(sum(
+                1 for r in snaps
+                if (r.get("rigidity") or {}).get("split_ready"))),
+        },
+        "video": str(args.video), "tag": tag, "stride": args.stride,
+        "width": args.width, "frames_processed": len(frames),
+        "frames_in_file_read": int(total_read),
+        "seconds_run": round(time.time() - t0, 1), "crashes": crashes,
+        "contract": "depths=None R_cam_part=None c_cam=None fg_mask=None; "
+                    "closed_loop_on (ego gate + rigidity2d + ordinal edges "
+                    "+ top-down + separate accumulate_2d)",
+        "dense_map_keys": sorted(static["maps"].keys()),
+        "dense_map_shapes": {k: list(np.asarray(v).shape)
+                             for k, v in static["maps"].items()},
+        "graph": {"n_nodes": static["graph_n_nodes"],
+                  "n_anchors": len(static["graph_xy"]),
+                  "n_edges": len(static["graph_edges"]),
+                  "n_positions": static["graph_n_positions"]},
+        "keys": {k: {"t": int(v[0]), "why": v[1]} for k, v in keys.items()},
+        "animation_window": (None if win is None else
+                             {"start": int(win[0]), "end_exclusive": int(win[1]),
+                              "path": video_path}),
+        "per_frame": [
+            {"t": s["t"], "tracked": bool(s.get("tracked")),
+             "ego": (s.get("ego") or {}).get("regime"),
+             "ego_reason": (s.get("ego") or {}).get("abstain"),
+             "n_places": len((s.get("pm") or {}).get("anchors", [])),
+             "cf_observable": (_cf_cue(s) or {}).get("observable"),
+             "cf_reason": (_cf_cue(s) or {}).get("abstain"),
+             "fused": len(s.get("ordinal_pairs") or ()),
+             "rigidity": (s.get("rigidity") or {}).get("verdict"),
+             "split_ready": (s.get("rigidity") or {}).get("split_ready"),
+             "belief_active": (s.get("belief") or {}).get("active"),
+             "belief_conf": (s.get("belief") or {}).get("confidence"),
+             "crash": s.get("crash")}
+            for s in snaps],
+        "files": manifest + ([Path(video_path).name] if video_path else []),
+    }
+    stats_path = out_dir / f"{tag}_xray_stats.json"
+    stats_path.write_text(json.dumps(stats, indent=1, default=str))
+    regen_index(out_dir)
+    print(f"[{tag}] Z4 metrics agg: {json.dumps(metrics_agg, default=str)}",
+          flush=True)
+    print(json.dumps({"tag": tag, "frames": len(frames), "crashes": crashes,
+                      "keys": {k: int(v[0]) for k, v in keys.items()},
+                      "animation": video_path, "window": win,
+                      "stats": str(stats_path)}, default=str), flush=True)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()
+
+```
+
+### `scripts/make_iou_masks.py:1-57`
+
+```python
+"""[Build Z9 Part 1] RETRACED cat figure masks (committed generator).
+All 20 polygons redrawn against RGB frames (previous Z8a.1
+polygons chopped dorsal backs / included perch-post-rug spikes
+and missed heads; see docs/verification/xray_z9/findings.md).
+Z8a.1 hand-drawn cat figure masks (committed generator).
+
+Polygon vertices (native 128-wide trace coordinates) were read off
+gridded frame tiles and refined against overlay renders (3 rounds).
+cat1/cat5 masks are the TUNING set; cat3/white are REPORT-ONLY
+(never used for thresholds).  Regenerate with: python
+scripts/make_iou_masks.py  ->  docs/verification/iou_masks/<tag>/tNNNN.png
+"""
+import os
+
+import cv2
+import numpy as np
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO = os.path.dirname(_HERE)
+OUTROOT = os.path.join(_REPO, "docs", "verification", "iou_masks")
+
+POLYS = {
+('cat1',26): [(58,42),(46,37),(34,37),(24,35),(17,33),(11,44),(8,56),(7,72),(5,88),(5,100),(5,105),(8,116),(16,123),(22,116),(32,118),(36,126),(31,136),(26,145),(16,148),(11,136),(15,122),(24,117),(38,116),(56,115),(76,113),(96,110),(112,101),(121,88),(124,72),(120,43),(108,30),(92,22),(74,25),(63,29)],
+('cat1',40): [(56,40),(44,35),(32,35),(22,33),(16,31),(10,42),(7,54),(6,70),(4,86),(4,98),(5,103),(10,114),(15,121),(21,114),(31,116),(35,124),(30,134),(24,143),(14,146),(10,134),(14,120),(23,115),(37,114),(55,113),(75,111),(95,108),(111,99),(120,86),(123,70),(119,41),(107,28),(91,20),(73,23),(62,27)],
+('cat1',48): [(66,39),(56,48),(45,47),(34,48),(24,53),(14,62),(3,66),(10,74),(6,86),(5,98),(5,104),(9,116),(17,122),(23,114),(33,121),(40,129),(36,137),(29,141),(18,143),(20,157),(31,160),(37,149),(42,135),(47,129),(62,129),(82,131),(102,128),(117,120),(124,106),(127,88),(126,66),(117,38),(104,28),(90,24),(76,26)],
+('cat1',52): [(66,37),(55,46),(43,45),(32,47),(22,52),(12,61),(2,63),(9,71),(5,83),(4,95),(5,102),(8,115),(16,121),(22,113),(32,120),(38,129),(33,138),(38,142),(34,155),(27,163),(19,156),(21,142),(29,134),(39,129),(54,128),(72,129),(92,130),(109,126),(120,116),(126,100),(127,80),(124,47),(113,34),(99,26),(84,24),(73,31)],
+('cat1',53): [(63,35),(52,44),(41,43),(30,45),(20,51),(10,61),(4,65),(10,73),(6,85),(5,97),(5,102),(8,114),(16,120),(22,112),(32,119),(37,128),(33,136),(27,142),(16,143),(21,154),(27,156),(32,147),(38,134),(48,125),(66,124),(86,126),(105,122),(118,112),(124,96),(127,76),(123,44),(111,31),(97,23),(81,23),(70,31)],
+('cat1',54): [(63,35),(52,44),(41,43),(30,45),(20,50),(10,60),(4,64),(10,72),(6,84),(5,96),(5,101),(8,113),(16,119),(22,111),(32,118),(37,127),(33,135),(28,141),(20,142),(23,154),(29,157),(34,148),(39,135),(49,126),(67,125),(87,127),(105,123),(117,113),(123,97),(127,78),(124,45),(112,31),(98,23),(82,23),(71,30)],
+('cat1',56): [(63,33),(52,42),(41,41),(30,43),(20,49),(11,58),(8,62),(14,68),(9,80),(7,92),(5,102),(5,107),(9,118),(17,124),(23,116),(33,123),(38,132),(33,140),(27,145),(19,151),(23,158),(30,155),(35,143),(40,134),(50,127),(68,126),(87,128),(104,124),(117,114),(123,98),(126,78),(121,44),(109,29),(95,21),(80,19),(69,27)],
+('cat1',58): [(63,35),(52,44),(41,43),(30,45),(20,51),(12,59),(9,62),(16,68),(10,80),(8,93),(8,99),(6,109),(9,121),(17,127),(24,119),(34,126),(39,135),(34,144),(28,149),(21,155),(24,163),(31,160),(36,148),(41,138),(51,133),(69,133),(88,134),(105,130),(118,120),(124,104),(126,84),(121,50),(109,35),(95,27),(80,26),(69,33)],
+('cat3',50): [(122,48),(119,68),(110,90),(114,106),(127,120),(118,142),(98,150),(76,160),(58,170),(52,188),(48,208),(38,214),(31,204),(35,184),(28,174),(14,184),(0,192),(0,168),(8,152),(24,142),(40,132),(58,120),(76,110),(92,104),(97,94),(101,78),(108,60),(117,51)],
+('cat3',100): [(8,132),(24,128),(48,124),(72,120),(96,116),(108,114),(114,102),(122,100),(127,112),(127,132),(118,152),(96,160),(72,164),(52,166),(42,168),(40,182),(32,194),(22,190),(22,172),(16,168),(6,180),(0,164),(2,146)],
+('cat5',51): [(44,30),(58,37),(70,35),(82,38),(92,48),(104,64),(114,84),(121,104),(124,126),(120,148),(106,164),(90,168),(74,166),(56,164),(48,152),(44,132),(43,110),(43,86),(45,64)],
+('cat5',100): [(38,16),(48,4),(62,2),(80,8),(98,18),(110,38),(114,64),(112,92),(116,118),(122,140),(112,158),(92,160),(72,162),(58,160),(44,156),(38,140),(36,116),(38,90),(42,64),(44,44),(36,30),(33,22)],
+('cat5',150): [(112,12),(92,16),(74,24),(60,40),(50,58),(38,84),(30,112),(26,140),(22,168),(24,192),(34,208),(50,200),(54,180),(60,164),(72,158),(92,146),(104,122),(106,100),(100,80),(92,68),(104,62),(114,54),(112,36),(108,22)],
+('cat5',180): [(120,32),(104,36),(84,40),(68,48),(54,64),(40,92),(28,124),(20,156),(10,186),(4,210),(22,222),(40,208),(48,188),(62,176),(80,172),(96,160),(104,138),(106,120),(102,98),(96,82),(110,74),(119,64),(116,48),(114,38)],
+('cat5',210): [(123,38),(100,36),(84,40),(66,44),(50,52),(34,68),(20,92),(10,120),(6,148),(8,172),(4,196),(14,214),(24,198),(30,178),(48,170),(68,168),(88,160),(100,140),(102,122),(98,104),(94,92),(113,88),(125,82),(123,64),(127,50)],
+('cat5',236): [(66,40),(42,52),(30,68),(18,92),(8,118),(6,142),(18,152),(42,150),(72,142),(76,124),(82,134),(98,130),(94,112),(84,100),(96,92),(106,82),(112,64),(108,48),(92,40),(76,38)],
+('cat5',239): [(66,46),(42,58),(30,74),(16,98),(6,122),(6,144),(18,154),(44,152),(72,144),(78,126),(84,136),(100,132),(96,114),(86,102),(98,94),(110,84),(116,66),(110,50),(94,42),(78,42)],
+('cat5',244): [(70,48),(44,58),(32,74),(18,98),(8,124),(6,146),(20,156),(58,154),(76,146),(84,130),(88,138),(102,136),(102,118),(92,106),(102,98),(114,88),(118,70),(112,52),(96,44),(80,44)],
+('white',60): [(24,2),(34,4),(40,16),(42,28),(56,30),(72,32),(84,36),(100,28),(112,34),(120,44),(118,52),(108,58),(96,64),(100,70),(116,78),(112,86),(94,80),(86,72),(84,84),(76,90),(68,86),(70,72),(60,70),(62,72),(64,79),(54,80),(50,74),(46,70),(44,76),(42,83),(33,82),(31,74),(28,62),(26,44),(22,24),(20,10)],
+('white',115): [(0,18),(18,22),(34,28),(52,26),(70,26),(84,28),(84,20),(96,22),(104,20),(112,34),(114,48),(104,58),(92,66),(94,80),(86,88),(74,86),(72,74),(62,72),(56,82),(48,87),(40,86),(32,87),(27,80),(26,62),(30,46),(16,42),(0,40)],
+}
+
+
+def main():
+    for (tag, t), poly in sorted(POLYS.items()):
+        h, w = (96, 128) if tag == "white" else (228, 128)
+        m = np.zeros((h, w), np.uint8)
+        cv2.fillPoly(m, [np.array(poly, np.int32)], 255)
+        d = os.path.join(OUTROOT, tag)
+        os.makedirs(d, exist_ok=True)
+        cv2.imwrite(os.path.join(d, f"t{t:04d}.png"), m)
+        print(tag, t, "mask px", int((m > 0).sum()))
+
+if __name__ == "__main__":
+    main()
+
+```
+
+### `scripts/make_traces_z8b.py:1-124`
+
+```python
+"""Build Z8b trace generator (committed): live runner (honest flags
++ figure gain + Z7g freeze floor/opt-ins via runner defaults) over
+bounded windows.  Identical flags/windows to the Z7g/Z8a-fixed
+captures; additionally stores the production enclosure map per
+figure (Panel 4 renders the stored map) and the full seed_info
+(incl. Z8a.1 #5/#6 seed_points / border_app / par_hard counters
+when the running code records them).
+Saves per-frame figure/verdict/freeze/snapshot captures to pkl.
+Usage: python scripts/make_traces_z8b.py <tag> [<tag> ...]
+Output prefix: $Z8B_TRACE_PREFIX (default /tmp/z8b_trace_)."""
+import sys, os, pickle, tempfile, time, traceback
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO = os.path.dirname(_HERE)
+sys.path.insert(0, _REPO)
+sys.path.insert(0, os.path.join(_REPO, 'scripts'))
+import cv2; cv2.setNumThreads(1)
+import numpy as np
+from inspect_channels import load_frames
+import pc_eval_video as PEV
+from motion_ego_rigidity.accumulate import Evidence
+import orchestrator.runner as R
+
+T = {'t': -1}
+SNAPS = {}
+_orig_try = R.try_snapshot
+def _try_wrap(pm, gated, cfg):
+    snap = _orig_try(pm, gated, cfg)
+    if snap is not None:
+        SNAPS.setdefault(T['t'], []).append(snap)
+    return snap
+R.try_snapshot = _try_wrap
+
+WINDOWS = {'cat1': 59, 'cat5': 245, 'cat3': 101, 'white': 121}
+PATHS = {'cat1': 'cat1.mov', 'cat5': 'cat5.mov', 'cat3': 'cat3.mov',
+         'white': 'zds_32c2f85789855cc883a8483279c75f99.mp4'}
+
+def run(tag):
+    frames = load_frames(PATHS[tag], stride=1, width=128)
+    tmax = min(WINDOWS[tag], len(frames))
+    tmp = tempfile.mkdtemp(prefix=f'z8af_trace_{tag}_')
+    stored, view0 = PEV.enroll(frames, tag, tmp, )
+    from orchestrator.runner import Stage1Runner
+    r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
+                     enable_ego_gate=True, enable_rigidity_2d=True,
+                     allow_ordinal_depth_edges=True,
+                     enable_top_down_feedback=True,
+                     # [Build Z9 Part 0.1] production default: L10
+                     )  # [Part 4] L10 ego exclusion unconditional
+    r.controller.ports.accumulate_2d = Evidence(r._score)
+    tr = PEV.LKTracks(); tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
+    figs, verdicts, freeze_log, places_log = {}, {}, {}, {}
+    SNAPS.clear()
+    crashes = 0; t0 = time.time()
+    for t in range(tmax):
+        T['t'] = t
+        fr = frames[t]
+        if t == 0:
+            prev_xy = cur_xy = np.zeros((0,2)); bg = np.zeros(0, bool); fg = []; ids = []
+        else:
+            ids, prev_xy, cur_xy, ages = tr.step(PEV._track_gray(frames[t-1]), PEV._track_gray(fr))
+            bt, _ = PEV._border_textured(PEV._track_gray(fr))
+            if len(ids):
+                bg, _m = PEV.split_bg_fg(prev_xy, cur_xy, ages, (fr.shape[1], fr.shape[0]),
+                                         bg_disp_px=1.0, seed=t, border_textured=bt, return_mode=True)
+            else:
+                bg = np.zeros(0, bool)
+            fg = [i for i, b in zip(ids, bg) if not b]
+            if isinstance(_m, str) and _m.startswith("abstain"): fg = []  # [Z9.5 Bug A] abstain: honest unobservable ego, never fg = ~bg
+        try:
+            r.step_frame(image=fr, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg,
+                         tracked_ids=fg, bg_tracked_ids=list(ids),
+                         view_id=f'tracked:{t}', object_id=tag,
+                         depths=None, prev_graph=view0.graph if t == 0 else None,
+                         fg_mask=None, R_cam_part=None, c_cam=None, ref_dist=None, part_id='part')
+        except Exception:
+            crashes += 1
+            print(f'[{tag}] t={t} CRASH', flush=True); traceback.print_exc()
+        reg = getattr(r, 'last_figure_region', None)
+        if reg is not None:
+            figs[t] = {'mask': np.asarray(reg.mask, bool),
+                       'prob': np.asarray(reg.prob, np.float32),
+                       'enclosure': (np.asarray(reg.enclosure, np.float32)
+                                     if reg.enclosure is not None else None),
+                       'ownership_present': reg.ownership is not None,
+                       'seed_source': reg.seed_source,
+                       'abstain_reason': reg.abstain_reason,
+                       'seed_info': dict(reg.seed_info or {}),
+                       'available': dict(reg.available or {}),
+                       'depth_order_present': getattr(r, 'last_depth_order', None) is not None}
+        v = getattr(r, 'last_attention_verdict', None)
+        if v is not None:
+            verdicts[t] = {'action': v.action, 'reason': v.reason,
+                           'regime_guarded': bool(v.regime_guarded),
+                           'median': v.median_score}
+        attn = getattr(r, '_attn', None)
+        freeze_log[t] = {'info': getattr(attn, 'last_freeze_info', None) if attn else None,
+                         'deferred': int(getattr(attn, 'deferred_low_info', 0) or 0) if attn else 0,
+                         'deferred_warmup': int(getattr(attn, 'deferred_warmup', 0) or 0) if attn else 0,
+                         'streak': int(getattr(attn, 'freeze_streak', 0) or 0) if attn else 0,
+                         'bank': int(attn.bank_size) if attn else 0}
+        pm = getattr(r, 'current_map', None)
+        if pm is not None:
+            try:
+                places_log[t] = np.asarray([tuple(map(float, p.anchor)) for p in pm.places], float)
+            except Exception:
+                pass
+        if t % 20 == 0:
+            print(f'[{tag}] t={t} elapsed={time.time()-t0:.0f}s crashes={crashes}', flush=True)
+    bank = list(getattr(r._attn, '_bank', [])) if getattr(r, '_attn', None) else []
+    freeze_frame = next((t for t in sorted(freeze_log) if freeze_log[t]['bank'] > 0), None)
+    out = {'tag': tag, 'frames_run': tmax, 'crashes': crashes,
+           'l10_enabled': bool(os.environ.get('MAKE_TRACES_L10') == '1'),
+           'freeze_frame': freeze_frame, 'figures': figs, 'verdicts': verdicts,
+           'freeze_log': freeze_log, 'places': places_log,
+           'snapshots': {t: s for t, s in SNAPS.items()}, 'bank': bank}
+    _pfx = os.environ.get('Z8B_TRACE_PREFIX', '/tmp/z8b_trace_')
+    pkl = f'{_pfx}{tag}.pkl'
+    pickle.dump(out, open(pkl, 'wb'))
+    print(f'[{tag}] DONE snaps={len(SNAPS)} figs={len(figs)} bank={len(bank)} freeze={freeze_frame} crashes={crashes} total={time.time()-t0:.0f}s -> {pkl}', flush=True)
+
+if __name__ == '__main__':
+    for tag in sys.argv[1:]:
+        run(tag)
+    print('ALL TRACES DONE', flush=True)
+
+```
+
+### `scripts/make_traces_z95.py:1-231`
+
+```python
+"""[Phase A2] Z9.5 scoreboard trace generator (reconstructed protocol).
+
+Modeled on scripts/make_traces_z8b.py (identical runner flags,
+windows, enrollment, LK/bg-fg split) with the Z9.5 stage variants:
+  unp   unprompted (fg_mask=None)                      -> unp_{tag}.pkl
+  pro   prompted: corrected GT mask (nearest sampled GT
+        frame, docs/verification/iou_masks/<tag>/) as fg_mask
+        from t0 until slot-0 freeze (bank non-empty),
+        cap 60 frames, then unprompted                -> pro_{tag}.pkl
+  boff  unprompted with border appearance modes
+        monkeypatched OFF (witness absent)            -> boff_{tag}.pkl
+Env: Z95_TRACE_PREFIX (default /tmp/z95_traces/),
+     ABLATE=F1  legacy many-to-one unbounded nearest-place
+     assignment replacing greedy_place_assignment (F1 site
+     runner.py assignment only; lk prune kept -- see report).
+Usage: python scripts/make_traces_z95.py <mode> <tag> [...]
+"""
+import os
+import pickle
+import sys
+import tempfile
+import time
+import traceback
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO = os.path.dirname(_HERE)
+sys.path.insert(0, _REPO)
+sys.path.insert(0, os.path.join(_REPO, 'scripts'))
+import cv2  # noqa: E402
+cv2.setNumThreads(1)
+import numpy as np  # noqa: E402
+from inspect_channels import load_frames  # noqa: E402
+import pc_eval_video as PEV  # noqa: E402
+from motion_ego_rigidity.accumulate import Evidence
+import orchestrator.runner as R
+
+MODE = os.environ.get('Z95_MODE', 'unp')
+ABLATE = os.environ.get('ABLATE', '')
+
+if MODE == 'boff':
+    import figure.figure as _fig
+    _fig.border_appearance_modes = lambda *a, **k: None
+
+if ABLATE == 'F1':
+    def _legacy_greedy(pred_pts, anchors, radius):
+        """Pre-F1 assignment: nearest anchor per row, many-to-one,
+        unbounded (radius ignored)."""
+        out = {}
+        if not len(anchors) or not len(pred_pts):
+            return out
+        A = np.asarray(anchors, float)
+        for k, pp in enumerate(pred_pts):
+            d = np.hypot(A[:, 0] - float(pp[0]), A[:, 1] - float(pp[1]))
+            out[k] = int(np.argmin(d))
+        return out
+    R.greedy_place_assignment = _legacy_greedy
+
+T = {'t': -1}
+SNAPS = {}
+_orig_try = R.try_snapshot
+
+
+def _try_wrap(pm, gated, cfg):
+    snap = _orig_try(pm, gated, cfg)
+    if snap is not None:
+        SNAPS.setdefault(T['t'], []).append(snap)
+    return snap
+
+
+R.try_snapshot = _try_wrap
+
+WINDOWS = {'cat1': 59, 'cat5': 245, 'cat3': 101, 'white': 121}
+PATHS = {'cat1': 'cat1.mov', 'cat5': 'cat5.mov', 'cat3': 'cat3.mov',
+         'white': 'zds_32c2f85789855cc883a8483279c75f99.mp4'}
+GT_DIR = os.path.join(_REPO, 'docs', 'verification', 'iou_masks')
+
+
+def _gt_masks(tag, shape):
+    """{frame: bool mask at frame shape} from sampled GT masks."""
+    out = {}
+    d = os.path.join(GT_DIR, tag)
+    if not os.path.isdir(d):
+        return out
+    for fn in sorted(os.listdir(d)):
+        if not fn.lower().endswith('.png'):
+            continue
+        try:
+            t = int(fn.rsplit('.', 1)[0].lstrip('t'))
+        except ValueError:
+            continue
+        m = cv2.imread(os.path.join(d, fn), cv2.IMREAD_GRAYSCALE)
+        if m is None:
+            continue
+        m = cv2.resize(m, (shape[1], shape[0]),
+                       interpolation=cv2.INTER_NEAREST)
+        out[t] = m > 127
+    return out
+
+
+def run(tag):
+    frames = load_frames(PATHS[tag], stride=1, width=128)
+    tmax = min(WINDOWS[tag], len(frames))
+    gt = _gt_masks(tag, frames[0].shape[:2]) if MODE == 'pro' else {}
+    gt_ts = sorted(gt)
+    tmp = tempfile.mkdtemp(prefix=f'z95_trace_{MODE}_{tag}_')
+    stored, view0 = PEV.enroll(frames, tag, tmp, )
+    from orchestrator.runner import Stage1Runner
+    r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
+                     enable_ego_gate=True, enable_rigidity_2d=True,
+                     allow_ordinal_depth_edges=True,
+                     enable_top_down_feedback=True)
+    r.controller.ports.accumulate_2d = Evidence(r._score)
+    tr = PEV.LKTracks()
+    tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
+    figs, verdicts, freeze_log, places_log = {}, {}, {}, {}
+    SNAPS.clear()
+    crashes = 0
+    t0 = time.time()
+    frozen = False
+    for t in range(tmax):
+        T['t'] = t
+        fr = frames[t]
+        if t == 0:
+            prev_xy = cur_xy = np.zeros((0, 2))
+            bg = np.zeros(0, bool)
+            fg = []
+            ids = []
+        else:
+            ids, prev_xy, cur_xy, ages = tr.step(
+                PEV._track_gray(frames[t - 1]), PEV._track_gray(fr))
+            bt, _ = PEV._border_textured(PEV._track_gray(fr))
+            if len(ids):
+                bg, _m = PEV.split_bg_fg(
+                    prev_xy, cur_xy, ages, (fr.shape[1], fr.shape[0]),
+                    bg_disp_px=1.0, seed=t, border_textured=bt,
+                    return_mode=True)
+            else:
+                bg = np.zeros(0, bool)
+            fg = [i for i, b in zip(ids, bg) if not b]
+            if isinstance(_m, str) and _m.startswith("abstain"):
+                fg = []
+        fg_mask = None
+        if MODE == 'pro' and not frozen and t < 60 and gt_ts:
+            nt = min(gt_ts, key=lambda g: (abs(g - t), g))
+            fg_mask = gt[nt]
+        try:
+            r.step_frame(image=fr, prev_xy=prev_xy, cur_xy=cur_xy,
+                         bg_mask=bg, tracked_ids=fg, bg_tracked_ids=ids,
+                         view_id=f'tracked:{t}', object_id=tag,
+                         depths=None,
+                         prev_graph=view0.graph if t == 0 else None,
+                         fg_mask=fg_mask, R_cam_part=None, c_cam=None,
+                         ref_dist=None, part_id='part')
+        except Exception:
+            crashes += 1
+            print(f'[{tag}] t={t} CRASH', flush=True)
+            traceback.print_exc()
+        reg = getattr(r, 'last_figure_region', None)
+        if reg is not None:
+            figs[t] = {'mask': np.asarray(reg.mask, bool),
+                       'prob': np.asarray(reg.prob, np.float32),
+                       'enclosure': (np.asarray(reg.enclosure, np.float32)
+                                     if reg.enclosure is not None else None),
+                       'ownership_present': reg.ownership is not None,
+                       'seed_source': reg.seed_source,
+                       'abstain_reason': reg.abstain_reason,
+                       'seed_info': dict(reg.seed_info or {}),
+                       'available': dict(reg.available or {}),
+                       'depth_order_present':
+                           getattr(r, 'last_depth_order', None) is not None}
+        v = getattr(r, 'last_attention_verdict', None)
+        if v is not None:
+            verdicts[t] = {'action': v.action, 'reason': v.reason,
+                           'regime_guarded': bool(v.regime_guarded),
+                           'median': v.median_score}
+        attn = getattr(r, '_attn', None)
+        freeze_log[t] = {
+            'info': getattr(attn, 'last_freeze_info', None) if attn else None,
+            'deferred': int(getattr(attn, 'deferred_low_info', 0) or 0)
+            if attn else 0,
+            'deferred_warmup': int(getattr(attn, 'deferred_warmup', 0) or 0)
+            if attn else 0,
+            'streak': int(getattr(attn, 'freeze_streak', 0) or 0)
+            if attn else 0,
+            'bank': int(attn.bank_size) if attn else 0}
+        if freeze_log[t]['bank'] > 0:
+            frozen = True
+        pm = getattr(r, 'current_map', None)
+        if pm is not None:
+            try:
+                places_log[t] = np.asarray(
+                    [tuple(map(float, p.anchor)) for p in pm.places], float)
+            except Exception:
+                pass
+        if t % 20 == 0:
+            print(f'[{tag}] t={t} elapsed={time.time() - t0:.0f}s '
+                  f'crashes={crashes}', flush=True)
+    bank = list(getattr(r._attn, '_bank', [])) \
+        if getattr(r, '_attn', None) else []
+    freeze_frame = next((t for t in sorted(freeze_log)
+                         if freeze_log[t]['bank'] > 0), None)
+    out = {'tag': tag, 'frames_run': tmax, 'crashes': crashes,
+           'mode': MODE, 'ablate': ABLATE,
+           'freeze_frame': freeze_frame, 'figures': figs,
+           'verdicts': verdicts, 'freeze_log': freeze_log,
+           'places': places_log,
+           'snapshots': {t: s for t, s in SNAPS.items()}, 'bank': bank}
+    _pfx = os.environ.get('Z95_TRACE_PREFIX', '/tmp/z95_traces/')
+    os.makedirs(_pfx, exist_ok=True)
+    pkl = f'{_pfx}{MODE}_{tag}.pkl'
+    pickle.dump(out, open(pkl, 'wb'))
+    print(f'[{tag}] DONE mode={MODE} ablate={ABLATE} snaps={len(SNAPS)} '
+          f'figs={len(figs)} bank={len(bank)} freeze={freeze_frame} '
+          f'crashes={crashes} total={time.time() - t0:.0f}s -> {pkl}',
+          flush=True)
+
+
+if __name__ == '__main__':
+    if len(sys.argv) < 3:
+        print('usage: make_traces_z95.py <unp|pro|boff> <tag> [...]',
+              file=sys.stderr)
+        raise SystemExit(2)
+    MODE = sys.argv[1]
+    assert MODE in ('unp', 'pro', 'boff'), MODE
+    # re-apply mode patches that depend on argv (boff) in-process
+    if MODE == 'boff':
+        import figure.figure as _fig
+        _fig.border_appearance_modes = lambda *a, **k: None
+    for tag in sys.argv[2:]:
+        run(tag)
+    print('ALL TRACES DONE', flush=True)
 
 ```

@@ -1,37 +1,1426 @@
-### `scripts/pc_eval_build_h.py:1-1310`
+### `scripts/make_xray_2_5b.py:1-298`
+
+```python
+"""[Part 2.5b] verification artifacts for docs/verification/xray_2_5b/:
+raw-distance histograms, LLR calibration, ROC/coverage, FP/FN
+thumbnails (all six forms, dev+test) + summary.json embedding the
+--full report, artifact hash, and run1->run2 before/after table.
+
+Mirrors build_atoms_fit.build() exactly (sorted stems, seed
+20261223, _make_negatives order, warm endpoint cache) and reuses
+production _split_form_lists so numbers match the report.
+"""
+import hashlib
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+spec = importlib.util.spec_from_file_location(
+    "build_atoms_fit", ROOT / "scripts" / "build_atoms_fit.py")
+BAF = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(BAF)
+import learned_atoms.fit_artifacts as FA
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
+MINING = ROOT / "atoms_mining"
+OUT = ROOT / "docs" / "verification" / "xray_2_5b"
+OUT.mkdir(parents=True, exist_ok=True)
+VIDEOS = {"cat1": ROOT / "cat1.mov", "cat3": ROOT / "cat3.mov",
+          "cat5": ROOT / "cat5.mov", "white": Path("/tmp/white.mp4")}
+SPLIT_MAP = {"cat3": "fit", "cat1": "fit", "cat5": "dev", "white": "test"}
+CACHE = "/tmp/atoms_endpoints_cache"
+
+artifact = FA.AtomsFit.load(str(MINING / "atoms_fit_full.json"))
+report = json.loads((MINING / "atoms_fit_full.report.json").read_text())
+assert report["split_map"] == SPLIT_MAP, report["split_map"]
+
+stems = sorted(VIDEOS)
+rng = np.random.default_rng(20261223)
+sessions, negs = {}, {}
+for stem in stems:
+    recs = BAF._load_pairs(str(MINING), stem)
+    negs[stem] = BAF._make_negatives(recs, rng)
+    sessions[stem] = (recs, BAF._extract_session(str(VIDEOS[stem]), recs,
+                                                 cache_dir=CACHE))
+print("sessions extracted (cache-warm expected)", file=sys.stderr)
+
+lists = {}
+detail = {}  # (form, split) -> list of (stem, rec_i, rec_j_or_None, d, label)
+for split in ("dev", "test"):
+    per_form, per_tot, per_chan, per_chan_tot = BAF._split_form_lists(
+        artifact, stems, sessions, negs, SPLIT_MAP, split)
+    lists[split] = (per_form, per_tot)
+    for stem in stems:
+        if SPLIT_MAP[stem] != split:
+            continue
+        recs, data = sessions[stem]
+        for i, r in enumerate(recs):
+            if not r.get("use_for_identity"):
+                continue
+            for ch in (r.get("channels") or ()):
+                form, d = artifact.form_distance(
+                    ch, *BAF._endpoints_of(data, r, None, recs))
+                if d is not None and artifact.curves_raw.get(form):
+                    detail.setdefault((form, split), []).append(
+                        (stem, i, None, float(d), 1))
+                j = negs[stem].get(i)
+                if j is not None:
+                    form2, d2 = artifact.form_distance(
+                        ch, *BAF._endpoints_of(data, r, j, recs))
+                    if d2 is not None and artifact.curves_raw.get(form2):
+                        detail.setdefault((form2, split), []).append(
+                            (stem, i, j, float(d2), 0))
+print("detail lists built", file=sys.stderr)
+
+FORMS = list(FA.FORMS)
+
+# ---- 1. raw distance histograms -------------------------------------
+fig, axes = plt.subplots(2, 3, figsize=(15, 8))
+for ax, f in zip(axes.ravel(), FORMS):
+    for split, ls in (("dev", "-"), ("test", "--")):
+        (dp, dn), _ = lists[split][0][f], lists[split][1]
+        if dp:
+            ax.hist(dp, bins=60, alpha=0.45, density=True, ls=ls,
+                    color="tab:blue", label="%s pos" % split)
+        if dn:
+            ax.hist(dn, bins=60, alpha=0.45, density=True, ls=ls,
+                    color="tab:orange", label="%s neg" % split)
+    ax.set_title("%s  raw d (verdict %s)" % (f, report["verdicts"][f]))
+    ax.set_xlabel("raw distance d"); ax.set_ylabel("density")
+    ax.legend(fontsize=7)
+fig.suptitle("Part 2.5b: raw form-distance distributions, dev (cat5) + test (white)")
+fig.tight_layout(); fig.savefig(OUT / "hist_raw_distance.png", dpi=110)
+plt.close(fig)
+
+# ---- 2. LLR calibration ----------------------------------------------
+fig, axes = plt.subplots(2, 3, figsize=(15, 8))
+for ax, f in zip(axes.ravel(), FORMS):
+    curve = artifact.curves_raw[f]
+    edges = np.asarray(curve.edges, dtype=float)
+    llr = np.asarray(curve.llr, dtype=float)
+    T = float(artifact.temperature_v3[f])
+    centers = 0.5 * (edges[:-1] + edges[1:])
+    ax.step(centers, llr, where="mid", color="tab:blue",
+            label="fitted curve LLR (FIT)")
+    dp = lists["dev"][0][f][0] + lists["test"][0][f][0]
+    dn = lists["dev"][0][f][1] + lists["test"][0][f][1]
+    if dp and dn:
+        def _sim(darr):
+            z = np.clip(np.asarray(darr, dtype=float) / T, -60.0, 60.0)
+            return 1.0 / (1.0 + np.exp(z))
+        sp = _sim(dp); sn = _sim(dn)
+        idxp = np.clip(np.searchsorted(edges, sp, side="right") - 1,
+                       0, len(centers) - 1)
+        idxn = np.clip(np.searchsorted(edges, sn, side="right") - 1,
+                       0, len(centers) - 1)
+        emp, ctr = [], []
+        for b in range(len(centers)):
+            npb = int((idxp == b).sum()); nnb = int((idxn == b).sum())
+            if npb + nnb >= 10:
+                emp.append(np.log((npb + 0.5) / (len(dp) + 0.5))
+                           - np.log((nnb + 0.5) / (len(dn) + 0.5)))
+                ctr.append(centers[b])
+        ax.plot(ctr, emp, "o", ms=4, color="tab:red",
+                label="empirical LLR (dev+test pooled)")
+    ax.axhline(0, color="k", lw=0.8)
+    ax.set_title("%s LLR calibration" % f)
+    ax.set_xlabel("sim_cal bin"); ax.set_ylabel("LLR")
+    ax.legend(fontsize=7)
+fig.suptitle("Part 2.5b: fitted LLR curve vs empirical held-out LLR")
+fig.tight_layout(); fig.savefig(OUT / "llr_calibration.png", dpi=110)
+plt.close(fig)
+
+# ---- 3. ROC + coverage ------------------------------------------------
+def roc(pos, neg):
+    order = np.argsort(-np.concatenate([pos, neg]))
+    y = np.concatenate([np.ones(len(pos)), np.zeros(len(neg))])[order]
+    tp = np.cumsum(y == 1) / max(len(pos), 1)
+    fp = np.cumsum(y == 0) / max(len(neg), 1)
+    return np.concatenate([[0], fp]), np.concatenate([[0], tp])
+
+fig, axes = plt.subplots(2, 3, figsize=(15, 8))
+for ax, f in zip(axes.ravel(), FORMS):
+    T = float(artifact.temperature_v3[f])
+    for split, ls in (("dev", "-"), ("test", "--")):
+        dp, dn = lists[split][0][f]
+        if dp and dn:
+            fp, tp = roc([-d / T for d in dp], [-d / T for d in dn])
+            ax.plot(fp, tp, ls, label=split, lw=1.4)
+    ax.axhline(0.5, color="gray", lw=0.8, ls=":")
+    ax.axvline(0.01, color="gray", lw=0.8, ls=":")
+    ax.plot([0.01], [0.5], "kx")
+    ax.set_xlim(0, 0.2); ax.set_ylim(0, 1.02)
+    ax.set_title("%s  raw ROC (x = 1%% FPR, - = 0.50 floor)  %s"
+                 % (f, report["verdicts"][f]))
+    ax.set_xlabel("FPR"); ax.set_ylabel("TPR"); ax.legend(fontsize=8)
+fig.suptitle("Part 2.5b: raw-score ROC per form (dev solid, test dashed)")
+fig.tight_layout(); fig.savefig(OUT / "roc_raw.png", dpi=110)
+plt.close(fig)
+
+fig, ax = plt.subplots(figsize=(11, 4.5))
+x = np.arange(len(FORMS)); wdt = 0.35
+for k, split in enumerate(("dev", "test")):
+    covs, tots = [], []
+    for f in FORMS:
+        e = report["variants"][split][f]
+        covs.append(e.get("coverage") or 0.0)
+        tots.append(e.get("raw_tpr") or 0.0)
+    ax.bar(x + (k - 0.5) * wdt, covs, wdt, label="%s coverage" % split)
+    ax.bar(x + (k - 0.5) * wdt, tots, wdt, alpha=0.45,
+           label="%s raw TPR@1%%FPR" % split)
+ax.set_xticks(x); ax.set_xticklabels(FORMS, rotation=20)
+ax.axhline(FA.REPORT_FLOOR_TPR, color="r", ls="--",
+           label="reporting floor %.2f" % FA.REPORT_FLOOR_TPR)
+ax.set_ylabel("fraction"); ax.legend(fontsize=8)
+ax.set_title("Part 2.5b: coverage (solid) and raw TPR@1%FPR (translucent) per form")
+fig.tight_layout(); fig.savefig(OUT / "coverage_tpr.png", dpi=110)
+plt.close(fig)
+
+# ---- 4. FP/FN thumbnails ----------------------------------------------
+caps = {}
+def frame(stem, idx):
+    if stem not in caps:
+        caps[stem] = cv2.VideoCapture(str(VIDEOS[stem]))
+    cap = caps[stem]
+    cap.set(cv2.CAP_PROP_POS_FRAMES, int(idx))
+    ok, fr = cap.read()
+    return fr if ok else None
+
+def crop(fr, x, y, r):
+    if fr is None:
+        return np.zeros((32, 32, 3), np.uint8)
+    h, w = fr.shape[:2]; s = max(8, int(round(1.5 * r)))
+    xi, yi = int(round(x)), int(round(y))
+    x0, x1 = max(0, xi - s), min(w, xi + s)
+    y0, y1 = max(0, yi - s), min(h, yi + s)
+    return cv2.resize(fr[y0:y1, x0:x1], (64, 64))
+
+cells = []
+for f in FORMS:
+    for kind in ("FN", "FP"):
+        pool = []
+        for split in ("dev", "test"):
+            want = 1 if kind == "FN" else 0
+            pool += [(d, st, i, j) for (st, i, j, d, lab)
+                     in detail.get((f, split), []) if lab == want]
+        pool.sort(reverse=(kind == "FN"))
+        for d, st, i, j in pool[:2]:
+            recs = sessions[st][0]
+            r = recs[i]
+            fa = frame(st, r["frame_a"])
+            ca = crop(fa, r["x_a"], r["y_a"], float(r["radius"]))
+            src = recs[j] if j is not None else r
+            fb = frame(st, src["frame_b"] if j is not None else r["frame_b"])
+            cb = crop(fb, src["x_b"], src["y_b"], float(r["radius"]))
+            cells.append((f, kind, st, d, ca, cb))
+for c in caps.values():
+    c.release()
+
+by_form = {}
+for cell in cells:
+    by_form.setdefault(cell[0], []).append(cell)
+fig, axes = plt.subplots(len(FORMS), 8, figsize=(17, 13))
+for fi, f in enumerate(FORMS):
+    fc = by_form.get(f, [])
+    fn = [c for c in fc if c[1] == "FN"][:2]
+    fp = [c for c in fc if c[1] == "FP"][:2]
+    seq = [("FN", c) for c in fn] + [("FP", c) for c in fp]
+    for ci in range(8):
+        ax = axes[fi, ci]
+        if ci // 2 < len(seq):
+            kind, (_, _, st, d, ca, cb) = seq[ci // 2]
+            img = ca if ci % 2 == 0 else cb
+            ax.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+            if ci % 2 == 0:
+                ax.set_title("%s %s %s d=%.3f" % (kind, f, st, d),
+                             fontsize=9)
+            else:
+                ax.set_title("B", fontsize=9)
+        ax.axis("off")
+fig.suptitle("Part 2.5b worst errors per form (A|B patch pairs): "
+             "FN = largest-d positives, FP = smallest-d negatives")
+fig.tight_layout(); fig.savefig(OUT / "fp_fn_thumbnails.png", dpi=110)
+plt.close(fig)
+
+# ---- 5. summary.json ----------------------------------------------------
+sha = subprocess.check_output(["git", "rev-parse", "HEAD"],
+                              cwd=str(ROOT)).decode().strip()
+ahash = hashlib.sha256((MINING / "atoms_fit_full.json").read_bytes()).hexdigest()
+before_after = {
+    "note": ("run1: FIT=cat3 / DEV=cat1 / TEST=cat5+white (hash-assignment "
+             "imbalance) vs run2/--full: FIT=cat1+cat3 / DEV=cat5 / "
+             "TEST=white (balanced override).  Metric: raw (pre-curve) "
+             "tie-broken TPR@1%FPR."),
+    "forms": {},
+}
+RUN1 = {"BOUNDARY-full": (0.8009, 0.6761), "BOUNDARY-collapsed": (0.2410, 0.3432),
+        "COLOUR": (0.5366, 0.7566), "SURFACE": (0.5435, 0.5045),
+        "LAYOUT-pol": (0.9678, 0.9526), "LAYOUT-ax": (0.4323, 0.5721)}
+for f in FORMS:
+    rd = report["variants"]["dev"][f].get("raw_tpr")
+    rt = report["variants"]["test"][f].get("raw_tpr")
+    before_after["forms"][f] = {
+        "run1_raw_dev": RUN1[f][0], "run2_raw_dev": rd,
+        "run1_raw_test": RUN1[f][1], "run2_raw_test": rt,
+        "verdict": report["verdicts"][f],
+    }
+summary = {
+    "part": "2.5b",
+    "git_sha": sha,
+    "artifact": "atoms_mining/atoms_fit_full.json",
+    "artifact_sha256": ahash,
+    "mode": artifact.mode,
+    "schema": FA.SCHEMA,
+    "basis_version": artifact.basis_version,
+    "report": report,
+    "before_after_raw_tpr": before_after,
+    "curve_variant_verdict": (
+        "KEEP production sim_cal.  On both splits (run1 hash-assignment "
+        "and run2 balanced) sim_cal and sim_inv give byte-identical "
+        "tie-broken TPR@1%FPR (score-only == tie-broken == raw on every "
+        "form after 2.5a curve work); dspace score-only collapses to "
+        "0.0000 on every form/split (single-bin collapse), tie-broken "
+        "recovers raw.  COLOUR run1 dev score-only dip (0.5236 vs raw "
+        "0.5366) does not reproduce on the balanced split (0.7326 == raw)."),
+    "tier_agreement": report["tier_agreement"],
+    "files": ["hist_raw_distance.png", "llr_calibration.png", "roc_raw.png",
+              "coverage_tpr.png", "fp_fn_thumbnails.png", "summary.json"],
+}
+(OUT / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
+print("wrote artifacts to", OUT)
+for p in sorted(OUT.iterdir()):
+    print(p.name, p.stat().st_size)
+
+```
+
+### `scripts/make_xray_z8b.py:1-537`
+
+```python
+"""Build Z8b X-Ray renderer (committed generator): sheets (7-panel)
++ clips + stats from Z8b trace pkls into docs/verification/xray_z8b/.
+Panel-2 cause colours match scripts/inspect_channels.py legend;
+pre-pool share counts pixels at/above the active tau (not >0);
+sheet titles carry the per-gate survival chain with explicit pool
+math; the title encΔ and Panel-4 μin/μout are ONE definition
+(mask-pixel means, production contrib enclosure_contrast) [Z7h R4];
+Panel 4 renders the stored production enclosure map.
+
+[Build Z8a.1 #5] reporting separation: motion-parallax
+observability is counted from the per-frame cue_edges provenance
+(seed_info.cue_edges["motion_parallax"] > 0) and reported
+SEPARATELY from dord_figs (depth_order_present) and
+frames_with_any_depth_order; the Z8a generator conflated all
+three into "parallax_observable_frames" (collapsed values
+0/11/16/8).  Actual kept seed points (seed_info.seed_points)
+are drawn in red on every sheet, distinct from the uniform
+150-place coverage web (white dots, Panel 7).  par_hard
+counters (par_hard_px / par_frontier_vetoes / par_stripped_px)
+are aggregated per clip when the trace generation recorded
+them (Z8a.1+ traces; earlier traces report 0 with
+frames_with_par_report=0)."""
+import sys, os, json, pickle, argparse
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO = os.path.dirname(_HERE)
+sys.path.insert(0, _REPO); sys.path.insert(0, os.path.join(_REPO, 'scripts'))
+import cv2; cv2.setNumThreads(1)
+import numpy as np
+import matplotlib; matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from inspect_channels import load_frames
+from consensus.consensus import compute_boundary_layers
+from collections import Counter
+from enclosure.enclosure import _diffuse_enclosure, _enclosure_map
+from channels_placemap.placemap_v2_precompute import _view_precompute
+
+_ap = argparse.ArgumentParser()
+_ap.add_argument('--trace-prefix', default='/tmp/z8b_trace_')
+_ap.add_argument('--out', default=os.path.join(_REPO, 'docs/verification/xray_z8b'))
+_ap.add_argument('--z7h-stats', default=os.path.join(_REPO, 'docs/verification/xray_z7h/stats.json'))
+_args = _ap.parse_args()
+OUT = _args.out
+os.makedirs(OUT, exist_ok=True)
+PATHS = {'cat1': 'cat1.mov', 'cat5': 'cat5.mov', 'cat3': 'cat3.mov',
+         'white': 'zds_32c2f85789855cc883a8483279c75f99.mp4'}
+SHEETS = {'cat1': [15,26,28,38,40,52,53,54], 'cat5': [51,236,239],
+          'cat3': [100], 'white': [5,60,115]}
+CLIPS = {'cat1': (12,58), 'cat5': (232,244), 'cat3': (90,100), 'white': (0,120)}
+# [Build Z7g] colours match scripts/inspect_channels.py exactly:
+# amber=luminance_only (1.0,0.65,0.17) cyan=colour_only (0,0.78,1.0)
+# lime=texture_only (0.49,1.0,0.30) magenta=motion_only (1.0,0.30,1.0)
+# white=multi_cue; shadow overlay is violet (distinct from white).
+CAUSE_RGB = {0:(0,0,0), 1:(255,166,43), 2:(0,199,255), 3:(125,255,76),
+             4:(255,77,255), 5:(255,255,255)}
+LEGEND = ("legend: amber=luminance_only  cyan=colour_only  "
+          "lime=texture_only  magenta=motion_only  white=multi_cue  "
+          "violet=shadow(>0.5)")
+try:
+    z7g_stats = json.load(open(_args.z7h_stats))
+except Exception:
+    z7g_stats = {}
+
+def flow_of(a, b):
+    g0 = cv2.cvtColor(a, cv2.COLOR_RGB2GRAY); g1 = cv2.cvtColor(b, cv2.COLOR_RGB2GRAY)
+    return np.asarray(cv2.calcOpticalFlowFarneback(g0,g1,None,0.5,3,15,3,5,1.2,0), float)
+
+def enc_stats(enc, mask):
+    out = {'enc_p50': float(np.median(enc)), 'frac_at_1': float(np.mean(enc>=0.999)),
+           'frac_ge_0.7': float(np.mean(enc>=0.7))}
+    if mask is not None and mask.any() and (~mask).any():
+        out['enc_contrast_in_minus_out'] = float(enc[mask].mean()-enc[~mask].mean())
+        out['enc_mean_in_mask'] = float(enc[mask].mean())
+        out['enc_mean_out_mask'] = float(enc[~mask].mean())
+        out['frac_at_1_in_mask'] = float(np.mean(enc[mask]>=0.999))
+        out['frac_at_1_out_mask'] = float(np.mean(enc[~mask]>=0.999))
+        out['frac_ge_0.7_in_mask'] = float(np.mean(enc[mask]>=0.7))
+        out['frac_ge_0.7_out_mask'] = float(np.mean(enc[~mask]>=0.7))
+    else:
+        out['enc_contrast_in_minus_out'] = None
+        out['enc_mean_in_mask'] = None
+        out['enc_mean_out_mask'] = None
+        out['frac_at_1_in_mask'] = None
+        out['frac_at_1_out_mask'] = out['frac_at_1']
+        out['frac_ge_0.7_in_mask'] = None
+        out['frac_ge_0.7_out_mask'] = out['frac_ge_0.7']
+    at1 = enc>=0.999; H = enc.shape[0]
+    out['at1_left_half_share'] = float(at1[:, :enc.shape[1]//2].sum()/max(at1.sum(),1))
+    out['at1_top_half_share'] = float(at1[:H//2].sum()/max(at1.sum(),1))
+    return out
+
+def render(tag):
+    d = pickle.load(open(f'{_args.trace_prefix}{tag}.pkl','rb'))
+    frames = load_frames(PATHS[tag], stride=1, width=128)
+    figs, places = d['figures'], d['places']
+    stats = {}
+    # freeze block
+    fl = d['freeze_log']; ff = d['freeze_frame']
+    stats[f'freeze_{tag}'] = {
+        'freeze_frame': ff,
+        'info_at_freeze': fl[ff]['info'] if ff is not None else None,
+        'deferred_low_info_total': fl[max(fl)]['deferred'] if fl else 0,
+        'bank_size_final': fl[max(fl)]['bank'] if fl else 0}
+    # regime census
+    acts = Counter(); reasons = Counter(); guarded = 0
+    for v in d['verdicts'].values():
+        acts[v['action']] += 1; reasons[v['reason']] += 1; guarded += int(v['regime_guarded'])
+    stats[f'regime_{tag}'] = {'n_verdicts': len(d['verdicts']), 'actions': dict(acts),
+                              'reasons': dict(reasons), 'n_regime_guarded': guarded,
+                              'n_reason_regime_mismatch': reasons.get('regime_mismatch',0)}
+    # [Build Z8a.1 #5] three SEPARATE counts (were collapsed):
+    # motion-parallax observability from cue provenance, raster
+    # presence (dord_figs), any-cue depth-order edges.
+    def _mp_obs(_f):
+        _ce = ((_f.get('seed_info') or {}).get('cue_edges', {}) or {})
+        return int(_ce.get('motion_parallax', 0) or 0) > 0
+    _n_mp = sum(1 for f in figs.values() if _mp_obs(f))
+    _n_dord = sum(1 for f in figs.values() if f.get('depth_order_present'))
+    _n_any = sum(1 for f in figs.values()
+                 if any(((f.get('seed_info') or {}).get('cue_edges', {}) or {}).values()))
+    stats[f'parallax_{tag}'] = {'motion_parallax_observable_frames': _n_mp,
+                                'dord_figs': _n_dord,
+                                'frames_with_any_depth_order': _n_any,
+                                'total_frames': len(figs)}
+    # [Build Z8a L2a] per-cue edge totals from seed_info provenance
+    _ce = Counter()
+    for _f in figs.values():
+        for _k, _v in ((_f.get('seed_info') or {}).get('cue_edges', {}) or {}).items():
+            _ce[_k] += int(_v)
+    stats[f'cue_edges_{tag}'] = {'edge_totals': dict(_ce),
+        'frames_with_any': sum(1 for _f in figs.values()
+                               if any(((_f.get('seed_info') or {}).get('cue_edges', {}) or {}).values())),
+        'frames': len(figs)}
+    # sheets
+    for t in SHEETS[tag]:
+        f = figs.get(t)
+        if f is None:
+            print(f'  !! {tag} t{t} no figure'); continue
+        img = frames[t]
+        lay = compute_boundary_layers(img, flow=flow_of(frames[t-1], img) if t>0 else None)
+        enc = f.get('enclosure')
+        if enc is None:
+            enc, _ = _enclosure_map(img, True, lay)
+        enc = np.asarray(enc, float)
+        mask = f['mask']; frac = float(mask.mean())
+        pl = places.get(t)
+        cap = float(np.mean(mask[pl[:,1].astype(int).clip(0,mask.shape[0]-1),
+                                 pl[:,0].astype(int).clip(0,mask.shape[1]-1)])) if pl is not None and len(pl) else 0.0
+        es = enc_stats(enc, mask if f['abstain_reason'] is None else None)
+        si = f['seed_info'] or {}
+        pooled = np.asarray(lay.colour, float) if getattr(lay,'colour',None) is not None else np.zeros(mask.shape)
+        pre = np.asarray(lay.colour_pre, float) if getattr(lay,'colour_pre',None) is not None else np.zeros(mask.shape)
+        # [Build Z7g] share at the ACTIVE threshold tau: fraction
+        # of pooled-support pixels (colour >= tau) whose pre-pool
+        # value also reaches tau.  (Z7f counted >0, which reads
+        # ~1.00 everywhere because smoothed opponents are rarely
+        # exactly zero.)
+        _tau = 0.25
+        supp = pooled >= _tau
+        bleed = float(np.mean(pre[supp] >= _tau)) if supp.any() else 0.0
+        cause = np.asarray(lay.cause)
+        bimg = np.zeros((*mask.shape,3), np.uint8)
+        for code, rgb in CAUSE_RGB.items():
+            bimg[cause==code] = rgb
+        sh = np.asarray(lay.shadow, float) if getattr(lay,'shadow',None) is not None else np.zeros(mask.shape)
+        bimg = np.where((sh>0.5)[...,None], (bimg.astype(float)*0.4+np.array([176.,102.,255.])*0.6).astype(np.uint8), bimg)
+        ncol = float(np.mean(cause==2)); multi = float(np.mean(cause==5))
+        par_txt = 'present' if f.get('depth_order_present') else 'absent'
+        _mp_txt = 'obs' if int(((si.get('cue_edges') or {}).get('motion_parallax', 0) or 0)) > 0 else 'abs'
+        z7g = z7g_stats.get(f'{tag}_t{t:04d}')
+        z7g_txt = f" | Z7h: frac={z7g['frac']:.3f} abst={z7g['abstain']}" if z7g else ''
+        _sv = si.get('survival') or {}
+        _pool = (_sv.get('fg_cold') + _sv.get('temporal_pool')) \
+            if (_sv.get('fg_cold') is not None
+                and _sv.get('temporal_pool') is not None) else 'n/a'
+        _surv_txt = (f"surv matched={_sv.get('matched')} fg={_sv.get('fg_cold')} "
+                     f"tmp={_sv.get('temporal_pool')} pool={_pool} app={_sv.get('n_app_ok')} "
+                     f"enc={_sv.get('n_enc_ok')} lab={_sv.get('n_lab_ok')} "
+                     f"clus={_sv.get('n_cluster_kept')} kept={_sv.get('kept')}"
+                     f" empty_stage={si.get('empty_stage')}") if _sv else f"seeds={si.get('kept')}/{si.get('n_cand')} ({si.get('reason')})"
+        d_txt = 'n/a' if es['enc_contrast_in_minus_out'] is None else f"{es['enc_contrast_in_minus_out']:.2f}"
+        title = (f"{tag} t={t}: F seed_source={f['seed_source']} abstain={f['abstain_reason']} "
+                 f"frac={frac:.3f} cap={cap:.3g} | encΔ(μin−μout)={d_txt} clip1={es['frac_at_1']:.2f} | dord={par_txt} mp={_mp_txt}{z7g_txt}\n"
+                 f"{_surv_txt}")
+        fig, axs = plt.subplots(1, 7, figsize=(15.5, 3.4))
+        axs[0].imshow(img)
+        _sp = si.get('seed_points') or []
+        if _sp:
+            _spa = np.asarray(_sp, float)
+            axs[0].scatter(_spa[:,0], _spa[:,1], s=16, c='red', marker='x', linewidths=0.8)
+        axs[0].set_title(f'RGB x=kept seeds ({len(_sp)})', fontsize=8)
+        axs[1].imshow(bimg); axs[1].set_title(f"B pooled + shadow\nncol={ncol:.2f} multi={multi:.2f}", fontsize=8)
+        p99 = np.percentile(pre, 99) if pre.size else 1.0
+        axs[2].imshow(np.clip(pre/max(p99,1e-9),0,1), cmap='gray')
+        axs[2].set_title(f"B colour_pre (display)\nshare@tau={bleed:.2f}", fontsize=8)
+        axs[3].imshow(enc, cmap='inferno', vmin=0, vmax=1)
+        _min = 'n/a' if es['enc_mean_in_mask'] is None else f"{es['enc_mean_in_mask']:.3f}"
+        _mout = 'n/a' if es['enc_mean_out_mask'] is None else f"{es['enc_mean_out_mask']:.3f}"
+        axs[3].set_title(f"enclosure\nμin={_min} μout={_mout} Δ=title encΔ", fontsize=8)
+        axs[4].text(0.5,0.5, f"depth-order raster: {par_txt}\nmotion_parallax: {_mp_txt}", ha='center', va='center', fontsize=9)
+        axs[4].set_title('real parallax raster', fontsize=8)
+        ov = img.copy().astype(float)*0.45
+        prob = np.asarray(f['prob'], float)
+        ov[prob>0.5] = ov[prob>0.5]*0.4 + np.array([255,140,0])*0.6
+        axs[5].imshow(ov.astype(np.uint8)); axs[5].set_title(f"F gain + contour\nsrc={f['seed_source']}", fontsize=8)
+        ov2 = img.copy().astype(float)
+        ov2[mask] = ov2[mask]*0.45 + np.array([0,180,180])*0.55
+        axs[6].imshow(ov2.astype(np.uint8))
+        if pl is not None and len(pl):
+            axs[6].scatter(pl[:,0], pl[:,1], s=2, c='white')
+        if _sp:
+            _spa = np.asarray(_sp, float)
+            axs[6].scatter(_spa[:,0], _spa[:,1], s=22, c='red', marker='x', linewidths=0.9)
+        axs[6].set_title(f'mask+web+seeds x({len(_sp)})', fontsize=7)
+        for ax in axs: ax.axis('off')
+        fig.suptitle(title, fontsize=8.5)
+        fig.text(0.5, 0.015, LEGEND, ha='center', fontsize=8, family='monospace')
+        fig.tight_layout(rect=[0,0.05,1,0.88])
+        sp = f'{OUT}/sheet_{tag}_t{t:04d}.png'
+        fig.savefig(sp, dpi=100); plt.close(fig)
+        stats[f'{tag}_t{t:04d}'] = {
+            'seed_source': f['seed_source'], 'abstain': f['abstain_reason'],
+            'frac': frac, 'capture': cap,
+            'filter': {'kept': si.get('kept'), 'n_cand': si.get('n_cand'),
+                       'n_enc_ok': si.get('n_enc_ok'), 'n_lab_ok': si.get('n_lab_ok'),
+                       'n_app_ok': si.get('n_app_ok'), 'reason': si.get('reason')},
+            'clip1_audit': es, 'dilation': {'tau': _tau, 'colour_bleed_frac_of_pooled_at_tau': bleed},
+            'survival': si.get('survival'), 'empty_stage': si.get('empty_stage'),
+            'parallax': {'depth_order_present': bool(f.get('depth_order_present')),
+                         'motion_parallax_observable': bool(_mp_txt == 'obs')},
+            'n_seed_points': len(_sp),
+            # [Build Z8d Part 1 #5] per-sheet par_hard counters
+            # (previously only clip-summed).
+            'par_hard': {'par_hard_px': si.get('par_hard_px'),
+                         'par_frontier_vetoes': si.get('par_frontier_vetoes'),
+                         'par_stripped_px': si.get('par_stripped_px')},
+            'border_app': si.get('border_app'),
+            'n_border_app_rejected': si.get('n_border_app_rejected'),
+            'border_stats': {'border_app': si.get('border_app'),
+                             'n_border_app_rejected': si.get('n_border_app_rejected'),
+                             'n_border_rejected': si.get('n_border_rejected')},
+            'z7h_comparison': {'frac': z7g['frac'], 'abstain': z7g['abstain']} if z7g else None}
+        if tag == 'white':
+            _im = np.asarray(img).astype(int)
+            _wall = (_im.min(axis=2) > 180) & ((_im.max(axis=2) - _im.min(axis=2)) < 25)
+            if _wall.any():
+                stats[f'{tag}_t{t:04d}']['white_wall'] = {
+                    'wall_frac': float(_wall.mean()),
+                    'ncol_wall': float(np.mean(cause[_wall] == 2)),
+                    'multi_wall': float(np.mean(cause[_wall] == 5)),
+                    'none_wall': float(np.mean(cause[_wall] == 0))}
+        print(f'  sheet {tag} t{t}: src={f["seed_source"]} abst={f["abstain_reason"]} frac={frac:.3f} cap={cap:.3f}')
+    # clip
+    lo, hi = CLIPS[tag]
+    h, w = frames[lo].shape[:2]
+    vw = cv2.VideoWriter(f'{OUT}/clip_{tag}_F_t{lo}-{hi}.mp4', cv2.VideoWriter_fourcc(*'mp4v'), 8, (w,h))
+    src_c = Counter(); pop = 0; frs = []; caps = []; reasons = Counter(); empty_c = 0
+    for t in range(lo, hi+1):
+        f = figs.get(t)
+        if f is None: continue
+        fr = frames[t].copy().astype(float)
+        prob = np.asarray(f['prob'], float)
+        fr[prob>0.5] = fr[prob>0.5]*0.35 + np.array([255,140,0])*0.65
+        m = f['mask']
+        cont = m & ~cv2.erode(m.astype(np.uint8), np.ones((3,3),np.uint8)).astype(bool)
+        fr[cont] = [0,220,220]
+        fr = np.clip(fr, 0, 255).astype(np.uint8)
+        lab = f"t={t} {f['seed_source']} " + (f"frac={float(m.mean()):.2f}" if f['abstain_reason'] is None else f"abstain={f['abstain_reason']}")
+        cv2.putText(fr, lab, (6,16), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255,255,0), 1, cv2.LINE_AA)
+        vw.write(cv2.cvtColor(np.clip(fr,0,255).astype(np.uint8), cv2.COLOR_RGB2BGR))
+        src_c[f['seed_source']] += 1
+        r = (f['seed_info'] or {}).get('reason')
+        reasons[r] += 1
+        if r == 'empty_candidates': empty_c += 1
+        if f['abstain_reason'] is None:
+            pop += 1; frs.append(float(m.mean()))
+            pl = places.get(t)
+            if pl is not None and len(pl):
+                caps.append(float(np.mean(m[pl[:,1].astype(int).clip(0,h-1), pl[:,0].astype(int).clip(0,w-1)])))
+    vw.release()
+    stats[f'clip_{tag}'] = {'range': [lo,hi], 'n_frames': hi-lo+1, 'popped': pop,
+        'abstained': hi-lo+1-pop, 'seed_source_breakdown': dict(src_c),
+        'filter_reasons': dict(reasons), 'empty_candidates': empty_c,
+        'median_frac_popped': float(np.median(frs)) if frs else None,
+        'median_capture_popped': float(np.median(caps)) if caps else None,
+        'motion_parallax_observable_frames': sum(
+            1 for t in range(lo,hi+1)
+            if int((((figs.get(t,{}).get('seed_info') or {}).get('cue_edges', {}) or {}).get('motion_parallax', 0) or 0)) > 0),
+        'dord_figs': sum(1 for t in range(lo,hi+1) if figs.get(t,{}).get('depth_order_present')),
+        'par_hard': {
+            'par_hard_px_total': sum(int((figs.get(t,{}).get('seed_info') or {}).get('par_hard_px', 0) or 0) for t in range(lo,hi+1)),
+            'par_frontier_vetoes_total': sum(int((figs.get(t,{}).get('seed_info') or {}).get('par_frontier_vetoes', 0) or 0) for t in range(lo,hi+1)),
+            'par_stripped_px_total': sum(int((figs.get(t,{}).get('seed_info') or {}).get('par_stripped_px', 0) or 0) for t in range(lo,hi+1)),
+            'frames_with_par_report': sum(1 for t in range(lo,hi+1) if 'par_hard_px' in (figs.get(t,{}).get('seed_info') or {}))}}
+    print(f'  clip {tag} t{lo}-{hi}: popped {pop}/{hi-lo+1} {dict(src_c)}')
+    return stats
+
+def render_parallax_strip():
+    """[Build Z8a.1 #1] synthetic parallax honesty strip:
+    (a) lateral two-plane pan + VERIFIED EgoObs -> parallel flow
+    ABSTAINS yaw_translation_ambiguity, 0 edges (the Z8a shortcut
+    is closed: ego fit alone cannot witness no-rotation);
+    (b) same flow + independent gyro witness -> observable,
+    near>far sign-correct (raster shown);
+    (c) convergent radial two-plane flow -> observable sign-
+    correct WITHOUT any gyro witness (FOE branch);
+    (d) pure yaw -> ego PLANAR_2D, dorsal abstains (0 false edges)."""
+    from contracts.contracts import Place, PlaceMap, PlaceReadouts
+    from motion_ego_rigidity.dorsal import MotionField, Flow, GlobalMotion, motion_parallax_order, tracked
+    from motion_ego_rigidity.ego import EgoRegime, classify_ego_regime
+    from figure.figure import build_figure, rasterize_depth_order, seeds_from_points
+    rng = np.random.default_rng(7)
+    near = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
+    far = np.c_[rng.uniform(30, 610, 30), rng.uniform(30, 450, 30)]
+    prev = np.vstack([near, far]); cur = prev.copy()
+    cur[:30] += [12., 0.]; cur[30:] += [4., 0.]
+    cur += rng.normal(0, 0.08, cur.shape)
+    obs = classify_ego_regime(prev, cur, np.ones(len(prev), bool), (640, 480), noise_px=0.35)
+    ids = [f"p{i}" for i in range(60)]
+    places = tuple(Place(i, "v", "o", "sample", tuple(map(float, a)), (320., 240.), 200., 0., 0., 0., 0., 3, 8) for i, a in zip(ids, prev))
+    ro = tuple(PlaceReadouts(i, (0.,)*17, (0.,)*8, (0.,)*10, (0.,)*24) for i in ids)
+    pm = PlaceMap("v", "o", (320., 240.), 200., 30., places, ro)
+    disp = {ids[i]: tuple(cur[i]-prev[i]) for i in range(60)}
+    field = tracked(pm, disp)
+    fw0 = {p: 0.0 for p in ids}
+    cue_verified = motion_parallax_order(pm, field, GlobalMotion((320., 240.)), obs, fg_weights=fw0)
+    cue_gyro = motion_parallax_order(pm, field, GlobalMotion((320., 240.)), obs, fg_weights=fw0, gyro_omega=(0.0, 0.0))
+    cue_bare = motion_parallax_order(pm, field, GlobalMotion((320., 240.)), EgoRegime.TRANSLATION_PARALLAX, fg_weights=fw0)
+    def _sign(cue):
+        ok = tot = 0
+        for e in cue.ordinal_edges:
+            i, j = int(e.near_id[1:]), int(e.far_id[1:]); tot += 1; ok += int(i < 30 and j >= 30)
+        return ok, tot
+    ok_g, tot_g = _sign(cue_gyro)
+    dord = rasterize_depth_order(cue_gyro, pm.places, (480, 640), support_radius=30.) if cue_gyro.observable else None
+    # (c) convergent radial two-plane flow about the centre
+    cen = np.array([320., 240.])
+    cur_r = prev.copy()
+    cur_r[:30] = cen + 1.05 * (prev[:30] - cen)
+    cur_r[30:] = cen + 1.015 * (prev[30:] - cen)
+    cur_r += rng.normal(0, 0.08, cur_r.shape)
+    field_r = tracked(pm, {ids[i]: tuple(cur_r[i]-prev[i]) for i in range(60)})
+    cue_rad = motion_parallax_order(pm, field_r, GlobalMotion((320., 240.)), obs, fg_weights=fw0)
+    ok_r, tot_r = _sign(cue_rad)
+    dord_r = rasterize_depth_order(cue_rad, pm.places, (480, 640), support_radius=30.) if cue_rad.observable else None
+    # (d) pure yaw
+    th = 0.02; Rm = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+    prev_y = prev[:40].copy()
+    cur_y = (prev_y-cen)@Rm.T + cen + np.array([2., 0.]) + rng.normal(0, 0.08, prev_y.shape)
+    obs_y = classify_ego_regime(prev_y, cur_y, np.ones(40, bool), (640, 480), noise_px=0.35)
+    ids_y = [f"p{i}" for i in range(40)]
+    pm_y = PlaceMap("v", "o", (320., 240.), 200., 30., places[:40], ro[:40])
+    field_y = tracked(pm_y, {ids_y[i]: tuple(cur_y[i]-prev_y[i]) for i in range(40)})
+    cue_y = motion_parallax_order(pm_y, field_y, GlobalMotion((320., 240.)), obs_y, fg_weights={p: 0.0 for p in ids_y})
+    fig, axs = plt.subplots(1, 4, figsize=(19, 5))
+    axs[0].set_facecolor("black")
+    for i, a in enumerate(prev):
+        c = "red" if i < 30 else "cyan"
+        axs[0].plot(a[0], a[1], "o", color=c, ms=4)
+        axs[0].arrow(a[0], a[1], (cur[i,0]-prev[i,0])/3, 0, color=c, head_width=3)
+    axs[0].set_xlim(0, 640); axs[0].set_ylim(480, 0); axs[0].axis("off")
+    axs[0].set_title(f"(a) lateral pan flow\nverified EgoObs: {cue_verified.abstain_reason} edges={len(cue_verified.ordinal_edges)}\nbare label: {cue_bare.abstain_reason}", fontsize=9)
+    axs[1].imshow(dord, cmap="RdBu_r", vmin=-1, vmax=1) if dord is not None else axs[1].imshow(np.zeros((480,640)))
+    axs[1].axis("off"); axs[1].set_title(f"(b) + gyro witness: observable={cue_gyro.observable}\nedges={len(cue_gyro.ordinal_edges)} sign={ok_g}/{tot_g}", fontsize=9)
+    axs[2].imshow(dord_r, cmap="RdBu_r", vmin=-1, vmax=1) if dord_r is not None else axs[2].imshow(np.zeros((480,640)))
+    axs[2].axis("off"); axs[2].set_title(f"(c) convergent radial, no gyro: {cue_rad.abstain_reason}\nobs={cue_rad.observable} edges={len(cue_rad.ordinal_edges)} sign={ok_r}/{tot_r}", fontsize=9)
+    axs[3].set_facecolor("black")
+    for i, a in enumerate(prev_y):
+        axs[3].plot(a[0], a[1], "o", color="yellow", ms=4)
+        v = cur_y[i]-prev_y[i]; axs[3].arrow(a[0], a[1], v[0]/3, v[1]/3, color="yellow", head_width=3)
+    axs[3].set_xlim(0, 640); axs[3].set_ylim(480, 0); axs[3].axis("off")
+    axs[3].set_title(f"(d) pure yaw -> ego {obs_y.regime.name}\ndorsal: {cue_y.abstain_reason} edges={len(cue_y.ordinal_edges)}", fontsize=9)
+    fig.suptitle("Z8a.1 synthetic parallax honesty: parallel shortcut OFF (gyro witness only), convergent FOE branch live, pure yaw abstains (near != figure)", fontsize=10)
+    fig.tight_layout(rect=[0, 0, 1, 0.92])
+    out = f"{OUT}/synthetic_parallax_strip.png"
+    fig.savefig(out, dpi=110); plt.close(fig)
+    print(f"  parallax strip -> {out} verified_abstain={cue_verified.abstain_reason} gyro_edges={len(cue_gyro.ordinal_edges)} sign={ok_g}/{tot_g} radial_obs={cue_rad.observable} sign_r={ok_r}/{tot_r}")
+    return {"verified_obs_abstain": cue_verified.abstain_reason,
+            "verified_obs_edges": len(cue_verified.ordinal_edges),
+            "bare_label_abstain": cue_bare.abstain_reason,
+            "gyro_observable": bool(cue_gyro.observable),
+            "gyro_n_edges": len(cue_gyro.ordinal_edges),
+            "gyro_sign_correct": ok_g, "gyro_sign_total": tot_g,
+            "radial_observable": bool(cue_rad.observable),
+            "radial_abstain": cue_rad.abstain_reason,
+            "radial_n_edges": len(cue_rad.ordinal_edges),
+            "radial_sign_correct": ok_r, "radial_sign_total": tot_r,
+            "yaw_ego_regime": obs_y.regime.name, "yaw_dorsal_abstain": cue_y.abstain_reason,
+            "yaw_edges": len(cue_y.ordinal_edges)}
+
+def render_l3_strip():
+    """[Build Z8a L3] clipped-white readout: COLOUR blind at the paw
+    (COLOUR[7]=1) while luminance validity keeps BOUNDARY[16]>0.05
+    at the rim and STRUCTURE nonzero."""
+    import types as _t
+    import channels_placemap.placemap as PM
+    import fixed_features.frontend as FE
+    from fixed_features.filters import linear_grey
+    h, w = 192, 256
+    rng = np.random.default_rng(11)
+    img = np.full((h, w, 3), 128, dtype=np.uint8)
+    img = np.clip(img.astype(float) + rng.normal(0, 6, (h, w, 1)), 0, 255).astype(np.uint8)
+    yy, xx = np.mgrid[0:h, 0:w]
+    blob = (xx-128)**2 + (yy-96)**2 <= 30**2
+    img[blob] = (255, 255, 255)
+    anchors, sigs, nodes = {}, {}, []; u = 0
+    for y in range(8, h-4, 8):
+        for x in range(8, w-4, 8):
+            anchors[u] = (float(x), float(y)); cls = "Corner" if (x+y) % 2 == 0 else "Blob"
+            sigs[u] = (cls, _t.SimpleNamespace(class_=cls.upper()))
+            nodes.append(_t.SimpleNamespace(x=float(x), y=float(y), activity=0.5, theta=0.2, coh=0.7, scale_index=0, chroma=(0.0, 0.0))); u += 1
+    field = _t.SimpleNamespace(nodes=tuple(nodes), maps={})
+    graph = _t.SimpleNamespace(subgraph=_t.SimpleNamespace(anchor_of_node=anchors), sigs=sigs, node_positions={})
+    pm = PM.build_place_map("unused", view_id="s:0", object_id="o/1", view_input=FE.ViewInput(FE.ViewFields(img, field), graph), descriptor_version="v1")  # [Part 3] was "v2"
+    reads = {r.place_id: r for r in pm.readouts}
+    rim_b16 = 0.0; centre_col7 = None; struct_rim = 0.0
+    for p in pm.places:
+        d = float(np.hypot(p.anchor[0]-128, p.anchor[1]-96)); r = reads[p.place_id]
+        if d <= 10 and centre_col7 is None: centre_col7 = float(r.colour[7])
+        if 20 <= d <= 42:
+            rim_b16 = max(rim_b16, float(r.boundary[16])); struct_rim = max(struct_rim, float(np.linalg.norm(r.structure)))
+    pc = _view_precompute(linear_grey(img), img, 8.0)  # [S2.2-4] bright_uniform_border kwarg removed
+    fig, axs = plt.subplots(1, 4, figsize=(16, 4))
+    axs[0].imshow(img); axs[0].set_title("clipped white paw on mid-grey", fontsize=9)
+    axs[1].imshow(pc["valid"].astype(float), cmap="gray", vmin=0, vmax=1); axs[1].set_title(f"valid (luminance) centre={bool(pc['valid'][96,128])}", fontsize=9)
+    axs[2].imshow(pc["valid_col"].astype(float), cmap="gray", vmin=0, vmax=1); axs[2].set_title(f"valid_col centre={bool(pc['valid_col'][96,128])}", fontsize=9)
+    axs[3].imshow(pc["mag"], cmap="inferno"); axs[3].set_title(f"DiZenzo mag (lum grads on)\nrim BOUNDARY[16] max={rim_b16:.3f}", fontsize=9)
+    for ax in axs: ax.axis("off")
+    fig.suptitle(f"Z8b L3 decoupling: COLOUR[7]={centre_col7} (blind) | rim BOUNDARY[16]={rim_b16:.3f} | STRUCTURE norm={struct_rim:.3f}", fontsize=10)
+    fig.tight_layout(rect=[0, 0, 1, 0.9])
+    out = f"{OUT}/synthetic_l3_strip.png"
+    fig.savefig(out, dpi=110); plt.close(fig)
+    print(f"  L3 strip -> {out} col7={centre_col7} rimB16={rim_b16:.3f}")
+    return {"centre_valid": bool(pc["valid"][96, 128]), "centre_valid_col": bool(pc["valid_col"][96, 128]),
+            "centre_COLOUR7": centre_col7, "rim_BOUNDARY16_max": rim_b16, "rim_STRUCTURE_max": struct_rim}
+
+def render_enclosure_strip():
+    """[Build Z7h] synthetic screened-Poisson probe strip: edge map
+    (top) and production _diffuse_enclosure output (bottom) for the
+    calibration scenes.  Numbers in stats['synthetic_enclosure_probe']
+    are computed through the production path."""
+    HH, WW = 96, 128
+    yy, xx = np.mgrid[0:HH, 0:WW]
+    rC = np.sqrt((xx - 64) ** 2 + (yy - 48) ** 2)
+    def ring(cx, cy, rad, val=1.0, gap=None):
+        rr = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+        e = np.zeros((HH, WW)); m = np.abs(rr - rad) <= 1.5
+        if gap is not None:
+            ang = np.degrees(np.arctan2(yy - cy, xx - cx))
+            m &= ~((ang > gap[0]) & (ang < gap[1]))
+        e[m] = val
+        return e
+    scenes = {}
+    scenes['empty'] = np.zeros((HH, WW))
+    b = np.zeros((HH, WW)); b[48, 40:89] = 1.0; scenes['bar_h'] = b
+    b = np.zeros((HH, WW)); b[24:73, 64] = 1.0; scenes['bar_v'] = b
+    scenes['ring_r6'] = ring(64, 48, 6)
+    scenes['ring_r15'] = ring(64, 48, 15)
+    scenes['ring_r28'] = ring(64, 48, 28)
+    scenes['offcenter_r15'] = ring(32, 32, 15)
+    scenes['open_C_r15'] = ring(64, 48, 15, gap=(-30, 30))
+    scenes['soft_ring_0.5'] = ring(64, 48, 15, val=0.5)
+    scenes['soft_ring_0.25'] = ring(64, 48, 15, val=0.25)
+    e = ring(64, 48, 15); e[32:35, 63:66] = 0.0; scenes['ring_gap_3px'] = e
+    scenes['border_touch_r18'] = ring(18, 18, 18)
+    rng = np.random.default_rng(0)
+    e = np.zeros((HH, WW))
+    for _ in range(40):
+        y, x = rng.integers(4, 92), rng.integers(4, 124)
+        ln = int(rng.integers(2, 7)); v = float(rng.uniform(0.15, 0.30))
+        if rng.random() < 0.5: e[y, x:x + ln] = v
+        else: e[y:y + ln, x] = v
+    scenes['clutter_speckles'] = e
+    names = list(scenes)
+    stats = {}
+    fig, axs = plt.subplots(2, len(names), figsize=(2.1 * len(names), 4.6))
+    for j, name in enumerate(names):
+        edge = scenes[name]
+        enc = _diffuse_enclosure((HH, WW), edge)
+        axs[0][j].imshow(edge, cmap='gray', vmin=0, vmax=1)
+        axs[0][j].set_title(name, fontsize=8)
+        axs[1][j].imshow(enc, cmap='inferno', vmin=0, vmax=1)
+        s = {}
+        if name == 'empty':
+            s['max'] = float(enc.max()); lab = f"max={s['max']:.3f}"
+        elif name in ('bar_h', 'bar_v'):
+            beh = enc[(yy >= 68) & (xx >= 40) & (xx < 89) & (yy < 88)] if name == 'bar_h' \
+                else enc[(xx >= 84) & (yy >= 24) & (yy < 73) & (xx < 124)]
+            s['p95_all'] = float(np.percentile(enc, 95))
+            s['behind_p95'] = float(np.percentile(beh, 95))
+            s['behind_max'] = float(beh.max())
+            lab = f"beh p95={s['behind_p95']:.3f}"
+        elif name.startswith('ring_r'):
+            rad = int(name[6:]); inn = enc[rC <= rad * 0.5]
+            s['in_mean'] = float(inn.mean())
+            s['plateau_spread_p95_p5'] = float(np.percentile(inn, 95) - np.percentile(inn, 5))
+            s['out_max'] = float(enc[rC >= rad + 8].max())
+            lab = f"in={s['in_mean']:.2f} spr={s['plateau_spread_p95_p5']:.2f}"
+        elif name == 'offcenter_r15':
+            ro = np.sqrt((xx - 32) ** 2 + (yy - 32) ** 2)
+            inn = enc[ro <= 7]; out = enc[ro >= 23]
+            s['in_mean'] = float(inn.mean())
+            s['plateau_spread_p95_p5'] = float(np.percentile(inn, 95) - np.percentile(inn, 5))
+            s['out_mean'] = float(out.mean()); s['out_p95'] = float(np.percentile(out, 95))
+            lab = f"in={s['in_mean']:.2f} outμ={s['out_mean']:.3f}"
+        elif name == 'open_C_r15':
+            s['in_mean'] = float(enc[rC <= 5].mean()); lab = f"in={s['in_mean']:.2f} (closed 0.83)"
+        elif name.startswith('soft_ring'):
+            s['contrast_in_minus_out'] = float(enc[rC <= 7].mean() - enc[rC >= 23].mean())
+            lab = f"contrast={s['contrast_in_minus_out']:.2f}"
+        elif name == 'ring_gap_3px':
+            s['in_mean'] = float(enc[rC <= 7].mean()); lab = f"in={s['in_mean']:.2f}"
+        elif name == 'border_touch_r18':
+            rb = np.sqrt((xx - 18) ** 2 + (yy - 18) ** 2)
+            s['in_mean'] = float(enc[rb <= 8].mean()); lab = f"in={s['in_mean']:.2f}"
+        elif name == 'clutter_speckles':
+            s['mean'] = float(enc.mean()); s['p95'] = float(np.percentile(enc, 95)); s['max'] = float(enc.max())
+            lab = f"mean={s['mean']:.3f} p95={s['p95']:.2f}"
+        axs[1][j].set_title(lab, fontsize=8)
+        stats[name] = s
+    for ax in axs.ravel(): ax.axis('off')
+    fig.suptitle('synthetic screened-Poisson enclosure probe [Z7h]: edge (top) -> enclosure (bottom); '
+                 'no box shadows / wakes; plateaus flat', fontsize=10)
+    fig.tight_layout(rect=[0, 0, 1, 0.92])
+    out = f"{OUT}/synthetic_enclosure_strip.png"
+    fig.savefig(out, dpi=100); plt.close(fig)
+    print(f"  enclosure strip -> {out}")
+    return stats
+
+allstats = {}
+for tag in ('cat1','cat5','cat3','white'):
+    print(f'== {tag}')
+    allstats.update(render(tag))
+allstats['synthetic_parallax'] = render_parallax_strip()
+allstats['synthetic_l3_decoupling'] = render_l3_strip()
+allstats['synthetic_enclosure_probe'] = render_enclosure_strip()
+json.dump(allstats, open(f'{OUT}/stats.json','w'), indent=1)
+print('ALL RENDER DONE ->', OUT)
+
+```
+
+### `scripts/make_z95_scoreboard.py:1-127`
+
+```python
+"""[Build Z9.5] scoreboard assembler against CORRECTED GT masks.
+
+Same protocol as scripts/make_z9_scoreboard.py (risk-coverage,
+whole-frame baseline, pre/post-freeze split, all_frames vs
+popped_only -- never mixed), stages regenerated under Z9.5
+production defaults with L10 OFF:
+
+  Z9.5_unprompted             (border witness ON, production)
+  Z9.5_prompted               (GT fg_mask prompt until slot-0
+                               freeze, cap 60f -- separate rows)
+  Z9.5_unprompted_borderOFF   (border witness ablated OFF)
+
+Reads /tmp/z95_traces/iou_<stage>_<tag>.json (eval_figure_iou.py
+--fig-iou) + trace pkls; writes
+docs/verification/xray_z9_5/scoreboard.json and stats.json
+(freeze_frame / crashes / frames_run / static_matched_total /
+bank_size per tag x stage).  (Z9 reference scoreboard deleted in
+the Phase 1 cleanup; superseded by the z9_5 board written here.)
+"""
+import json, os, pickle, sys
+
+STAGES = [
+    ("Z9.5_unprompted", "/tmp/z95_traces/iou_unp_{tag}.json", "/tmp/z95_traces/unp_{tag}.pkl"),
+    ("Z9.5_prompted", "/tmp/z95_traces/iou_pro_{tag}.json", "/tmp/z95_traces/pro_{tag}.pkl"),
+    ("Z9.5_unprompted_borderOFF", "/tmp/z95_traces/iou_boff_{tag}.json", "/tmp/z95_traces/boff_{tag}.pkl"),
+]
+TAGS = ["cat1", "cat5", "cat3", "white"]
+
+
+def _freeze_frame(pkl):
+    try:
+        with open(pkl, "rb") as f:
+            d = pickle.load(f)
+        ff = d.get("freeze_frame")
+        return int(ff) if ff is not None else None
+    except Exception:
+        return None
+
+
+def _agg(rows):
+    if not rows:
+        return None
+    popped = [r for r in rows if r["status"] == "popped"]
+    wrong = [r for r in popped if r["iou"] < 0.10]
+    med = sorted(r["iou"] for r in rows)
+    n = len(med)
+    median = med[n // 2] if n % 2 else 0.5 * (med[n // 2 - 1] + med[n // 2])
+    return {
+        "n": n, "n_popped": len(popped),
+        "coverage": len(popped) / n,
+        "iou_mean_all_frames": sum(r["iou"] for r in rows) / n,
+        "iou_median_all_frames": median,
+        "iou_mean_popped_only": (sum(r["iou"] for r in popped) / len(popped)
+                                 if popped else None),
+        "n_wrong_masks_iou_lt_0.10": len(wrong),
+        "whole_frame_baseline_iou_mean": sum(r["gt_frac"] for r in rows) / n,
+    }
+
+
+def main(out_path):
+    board = {}
+    for tag in TAGS:
+        board[tag] = {}
+        for stage, jpat, ppat in STAGES:
+            jp, pp = jpat.format(tag=tag), ppat.format(tag=tag)
+            if not os.path.exists(jp):
+                continue
+            rows = json.load(open(jp))["rows"]
+            ff = _freeze_frame(pp)
+            entry = _agg(rows)
+            entry["freeze_frame"] = ff
+            entry["rows"] = {int(r["t"]): r["iou"] for r in rows}
+            entry["status"] = {int(r["t"]): r["status"] for r in rows}
+            if ff is not None:
+                entry["pre_freeze_all_frames"] = _agg(
+                    [r for r in rows if r["t"] < ff])
+                entry["post_freeze_all_frames"] = _agg(
+                    [r for r in rows if r["t"] >= ff])
+            board[tag][stage] = entry
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    json.dump(board, open(out_path, "w"), indent=1)
+    # stats.json: per tag x stage trace counters (Z9 schema)
+    stats = {}
+    for tag in TAGS:
+        stats[tag] = {}
+        for stage, _jpat, ppat in STAGES:
+            pp = ppat.format(tag=tag)
+            if not os.path.exists(pp):
+                continue
+            try:
+                with open(pp, "rb") as f:
+                    d = pickle.load(f)
+            except Exception:
+                continue
+            sm_total = 0
+            for fig in (d.get("figures") or {}).values():
+                si = fig.get("seed_info") or {}
+                sm_total += int(si.get("static_matched", 0) or 0)
+            stats[tag][stage] = {
+                "freeze_frame": d.get("freeze_frame"),
+                "crashes": d.get("crashes"),
+                "frames_run": d.get("frames_run"),
+                "static_matched_total": sm_total,
+                "bank_size": len(d.get("bank") or []),
+                "prompted": bool(d.get("prompted")),
+                "border_witness": d.get("border_witness"),
+                "l10_enabled": d.get("l10_enabled"),
+            }
+    stats_path = os.path.join(os.path.dirname(out_path), "stats.json")
+    json.dump(stats, open(stats_path, "w"), indent=1)
+    print(f"wrote {stats_path}")
+    for tag in TAGS:
+        print(f"== {tag}")
+        for stage, e in board[tag].items():
+            po = e["iou_mean_popped_only"]
+            print(f"  {stage:24s} freeze={e['freeze_frame']} "
+                  f"all={e['iou_mean_all_frames']:.3f} "
+                  f"popOnly={po if po is None else round(po,3)} "
+                  f"cov={e['coverage']:.2f} "
+                  f"wrong={e['n_wrong_masks_iou_lt_0.10']} "
+                  f"wholeFrame={e['whole_frame_baseline_iou_mean']:.3f}")
+    print(f"wrote {out_path}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1
+         else "docs/verification/xray_z9_5/scoreboard.json")
+
+```
+
+### `scripts/mine_atom_tracks.py:1-400`
 
 ```python
 #!/usr/bin/env python3
-"""Build H PC runner: warm dilution fix, pose-known oracle, decouple check.
+"""Mine LK track pairs for Percept6 Learned Atoms (Part 2).
 
-Reuses the Build G disjoint split (FIT objects 1-3, CONFIRM objects 4-6,
-size=128) and the G FIT calibration (refit automatic on code-digest
-change; STRUCTURE temperature is never touched -- see contracts).
+The ONLY place cv2 (PyrLK) is used - strictly scripts-only,
+single-threaded for determinism.  Detector + all schema/pairing
+rules live in ``matching/atoms/`` (pure NumPy/SciPy); this script
+is glue: decode frames, step LK chains frame-to-frame, and at
+each keyframe hand detections + LK endpoints + patch photometric
+deltas to ``tracks.SessionBuilder``.  Zero masks (enforced by the
+library, fail-closed).
 
-On CONFIRM objects only, single clean arms (no knob sweeps):
-  A. camera-free v2 (query_weighting=False) -- baseline + correlations.
-  B. camera-free v2 + query_weighting=True (query_self_weights) -- the
-     warm-dilution before/after.
-  C. B + bounded local warp (inplane/oop).
-  D. POSE-KNOWN ORACLE upper bound (clearly labelled, NEVER the headline):
-     bundle3d.filter_candidates upstream + local warp + orbit_depth on
-     000-000 -> 090-022.  In-plane rot90 has no elev-azim camera pose
-     (roll is outside the model), so D is oop-only by construction.
-  E. SURFACE[4:7]-neutralized diagnostic (scales -> inf for dims 4:7):
-     within-class BOUNDARY<->SURFACE correlation + SURFACE top-1 check.
+Usage:
+    python scripts/mine_atom_tracks.py cat1.mov cat3.mov cat5.mov \
+        --out atoms_mining --max-frames 300
+"""
+from __future__ import annotations
 
-Also reports: warm effective_constancy counts, per-arm query channel
-weights, pose-known allowed-pair statistics, orbit observable fractions.
+import argparse
+import json
+import os
+import sys
+from typing import Dict
 
-Example:
-    python scripts/pc_eval_build_h.py --eth-path /tmp/ETH-80-master \
-        --cache-dir /tmp/pc_eval_h_cache --size 128 --workers 2
+import numpy as np
+
+import cv2  # scripts-only: never import from matching/atoms
+cv2.setNumThreads(1)
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
+
+import learned_atoms.detector as detector
+import learned_atoms.tracks as tracks
+
+LK_WIN = (25, 25)
+LK_CRITERIA = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01)
+
+#: spec v11.0 dual FB gates: per-step chain max <= 1.0 px (the
+#: builder's step_fb_err gate) AND direct keyframe->frame->
+#: keyframe LK FB <= 1.5 px across the whole gap.  The direct
+#: error is folded onto the step scale (direct * 1.0/1.5) so the
+#: single schema field enforces both.  A direct track that LK
+#: cannot measure at all (status=0, common on legitimately
+#: deforming texture) folds NOTHING: absence of a measurement is
+#: not a bad measurement, and the chained per-step FB remains
+#: the fallback evidence.
+KF_DIRECT_FB_MAX = 1.5
+STEP_FB_MAX_LK = 1.0
+_KF_FB_SCALE = STEP_FB_MAX_LK / KF_DIRECT_FB_MAX
+_KF_FB_CAP = 3.0 * KF_DIRECT_FB_MAX
+
+
+def _to_grey(frame_bgr: np.ndarray) -> np.ndarray:
+    g = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+    return g.astype(np.float32) / 255.0
+
+
+_OFFSET_CACHE: Dict = {}
+
+
+def _disk_offsets(radius: float, stride: int = 2) -> np.ndarray:
+    key = (float(radius), int(stride))
+    if key not in _OFFSET_CACHE:
+        r = int(np.ceil(radius))
+        yy, xx = np.mgrid[-r:r + 1:stride, -r:r + 1:stride]
+        m = (xx.astype(np.float64) ** 2 + yy.astype(np.float64) ** 2
+             <= float(radius) ** 2)
+        _OFFSET_CACHE[key] = np.column_stack(
+            [xx[m].astype(int), yy[m].astype(int)])
+    return _OFFSET_CACHE[key]
+
+
+def _photo_deltas(log_a: np.ndarray, log_b: np.ndarray,
+                  grey_a: np.ndarray, grey_b: np.ndarray,
+                  anchor_pos: dict, incoming: dict,
+                  radii: dict) -> Dict[int, float]:
+    """Median |d log-lum| over each point's disk (both-valid pixels),
+    comparing the PREVIOUS KEYFRAME patch at the anchor row position
+    vs the CURRENT keyframe.  Two motion compensations are computed
+    and the SMALLER median taken [Audit C9]: (a) global-affine warp
+    of the current frame into the previous keyframe, both patches
+    sampled at the anchor (accurate for camera motion, but a
+    single global warp mis-aligns a moving foreground); (b) the
+    current patch sampled at the point's own LK ENDPOINT (per-point
+    motion, but edge-sensitive).  Genuine exposure/blur change
+    raises BOTH medians, so the min stays sensitive to real
+    photometric change while suppressing motion artifacts.
+
+    MEDIAN, not mean: exposure/blur shifts move the whole disk,
+    while a few-px endpoint error on high-frequency texture moves
+    only edge pixels - the median responds to the former and is
+    robust to the latter.  Shadow pixels (grey <= 0.01 in either
+    frame) are excluded so log-noise in the dark cannot masquerade
+    as photometric change."""
+    h, w = log_a.shape
+    out: Dict[int, float] = {}
+    pids_all = [p for p in incoming if p in anchor_pos]
+    if len(pids_all) >= 3:
+        try:
+            A = tracks.fit_affine_ls(
+                np.array([anchor_pos[p] for p in pids_all],
+                         dtype=np.float64),
+                np.array([(incoming[p][0], incoming[p][1])
+                          for p in pids_all], dtype=np.float64))
+            log_bw = cv2.warpAffine(
+                log_b, A.astype(np.float64), (w, h),
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                borderMode=cv2.BORDER_REPLICATE)
+            grey_bw = cv2.warpAffine(
+                grey_b, A.astype(np.float64), (w, h),
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                borderMode=cv2.BORDER_REPLICATE)
+        except Exception:
+            log_bw, grey_bw = log_b, grey_b
+    else:
+        log_bw, grey_bw = log_b, grey_b
+    by_radius: Dict[float, list] = {}
+    for pid, (ex, ey, _fb) in incoming.items():
+        by_radius.setdefault(float(radii[pid]), []).append(pid)
+    for radius, pids in by_radius.items():
+        offs = _disk_offsets(radius)
+        ox, oy = offs[:, 0][None, :], offs[:, 1][None, :]
+        ax = np.array([anchor_pos[p][0] for p in pids])[:, None]
+        ay = np.array([anchor_pos[p][1] for p in pids])[:, None]
+        bx = np.array([incoming[p][0] for p in pids])[:, None]
+        by = np.array([incoming[p][1] for p in pids])[:, None]
+        xa, ya = np.round(ax).astype(int) + ox, np.round(ay).astype(int) + oy
+        xb, yb = np.round(bx).astype(int) + ox, np.round(by).astype(int) + oy
+        va = (xa >= 0) & (xa < w) & (ya >= 0) & (ya < h)
+        both = va
+        la = log_a[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
+        lb = log_bw[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
+        ga = grey_a[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
+        gb = grey_bw[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
+        ok = both & (ga > 0.01) & (gb > 0.01)
+        diff = np.where(ok, np.abs(lb - la), np.nan)
+        cnt = ok.sum(axis=1)
+        with np.errstate(all="ignore"):
+            med = np.nanmedian(diff, axis=1)
+        # (b) endpoint-sampled comparison on the unwarped frame
+        vb = (xb >= 0) & (xb < w) & (yb >= 0) & (yb < h)
+        lb2 = log_b[np.clip(yb, 0, h - 1), np.clip(xb, 0, w - 1)]
+        gb2 = grey_b[np.clip(yb, 0, h - 1), np.clip(xb, 0, w - 1)]
+        ok2 = va & vb & (ga > 0.01) & (gb2 > 0.01)
+        diff2 = np.where(ok2, np.abs(lb2 - la), np.nan)
+        cnt2 = ok2.sum(axis=1)
+        with np.errstate(all="ignore"):
+            med2 = np.nanmedian(diff2, axis=1)
+        for i, pid in enumerate(pids):
+            cands = []
+            if cnt[i] >= 8 and np.isfinite(med[i]):
+                cands.append(float(med[i]))
+            if cnt2[i] >= 8 and np.isfinite(med2[i]):
+                cands.append(float(med2[i]))
+            out[pid] = min(cands) if cands else 0.0
+    return out
+
+
+def _lk_step(prev_grey_u8: np.ndarray, grey_u8: np.ndarray,
+             active: dict, chain_fb: dict):
+    """One PyrLK step + backward check; updates active/chain_fb in place."""
+    if not active:
+        return
+    pids = sorted(active)
+    pts = np.array([active[p] for p in pids], dtype=np.float32).reshape(-1, 1, 2)
+    nxt, status, _err = cv2.calcOpticalFlowPyrLK(
+        prev_grey_u8, grey_u8, pts, None, winSize=LK_WIN, maxLevel=3,
+        criteria=LK_CRITERIA)
+    if nxt is None or status is None:
+        active.clear()
+        chain_fb.clear()
+        return
+    back, bstatus, _e2 = cv2.calcOpticalFlowPyrLK(
+        grey_u8, prev_grey_u8, nxt, None, winSize=LK_WIN, maxLevel=3,
+        criteria=LK_CRITERIA)
+    if back is None or bstatus is None:
+        active.clear()
+        chain_fb.clear()
+        return
+    nxt2 = nxt.reshape(-1, 2).astype(np.float64)
+    back2 = back.reshape(-1, 2).astype(np.float64) if back is not None \
+        else np.full_like(nxt2, np.nan)
+    fb = np.linalg.norm(back2 - pts.reshape(-1, 2).astype(np.float64),
+                        axis=1)
+    ok = (status.reshape(-1).astype(bool)
+          & bstatus.reshape(-1).astype(bool) & np.isfinite(fb))
+    new_active, new_fb = {}, {}
+    for i, pid in enumerate(pids):
+        if ok[i]:
+            new_active[pid] = nxt2[i]
+            new_fb[pid] = max(float(chain_fb.get(pid, 0.0)), float(fb[i]))
+    active.clear()
+    active.update(new_active)
+    chain_fb.clear()
+    chain_fb.update(new_fb)
+
+
+def _direct_kf_fb(prev_kf_u8: np.ndarray, grey_u8: np.ndarray,
+                  anchor_pos: dict, incoming: dict) -> Dict[int, float]:
+    """Direct prev-keyframe -> current -> prev-keyframe LK FB errors
+    (px) for the fed chains, seeded at their ANCHOR positions.
+    Catches smooth multi-frame drift that the per-step FB max
+    cannot see.  Only MEASURABLE tracks are reported: a failed
+    direct track (expected on deforming texture even for perfect
+    chains) is omitted so the caller folds nothing - the chained
+    per-step FB remains the fallback evidence, not a cap penalty."""
+    pids = sorted(incoming)
+    if not pids:
+        return {}
+    pts0 = np.array([anchor_pos[p] for p in pids],
+                    dtype=np.float32).reshape(-1, 1, 2)
+    fwd, st, _e = cv2.calcOpticalFlowPyrLK(
+        prev_kf_u8, grey_u8, pts0, None, winSize=LK_WIN, maxLevel=3,
+        criteria=LK_CRITERIA)
+    if fwd is None or st is None:
+        return {}
+    back, bst, _e2 = cv2.calcOpticalFlowPyrLK(
+        grey_u8, prev_kf_u8, fwd, None, winSize=LK_WIN, maxLevel=3,
+        criteria=LK_CRITERIA)
+    if back is None or bst is None:
+        return {}
+    fb = np.linalg.norm(
+        back.reshape(-1, 2).astype(np.float64)
+        - pts0.reshape(-1, 2).astype(np.float64), axis=1)
+    ok = (st.reshape(-1).astype(bool) & bst.reshape(-1).astype(bool)
+          & np.isfinite(fb))
+    return {p: float(min(fb[i], _KF_FB_CAP))
+            for i, p in enumerate(pids) if ok[i]}
+
+
+def mine_video(path: str, *, gap: int = 8, stride: int = 1,
+               max_frames=None, max_points_per_tier: int = 700,
+               grid_spacing_frac: float = 1.25,
+               instance_group=None, labelled: bool = True,
+               max_carried_streak: int = 3):
+    session_id = os.path.splitext(os.path.basename(path))[0]
+    group = (instance_group if instance_group is not None
+             else (session_id if labelled else None))
+    builder = tracks.SessionBuilder(session_id, group)
+    cap = cv2.VideoCapture(path)
+    if not cap.isOpened():
+        raise SystemExit("cannot open video %r" % path)
+    active: dict = {}
+    chain_fb: dict = {}
+    anchor_pos: dict = {}
+    radii: dict = {}
+    carried_streak: dict = {}
+    prev_grey_u8 = None
+    prev_kf_log = None
+    prev_kf_grey = None
+    prev_kf_u8 = None
+    frame_idx = -1
+    proc_idx = -1
+    n_keyframes = 0
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            frame_idx += 1
+            if max_frames is not None and frame_idx >= int(max_frames):
+                break
+            if stride > 1 and frame_idx % stride:
+                continue
+            proc_idx += 1
+            grey = _to_grey(frame)
+            grey_u8 = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            #: keyframes counted in PROCESSED frames: with stride>1
+            #: the old frame_idx % gap test silently stretched the
+            #: gap to lcm(gap, stride).
+            is_kf = (proc_idx % max(1, gap) == 0)
+            if prev_grey_u8 is not None and active:
+                _lk_step(prev_grey_u8, grey_u8, active, chain_fb)
+            prev_grey_u8 = grey_u8
+            if not is_kf:
+                continue
+            n_keyframes += 1
+            dets = detector.detect(
+                grey, max_points_per_tier=max_points_per_tier,
+                grid_spacing_frac=grid_spacing_frac)
+            if n_keyframes == 1:
+                rows = builder.add_keyframe(frame_idx, dets)
+            else:
+                incoming = {pid: (float(xy[0]), float(xy[1]),
+                                  float(chain_fb.get(pid, 0.0)))
+                            for pid, xy in active.items()
+                            if pid in anchor_pos}
+                direct_fb = _direct_kf_fb(prev_kf_u8, grey_u8,
+                                          anchor_pos, incoming)
+                incoming = {
+                    pid: (x, y, max(
+                        fb, direct_fb[pid] * _KF_FB_SCALE)
+                        if pid in direct_fb else fb)
+                    for pid, (x, y, fb) in incoming.items()}
+                log_b = np.log(np.maximum(grey, 1e-3))
+                pdeltas = _photo_deltas(prev_kf_log, log_b, prev_kf_grey,
+                                        grey, anchor_pos, incoming, radii)
+                rows = builder.add_keyframe(frame_idx, dets,
+                                            incoming=incoming,
+                                            photo_deltas=pdeltas)
+            prev_kf_log = np.log(np.maximum(grey, 1e-3))
+            prev_kf_grey = grey
+            prev_kf_u8 = grey_u8
+            active = {r.point_id: np.array([r.x, r.y], dtype=np.float64)
+                      for r in rows}
+            chain_fb = {r.point_id: 0.0 for r in rows}
+            anchor_pos = {r.point_id: (float(r.x), float(r.y))
+                          for r in rows}
+            radii = {r.point_id: float(r.radius) for r in rows}
+            carried_streak = {
+                r.point_id: (carried_streak.get(r.point_id, 0) + 1
+                             if r.carried else 0) for r in rows}
+            # retire chains LK keeps alive but the detector has not
+            # re-found for several keyframes (zombie bound)
+            for pid in [p for p, s in carried_streak.items()
+                        if s >= int(max_carried_streak)]:
+                active.pop(pid, None)
+                anchor_pos.pop(pid, None)
+                radii.pop(pid, None)
+                chain_fb.pop(pid, None)
+            if n_keyframes % 10 == 0:
+                print("  [%s] keyframe %d (frame %d): %d rows, "
+                      "%d pairs so far" % (session_id, n_keyframes,
+                                           frame_idx, len(builder.rows),
+                                           len(builder.pairs)),
+                      file=sys.stderr)
+    finally:
+        cap.release()
+    rows, pairs = builder.finalize()
+    return session_id, rows, pairs
+
+
+def _write_jsonl(path: str, records) -> None:
+    import dataclasses
+    with open(path, "w") as f:
+        for rec in records:
+            f.write(json.dumps(dataclasses.asdict(rec)) + "\n")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("videos", nargs="+")
+    ap.add_argument("--out", default="atoms_mining")
+    ap.add_argument("--gap", type=int, default=8,
+                    help="keyframe gap in frames")
+    ap.add_argument("--stride", type=int, default=1)
+    ap.add_argument("--max-frames", type=int, default=None)
+    ap.add_argument("--max-points-per-tier", type=int, default=700)
+    ap.add_argument("--grid-spacing-frac", type=float, default=1.25)
+    ap.add_argument("--max-carried-streak", type=int, default=3)
+    ap.add_argument("--unlabelled", action="store_true",
+                    help="instance_group=None (fit-view-spread only)")
+    ap.add_argument("--group", action="append", default=[],
+                    metavar="STEM=GROUP",
+                    help="map a video stem to an instance_group "
+                         "(repeatable; default: stem itself)")
+    args = ap.parse_args(argv)
+    group_map: Dict[str, str] = {}
+    for item in args.group:
+        if "=" not in item:
+            ap.error("--group expects STEM=GROUP, got %r" % item)
+        k, v = item.split("=", 1)
+        group_map[k.strip()] = v.strip()
+    os.makedirs(args.out, exist_ok=True)
+    sessions, all_pairs = [], []
+    for path in args.videos:
+        stem = os.path.splitext(os.path.basename(path))[0]
+        sid, rows, pairs = mine_video(
+            path, gap=args.gap, stride=args.stride,
+            max_frames=args.max_frames,
+            max_points_per_tier=args.max_points_per_tier,
+            grid_spacing_frac=args.grid_spacing_frac,
+            instance_group=group_map.get(stem),
+            labelled=not args.unlabelled,
+            max_carried_streak=args.max_carried_streak)
+        _write_jsonl(os.path.join(args.out, "%s_rows.jsonl" % sid), rows)
+        _write_jsonl(os.path.join(args.out, "%s_pairs.jsonl" % sid), pairs)
+        sessions.append(sid)
+        all_pairs.extend(pairs)
+        carried = sum(1 for r in rows if r.carried)
+        print("%s: rows=%d (carried=%d, support=%d) pairs=%d"
+              % (sid, len(rows), carried, tracks.support_count(rows),
+                 len(pairs)))
+    report = tracks.yield_report(all_pairs, sessions)
+    print("\nper-session per-channel positives:")
+    for s in sessions:
+        print("  %-8s %s" % (s, {c: report.counts[(s, c)]
+                                 for c in tracks.CHANNELS}))
+    print("median positives/channel/session: %s" % report.medians)
+    low = [c for c, v in report.medians.items() if v < 50]
+    if low:
+        print("WARNING: median < 50 for %s - yield below Part-2 "
+              "smoke criterion" % ", ".join(low))
+        return 2
+    print("smoke criterion met (all channel medians >= 50)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+```
+
+### `scripts/pc_eval_build_f.py:1-829`
+
+```python
+#!/usr/bin/env python3
+"""Build F2 PC handoff runner: one atomic FIT-only v2 calibration + 2 fast
+diagnostics + compact same-category smoke check.
+
+This script is intentionally compact and disk-cached.  It does NOT run
+multi-axis sweeps.  A non-time-limited PC run does exactly:
+
+1. ONE atomic v2 FIT-only calibration on ``eth_1_1..eth_8_1`` (strictly
+   disjoint from CONFIRM): fits ``READOUT_SCALES`` and
+   ``READOUT_TEMPERATURE``, then fits weighted-PAVA ``LLR(coverage)`` and
+   ``LLR(dustbin)`` at ``c_out = 0`` from same-category + cross-category FIT
+   pairs and writes ``fit.json``.
+2. Phase 3 Diagnostic #1 -- Motif ``|LLR|`` distribution fitted on FIT;
+   recommends parking motifs if ``|LLR| ~ 0``.
+3. Phase 3 Diagnostic #2 -- post-affine residual distribution on confirm
+   same-object 000-000 -> 090-022 turns: quantifies plane vs smooth depth vs
+   occlusion discontinuity residuals to size ``dorsal.orbit_depth`` / bounded
+   local warp follow-up.
+4. Compact same-category smoke check (``--per-category 3``): per-channel +
+   combined correlation matrix (COLOUR<->SURFACE and BOUNDARY<->STRUCTURE
+   decorrelation) and ``vote_conflict`` rate.
+
+Example (from the repository root):
+
+    python scripts/pc_eval_build_f.py --cache-dir pc_eval_build_f_cache \
+        --size 128 --per-category 3
+
+All image-derived views and geometries are cached under ``--cache-dir``;
+repeated runs reuse them and reuse ``fit.json`` unless ``--refit``.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
-import multiprocessing as mp
 import json
 import math
 import sys
@@ -60,12 +1449,8 @@ import channels_placemap.placemap as PM
 from channels_placemap.placemap_v2_precompute import PLACE_MIN
 from similarity_scoring.recognition import ViewGraph
 
-# [Build G] strictly disjoint multi-object split: FIT objects 1-3,
-# CONFIRM objects 4-6 (per-category count still caps CONFIRM),
-# objects 7-10 untouched.  "maps/" dirs are excluded by _category_folders.
-FIT_FOLDERS = ("1", "2", "3")
-CONFIRM_FOLDERS = ("4", "5", "6", "7", "8", "9", "10")
-VARIANTS = ("base", "warm", "inplane", "oop")
+FIT_FOLDER = "1"
+CONFIRM_FOLDERS = ("2", "3", "4", "5", "6", "7", "8", "9", "10")
 DEFAULT_SIZE = 128
 
 
@@ -92,10 +1477,10 @@ def _parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
                     help="ETH-80 directory (default: ETH80_PATH/auto)")
     ap.add_argument("--size", type=int, default=DEFAULT_SIZE)
     ap.add_argument("--per-category", type=int, default=3,
-                    help="confirm objects per category (objects 4..) "
+                    help="confirm objects per category for smoke check "
                          "(default 3; must be >= 2)")
-    ap.add_argument("--workers", type=int, default=2,
-                    help="processes for parallel match scoring (1 = serial)")
+    ap.add_argument("--max-pairs", type=int, default=64,
+                    help="deterministic cap on same-category smoke pairs")
     ap.add_argument("--refit", action="store_true",
                     help="refit FIT-only v2 calibration even if fit.json exists")
     return ap.parse_args(argv)
@@ -126,12 +1511,6 @@ def _category_folders(eth: Path, cat: str) -> List[Path]:
 
 def _split_selection(eth: Path, per_category: int
                      ) -> Tuple[Dict[str, Path], Dict[str, List[Path]]]:
-    """[Build G] FIT = objects 1,2,3 per category; CONFIRM = 4,5,6,...
-
-    Strictly disjoint: no folder appears on both sides.  ``maps/`` dirs are
-    excluded by ``_category_folders``.  Exact object IDs are recorded in
-    the results (fit_calibration.fit_objects / confirm_objects).
-    """
     if per_category < 2:
         raise ValueError("--per-category must be >= 2")
     fit: Dict[str, Path] = {}
@@ -140,29 +1519,21 @@ def _split_selection(eth: Path, per_category: int
                   if c.is_dir() and _category_folders(eth, c.name))
     for cat in cats:
         folders = _category_folders(eth, cat)
-        by_name = {f.name: f for f in folders}
-        for fname in FIT_FOLDERS:
-            if fname not in by_name:
-                raise ValueError("missing FIT folder %s/%s" % (cat, fname))
-            fit["eth_%s_%s" % (cat, fname)] = by_name[fname]
-        picks = [by_name[n] for n in CONFIRM_FOLDERS if n in by_name]
+        fit_folder = next((f for f in folders if f.name == FIT_FOLDER), None)
+        if fit_folder is None:
+            raise ValueError("missing FIT folder %s/%s" % (cat, FIT_FOLDER))
+        fit["eth_%s_%s" % (cat, fit_folder.name)] = fit_folder
+        picks = [f for f in folders if f.name in CONFIRM_FOLDERS]
         if len(picks) < per_category:
             raise ValueError("category %s has only %d confirm folders"
                              % (cat, len(picks)))
         confirm[cat] = picks[:per_category]
-    # disjointness is structural (folder names differ); assert it anyway
-    fit_names = {"%s/%s" % (lab.split("_")[1], lab.split("_")[2]) for lab in fit}
-    conf_names = {"%s/%s" % (cat, f.name) for cat, fs in confirm.items() for f in fs}
-    assert not (fit_names & conf_names), (fit_names & conf_names)
     return fit, confirm
 
 
 # ------------------------------------------------------- image/view cache
 def _variant_image(eth: Path, cat: str, folder: Path, variant: str,
                    size: int, cache_dir: Path) -> Tuple[Path, str]:
-    """Variants: base (000-000), warm (synthetic cast of base), inplane
-    (true in-plane 90-degree rotation of base), oop (the -090-022
-    out-of-plane file; falls back to in-plane rotation when absent)."""
     label = "eth_%s_%s" % (cat, folder.name)
     img_dir = cache_dir / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
@@ -176,14 +1547,12 @@ def _variant_image(eth: Path, cat: str, folder: Path, variant: str,
         base = np.asarray(im.convert("RGB").resize((size, size)))
     if variant == "base":
         img = base
-    elif variant == "oop":
+    elif variant == "rot90":
         if rot_path is not None:
             with Image.open(rot_path) as im:
                 img = np.asarray(im.convert("RGB").resize((size, size)))
         else:
             img = np.ascontiguousarray(np.rot90(base, 1))
-    elif variant == "inplane":
-        img = np.ascontiguousarray(np.rot90(base, 1))
     elif variant == "warm":
         img = np.clip(base.astype(np.float64) * np.array([1.25, 1.02, 0.80]),
                       0, 255).astype(np.uint8)
@@ -211,40 +1580,27 @@ def _places_cache_key(label: str, variant: str, size: int,
                       colour_constancy: Optional[str],
                       surface_lum_only: bool,
                       descriptor_version: str,
-                      code_digests: Optional[Dict[str, str]] = None,
-                      load_size: Optional[int] = None) -> str:
-    _d = dict(label=label, variant=variant, size=size,
-              colour_constancy=colour_constancy,
-              surface_lum_only=bool(surface_lum_only),
-              descriptor_version=descriptor_version,
-              code_digests=(code_digests
-                            if code_digests is not None
-                            else _code_digests()))
-    if load_size is not None:
-        #: [Build P] resized pixels are different evidence: the key
-        #: must distinguish them (omitted when None so historical
-        #: cache keys -- and ETH-80 behaviour -- are untouched).
-        _d["load_size"] = int(load_size)
-    return _sha1(_d)
+                      code_digests: Optional[Dict[str, str]] = None) -> str:
+    return _sha1(dict(label=label, variant=variant, size=size,
+                      colour_constancy=colour_constancy,
+                      surface_lum_only=bool(surface_lum_only),
+                      descriptor_version=descriptor_version,
+                      code_digests=(code_digests
+                                    if code_digests is not None
+                                    else _code_digests())))
 
 
 def load_or_build_places(cache_dir: Path, path: Path, label: str,
                          variant: str, *, size: int,
                          colour_constancy: Optional[str] = None,
                          surface_lum_only: bool = True,
-                         descriptor_version: str = "v1",
-                         load_size: Optional[int] = None) -> PM.PlaceMap:
-    #: [Build P] `load_size` (opt-in): resize pixels at load_view
-    #: time.  Default None = historical native-res path, so ETH-80
-    #: eval callers stay bit-identical; the CO3D adapter passes
-    #: load_size=size to bound native-res memory.
+                         descriptor_version: str = "v1") -> PM.PlaceMap:
     key = _places_cache_key(label, variant, size, colour_constancy,
-                            surface_lum_only, descriptor_version,
-                            load_size=load_size)
+                            surface_lum_only, descriptor_version)
     fp = cache_dir / "maps" / (key + ".json")
     if fp.exists():
         return CT.PlaceMap.from_dict(json.loads(fp.read_text("utf-8")))
-    view = frontend.load_view(str(path), size=load_size)
+    view = frontend.load_view(str(path))
     pm = PM.build_place_map(
         str(path), view_id="%s:%s" % (label, variant),
         object_id="obj/%s" % label, view_input=view,
@@ -259,36 +1615,31 @@ def load_or_build_view(cache_dir: Path, path: Path, label: str,
                        variant: str, *, size: int,
                        colour_constancy: Optional[str] = None,
                        surface_lum_only: bool = True,
-                       descriptor_version: str = "v1",
-                       load_size: Optional[int] = None) -> ViewGraph:
+                       descriptor_version: str = "v1") -> ViewGraph:
     pm = load_or_build_places(
         cache_dir, path, label, variant, size=size,
         colour_constancy=colour_constancy,
         surface_lum_only=surface_lum_only,
-        descriptor_version=descriptor_version,
-        load_size=load_size)
+        descriptor_version=descriptor_version)
     scales = CT.readout_scales_for(descriptor_version)
     temps = CT.readout_temperature_for(descriptor_version)
     #: [Build F3 / #9] geoms key carries the edge-graph mode + descriptor
     #: version + code digests (was: scales/temps only -- stale geometries
     #: survived continuity/perception edits).
-    _gd = dict(label=label, variant=variant, size=size,
-               edge_graph_mode="hybrid",
-               colour_constancy=colour_constancy,
-               surface_lum_only=bool(surface_lum_only),
-               descriptor_version=descriptor_version,
-               scales=scales, temps=temps,
-               code_digests=_code_digests())
-    if load_size is not None:
-        _gd["load_size"] = int(load_size)
-    key = _sha1(_gd)
+    key = _sha1(dict(label=label, variant=variant, size=size,
+                     edge_graph_mode="hybrid",
+                     colour_constancy=colour_constancy,
+                     surface_lum_only=bool(surface_lum_only),
+                     descriptor_version=descriptor_version,
+                     scales=scales, temps=temps,
+                     code_digests=_code_digests()))
     fp = cache_dir / "geoms" / (key + ".json")
     if fp.exists():
         raw = json.loads(fp.read_text("utf-8"))
         geoms = {ch: CT.ChannelGeometry.from_dict(raw["channels"][ch])
                  for ch in CHANNELS}
         return ViewGraph(pm, geoms)
-    view = frontend.load_view(str(path), size=load_size)
+    view = frontend.load_view(str(path))
     geoms = CON.build_channel_geometries(
         pm, str(path), edge_graph_mode="hybrid", view_fields=view.fields)
     _json_write(fp, {"channels": {ch: geoms[ch].to_dict()
@@ -319,119 +1670,26 @@ def _dim_agreement_mean(d2: np.ndarray, temp: float) -> float:
     return float(np.mean(np.exp(-d2 / max(temp, 1e-12))))
 
 
-#: [Build H] epipolar band half-width as an extent fraction for the
-#: pose-known oracle arm.  Calibrated on FIT same-object pairs: the
-#: smallest width containing geometrically-consistent camera-free pairs
-#: (containment -> 1.00 on eth_3_3/eth_4_3/eth_4_6); narrower (0.05)
-#: excludes true mates through percept-centroid shift (top1 0.167).
-POSE_WIDTH_EXTENT_FRAC = 0.2
-
-
 def _match_pair(ga: ViewGraph, gb: ViewGraph, *,
-                   llr_profile=None, orbit_views=None, query_weighting: bool = False,
-                   pose_known_views=None) -> Optional[Dict[str, Any]]:
+                   llr_profile=None) -> Optional[Dict[str, Any]]:
     try:
         return COR.match_pair(
             ga.places, gb.places, geoms_a=ga.channels, geoms_b=gb.channels,
             vote_mode="per_channel", llr_profile=llr_profile,
-            c_out=(0.0 if llr_profile is not None else None), orbit_views=orbit_views,
-            query_weighting=bool(query_weighting),
-            pose_known_views=pose_known_views,
-            pose_band_width_extent_frac=POSE_WIDTH_EXTENT_FRAC)
+            c_out=(0.0 if llr_profile is not None else None))
     except COR.NoCorrespondence:
         return None
 
 
-# ------------------------------------------------- parallel pair scoring
-# Workers inherit the views/profile through fork globals (set below before
-# Pool creation).  Tasks are (label_a, variant_a, label_b, variant_b,
-# local_warp, orbit_views); records are plain dicts of floats/lists.
-_WORKER_VIEWS: Dict[Tuple[str, str], ViewGraph] = {}
-_WORKER_PROFILE = None
-
-
-def _score_one(task) -> Dict[str, Any]:
-    (la, va, lb, vb, warp, orbit_views, pose_views, qw) = task
-    ga = _WORKER_VIEWS[(la, va)]
-    gb = _WORKER_VIEWS[(lb, vb)]
-    prof = _WORKER_PROFILE
-    res = _match_pair(ga, gb, llr_profile=prof,
-                         orbit_views=orbit_views,
-                         query_weighting=bool(qw),
-                         pose_known_views=pose_views)
-    if res is None:
-        return dict(ok=False)
-    sc = res["scores"]
-    rec: Dict[str, Any] = dict(
-        ok=True,
-        combined=float(sc["combined"]),
-        coverage=float(sc.get("coverage", 0.0)),
-        by_channel={ch: float(sc["by_channel"][ch]) for ch in CHANNELS},
-        bag=float(EV.bag_score(ga.places, gb.places)),
-        vote_conflict=(None if res.get("vote_conflict") is None
-                       else float(res["vote_conflict"])),
-        abstained_channels=list(sc.get("abstained_channels") or ()),
-        candidate_qualities=[float(q) for q in
-                             (res.get("candidate_qualities")
-                              or res.get("pair_qualities") or ())],
-        n_matched=int(res.get("n_matched", 0)))
-    try:
-        repd = DIAG.post_affine_residual_report(
-            ga.places, gb.places, res["alignment"],
-            a_matrix=res.get("a_matrix"), translation=res.get("translation"),
-            source_center=res.get("a_center"))
-        rec["residual_observable"] = bool(repd.get("observable"))
-        rec["residual_median_norm"] = (
-            float(repd["normalized"]["median"]) if repd.get("observable")
-            else None)
-    except Exception:
-        rec["residual_observable"] = False
-        rec["residual_median_norm"] = None
-    lw = res.get("local_warp")
-    rec["warp"] = (None if not lw else {
-        k: lw.get(k) for k in ("median_disp_px", "max_disp_px",
-                               "median_warped_residual_px",
-                               "median_global_residual_px", "budget_px")})
-    od = res.get("orbit_depth")
-    rec["orbit"] = (None if not od else {
-        "observable_frac": float(od.get("observable_frac", 0.0)),
-        "n_observable": int(od.get("n_observable", 0))})
-    qw = res.get("query_weights")
-    _qwmap = (qw.get("channel_weights") or qw.get("weights") or {}) if qw else {}
-    rec["query_weights"] = (None if not _qwmap else {
-        ch: float(_qwmap.get(ch, 1.0)) for ch in CHANNELS})
-    rec["pose_known"] = res.get("pose_known")
-    return rec
-
-
-def _score_tasks(tasks, views, profile, workers: int) -> List[Dict[str, Any]]:
-    global _WORKER_VIEWS, _WORKER_PROFILE
-    _WORKER_VIEWS = views
-    _WORKER_PROFILE = profile
-    if workers and int(workers) > 1 and len(tasks) > 1 \
-            and mp.get_start_method() == "fork":
-        with mp.Pool(processes=int(workers)) as pool:
-            return pool.map(_score_one, list(tasks), chunksize=4)
-    return [_score_one(t) for t in tasks]
-
-
 def calibrate_fit(eth: Path, cache_dir: Path, size: int,
-                     fit: Dict[str, Path], refit: bool,
-                     workers: int = 1) -> Dict[str, Any]:
-    """[Build G] Multi-object FIT calibration (objects 1-3 per category).
-
-    Positives: same-object cross-view pairs (all variant pairs).
-    Hard negatives: same-category DIFFERENT-object pairs (the lookalike
-    class the F3b single-object fit never saw).  Cross negatives: seeded
-    cross-category pairs.  CONFIRM objects are never touched.
-    """
+                     fit: Dict[str, Path], refit: bool) -> Dict[str, Any]:
     fp = cache_dir / "fit.json"
-    _fit_key = dict(size=int(size), code_digests=_code_digests(),
-                    fit_folders=list(FIT_FOLDERS),
-                    confirm_folders=list(CONFIRM_FOLDERS[:3]))
+    _fit_key = dict(size=int(size), code_digests=_code_digests())
     if fp.exists() and not refit:
         try:
             data = json.loads(fp.read_text("utf-8"))
+            #: [Build F3 / #9] a stored fit is reusable ONLY for the same
+            #: (size, code) key it was written under.
             if data.get("cache_key") != _fit_key:
                 raise ValueError("fit.json cache_key mismatch")
             _apply_fit(data)
@@ -439,12 +1697,10 @@ def calibrate_fit(eth: Path, cache_dir: Path, size: int,
             return data
         except (ValueError, KeyError):
             print("[fit] stale/incomplete %s -> refitting" % fp)
-    labels = sorted(fit)
-    cat_of = {lab: lab.split("_")[1] for lab in labels}
     mats: Dict[Tuple[str, str], np.ndarray] = {}
     for label, folder in sorted(fit.items()):
-        cat = cat_of[label]
-        for vname in ("base", "oop"):
+        cat = label.split("_")[1]
+        for vname in ("base", "rot90"):
             path, _ = _variant_image(eth, cat, folder, vname, size, cache_dir)
             pm = load_or_build_places(
                 cache_dir, path, label, vname, size=size,
@@ -453,6 +1709,7 @@ def calibrate_fit(eth: Path, cache_dir: Path, size: int,
                 ch: np.asarray([getattr(r, ch.lower())
                                 for r in pm.readouts], dtype=np.float64)
                 for ch in CHANNELS}
+    labels = sorted(fit)
     scales: Dict[str, List[float]] = {}
     temps: Dict[str, float] = {}
     target = math.exp(-1.0)
@@ -460,7 +1717,7 @@ def calibrate_fit(eth: Path, cache_dir: Path, size: int,
         dim = CT.READOUT_DIMS_V1[ch]
         all_vals = np.concatenate(
             [mats[(lb, v)][ch].reshape(-1, dim)
-             for lb in labels for v in ("base", "oop")], axis=0)
+             for lb in labels for v in ("base", "rot90")], axis=0)
         std = np.std(all_vals, axis=0)
         floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
         sc = np.asarray([max(float(std[k]), float(floors.get(k, 0.05)),
@@ -494,6 +1751,8 @@ def calibrate_fit(eth: Path, cache_dir: Path, size: int,
                 else:
                     hi = mid
             temps[ch] = float(math.sqrt(lo * hi))
+    base_fit = {"scales": scales, "temps": temps}
+    # Apply scales/temps before building scored FIT geometries.
     for ch in CHANNELS:
         floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
         CT.READOUT_SCALES[ch] = tuple(
@@ -501,47 +1760,31 @@ def calibrate_fit(eth: Path, cache_dir: Path, size: int,
             for k, x in enumerate(scales[ch]))
         CT.READOUT_TEMPERATURE[ch] = float(temps[ch])
 
+    # Build FIT views (base/rot90/warm) with the fitted scales/temps.
     views: Dict[Tuple[str, str], ViewGraph] = {}
     for label, folder in sorted(fit.items()):
-        cat = cat_of[label]
-        for vname in VARIANTS:
+        cat = label.split("_")[1]
+        for vname in ("base", "rot90", "warm"):
             path, _ = _variant_image(eth, cat, folder, vname, size, cache_dir)
             views[(label, vname)] = load_or_build_view(
                 cache_dir, path, label, vname, size=size,
                 descriptor_version="v1")
-    specs: List[Tuple[str, str, str, str, bool, str]] = []
+    # Same-category FIT pairs = same FIT object across views; cross-object
+    # FIT pairs = different FIT objects.  Never uses CONFIRM/EVAL.
+    pair_specs: List[Tuple[str, str, str, str, bool]] = []
     for label in labels:
-        for va, vb in combinations(VARIANTS, 2):
-            specs.append((label, va, label, vb, True, "same_instance"))
-    hard_combos = (("base", "base"), ("base", "oop"), ("oop", "base"),
-                   ("warm", "warm"))
-    for cat in sorted(set(cat_of.values())):
-        labs = [l for l in labels if cat_of[l] == cat]
-        for la, lb in combinations(labs, 2):
-            for va, vb in hard_combos:
-                specs.append((la, va, lb, vb, False,
-                              "same_category_diff_object"))
-    rng = np.random.default_rng(20261223)
-    seen = set()
-    n_cross_target = 192
-    cross_specs: List[Tuple[str, str, str, str, bool, str]] = []
-    while len(cross_specs) < n_cross_target:
-        la = labels[int(rng.integers(0, len(labels)))]
-        lb = labels[int(rng.integers(0, len(labels)))]
-        if la == lb or cat_of[la] == cat_of[lb]:
-            continue
-        va = VARIANTS[int(rng.integers(0, len(VARIANTS)))]
-        vb = VARIANTS[int(rng.integers(0, len(VARIANTS)))]
-        key = (la, va, lb, vb)
-        if key in seen:
-            continue
-        seen.add(key)
-        cross_specs.append((la, va, lb, vb, False, "cross_category"))
-    specs.extend(cross_specs)
+        pair_specs.append((label, "base", label, "rot90", True))
+        pair_specs.append((label, "base", label, "warm", True))
+        pair_specs.append((label, "rot90", label, "warm", True))
+    #: [Build F3 / #9] symmetric cross-object pairing over ALL view
+    #: combinations (was base-base only): the coverage/dustbin negative
+    #: class must see rot90/warm view effects too.
+    for i, a in enumerate(labels):
+        for b in labels[i + 1:]:
+            for va in ("base", "rot90", "warm"):
+                for vb in ("base", "rot90", "warm"):
+                    pair_specs.append((a, va, b, vb, False))
 
-    tasks = [(la, va, lb, vb, False, None, None, False)
-             for la, va, lb, vb, _s, _t in specs]
-    records = _score_tasks(tasks, views, None, workers)
     cov_vals: List[float] = []
     cov_labels: List[bool] = []
     cov_oa: List[str] = []
@@ -550,33 +1793,43 @@ def calibrate_fit(eth: Path, cache_dir: Path, size: int,
     q_labels: List[bool] = []
     q_oa: List[str] = []
     q_ob: List[str] = []
-    strata_counts: Dict[str, int] = {}
-    for (la, va, lb, vb, same, stratum), rec in zip(specs, records):
-        if not rec.get("ok"):
+    n_same = n_cross = 0
+    for la, va, lb, vb, same in pair_specs:
+        res = _match_pair(views[(la, va)], views[(lb, vb)])
+        if res is None:
             continue
-        strata_counts[stratum] = strata_counts.get(stratum, 0) + 1
-        cov_vals.append(float(rec["coverage"]))
+        scores = res["scores"]
+        cov_vals.append(float(scores["coverage"]))
         cov_labels.append(bool(same))
         cov_oa.append(la)
         cov_ob.append(lb)
-        for q in rec.get("candidate_qualities") or ():
+        if same:
+            n_same += 1
+        else:
+            n_cross += 1
+        #: [Build F3 / #9] dustbin LLR is fitted on ALL FEASIBLE candidate
+        #: pairs (the assignment's candidate distribution), not only the
+        #: Hungarian survivors (`pair_qualities`) -- fitting on survivors
+        #: truncates the negative class at exactly the dustbin's job.
+        _cand = res.get("candidate_qualities") or res.get("pair_qualities", ())
+        for q in _cand:
             q_vals.append(float(q))
             q_labels.append(bool(same))
             q_oa.append(la)
             q_ob.append(lb)
-    if not cov_vals or not any(cov_labels) or all(cov_labels):
+    if not cov_vals or n_same == 0 or n_cross == 0:
         raise RuntimeError("FIT LLR calibration needs same and cross FIT pairs")
-    coverage_curve = CAL.fit_coverage_llr(cov_vals, cov_labels, cov_oa, cov_ob)
+    coverage_curve = CAL.fit_coverage_llr(
+        cov_vals, cov_labels, cov_oa, cov_ob)
     dustbin_curve = CAL.fit_dustbin_llr(
         q_vals, q_labels, q_oa, q_ob) if q_vals else CAL.LLRCurve.neutral(
             CAL.DUSTBIN_CHANNEL, CAL.DUSTBIN_RELATION)
     out = dict(
         cache_key=_fit_key,
-        status="fit_only_calibrated_atomic_build_g",
+        status="fit_only_calibrated_atomic_v2",
         fit_objects=labels,
         fit_folders=[str(fit[k]) for k in labels],
-        fit_scope=("objects 1,2,3 of every category (24 objects), strictly "
-                   "disjoint from CONFIRM objects 4,5,6"),
+        fit_scope="eth_1_1..eth_8_1 (strictly disjoint from CONFIRM)",
         descriptor_dims=dict(CT.READOUT_DIMS_V1),
         scales=scales, temps=temps,
         READOUT_SCALES=scales, READOUT_TEMPERATURE=temps,
@@ -584,30 +1837,27 @@ def calibrate_fit(eth: Path, cache_dir: Path, size: int,
         coverage_llr=coverage_curve.as_dict(),
         dustbin_llr=dustbin_curve.as_dict(),
         calibration_pairs=dict(
-            strata_counts=strata_counts,
+            same_category_fit_pairs=n_same,
+            cross_category_fit_pairs=n_cross,
             coverage_values=len(cov_vals),
             dustbin_candidate_values=len(q_vals),
             dustbin_statistic_source=("all feasible candidate pairs "
                                       "(candidate_qualities)"),
-            positive_definition=("same FIT object across view variants "
-                                 "(base/warm/inplane/oop)"),
-            hard_negative_definition=("same category, DIFFERENT FIT object "
-                                      "(apple1 vs apple2): labelled NOT-same "
-                                      "so the LLRs learn instance identity "
-                                      "against real lookalikes"),
-            cross_definition="different FIT objects in different categories (seeded sample)",
-            label_semantics=("coverage/dustbin LLRs calibrate SAME-INSTANCE "
-                             "vs different-instance; same-category "
-                             "different-object pairs are hard negatives")),
+            same_category_definition=("same FIT object across base/rot90/warm "
+                                      "views; FIT has one object/category"),
+            cross_category_definition="different FIT objects/categories"),
         dustbin=dict(c_out=0.0, statistic="pair_quality in [0,1]",
                      cost="-LLR(pair_quality) at c_out=0; no uncalibrated "
                           "topology penalty"),
         coverage_hook="logit(base) + LLR(coverage) after fusion; no multiply/floor",
-        provisional_on_same_category_lookalikes=False,
+        provisional_on_same_category_lookalikes=True,
         same_category_caveat=(
-            "Resolved in Build G: FIT now contains 3 objects/category and "
-            "same-category different-object pairs enter as hard negatives."),
-        note="FIT-only (objects 1-3 per category); no CONFIRM outcomes used")
+            "FIT has one object per category: same-category pairs are same "
+            "FIT-object view pairs (base<->rot90/warm), cross-category pairs "
+            "are different FIT objects. Treat this first fit.json as "
+            "provisional until recalibrated on multi-object same-category "
+            "pairs (e.g. apple1 vs apple2)."),
+        note="FIT-only (eth_*_1); no CONFIRM/EVAL outcomes used")
     _json_write(fp, out)
     print("[fit] wrote FIT-only atomic v2 calibration to %s (temps=%s)"
           % (fp, {k: round(v, 4) for k, v in temps.items()}))
@@ -627,77 +1877,65 @@ def _quantiles(vals: Sequence[float]) -> Dict[str, float]:
 
 
 def motif_pair_llr(keys_by_view: Dict[Tuple[str, str], Any], *,
-                   views: Sequence[str] = ("base", "inplane", "oop")
+                   views: Sequence[str] = ("base", "rot90", "warm")
                    ) -> Dict[str, Any]:
-    """Real motif LLR from FIT same-instance vs different-object pairs,
-    with strata.  Classes: same_instance (same object, different views),
-    samecat_diffobj (same category, different object), crosscat.
-    LLR fitting labels same_instance=True vs everything else=False.
-    Per-stratum |LLR| stats are reported so the ROTATED question can be
-    answered directly: does base->inplane / base->oop same-instance
-    Jaccard (and |LLR|) beat cross-object base->base?
+    """Real motif LLR from FIT same-object vs different-object pairs.
+
+    For every FIT pair compute motif-key Jaccard agreement in [0,1], then fit
+    a calibrated PAVA LLR curve with ``calibration.fit_evidence``.  Generic
+    motifs present in all objects give no same-vs-different separation, so
+    the curve stays near zero (unlike a recurrence-weight log-odds proxy).
     """
     labels = sorted({lab for lab, _v in keys_by_view})
-    cat_of = {lab: lab.split("_")[1] for lab in labels}
-
-    def _cls(la: str, lb: str) -> str:
-        if la == lb:
-            return "same_instance"
-        return "samecat_diffobj" if cat_of[la] == cat_of[lb] else "crosscat"
-
-    specs: List[Tuple[str, str, str, str, str]] = []
+    specs: List[Tuple[str, str, str, str, bool]] = []
     for label in labels:
         present = [v for v in views if (label, v) in keys_by_view]
         for va, vb in combinations(present, 2):
-            specs.append((label, va, label, vb, "same_instance"))
+            specs.append((label, va, label, vb, True))
+    #: [Build F3 / #9] SYMMETRIC cross-object pairing: every ordered
+    #: (va, vb) view combination across different objects (was base-base
+    #: only, so the negative class never saw rot90/warm view effects).
     if all((lab, "base") in keys_by_view for lab in labels):
         for i, a in enumerate(labels):
             for b in labels[i + 1:]:
                 for va in views:
                     for vb in views:
                         if (a, va) in keys_by_view and (b, vb) in keys_by_view:
-                            specs.append((a, va, b, vb, _cls(a, b)))
+                            specs.append((a, va, b, vb, False))
     vals: List[float] = []
     labs: List[bool] = []
     oa: List[str] = []
     ob: List[str] = []
-    strata_vals: Dict[str, List[float]] = {}
-    for la, va, lb, vb, cls in specs:
+    same_vals: List[float] = []
+    diff_vals: List[float] = []
+    for la, va, lb, vb, same in specs:
         ka = set(keys_by_view[(la, va)])
         kb = set(keys_by_view[(lb, vb)])
         union = ka | kb
         val = (len(ka & kb) / float(len(union))) if union else 0.0
         vals.append(float(val))
-        labs.append(cls == "same_instance")
+        labs.append(bool(same))
         oa.append(la)
         ob.append(lb)
-        strata_vals.setdefault("%s|%s" % ("%s:%s" % (va, vb), cls),
-                               []).append(float(val))
-    same_vals = [v for v, s in zip(vals, labs) if s]
-    diff_vals = [v for v, s in zip(vals, labs) if not s]
+        (same_vals if same else diff_vals).append(float(val))
     if not vals or not same_vals or not diff_vals:
         curve = CAL.LLRCurve.neutral("MOTIF", "pair_key_jaccard")
     else:
         curve = CAL.fit_evidence(vals, labs, oa, ob,
                                  "MOTIF", "pair_key_jaccard")
-    strata: Dict[str, Any] = {}
-    for key in sorted(strata_vals):
-        vv = strata_vals[key]
-        llrs = [abs(float(curve.score(float(x)))) for x in vv]
-        strata[key] = dict(
-            n=len(vv), mean_jaccard=float(np.mean(vv)),
-            median_jaccard=float(np.median(vv)),
-            abs_llr_median=float(np.median(llrs)) if llrs else 0.0,
-            abs_llr_mean=float(np.mean(llrs)) if llrs else 0.0)
     q = _quantiles([abs(float(x)) for x in curve.llr])
+    by_viewpair: Dict[str, Dict[str, Any]] = {}
+    for (la, va, lb, vb, same), val in zip(specs, vals):
+        bk = "%s:%s|%s" % (va, vb, "same" if same else "cross")
+        by_viewpair.setdefault(bk, []).append(float(val))
+    breakdown = {k: dict(n=len(v), mean=float(np.mean(v)))
+                 for k, v in sorted(by_viewpair.items())}
     return dict(
         llr_curve=curve.as_dict(),
         abs_llr_distribution=q,
         n_same_pairs=int(len(same_vals)),
         n_cross_pairs=int(len(diff_vals)),
-        strata=strata,
-        jaccard_by_viewpair={k: dict(n=v["n"], mean=v["mean_jaccard"])
-                             for k, v in strata.items()},
+        jaccard_by_viewpair=breakdown,
         mean_motif_jaccard_same=(float(np.mean(same_vals))
                                  if same_vals else None),
         mean_motif_jaccard_cross=(float(np.mean(diff_vals))
@@ -708,13 +1946,12 @@ def motif_pair_llr(keys_by_view: Dict[Tuple[str, str], Any], *,
 def diagnose_motif_llr(eth: Path, cache_dir: Path, size: int,
                        fit: Dict[str, Path],
                        fit_data: Dict[str, Any]) -> Dict[str, Any]:
-    """Diagnostic #1: FIT motif LLR + rotated-only verdict (Build G)."""
+    """Diagnostic #1: real FIT same-vs-different motif LLR distribution."""
     fit_views = []
     keys_by_view: Dict[Tuple[str, str], Any] = {}
-    motif_views = ("base", "inplane", "oop")
     for label, folder in sorted(fit.items()):
         cat = label.split("_")[1]
-        for vname in motif_views:
+        for vname in ("base", "rot90", "warm"):
             path, _ = _variant_image(eth, cat, folder, vname, size, cache_dir)
             vg = load_or_build_view(
                 cache_dir, path, label, vname, size=size,
@@ -724,39 +1961,19 @@ def diagnose_motif_llr(eth: Path, cache_dir: Path, size: int,
             motifs = MO.extract_motifs(vg.places, vg.channels)
             keys_by_view[(label, vname)] = {m.key for m in motifs}
     model = MO.MotifModel.fit(fit_views, min_views=2)
+    #: [Build F3 / #9] the LLR is over the keys the MotifModel actually
+    #: carries (recurrence-weight > 0), not every extracted key --
+    #: unfiltered keys include single-view flukes the model never uses.
     _live = {k for k, w in model.weights.items() if float(w) > 0.0}
     keys_by_view = {kk: (vv & _live) for kk, vv in keys_by_view.items()}
-    stats = motif_pair_llr(keys_by_view, views=motif_views)
+    stats = motif_pair_llr(keys_by_view)
     q = stats["abs_llr_distribution"]
-    recommend_park = (q["n"] == 0 or q["p95"] <= 0.05 or q["max"] <= 0.10)
-    # --- rotated-only verdict ---------------------------------------------
-    st = stats["strata"]
-    def _mj(key: str):
-        v = st.get(key)
-        return None if v is None else v["mean_jaccard"]
-    def _ma(key: str):
-        v = st.get(key)
-        return None if v is None else v["abs_llr_median"]
-    cross_base = _mj("base:base|crosscat")
-    if cross_base is None:
-        cross_base = _mj("base:base|samecat_diffobj")
-    rot_same_inplane = _mj("base:inplane|same_instance")
-    rot_same_oop = _mj("base:oop|same_instance")
-    rot_abs = [x for x in (_ma("base:inplane|same_instance"),
-                           _ma("base:inplane|crosscat"),
-                           _ma("base:inplane|samecat_diffobj"),
-                           _ma("base:oop|same_instance"),
-                           _ma("base:oop|crosscat"),
-                           _ma("base:oop|samecat_diffobj")) if x is not None]
-    rot_abs_median = float(np.median(rot_abs)) if rot_abs else 0.0
-    rotated_fails = (
-        (rot_same_inplane is not None and cross_base is not None
-         and rot_same_inplane <= cross_base)
-        or rot_abs_median <= 0.05)
+    recommend_park = (q["n"] == 0 or q["p95"] <= 0.05
+                      or q["max"] <= 0.10)
     return dict(
-        diagnostic="phase3_motif_llr_on_FIT_build_g",
+        diagnostic="phase3_motif_llr_on_FIT",
         source="MotifModel.fit + calibration.fit_evidence on FIT "
-               "base/inplane/oop pairs (24 objects)",
+               "base/rot90/warm pairs",
         n_motif_keys=int(len(model.weights)),
         motif_pair_llr=stats,
         n_same_pairs=stats["n_same_pairs"],
@@ -768,34 +1985,21 @@ def diagnose_motif_llr(eth: Path, cache_dir: Path, size: int,
         llr_definition=("calibration.fit_evidence PAVA LLR of FIT "
                         "same-object vs different-object motif key Jaccard"),
         recommend_park_motif=bool(recommend_park),
-        rotated_verdict=dict(
-            base_base_cross_mean_jaccard=cross_base,
-            base_inplane_same_mean_jaccard=rot_same_inplane,
-            base_oop_same_mean_jaccard=rot_same_oop,
-            rotated_abs_llr_median=rot_abs_median,
-            rotated_same_beats_cross_base_base=bool(
-                rot_same_inplane is not None and cross_base is not None
-                and rot_same_inplane > cross_base),
-            park_rotated_motifs=bool(rotated_fails)),
-        recommend_park_rotated_motif=bool(rotated_fails),
-        interpretation=(
-            ("ROTATED motifs fail (base->inplane same-instance Jaccard does "
-             "not beat cross-object base->base, or rotated |LLR| ~ 0): "
-             "PARK rotated motifs out of default scoring"
-             if rotated_fails else
-             "rotated motifs separate: keep wiring")
-            + ("; overall curve also ~0: park motifs entirely"
-               if recommend_park else "")))
+        interpretation=("|LLR| ~ 0: park motif wiring"
+                        if recommend_park else
+                        "non-trivial FIT same-vs-different motif |LLR|: "
+                        "keep wiring"))
 
 
-def _confirm_views(cache_dir: Path, eth: Path,
-                   confirm: Dict[str, List[Path]], size: int
-                   ) -> Dict[Tuple[str, str], ViewGraph]:
+# --------------------------- 3. Phase 3 Diagnostic #2: residual distributions
+def _smoke_views(cache_dir: Path, eth: Path,
+                 confirm: Dict[str, List[Path]], size: int
+                 ) -> Dict[Tuple[str, str], ViewGraph]:
     views: Dict[Tuple[str, str], ViewGraph] = {}
     for cat, folders in confirm.items():
         for folder in folders:
             label = "eth_%s_%s" % (cat, folder.name)
-            for variant in VARIANTS:
+            for variant in ("base", "rot90"):
                 path, _ = _variant_image(eth, cat, folder, variant, size,
                                          cache_dir)
                 views[(label, variant)] = load_or_build_view(
@@ -820,23 +2024,23 @@ def _classify_residual(norm_vals: Sequence[float]) -> str:
 def diagnose_post_affine_residual(views: Dict[Tuple[str, str], ViewGraph],
                                   labels: Sequence[str], *,
                                   llr_profile=None) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
-    """Diagnostic #2 on confirm same-object base -> 090-022 (oop) turns."""
+    """Diagnostic #2 on confirm same-object base -> rot90 turns."""
     rows: List[Dict[str, Any]] = []
     all_norms: List[float] = []
     counts = {"plane": 0, "smooth_depth": 0, "occlusion_discontinuity": 0,
               "unobservable": 0}
     match_cache: List[Dict[str, Any]] = []
     for label in labels:
-        if (label, "base") not in views or (label, "oop") not in views:
+        if (label, "base") not in views or (label, "rot90") not in views:
             continue
         res = _match_pair(views[(label, "base")],
-                             views[(label, "oop")],
+                             views[(label, "rot90")],
                              llr_profile=llr_profile)
         if res is None:
             counts["unobservable"] += 1
             continue
         rep = DIAG.post_affine_residual_report(
-            views[(label, "base")].places, views[(label, "oop")].places,
+            views[(label, "base")].places, views[(label, "rot90")].places,
             res["alignment"], a_matrix=res.get("a_matrix"),
             translation=res.get("translation"),
             source_center=res.get("a_center"))
@@ -871,7 +2075,7 @@ def diagnose_post_affine_residual(views: Dict[Tuple[str, str], ViewGraph],
                    "orbit_depth / local warp")
     out = dict(
         diagnostic="phase3_post_affine_residual_distribution",
-        scope="confirm same-object 000-000 -> 090-022 (oop) turns",
+        scope="confirm same-object 000-000 -> 090-022 turns",
         n_pairs_observable=int(n_obs),
         class_counts=counts,
         class_fractions=frac,
@@ -881,322 +2085,78 @@ def diagnose_post_affine_residual(views: Dict[Tuple[str, str], ViewGraph],
     return out, match_cache
 
 
-# --------------------------- 4. top-1 retrieval + label-conditioned correlations
-def _corr_matrix(records: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    """4x4 channel-score correlation over records with finite by_channel."""
-    names = list(CHANNELS)
-    vecs = {ch: [float(r["by_channel"][ch]) for r in records
-                 if r.get("ok") and r.get("by_channel")] for ch in names}
-    mat = np.zeros((4, 4), dtype=np.float64)
-    for i in range(4):
-        for j in range(4):
+# --------------------------- 4. compact same-category smoke check
+def _sample_pairs(seq: Sequence[Any], cap: int) -> List[Any]:
+    if cap <= 0 or len(seq) <= cap:
+        return list(seq)
+    idx = np.linspace(0, len(seq) - 1, int(cap)).astype(int)
+    return [seq[int(i)] for i in idx]
+
+
+def smoke_same_category(views: Dict[Tuple[str, str], ViewGraph],
+                        confirm: Dict[str, List[Path]], *,
+                        max_pairs: int,
+                        llr_profile=None) -> Dict[str, Any]:
+    labels = ["eth_%s_%s" % (cat, f.name)
+              for cat, fs in confirm.items() for f in fs]
+    specs: List[Tuple[str, str, str, str]] = []
+    for cat, folders in confirm.items():
+        cats_labels = ["eth_%s_%s" % (cat, f.name) for f in folders]
+        for i, la in enumerate(cats_labels):
+            for lb in cats_labels[i + 1:]:
+                for va, vb in (("base", "base"), ("base", "rot90"),
+                               ("rot90", "base"), ("rot90", "rot90")):
+                    specs.append((la, va, lb, vb))
+    specs = _sample_pairs(specs, max_pairs)
+    names = list(CHANNELS) + ["COMBINED"]
+    vecs: Dict[str, List[float]] = {n: [] for n in names}
+    conflicts: List[float] = []
+    n_ok = 0
+    for la, va, lb, vb in specs:
+        res = _match_pair(views[(la, va)], views[(lb, vb)],
+                             llr_profile=llr_profile)
+        if res is None:
+            continue
+        sc = res["scores"]
+        for ch in CHANNELS:
+            vecs[ch].append(float(sc["by_channel"][ch]))
+        vecs["COMBINED"].append(float(sc["combined"]))
+        #: [Build F3 / #9] vote_conflict is already a raw [0, 1] fraction
+        #: (differing channels / all channels); average it RAW.
+        conflicts.append(float(res.get("vote_conflict") or 0.0))
+        n_ok += 1
+    mat = np.zeros((len(names), len(names)), dtype=np.float64)
+    for i in range(len(names)):
+        for j in range(len(names)):
             a = np.asarray(vecs[names[i]], dtype=np.float64)
             b = np.asarray(vecs[names[j]], dtype=np.float64)
-            if a.size >= 3 and float(np.std(a)) > 1e-12 \
-                    and float(np.std(b)) > 1e-12:
+            if a.size >= 2 and float(np.std(a)) > 1e-12 and float(np.std(b)) > 1e-12:
                 mat[i, j] = float(np.corrcoef(a, b)[0, 1])
             else:
                 mat[i, j] = 1.0 if i == j else 0.0
     idx = {n: k for k, n in enumerate(names)}
-    def _c(a: str, b: str) -> float:
-        return abs(float(mat[idx[a], idx[b]]))
+    checks = {
+        "COLOUR_vs_SURFACE_abs_corr": abs(float(mat[idx["COLOUR"], idx["SURFACE"]])),
+        "BOUNDARY_vs_STRUCTURE_abs_corr": abs(float(mat[idx["BOUNDARY"], idx["STRUCTURE"]])),
+        "COLOUR_vs_SURFACE_decorrelated": abs(float(mat[idx["COLOUR"], idx["SURFACE"]])) < 0.5,
+        "BOUNDARY_vs_STRUCTURE_decorrelated": abs(float(mat[idx["BOUNDARY"], idx["STRUCTURE"]])) < 0.5,
+    }
     return dict(
-        n_pairs=int(len(vecs[names[0]])),
-        labels=names,
-        matrix=np.round(mat, 4).tolist(),
-        checks=dict(
-            COLOUR_vs_SURFACE_abs_corr=_c("COLOUR", "SURFACE"),
-            BOUNDARY_vs_STRUCTURE_abs_corr=_c("BOUNDARY", "STRUCTURE"),
-            BOUNDARY_vs_SURFACE_abs_corr=_c("BOUNDARY", "SURFACE"),
-            COLOUR_vs_SURFACE_decorrelated=_c("COLOUR", "SURFACE") < 0.5,
-            BOUNDARY_vs_STRUCTURE_decorrelated=_c("BOUNDARY", "STRUCTURE") < 0.5,
-            BOUNDARY_vs_SURFACE_decorrelated=_c("BOUNDARY", "SURFACE") < 0.5))
-
-
-def _colour_abstain_frac(pm) -> float:
-    if not pm.readouts or len(pm.readouts[0].colour) != 8:
-        return 0.0
-    return float(np.mean([r.colour[7] > 0.5 for r in pm.readouts]))
-
-
-def evaluate_top1(views: Dict[Tuple[str, str], ViewGraph],
-                  confirm: Dict[str, List[Path]], *,
-                  profile, workers: int,
-                  warp: bool,
-                  conditions: Sequence[str],
-                  query_weighting: bool = False,
-                  pose_known: bool = False) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
-    """Object-level top-1 retrieval per turn condition (Build G).
-
-    Query = base view of each CONFIRM object; candidates = every CONFIRM
-    object in the turn variant.  Positive = same object; negatives split
-    into same-category-different-object and cross-category strata.
-    Methods: v2 combined, each channel (by_channel at the shared
-    alignment), and the BAG baseline -- all scored from ONE match per pair.
-    With warp=True the arm is bounded local warp (+ orbit_depth wiring:
-    oop gets the true orbit pair, inplane gets the degenerate same-view
-    pair and must abstain).
-    """
-    labels = sorted({lab for lab, _v in views})
-    cat_of = {lab: lab.split("_")[1] for lab in labels}
-    abstain_by_view = {k: _colour_abstain_frac(vg.places)
-                       for k, vg in views.items()}
-    all_records: List[Dict[str, Any]] = []
-    out_conditions: Dict[str, Any] = {}
-    methods = ["COMBINED"] + list(CHANNELS) + ["BAG"]
-
-    def _score_of(rec, method):
-        if not rec or not rec.get("ok"):
-            return None
-        if method == "COMBINED":
-            return float(rec["combined"])
-        if method == "BAG":
-            return float(rec["bag"])
-        return float(rec["by_channel"][method])
-
-    for cond in conditions:
-        if warp and cond == "oop":
-            orbit_views = ("000-000", "090-022")
-        elif warp and cond == "inplane":
-            orbit_views = ("000-000", "000-000")
-        else:
-            orbit_views = None
-        pose_views = (("000-000", "090-022")
-                      if (pose_known and cond == "oop") else None)
-        tasks = [(q, "base", c, cond, bool(warp), orbit_views,
-                  pose_views, bool(query_weighting))
-                 for q in labels for c in labels]
-        recs = _score_tasks(tasks, views, profile, workers)
-        score: Dict[Tuple[str, str], Dict[str, Any]] = {}
-        for (q, _va, c, _vb, _w, _o, _p, _qw), rec in zip(tasks, recs):
-            relation = ("same_instance" if q == c else
-                        "samecat_diffobj" if cat_of[q] == cat_of[c]
-                        else "crosscat")
-            enriched = dict(rec)
-            enriched.update(condition=cond, q=q, c=c, relation=relation,
-                            q_cat=cat_of[q], c_cat=cat_of[c])
-            score[(q, c)] = enriched
-            all_records.append(enriched)
-        cond_out: Dict[str, Any] = {}
-        for method in methods:
-            wins, wins_same, wins_cross = [], [], []
-            margins, top1_margins = [], []
-            pos_scores, neg_scores = [], []
-            for q in labels:
-                pos = _score_of(score.get((q, q)), method)
-                same_neg = [_score_of(score.get((q, c)), method)
-                            for c in labels
-                            if c != q and cat_of[c] == cat_of[q]]
-                cross_neg = [_score_of(score.get((q, c)), method)
-                             for c in labels if cat_of[c] != cat_of[q]]
-                negs = same_neg + cross_neg
-                pos_ok = [x for x in negs if x is not None]
-                if pos is not None:
-                    pos_scores.append(pos)
-                    neg_scores.extend(x for x in pos_ok if x is not None)
-                    wins.append(all(pos > x for x in pos_ok))
-                    wins_same.append(
-                        all(pos > x for x in same_neg if x is not None))
-                    wins_cross.append(
-                        all(pos > x for x in cross_neg if x is not None))
-                    if pos_ok:
-                        margins.append(pos - float(np.mean(pos_ok)))
-                        top1_margins.append(pos - float(np.max(pos_ok)))
-                else:
-                    wins.append(False)
-                    wins_same.append(False)
-                    wins_cross.append(False)
-            cond_out[method] = dict(
-                n_queries=len(labels),
-                n_pos_observed=len(pos_scores),
-                top1_accuracy=float(np.mean(wins)) if wins else None,
-                top1_vs_samecat_negatives=float(np.mean(wins_same))
-                if wins_same else None,
-                top1_vs_crosscat_negatives=float(np.mean(wins_cross))
-                if wins_cross else None,
-                pos_mean=float(np.mean(pos_scores)) if pos_scores else None,
-                neg_mean=float(np.mean(neg_scores)) if neg_scores else None,
-                margin_mean=(float(np.mean(pos_scores)
-                                   - np.mean(neg_scores))
-                             if pos_scores and neg_scores else None),
-                margin_per_query_mean=(float(np.mean(margins))
-                                       if margins else None),
-                top1_margin_mean=(float(np.mean(top1_margins))
-                                  if top1_margins else None))
-        # residuals / warp / orbit over positive pairs
-        pos_recs = [score[(q, q)] for q in labels]
-        res_norms = [r["residual_median_norm"] for r in pos_recs
-                     if r.get("ok") and r.get("residual_median_norm") is not None]
-        warp_res = [r["warp"]["median_warped_residual_px"]
-                    for r in pos_recs if r.get("ok") and r.get("warp")]
-        warp_glob = [r["warp"]["median_global_residual_px"]
-                     for r in pos_recs if r.get("ok") and r.get("warp")]
-        warp_disp = [r["warp"]["max_disp_px"]
-                     for r in pos_recs if r.get("ok") and r.get("warp")]
-        cand_extent = float(np.median(
-            [views[(q, cond)].places.extent for q in labels]))
-        orbit_fracs = [r["orbit"]["observable_frac"] for r in pos_recs
-                       if r.get("ok") and r.get("orbit")]
-        conflicts = [r["vote_conflict"] for r in pos_recs
-                     if r.get("ok") and r.get("vote_conflict") is not None]
-        all_conflicts = [r["vote_conflict"] for r in score.values()
-                         if r.get("ok") and r.get("vote_conflict") is not None]
-        cond_out["_pairs"] = dict(
-            n_pairs=len(tasks),
-            n_ok=int(sum(1 for r in score.values() if r.get("ok"))),
-            pos_residual_median_norm_median=(
-                float(np.median(res_norms)) if res_norms else None),
-            pos_residual_median_norm_mean=(
-                float(np.mean(res_norms)) if res_norms else None),
-            warp_median_residual_px_median=(
-                float(np.median(warp_res)) if warp_res else None),
-            warp_global_residual_px_median=(
-                float(np.median(warp_glob)) if warp_glob else None),
-            warp_median_residual_norm_median=(
-                float(np.median(warp_res)) / cand_extent
-                if warp_res and cand_extent > 0 else None),
-            warp_global_residual_norm_median=(
-                float(np.median(warp_glob)) / cand_extent
-                if warp_glob and cand_extent > 0 else None),
-            warp_max_disp_px_median=(
-                float(np.median(warp_disp)) if warp_disp else None),
-            orbit_observable_frac_pos_mean=(
-                float(np.mean(orbit_fracs)) if orbit_fracs else None),
-            vote_conflict_pos_mean=(float(np.mean(conflicts))
-                                    if conflicts else None),
-            vote_conflict_all_mean=(float(np.mean(all_conflicts))
-                                    if all_conflicts else None),
-            colour_abstained_frac_pairs=float(np.mean([
-                1.0 if "COLOUR" in (r.get("abstained_channels") or ())
-                else 0.0 for r in score.values() if r.get("ok")] or [0.0])),
-            query_weights_mean_channels={
-                ch: (float(np.mean([r["query_weights"][ch] for r in pos_recs
-                                    if r.get("ok") and r.get("query_weights")]))
-                     if any(r.get("ok") and r.get("query_weights")
-                            for r in pos_recs) else None)
-                for ch in CHANNELS},
-            pose_known_allowed_frac_mean=(
-                float(np.mean([r["pose_known"]["allowed_frac"]
-                               for r in score.values()
-                               if r.get("ok") and r.get("pose_known")]))
-                if any(r.get("ok") and r.get("pose_known")
-                       for r in score.values()) else None),
-            pose_known_mean_candidates_per_query=(
-                float(np.mean([r["pose_known"]["mean_candidates_per_query"]
-                               for r in score.values()
-                               if r.get("ok") and r.get("pose_known")]))
-                if any(r.get("ok") and r.get("pose_known")
-                       for r in score.values()) else None))
-        out_conditions[cond] = cond_out
-        print("[top1%s] cond=%s COMBINED top1=%s margin=%s" % (
-            ("+warp" if warp else "") + ("+pose_known" if pose_known else "")
-            + ("+qw" if query_weighting else ""), cond,
-            cond_out["COMBINED"]["top1_accuracy"],
-            cond_out["COMBINED"]["margin_mean"]))
-    abstention = {}
-    for variant in VARIANTS:
-        vals = [abstain_by_view.get((lab, variant), 0.0) for lab in labels]
-        abstention[variant] = dict(
-            colour_abstained_frac_mean=float(np.mean(vals)) if vals else None,
-            colour_abstained_frac_max=float(np.max(vals)) if vals else None)
-    summary = dict(
-        warp=bool(warp), query_weighting=bool(query_weighting),
-        pose_known=bool(pose_known),
-        conditions=out_conditions,
-        colour_abstained_frac_by_variant=abstention,
-        n_queries_per_condition=len(labels),
-        query_variant="base",
-        candidate_definition=("every CONFIRM object in the turn variant; "
-                              "positive = same object"))
-    return summary, all_records
-
-
-def label_conditioned_correlations(records: Sequence[Dict[str, Any]],
-                                   views: Dict[Tuple[str, str], ViewGraph],
-                                   basebase_pos: Sequence[Dict[str, Any]],
-                                   confirm_labels: Sequence[str]
-                                   ) -> Dict[str, Any]:
-    """[Build G] Leakage test done right: correlations conditioned on the
-    ground-truth label, plus base->warm per-channel shifts."""
-    def _pool(relation: str):
-        return [r for r in records if r.get("relation") == relation
-                and r.get("condition") in ("inplane", "warm", "oop")]
-    same_recs = _pool("same_instance")
-    cross_recs = _pool("crosscat")
-    samecat_recs = _pool("samecat_diffobj")
-    all_cross = cross_recs + samecat_recs
-    # --- base -> warm shifts ----------------------------------------------
-    warm_pos = {r["q"]: r for r in records
-                if r.get("condition") == "warm"
-                and r.get("relation") == "same_instance"}
-    base_pos = {r["q"]: r for r in basebase_pos if r.get("ok")}
-    score_shift: Dict[str, Any] = {}
-    for ch in CHANNELS:
-        diffs = []
-        for q in confirm_labels:
-            if q in warm_pos and q in base_pos and warm_pos[q].get("ok"):
-                diffs.append(float(warm_pos[q]["by_channel"][ch])
-                             - float(base_pos[q]["by_channel"][ch]))
-        score_shift[ch] = dict(
-            n=int(len(diffs)),
-            mean_shift=(float(np.mean(diffs)) if diffs else None),
-            mean_abs_shift=(float(np.mean(np.abs(diffs))) if diffs else None))
-    scales = CT.READOUT_SCALES
-    readout_shift: Dict[str, Any] = {}
-    for ch in CHANNELS:
-        per_obj = []
-        for lab in confirm_labels:
-            mb = views[(lab, "base")].places
-            mw = views[(lab, "warm")].places
-            vb = np.mean([getattr(r, ch.lower()) for r in mb.readouts], axis=0)
-            vw = np.mean([getattr(r, ch.lower()) for r in mw.readouts], axis=0)
-            sc = np.asarray(scales[ch], dtype=np.float64)
-            per_obj.append(float(np.mean(np.abs(vw - vb)
-                                         / np.maximum(sc, 1e-9))))
-        readout_shift[ch] = dict(
-            mean_normalized_abs_shift=(float(np.mean(per_obj))
-                                       if per_obj else None),
-            per_object_median=(float(np.median(per_obj))
-                               if per_obj else None))
-    mats = dict(
-        same_instance=_corr_matrix(same_recs),
-        cross_category=_corr_matrix(cross_recs),
-        samecat_diff_object=_corr_matrix(samecat_recs),
-        all_cross=_corr_matrix(all_cross))
-    verdict = {}
-    for name, m in mats.items():
-        c = m["checks"]
-        verdict[name] = {
-            "COLOUR_SURFACE_leak": c["COLOUR_vs_SURFACE_abs_corr"] >= 0.5,
-            "BOUNDARY_STRUCTURE_leak":
-                c["BOUNDARY_vs_STRUCTURE_abs_corr"] >= 0.5,
-            "BOUNDARY_SURFACE_leak": c["BOUNDARY_vs_SURFACE_abs_corr"] >= 0.5}
-    return dict(
-        definition=("channel-score correlations conditioned on the true "
-                    "pair label (same-instance / cross-category / "
-                    "same-category-different-object), pooled over the "
-                    "inplane/warm/oop turn conditions of the baseline "
-                    "top-1 run.  Within-label |corr| >= 0.5 is leakage."),
-        matrices=mats,
-        leakage_verdict_by_matrix=verdict,
-        base_vs_warm=dict(
-            score_level_shift_per_channel=score_shift,
-            readout_level_shift_per_channel=readout_shift,
-            readout_definition=("mean |mean-readout(warm) - mean-readout(base)| "
-                                "per dim, normalized by fitted v2 scales, "
-                                "averaged over CONFIRM objects")))
-
-
-def _bnd_surf_samecat(records, conditions_):
-    pool = [r for r in records
-            if r.get("relation") == "samecat_diffobj"
-            and r.get("condition") in conditions_ and r.get("ok")]
-    m = _corr_matrix(pool)
-    return dict(
-        n_pairs=m["n_pairs"],
-        BOUNDARY_SURFACE_abs_corr=m["checks"]["BOUNDARY_vs_SURFACE_abs_corr"],
-        COLOUR_SURFACE_abs_corr=m["checks"]["COLOUR_vs_SURFACE_abs_corr"],
-        matrix=m["matrix"])
+        smoke="same_category_confirm",
+        per_category=int(len(next(iter(confirm.values())))) if confirm else 0,
+        n_objects=len(labels),
+        n_pairs_requested=len(specs),
+        n_pairs_matched=n_ok,
+        correlation_labels=names,
+        correlation_matrix=np.round(mat, 4).tolist(),
+        decorrelation_checks=checks,
+        vote_conflict_rate=(float(np.mean(conflicts)) if conflicts else None),
+        vote_conflict_median=(float(np.median(conflicts))
+                              if conflicts else None),
+        vote_conflict_count=int(sum(1 for c in conflicts if c > 0)),
+        vote_conflict_sum=float(sum(conflicts)),
+        llr_profile_applied=bool(llr_profile is not None),
+        c_out=(0.0 if llr_profile is not None else 0.5))
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -1205,989 +2165,52 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     cache_dir = Path(args.cache_dir)
     out_path = Path(args.out) if args.out else cache_dir / "results.json"
     fit, confirm = _split_selection(eth, args.per_category)
-    print("[setup] ETH-80=%s FIT=%d confirm_categories=%d per_category=%d workers=%d"
-          % (eth, len(fit), len(confirm), args.per_category, args.workers))
+    print("[setup] ETH-80=%s FIT=%d confirm_categories=%d per_category=%d"
+          % (eth, len(fit), len(confirm), args.per_category))
 
-    fit_data = calibrate_fit(eth, cache_dir, args.size, fit,
-                                args.refit, workers=args.workers)
+    fit_data = calibrate_fit(eth, cache_dir, args.size, fit, args.refit)
     profile = _apply_fit(fit_data)
-    print("[fit] coverage LLR |knots|=%d dustbin LLR |knots|=%d c_out=0 "
-          "temps=%s"
+    print("[fit] coverage LLR |knots|=%d dustbin LLR |knots|=%d c_out=0"
           % (len(fit_data["coverage_llr"]["llr"]),
-             len(fit_data["dustbin_llr"]["llr"]),
-             {k: round(v, 4) for k, v in fit_data["temps"].items()}))
+             len(fit_data["dustbin_llr"]["llr"])))
 
-    views = _confirm_views(cache_dir, eth, confirm, args.size)
-    confirm_labels = sorted({lab for lab, _v in views})
-    const_counts = {}
-    for (lab, variant), vg in sorted(views.items()):
-        if variant == "warm":
-            const_counts[vg.places.colour_constancy] = \
-                const_counts.get(vg.places.colour_constancy, 0) + 1
-    print("[warm] effective_constancy counts on CONFIRM warm views: %s"
-          % const_counts)
+    motif_diag = diagnose_motif_llr(eth, cache_dir, args.size, fit, fit_data)
+    print("[diag1] motif |LLR| median=%.4f p95=%.4f max=%.4f park=%s"
+          % (motif_diag["abs_llr_distribution"]["median"],
+             motif_diag["abs_llr_distribution"]["p95"],
+             motif_diag["abs_llr_distribution"]["max"],
+             motif_diag["recommend_park_motif"]))
 
-    # Arm A: camera-free baseline (qw off)
-    top1_a, recs_a = evaluate_top1(
-        views, confirm, profile=profile, workers=args.workers, warp=False,
-        conditions=("inplane", "warm", "oop"), query_weighting=False)
-    bb_tasks = [(q, "base", q, "base", False, None, None, False)
-                for q in confirm_labels]
-    bb_recs_raw = _score_tasks(bb_tasks, views, profile, args.workers)
-    basebase_pos = []
-    for (q, _a, _c, _b, _w, _o, _p, _qw), rec in zip(bb_tasks, bb_recs_raw):
-        r = dict(rec)
-        r["q"] = q
-        basebase_pos.append(r)
-    corr_a = label_conditioned_correlations(recs_a, views, basebase_pos,
-                                            confirm_labels)
-    # Arm B: query_weighting=True
-    top1_b, recs_b = evaluate_top1(
-        views, confirm, profile=profile, workers=args.workers, warp=False,
-        conditions=("inplane", "warm", "oop"), query_weighting=True)
-    # Arm C: qw + bounded local warp (camera-free)
-    top1_c, _recs_c = evaluate_top1(
-        views, confirm, profile=profile, workers=args.workers, warp=True,
-        conditions=("inplane", "oop"), query_weighting=True)
-    # Arm D: POSE-KNOWN ORACLE (oop only; rot90 has no elev-azim pose)
-    top1_d, _recs_d = evaluate_top1(
-        views, confirm, profile=profile, workers=args.workers, warp=True,
-        conditions=("oop",), query_weighting=True, pose_known=True)
-    # Arm E: SURFACE[4:7] neutralized (scales -> inf); qw off, warm+inplane
-    surf_before = CT.READOUT_SCALES["SURFACE"]
-    CT.READOUT_SCALES["SURFACE"] = tuple(
-        (1e9 if i in (4, 5, 6) else float(v))
-        for i, v in enumerate(surf_before))
-    try:
-        top1_e, recs_e = evaluate_top1(
-            views, confirm, profile=profile, workers=args.workers, warp=False,
-            conditions=("warm", "inplane"), query_weighting=False)
-    finally:
-        CT.READOUT_SCALES["SURFACE"] = surf_before
-    surf_check = dict(
-        definition=("SURFACE dims 4:7 (log-luminance structure tensor over "
-                    "BOUNDARY's disk) neutralized by infinite scale "
-                    "(similarity-equivalent to zeroing the dims); same maps, "
-                    "same FIT, qw off; correlations restricted to the "
-                    "warm+inplane same-category-different-object pool."),
-        before=_bnd_surf_samecat(recs_a, ("warm", "inplane")),
-        after=_bnd_surf_samecat(recs_e, ("warm", "inplane")),
-        surface_top1_before={
-            cond: top1_a["conditions"][cond]["SURFACE"]["top1_accuracy"]
-            for cond in ("warm", "inplane")},
-        surface_top1_after={
-            cond: top1_e["conditions"][cond]["SURFACE"]["top1_accuracy"]
-            for cond in ("warm", "inplane")})
+    views = _smoke_views(cache_dir, eth, confirm, args.size)
+    confirm_labels = ["eth_%s_%s" % (cat, f.name)
+                      for cat, fs in confirm.items() for f in fs]
+    residual_diag, _ = diagnose_post_affine_residual(
+        views, confirm_labels, llr_profile=profile)
+    print("[diag2] post-affine residual classes=%s norm_median=%.4f "
+          "norm_p90=%.4f"
+          % (residual_diag["class_fractions"],
+             residual_diag["residual_norm_distribution"]["median"],
+             residual_diag["residual_norm_distribution"]["p90"]))
+
+    smoke = smoke_same_category(views, confirm, max_pairs=args.max_pairs,
+                                llr_profile=profile)
+    print("[smoke] pairs=%d vote_conflict_rate=%s COLOUR-SURFACE=%.3f "
+          "BOUNDARY-STRUCTURE=%.3f"
+          % (smoke["n_pairs_matched"], smoke["vote_conflict_rate"],
+             smoke["decorrelation_checks"]["COLOUR_vs_SURFACE_abs_corr"],
+             smoke["decorrelation_checks"]["BOUNDARY_vs_STRUCTURE_abs_corr"]))
 
     out = dict(
-        schema="pc_eval_build_h_v1",
+        schema="pc_eval_build_f2_v1",
         engine=dict(descriptor_version="v1", dims=dict(CT.READOUT_DIMS_V1),
                     c_out_for_profile=0.0,
                     fit_path=str(cache_dir / "fit.json")),
-        split=dict(
-            fit_objects=sorted(fit),
-            confirm_objects=confirm_labels,
-            fit_folders=list(FIT_FOLDERS),
-            confirm_folders_used=list(CONFIRM_FOLDERS[:args.per_category]),
-            note="strictly disjoint; maps/ excluded; objects 7-10 unused"),
         fit_calibration=fit_data,
-        warm_effective_constancy_counts=const_counts,
-        arm_A_camera_free_qw_off=top1_a,
-        arm_B_camera_free_qw_on=top1_b,
-        arm_C_qw_on_local_warp=top1_c,
-        arm_D_pose_known_oracle=dict(
-            top1=top1_d,
-            note=("ORACLE UPPER BOUND ONLY: known camera angles restrict "
-                  "candidates upstream via bundle3d.filter_candidates. "
-                  "oop-only: in-plane rot90 is a camera roll, outside the "
-                  "elev-azim model, so no pose_known arm exists for it.")),
-        arm_E_surface47_neutralized=top1_e,
-        surface47_check=surf_check,
-        correlations_label_conditioned_armA=corr_a)
+        diagnostic_1_motif_llr=motif_diag,
+        diagnostic_2_post_affine_residual=residual_diag,
+        smoke_same_category=smoke)
     _json_write(out_path, out)
     print("[done] wrote %s" % out_path)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-```
-
-### `scripts/pc_eval_build_i.py:1-876`
-
-```python
-"""Build I evaluation (Steps 0-6).  Run:
-
-    .venv/bin/python scripts/pc_eval_build_i.py [--workers 2]
-
-Reuses the Build H harness helpers (pools, cache, profile) by import so
-the split (FIT 1-3 / CONFIRM 4-6 per category), image variants and the
-v2 calibration are identical to Build H.  Writes
-``docs/verification/i-results.json``.
-
-Arms (reported separately, never blended):
-  Step 0  Arm D re-verification (pose-known oracle, oop) post leak-fix,
-          plus a hard ``pairs subseteq allowed`` check on positive pairs.
-  Step 1  summary_sig shortlist Recall@1/3/5/8 on CONFIRM ring views.
-  Step 2  canonical-frame chaining over adjacent ~22deg orbit pairs:
-          rigidity-residual distribution, fused-pin counts, adjacent
-          orbit_depth observable_frac vs Build G blind-90deg 0.053.
-  Step 3  coarse-to-fine verification: (a) held-out intermediate angle
-          (090-045) interpolation; (b) wide-baseline (090-090 query vs
-          090-000 gallery) BAG head-to-head.  Reported separately.
-  Step 4  two-tier scrambled-parts controls (descriptor-level anchor
-          permutation; image-level patch permutation, features
-          re-measured by a full placemap build): BAG vs 3D separately.
-  Step 5  measured rigidity floor (Step 2 p99) for the dorsal hook.
-  Step 6  isolated warm corruption-aware weighting (cohort
-          query_weights): equal / standard / agreement_scaled fused
-          top-1 vs COMBINED / STRUCTURE / COLOUR / BAG.
-"""
-from __future__ import annotations
-
-import argparse
-import importlib.util
-import json
-import math
-import sys
-import time
-from dataclasses import replace
-from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Tuple
-
-import numpy as np
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-_spec = importlib.util.spec_from_file_location(
-    "pc_eval_build_h", ROOT / "scripts" / "pc_eval_build_h.py")
-H = importlib.util.module_from_spec(_spec)
-sys.modules["pc_eval_build_h"] = H   # so fork-pool pickling finds _score_one
-_spec.loader.exec_module(H)
-
-import geometry_3d.bundle3d as B3D
-import similarity_scoring.correspondence as COR
-import motion_ego_rigidity.dorsal as D
-import diagnostics_eval.evaluation as EV
-import channels_placemap.placemap as PM
-import geometry_3d.verify3d as V
-from similarity_scoring.query_weighting import query_weights
-from channels_placemap.placemap_v2_precompute import PLACE_MIN
-
-CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
-RING_VIEWS = ["090-%03d" % a for a in
-              (0, 22, 45, 68, 90, 112, 135, 158, 180, 202, 225, 248, 270,
-               292, 315, 338)]
-CHAIN_SEGMENT = ["000-000", "022-000", "045-000", "068-000", "090-000"]
-# ^ azimuth-0 meridian, adjacent ~22deg elevation steps (parallax sin~0.37).
-# Elevation-90 azimuth steps are roll-only under bundle3d._camera
-# (sin_angle ~ 0, orbit_depth can never observe) -- not a usable orbit.
-REF_TAG = CHAIN_SEGMENT[0]
-HELD_OUT_TAG = "045-000"
-WIDE_QUERY_TAG = "090-000"
-GALLERY_TAGS = ["000-000", "022-000", "045-000", "068-000", "090-000",
-                "022-090", "045-090", "068-090",
-                "022-180", "045-180", "068-180",
-                "035-045", "035-135"]
-# ^ 13 hemisphere-spanning views/object (meridian + azimuth-90/180 columns
-# + elevation-35 pair).  Trimmed from 24 for cold-build cost; documented.
-PHASE_OOP = ("000-000", "090-022")       # Build H Arm D pose-known oracle pair
-
-
-def _log(msg):
-    print("[%s] %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
-
-
-def _pm(vg):
-    """ViewGraph -> its PlaceMap (PlaceMaps pass through)."""
-    return vg if hasattr(vg, "readouts") else vg.places
-
-
-# --------------------------------------------------------------------- views
-def _ring_path(folder: Path, tag: str) -> Path:
-    hits = sorted(folder.glob("-%s.png" % tag)) or sorted(
-        folder.glob("*%s.png" % tag))
-    if not hits:
-        raise FileNotFoundError("no %s view in %s" % (tag, folder))
-    return hits[0]
-
-
-def _load_ring(cache_dir, folder, label, tag, *, geoms):
-    """Ring views at 128x128 (the Build H/G working scale: orbit_depth's
-    sigma_px / max_rigidity_px gates are tuned there; native 256px builds
-    are ~100x slower and trip the 3px rigidity gate -> zero pins)."""
-    img_dir = Path(cache_dir) / "images"
-    img_dir.mkdir(parents=True, exist_ok=True)
-    f128 = img_dir / ("%s_%s@128_128x128.png" % (label, tag))
-    if not f128.exists():
-        from PIL import Image
-        with Image.open(_ring_path(folder, tag)) as im:
-            Image.fromarray(
-                np.asarray(im.convert("RGB").resize((128, 128)))).save(f128)
-    variant = "%s@128" % tag
-    if geoms:
-        return H.load_or_build_view(cache_dir, f128, label, variant,
-                                    size=128, descriptor_version="v1")  # [Part 3] was "v2"
-    return H.load_or_build_places(cache_dir, f128, label, variant, size=128,
-                                  descriptor_version="v1")  # [Part 3] was "v2"
-
-
-def _view_summary(pm):
-    """View-level summary_sig: per-slot mean of pin summary mean/stds over
-    slots available in >= half the pins (retrieval-only, Step 1)."""
-    sigs, masks = [], []
-    for r in pm.readouts:
-        avail = tuple(not (ch == "COLOUR" and r.colour[7] > 0.5)
-                      for ch in CHANNELS)
-        sig = []
-        for ch, ok in zip(CHANNELS, avail):
-            v = getattr(r, ch.lower())
-            sig.extend((float(np.mean(v)), float(np.std(v))) if ok
-                       else (0.0, 0.0))
-        sigs.append(sig)
-        masks.append(avail)
-    sigs = np.asarray(sigs, dtype=float)
-    masks = np.asarray(masks, dtype=bool)
-    out = np.zeros(8)
-    for c in range(4):
-        rows = masks[:, c]
-        if rows.mean() >= 0.5:
-            out[2 * c:2 * c + 2] = sigs[rows][:, 2 * c:2 * c + 2].mean(axis=0)
-    return out, tuple(bool((masks[:, c].mean() >= 0.5)) for c in range(4))
-
-
-def _summary_distance(sa, ma, sb, mb):
-    dims = []
-    for c in range(4):
-        if ma[c] and mb[c]:
-            dims.extend((2 * c, 2 * c + 1))
-    if not dims:
-        return math.inf
-    d = np.asarray(sa)[dims] - np.asarray(sb)[dims]
-    return float(np.sqrt(np.mean(d ** 2)))
-
-
-# ------------------------------------------------------------------- Step 0
-def step0_arm_d(cache_dir, views, confirm, profile, workers):
-    _log("Step 0: Arm D re-verification (pose-known oracle, oop)")
-    out, recs = H.evaluate_top1(
-        views, confirm, profile=profile, workers=workers, warp=True,
-        conditions=("oop",), query_weighting=True, pose_known=True)
-    cond = out["conditions"]["oop"]
-    pos = [r for r in recs if r.get("relation") == "same_instance"
-           and r.get("ok")]
-    orbit_fracs = [r["orbit"]["observable_frac"] for r in pos
-                   if r.get("orbit") is not None]
-    vote_conf = [r["vote_conflict"] for r in pos
-                 if r.get("vote_conflict") is not None]
-    violations, checked = 0, 0
-    for r in pos:
-        lab = r["q"]
-        ga, gb = views[(lab, "base")], views[(lab, "oop")]
-        res = H._match_pair(ga, gb, llr_profile=profile, local_warp=True,
-                               query_weighting=True,
-                               pose_known_views=PHASE_OOP)
-        if res is None:
-            continue
-        allowed = B3D.filter_candidates(_pm(ga), _pm(gb), *PHASE_OOP,
-                                        width_extent_frac=0.2)
-        checked += 1
-        for qa, qb in dict(res["alignment"].pairs).items():
-            if qb not in allowed.get(qa, ()):
-                violations += 1
-    _log("Step 0: Arm D COMBINED top1=%.3f orbit=%.3f subset violations=%d/%d"
-         % (cond["COMBINED"]["top1_accuracy"],
-            float(np.mean(orbit_fracs)) if orbit_fracs else -1, violations,
-            checked))
-    return dict(
-        arm_d_post_fix={m: cond[m] for m in ("COMBINED", "BAG")},
-        orbit_depth_observable_frac_mean=(
-            cond["_pairs"]["orbit_observable_frac_pos_mean"]),
-        orbit_depth_observable_frac_per_query=orbit_fracs,
-        vote_conflict_mean=cond["_pairs"]["vote_conflict_pos_mean"],
-        pairs_subset_violations=violations,
-        pairs_subset_pairs_checked=checked,
-        build_h_pre_fix=dict(top1_combined=0.292,
-                             orbit_observable_frac=0.153,
-                             vote_conflict_pos=0.333),
-        note=("Build H Arm D numbers were computed WITH the Step 0 leak "
-              "(finite-0.0 masked features inside _refine); deltas here "
-              "are leak-fix effects, not matcher changes."))
-
-
-# ------------------------------------------------------------------- Step 1
-def step1_recall(cache_dir, eth, confirm, cats):
-    _log("Step 1: summary_sig shortlist recall on CONFIRM ring views")
-    gallery = []
-    for cat in cats:
-        for folder in confirm[cat]:
-            label = "eth_%s_%s" % (cat, folder.name)
-            for tag in GALLERY_TAGS:
-                try:
-                    pm = _load_ring(cache_dir, folder, label, tag,
-                                    geoms=False)
-                except FileNotFoundError:
-                    continue
-                sig, mask = _view_summary(pm)
-                gallery.append((label, tag, sig, mask))
-    hits = {k: [] for k in (1, 3, 5, 8)}
-    first_rank = []
-    for i, (lab, tag, sig, mask) in enumerate(gallery):
-        dists = sorted(
-            ((_summary_distance(sig, mask, g[2], g[3]), j)
-             for j, g in enumerate(gallery) if j != i))
-        rank = next((r + 1 for r, (_, j) in enumerate(dists)
-                     if gallery[j][0] == lab), None)
-        first_rank.append(rank if rank is not None else len(dists) + 1)
-        for k in hits:
-            hits[k].append(1.0 if (rank is not None and rank <= k) else 0.0)
-    out = dict(gallery_views=len(gallery),
-               objects=sorted({g[0] for g in gallery}),
-               views_per_object=len(GALLERY_TAGS),
-               recall_at={("K%d" % k): float(np.mean(v))
-                          for k, v in hits.items()},
-               mean_first_hit_rank=float(np.mean(first_rank)),
-               median_first_hit_rank=float(np.median(first_rank)))
-    _log("Step 1: recall=%s mean_rank=%.2f" % (out["recall_at"],
-                                               out["mean_first_hit_rank"]))
-    return out
-
-
-# ------------------------------------------------------------------- Step 2
-class _UnionFind:
-    def __init__(self):
-        self.parent = {}
-
-    def find(self, x):
-        p = self.parent.setdefault(x, x)
-        if p != x:
-            self.parent[x] = p = self.find(p)
-        return p
-
-    def union(self, a, b):
-        ra, rb = self.find(a), self.find(b)
-        if ra != rb:
-            self.parent[rb] = ra
-
-
-def _chain_object(cache_dir, folder, label, profile, *, segment,
-                  exclude_tags=frozenset()):
-    """Canonical-frame cloud for one object from adjacent orbit pairs
-    (pose-known gallery construction).  Returns cloud keyed by pin root,
-    place->root membership, rigidity residuals, camera-free adjacent
-    orbit_depth observable fractions."""
-    views = {tag: _load_ring(cache_dir, folder, label, tag, geoms=True)
-             for tag in segment}
-    ref = segment[0]
-    uf = _UnionFind()
-    raw_obs: List[Tuple[str, str, Any]] = []   # (place_id, tag, observation)
-    residuals: List[float] = []
-    orbit_fracs_cf: List[float] = []
-    pairs = [(segment[i], segment[i + 1]) for i in range(len(segment) - 1)]
-    for va, vb in pairs:
-        if va in exclude_tags or vb in exclude_tags:
-            continue
-        ga, gb = views[va], views[vb]
-        ma, mb = _pm(ga), _pm(gb)
-        res = H._match_pair(ga, gb, llr_profile=profile,
-                               pose_known_views=(va, vb))
-        if res is None:
-            continue
-        align = res["alignment"]
-        for a, b in dict(align.pairs).items():
-            uf.union(a, b)
-        rev = SimpleNamespace(
-            pairs={b: a for a, b in dict(align.pairs).items()})
-        for mx, my, al, vx, vy in ((ma, mb, align, va, vb),
-                                   (mb, ma, rev, vb, va)):
-            _lifted, depths, _meta = D.orbit_depth(mx, my, al, vx, vy)
-            pmap = {p.place_id: p for p in mx.places}
-            for dep in depths:
-                if dep.reason in ("ok", "high_rigidity_residual"):
-                    residuals.append(float(dep.rigidity_err))
-                if not dep.observable:
-                    continue
-                place = pmap[dep.place_id]
-                obs = B3D.reframe_depth(dep, place.anchor, mx.centroid,
-                                        vx, ref)
-                raw_obs.append((dep.place_id, "aux:%s/%s" % (va, vb), obs))
-    for va, vb in pairs:
-        if va in exclude_tags or vb in exclude_tags:
-            continue
-        ga, gb = views[va], views[vb]
-        res_cf = H._match_pair(ga, gb, llr_profile=profile,
-                                  orbit_views=(va, vb))
-        if res_cf is not None and res_cf.get("orbit_depth") is not None:
-            orbit_fracs_cf.append(
-                float(res_cf["orbit_depth"]["observable_frac"]))
-    obs_by_pin: Dict[str, List[Tuple[str, Any]]] = {}
-    for pid, tag, obs in raw_obs:
-        root = uf.find(pid)
-        # fuse_depths requires ONE place_id per call: pin-level fusion
-        # rewrites source place ids to the pin root (documented).
-        obs_by_pin.setdefault(root, []).append(
-            (tag, replace(obs, place_id=root)))
-    membership = {pid: uf.find(pid) for pid in uf.parent}
-    cloud: Dict[str, tuple] = {}
-    fused_ok = 0
-    for pin, obs_list in obs_by_pin.items():
-        fused = B3D.fuse_depths(obs_list, overlap_inflation=math.sqrt(2.0))
-        if fused.observable:
-            fused_ok += 1
-        #: [Build O] information-form fusion over the reframed
-        #: observations (full cov_ref weighting; clean fallbacks
-        #: inside) -- replaces the unweighted point mean.
-        cloud[pin] = B3D.fuse_chained_points([o for _t, o in obs_list])[0]
-    return dict(views=views, cloud=cloud, membership=membership,
-                residuals=residuals, orbit_fracs_cf=orbit_fracs_cf,
-                n_pins=len(obs_by_pin), n_fused_observable=fused_ok,
-                ref=ref)
-
-
-def step2_chaining(cache_dir, eth, confirm, cats, profile):
-    _log("Step 2: canonical-frame chaining (adjacent ~22deg pairs)")
-    all_res, all_frac, per_object, chains = [], [], {}, {}
-    for cat in cats:
-        for folder in confirm[cat]:
-            label = "eth_%s_%s" % (cat, folder.name)
-            ch = _chain_object(cache_dir, folder, label, profile,
-                               segment=CHAIN_SEGMENT)
-            chains[label] = ch
-            all_res.extend(ch["residuals"])
-            all_frac.extend(ch["orbit_fracs_cf"])
-            per_object[label] = dict(
-                n_pins=ch["n_pins"],
-                n_fused_observable=ch["n_fused_observable"],
-                n_rigidity_residuals=len(ch["residuals"]),
-                orbit_frac_cf_mean=(float(np.mean(ch["orbit_fracs_cf"]))
-                                    if ch["orbit_fracs_cf"] else None))
-            _log("  %s pins=%d fused=%d orbit_cf=%.3f"
-                 % (label, ch["n_pins"], ch["n_fused_observable"],
-                    per_object[label]["orbit_frac_cf_mean"] or -1))
-    arr = np.asarray(all_res, dtype=float)
-    out = dict(
-        segment=CHAIN_SEGMENT, ref_frame=CHAIN_SEGMENT[0],
-        overlap_inflation=math.sqrt(2.0),
-        rigidity_residual_px=dict(
-            n=int(len(arr)), median=float(np.median(arr)),
-            p90=float(np.percentile(arr, 90)),
-            p99=float(np.percentile(arr, 99)), max=float(arr.max())),
-        adjacent_orbit_depth_observable_frac_mean=(
-            float(np.mean(all_frac)) if all_frac else None),
-        build_g_blind_90deg_observable_frac=0.053,
-        per_object=per_object, chains=chains,
-        note=("Residuals are epipolar-perpendicular triangulation errors "
-              "(matcher noise + correspondence error floor), NOT object "
-              "non-rigidity: ETH-80 objects are rigid.  Cloud pin xyz = "
-              "mean of reframed point_ref observations; fused z from "
-              "fuse_depths(overlap_inflation=sqrt(2)) in the ref frame."))
-    _log("Step 2: residual median=%.3f p90=%.3f p99=%.3f orbit_cf=%.3f"
-         % (out["rigidity_residual_px"]["median"],
-            out["rigidity_residual_px"]["p90"],
-            out["rigidity_residual_px"]["p99"],
-            out["adjacent_orbit_depth_observable_frac_mean"] or -1))
-    return out
-
-
-# ------------------------------------------------------------------- Step 3
-def _depth_order_edges(ref_pm, query_pm, align):
-    try:
-        field = D.tracked(ref_pm, query_pm, align)
-        scene = D.analyze(ref_pm, field)
-        return [(e.a, e.b) for e in scene.geometry.edges
-                if e.kind == "depth_order"]
-    except Exception:
-        return []
-
-
-def _verify_with_membership(chain, query_vg, ref_vg, profile):
-    if not chain.get("cloud"):
-        return None
-    res = H._match_pair(ref_vg, query_vg, llr_profile=profile)
-    if res is None:
-        return None
-    align = res["alignment"]
-    q_pm, r_pm = _pm(query_vg), _pm(ref_vg)
-    amap = {p.place_id: p.anchor for p in q_pm.places}
-    corr = {}
-    for ref_pid, q_pid in dict(align.pairs).items():
-        root = chain["membership"].get(ref_pid)
-        if root is not None and root not in corr and root in chain["cloud"]:
-            corr[root] = amap[q_pid]
-    edges = []
-    for a, b in _depth_order_edges(r_pm, q_pm, align):
-        ra = chain["membership"].get(a)
-        rb = chain["membership"].get(b)
-        if ra and rb and ra != rb:
-            edges.append((ra, rb))
-    scale = float(q_pm.extent) / float(r_pm.extent)
-    return V.verify_cloud(
-        chain["cloud"], corr, scale=scale,
-        visibility_radius_px=float(q_pm.extent) / 32.0,
-        dustbin_llr=profile.dustbin,
-        depth_order_edges=edges, accept_median_px=3.0)
-
-
-def step3_verification(cache_dir, eth, confirm, cats, profile, chains):
-    _log("Step 3: coarse-to-fine verification arms")
-    objects = []
-    for cat in cats:
-        for folder in confirm[cat]:
-            objects.append((cat, folder, "eth_%s_%s" % (cat, folder.name)))
-    summaries = {}
-    for cat, folder, label in objects:
-        pm = _load_ring(cache_dir, folder, label, REF_TAG, geoms=False)
-        summaries[label] = (pm,) + _view_summary(pm)
-
-    def shortlist(query_pm, k=8):
-        sig, mask = _view_summary(query_pm)
-        ranked = sorted(objects, key=lambda o: _summary_distance(
-            sig, mask, summaries[o[2]][1], summaries[o[2]][2]))
-        return [o[2] for o in ranked[:k]]
-
-    # held-out chains: NO pair touches 090-045 (interpolation honesty)
-    _log("Step 3: building held-out chains (%s excluded)" % HELD_OUT_TAG)
-    held = {}
-    for cat, folder, label in objects:
-        held[label] = _chain_object(
-            cache_dir, folder, label, profile, segment=CHAIN_SEGMENT,
-            exclude_tags=frozenset({HELD_OUT_TAG}))
-
-    interp = []
-    for cat, folder, label in objects:
-        query_vg = held[label]["views"][HELD_OUT_TAG]
-        cand = shortlist(_pm(query_vg))
-        results = {}
-        for clab in cand:
-            vr = _verify_with_membership(
-                held[clab], query_vg, held[clab]["views"][REF_TAG],
-                profile)
-            if vr is not None:
-                results[clab] = vr
-        ranked = sorted(results, key=lambda c: (
-            not results[c].accepted, -results[c].score))
-        true_res = results.get(label)
-        interp.append(dict(
-            query=label, shortlist=cand,
-            true_object_rank=(ranked.index(label) + 1)
-            if label in ranked else None,
-            true_accepted=(bool(true_res.accepted) if true_res else None),
-            true_median_residual_px=(true_res.median_residual_px
-                                     if true_res else None),
-            true_depth_order=(list(true_res.depth_order) if true_res
-                              else None)))
-        _log("  interp %s rank=%s accepted=%s resid=%s"
-             % (label, interp[-1]["true_object_rank"],
-                interp[-1]["true_accepted"],
-                interp[-1]["true_median_residual_px"]))
-
-    wide = []
-    bag_wins = ver_wins = 0
-    for cat, folder, label in objects:
-        query_vg = chains[label]["views"][WIDE_QUERY_TAG]
-        q_pm = _pm(query_vg)
-        bag_scores = {clab: EV.bag_score(q_pm, summaries[clab][0])
-                      for clab in summaries}
-        bag_top = max(bag_scores, key=bag_scores.get)
-        cand = shortlist(q_pm)
-        results = {}
-        for clab in cand:
-            vr = _verify_with_membership(
-                chains[clab], query_vg, chains[clab]["views"][REF_TAG],
-                profile)
-            if vr is not None:
-                results[clab] = vr
-        ranked = sorted(results, key=lambda c: (
-            not results[c].accepted, -results[c].score))
-        ver_top = ranked[0] if ranked else None
-        bag_wins += int(bag_top == label)
-        ver_wins += int(ver_top == label)
-        wide.append(dict(query=label, bag_top1=bag_top,
-                         verify_top1=ver_top,
-                         true_in_shortlist=label in cand,
-                         true_accepted=(bool(results[label].accepted)
-                                        if label in results else None),
-                         true_median_residual_px=(
-                             results[label].median_residual_px
-                             if label in results else None)))
-        _log("  wide %s BAG=%s VERIFY=%s" % (label, bag_top, ver_top))
-    out = dict(
-        interpolation=dict(
-            held_out_view=HELD_OUT_TAG,
-            queries=interp,
-            true_object_rank1_rate=float(np.mean(
-                [q["true_object_rank"] == 1 for q in interp])),
-            accepted_rate=float(np.mean(
-                [bool(q["true_accepted"]) for q in interp]))),
-        wide_baseline=dict(
-            query_view=WIDE_QUERY_TAG, gallery_ref_view=REF_TAG,
-            queries=wide, n=len(wide),
-            bag_top1_accuracy=bag_wins / len(wide),
-            verify_top1_accuracy=ver_wins / len(wide)),
-        note=("Interpolation (held-out intermediate angle, cloud built "
-              "without any pair touching the held-out view) and "
-              "wide-baseline camera-free verification are reported "
-              "separately from BAG and from each other; never blended."))
-    _log("Step 3: interp rank1=%.3f accepted=%.3f | wide BAG=%.3f VERIFY=%.3f"
-         % (out["interpolation"]["true_object_rank1_rate"],
-            out["interpolation"]["accepted_rate"],
-            out["wide_baseline"]["bag_top1_accuracy"],
-            out["wide_baseline"]["verify_top1_accuracy"]))
-    return out
-
-
-# ------------------------------------------------------------------- Step 4
-def step4_scrambled(cache_dir, eth, confirm, chains):
-    _log("Step 4: two-tier scrambled-parts controls")
-    rng = np.random.default_rng(20261223)
-    out = dict(descriptor_level=[], image_level=[])
-    for cat in ("1", "2", "3"):
-        folder = confirm[cat][0]
-        label = "eth_%s_%s" % (cat, folder.name)
-        chain = chains[label]
-        pm = _pm(chain["views"][REF_TAG])
-        anchors = [p.anchor for p in pm.places]
-        perm = list(rng.permutation(len(anchors)))
-        pm_perm = replace(pm, places=tuple(
-            replace(p, anchor=anchors[perm[i]])
-            for i, p in enumerate(pm.places)))
-        bag_delta = abs(EV.bag_score(pm, pm_perm) - EV.bag_score(pm, pm))
-        corr = {}
-        for p in pm.places:
-            root = chain["membership"].get(p.place_id)
-            if root is not None and root in chain["cloud"]:
-                corr[root] = next(q.anchor for q in pm_perm.places
-                                  if q.place_id == p.place_id)
-        vr = (V.verify_cloud(chain["cloud"], corr, scale=1.0,
-                             accept_median_px=3.0)
-              if chain.get("cloud") else None)
-        out["descriptor_level"].append(dict(
-            label=label, bag_delta=float(bag_delta),
-            verify_accepted=bool(vr.accepted) if vr else None,
-            verify_median_residual_px=(vr.median_residual_px
-                                       if vr else None)))
-
-        from PIL import Image
-        src_path, _lab = H._variant_image(eth, cat, folder, "base", 128,
-                                          cache_dir)
-        with Image.open(src_path) as im:
-            arr = np.asarray(im.convert("RGB"))
-        B = arr.shape[0] // 4
-        blocks = [arr[i * B:(i + 1) * B, j * B:(j + 1) * B].copy()
-                  for i in range(4) for j in range(4)]
-        perm16 = rng.permutation(16)
-        arr2 = np.zeros_like(arr)
-        for dst, src_i in enumerate(perm16):
-            dy, dx = divmod(int(dst), 4)
-            arr2[dy * B:(dy + 1) * B, dx * B:(dx + 1) * B] = blocks[src_i]
-        perm_path = cache_dir / "images" / (
-            "eth_%s_%s_patchperm_128x128.png" % (cat, folder.name))
-        Image.fromarray(arr2).save(perm_path)
-        import fixed_features.frontend as FE
-        view = FE.load_view(str(perm_path))
-        pm_img = PM.build_place_map(
-            str(perm_path), view_id="%s:patchperm" % label,
-            object_id="obj/%s" % label, view_input=view,
-            target=PLACE_MIN, descriptor_version="v1",  # [Part 3] was "v2"
-            surface_lum_only=True)
-        pm_base = H.load_or_build_places(cache_dir, src_path, label,
-                                         "base", size=128,
-                                         descriptor_version="v1")  # [Part 3] was "v2"
-        entry = dict(label=label,
-                     bag=float(EV.bag_score(pm_base, pm_img)))
-        try:
-            res = COR.match_pair(pm_base, pm_img)
-        except Exception as exc:
-            entry.update(verify_accepted=False,
-                         verify_reason=type(exc).__name__)
-            out["image_level"].append(entry)
-            continue
-        cloud = {p.place_id: (p.anchor[0] - pm_base.centroid[0],
-                              p.anchor[1] - pm_base.centroid[1], 0.0)
-                 for p in pm_base.places}
-        amap = {q.place_id: q.anchor for q in pm_img.places}
-        corr2 = {a: amap[b] for a, b in dict(res["alignment"].pairs).items()
-                 if b in amap}
-        vr2 = V.verify_cloud(cloud, corr2, scale=1.0, accept_median_px=3.0)
-        entry.update(verify_accepted=bool(vr2.accepted),
-                     verify_median_residual_px=vr2.median_residual_px,
-                     n_correspondences=vr2.n_correspondences)
-        out["image_level"].append(entry)
-        _log("  %s desc:BAGd=%.2e/ver_acc=%s img:BAG=%.3f/ver_acc=%s"
-             % (label, bag_delta, vr.accepted if vr else None,
-                entry["bag"], vr2.accepted))
-    out["note"] = ("Tier 1 asserts BAG delta ~= 0 with 3D rejection; "
-                   "tier 2 reports BAG vs 3D verification separately "
-                   "(features re-measured at moved locations).")
-    return out
-
-
-# ------------------------------------------------------------------- Step 6
-def step6_warm(views, profile, workers):
-    _log("Step 6: warm cohort weighting arm")
-    labels = sorted({lab for lab, _v in views})
-    tasks = [(q, "base", c, "warm", False, None, None, False)
-             for q in labels for c in labels]
-    recs = H._score_tasks(tasks, views, profile, workers)
-    by_qc = {}
-    for (q, _a, c, _b, *_rest), rec in zip(tasks, recs):
-        by_qc[(q, c)] = rec
-
-    def top1(score_fn):
-        wins = []
-        for q in labels:
-            vals = {c: score_fn(q, c) for c in labels}
-            vals = {c: v for c, v in vals.items() if v is not None}
-            if q not in vals:
-                wins.append(False)
-                continue
-            wins.append(all(vals[q] > v for c, v in vals.items() if c != q))
-        return float(np.mean(wins))
-
-    def agr(q, c, ch=None):
-        rec = by_qc.get((q, c))
-        if not rec or not rec.get("ok"):
-            return None
-        return float(rec["combined"] if ch is None
-                     else rec["by_channel"][ch])
-
-    def bag(q, c):
-        rec = by_qc.get((q, c))
-        return float(rec["bag"]) if rec and rec.get("ok") else None
-
-    def fused(q, c, weights):
-        rec = by_qc.get((q, c))
-        if not rec or not rec.get("ok"):
-            return None
-        return float(sum(weights[ch] * rec["by_channel"][ch]
-                         for ch in CHANNELS))
-
-    def weighted_top1(mode):
-        wins = []
-        w_by_q = {}
-        for q in labels:
-            rows = {}
-            for c in labels:
-                rec = by_qc.get((q, c))
-                if rec and rec.get("ok"):
-                    rows[c] = {ch: float(rec["by_channel"][ch])
-                               for ch in CHANNELS}
-            if q not in rows:
-                wins.append(False)
-                continue
-            if mode == "equal":
-                w = {ch: 1.0 for ch in CHANNELS}
-            else:
-                qw = query_weights(rows, "uniform", reliability_mode=mode)
-                w = {ch: (1.0 if qw.abstained else float(qw.weights[ch]))
-                     for ch in CHANNELS}
-            w_by_q[q] = w
-            vals = {c: fused(q, c, w) for c in rows}
-            wins.append(all(vals[q] > v for c, v in vals.items() if c != q))
-        return float(np.mean(wins)), w_by_q
-
-    eq, _ = weighted_top1("equal")
-    std, w_std = weighted_top1("standard")
-    agr_s, w_agr = weighted_top1("agreement_scaled")
-    out = dict(
-        n_queries=len(labels),
-        bag_top1=top1(bag),
-        build_h_bag_top1=0.917,
-        combined_top1=top1(lambda q, c: agr(q, c)),
-        structure_top1=top1(lambda q, c: agr(q, c, "STRUCTURE")),
-        colour_top1=top1(lambda q, c: agr(q, c, "COLOUR")),
-        equal_weight_agreement_fused_top1=eq,
-        standard_query_weights_top1=std,
-        agreement_scaled_top1=agr_s,
-        mean_weights_standard={ch: float(np.mean(
-            [w[ch] for w in w_std.values()])) for ch in CHANNELS},
-        mean_weights_agreement_scaled={ch: float(np.mean(
-            [w[ch] for w in w_agr.values()])) for ch in CHANNELS},
-        note=("Warm matches run WITHOUT channel geometries (isolated "
-              "weighting arm; BAG is geometry-free and reproduces the "
-              "Build H pool exactly).  Cohort rows are per-candidate "
-              "by_channel agreements "
-              "(no per-channel LLR curves are shipped; the mode's "
-              "max-positive-agreement scaling is what is isolated here). "
-              "Synthetic sRGB-clipping caveat applies to warm COLOUR "
-              "(Build H s1: residual distortion is in the cast itself)."))
-    _log("Step 6: BAG=%.3f COMBINED=%.3f eq=%.3f std=%.3f agr=%.3f"
-         % (out["bag_top1"], out["combined_top1"], eq, std, agr_s))
-    return out
-
-
-# ------------------------------------------------------------ cache prewarm
-def _build_places_job(job):
-    cache_dir, path, label, variant = job
-    H.load_or_build_places(Path(cache_dir), Path(path), label, variant,
-                           size=128, descriptor_version="v1")  # [Part 3] was "v2"
-    return label
-
-
-def _build_view_job(job):
-    cache_dir, path, label, variant = job
-    H.load_or_build_view(Path(cache_dir), Path(path), label, variant,
-                         size=128, descriptor_version="v1")  # [Part 3] was "v2"
-    return label
-
-
-def _prewarm(cache_dir, jobs_places, jobs_views, workers):
-    """Parallel cold builds (fork pool; cache files are the result)."""
-    import multiprocessing as mp
-    t0 = time.time()
-    for name, fn, jobs in (("places", _build_places_job, jobs_places),
-                           ("views+geoms", _build_view_job, jobs_views)):
-        jobs = sorted(set(jobs))
-        if not jobs:
-            continue
-        _log("prewarm %s: %d jobs" % (name, len(jobs)))
-        if workers and int(workers) > 1 and len(jobs) > 1 \
-                and mp.get_start_method() == "fork":
-            with mp.Pool(processes=int(workers)) as pool:
-                for _ in pool.imap_unordered(fn, jobs, chunksize=2):
-                    pass
-        else:
-            for job in jobs:
-                fn(job)
-        _log("prewarm %s done (%.1fs)" % (name, time.time() - t0))
-
-
-def _ring128_path(cache_dir, folder, label, tag):
-    img_dir = Path(cache_dir) / "images"
-    img_dir.mkdir(parents=True, exist_ok=True)
-    f128 = img_dir / ("%s_%s@128_128x128.png" % (label, tag))
-    if not f128.exists():
-        from PIL import Image
-        with Image.open(_ring_path(folder, tag)) as im:
-            Image.fromarray(
-                np.asarray(im.convert("RGB").resize((128, 128)))).save(f128)
-    return f128
-
-
-# ----------------------------------------------------------------------- main
-def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--workers", type=int, default=2)
-    ap.add_argument("--cache-dir", default="/tmp/pc_eval_h_cache")
-    ap.add_argument("--eth-path", default=None)
-    ap.add_argument("--out", default=None)
-    args = ap.parse_args(argv)
-    t0 = time.time()
-    try:
-        eth = H._find_eth80(args.eth_path)
-    except FileNotFoundError:
-        fb = Path("/tmp/ETH-80-master")
-        if not fb.is_dir():
-            raise
-        eth = fb
-    cache_dir = Path(args.cache_dir)
-    fit, confirm = H._split_selection(eth, 3)
-    fit_data = json.loads((cache_dir / "fit_v2.json").read_text("utf-8"))
-    profile = H._apply_v2_fit(fit_data)
-    _log("profile applied: temps=%s" % {
-        k: round(v, 4) for k, v in fit_data["temps"].items()})
-
-    results: Dict[str, Any] = dict(
-        build="I", eth80=str(eth), size=128,
-        source_note=("Build H fit reused (FIT objects 1-3); CONFIRM "
-                     "objects 4-6; maps/ excluded by the H split."))
-
-    # parallel cold-cache prewarm, then serial cache-hit loads below
-    _jobs_p, _jobs_v = [], []
-    _labels24 = []
-    _folder_of = {}
-    for _cat, _folders in sorted(confirm.items()):
-        for _folder in _folders:
-            _lab = "eth_%s_%s" % (_cat, _folder.name)
-            _labels24.append(_lab)
-            _folder_of[_lab] = (_cat, _folder)
-            for _variant, _dest in (("base", _jobs_v), ("oop", _jobs_v),
-                                    ("warm", _jobs_p)):
-                _path, _ = H._variant_image(eth, _cat, _folder, _variant,
-                                            128, cache_dir)
-                _dest.append((str(cache_dir), str(_path), _lab, _variant))
-    _cats13 = ["1", "2", "3"]
-    for _cat in _cats13:
-        for _folder in confirm[_cat]:
-            _lab = "eth_%s_%s" % (_cat, _folder.name)
-            for _tag in GALLERY_TAGS:
-                try:
-                    _p128 = _ring128_path(cache_dir, _folder, _lab, _tag)
-                except FileNotFoundError:
-                    continue
-                _jobs_p.append((str(cache_dir), str(_p128), _lab,
-                                "%s@128" % _tag))
-            for _tag in CHAIN_SEGMENT:
-                _p128 = _ring128_path(cache_dir, _folder, _lab, _tag)
-                _jobs_v.append((str(cache_dir), str(_p128), _lab,
-                                "%s@128" % _tag))
-    _jobs_p = [j for j in _jobs_p
-               if (j[2], j[3]) not in {(x[2], x[3]) for x in _jobs_v}]
-    _prewarm(cache_dir, _jobs_p, _jobs_v, args.workers)
-    views = {}
-    for _lab in _labels24:
-        _cat, _folder = _folder_of[_lab]
-        for _variant in ("base", "warm", "oop"):
-            _path, _ = H._variant_image(eth, _cat, _folder, _variant,
-                                        128, cache_dir)
-            if _variant == "warm":
-                # Step 6 isolation: no channel geometries (see step6 note);
-                # BAG and the weighting comparison are geometry-free.
-                _pmw = H.load_or_build_places(cache_dir, _path, _lab,
-                                              _variant, size=128,
-                                              descriptor_version="v1")  # [Part 3] was "v2"
-                views[(_lab, _variant)] = H.ViewGraph(_pmw, None)
-            else:
-                views[(_lab, _variant)] = H.load_or_build_view(
-                    cache_dir, _path, _lab, _variant, size=128,
-                    descriptor_version="v1")  # [Part 3] was "v2"
-    _ckpt = Path(args.out) if args.out else (
-        ROOT / "docs" / "verification" / "i-results.json")
-
-    def _save():
-        _ckpt.parent.mkdir(parents=True, exist_ok=True)
-        _ckpt.write_text(json.dumps(results, indent=1, default=str),
-                         "utf-8")
-
-    results["step0_leak_fix"] = step0_arm_d(cache_dir, views, confirm,
-                                            profile, args.workers)
-    _save()
-
-    cats13 = ["1", "2", "3"]
-    results["step1_recall"] = step1_recall(cache_dir, eth, confirm, cats13)
-    _save()
-
-    s2 = step2_chaining(cache_dir, eth, confirm, cats13, profile)
-    chains = s2.pop("chains")
-    results["step2_chaining"] = s2
-    _save()
-
-    results["step3_verification"] = step3_verification(
-        cache_dir, eth, confirm, cats13, profile, chains)
-    _save()
-
-    results["step4_scrambled"] = step4_scrambled(cache_dir, eth, confirm,
-                                                 chains)
-    _save()
-    results["step5_rigidity"] = dict(
-        measured_floor_px_step2_p99=s2["rigidity_residual_px"]["p99"],
-        hook="dorsal.analyze(rigidity_split=True, rigidity_floor=<floor>)",
-        synthetic_outcomes=("unit tests: rigid whole-object -> "
-                            "components==[] (len<=1 asserted); 2-part "
-                            "hinged -> exactly 2 components, hook off -> 1"))
-
-    results["step6_warm_weighting"] = step6_warm(views, profile,
-                                                 args.workers)
-
-    out_path = Path(args.out) if args.out else (
-        ROOT / "docs" / "verification" / "i-results.json")
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    results["runtime_s"] = time.time() - t0
-    out_path.write_text(json.dumps(results, indent=1, default=str), "utf-8")
-    _log("wrote %s (%.1fs)" % (out_path, results["runtime_s"]))
     return 0
 
 

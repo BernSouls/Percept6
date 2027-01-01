@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 11_learned_atoms
 
-HEAD: a5acea93e279637ea42a313dc0a8aff1acf5be23  (commit date 2027-01-01)
+HEAD: 7077321c0c1556263f5cb5709b10a19dce0891d7  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -55,13 +55,16 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 31: `caller:scripts/diag_atoms_curves.py:1`
 - block 32: `caller:scripts/diag_atoms_curves.py:25`
 - block 33: `caller:scripts/diag_atoms_curves.py:54`
-- block 34: `caller:scripts/make_xray_2_5b.py:25`
-- block 35: `caller:scripts/make_xray_2_5b.py:67`
-- block 36: `caller:scripts/make_xray_2_5b.py:119`
-- block 37: `caller:scripts/mine_atom_tracks.py:1`
-- block 38: `caller:scripts/mine_atom_tracks.py:86`
-- block 39: `caller:scripts/mine_atom_tracks.py:225`
-- block 40: `__PINS__`
+- block 34: `caller:scripts/eval_learned_atoms.py:1`
+- block 35: `caller:scripts/eval_learned_atoms.py:62`
+- block 36: `caller:scripts/eval_learned_atoms.py:213`
+- block 37: `caller:scripts/make_xray_2_5b.py:25`
+- block 38: `caller:scripts/make_xray_2_5b.py:67`
+- block 39: `caller:scripts/make_xray_2_5b.py:119`
+- block 40: `caller:scripts/mine_atom_tracks.py:1`
+- block 41: `caller:scripts/mine_atom_tracks.py:86`
+- block 42: `caller:scripts/mine_atom_tracks.py:225`
+- block 43: `__PINS__`
 
 ### `learned_atoms/__init__.py:1-11`
 

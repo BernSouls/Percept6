@@ -14,6 +14,7 @@ motion_ego_rigidity/stage0b.py
 motion_ego_rigidity/tracking_view.py
 motion_ego_rigidity/views.py
 tests/dense_harness.py
+tests/test_atoms_eval_smoke.py
 tests/test_atoms_part2.py
 tests/test_atoms_part2_5a.py
 tests/test_atoms_part2_5b.py

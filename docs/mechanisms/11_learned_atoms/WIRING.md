@@ -177,3 +177,30 @@ terms, coverage logging. `kinds.py`: dev-only decisions
 non-carried views + >=10 non-carried tracks, retire lowest use
 then self_disc, optimistic merge + dev rollback, strict dev
 gate, dict_version migration). Suites: atoms 109 passed.
+
+### Stage 4 (Part 6) — One-shot evaluation
+
+`scripts/eval_learned_atoms.py`: Arms A (SKIPPED — v2 deleted),
+B [own/shared], C [coarse-only primary + fine], D (non-stacking),
+BAG; 95% session-bootstrap CIs (C-B own/shared, C-BAG, D-C, Kind
+ARI); held-out CLI (`--sessions-root` + `--manifest`) enforcing
+>=20 sessions / >=18 instances / >=3 kinds / >=1000 negatives,
+unlabelled rejected, SKIPPED cleanly when omitted; eval-only IoU
+masks strictly for % bg context. Real-corpus numbers (dev=cat5
+1 group, test=white): C_coarse all-TPR@1%FPR 0.9145 vs B_own
+0.8723 (B_shared 0.8749, BAG 0.0000, D 0.8090); test B=C=0.9357.
+All frozen criteria EXPLORATORY (never PASS on 1-clip splits);
+Kinds UNDERPOWERED; Latency SKIPPED in eval (bench: NOT met).
+
+### Per-stage summary (Learned Atoms Stages 0–4, final)
+
+| Stage | Commit | Deliverable | Key probe |
+|---|---|---|---|
+| 0 | `28a23d1` | live v7 dims pinned | FORM_DIMS 18/2/8/12/35/18 |
+| 1 | `e462598` (+docs `74eebef`) | hierarchical vocab + cross-fitted L^blend + masked mixture | 12/12 blend curves; C0 UNDERPOWERED (n_dev_groups=1) |
+| 2 | `459703f` (+docs `6a34c55`) | Parts (rel_c), full-record model, 3D gate, bench | C-weighted dev 0.9136 vs B 0.8723 EXPLORATORY; latency NOT met |
+| 3 | `a5acea9` (+docs `96ba5ca`) | linking, constellations/D, kinds | reversible ≥5 links; Arm D non-stacking |
+| 4 | `7077321` (+this docs commit) | one-shot eval A/B/C/D/BAG + held-out gate | dev C 0.9145 > B 0.8723, D 0.8090 < C; all EXPLORATORY |
+
+Basis v7 throughout; package gated OFF by default; v2 golden
+untouched; no LLR storage anywhere in learned_atoms.

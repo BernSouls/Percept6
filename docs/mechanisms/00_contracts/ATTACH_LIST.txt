@@ -24,6 +24,7 @@ contracts/spatial.py
 contracts/types.py
 tests/conftest.py
 tests/dense_harness.py
+tests/test_atoms_eval_smoke.py
 tests/test_atoms_part1.py
 tests/test_atoms_part2.py
 tests/test_atoms_part2_5a.py

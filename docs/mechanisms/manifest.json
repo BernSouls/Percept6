@@ -204,6 +204,7 @@
         "scripts/co3d_eval_adapter.py",
         "scripts/diag_atoms_curves.py",
         "scripts/eval_figure_iou.py",
+        "scripts/eval_learned_atoms.py",
         "scripts/inspect_channels.py",
         "scripts/inspect_memory.py",
         "scripts/make_iou_masks.py",

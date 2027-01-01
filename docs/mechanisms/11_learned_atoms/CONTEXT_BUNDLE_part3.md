@@ -1677,6 +1677,95 @@ def _fit_variant(form, d_pos, o_pos, d_neg, o_neg, xf):
                          form, FA.RELATION_RAW)
 ```
 
+### caller `scripts/eval_learned_atoms.py:1-16` (references `Part`)
+
+```python
+#!/usr/bin/env python3
+"""[Part 6] Learned Atoms one-shot evaluation (scripts-only).
+
+Arms (all on mined pair records, uniform/combo as noted):
+  * A        - placemap v2 baseline, DELETED with the v2 descriptor
+               in Part 3; reported SKIPPED (never fabricated).
+  * B own    - raw distance through ``L_c^raw`` (production 2.5a),
+               uniform channel mean.
+  * B shared - raw distance through the shared (blend-coarse)
+               curve: isolates distance vs curve effects.
+  * C        - Parts/Arm C: ``sum_c w_c * rel_pair_c * E_c`` with
+               the single FIT estimator weights from 2-fold
+               instance_group OOF features; coarse-only is the
+               PRIMARY arm, fine is logged alongside.
+  * D        - Arm D non-stacking combiner: constellation LLR
+               REPLACES the covered LAYOUT term (FIT-fitted
+```
+
+### caller `scripts/eval_learned_atoms.py:62-90` (references `CHANNELS`)
+
+```python
+
+import cv2  # scripts-only
+cv2.setNumThreads(1)
+
+import build_atoms_fit as BAF
+import learned_atoms.constellations as CO
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.kinds as KI
+import learned_atoms.linking as LI
+import learned_atoms.metric as ME
+import learned_atoms.model as MO
+import learned_atoms.parts as PA
+import learned_atoms.vocab as VO
+
+CHANNELS = PA.CHANNELS
+ARMS = ("A", "B_own", "B_shared", "C_coarse", "C_fine", "D", "BAG")
+HELDOUT_MIN_SESSIONS = 20
+HELDOUT_MIN_INSTANCES = 18
+HELDOUT_MIN_KINDS = 3
+HELDOUT_MIN_NEGATIVES = 1000
+POWERED_MIN_GROUPS = 8
+POWERED_MIN_NEGATIVES = 1000
+DEFAULT_IOU_MASK_DIR = "docs/verification/iou_masks"
+OOF_RECORDS_PER_FOLD = 8000
+ARM_D_FIT_RECORDS = 3000
+
+
+# --------------------------------------------------------------------- utils
+def _tpr_entry(pos, neg, postie, negtie, tot_p):
+```
+
+### caller `scripts/eval_learned_atoms.py:213-241` (references `FORMS`)
+
+```python
+        if key not in cache:
+            p = root / ("%s_f%d.npy" % (session, int(frame)))
+            cache[key] = np.load(str(p)) if p.exists() else None
+        m = cache[key]
+        if m is None or m.ndim < 2:
+            continue
+        xi = min(max(int(round(x)), 0), m.shape[1] - 1)
+        yi = min(max(int(round(y)), 0), m.shape[0] - 1)
+        vals.append(0.0 if float(m[yi, xi]) > 0 else 1.0)
+    return float(np.mean(vals)) if vals else None
+
+
+# --------------------------------------------------------------- OOF weights
+def _gather_entries(sessions, stems, mining_dir):
+    entries = {f: [] for f in FA.FORMS}
+    for stem in stems:
+        recs, data = sessions[stem]
+        carr = BAF._carried_map(mining_dir, stem) \
+            if os.path.isdir(mining_dir) else {}
+        seen = set()
+        for r in recs:
+            gid = r.get("instance_group")
+            ident = bool(r.get("use_for_identity") and gid is not None)
+            for (fr, x, y) in ((r["frame_a"], r["x_a"], r["y_a"]),
+                               (r["frame_b"], r["x_b"], r["y_b"])):
+                kkey = (int(fr), int(r["point_id"]), float(r["radius"]))
+                if kkey in seen:
+                    continue
+                seen.add(kkey)
+```
+
 ### caller `scripts/make_xray_2_5b.py:25-53` (references `AtomsFit`)
 
 ```python

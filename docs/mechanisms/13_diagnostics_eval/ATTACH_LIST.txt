@@ -11,6 +11,7 @@ scripts/build_wiring_bundles.py
 scripts/co3d_eval_adapter.py
 scripts/diag_atoms_curves.py
 scripts/eval_figure_iou.py
+scripts/eval_learned_atoms.py
 scripts/inspect_channels.py
 scripts/inspect_memory.py
 scripts/make_iou_masks.py
@@ -26,6 +27,7 @@ scripts/pc_eval_build_i.py
 scripts/pc_eval_build_k.py
 scripts/pc_eval_build_m.py
 scripts/pc_eval_video.py
+tests/test_atoms_eval_smoke.py
 tests/test_atoms_part2.py
 tests/test_atoms_part2_5b.py
 tests/test_atoms_part3.py
@@ -103,3 +105,4 @@ docs/mechanisms/13_diagnostics_eval/CONTEXT_BUNDLE_part12.md
 docs/mechanisms/13_diagnostics_eval/CONTEXT_BUNDLE_part13.md
 docs/mechanisms/13_diagnostics_eval/CONTEXT_BUNDLE_part14.md
 docs/mechanisms/13_diagnostics_eval/CONTEXT_BUNDLE_part15.md
+docs/mechanisms/13_diagnostics_eval/CONTEXT_BUNDLE_part16.md
