@@ -21,6 +21,7 @@ from scipy.sparse import csc_matrix
 from scipy.sparse.linalg import MatrixRankWarning, spsolve
 
 from contours_ownership.chain_flanks import planes_from_rgb
+import contracts._text as P
 from enclosure.interior_field import _downsample, _edge_magnitude, _normalise_magnitude, _upsample
 
 if TYPE_CHECKING:
@@ -224,11 +225,51 @@ def _texture_ridge(arr: np.ndarray,
     if is_u8 or (lum.size and float(lum.max()) > 1.5):
         lum = lum / 255.0
     from scipy.ndimage import gaussian_filter as _gf, maximum_filter as _mf
-    sm = _gf(lum, 1.0, mode="nearest")
-    gy, gx = np.gradient(sm)
-    jxx = _gf(gx * gx, 2.0, mode="nearest")
-    jyy = _gf(gy * gy, 2.0, mode="nearest")
-    jxy = _gf(gx * gy, 2.0, mode="nearest")
+    #: [F2.3] chroma-aware coherence (INTERIOR_TEXRIDGE_CHROMA):
+    #: `arr.mean(-1)` is blind to isoluminant texture (red/green
+    #: stripes of equal mean read flat, coherence ~0, ridge dead).
+    #: The structure tensor is now summed over the adapted L* plane
+    #: plus the opponent rg/by planes (each gradient-normalised by
+    #: its own p99.5, so no plane dominates by units alone), and the
+    #: texture magnitude is augmented in quadrature by a chroma
+    #: local-std term (0.25 weight: a full opponent swing counts
+    #: like a strong luminance swing; subtle chroma stays under the
+    #: F10 absolute gate below).  Toggle off restores the legacy
+    #: mean-luminance tensor bit-for-bit.
+    _chroma_on = bool(getattr(P, "INTERIOR_TEXRIDGE_CHROMA", True)) \
+        and a.ndim == 3
+    _pl = planes_from_rgb(np.asarray(arr), linear_chroma=True) \
+        if _chroma_on else None
+    if _pl is None or "rg" not in _pl:
+        _chroma_on = False
+    if _chroma_on:
+        jxx = np.zeros((h, w)); jyy = np.zeros((h, w)); jxy = np.zeros((h, w))
+        _tex_c2 = np.zeros((h, w))
+        for _plane in (np.asarray(_pl["lum"], float),
+                       np.asarray(_pl["rg"], float),
+                       np.asarray(_pl["by"], float)):
+            _sm = _gf(_plane, 1.0, mode="nearest")
+            _gy, _gx = np.gradient(_sm)
+            _gm = np.hypot(_gx, _gy)
+            _scale = float(np.percentile(_gm, 99.5)) if _gm.size else 0.0
+            if _scale > 1e-12:
+                _gx = _gx / _scale; _gy = _gy / _scale
+            jxx += _gf(_gx * _gx, 2.0, mode="nearest")
+            jyy += _gf(_gy * _gy, 2.0, mode="nearest")
+            jxy += _gf(_gx * _gy, 2.0, mode="nearest")
+        for _kp in ("rg", "by"):
+            _cp = np.asarray(_pl[_kp], float)
+            _m = _gf(_cp, 1.0, mode="nearest")
+            _lstd = np.sqrt(np.maximum(
+                _gf(_cp * _cp, 1.0, mode="nearest") - _m * _m, 0.0))
+            _tex_c2 += _lstd * _lstd
+        tex = np.sqrt(tex * tex + (0.25 ** 2) * _tex_c2)
+    else:
+        sm = _gf(lum, 1.0, mode="nearest")
+        gy, gx = np.gradient(sm)
+        jxx = _gf(gx * gx, 2.0, mode="nearest")
+        jyy = _gf(gy * gy, 2.0, mode="nearest")
+        jxy = _gf(gx * gy, 2.0, mode="nearest")
     coh = np.sqrt((jxx - jyy) ** 2 + 4.0 * jxy ** 2) \
         / np.maximum(jxx + jyy, 1e-12)
     coh = np.clip(coh, 0.0, 1.0)

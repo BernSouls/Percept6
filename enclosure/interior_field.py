@@ -77,8 +77,42 @@ def interior_fingerprint() -> str:
              #: keyed without it could serve a barrier-built field
              #: under barrier-off parameters (and vice versa).
              bool(getattr(P, "INTERIOR_TEXTURE_BARRIER", False)),
-             "v3-chroma-maxpool-cornercut")
+             #: [F2] the local-floor blend, the speckle-safe pooling
+             #: percentile and the chroma texture ridge all change
+             #: the composed barrier; a field cached without them
+             #: must never be served under them.
+             round(float(getattr(P, "INTERIOR_FLOOR_LOCAL", 1.0)), 3),
+             round(float(getattr(P, "INTERIOR_DS_PCTILE", 75.0)), 3),
+             bool(getattr(P, "INTERIOR_TEXRIDGE_CHROMA", True)),
+             "v4-f2-localfloor-ds75-texchroma")
     return "|".join(str(v) for v in _params() + extra)
+
+
+def _local_floor_map(mag: np.ndarray, k: float, abs_min: float,
+                     block: int = 32) -> np.ndarray:
+    """[F2.1] Per-block ``median + k*1.4826*MAD`` floor, bilinearly
+    upsampled and smoothed -- the local noise floor of each region.
+    Clutter is spatially concentrated (fur, rug): a frame-global
+    floor set by the cluttered region zeroes a genuine contour in
+    a quiet region.  The caller takes ``min(global, local)`` so the
+    local map can only LOWER the floor where a region is locally
+    quiet; on a uniform frame local ~= global and nothing moves."""
+    from scipy.ndimage import gaussian_filter
+    h, w = mag.shape
+    bh = int(np.ceil(h / block)); bw = int(np.ceil(w / block))
+    padded = np.pad(mag, ((0, bh * block - h), (0, bw * block - w)),
+                    mode="edge")
+    blocks = padded.reshape(bh, block, bw, block).transpose(
+        0, 2, 1, 3).reshape(bh, bw, -1)
+    med = np.median(blocks, axis=2)
+    mad = np.median(np.abs(blocks - med[..., None]), axis=2)
+    floor_b = np.maximum(med + k * 1.4826 * mad, abs_min)
+    ys0 = np.arange(bh) * block
+    xs0 = np.arange(bw) * block
+    ycen = ys0 + (np.minimum(block, h - ys0) - 1) / 2.0
+    xcen = xs0 + (np.minimum(block, w - xs0) - 1) / 2.0
+    up = _upsample(floor_b, ycen, xcen, h, w)
+    return gaussian_filter(up, sigma=max(block / 4.0, 1.0), mode="nearest")
 
 
 def _normalise_magnitude(mag: np.ndarray) -> np.ndarray:
@@ -96,12 +130,24 @@ def _normalise_magnitude(mag: np.ndarray) -> np.ndarray:
     #: measured: `edge.max() = 1.000` and 10 % of the frame above half scale on an image whose
     #: luminance is constant.  Half a grey level is the smallest gradient this data can express,
     #: so nothing below it is an edge, whatever the frame's own spread says.
-    floor = max(med + k * 1.4826 * mad,
-                float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0)))
-    above = mag[mag > floor]
+    abs_min = float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0))
+    floor = max(med + k * 1.4826 * mad, abs_min)
+    #: [F2.1] local/global floor blend (INTERIOR_FLOOR_LOCAL: 1.0 =
+    #: trust the locally-quiet floor where it is lower, 0.0 = the
+    #: legacy frame-global floor bit-for-bit).  The scale stays the
+    #: frame-global p90-above-floor; only the floor adapts.
+    beta = float(getattr(P, "INTERIOR_FLOOR_LOCAL", 1.0))
+    floor_arr = None
+    if beta > 0.0 and mag.ndim == 2 and min(mag.shape) >= 64:
+        floor_arr = (1.0 - beta) * floor + beta * np.minimum(
+            floor, _local_floor_map(mag, k, abs_min))
+    above = mag[mag > floor_arr] if floor_arr is not None else mag[mag > floor]
     if above.size == 0:
         return np.zeros_like(mag)
     scale = float(np.percentile(above, top))
+    if floor_arr is not None:
+        return np.clip((mag - floor_arr) / max(scale - floor, 1e-12),
+                       0.0, 1.0)
     return np.clip((mag - floor) / max(scale - floor, 1e-12), 0.0, 1.0)
 
 
@@ -219,10 +265,28 @@ def _downsample(arr: np.ndarray, work: int):
                 np.arange(w, dtype=np.float64), 1)
     ys = np.arange(0, h, f)
     xs = np.arange(0, w, f)
-    mx = np.maximum.reduceat(
-        np.maximum.reduceat(arr.astype(np.float64), ys, axis=0), xs, axis=1)
     cy = np.diff(np.append(ys, h))
     cx = np.diff(np.append(xs, w))
+    a = arr.astype(np.float64)
+    #: [F2.2] speckle-safe pooling (INTERIOR_DS_PCTILE, default 75;
+    #: >=100 restores the legacy block-MAX bit-for-bit).  Block-MAX
+    #: promoted a lone speckle pixel to a full-strength coarse
+    #: barrier (false pockets); percentile+second-max pooling needs
+    #: either broad support (top quartile) or a corroborating
+    #: second pixel, while a 1-px contour crossing the block --
+    #: >= f supported pixels -- survives at full strength.
+    pct = float(getattr(P, "INTERIOR_DS_PCTILE", 75.0))
+    if pct >= 100.0:
+        mx = np.maximum.reduceat(np.maximum.reduceat(a, ys, axis=0), xs, axis=1)
+    else:
+        hb, wb = len(ys), len(xs)
+        padded = np.pad(a, ((0, hb * f - h), (0, wb * f - w)), mode="edge")
+        blocks = padded.reshape(hb, f, wb, f).transpose(
+            0, 2, 1, 3).reshape(hb, wb, f * f)
+        mx = np.percentile(blocks, pct, axis=2)
+        if f * f >= 2:
+            second = np.partition(blocks, blocks.shape[2] - 2, axis=2)[:, :, -2]
+            mx = np.maximum(mx, second)
     return mx, ys + (cy - 1) / 2.0, xs + (cx - 1) / 2.0, f
 
 
