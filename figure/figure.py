@@ -338,12 +338,15 @@ def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
 
 def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
     """Strong typed-wall mask (MULTI | TEXTURE_ONLY at strength >=
-    ``strength_norm``) reading the UNSUPPRESSED typing
-    (``cause_raw`` / ``strength_raw``) when consensus exported it,
-    falling back to ``cause`` / ``strength`` -- the identical
-    evidence build_figure's in-loop wall gate reads.  [Stage1/N2]
-    Stamp-clip callers must use this: the ridge-assigned typing
-    can demote/suppress walls the raw typing carries."""
+    ``strength_norm``, shadow < 0.5) reading the UNSUPPRESSED
+    typing (``cause_raw`` / ``strength_raw``) when consensus
+    exported it, falling back to ``cause`` / ``strength`` -- the
+    identical evidence build_figure's in-loop wall gate reads,
+    shadow term included ([Stage A/M2]: a cast-shadow edge is
+    shading, not a surface wall; the in-loop gate has always
+    required ``_shadow < 0.5``).  [Stage1/N2] Stamp-clip callers
+    must use this: the ridge-assigned typing can demote/suppress
+    walls the raw typing carries."""
     _cause = np.asarray(layers.cause_raw
                         if getattr(layers, 'cause_raw', None) is not None
                         else layers.cause)
@@ -351,9 +354,12 @@ def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
         layers.strength_raw
         if getattr(layers, 'strength_raw', None) is not None
         else layers.strength, float)
+    _shadow = getattr(layers, 'shadow', None)
+    _shadow_ok = (np.asarray(_shadow, float) < 0.5
+                  if _shadow is not None else True)
     return ((_cause == CAUSE_MULTI)
             | (_cause == CAUSE_TEXTURE_ONLY)) \
-        & (_strength >= float(strength_norm))
+        & (_strength >= float(strength_norm)) & _shadow_ok
 
 
 def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],

@@ -84,6 +84,25 @@ def _corr_arrays(cloud, corr, kw):
         return None, None, None
 
 
+def _stamp_wall_union(par_map, layers, fig_cfg):
+    """[Stage A/M3] seed-stamp clipping wall = parallax-hard wall
+    UNION strong typed wall.  Previously an if/elif at the call
+    site made them mutually exclusive -- on a
+    parallax-present frame the typed wall never clipped the stamp
+    (and vice versa), although build_figure's growth gates read
+    both evidences independently.  Either evidence absent -> the
+    other alone; both absent -> None (no clipping)."""
+    _swall = None
+    if par_map is not None:
+        _swall = np.asarray(par_map, float) \
+            >= float(fig_cfg.parallax_hard)
+    if layers is not None:
+        from figure.figure import strong_typed_wall as _stw
+        _typed = _stw(layers, float(fig_cfg.strength_norm))
+        _swall = _typed if _swall is None else (_swall | _typed)
+    return _swall
+
+
 # --------------------------------------------------------------- track map
 class TrackIDMap:
     """Persistent ``track_id <-> place_id`` for one sequence.
@@ -2821,7 +2840,7 @@ class Stage1Runner:
         import cv2
         from channels_placemap.placemap_v2_precompute import _rgb_to_lab
         from consensus.consensus import compute_boundary_layers
-        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points, strong_typed_wall, trim_prototype
+        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points, trim_prototype
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -3342,13 +3361,9 @@ class Stage1Runner:
         # duplicated literals); the typed wall reads the raw
         # unsuppressed typing via strong_typed_wall (identical
         # evidence to the in-loop wall gate).
-        _swall = None
-        if _par_map is not None:
-            _swall = np.asarray(_par_map, float) \
-                >= float(_fig_cfg.parallax_hard)
-        elif layers is not None:
-            _swall = strong_typed_wall(
-                layers, float(_fig_cfg.strength_norm))
+        # [Stage A/M3] UNION of both walls (was if/elif: on
+        # parallax-present frames the typed wall never clipped).
+        _swall = _stamp_wall_union(_par_map, layers, _fig_cfg)
         if _swall is not None and _swall.any():
             seeds = clip_seed_stamp(seeds, kept, _swall)
         region = build_figure(arr, layers, seeds, depth_order=dord,
@@ -3464,7 +3479,9 @@ class Stage1Runner:
                                                      _trim)
                     if _store_mask is not None and _trim is not None \
                             and _trim.any():
-                        _store_mask = _trim
+                        # [Stage A/M6] NB resolve_store_mask already
+                        # IS _trim here (non-empty trim -> trim);
+                        # the old redundant re-assignment is gone.
                         # [F4/S2] publish the validated trim on
                         # the reported region (mask/contour/prob),
                         # mirroring the temporal branch below.

@@ -122,7 +122,12 @@ def _local_floor_map(mag: np.ndarray, k: float, abs_min: float,
     if bh * block > h:
         _partial += [(bh - 1, bx) for bx in range(bw)]
     if bw * block > w:
-        _partial += [(by, bw - 1) for by in range(bh - 1)]
+        # [Stage A/M1] when bh*block == h (no row padding) the
+        # corner block (bh-1, bw-1) is still column-partial and
+        # must be recomputed valid-only; range(bh - 1) skipped it
+        # whenever the row side was exact.
+        _partial += [(by, bw - 1)
+                     for by in range(bh - 1 if bh * block > h else bh)]
     for _by, _bx in _partial:
         _v = mag[_by * block:min((_by + 1) * block, h),
                  _bx * block:min((_bx + 1) * block, w)]

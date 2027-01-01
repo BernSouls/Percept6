@@ -201,6 +201,14 @@ def run(tag):
                          if freeze_log[t]['bank'] > 0), None)
     out = {'tag': tag, 'frames_run': tmax, 'crashes': crashes,
            'mode': MODE, 'ablate': ABLATE,
+           # [Stage A] stats.json metadata provenance (was absent:
+           # assembler defaults prompted=False/border=None/l10=None
+           # on every row).  L10 ego-exclusion is the unconditional
+           # sole path in runner.py ([Part 4] `if True:`), hence
+           # True for every production trace this driver makes.
+           'prompted': bool(MODE == 'pro'),
+           'border_witness': bool(MODE != 'boff'),
+           'l10_enabled': True,
            'freeze_frame': freeze_frame, 'figures': figs,
            'verdicts': verdicts, 'freeze_log': freeze_log,
            'places': places_log,

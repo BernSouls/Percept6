@@ -3,7 +3,9 @@
 Same protocol as scripts/make_z9_scoreboard.py (risk-coverage,
 whole-frame baseline, pre/post-freeze split, all_frames vs
 popped_only -- never mixed), stages regenerated under Z9.5
-production defaults with L10 OFF:
+production defaults (L10 ego-exclusion is the unconditional
+sole path in runner.py since [Part 4]; the historical "L10 OFF"
+wording is superseded):
 
   Z9.5_unprompted             (border witness ON, production)
   Z9.5_prompted               (GT fg_mask prompt until slot-0
@@ -109,9 +111,17 @@ def main(out_path):
                 "frames_run": d.get("frames_run"),
                 "static_matched_total": sm_total,
                 "bank_size": len(d.get("bank") or []),
-                "prompted": bool(d.get("prompted")),
-                "border_witness": d.get("border_witness"),
-                "l10_enabled": d.get("l10_enabled"),
+                # [Stage A] fall back to stage-derived truth for
+                # pre-metadata traces (absent keys read as the
+                # production defaults, never False/None lies):
+                # prompted only on the prompted stage, border
+                # witness on unless borderOFF, L10 sole-path on.
+                "prompted": bool(d.get(
+                    "prompted", stage == "Z9.5_prompted")),
+                "border_witness": d.get(
+                    "border_witness",
+                    stage != "Z9.5_unprompted_borderOFF"),
+                "l10_enabled": d.get("l10_enabled", True),
             }
     stats_path = os.path.join(os.path.dirname(out_path), "stats.json")
     json.dump(stats, open(stats_path, "w"), indent=1)

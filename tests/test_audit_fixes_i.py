@@ -98,7 +98,12 @@ def test_s6_runner_source_uses_cause_and_clipped_seeds():
     # falls back to cause/strength); runner + eval call the helper
     # for stamp clipping instead of inlining the typed wall.
     src = open("orchestrator/runner.py").read()
-    assert "strong_typed_wall(" in src
+    # [Stage A/M3] the call site now goes through the
+    # _stamp_wall_union helper (parallax UNION typed wall), which
+    # reads figure.strong_typed_wall; the evidence contract is
+    # unchanged (raw typing via the helper, never layers.causes).
+    assert "_stamp_wall_union(" in src
+    assert "strong_typed_wall as _stw" in src
     assert ".causes" not in src
     src_ev = open("scripts/eval_figure_iou.py").read()
     assert "strong_typed_wall(" in src_ev
