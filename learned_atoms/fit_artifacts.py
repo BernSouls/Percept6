@@ -59,6 +59,11 @@ CHANNEL_FORMS: Dict[str, Tuple[str, ...]] = {
     "SURFACE": ("SURFACE",), "LAYOUT": V3.LAYOUT_FORMS,
 }
 RELATION_RAW = "raw"
+#: [Part 3] blended-curve relations (vocabulary-mixture distances;
+#: separate coarse-only / fine curves, never mixed with L_c^raw).
+RELATION_BLEND_COARSE = "blend-coarse"
+RELATION_BLEND_FINE = "blend-fine"
+BLEND_MODES = ("coarse_only", "fine")
 MIN_PAIRS_PER_CURVE = 200
 
 #: [2.5b] diagnostic reporting floor: per-form RAW (pre-curve)
@@ -319,6 +324,56 @@ def fit_form_curve(form: str, d_pos: Sequence[Optional[float]],
     return curve
 
 
+def fit_blend_form_curve(form: str, d_pos: Sequence[Optional[float]],
+                         objs_pos: Sequence[Tuple[str, str]],
+                         d_neg: Sequence[Optional[float]],
+                         objs_neg: Sequence[Tuple[str, str]],
+                         temperature: float, mode: str, **kw
+                         ) -> Optional[LLRCurve]:
+    """Fit one ``L_c^blend`` curve (coarse-only or fine mode), or
+    None (abstain).
+
+    Counts NON-None finite distances per class against
+    ``MIN_PAIRS_PER_CURVE`` (200 pos + 200 neg); below the floor -
+    or on a neutral zero-signal calibrator output - the curve is
+    None and callers abstain.  A blended LLR is NEVER filled with
+    0.0 for a missing curve (that fabrication path exists only in
+    the legacy raw ``score2`` fallback, pinned by Part 2.5a tests).
+    """
+    _reject_mask_kwargs(kw)
+    if form not in FORMS:
+        raise ValueError("unknown form %r" % (form,))
+    if mode not in BLEND_MODES:
+        raise ValueError("unknown blend mode %r" % (mode,))
+    if len(d_pos) != len(objs_pos) or len(d_neg) != len(objs_neg):
+        raise ValueError(
+            "distances/objs length mismatch for %s: pos %d/%d neg %d/%d"
+            % (form, len(d_pos), len(objs_pos), len(d_neg), len(o_neg)))
+    t = float(temperature)
+    if not (math.isfinite(t) and t > 0.0):
+        raise ValueError("temperature must be finite > 0, got %r" % (t,))
+    vp, op = [], []
+    for d, (oa, ob) in zip(d_pos, objs_pos):
+        if d is not None and math.isfinite(float(d)):
+            vp.append(sim_cal(float(d), t))
+            op.append((oa, ob))
+    vn, on = [], []
+    for d, (oa, ob) in zip(d_neg, objs_neg):
+        if d is not None and math.isfinite(float(d)):
+            vn.append(sim_cal(float(d), t))
+            on.append((oa, ob))
+    if len(vp) < MIN_PAIRS_PER_CURVE or len(vn) < MIN_PAIRS_PER_CURVE:
+        return None
+    relation = RELATION_BLEND_COARSE if mode == "coarse_only" \
+        else RELATION_BLEND_FINE
+    curve = fit_evidence(vp + vn, [True] * len(vp) + [False] * len(vn),
+                         [o for o, _ in op + on], [o for _, o in op + on],
+                         form, relation)
+    if int(sum(curve.n_same)) == 0 and int(sum(curve.n_cross)) == 0:
+        return None  # neutral zero-signal curve -> abstain, never 0.0
+    return curve
+
+
 def tpr_at_fpr(pos_scores: Sequence[float], neg_scores: Sequence[float],
                fpr: float = 0.01,
                pos_tie: Optional[Sequence[float]] = None,
@@ -402,6 +457,19 @@ class AtomsFit:
     curves_raw: Dict[str, Optional[LLRCurve]]
     counts: Dict[str, Dict[str, int]] = field(default_factory=dict)
     split_map: Dict[str, str] = field(default_factory=dict)
+    #: [Part 3] cross-fitted blended curves per mode (None per form
+    #: until a --full FIT supplies >= MIN_PAIRS_PER_CURVE non-None
+    #: OOF pairs per class; missing blend curves ALWAYS abstain in
+    #: metric.py - never the raw 0.0 fallback).
+    curves_blend_coarse: Dict[str, Optional[LLRCurve]] = \
+        field(default_factory=dict)
+    curves_blend_fine: Dict[str, Optional[LLRCurve]] = \
+        field(default_factory=dict)
+    #: [Part 3] serialized deployable HierarchicalVocab (vocab.py
+    #: ``to_dict``) refit on full labelled FIT; None in raw-only
+    #: mode.  Stored as a plain dict so this module stays
+    #: import-cycle-free (vocab.py imports fit_artifacts).
+    vocab: Optional[Mapping[str, object]] = None
 
     def __post_init__(self) -> None:
         if self.basis_version != V3.BASIS_VERSION:
@@ -433,6 +501,23 @@ class AtomsFit:
             c = self.curves_raw.get(form)
             if c is not None and c.chance != 0.0:
                 raise ValueError("curves_raw[%s] chance must be 0.0" % form)
+        #: [Part 3] normalise blend-curve tables (missing -> None
+        #: per form) and validate chance + vocab basis.
+        for _name in ("curves_blend_coarse", "curves_blend_fine"):
+            _tab = dict(getattr(self, _name) or {})
+            for form in FORMS:
+                _c = _tab.get(form)
+                if _c is not None and _c.chance != 0.0:
+                    raise ValueError("%s[%s] chance must be 0.0"
+                                     % (_name, form))
+                _tab[form] = _c
+            object.__setattr__(self, _name, _tab)
+        if self.vocab is not None:
+            _vb = self.vocab.get("basis_version")
+            if _vb is not None and str(_vb) != self.basis_version:
+                raise ValueError(
+                    "vocab basis_version %r != fit %r (hard reject)"
+                    % (_vb, self.basis_version))
 
     # -- scoring ------------------------------------------------------
     def form_distance(self, channel: str,
@@ -509,6 +594,16 @@ class AtomsFit:
                                else None) for f in FORMS},
             "counts": {f: dict(self.counts.get(f, {})) for f in FORMS},
             "split_map": dict(self.split_map),
+            "curves_blend_coarse": {
+                f: (self.curves_blend_coarse[f].as_dict()
+                    if self.curves_blend_coarse.get(f) is not None
+                    else None) for f in FORMS},
+            "curves_blend_fine": {
+                f: (self.curves_blend_fine[f].as_dict()
+                    if self.curves_blend_fine.get(f) is not None
+                    else None) for f in FORMS},
+            "vocab": (dict(self.vocab) if self.vocab is not None
+                      else None),
         }
 
     @classmethod
@@ -528,6 +623,14 @@ class AtomsFit:
         for f in FORMS:
             cd = (data.get("curves_raw") or {}).get(f)  # type: ignore[attr-defined]
             curves[f] = LLRCurve.from_dict(cd) if cd else None  # type: ignore[arg-type]
+
+        def _blend(key: str) -> Dict[str, Optional[LLRCurve]]:
+            out: Dict[str, Optional[LLRCurve]] = {}
+            for f in FORMS:
+                cd2 = (data.get(key) or {}).get(f)  # type: ignore[attr-defined]
+                out[f] = LLRCurve.from_dict(cd2) if cd2 else None  # type: ignore[arg-type]
+            return out
+
         return cls(
             basis_version=str(data["basis_version"]),
             mode=str(data["mode"]),
@@ -548,6 +651,10 @@ class AtomsFit:
                     for f in FORMS},
             split_map={k: str(v) for k, v in
                        (data.get("split_map") or {}).items()},  # type: ignore[attr-defined]
+            curves_blend_coarse=_blend("curves_blend_coarse"),
+            curves_blend_fine=_blend("curves_blend_fine"),
+            vocab=(dict(data["vocab"])  # type: ignore[arg-type]
+                   if data.get("vocab") is not None else None),
         )
 
     def save(self, path) -> None:

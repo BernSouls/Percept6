@@ -52,8 +52,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 
 import learned_atoms.fit_artifacts as FA
+import learned_atoms.metric as ME
 import learned_atoms.tracks as tracks
 import learned_atoms.v3_basis as V3
+import learned_atoms.vocab as VO
 import channels_placemap.placemap as PM
 from channels_placemap.placemap_readouts import smoothed_grey_grad
 from channels_placemap.placemap_v2_precompute import _view_precompute
@@ -62,6 +64,13 @@ from similarity_scoring.calibration import fit_evidence
 #: READOUT_TEMPERATURE_V2 agreement) deleted with the v2
 #: descriptor; this script fits/evaluates the atoms v3
 #: basis (Arm B) only.
+
+#: [Part 3] hierarchical-vocabulary / cross-fit sizing (FIT only;
+#: deterministic strides, never dev/test-peeking subsamples).
+VOCAB_N_COARSE = 12
+VOCAB_FINE_PER_COARSE = 6
+VOCAB_SUBSAMPLE_CAP = 6000
+OOF_MAX_RECORDS_PER_FOLD = 20000
 
 
 # ------------------------------------------------------------------ io
@@ -364,6 +373,14 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
         temperature_v3=temperature, kernel_temperature=kernel_temp,
         min_dims=dict(V3.MIN_DIMS),
         curves_raw=curves, counts=counts, split_map=dict(split_map))
+    #: [Part 3] --full refits the deployable hierarchical vocabulary
+    #: on full labelled FIT and cross-fits (by instance_group) the
+    #: blended curves; raw-only mode is byte-identical to 2.5a.
+    blend_diag: Dict[str, object] = {}
+    if full:
+        artifact, blend_diag = _crossfit_blend(
+            artifact, mining_dir, stems, sessions, negs, split_map,
+            mean, spread, fit_identity_rows)
     artifact.save(out_path)
     print("wrote %s" % out_path, file=sys.stderr)
     for f in FA.FORMS:
@@ -382,8 +399,10 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
         # (diagnostic (a) kept sim_cal: dspace score-only collapses,
         # sim_inv ties sim_cal exactly); --full adds measurement,
         # it does not change the fitted artifact's scoring path.
+        _c0 = _c0_gate_report(artifact, stems, sessions, negs, split_map)
         _report = _full_report(artifact, stems, sessions, negs,
-                               split_map, d_pos, o_pos, d_neg, o_neg)
+                               split_map, d_pos, o_pos, d_neg, o_neg,
+                               blend_diag=blend_diag, c0_gate=_c0)
         _print_full_report(_report)
         if report_path:
             with open(report_path, "w") as _fh:
@@ -391,6 +410,409 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
                 _fh.write("\n")
             print("wrote %s" % report_path, file=sys.stderr)
     return artifact
+
+
+# ------------------------------------------------- [Part 3] vocab + cross-fit
+def _carried_map(mining_dir: str, stem: str) -> Dict[Tuple[int, int, float], bool]:
+    """(frame, point_id, radius) -> carried from STEM_rows.jsonl
+    (missing rows file -> empty map; endpoints then default fresh)."""
+    path = os.path.join(mining_dir, "%s_rows.jsonl" % stem)
+    if not os.path.exists(path):
+        return {}
+    out: Dict[Tuple[int, int, float], bool] = {}
+    with open(path) as fh:
+        for line in fh:
+            if not line.strip():
+                continue
+            d = json.loads(line)
+            out[(int(d["frame"]), int(d["point_id"]),
+                 float(d["radius"]))] = bool(d.get("carried"))
+    return out
+
+
+def _fit_vocab_from_entries(entries, mean, spread):
+    """entries: {form: [(block, group, identity, carried)]} -> vocab."""
+    blocks = {f: [e[0] for e in entries[f]] for f in FA.FORMS}
+    ident = {f: [e[2] for e in entries[f]] for f in FA.FORMS}
+    carr = {f: [e[3] for e in entries[f]] for f in FA.FORMS}
+    return VO.fit_hierarchical_vocab(
+        blocks, mean, spread, identity_by_form=ident,
+        carried_by_form=carr, n_coarse=VOCAB_N_COARSE,
+        fine_per_coarse=VOCAB_FINE_PER_COARSE,
+        subsample_cap=VOCAB_SUBSAMPLE_CAP)
+
+
+def _nearest_atom_map(fold_atoms, deploy_atoms, mu, g):
+    """fold atom_id -> nearest deployable atom_id (z-space)."""
+    if not fold_atoms or not deploy_atoms:
+        return {}
+    mu = np.asarray(mu, dtype=np.float64)
+    g = np.asarray(g, dtype=np.float64)
+    Q = np.array([(np.asarray(a.center) - mu) / g for a in deploy_atoms])
+    out = {}
+    for a in fold_atoms:
+        z = (np.asarray(a.center) - mu) / g
+        d = np.sum((Q - z[None, :]) ** 2, axis=1)
+        out[int(a.atom_id)] = int(deploy_atoms[int(np.argmin(d))].atom_id)
+    return out
+
+
+def _seal_blend_curve(curve):
+    """Seal a blended curve with source/settings digests."""
+    from dataclasses import replace as _dc_replace
+    from pathlib import Path as _Path
+    from contracts.digests import settings_digest, source_digest
+    root = _Path(__file__).resolve().parents[1]
+    prov = {
+        "source_digest": source_digest(root, [
+            "learned_atoms/v3_basis.py", "learned_atoms/fit_artifacts.py",
+            "learned_atoms/vocab.py", "learned_atoms/metric.py",
+            "scripts/build_atoms_fit.py"]),
+        "settings_digest": settings_digest(),
+    }
+    try:
+        from contracts.m70_digests import m70_code_digest
+        prov["m70_code_digest"] = m70_code_digest()
+    except Exception:
+        pass
+    merged = dict(curve.provenance or {})
+    merged.update(prov)
+    return _dc_replace(curve, provenance=merged)
+
+
+def _maxdz(a, b, g):
+    if not (a.valid and b.valid):
+        return None
+    idx = [j for j in range(len(a.vec)) if a.valid_mask[j] and b.valid_mask[j]]
+    if not idx:
+        return None
+    va = np.asarray(a.vec, dtype=np.float64)[idx]
+    vb = np.asarray(b.vec, dtype=np.float64)[idx]
+    gv = np.asarray(g, dtype=np.float64)[idx]
+    vals = np.abs((va - vb) / gv)
+    return float(vals.max()) if np.all(np.isfinite(vals)) else None
+
+
+def _crossfit_blend(artifact, mining_dir, stems, sessions, negs,
+                    split_map, mean, spread, fit_identity_rows):
+    """[Part 3] cross-fit L_c^blend by instance_group + deployable
+    vocab refit on full labelled FIT (unlabelled FIT endpoints
+    contribute view statistics only; carried endpoints excluded
+    from members/support).  Returns (artifact, diagnostics)."""
+    from dataclasses import replace as _dc_replace
+    entries = {f: [] for f in FA.FORMS}
+    for stem in stems:
+        if split_map[stem] != "fit":
+            continue
+        recs, data = sessions[stem]
+        carr = _carried_map(mining_dir, stem)
+        seen = set()
+        for r in recs:
+            gid = r.get("instance_group")
+            ident = bool(r.get("use_for_identity") and gid is not None)
+            for (fr, x, y) in ((r["frame_a"], r["x_a"], r["y_a"]),
+                               (r["frame_b"], r["x_b"], r["y_b"])):
+                key = (int(fr), int(r["point_id"]), float(r["radius"]))
+                if key in seen:
+                    continue
+                seen.add(key)
+                forms = data.forms(fr, x, y, float(r["radius"]))
+                is_carr = bool(carr.get(key, False))
+                for f in FA.FORMS:
+                    entries[f].append((forms[f], gid, ident, is_carr))
+    deploy = _fit_vocab_from_entries(entries, mean, spread)
+    groups = sorted({e[1] for f in FA.FORMS for e in entries[f]
+                     if e[2] and e[1] is not None})
+    diag: Dict[str, object] = {"groups": groups, "folds": {},
+                               "blend_counts": {}, "note": ""}
+    if len(groups) < 2:
+        diag["note"] = ("cross-fit impossible: <2 labelled "
+                        "instance_groups in FIT; blend curves abstain")
+        return _dc_replace(artifact, vocab=deploy.to_dict()), diag
+    K = 3 if len(groups) >= 3 else len(groups)
+    fold_of = VO.crossfit_fold_of_group(groups, K=K)
+    diag["folds"] = dict(fold_of)
+    oof = {f: {md: {"pos_d": [], "neg_d": [], "pos_o": [], "neg_o": []}
+               for md in ME.MODES} for f in FA.FORMS}
+    raw_lists = {f: ([], []) for f in FA.FORMS}
+    diag_pairs = {f: [] for f in FA.FORMS}
+    fine_sparse = {f: [] for f in FA.FORMS}
+    coarse_sparse = {f: [] for f in FA.FORMS}
+    held_by_fold: Dict[int, List[Tuple[str, int]]] = {}
+    for (stem, i) in fit_identity_rows:
+        r = sessions[stem][0][i]
+        fo = VO.pair_oof_fold(r.get("instance_group"),
+                              r.get("instance_group"), fold_of)
+        if fo is not None:
+            held_by_fold.setdefault(int(fo), []).append((stem, i))
+    for fold in sorted(held_by_fold):
+        train_groups = {g for g, ff in fold_of.items() if int(ff) != fold}
+        fold_entries = {f: [e for e in entries[f]
+                            if e[1] is None or e[1] in train_groups]
+                        for f in FA.FORMS}
+        fold_vocab = _fit_vocab_from_entries(fold_entries, mean, spread)
+        metric = ME.MixtureMetric(artifact, vocab=fold_vocab)
+        map_fine = {f: _nearest_atom_map(
+            fold_vocab.fine_atoms(f), deploy.fine_atoms(f),
+            mean[f], spread[f]) for f in FA.FORMS}
+        map_coarse = {f: _nearest_atom_map(
+            fold_vocab.coarse_atoms(f), deploy.coarse_atoms(f),
+            mean[f], spread[f]) for f in FA.FORMS}
+        rows = held_by_fold[fold]
+        if len(rows) > OOF_MAX_RECORDS_PER_FOLD:
+            pick = np.unique(np.linspace(
+                0, len(rows) - 1, OOF_MAX_RECORDS_PER_FOLD)
+                .round().astype(int))
+            rows = [rows[int(t)] for t in pick]
+
+        def _handle(fa, fb, pos_list, label, oa, ob,
+                    _metric=metric, _mf=map_fine, _mc=map_coarse,
+                    _fold=fold):
+            for ch in (pos_list or ()):
+                form = FA.select_form(ch, fa, fb)
+                both = _metric.compare_both_modes(ch, fa, fb)
+                for md in ME.MODES:
+                    res = both[md]
+                    slot = "pos_d" if label else "neg_d"
+                    slot_o = "pos_o" if label else "neg_o"
+                    oof[form][md][slot].append(
+                        None if res is None else float(res.d_blend))
+                    oof[form][md][slot_o].append((oa, ob))
+                rc = both[ME.MODE_COARSE]
+                rf = both[ME.MODE_FINE]
+                if rc is not None:
+                    raw_lists[form][0 if label else 1].append(
+                        float(rc.d_raw))
+                    diag_pairs[form].append((
+                        bool(label), float(rc.d_raw), float(rc.sim_cal),
+                        _maxdz(fa[form], fb[form], spread[form])))
+                if rf is not None:
+                    sparse: Dict[int, float] = {}
+                    for fid, sval in rf.fine_overlap.items():
+                        did = _mf[form].get(int(fid))
+                        if did is not None:
+                            sparse[did] = max(sparse.get(did, 0.0),
+                                              float(sval))
+                    fine_sparse[form].append((bool(label), sparse))
+                    if rf.fine_top_a is not None and rf.fine_top_b is not None:
+                        da = _mf[form].get(int(rf.fine_top_a))
+                        db = _mf[form].get(int(rf.fine_top_b))
+                        if da is not None and db is not None and da != db:
+                            pa = deploy.get(form, "fine", da)
+                            pb = deploy.get(form, "fine", db)
+                            if pa is not None and pb is not None \
+                                    and pa.parent_id == pb.parent_id:
+                                cs: Dict[int, float] = {}
+                                for cid, sval in rf.coarse_overlap.items():
+                                    did = _mc[form].get(int(cid))
+                                    if did is not None:
+                                        cs[did] = max(cs.get(did, 0.0),
+                                                      float(sval))
+                                coarse_sparse[form].append(
+                                    (bool(label), cs))
+
+        for (stem, i) in rows:
+            recs, data = sessions[stem]
+            r = recs[i]
+            fa, fb = _endpoints_of(data, r, None, recs)
+            _handle(fa, fb, r.get("channels") or (), True,
+                    _obj(stem, r["point_id"]), _obj(stem, r["point_id"]))
+            j = negs[stem].get(i)
+            if j is not None and VO.pair_oof_fold(
+                    r.get("instance_group"),
+                    recs[j].get("instance_group"), fold_of) == fold:
+                fa2, fb2 = _endpoints_of(data, r, j, recs)
+                _handle(fa2, fb2, r.get("channels") or (), False,
+                        _obj(stem, r["point_id"]),
+                        _obj(stem, recs[j]["point_id"]))
+    bc: Dict[str, object] = {}
+    bf: Dict[str, object] = {}
+    for f in FA.FORMS:
+        for md, tab in ((ME.MODE_COARSE, bc), (ME.MODE_FINE, bf)):
+            d = oof[f][md]
+            curve = FA.fit_blend_form_curve(
+                f, d["pos_d"], d["pos_o"], d["neg_d"], d["neg_o"],
+                float(artifact.temperature_v3[f]), md)
+            tab[f] = _seal_blend_curve(curve) if curve is not None else None
+            diag["blend_counts"]["%s/%s" % (f, md)] = {
+                "n_pos_nonnull": sum(1 for x in d["pos_d"] if x is not None),
+                "n_neg_nonnull": sum(1 for x in d["neg_d"] if x is not None),
+                "fitted": bool(curve is not None)}
+    stats = {}
+    for level, sparse_by_form, atoms_fn in (
+            ("fine", fine_sparse, deploy.fine_atoms),
+            ("coarse", coarse_sparse, deploy.coarse_atoms)):
+        for f in FA.FORMS:
+            pairs = sparse_by_form[f]
+            pos = [dd for lab, dd in pairs if lab]
+            neg = [dd for lab, dd in pairs if not lab]
+            for a in atoms_fn(f):
+                stats[(f, level, int(a.atom_id))] = (
+                    [dd.get(int(a.atom_id), 0.0) for dd in pos],
+                    [dd.get(int(a.atom_id), 0.0) for dd in neg])
+    deploy2 = VO.apply_oob_self_disc(deploy, stats)
+    diag["raw_auc"] = {
+        f: VO.auc_score([-x for x in raw_lists[f][0]],
+                        [-x for x in raw_lists[f][1]]) for f in FA.FORMS}
+    def _mean_disc(atoms):
+        return float(np.mean([a.self_disc for a in atoms])) if atoms else None
+    diag["mean_self_disc_fine"] = {
+        f: _mean_disc(deploy2.fine_atoms(f)) for f in FA.FORMS}
+    diag["mean_self_disc_coarse"] = {
+        f: _mean_disc(deploy2.coarse_atoms(f)) for f in FA.FORMS}
+    drift: Dict[str, object] = {}
+    delta: Dict[str, object] = {}
+    for f in FA.FORMS:
+        T = float(artifact.temperature_v3[f])
+        raw_curve = artifact.curves_raw.get(f)
+        vals: List[float] = []
+        big_llrs: List[float] = []
+        n_big = 0
+        for (label, d_raw, sim_c, maxdz) in diag_pairs[f]:
+            llrb = bc[f].score(sim_c) if bc.get(f) is not None else None
+            if llrb is not None and raw_curve is not None:
+                vals.append(abs(float(llrb) - float(raw_curve.score(
+                    FA.sim_cal(d_raw, T)))))
+            if maxdz is not None and maxdz >= 2.0:
+                n_big += 1
+                if llrb is not None:
+                    big_llrs.append(float(llrb))
+        drift[f] = float(np.mean(vals)) if vals else None
+        delta[f] = {
+            "n": int(n_big),
+            "frac": (n_big / len(diag_pairs[f])
+                     if diag_pairs[f] else None),
+            "mean_llr_blend_coarse": (
+                float(np.mean(big_llrs)) if big_llrs else None)}
+    diag["calibration_drift"] = drift
+    diag["delta_ge_2"] = delta
+    return _dc_replace(artifact, curves_blend_coarse=bc,
+                       curves_blend_fine=bf,
+                       vocab=deploy2.to_dict()), diag
+
+
+def _c0_gate_report(artifact, stems, sessions, negs, split_map):
+    """[Part 3] C0 dev gate: coarse-only (uniform weights, no Parts)
+    vs B (raw) on DEV - own-curve (Lblend vs Lraw), shared-curve
+    (Lblend sim_cal through Lraw), plus fine mode.  Honest label:
+    UNDERPOWERED/EXPLORATORY unless >= 8 dev groups AND >= 1000 dev
+    negatives are actually present."""
+    vocab = (VO.HierarchicalVocab.from_dict(artifact.vocab)
+             if artifact.vocab else None)
+    metric = ME.MixtureMetric(artifact, vocab=vocab)
+    arms = ("B_raw_own", "C0_coarse_own", "C0_coarse_shared", "C0_fine")
+    chans = ("BOUNDARY", "COLOUR", "SURFACE", "LAYOUT")
+    per = {arm: {ch: {"pos": [], "neg": [], "postie": [], "negtie": [],
+                      "tot_p": 0, "tot_n": 0}
+                 for ch in chans} for arm in arms}
+    combo = {arm: {"pos": [], "neg": [], "postie": [], "negtie": []}
+             for arm in arms}
+    groups = set()
+    tot_pos_records = 0
+    tot_neg_records = 0
+    for stem in stems:
+        if split_map[stem] != "dev":
+            continue
+        recs, data = sessions[stem]
+        for i, r in enumerate(recs):
+            if not r.get("use_for_identity"):
+                continue
+            if r.get("instance_group") is not None:
+                groups.add(str(r["instance_group"]))
+            tot_pos_records += 1
+            vals = {arm: {"p": [], "pt": [], "n": [], "nt": []}
+                    for arm in arms}
+
+            def _handle(fa, fb, label, _vals=vals, _r=r):
+                for ch in (_r.get("channels") or ()):
+                    s2 = artifact.score2(ch, fa, fb)
+                    both = metric.compare_both_modes(ch, fa, fb)
+                    rc = both[ME.MODE_COARSE]
+                    rf = both[ME.MODE_FINE]
+                    raw_c = (artifact.curves_raw.get(rc.form)
+                             if rc is not None else None)
+                    vals_arm = {
+                        "B_raw_own": s2,
+                        "C0_coarse_own": (
+                            (float(rc.llr), float(rc.tie))
+                            if rc is not None and rc.llr is not None
+                            else None),
+                        "C0_coarse_shared": (
+                            (float(raw_c.score(rc.sim_cal)), float(rc.tie))
+                            if rc is not None and raw_c is not None
+                            else None),
+                        "C0_fine": (
+                            (float(rf.llr), float(rf.tie))
+                            if rf is not None and rf.llr is not None
+                            else None),
+                    }
+                    for arm, v in vals_arm.items():
+                        cell = per[arm][ch]
+                        cell["tot_p" if label else "tot_n"] += 1
+                        if v is not None:
+                            cell["pos" if label else "neg"].append(v[0])
+                            cell["postie" if label else "negtie"].append(v[1])
+                            _vals[arm]["p" if label else "n"].append(v[0])
+                            _vals[arm]["pt" if label else "nt"].append(v[1])
+
+            fa, fb = _endpoints_of(data, r, None, recs)
+            _handle(fa, fb, True)
+            j = negs[stem].get(i)
+            if j is not None:
+                tot_neg_records += 1
+                fa2, fb2 = _endpoints_of(data, r, j, recs)
+                _handle(fa2, fb2, False)
+            for arm in arms:
+                v = vals[arm]
+                if v["p"]:
+                    combo[arm]["pos"].append(float(np.mean(v["p"])))
+                    combo[arm]["postie"].append(float(np.mean(v["pt"])))
+                if v["n"]:
+                    combo[arm]["neg"].append(float(np.mean(v["n"])))
+                    combo[arm]["negtie"].append(float(np.mean(v["nt"])))
+
+    def _entry(pos, neg, postie, negtie, tot_p):
+        if not pos or not neg:
+            return {"tpr": None, "coverage": None, "all_tpr": None,
+                    "n_pos_scored": len(pos), "n_neg_scored": len(neg)}
+        cov = len(pos) / tot_p if tot_p else None
+        tpr = FA.tpr_at_fpr(pos, neg, pos_tie=postie, neg_tie=negtie)
+        return {"tpr": float(tpr), "coverage": cov,
+                "all_tpr": (float(tpr * cov) if cov is not None else None),
+                "n_pos_scored": len(pos), "n_neg_scored": len(neg)}
+
+    per_out: Dict[str, object] = {}
+    for arm in arms:
+        per_out[arm] = {}
+        for ch in chans:
+            c = per[arm][ch]
+            e = _entry(c["pos"], c["neg"], c["postie"], c["negtie"],
+                       c["tot_p"])
+            e["n_pos_total"] = int(c["tot_p"])
+            e["n_neg_total"] = int(c["tot_n"])
+            per_out[arm][ch] = e
+    combo_out: Dict[str, object] = {}
+    for arm in arms:
+        c = combo[arm]
+        combo_out[arm] = _entry(c["pos"], c["neg"], c["postie"],
+                                c["negtie"], tot_pos_records)
+    b_all = combo_out["B_raw_own"]["all_tpr"]
+    c_all = combo_out["C0_coarse_own"]["all_tpr"]
+    if len(groups) < 8 or tot_neg_records < 1000:
+        label = ("UNDERPOWERED/EXPLORATORY (n_dev_groups=%d, "
+                 "n_dev_neg=%d)" % (len(groups), tot_neg_records))
+    elif b_all is None or c_all is None:
+        label = "UNDERPOWERED/EXPLORATORY (no scored dev pairs)"
+    else:
+        label = "PASS" if c_all >= b_all else "FAIL"
+    return {"label": label, "arms": list(arms),
+            "n_dev_groups": int(len(groups)),
+            "dev_groups": sorted(groups),
+            "n_dev_negatives": int(tot_neg_records),
+            "n_dev_pos_records": int(tot_pos_records),
+            "per_channel": per_out, "combo": combo_out,
+            "criterion": "C0 coarse own-curve combo all-TPR >= B "
+                         "raw own-curve combo all-TPR (uniform)"}
 
 
 def _evaluate_dev(artifact, stems, sessions, negs, split_map) -> None:
@@ -559,7 +981,8 @@ def _split_form_lists(artifact, stems, sessions, negs, split_map, split):
 
 
 def _full_report(artifact, stems, sessions, negs, split_map,
-                 d_pos_fit, o_pos, d_neg_fit, o_neg):
+                 d_pos_fit, o_pos, d_neg_fit, o_neg,
+                 blend_diag=None, c0_gate=None):
     """[2.5b] structured full-mode report: per-form raw/post-curve
     TPR@1%FPR for the three curve variants on dev+test, production
     per-channel score2 lines, and raw-floor GO/STOP verdicts."""
@@ -574,6 +997,8 @@ def _full_report(artifact, stems, sessions, negs, split_map,
         "kernel_temperature": {f: float(artifact.kernel_temperature[f])
                                for f in FA.FORMS},
         "report_floor_tpr": FA.REPORT_FLOOR_TPR,
+        "blend_diagnostics": blend_diag or {},
+        "c0_gate": c0_gate,
         "variants": {},
         "production": {},
         "verdicts": {},
@@ -679,6 +1104,48 @@ def _print_full_report(report):
             else:
                 print("  prod %-9s cov=%.3f TPR=%.4f all=%.4f"
                       % (ch, p["coverage"], p["tpr"], p["all_tpr"]))
+    _bd = report.get("blend_diagnostics") or {}
+    if _bd:
+        print("\nBLEND (Part 3 cross-fit by instance_group):")
+        if _bd.get("note"):
+            print("  note: %s" % _bd["note"])
+        print("  groups: %s folds: %s" % (_bd.get("groups"),
+                                         _bd.get("folds")))
+        for _k in sorted(_bd.get("blend_counts") or {}):
+            _c = _bd["blend_counts"][_k]
+            print("  %-28s pos_nonnull=%-7d neg_nonnull=%-7d fitted=%s"
+                  % (_k, _c["n_pos_nonnull"], _c["n_neg_nonnull"],
+                     _c["fitted"]))
+        for _f in FA.FORMS:
+            print("  %-18s rawAUC=%s drift=%s delta>=2=%s "
+                  "meanSelfDiscFine=%s"
+                  % (_f,
+                     ("%.4f" % _bd["raw_auc"][_f]
+                      if _bd.get("raw_auc", {}).get(_f) is not None
+                      else "None"),
+                     ("%.4f" % _bd["calibration_drift"][_f]
+                      if _bd.get("calibration_drift", {}).get(_f) is not None
+                      else "None"),
+                     _bd.get("delta_ge_2", {}).get(_f),
+                     _bd.get("mean_self_disc_fine", {}).get(_f)))
+    _c0 = report.get("c0_gate")
+    if _c0:
+        print("\nC0 DEV GATE (Part 3): %s" % _c0["label"])
+        print("  criterion: %s" % _c0.get("criterion"))
+        for _arm in _c0["arms"]:
+            _e = _c0["combo"][_arm]
+            if _e["tpr"] is None:
+                print("  combo %-18s no scored pairs" % _arm)
+            else:
+                print("  combo %-18s cov=%.3f TPR=%.4f all=%.4f "
+                      "(npos %d/%d)"
+                      % (_arm, _e["coverage"], _e["tpr"], _e["all_tpr"],
+                         _e["n_pos_scored"], _c0["n_dev_pos_records"]))
+            for _ch, _ce in sorted(_c0["per_channel"][_arm].items()):
+                if _ce["tpr"] is not None:
+                    print("    %-9s cov=%.3f TPR=%.4f all=%.4f"
+                          % (_ch, _ce["coverage"], _ce["tpr"],
+                             _ce["all_tpr"]))
 
 
 def main(argv=None) -> int:
