@@ -93,12 +93,18 @@ def test_s6_eval_stamp_clip_real_layers():
 
 
 def test_s6_runner_source_uses_cause_and_clipped_seeds():
+    # [Stage1/N2] the cause/strength fallback moved into
+    # figure.strong_typed_wall (reads cause_raw/strength_raw,
+    # falls back to cause/strength); runner + eval call the helper
+    # for stamp clipping instead of inlining the typed wall.
     src = open("orchestrator/runner.py").read()
-    assert 'getattr(layers, "cause", None)' in src
-    assert ".causes" not in src.split("[F4/S6]")[1].split("build_figure")[0]
+    assert "strong_typed_wall(" in src
+    assert ".causes" not in src
     src_ev = open("scripts/eval_figure_iou.py").read()
-    assert 'getattr(layers, "cause", None)' in src_ev
+    assert "strong_typed_wall(" in src_ev
     assert "layers.causes" not in src_ev
+    src_fig = open("figure/figure.py").read()
+    assert "cause_raw" in src_fig and ".causes" not in src_fig
 
 
 def test_resolve_store_mask_policy():

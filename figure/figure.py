@@ -336,6 +336,26 @@ def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
     return out
 
 
+def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
+    """Strong typed-wall mask (MULTI | TEXTURE_ONLY at strength >=
+    ``strength_norm``) reading the UNSUPPRESSED typing
+    (``cause_raw`` / ``strength_raw``) when consensus exported it,
+    falling back to ``cause`` / ``strength`` -- the identical
+    evidence build_figure's in-loop wall gate reads.  [Stage1/N2]
+    Stamp-clip callers must use this: the ridge-assigned typing
+    can demote/suppress walls the raw typing carries."""
+    _cause = np.asarray(layers.cause_raw
+                        if getattr(layers, 'cause_raw', None) is not None
+                        else layers.cause)
+    _strength = np.asarray(
+        layers.strength_raw
+        if getattr(layers, 'strength_raw', None) is not None
+        else layers.strength, float)
+    return ((_cause == CAUSE_MULTI)
+            | (_cause == CAUSE_TEXTURE_ONLY)) \
+        & (_strength >= float(strength_norm))
+
+
 def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
                   proto_lab: Optional[np.ndarray], gate: float,
                   seeds_mask: np.ndarray) -> Optional[np.ndarray]:
@@ -372,6 +392,23 @@ def resolve_store_mask(mask: np.ndarray,
         return np.asarray(mask, bool)
     t = np.asarray(trim, bool)
     return t if t.any() else None
+
+
+def trim_prototype(persist_lab: Optional[np.ndarray],
+                   cold_median_lab: Optional[np.ndarray]
+                   ) -> Optional[np.ndarray]:
+    """[Stage1/N4] prototype for the corroborated-store Lab trim:
+    the frozen persist prototype when present; on the FIRST pop
+    (``persist.lab is None``) the cold-kept-point median Lab that
+    ``persist.store(lab_points=...)`` is about to install, so a
+    first-pop spill is trimmed against the very prototype that
+    will gate future frames instead of entering belief memory
+    untrimmed."""
+    if persist_lab is not None:
+        return np.asarray(persist_lab, float)
+    if cold_median_lab is not None:
+        return np.asarray(cold_median_lab, float)
+    return None
 
 
 def belief_present(persist_active: bool, warped: Optional[np.ndarray]) -> bool:
@@ -1999,7 +2036,13 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # MULTI-walls here; cf. the measured cat1 0.542 -> 0.340 flood).
     # [F3] _cause/_strength_w/_shadow hoisted pre-loop (identical
     # arrays; the completion wall cap below reads them unchanged).
-    _wall = ((np.isin(_cause, (CAUSE_MULTI, CAUSE_COLOUR_ONLY)))
+    # [Stage1/N1 audit] TEXTURE_ONLY joins MULTI/COLOUR_ONLY here:
+    # the in-loop disputed gate blocks strong TEXTURE_ONLY
+    # crossings, so the completion cap must not re-add strong
+    # texture-wall rinds the gate rejected (interior sealed
+    # stripes remain protected by the near-exterior geometry).
+    _wall = ((np.isin(_cause, (CAUSE_MULTI, CAUSE_COLOUR_ONLY,
+                                CAUSE_TEXTURE_ONLY)))
              & (_strength_w >= float(cfg.strength_norm))
              & (_shadow < 0.5)
              & (~region))
@@ -2064,7 +2107,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             #: had admitted them; synthetic hole-band px likewise).
             #: Corroborated depth edges still strip everywhere --
             #: the corroboration term is unchanged.
-            _par_inside_full = _par_eroded | (enclosure > 0.85)
+            # [Stage1/N1] SAME inside-definition as growth: under
+            # par_waive_connected the waiver reads the seed-connected
+            # deep-enclosure mask, so the strip must too -- an
+            # unconnected deep pocket's ridge must strip here even
+            # though raw enc > 0.85, or closing/fill re-admits what
+            # growth rejected.
+            _par_inside_full = _par_eroded | (
+                _enc_deep_conn if _enc_deep_conn is not None
+                else (enclosure > 0.85))
             filled = filled & (~(par_hard
                                  & (~_par_inside_full | _par_corr)))
         else:

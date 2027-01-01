@@ -64,7 +64,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 from consensus.consensus import compute_boundary_layers
-from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, resolve_store_mask, seeds_from_points
+from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, resolve_store_mask, seeds_from_points, strong_typed_wall
 from channels_placemap.placemap_v2_precompute import _rgb_to_lab
 from enclosure.enclosure import _enclosure_map
 
@@ -178,15 +178,19 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     seeds = seeds_from_points([(float(x), float(y)) for x, y in kept],
                               shape, radius=2) if len(kept) \
         else np.zeros(shape, bool)
-    # [F4/S6] boundary-aware stamp (runner parity): clip stamp
-    # px on the strong typed wall; centres preserved.
-    if len(kept) and layers is not None \
-            and getattr(layers, "cause", None) is not None:
-        from consensus.consensus import CAUSE_MULTI as _CM, \
-            CAUSE_TEXTURE_ONLY as _CTO
-        _cs = np.asarray(layers.cause)
-        _sw = ((_cs == _CM) | (_cs == _CTO)) \
-            & (np.asarray(layers.strength, float) >= 2.0)
+    # [F4/S6 + Stage1/N2,N7] boundary-aware stamp (runner parity):
+    # clip stamp px on the strong typed wall (raw typing via
+    # strong_typed_wall); centres preserved.  The eval has no
+    # parallax map, so the typed wall is the only wall (as on
+    # runner parallax-absent frames).
+    _fig_cfg_ev = None
+    if len(kept) and layers is not None:
+        from figure.figure import FigureConfig as _FC_ev
+        _fig_cfg_ev = _FC_ev(step_l_gate=15.0, shade_l_gate=35.0,
+                             texture_coh_hi=0.75, texture_coh_min=0.35,
+                             parallax_hard=0.25)
+        _sw = strong_typed_wall(
+            layers, float(_fig_cfg_ev.strength_norm))
         if _sw.any():
             seeds = clip_seed_stamp(seeds, kept, _sw)
     # [Build Z9.5 F16] production parity: runner FigureConfig
@@ -200,9 +204,10 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     from figure.figure import FigureConfig as _FigureConfig
     region = build_figure(
         image, layers, seeds, seed_info=finfo,
-        cfg=_FigureConfig(step_l_gate=15.0, shade_l_gate=35.0,
-                          texture_coh_hi=0.75, texture_coh_min=0.35,
-                          parallax_hard=0.25))
+        cfg=_fig_cfg_ev if _fig_cfg_ev is not None else _FigureConfig(
+            step_l_gate=15.0, shade_l_gate=35.0,
+            texture_coh_hi=0.75, texture_coh_min=0.35,
+            parallax_hard=0.25))
     # [Build Z7f audit fix] recover each kept point's pool of origin
     # by exact-coordinate match (kept rows are verbatim input rows;
     # cold wins collisions, mirroring the runner) so the caller can
@@ -295,18 +300,8 @@ def evaluate(frames, gt_masks, seed_source, enc_sweep):
                         [(float(x), float(y)) for x, y in kept],
                         img.shape[:2], radius=2) if len(kept) \
                         else np.zeros(img.shape[:2], bool)
-                    _cs_ev = np.asarray(_layers.cause) \
-                        if _layers is not None and \
-                        getattr(_layers, "cause", None) is not None \
-                        else None
-                    if _cs_ev is not None and len(kept):
-                        from consensus.consensus import \
-                            CAUSE_MULTI as _CM2, \
-                            CAUSE_TEXTURE_ONLY as _CTO2
-                        _sw_ev = ((_cs_ev == _CM2)
-                                  | (_cs_ev == _CTO2)) \
-                            & (np.asarray(_layers.strength,
-                                          float) >= 2.0)
+                    if _layers is not None and len(kept):
+                        _sw_ev = strong_typed_wall(_layers)
                         if _sw_ev.any():
                             _stamp_ev = clip_seed_stamp(
                                 _stamp_ev, kept, _sw_ev)

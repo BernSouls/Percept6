@@ -2821,7 +2821,7 @@ class Stage1Runner:
         import cv2
         from channels_placemap.placemap_v2_precompute import _rgb_to_lab
         from consensus.consensus import compute_boundary_layers
-        from figure.figure import CAUSE_MULTI, CAUSE_TEXTURE_ONLY, FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points
+        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points, strong_typed_wall, trim_prototype
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -3332,20 +3332,23 @@ class Stage1Runner:
             # diagonally across a 1-px diagonal ridge.  Raw
             # layers.motion is untouched.
             parallax_hard=0.25)  # [Part 4] ridge sole path
-        # [F4/S6] boundary-aware stamp: clip stamp px on hard
-        # walls so iteration-0 cannot start across them; centres
-        # preserved.  With no parallax map the wall is the strong
-        # typed wall (strong MULTI|TEXTURE_ONLY ridge whose
-        # strength >= 2.0 -- the typed-wall definition; the
-        # parallax_hard gate below duplicates FigureConfig.parallax_hard).
+        # [F4/S6 + Stage1/N2,N7] boundary-aware stamp: clip stamp
+        # px on hard walls so iteration-0 cannot start across
+        # them; centres preserved.  Ownership stays caller-side:
+        # build_figure's seed_mask also feeds the eroded-prototype
+        # source and seed_info/debug accounting, and an internal
+        # clip would over-clip H3b interior rinds that growth
+        # legitimately waives.  Thresholds read from _fig_cfg (no
+        # duplicated literals); the typed wall reads the raw
+        # unsuppressed typing via strong_typed_wall (identical
+        # evidence to the in-loop wall gate).
         _swall = None
         if _par_map is not None:
-            _swall = np.asarray(_par_map, float) >= 0.25
-        elif layers is not None and getattr(layers, "cause", None) is not None:
-            _cs = np.asarray(layers.cause)
-            _swall = ((_cs == CAUSE_MULTI)
-                      | (_cs == CAUSE_TEXTURE_ONLY)) \
-                & (np.asarray(layers.strength, float) >= 2.0)
+            _swall = np.asarray(_par_map, float) \
+                >= float(_fig_cfg.parallax_hard)
+        elif layers is not None:
+            _swall = strong_typed_wall(
+                layers, float(_fig_cfg.strength_norm))
         if _swall is not None and _swall.any():
             seeds = clip_seed_stamp(seeds, kept, _swall)
         region = build_figure(arr, layers, seeds, depth_order=dord,
@@ -3445,14 +3448,17 @@ class Stage1Runner:
                 # Lab-gate component of the grown mask (legacy
                 # stored the untrimmed mask).
                 _store_mask = region.mask
-                _trim_evidence = False
-                if lab_img is not None and persist.lab is not None \
+                # [Stage1/N4] first-pop gap: with persist.lab None
+                # (nothing stored yet) trim against the cold-point
+                # median prototype store() is about to install, so
+                # an initial spill cannot enter belief untrimmed.
+                _trim_proto = trim_prototype(persist.lab, _clm)
+                if lab_img is not None and _trim_proto is not None \
                         and len(kept):
-                    _trim_evidence = True
                     # [Audit fix] connectivity from the S6-clipped
                     # stamp `seeds`, not a fresh unclipped stamp.
                     _trim = lab_gate_trim(
-                        region.mask, lab_img, persist.lab,
+                        region.mask, lab_img, _trim_proto,
                         float(_seed_cfg.lab_gate), seeds)
                     _store_mask = resolve_store_mask(region.mask,
                                                      _trim)
