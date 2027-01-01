@@ -341,7 +341,15 @@ def _assign_vec(x: np.ndarray, V: Tuple[int, ...], atoms: Tuple[Atom, ...],
                           d_mahal=(), V=V, gated=True)
     dz = (x[None, :] - P) / M
     d_mahal = np.mean(dz * dz, axis=1)
-    penalty = np.mean(2.0 * np.log(M / gV[None, :]), axis=1)
+    # [Stage6 deep bug] clip the spread ratio to the documented
+    # MEMBER_SPREAD_RATIO band: _atom_stats clips at fit time, but
+    # stored/hand-built atoms can carry member_spread/g -> 0,
+    # sending the logdet-style penalty to -inf and letting a
+    # degenerate narrow atom win every ranking (and trivially
+    # pass rank_cap) regardless of fit quality.
+    _lo_m, _hi_m = MEMBER_SPREAD_RATIO
+    penalty = np.mean(2.0 * np.log(
+        np.clip(M / gV[None, :], _lo_m, _hi_m)), axis=1)
     rank_cost = d_mahal + penalty
     surv = [i for i in range(len(atoms))
             if math.isfinite(float(d_mahal[i])) and d_mahal[i] <= gate]

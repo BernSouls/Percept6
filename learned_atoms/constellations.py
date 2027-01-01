@@ -139,6 +139,23 @@ def build_constellations(records: Sequence, *, nn: int = NN_DEFAULT,
     FA._reject_mask_kwargs(kw)
     if not (2 <= int(top_k) <= 3):
         raise ValueError("top_k must be in 2..3 (spec k=2..3*)")
+    # [Stage6 deep bug] dedupe pooled records by identity key
+    # (first wins, matching callers' by_key.setdefault): eval/fit
+    # pooling appends one record per PAIR endpoint, so the same
+    # instance appears repeatedly.  Without dedupe the anchor's
+    # own duplicates entered its neighbour set (`r is not anchor`
+    # is identity, not key equality) and several constellations
+    # shared one anchor_key -- violating the at-most-one-per-anchor
+    # contract above.
+    _seen_keys = set()
+    _deduped = []
+    for _rec in records:
+        _k = LI.record_key(_rec)
+        if _k in _seen_keys:
+            continue
+        _seen_keys.add(_k)
+        _deduped.append(_rec)
+    records = _deduped
     groups: Dict[Tuple[str, int], list] = {}
     for rec in records:
         groups.setdefault((rec.session_id, int(rec.frame)), []).append(rec)
@@ -243,22 +260,33 @@ def fit_arm_d_combiner(c_without_layout: Sequence[Optional[float]],
     under MIN_PAIRS_PER_CURVE non-None are zeroed by the estimator
     guard in model.fit_combo_weights_oof-style counting here."""
     FA._reject_mask_kwargs(kw)
+    # [Stage6 deep bug] fit on COVERED rows only (constellation
+    # present): substituting 0.0 for missing CONST let uncovered
+    # pairs (often the majority) drag the CONST weight toward
+    # their label distribution, and the fitted scale then applied
+    # only to covered pairs at apply time (None-mixing).
+    # Uncovered pairs never consume a CONST term, so they carry no
+    # information about w_CONST and must not enter its fit.  A
+    # missing C feature on a covered row substitutes 0.0 (callers
+    # pass float c_wo; kept for the starved-channel guard).
+    idx = [i for i, v in enumerate(constellation_llr_values)
+           if v is not None]
     feats = {
-        "C": [None if v is None else float(v)
-              for v in c_without_layout],
-        "CONST": [None if v is None else float(v)
-                  for v in constellation_llr_values],
+        "C": [None if c_without_layout[i] is None
+              else float(c_without_layout[i]) for i in idx],
+        "CONST": [float(constellation_llr_values[i]) for i in idx],
     }
     from similarity_scoring.calibration import fit_combo_weights as _fcw
     kept = [k for k in ("C", "CONST")
             if sum(1 for v in feats[k] if v is not None)
             >= FA.MIN_PAIRS_PER_CURVE]
     out = {"C": 0.0, "CONST": 0.0}
-    if not kept or not labels or not any(labels) or all(labels):
+    lab = [bool(labels[i]) for i in idx]
+    if not kept or not idx or not any(lab) or all(lab):
         return out
-    matrix = [[(float(feats[k][i]) if feats[k][i] is not None else 0.0)
-               for k in kept] for i in range(len(labels))]
-    w = _fcw(matrix, list(labels), channels=tuple(kept))
+    matrix = [[(float(feats[k][j]) if feats[k][j] is not None else 0.0)
+               for k in kept] for j in range(len(idx))]
+    w = _fcw(matrix, lab, channels=tuple(kept))
     for k in kept:
         out[k] = float(w[k])
     return out
@@ -277,8 +305,14 @@ def apply_arm_d(c_channel_llrs: Mapping[str, Optional[float]],
         return float(float(weights.get("C", 0.0)) * float(c_llr_without_layout)
                      + float(weights.get("CONST", 0.0))
                      * float(constellation_llr_value))
+    # [Stage6 deep bug] scale-consistent fallback: covered pairs
+    # score on the FITTED scale (w_C applied); the uncovered
+    # fallback previously returned the raw combo-scale sum, mixing
+    # two scales inside one arm's ranking.  Apply w_C here too so
+    # covered (w_C*C_wo + w_CONST*const) and uncovered
+    # (w_C*(C_wo + layout_term)) are commensurate.
     total = float(c_llr_without_layout)
     lay = c_channel_llrs.get(layout_channel)
     if lay is not None:
         total += float(lay)
-    return total
+    return float(weights.get("C", 0.0)) * total

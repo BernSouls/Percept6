@@ -271,8 +271,18 @@ class MixtureMetric:
             dz2 = ((xa - xb) / sigma) ** 2
             d_atom = FA.kernel_distance(dz2, tk)
             logdet = float(np.mean(np.log(sigma / g[idx])))
+            # [Stage6 deep bug] floor the atom term at 0: kernel
+            # distance saturates (bounded) while logdet is
+            # unbounded below as sigma -> 0, so d_atom + logdet
+            # -> -inf for DISTINCT points in tight atoms, dragging
+            # d_blend negative (sim_cal > 0.5 for far pairs).
+            # The Gaussian-normaliser correction may discount the
+            # kernel distance but never below zero; identical
+            # points still score term 0 (maximally close on this
+            # scale).  Train/test curves use the same comparator,
+            # so the floor is calibration-consistent.
             d_blend = float((1.0 - alpha) * d_raw
-                            + alpha * (d_atom + logdet))
+                            + alpha * max(d_atom + logdet, 0.0))
         sim_inv_v = FA.sim_inv(float(d_raw), temp)
         sim_cal_v = FA.sim_cal(float(d_blend), temp)
         curve = (fit.curves_blend_coarse.get(form) if mode == MODE_COARSE

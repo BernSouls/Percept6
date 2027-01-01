@@ -169,9 +169,11 @@ def test_arm_d_non_stacking_replacement():
     covered = CO.apply_arm_d(c_llrs, c_wo, 2.0, w)
     assert covered == pytest.approx(0.8 * c_wo + 0.6 * 2.0)
     assert covered != pytest.approx(0.8 * c_wo + 0.6 * 2.0 + 3.0)
-    # uncovered: fall back to full C including LAYOUT
+    # uncovered: fall back to full C including LAYOUT, on the SAME
+    # fitted scale as covered pairs (Stage6: w_C applied -- was raw
+    # c_wo + layout, mixing scales within the arm ranking)
     uncovered = CO.apply_arm_d(c_llrs, c_wo, None, w)
-    assert uncovered == pytest.approx(c_wo + 3.0)
+    assert uncovered == pytest.approx(0.8 * (c_wo + 3.0))
 
 
 def test_arm_d_combiner_fit():

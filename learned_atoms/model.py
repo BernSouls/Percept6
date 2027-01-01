@@ -450,15 +450,21 @@ class AtomsModel:
     # -- retrieval ----------------------------------------------------------
     @staticmethod
     def _summary(rec: AtomRecord) -> Tuple[float, ...]:
-        sig = list(rec.defining_sig) + [0.0] * max(
-            0, 6 - len(rec.defining_sig))
-        return tuple(sig[:6]) + tuple(float(rec.rel_c.get(ch, 0.0))
-                                       for ch in CHANNELS)
+        # [Stage6 deep bug] defining_sig (per-form top coarse atom
+        # ids, -1 = abstain) is CATEGORICAL: feeding raw ids into
+        # pre_gate's cohort-z-scored cosine imposed ordinal
+        # geometry on arbitrary id numbers (id 5 vs 6 "close",
+        # 5 vs 500 "far") and let padded 0.0 collide with real
+        # id 0.  The retrieval summary is rel_c only; defining_sig
+        # stays on the record for the lexicographic tie-breaks
+        # that consume it categorically (parts.py).
+        return tuple(float(rec.rel_c.get(ch, 0.0)) for ch in CHANNELS)
 
     def shortlist(self, query: AtomRecord, candidates: Sequence[AtomRecord],
                   top_m: int, **kw) -> Tuple[int, ...]:
         """Fine-mode shortlist via ``retrieval.pre_gate`` over the
-        (defining_sig, rel_c) cohort summaries (best first)."""
+        rel_c cohort summaries (best first; defining_sig is
+        categorical and excluded -- Stage6)."""
         FA._reject_mask_kwargs(kw)
         from similarity_scoring.retrieval import pre_gate
         if not candidates:

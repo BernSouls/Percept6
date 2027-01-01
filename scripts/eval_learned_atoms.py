@@ -106,6 +106,19 @@ def _all_tpr(lists, tot_p):
     return e["all_tpr"]
 
 
+def _boot_universe(by_session, arm_hi, arm_lo):
+    """Bootstrap session universe for a delta CI: the UNION of
+    sessions present in either arm.  [Stage6 deep bug] the caller
+    previously keyed the universe on arm_hi alone, silently
+    dropping sessions that only arm_lo scored (their neg/pos
+    cells never resampled, biasing the CI toward hi-arm sessions).
+    Sessions missing from an arm contribute empty cells in
+    _delta's gather, which is the correct resampling semantics."""
+    return {s: 1 for s in sorted(
+        set(by_session.get(arm_hi, {}))
+        | set(by_session.get(arm_lo, {})))}
+
+
 def bootstrap_delta_ci(per_session, delta_fn, B=200, seed=20261223):
     """Session bootstrap: per_session maps session -> payload;
     delta_fn(sampled_sessions: list) -> float.  Returns (lo, hi,
@@ -229,20 +242,36 @@ def _gather_entries(sessions, stems, mining_dir):
         recs, data = sessions[stem]
         carr = BAF._carried_map(mining_dir, stem) \
             if os.path.isdir(mining_dir) else {}
-        seen = set()
+        # [Stage6 deep bug] endpoint dedupe scope: `seen` is
+        # per-stem (point_ids are not comparable across stems --
+        # correct), but the gid/ident LABELS were first-record-wins:
+        # a point whose first-seen pair-record was non-identity
+        # stayed non-identity even when a later record of the same
+        # point was identity-usable, silently dropping its group
+        # from OOF fold grouping (order-dependent data loss).
+        # Accumulate per kkey: gid = first non-None, ident =
+        # any(use_for_identity) over records sharing the key.
+        _acc = {}
         for r in recs:
             gid = r.get("instance_group")
-            ident = bool(r.get("use_for_identity") and gid is not None)
+            use_id = bool(r.get("use_for_identity"))
             for (fr, x, y) in ((r["frame_a"], r["x_a"], r["y_a"]),
                                (r["frame_b"], r["x_b"], r["y_b"])):
                 kkey = (int(fr), int(r["point_id"]), float(r["radius"]))
-                if kkey in seen:
-                    continue
-                seen.add(kkey)
-                forms = data.forms(fr, x, y, float(r["radius"]))
-                for f in FA.FORMS:
-                    entries[f].append((forms[f], gid, ident,
-                                       bool(carr.get(kkey, False))))
+                slot = _acc.get(kkey)
+                if slot is None:
+                    slot = _acc[kkey] = [gid, use_id,
+                                         data.forms(fr, x, y,
+                                                    float(r["radius"]))]
+                else:
+                    if slot[0] is None and gid is not None:
+                        slot[0] = gid
+                    slot[1] = slot[1] or use_id
+        for kkey, (gid, use_id, forms) in _acc.items():
+            ident = bool(use_id and gid is not None)
+            for f in FA.FORMS:
+                entries[f].append((forms[f], gid, ident,
+                                   bool(carr.get(kkey, False))))
     return entries
 
 
@@ -738,7 +767,7 @@ def split_report(ev: _SplitEval, B=200, seed=20261223):
                          ("C_minus_BAG", "C_coarse", "BAG"),
                          ("D_minus_C", "D", "C_coarse")):
         lo_ci, hi_ci, pt = bootstrap_delta_ci(
-            {s: 1 for s in ev.by_session.get(hi, {})},
+            _boot_universe(ev.by_session, hi, lo),
             lambda sample, h=hi, l=lo: _delta(sample, h, l), B=B, seed=seed)
         cis[name] = {"ci95": [lo_ci, hi_ci], "point_session_boot": pt}
     powered = len(ev.groups) >= POWERED_MIN_GROUPS \
