@@ -94,9 +94,15 @@ def _local_floor_map(mag: np.ndarray, k: float, abs_min: float,
     upsampled and smoothed -- the local noise floor of each region.
     Clutter is spatially concentrated (fur, rug): a frame-global
     floor set by the cluttered region zeroes a genuine contour in
-    a quiet region.  The caller takes ``min(global, local)`` so the
-    local map can only LOWER the floor where a region is locally
-    quiet; on a uniform frame local ~= global and nothing moves."""
+    a quiet region.  The caller blends
+    ``(1-beta)*global + beta*min(global, local)`` (beta =
+    INTERIOR_FLOOR_LOCAL, default 1.0 = pure min), so the local map
+    can only LOWER the numerator floor where a region is locally
+    quiet; the normalisation scale stays pooled above the GLOBAL
+    floor (Part I audit fix) so scale-minus-floor cannot collapse.
+    On a uniform frame local ~= global up to per-block MAD variation
+    and the blend is a near no-op.  Partial edge blocks pool over
+    valid pixels only ([Stage2/N3])."""
     from scipy.ndimage import gaussian_filter
     h, w = mag.shape
     bh = int(np.ceil(h / block)); bw = int(np.ceil(w / block))
@@ -106,6 +112,22 @@ def _local_floor_map(mag: np.ndarray, k: float, abs_min: float,
         0, 2, 1, 3).reshape(bh, bw, -1)
     med = np.median(blocks, axis=2)
     mad = np.median(np.abs(blocks - med[..., None]), axis=2)
+    # [Stage2/N3] valid-only stats for partial edge blocks: edge
+    # replication let the duplicated border row/column dominate
+    # the block median/MAD (measured: floor 88 from padding vs ~0
+    # valid-only when only the last row carried signal).  Only the
+    # last block row/column can be partial; recompute those blocks
+    # on their valid slices.  Fully-valid blocks unchanged.
+    _partial = []
+    if bh * block > h:
+        _partial += [(bh - 1, bx) for bx in range(bw)]
+    if bw * block > w:
+        _partial += [(by, bw - 1) for by in range(bh - 1)]
+    for _by, _bx in _partial:
+        _v = mag[_by * block:min((_by + 1) * block, h),
+                 _bx * block:min((_bx + 1) * block, w)]
+        med[_by, _bx] = np.median(_v)
+        mad[_by, _bx] = np.median(np.abs(_v - med[_by, _bx]))
     floor_b = np.maximum(med + k * 1.4826 * mad, abs_min)
     ys0 = np.arange(bh) * block
     xs0 = np.arange(bw) * block
@@ -263,7 +285,8 @@ def _downsample(arr: np.ndarray, work: int):
     MAX, not mean: a barrier anywhere inside a block bars the block, so the
     crossing cost does not shrink as 1/f when the image is larger than the work
     grid (block-mean made the same scene read enclosure 1.00 / 0.78 / 0.39 at
-    256 / 512 / 1024 px). No zero padding enters partial edge blocks.
+    256 / 512 / 1024 px). Partial edge blocks pool over valid pixels only
+    ([Stage2/N3]: NaN-excluded padding, never replicated border pixels).
     """
     h, w = arr.shape
     f = max(1, int(np.ceil(max(h, w) / max(1, work))))
@@ -287,12 +310,24 @@ def _downsample(arr: np.ndarray, work: int):
         mx = np.maximum.reduceat(np.maximum.reduceat(a, ys, axis=0), xs, axis=1)
     else:
         hb, wb = len(ys), len(xs)
-        padded = np.pad(a, ((0, hb * f - h), (0, wb * f - w)), mode="edge")
+        # [Stage2/N3] valid-only partial blocks.  Edge-replication
+        # padding duplicated border pixels into partial edge
+        # blocks: a lone edge speckle corroborated ITSELF in the
+        # second-max term (measured at f=4: edge-block speckle
+        # pooled 1.0 vs interior speckle 0.0) and skewed the
+        # percentile.  NaN padding excludes padded cells from the
+        # percentile; -inf padding keeps them out of second-max.
+        # Fully-valid blocks are bit-identical to the unpadded
+        # computation.
+        padded = np.pad(a, ((0, hb * f - h), (0, wb * f - w)),
+                        mode="constant", constant_values=np.nan)
         blocks = padded.reshape(hb, f, wb, f).transpose(
             0, 2, 1, 3).reshape(hb, wb, f * f)
-        mx = np.percentile(blocks, pct, axis=2)
+        mx = np.nanpercentile(blocks, pct, axis=2)
         if f * f >= 2:
-            second = np.partition(blocks, blocks.shape[2] - 2, axis=2)[:, :, -2]
+            binf = np.where(np.isnan(blocks), -np.inf, blocks)
+            second = np.partition(binf, binf.shape[2] - 2,
+                                   axis=2)[:, :, -2]
             mx = np.maximum(mx, second)
     return mx, ys + (cy - 1) / 2.0, xs + (cx - 1) / 2.0, f
 

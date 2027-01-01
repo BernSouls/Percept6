@@ -252,24 +252,36 @@ def _texture_ridge(arr: np.ndarray,
             _gy, _gx = np.gradient(_sm)
             _gm = np.hypot(_gx, _gy)
             _scale = float(np.percentile(_gm, 99.5)) if _gm.size else 0.0
-            # [Audit fix] physical gradient-noise floor: a plane
+            # [Audit fix + Stage2/F2.3] physical gradient-noise
+            # floor, applied as a SMOOTH Wiener weight: a plane
             # whose p99.5 gradient is at quantization scale (1-LSB
             # chroma dither on an achromatic frame, p99.5 ~0.0016)
             # must not be amplified to unit magnitude -- its
             # isotropic tensor swamps the luminance coherence
-            # (measured: striped-frame ridge mean 0.0156 -> 0.0015
-            # with +-1 LSB R/B dither; a soft denominator floor
-            # only recovered to 0.0062).  Planes below the floor
-            # (0.01 in adapted plane units, ~2.5 LSB/px; real
-            # texture gradients measure ~0.085) contribute no
-            # tensor at all: below this gradient scale, orientation
-            # is quantization noise, not signal.
-            if _scale <= 0.01:
+            # (measured pre-fix: striped-frame ridge mean 0.0156
+            # with +-1 LSB R/B dither).  The tensor (power-like)
+            # contribution is weighted by s^2/(s^2+f^2) with
+            # f = 0.01 in adapted plane units (~2.5 LSB/px; real
+            # texture gradients measure ~0.085): at dither scale
+            # the weight is ~0.025 (tensor suppressed ~40x), at
+            # real-texture scale ~0.99, and the response is
+            # CONTINUOUS through f -- the Part I hard gate
+            # (skip-if-below-floor) jumped 0->full weight at
+            # s == f, so two near-identical frames could straddle
+            # the cliff.  A zero-scale plane contributes nothing.
+            # Measured (orthogonal chroma-stripe sweep across f):
+            # hard gate ridge mean jumps 0.231 -> 0.042 between
+            # p99.5 scales 0.0086 and 0.0115; the Wiener weight
+            # moves 0.226 -> 0.223 across the same bracket and
+            # reaches the suppressed state only as s >> f.
+            _floor = 0.01
+            if _scale <= 0.0:
                 continue
+            _w = (_scale * _scale) / (_scale * _scale + _floor * _floor)
             _gx = _gx / _scale; _gy = _gy / _scale
-            jxx += _gf(_gx * _gx, 2.0, mode="nearest")
-            jyy += _gf(_gy * _gy, 2.0, mode="nearest")
-            jxy += _gf(_gx * _gy, 2.0, mode="nearest")
+            jxx += _w * _gf(_gx * _gx, 2.0, mode="nearest")
+            jyy += _w * _gf(_gy * _gy, 2.0, mode="nearest")
+            jxy += _w * _gf(_gx * _gy, 2.0, mode="nearest")
         for _kp in ("rg", "by"):
             _cp = np.asarray(_pl[_kp], float)
             _m = _gf(_cp, 1.0, mode="nearest")
