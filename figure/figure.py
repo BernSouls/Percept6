@@ -1304,9 +1304,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # only pockets connected (through enc>0.85) to the verified
     # seeds count as inside; an unconnected enclosed pocket must
     # not waive the parallax veto at its frontier.
+    # [Stage4 deep-exemption] computed whenever the connected
+    # waiver is configured (no longer requires a parallax-eroded
+    # mask): the disputed wall gate's deep-interior exemption
+    # reads the same seed-connected definition, so an unconnected
+    # enclosed pocket cannot exempt wall crossings into it even
+    # on parallax-absent frames.  Consumers gate on their own
+    # preconditions (waiver/strip still require _par_eroded).
     _enc_deep_conn = None
-    if _par_eroded is not None and bool(
-            getattr(cfg, 'par_waive_connected', False)) \
+    if bool(getattr(cfg, 'par_waive_connected', False)) \
             and enclosure is not None:
         _deep = np.asarray(enclosure, float) > 0.85
         if _deep.any() and seed_mask.any():
@@ -1935,12 +1941,23 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             # threshold) and are exempt; the gate fires in the
             # contested witness band enc<0.85, which is where a
             # chain actually crosses out of the subject.
+            # [Stage4 deep-exemption] the exemption reads the
+            # seed-connected deep mask (S7/N1 canonical "inside"),
+            # not raw enc>=0.85: an unconnected enclosed pocket is
+            # not interior evidence for THIS figure, so its strong
+            # typed walls gate disputed crossings like the
+            # contested band does.  Falls back to enc>0.85 when the
+            # connected mask is unavailable (legacy cfg / no
+            # enclosure), bit-identical to the previous term.
+            _deep_exempt = (_enc_deep_conn[ys, xs]
+                            if _enc_deep_conn is not None
+                            else (_enc_vals >= 0.85))
             _wall_f = (np.isin(_cause[ys, xs],
                                (CAUSE_MULTI, CAUSE_TEXTURE_ONLY))
                        & (_strength_w[ys, xs]
                           >= float(cfg.strength_norm))
                        & (_shadow[ys, xs] < 0.5)
-                       & (_enc_vals < 0.85))
+                       & (~_deep_exempt))
             ok = ok & ~(_disputed & _wall_f)
         if not ok.any():
             break
