@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-ROOT = Path("/home/user/Percept6")
+ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
@@ -231,7 +231,7 @@ def match_record(recs, mask):
 
 def main():
     import os as _os
-    plan = [("white", "/tmp/white.mp4", [15, 30]),
+    plan = [("white", ROOT / "zds_32c2f85789855cc883a8483279c75f99.mp4", [15, 30]),
             ("cat1", ROOT / "cat1.mov", [15, 26]),
             ("cat3", ROOT / "cat3.mov", [15, 25]),
             ("cat5", ROOT / "cat5.mov", [15, 51])]
@@ -286,7 +286,14 @@ def main():
                     "tag": tag, "t": t, "figure_region": None}
                 continue
             rec = match_record(recs, np.asarray(cap_fr["mask"], bool))
-            prov_rec = prov_by_index.get(t)
+            # [Audit fix] align provisional recs by BUILD-REC index
+            # (prov frame_idx = BUILD_RECS length at call time), not
+            # by absolute frame t: frames where _update_figure_gain
+            # is skipped/abstained desync the two counters.
+            _rec_idx = next((i for i, r in enumerate(recs)
+                             if r is rec), None) if rec is not None else None
+            prov_rec = prov_by_index.get(_rec_idx) \
+                if _rec_idx is not None else None
             try:
                 results["targets"][f"{tag}:t{t}"] = target_metrics(
                     tag, t, cap_fr, rec, prov_rec)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path("/home/user/Percept6")
+ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
@@ -39,7 +39,8 @@ def run_white(over_cfg, over_p, label):
     # changes alter the fingerprint, but the _CACHE may still hold
     # entries under old keys -- keys differ, so safe.
     try:
-        frames = IC.load_frames("/tmp/white.mp4")
+        frames = IC.load_frames(
+            str(ROOT / "zds_32c2f85789855cc883a8483279c75f99.mp4"))
         caps, _v, _r = IC.run_capture(
             "white", frames, [15, 30], f"/tmp/f3abl_{label}")
     finally:

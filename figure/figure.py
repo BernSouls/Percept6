@@ -360,6 +360,20 @@ def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
     return np.isin(cc, keep)
 
 
+def resolve_store_mask(mask: np.ndarray,
+                       trim: Optional[np.ndarray]) -> Optional[np.ndarray]:
+    """[Audit fix S2] persist-store policy for a Lab-gate trim:
+    no trim evidence (``trim is None``) -> the full mask; a
+    non-empty trim -> the trim; an EMPTY trim (evidence existed,
+    zero seed-connected Lab-consistent pixels) -> ``None`` --
+    the caller must not store/publish the untrimmed grown mask
+    (mirrors the temporal branch's ``_store_mask = None``)."""
+    if trim is None:
+        return np.asarray(mask, bool)
+    t = np.asarray(trim, bool)
+    return t if t.any() else None
+
+
 def belief_present(persist_active: bool, warped: Optional[np.ndarray]) -> bool:
     """[F4/S3] a warped belief gates the seed filter only when
     persistence is active AND the warped mask is non-empty; an

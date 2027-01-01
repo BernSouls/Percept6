@@ -64,7 +64,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 from consensus.consensus import compute_boundary_layers
-from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, seeds_from_points
+from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, resolve_store_mask, seeds_from_points
 from channels_placemap.placemap_v2_precompute import _rgb_to_lab
 from enclosure.enclosure import _enclosure_map
 
@@ -181,10 +181,10 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     # [F4/S6] boundary-aware stamp (runner parity): clip stamp
     # px on the strong typed wall; centres preserved.
     if len(kept) and layers is not None \
-            and getattr(layers, "causes", None) is not None:
+            and getattr(layers, "cause", None) is not None:
         from consensus.consensus import CAUSE_MULTI as _CM, \
             CAUSE_TEXTURE_ONLY as _CTO
-        _cs = np.asarray(layers.causes)
+        _cs = np.asarray(layers.cause)
         _sw = ((_cs == _CM) | (_cs == _CTO)) \
             & (np.asarray(layers.strength, float) >= 2.0)
         if _sw.any():
@@ -285,20 +285,48 @@ def evaluate(frames, gt_masks, seed_source, enc_sweep):
                 # seed-connected Lab-gate trim; the trimmed mask
                 # is also published on the reported region.
                 _smask = region.mask
+                _trim_empty_ev = False
                 if persist.lab is not None and img.ndim == 3:
                     _lab_ev = np.stack(_rgb_to_lab(img), axis=-1)
+                    # [Audit fix] connectivity from the S6-clipped
+                    # stamp (recomputed from _run_frame's layers),
+                    # not a fresh unclipped stamp.
                     _stamp_ev = seeds_from_points(
                         [(float(x), float(y)) for x, y in kept],
                         img.shape[:2], radius=2) if len(kept) \
                         else np.zeros(img.shape[:2], bool)
+                    _cs_ev = np.asarray(_layers.cause) \
+                        if _layers is not None and \
+                        getattr(_layers, "cause", None) is not None \
+                        else None
+                    if _cs_ev is not None and len(kept):
+                        from consensus.consensus import \
+                            CAUSE_MULTI as _CM2, \
+                            CAUSE_TEXTURE_ONLY as _CTO2
+                        _sw_ev = ((_cs_ev == _CM2)
+                                  | (_cs_ev == _CTO2)) \
+                            & (np.asarray(_layers.strength,
+                                          float) >= 2.0)
+                        if _sw_ev.any():
+                            _stamp_ev = clip_seed_stamp(
+                                _stamp_ev, kept, _sw_ev)
                     _trim_ev = lab_gate_trim(
                         region.mask, _lab_ev, persist.lab, 34.0,
                         _stamp_ev)
-                    if _trim_ev is not None and _trim_ev.any():
-                        _smask = _trim_ev
-                        region.mask = _trim_ev.copy()
-                        region.mask_pixels = int(_trim_ev.sum())
-                if len(_cold) >= 3:
+                    _smask = resolve_store_mask(region.mask,
+                                                _trim_ev)
+                    if _smask is None:
+                        _trim_empty_ev = True
+                    elif _trim_ev is not None and _trim_ev.any():
+                        region.mask = _smask.copy()
+                        region.mask_pixels = int(_smask.sum())
+                if _trim_empty_ev:
+                    # [Audit fix S2] empty validated trim: store
+                    # nothing (never the untrimmed mask), abstain.
+                    region.mask = np.zeros_like(region.mask)
+                    region.mask_pixels = 0
+                    persist.note_outcome(False)
+                elif len(_cold) >= 3:
                     persist.store(_smask, img, lab_points=_cold)
                     persist.note_outcome(True, corroborated=True)
                 else:

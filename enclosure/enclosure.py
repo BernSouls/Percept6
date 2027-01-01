@@ -252,8 +252,21 @@ def _texture_ridge(arr: np.ndarray,
             _gy, _gx = np.gradient(_sm)
             _gm = np.hypot(_gx, _gy)
             _scale = float(np.percentile(_gm, 99.5)) if _gm.size else 0.0
-            if _scale > 1e-12:
-                _gx = _gx / _scale; _gy = _gy / _scale
+            # [Audit fix] physical gradient-noise floor: a plane
+            # whose p99.5 gradient is at quantization scale (1-LSB
+            # chroma dither on an achromatic frame, p99.5 ~0.0016)
+            # must not be amplified to unit magnitude -- its
+            # isotropic tensor swamps the luminance coherence
+            # (measured: striped-frame ridge mean 0.0156 -> 0.0015
+            # with +-1 LSB R/B dither; a soft denominator floor
+            # only recovered to 0.0062).  Planes below the floor
+            # (0.01 in adapted plane units, ~2.5 LSB/px; real
+            # texture gradients measure ~0.085) contribute no
+            # tensor at all: below this gradient scale, orientation
+            # is quantization noise, not signal.
+            if _scale <= 0.01:
+                continue
+            _gx = _gx / _scale; _gy = _gy / _scale
             jxx += _gf(_gx * _gx, 2.0, mode="nearest")
             jyy += _gf(_gy * _gy, 2.0, mode="nearest")
             jxy += _gf(_gx * _gy, 2.0, mode="nearest")

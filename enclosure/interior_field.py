@@ -141,7 +141,14 @@ def _normalise_magnitude(mag: np.ndarray) -> np.ndarray:
     if beta > 0.0 and mag.ndim == 2 and min(mag.shape) >= 64:
         floor_arr = (1.0 - beta) * floor + beta * np.minimum(
             floor, _local_floor_map(mag, k, abs_min))
-    above = mag[mag > floor_arr] if floor_arr is not None else mag[mag > floor]
+    # [Audit fix] the scale pool is thresholded by the GLOBAL
+    # floor (as legacy) even when the numerator floor is local:
+    # thresholding by floor_arr lets quiet-region pixels dominate
+    # `above`, the p90 scale can fall BELOW the global floor, and
+    # `scale - floor` collapses to 1e-12 -- saturating every
+    # above-local-floor pixel to 1.0.  With the global pool,
+    # scale > floor strictly and the range is mutually consistent.
+    above = mag[mag > floor]
     if above.size == 0:
         return np.zeros_like(mag)
     scale = float(np.percentile(above, top))

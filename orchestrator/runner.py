@@ -2821,7 +2821,7 @@ class Stage1Runner:
         import cv2
         from channels_placemap.placemap_v2_precompute import _rgb_to_lab
         from consensus.consensus import compute_boundary_layers
-        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, seeds_from_points
+        from figure.figure import CAUSE_MULTI, CAUSE_TEXTURE_ONLY, FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -3137,7 +3137,12 @@ class Stage1Runner:
                 # not a gating belief (flood gate below applies).
                 _belief_absent = not belief_present(persist.active, warped)
                 if _belief_absent:
+                    # [Audit fix] blab leaks with bmask: the
+                    # filter's Lab gate keys on belief_lab alone
+                    # (figure.py), so a stale prototype would gate
+                    # temporal candidates with no belief mask.
                     bmask = None
+                    blab = None
             # [Build Z7f audit fix] bind the seed filter's linkage
             # radius to this map's support scale (adjacent places
             # sit ~one support radius apart; the 28px library
@@ -3336,8 +3341,8 @@ class Stage1Runner:
         _swall = None
         if _par_map is not None:
             _swall = np.asarray(_par_map, float) >= 0.25
-        elif layers is not None and getattr(layers, "causes", None) is not None:
-            _cs = np.asarray(layers.causes)
+        elif layers is not None and getattr(layers, "cause", None) is not None:
+            _cs = np.asarray(layers.cause)
             _swall = ((_cs == CAUSE_MULTI)
                       | (_cs == CAUSE_TEXTURE_ONLY)) \
                 & (np.asarray(layers.strength, float) >= 2.0)
@@ -3440,15 +3445,19 @@ class Stage1Runner:
                 # Lab-gate component of the grown mask (legacy
                 # stored the untrimmed mask).
                 _store_mask = region.mask
+                _trim_evidence = False
                 if lab_img is not None and persist.lab is not None \
                         and len(kept):
+                    _trim_evidence = True
+                    # [Audit fix] connectivity from the S6-clipped
+                    # stamp `seeds`, not a fresh unclipped stamp.
                     _trim = lab_gate_trim(
                         region.mask, lab_img, persist.lab,
-                        float(_seed_cfg.lab_gate),
-                        seeds_from_points(
-                            [(float(x), float(y)) for x, y in kept],
-                            (h, w), radius=2))
-                    if _trim is not None and _trim.any():
+                        float(_seed_cfg.lab_gate), seeds)
+                    _store_mask = resolve_store_mask(region.mask,
+                                                     _trim)
+                    if _store_mask is not None and _trim is not None \
+                            and _trim.any():
                         _store_mask = _trim
                         # [F4/S2] publish the validated trim on
                         # the reported region (mask/contour/prob),
@@ -3469,9 +3478,24 @@ class Stage1Runner:
                         region.prob = _fg_c(
                             enc_map, _pg, dord,
                             tuple(_fig_cfg.ownership_weights))
-                persist.store(_store_mask, arr,
-                              lab_points=cold_kept_pts)
-                persist.note_outcome(True, corroborated=True)
+                if _store_mask is not None:
+                    persist.store(_store_mask, arr,
+                                  lab_points=cold_kept_pts)
+                    persist.note_outcome(True, corroborated=True)
+                else:
+                    # [Audit fix S2] corroboration contradicted by
+                    # pixel evidence (empty validated trim): store
+                    # nothing and abstain the reported region,
+                    # mirroring the temporal branch below -- never
+                    # fall back to the untrimmed grown mask.
+                    region.mask = np.zeros_like(region.mask)
+                    region.mask_pixels = 0
+                    region.contour = np.zeros_like(region.mask)
+                    region.prob = np.zeros_like(region.prob)
+                    region.ownership = None
+                    region.abstain_reason = \
+                        "corroborated_validation_empty"
+                    persist.note_outcome(False)
             else:
                 # [Build Z7f audit fix] temporal-only geometry
                 # refresh is VALIDATED against the frozen
