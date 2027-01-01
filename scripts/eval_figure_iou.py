@@ -64,7 +64,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 from consensus.consensus import compute_boundary_layers
-from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, filter_seed_points, seeds_from_points
+from figure.figure import SeedFilterConfig, TemporalFigurePersistence, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, seeds_from_points
 from channels_placemap.placemap_v2_precompute import _rgb_to_lab
 from enclosure.enclosure import _enclosure_map
 
@@ -122,6 +122,10 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     Returns the FigureRegion (abstains honestly on empty seeds)."""
     layers = compute_boundary_layers(image, flow=flow)
     shape = image.shape[:2]
+    # [F4/S3] an empty belief mask is belief-ABSENT (runner
+    # parity): never pass an empty gating belief.
+    if belief_mask is not None and not np.asarray(belief_mask).any():
+        belief_mask = None
     kept = np.zeros((0, 2), float)
     finfo = {"reason": "empty_candidates"}
     if cand_pts is not None and len(cand_pts):
@@ -174,6 +178,17 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     seeds = seeds_from_points([(float(x), float(y)) for x, y in kept],
                               shape, radius=2) if len(kept) \
         else np.zeros(shape, bool)
+    # [F4/S6] boundary-aware stamp (runner parity): clip stamp
+    # px on the strong typed wall; centres preserved.
+    if len(kept) and layers is not None \
+            and getattr(layers, "causes", None) is not None:
+        from consensus.consensus import CAUSE_MULTI as _CM, \
+            CAUSE_TEXTURE_ONLY as _CTO
+        _cs = np.asarray(layers.causes)
+        _sw = ((_cs == _CM) | (_cs == _CTO)) \
+            & (np.asarray(layers.strength, float) >= 2.0)
+        if _sw.any():
+            seeds = clip_seed_stamp(seeds, kept, _sw)
     # [Build Z9.5 F16] production parity: runner FigureConfig
     # (runner._update_figure_gain) -- enc_texture_ridge=True is
     # the active difference (library default False); the other
@@ -266,11 +281,28 @@ def evaluate(frames, gt_masks, seed_source, enc_sweep):
                     _cold = np.zeros((0, 2), float)
                 # [Build Z7g] runner parity: corroboration needs
                 # >= 3 cold-kept points to reset the TTL clock.
+                # [F4/S2] runner parity: the stored mask is the
+                # seed-connected Lab-gate trim; the trimmed mask
+                # is also published on the reported region.
+                _smask = region.mask
+                if persist.lab is not None and img.ndim == 3:
+                    _lab_ev = np.stack(_rgb_to_lab(img), axis=-1)
+                    _stamp_ev = seeds_from_points(
+                        [(float(x), float(y)) for x, y in kept],
+                        img.shape[:2], radius=2) if len(kept) \
+                        else np.zeros(img.shape[:2], bool)
+                    _trim_ev = lab_gate_trim(
+                        region.mask, _lab_ev, persist.lab, 34.0,
+                        _stamp_ev)
+                    if _trim_ev is not None and _trim_ev.any():
+                        _smask = _trim_ev
+                        region.mask = _trim_ev.copy()
+                        region.mask_pixels = int(_trim_ev.sum())
                 if len(_cold) >= 3:
-                    persist.store(region.mask, img, lab_points=_cold)
+                    persist.store(_smask, img, lab_points=_cold)
                     persist.note_outcome(True, corroborated=True)
                 else:
-                    persist.store(region.mask, img, preserve_lab=True)
+                    persist.store(_smask, img, preserve_lab=True)
                     persist.note_outcome(True, corroborated=False)
                 c = _contrast(region)
                 if np.isfinite(c):

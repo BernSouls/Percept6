@@ -2821,7 +2821,7 @@ class Stage1Runner:
         import cv2
         from channels_placemap.placemap_v2_precompute import _rgb_to_lab
         from consensus.consensus import compute_boundary_layers
-        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, build_figure, filter_seed_points, rasterize_depth_order, seeds_from_points
+        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, seeds_from_points
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -3133,7 +3133,11 @@ class Stage1Runner:
                                iterations=2)
                 bmask = _core if _core.any() else warped
                 blab = persist.lab
-                _belief_absent = False
+                # [F4/S3] an empty warped belief is belief-ABSENT,
+                # not a gating belief (flood gate below applies).
+                _belief_absent = not belief_present(persist.active, warped)
+                if _belief_absent:
+                    bmask = None
             # [Build Z7f audit fix] bind the seed filter's linkage
             # radius to this map's support scale (adjacent places
             # sit ~one support radius apart; the 28px library
@@ -3323,6 +3327,22 @@ class Stage1Runner:
             # diagonally across a 1-px diagonal ridge.  Raw
             # layers.motion is untouched.
             parallax_hard=0.25)  # [Part 4] ridge sole path
+        # [F4/S6] boundary-aware stamp: clip stamp px on hard
+        # walls so iteration-0 cannot start across them; centres
+        # preserved.  With no parallax map the wall is the strong
+        # typed wall (strong MULTI|TEXTURE_ONLY ridge whose
+        # strength >= 2.0 -- the typed-wall definition; the
+        # parallax_hard gate below duplicates FigureConfig.parallax_hard).
+        _swall = None
+        if _par_map is not None:
+            _swall = np.asarray(_par_map, float) >= 0.25
+        elif layers is not None and getattr(layers, "causes", None) is not None:
+            _cs = np.asarray(layers.causes)
+            _swall = ((_cs == CAUSE_MULTI)
+                      | (_cs == CAUSE_TEXTURE_ONLY)) \
+                & (np.asarray(layers.strength, float) >= 2.0)
+        if _swall is not None and _swall.any():
+            seeds = clip_seed_stamp(seeds, kept, _swall)
         region = build_figure(arr, layers, seeds, depth_order=dord,
                               cfg=_fig_cfg,
                               seed_source=seed_source, seed_info=finfo,
@@ -3416,7 +3436,40 @@ class Stage1Runner:
                              _clm, persist.lab,
                              float(_seed_cfg.lab_gate))
             if _corr:
-                persist.store(region.mask, arr,
+                # [F4/S2] corroborated store is the seed-connected
+                # Lab-gate component of the grown mask (legacy
+                # stored the untrimmed mask).
+                _store_mask = region.mask
+                if lab_img is not None and persist.lab is not None \
+                        and len(kept):
+                    _trim = lab_gate_trim(
+                        region.mask, lab_img, persist.lab,
+                        float(_seed_cfg.lab_gate),
+                        seeds_from_points(
+                            [(float(x), float(y)) for x, y in kept],
+                            (h, w), radius=2))
+                    if _trim is not None and _trim.any():
+                        _store_mask = _trim
+                        # [F4/S2] publish the validated trim on
+                        # the reported region (mask/contour/prob),
+                        # mirroring the temporal branch below.
+                        from scipy.ndimage import binary_erosion \
+                            as _berode_c
+                        from scipy.ndimage import gaussian_filter \
+                            as _gfilt_c
+                        from figure.figure import _fuse_gain as _fg_c
+                        region.mask = _store_mask.copy()
+                        region.mask_pixels = int(_store_mask.sum())
+                        region.contour = region.mask & ~_berode_c(
+                            region.mask)
+                        _pg = np.clip(_gfilt_c(
+                            region.mask.astype(np.float64),
+                            float(_fig_cfg.soft_sigma),
+                            mode="nearest"), 0.0, 1.0)
+                        region.prob = _fg_c(
+                            enc_map, _pg, dord,
+                            tuple(_fig_cfg.ownership_weights))
+                persist.store(_store_mask, arr,
                               lab_points=cold_kept_pts)
                 persist.note_outcome(True, corroborated=True)
             else:
@@ -3434,18 +3487,15 @@ class Stage1Runner:
                 # the outcome ages the TTL like an abstention.)
                 _store_mask = region.mask
                 if persist.lab is not None and lab_img is not None:
-                    from scipy.ndimage import label as _cc_label
-                    _dlab = np.sqrt(
-                        ((lab_img
-                          - np.asarray(persist.lab, float)) ** 2)
-                        .sum(axis=-1))
-                    _candm = region.mask & (_dlab <= float(_seed_cfg.lab_gate))
-                    _cc, _nc = _cc_label(_candm)
-                    _keep = np.unique(_cc[seeds]) if seeds.any() \
-                        else np.zeros((0,), int)
-                    _keep = _keep[_keep > 0]
-                    _vmask = np.isin(_cc, _keep) if _keep.size \
-                        else np.zeros_like(_candm)
+                    # [F4/S2] shared seed-connected Lab-gate trim
+                    # (identical predicate to the corroborated
+                    # store above; publishes below as before).
+                    _vmask = lab_gate_trim(region.mask, lab_img,
+                                           persist.lab,
+                                           float(_seed_cfg.lab_gate),
+                                           seeds)
+                    if _vmask is None:
+                        _vmask = region.mask.copy()
                     region.seed_info["temporal_validated_px"] = \
                         int(_vmask.sum())
                     region.seed_info["temporal_rejected_px"] = \

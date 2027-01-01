@@ -210,6 +210,10 @@ class FigureConfig:
     # exempt -- see the F3.4 refinement note in the growth loop);
     # both-pass admissions are never gated.
     dispute_wall_gate: bool = True
+    # [F4/S7] the enc>0.85 parallax waiver fires only inside
+    # enclosure pockets seed-connected to the verified seeds
+    # (legacy False: any enc>0.85 frontier px waives).
+    par_waive_connected: bool = True
     step_l_gate: float = 15.0
     shade_l_gate: float = 35.0
     texture_coh_hi: float = 0.75
@@ -308,6 +312,63 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
     return mask
 
 
+def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
+                    wall_mask: Optional[np.ndarray]) -> np.ndarray:
+    """[F4/S6] boundary-aware radius-2 seed stamp: stamp pixels
+    lying on a hard wall (par_hard / strong typed wall, caller
+    composed) are clipped so iteration-0 growth cannot start
+    across the wall; the centre pixel of every kept point is
+    always preserved (kept points are filter-verified evidence,
+    e.g. H3b interior seeds on par_hard inside enclosure).
+    ``wall_mask=None`` is the identity (legacy stamp)."""
+    seeds = np.asarray(seeds_mask, bool)
+    if wall_mask is None:
+        return seeds.copy()
+    wall = np.asarray(wall_mask, bool)
+    if wall.shape != seeds.shape or not wall.any():
+        return seeds.copy()
+    out = seeds & ~wall
+    h, w = seeds.shape
+    for (x, y) in (kept_points if kept_points is not None else []):
+        xi, yi = int(round(float(x))), int(round(float(y)))
+        if 0 <= xi < w and 0 <= yi < h:
+            out[yi, xi] = True
+    return out
+
+
+def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
+                  proto_lab: Optional[np.ndarray], gate: float,
+                  seeds_mask: np.ndarray) -> Optional[np.ndarray]:
+    """[F4/S2] seed-connected Lab-gate trim of a grown mask:
+    components of ``mask & (Lab dist to proto <= gate)`` that
+    intersect the seed stamp survive.  Returns None when no
+    prototype/lab evidence exists (caller falls back to the
+    full mask); an all-False array when evidence exists but no
+    seed-connected consistent pixel survives."""
+    if proto_lab is None or lab_img is None:
+        return None
+    m = np.asarray(mask, bool)
+    sm = np.asarray(seeds_mask, bool)
+    dlab = np.sqrt(((np.asarray(lab_img, float)
+                    - np.asarray(proto_lab, float)) ** 2).sum(axis=-1))
+    cand = m & (dlab <= float(gate))
+    cc, _nc = label(cand)
+    keep = np.unique(cc[sm]) if sm.any() else np.zeros((0,), int)
+    keep = keep[keep > 0]
+    if not keep.size:
+        return np.zeros_like(m)
+    return np.isin(cc, keep)
+
+
+def belief_present(persist_active: bool, warped: Optional[np.ndarray]) -> bool:
+    """[F4/S3] a warped belief gates the seed filter only when
+    persistence is active AND the warped mask is non-empty; an
+    empty warp is belief-ABSENT (coldstart flood gate applies),
+    never a gating belief."""
+    return bool(persist_active and warped is not None
+                and bool(np.asarray(warped).any()))
+
+
 @dataclass(frozen=True)
 class SeedFilterConfig:
     """Knobs of the verified-seed core filter (see
@@ -367,6 +428,11 @@ class SeedFilterConfig:
     border_app_gate: float = 18.0
     border_mode_min_share: float = 0.15
     border_fill_share: float = 0.75
+    # [F4] candidates with point_enc >= border_enc_exempt are
+    # exempt from the border-appearance rejection (enclosure-deep
+    # torso points must not be vetoed when the subject touches
+    # the frame border; >= 2.0 disables the exemption = legacy).
+    border_enc_exempt: float = 0.65
 
 
 def border_appearance_modes(lab_img, shape, cfg=None):
@@ -613,6 +679,18 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             _matches = np.zeros(n, bool)
             for _d in _dists:
                 _matches |= _d <= _gate
+            # [F4] enclosure-deep candidates are exempt from the
+            # appearance rejection: torso points inside strong
+            # enclosure must not be vetoed because the subject
+            # touches the frame border and its colour became a
+            # border mode (cat3 audit: 90/111 candidates rejected
+            # at t15; border-strip chain px sit at enc~0.5 and
+            # stay rejected).  Threshold >= 2.0 = legacy.
+            _exempt_thr = float(getattr(cfg, "border_enc_exempt", 0.65))
+            if point_enc is not None and _exempt_thr < 2.0:
+                _pe = np.asarray(point_enc, float).ravel()
+                if _pe.shape == (n,):
+                    _matches = _matches & (_pe < _exempt_thr)
             _top = int(np.argmax([_sh for _ml, _sh in _modes]))
             _top_share = _modes[_top][1]
             _nsurv = max(int(keep.sum()), 1)
@@ -1160,6 +1238,21 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         if _par_corr.shape != shape:
             raise ValueError(
                 f"parallax_corroborated shape {_par_corr.shape} != {shape}")
+    # [F4/S7] seed-connected deep-enclosure mask for the waiver:
+    # only pockets connected (through enc>0.85) to the verified
+    # seeds count as inside; an unconnected enclosed pocket must
+    # not waive the parallax veto at its frontier.
+    _enc_deep_conn = None
+    if _par_eroded is not None and bool(
+            getattr(cfg, 'par_waive_connected', False)) \
+            and enclosure is not None:
+        _deep = np.asarray(enclosure, float) > 0.85
+        if _deep.any() and seed_mask.any():
+            _cc_d, _nc_d = label(_deep)
+            _keep_d = np.unique(_cc_d[seed_mask])
+            _keep_d = _keep_d[_keep_d > 0]
+            _enc_deep_conn = np.isin(_cc_d, _keep_d) if _keep_d.size \
+                else np.zeros(shape, bool)
 
     # [Build Z7f audit revision] shading gate: NO global luminance
     # down-weight anywhere.  Admission requires ALL of:
@@ -1743,14 +1836,17 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 #: enc>0.85 the veto is unchanged (replay: cat3
                 #: mask/capture identical, white t30 capture
                 #: identical; synthetic ridge-seal fixture).
-                _par_inside = _par_eroded[ys, xs] | (_enc_vals > 0.85)
+                _enc_wv = (_enc_deep_conn[ys, xs]
+                           if _enc_deep_conn is not None
+                           else (_enc_vals > 0.85))
+                _par_inside = _par_eroded[ys, xs] | _enc_wv
                 _par_block = par_hard[ys, xs] & (
                     ~_par_inside | _par_corr[ys, xs]
                     | (~(_near_ok | _shadow_step)))
                 if _dbg:
                     _dbg_par_waived85 += int((
                         par_hard[ys, xs] & ok & (~_par_block)
-                        & (_enc_vals > 0.85)
+                        & _enc_wv
                         & (~_par_corr[ys, xs])).sum())
                 _par_frontier_vetoes += int((_par_block & ok).sum())
                 ok = ok & (~_par_block)
