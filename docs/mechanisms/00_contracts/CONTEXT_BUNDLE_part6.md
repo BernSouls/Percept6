@@ -1,3 +1,37 @@
+### caller `contours_ownership/chain_polylines.py:28-56` (references `CHAIN_MIN_POLYLINE`)
+
+```python
+curvature-tuned description of that trace.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import contracts._text as P
+
+# [Commit G] single source in contracts._text (was a drifted local
+# literal shadowing an unread _text value of 8; live value unchanged):
+# a chain polyline with fewer points than this cannot carry a shape --
+# 3 is the minimum for a non-degenerate turn angle at the middle vertex.
+CHAIN_MIN_POLYLINE = int(P.CHAIN_MIN_POLYLINE)
+
+# curvature of a 3-point arc is the Menger curvature 2*sin(turn)/|chord|
+# (turn = exterior angle at the middle vertex; equals 1/R on a circle);
+# a straight run has turn == 0. Bins span [0, CURV_CLIP] as a graded,
+# unsigned quantity.
+CURV_CLIP = 0.35
+N_CURV_BINS = 8
+
+# [SPEED] Memo of the ring traversal, keyed by the exact (points, indices,
+# link_order) triple [Build L / #13]. The traversal is a pure function of
+# that triple, and the four
+# callers ask for the same ring several times per closed chain. The cache
+# is bounded; the oldest entry is evicted first.
+_RING_ORDER_CACHE: Dict[Any, Optional[List[int]]] = {}
+```
+
 ### caller `contours_ownership/chain_polylines.py:210-238` (references `PEAK_ANCHOR_BASE`)
 
 ```python
@@ -998,40 +1032,6 @@ class ImageGraph:
     #: [v2.2] node id -> (x, y) position recorded for EVERY graph node
 ```
 
-### caller `fixed_features/build.py:102-130` (references `ConceptGraph`)
-
-```python
-            out.append((subtype, x, y, conf))
-    out.sort(key=lambda r: (round(r[2], 6), round(r[1], 6),
-                            r[0], -round(r[3], 9)))
-    return out
-
-
-def _remember_position(cg: Any, nid: int, det: Any,
-                       positions: Optional[Dict[Any, Tuple[float, ...]]]) -> None:
-    """Record ``det``'s (x, y) on node ``nid`` -- the old binder's gate, kept.
-
-    A detection that measured its own place (``_place_pos``) wins.  Otherwise
-    the step position map is consulted ONLY for place lenses while the place
-    layer is on, so a folded attribute node (one signature class standing for
-    dozens of locations) is never pinned to whichever anchor sorted first.
-    First write wins downstream (ConceptGraph), exactly as before.
-    """
-    p = getattr(det, "_place_pos", None)
-    if p is None:
-        if positions is None:
-            return
-        from contracts.place_key import is_place_lens, place_layer_on
-        k = str(getattr(det, "k", "") or "")
-        if k and not (place_layer_on() and is_place_lens(k)):
-            return
-        p = positions.get(getattr(det, "alpha", None))
-    if p is not None:
-        cg.note_pattern_node_position(nid, p)
-
-
-```
-
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/conftest.py`: (helpers)
@@ -1040,6 +1040,7 @@ def _remember_position(cg: Any, nid: int, det: Any,
 - `tests/test_atoms_part2.py`: `test_assign_splits_group_isolation_and_smoke`, `test_assign_splits_stable_under_group_addition`, `test_builder_rejects_unknown_pid_and_frame_reuse`, `test_carried_chains_excluded_from_consensus_voting`, `test_carried_excluded_from_support_and_pairs`, `test_clean_local_deformation_fires_geometric`, `test_detector_flat_image_grid_only`, `test_detector_rejects_3d_grey`, `test_detector_tiers_structure_determinism`, `test_fail_closed_mask_rejection`, `test_fit_affine_ls_matches_lstsq`, `test_flat_grid_chain_retires_after_bad_streak`, `test_grid_cell_corner_endpoint_claims_node_no_duplicate`, `test_grid_chain_keeps_lk_endpoint_not_lattice_node`, `test_high_fb_chains_excluded_from_consensus_voting`, `test_independent_affine_compensation_rejects_drift`, `test_interior_grid_pairs_via_global_consensus`, `test_isolated_point_gets_no_local_consensus`, `test_kf_err_evaluated_at_emitted_point`, `test_nonrigid_deformation_is_geometric`, `test_pan_jitter_08px_no_geometric_pairs`, `test_photometric_positives_colour_surface_only`, `test_pooled_noise_sigma_ignores_deformed_fits`, `test_redetect_requires_matching_kind`, `test_same_radius_matching_only`, `test_trackrow_schema_fields_exact`, `test_translated_clip_consecutive_noncarried_grid_rows`, `test_unlabelled_session_isolation`, `test_yield_reporting`, `test_zero_pairs_identical_frames_50`, `test_zero_pairs_pure_pan`
 - `tests/test_atoms_part2_5a.py`: `test_artifact_roundtrip_and_guards`, `test_blob_layout_abstains_low_coherence`, `test_boundary_collapsed_survives_partial_occlusion`, `test_compute_globals_mean_spread_and_floor`, `test_fit_form_curve_gate_and_neutral_abstain`, `test_fit_kernel_temperature_bisection`, `test_fit_temperature_bisection`, `test_flat_patch_colour_pair_level_abstain`, `test_invariance_gate_exposure_and_rotation`, `test_old_artifact_schema_raises`, `test_raw_distance_mask_overlap_and_value`, `test_split_isolation_and_unlabelled_guards`, `test_textured_patch_layout_valid_small_radius`
 - `tests/test_atoms_part2_5b.py`: `test_endpoint_cache_equivalence`, `test_full_mode_hygiene_fail_closed`, `test_full_mode_report_structure`, `test_variant_transforms_monotone_and_bounded`
+- `tests/test_atoms_part3.py`: `test_1_continuity_at_threshold`, `test_2_mask_and_abstention_invariants`, `test_3_low_self_disc_wide_atom`, `test_4_coarse_parent_fallback`, `test_5_wide_atom_typical_member`, `test_6_monotonicity_and_nan_safety`, `test_crossfit_two_groups_and_c0_underpowered_label`, `test_instance_group_oof_isolation`, `test_mask_kwargs_rejected_and_basis_hard_reject`, `test_two_sided_form_selection`, `test_vocab_and_fit_roundtrip`, `test_vocab_fit_constraints_and_carried_exclusion`, `test_zero_cv2_in_atoms_package`
 - `tests/test_atoms_stage0_live.py`: `test_basis_version_live_v7`, `test_form_dims_live`, `test_min_dims_live`, `test_no_cv2_in_package`, `test_package_disabled_by_default`, `test_radii_live`, `test_structure_deliberately_absent`, `test_tier_agreement_exists_report_only`
 - `tests/test_build_a1_contracts.py`: `test_absent_is_not_clamped_to_zero_in_texture_contrast`, `test_build_graph_mints_nodes_without_binder_edges`, `test_carrier_to_tangent_matches_gabor_bar_axis`, `test_contour_peak_slot_order_and_endpoint_clamping`, `test_curve_complex_template_hits_skip_absent_sequence_slots`, `test_junction_lens_absent_gaps_are_sentinel_and_none`, `test_keypoint_scale_is_normalized_by_frame_scale_under_2x_resize`, `test_population_distance_soft_bumps_are_not_uniform_for_small_axes`, `test_signed_curvature_sequence_on_circle_arc_recovers_one_over_radius`, `test_unknown_sentinel_does_not_collide_with_edge_containment_side_keys`, `test_wrapped_bin_distance_wraps_before_min`
 - `tests/test_build_a2_place.py`: `test_a2_canonical_frame_surface_and_colour_invariant_to_90deg`, `test_a2_cluttered_border_abstains_with_weight_one`, `test_a2_place_stability_under_rotation_and_brightness`, `test_a2_real_pipeline_place_stability`, `test_a2_uniform_border_soft_figure_weight_prefers_object`

@@ -27,6 +27,7 @@ scripts/pc_eval_build_m.py
 scripts/pc_eval_video.py
 tests/test_atoms_part2.py
 tests/test_atoms_part2_5b.py
+tests/test_atoms_part3.py
 tests/test_build_a1_contracts.py
 tests/test_build_atoms_fit_smoke.py
 tests/test_build_b3_wiring_eval.py

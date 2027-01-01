@@ -1607,6 +1607,40 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
     """Z4 closed-loop run; lightweight capture every frame, rich at targets."""
 ```
 
+### caller `scripts/build_atoms_fit.py:450-478` (references `settings_digest`)
+
+```python
+    g = np.asarray(g, dtype=np.float64)
+    Q = np.array([(np.asarray(a.center) - mu) / g for a in deploy_atoms])
+    out = {}
+    for a in fold_atoms:
+        z = (np.asarray(a.center) - mu) / g
+        d = np.sum((Q - z[None, :]) ** 2, axis=1)
+        out[int(a.atom_id)] = int(deploy_atoms[int(np.argmin(d))].atom_id)
+    return out
+
+
+def _seal_blend_curve(curve):
+    """Seal a blended curve with source/settings digests."""
+    from dataclasses import replace as _dc_replace
+    from pathlib import Path as _Path
+    from contracts.digests import settings_digest, source_digest
+    root = _Path(__file__).resolve().parents[1]
+    prov = {
+        "source_digest": source_digest(root, [
+            "learned_atoms/v3_basis.py", "learned_atoms/fit_artifacts.py",
+            "learned_atoms/vocab.py", "learned_atoms/metric.py",
+            "scripts/build_atoms_fit.py"]),
+        "settings_digest": settings_digest(),
+    }
+    try:
+        from contracts.m70_digests import m70_code_digest
+        prov["m70_code_digest"] = m70_code_digest()
+    except Exception:
+        pass
+    merged = dict(curve.provenance or {})
+```
+
 ### caller `scripts/make_xray_z8b.py:293-321` (references `Place`)
 
 ```python
@@ -2659,38 +2693,4 @@ def _raw_floor(plane: np.ndarray) -> Tuple[float, float, float]:
         mx = rel_best.max(axis=(0, 1))
         mxf = ndimage.maximum_filter(mx, size=size)
         pk = mx >= mxf
-```
-
-### caller `contours_ownership/chain_polylines.py:28-56` (references `CHAIN_MIN_POLYLINE`)
-
-```python
-curvature-tuned description of that trace.
-"""
-from __future__ import annotations
-
-import math
-from typing import Any, Dict, List, Optional, Tuple
-
-import numpy as np
-import contracts._text as P
-
-# [Commit G] single source in contracts._text (was a drifted local
-# literal shadowing an unread _text value of 8; live value unchanged):
-# a chain polyline with fewer points than this cannot carry a shape --
-# 3 is the minimum for a non-degenerate turn angle at the middle vertex.
-CHAIN_MIN_POLYLINE = int(P.CHAIN_MIN_POLYLINE)
-
-# curvature of a 3-point arc is the Menger curvature 2*sin(turn)/|chord|
-# (turn = exterior angle at the middle vertex; equals 1/R on a circle);
-# a straight run has turn == 0. Bins span [0, CURV_CLIP] as a graded,
-# unsigned quantity.
-CURV_CLIP = 0.35
-N_CURV_BINS = 8
-
-# [SPEED] Memo of the ring traversal, keyed by the exact (points, indices,
-# link_order) triple [Build L / #13]. The traversal is a pure function of
-# that triple, and the four
-# callers ask for the same ring several times per closed chain. The cache
-# is bounded; the oldest entry is evicted first.
-_RING_ORDER_CACHE: Dict[Any, Optional[List[int]]] = {}
 ```

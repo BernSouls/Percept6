@@ -1231,11 +1231,9 @@ class Stage1Runner:
                  keyframe_buffer: int = 8,
 ```
 
-### caller `scripts/build_atoms_fit.py:46-74` (references `fit_evidence`)
+### caller `scripts/build_atoms_fit.py:48-76` (references `fit_evidence`)
 
 ```python
-import numpy as np
-
 import cv2  # scripts-only
 cv2.setNumThreads(1)
 
@@ -1243,8 +1241,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 
 import learned_atoms.fit_artifacts as FA
+import learned_atoms.metric as ME
 import learned_atoms.tracks as tracks
 import learned_atoms.v3_basis as V3
+import learned_atoms.vocab as VO
 import channels_placemap.placemap as PM
 from channels_placemap.placemap_readouts import smoothed_grey_grad
 from channels_placemap.placemap_v2_precompute import _view_precompute
@@ -1254,18 +1254,18 @@ from similarity_scoring.calibration import fit_evidence
 #: descriptor; this script fits/evaluates the atoms v3
 #: basis (Arm B) only.
 
+#: [Part 3] hierarchical-vocabulary / cross-fit sizing (FIT only;
+#: deterministic strides, never dev/test-peeking subsamples).
+VOCAB_N_COARSE = 12
+VOCAB_FINE_PER_COARSE = 6
+VOCAB_SUBSAMPLE_CAP = 6000
+OOF_MAX_RECORDS_PER_FOLD = 20000
+
 
 # ------------------------------------------------------------------ io
-def _load_pairs(mining_dir: str, stem: str) -> List[dict]:
-    path = os.path.join(mining_dir, "%s_pairs.jsonl" % stem)
-    if not os.path.exists(path):
-        raise SystemExit("pairs file not found: %s" % path)
-    with open(path) as f:
-        return [json.loads(line) for line in f if line.strip()]
-
 ```
 
-### caller `scripts/build_atoms_fit.py:483-511` (references `fit_evidence`)
+### caller `scripts/build_atoms_fit.py:905-933` (references `fit_evidence`)
 
 ```python
 
@@ -1299,10 +1299,9 @@ def _fit_variant_curve(form, d_pos, o_pos, d_neg, o_neg, xf):
                 form, FA.RELATION_RAW)
 ```
 
-### caller `scripts/build_atoms_fit.py:554-582` (references `SCHEMA`)
+### caller `scripts/build_atoms_fit.py:977-1005` (references `SCHEMA`)
 
 ```python
-                    _s22 = artifact.score2(ch, fa2, fb2)
                     if _s22 is not None:
                         per_chan[ch][1].append(_s22[0])
                         per_chan[ch][3].append(_s22[1])
@@ -1310,7 +1309,8 @@ def _fit_variant_curve(form, d_pos, o_pos, d_neg, o_neg, xf):
 
 
 def _full_report(artifact, stems, sessions, negs, split_map,
-                 d_pos_fit, o_pos, d_neg_fit, o_neg):
+                 d_pos_fit, o_pos, d_neg_fit, o_neg,
+                 blend_diag=None, c0_gate=None):
     """[2.5b] structured full-mode report: per-form raw/post-curve
     TPR@1%FPR for the three curve variants on dev+test, production
     per-channel score2 lines, and raw-floor GO/STOP verdicts."""
@@ -1325,12 +1325,12 @@ def _full_report(artifact, stems, sessions, negs, split_map,
         "kernel_temperature": {f: float(artifact.kernel_temperature[f])
                                for f in FA.FORMS},
         "report_floor_tpr": FA.REPORT_FLOOR_TPR,
+        "blend_diagnostics": blend_diag or {},
+        "c0_gate": c0_gate,
         "variants": {},
         "production": {},
         "verdicts": {},
         "tier_agreement": {
-            "ablated": False,
-            "reason": ("measurement-only blocks "
 ```
 
 ### caller `scripts/co3d_eval_adapter.py:48-76` (references `ViewGraph`)
@@ -2405,13 +2405,13 @@ agreement = e^-1, v2 convention).  The invariance similarity is
 only the calibration input).  Zero masks: any ``*mask*`` keyword to
 ```
 
-### caller `learned_atoms/fit_artifacts.py:58-86` (references `SCHEMA`)
+### caller `learned_atoms/fit_artifacts.py:63-91` (references `SCHEMA`)
 
 ```python
-    "BOUNDARY": V3.BOUNDARY_FORMS, "COLOUR": ("COLOUR",),
-    "SURFACE": ("SURFACE",), "LAYOUT": V3.LAYOUT_FORMS,
-}
-RELATION_RAW = "raw"
+#: separate coarse-only / fine curves, never mixed with L_c^raw).
+RELATION_BLEND_COARSE = "blend-coarse"
+RELATION_BLEND_FINE = "blend-fine"
+BLEND_MODES = ("coarse_only", "fine")
 MIN_PAIRS_PER_CURVE = 200
 
 #: [2.5b] diagnostic reporting floor: per-form RAW (pre-curve)
@@ -2439,7 +2439,7 @@ def compute_globals(blocks_by_form: Mapping[str, Iterable[V3.V3Block]],
                                    Dict[str, Tuple[float, ...]]]:
 ```
 
-### caller `learned_atoms/fit_artifacts.py:273-301` (references `LLRCurve`)
+### caller `learned_atoms/fit_artifacts.py:278-306` (references `LLRCurve`)
 
 ```python
     for _ in range(200):

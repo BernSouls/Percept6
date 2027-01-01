@@ -878,11 +878,9 @@ def readout_matrices(pm, surface_lum_only=True):
     #: [Remediation R3/F10] flags derived from the REAL BOUNDARY
 ```
 
-### caller `scripts/build_atoms_fit.py:44-72` (references `smoothed_grey_grad`)
+### caller `scripts/build_atoms_fit.py:46-74` (references `smoothed_grey_grad`)
 
 ```python
-from typing import Dict, List, Optional, Tuple
-
 import numpy as np
 
 import cv2  # scripts-only
@@ -892,8 +890,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 
 import learned_atoms.fit_artifacts as FA
+import learned_atoms.metric as ME
 import learned_atoms.tracks as tracks
 import learned_atoms.v3_basis as V3
+import learned_atoms.vocab as VO
 import channels_placemap.placemap as PM
 from channels_placemap.placemap_readouts import smoothed_grey_grad
 from channels_placemap.placemap_v2_precompute import _view_precompute
@@ -903,16 +903,16 @@ from similarity_scoring.calibration import fit_evidence
 #: descriptor; this script fits/evaluates the atoms v3
 #: basis (Arm B) only.
 
+#: [Part 3] hierarchical-vocabulary / cross-fit sizing (FIT only;
+#: deterministic strides, never dev/test-peeking subsamples).
+VOCAB_N_COARSE = 12
+VOCAB_FINE_PER_COARSE = 6
+VOCAB_SUBSAMPLE_CAP = 6000
+OOF_MAX_RECORDS_PER_FOLD = 20000
 
-# ------------------------------------------------------------------ io
-def _load_pairs(mining_dir: str, stem: str) -> List[dict]:
-    path = os.path.join(mining_dir, "%s_pairs.jsonl" % stem)
-    if not os.path.exists(path):
-        raise SystemExit("pairs file not found: %s" % path)
-    with open(path) as f:
 ```
 
-### caller `scripts/build_atoms_fit.py:164-192` (references `smoothed_grey_grad`)
+### caller `scripts/build_atoms_fit.py:173-201` (references `smoothed_grey_grad`)
 
 ```python
         frame_idx = -1

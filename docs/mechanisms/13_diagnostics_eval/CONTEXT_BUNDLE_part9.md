@@ -1662,6 +1662,41 @@ READOUT_DIMS_V1: Dict[str, int] = {
 }
 ```
 
+### `contracts/digests.py:20-27` — def `settings_digest`
+
+```python
+def settings_digest() -> str:
+    """Hash the current values of the declared live production parameters."""
+    import contracts._text as P
+    import contracts._text as _text
+
+    names = sorted(name for name in vars(_text) if name.isupper() and not name.startswith("_"))
+    values = tuple((name, getattr(P, name)) for name in names)
+    return hashlib.sha256(repr(values).encode()).hexdigest()
+```
+
+### `contracts/digests.py:9-17` — def `source_digest`
+
+```python
+def source_digest(root: Path, names: Iterable[str]) -> str:
+    """Hash relative paths and normalized file contents in a stable order."""
+    h = hashlib.sha256()
+    for name in sorted(names):
+        path = root / name
+        data = path.read_bytes() if path.is_file() else b"<missing>"
+        h.update(name.encode() + b"\0")
+        h.update(hashlib.sha256(data.replace(b"\r\n", b"\n")).digest())
+    return h.hexdigest()
+```
+
+### `contracts/m70_digests.py:16-18` — def `m70_code_digest`
+
+```python
+def m70_code_digest(root: Path | None = None) -> str:
+    base = _PACKAGE if root is None else Path(root)
+    return source_digest(base, (p.name for p in base.glob("*.py")))
+```
+
 ### `enclosure/enclosure.py:114-197` — def `_diffuse_enclosure`
 
 ```python

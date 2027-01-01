@@ -1,218 +1,220 @@
 {
- "folders": {
-  "00_contracts": {
-   "files": [
-    "contracts/concept_graph.py",
-    "contracts/__init__.py",
-    "contracts/digests.py",
-    "contracts/graded_features.py",
-    "contracts/graph_types.py",
-    "contracts/hashing.py",
-    "contracts/junction_families.py",
-    "contracts/keypoint_classes.py",
-    "contracts/place_key.py",
-    "contracts/population.py",
-    "contracts/population_distance.py",
-    "contracts/quantize.py",
-    "contracts/registries.py",
-    "contracts/schema.py",
-    "contracts/slots.py",
-    "contracts/spatial.py",
-    "contracts/types.py",
-    "contracts/contracts.py",
-    "contracts/m70_digests.py",
-    "contracts/geometry_ops.py",
-    "contracts/graph_keys.py",
-    "contracts/_text.py"
-   ],
-   "slices": []
-  },
-  "01_fixed_features": {
-   "files": [
-    "fixed_features/settle.py",
-    "fixed_features/__init__.py",
-    "fixed_features/build.py",
-    "fixed_features/cache.py",
-    "fixed_features/higher.py",
-    "fixed_features/observation.py",
-    "fixed_features/recipe.py",
-    "fixed_features/_anchors.py",
-    "fixed_features/base.py",
-    "fixed_features/chain_lens.py",
-    "fixed_features/corner_lens.py",
-    "fixed_features/derived_base.py",
-    "fixed_features/derived_common.py",
-    "fixed_features/keypoints.py",
-    "fixed_features/peak_lens.py",
-    "fixed_features/v2.py",
-    "fixed_features/v4.py",
-    "fixed_features/frontend.py",
-    "fixed_features/filters.py",
-    "fixed_features/local_difference.py",
-    "fixed_features/noise_floor.py",
-    "fixed_features/observation_2d.py",
-    "contours_ownership/polar.py",
-    "fixed_features/rich.py"
-   ],
-   "slices": []
-  },
-  "02_contours_ownership": {
-   "files": [
-    "contours_ownership/chain_flanks.py",
-    "contours_ownership/chain_formation.py",
-    "contours_ownership/chain_polylines.py",
-    "contours_ownership/complex_links.py",
-    "contours_ownership/contour_field.py",
-    "contours_ownership/contour_peak.py",
-    "contours_ownership/contour_structure.py",
-    "contours_ownership/depth.py",
-    "contours_ownership/fragment_ownership.py",
-    "contours_ownership/ownership.py",
-    "contours_ownership/__init__.py"
-   ],
-   "slices": []
-  },
-  "03_consensus": {
-   "files": [
-    "consensus/consensus.py",
-    "consensus/__init__.py"
-   ],
-   "slices": []
-  },
-  "04_enclosure": {
-   "files": [
-    "enclosure/interior_field.py",
-    "enclosure/enclosure.py",
-    "enclosure/__init__.py"
-   ],
-   "slices": []
-  },
-  "05_figure": {
-   "files": [
-    "figure/figure.py",
-    "figure/__init__.py"
-   ],
-   "slices": []
-  },
-  "06_motion_ego_rigidity": {
-   "files": [
-    "motion_ego_rigidity/dorsal.py",
-    "motion_ego_rigidity/accumulate.py",
-    "motion_ego_rigidity/deform.py",
-    "motion_ego_rigidity/ego.py",
-    "motion_ego_rigidity/fg_split.py",
-    "motion_ego_rigidity/keyframe.py",
-    "motion_ego_rigidity/projectors.py",
-    "motion_ego_rigidity/rigidity.py",
-    "motion_ego_rigidity/stage0b.py",
-    "motion_ego_rigidity/views.py",
-    "motion_ego_rigidity/tracking_view.py",
-    "motion_ego_rigidity/ego_cohort.py",
-    "motion_ego_rigidity/__init__.py"
-   ],
-   "slices": []
-  },
-  "07_channels_placemap": {
-   "files": [
-    "channels_placemap/continuity.py",
-    "channels_placemap/placemap.py",
-    "channels_placemap/placemap_frame.py",
-    "channels_placemap/placemap_v2_precompute.py",
-    "channels_placemap/placemap_readouts.py",
-    "channels_placemap/__init__.py",
-    "channels_placemap/geometry.py"
-   ],
-   "slices": []
-  },
-  "08_similarity_scoring": {
-   "files": [
-    "similarity_scoring/bounded_knobs.py",
-    "similarity_scoring/calibration.py",
-    "similarity_scoring/correspondence.py",
-    "similarity_scoring/motifs.py",
-    "similarity_scoring/pipeline.py",
-    "similarity_scoring/query_weighting.py",
-    "similarity_scoring/recognition.py",
-    "similarity_scoring/retrieval.py",
-    "similarity_scoring/salience.py",
-    "similarity_scoring/variable_similarity.py",
-    "similarity_scoring/correspondence_proposals.py",
-    "similarity_scoring/correspondence_assign.py",
-    "similarity_scoring/correspondence_score.py",
-    "similarity_scoring/correspondence_refine.py",
-    "similarity_scoring/__init__.py"
-   ],
-   "slices": []
-  },
-  "09_attention_memory": {
-   "files": [
-    "attention_memory/attention_wiring.py",
-    "attention_memory/adapters.py",
-    "attention_memory/memory_attention.py",
-    "attention_memory/partgraph.py",
-    "attention_memory/freeze_witnesses.py",
-    "attention_memory/provisional_seeds.py",
-    "attention_memory/attention_cfg.py",
-    "attention_memory/__init__.py"
-   ],
-   "slices": []
-  },
-  "10_geometry_3d": {
-   "files": [
-    "geometry_3d/bundle3d.py",
-    "geometry_3d/camera_adapter.py",
-    "geometry_3d/verify3d.py",
-    "geometry_3d/__init__.py"
-   ],
-   "slices": []
-  },
-  "11_learned_atoms": {
-   "files": [
-    "learned_atoms/__init__.py",
-    "learned_atoms/detector.py",
-    "learned_atoms/fit_artifacts.py",
-    "learned_atoms/tracks.py",
-    "learned_atoms/v3_basis.py"
-   ],
-   "slices": []
-  },
-  "12_orchestrator": {
-   "files": [
-    "orchestrator/runner.py",
-    "orchestrator/__init__.py"
-   ],
-   "slices": []
-  },
-  "13_diagnostics_eval": {
-   "files": [
-    "diagnostics_eval/__init__.py",
-    "diagnostics_eval/diagnostics.py",
-    "diagnostics_eval/evaluation.py",
-    "scripts/analyze_2_5b_phaseE.py",
-    "scripts/build_atoms_fit.py",
-    "scripts/build_wiring_bundles.py",
-    "scripts/co3d_eval_adapter.py",
-    "scripts/diag_atoms_curves.py",
-    "scripts/eval_figure_iou.py",
-    "scripts/inspect_channels.py",
-    "scripts/inspect_memory.py",
-    "scripts/make_iou_masks.py",
-    "scripts/make_traces_z8b.py",
-    "scripts/make_traces_z95.py",
-    "scripts/make_xray_2_5b.py",
-    "scripts/make_xray_z8b.py",
-    "scripts/make_z95_scoreboard.py",
-    "scripts/mine_atom_tracks.py",
-    "scripts/pc_eval_build_f.py",
-    "scripts/pc_eval_build_h.py",
-    "scripts/pc_eval_build_i.py",
-    "scripts/pc_eval_build_k.py",
-    "scripts/pc_eval_build_m.py",
-    "scripts/pc_eval_video.py",
-    "docs/tensor_frame_eval_harness.py"
-   ],
-   "slices": []
+  "allowlist": {},
+  "folders": {
+    "00_contracts": {
+      "files": [
+        "contracts/__init__.py",
+        "contracts/_text.py",
+        "contracts/concept_graph.py",
+        "contracts/contracts.py",
+        "contracts/digests.py",
+        "contracts/geometry_ops.py",
+        "contracts/graded_features.py",
+        "contracts/graph_keys.py",
+        "contracts/graph_types.py",
+        "contracts/hashing.py",
+        "contracts/junction_families.py",
+        "contracts/keypoint_classes.py",
+        "contracts/m70_digests.py",
+        "contracts/place_key.py",
+        "contracts/population.py",
+        "contracts/population_distance.py",
+        "contracts/quantize.py",
+        "contracts/registries.py",
+        "contracts/schema.py",
+        "contracts/slots.py",
+        "contracts/spatial.py",
+        "contracts/types.py"
+      ],
+      "slices": []
+    },
+    "01_fixed_features": {
+      "files": [
+        "contours_ownership/polar.py",
+        "fixed_features/__init__.py",
+        "fixed_features/_anchors.py",
+        "fixed_features/base.py",
+        "fixed_features/build.py",
+        "fixed_features/cache.py",
+        "fixed_features/chain_lens.py",
+        "fixed_features/corner_lens.py",
+        "fixed_features/derived_base.py",
+        "fixed_features/derived_common.py",
+        "fixed_features/filters.py",
+        "fixed_features/frontend.py",
+        "fixed_features/higher.py",
+        "fixed_features/keypoints.py",
+        "fixed_features/local_difference.py",
+        "fixed_features/noise_floor.py",
+        "fixed_features/observation.py",
+        "fixed_features/observation_2d.py",
+        "fixed_features/peak_lens.py",
+        "fixed_features/recipe.py",
+        "fixed_features/rich.py",
+        "fixed_features/settle.py",
+        "fixed_features/v2.py",
+        "fixed_features/v4.py"
+      ],
+      "slices": []
+    },
+    "02_contours_ownership": {
+      "files": [
+        "contours_ownership/__init__.py",
+        "contours_ownership/chain_flanks.py",
+        "contours_ownership/chain_formation.py",
+        "contours_ownership/chain_polylines.py",
+        "contours_ownership/complex_links.py",
+        "contours_ownership/contour_field.py",
+        "contours_ownership/contour_peak.py",
+        "contours_ownership/contour_structure.py",
+        "contours_ownership/depth.py",
+        "contours_ownership/fragment_ownership.py",
+        "contours_ownership/ownership.py"
+      ],
+      "slices": []
+    },
+    "03_consensus": {
+      "files": [
+        "consensus/__init__.py",
+        "consensus/consensus.py"
+      ],
+      "slices": []
+    },
+    "04_enclosure": {
+      "files": [
+        "enclosure/__init__.py",
+        "enclosure/enclosure.py",
+        "enclosure/interior_field.py"
+      ],
+      "slices": []
+    },
+    "05_figure": {
+      "files": [
+        "figure/__init__.py",
+        "figure/figure.py"
+      ],
+      "slices": []
+    },
+    "06_motion_ego_rigidity": {
+      "files": [
+        "motion_ego_rigidity/__init__.py",
+        "motion_ego_rigidity/accumulate.py",
+        "motion_ego_rigidity/deform.py",
+        "motion_ego_rigidity/dorsal.py",
+        "motion_ego_rigidity/ego.py",
+        "motion_ego_rigidity/ego_cohort.py",
+        "motion_ego_rigidity/fg_split.py",
+        "motion_ego_rigidity/keyframe.py",
+        "motion_ego_rigidity/projectors.py",
+        "motion_ego_rigidity/rigidity.py",
+        "motion_ego_rigidity/stage0b.py",
+        "motion_ego_rigidity/tracking_view.py",
+        "motion_ego_rigidity/views.py"
+      ],
+      "slices": []
+    },
+    "07_channels_placemap": {
+      "files": [
+        "channels_placemap/__init__.py",
+        "channels_placemap/continuity.py",
+        "channels_placemap/geometry.py",
+        "channels_placemap/placemap.py",
+        "channels_placemap/placemap_frame.py",
+        "channels_placemap/placemap_readouts.py",
+        "channels_placemap/placemap_v2_precompute.py"
+      ],
+      "slices": []
+    },
+    "08_similarity_scoring": {
+      "files": [
+        "similarity_scoring/__init__.py",
+        "similarity_scoring/bounded_knobs.py",
+        "similarity_scoring/calibration.py",
+        "similarity_scoring/correspondence.py",
+        "similarity_scoring/correspondence_assign.py",
+        "similarity_scoring/correspondence_proposals.py",
+        "similarity_scoring/correspondence_refine.py",
+        "similarity_scoring/correspondence_score.py",
+        "similarity_scoring/motifs.py",
+        "similarity_scoring/pipeline.py",
+        "similarity_scoring/query_weighting.py",
+        "similarity_scoring/recognition.py",
+        "similarity_scoring/retrieval.py",
+        "similarity_scoring/salience.py",
+        "similarity_scoring/variable_similarity.py"
+      ],
+      "slices": []
+    },
+    "09_attention_memory": {
+      "files": [
+        "attention_memory/__init__.py",
+        "attention_memory/adapters.py",
+        "attention_memory/attention_cfg.py",
+        "attention_memory/attention_wiring.py",
+        "attention_memory/freeze_witnesses.py",
+        "attention_memory/memory_attention.py",
+        "attention_memory/partgraph.py",
+        "attention_memory/provisional_seeds.py"
+      ],
+      "slices": []
+    },
+    "10_geometry_3d": {
+      "files": [
+        "geometry_3d/__init__.py",
+        "geometry_3d/bundle3d.py",
+        "geometry_3d/camera_adapter.py",
+        "geometry_3d/verify3d.py"
+      ],
+      "slices": []
+    },
+    "11_learned_atoms": {
+      "files": [
+        "learned_atoms/__init__.py",
+        "learned_atoms/detector.py",
+        "learned_atoms/fit_artifacts.py",
+        "learned_atoms/metric.py",
+        "learned_atoms/tracks.py",
+        "learned_atoms/v3_basis.py",
+        "learned_atoms/vocab.py"
+      ],
+      "slices": []
+    },
+    "12_orchestrator": {
+      "files": [
+        "orchestrator/__init__.py",
+        "orchestrator/runner.py"
+      ],
+      "slices": []
+    },
+    "13_diagnostics_eval": {
+      "files": [
+        "diagnostics_eval/__init__.py",
+        "diagnostics_eval/diagnostics.py",
+        "diagnostics_eval/evaluation.py",
+        "docs/tensor_frame_eval_harness.py",
+        "scripts/analyze_2_5b_phaseE.py",
+        "scripts/build_atoms_fit.py",
+        "scripts/build_wiring_bundles.py",
+        "scripts/co3d_eval_adapter.py",
+        "scripts/diag_atoms_curves.py",
+        "scripts/eval_figure_iou.py",
+        "scripts/inspect_channels.py",
+        "scripts/inspect_memory.py",
+        "scripts/make_iou_masks.py",
+        "scripts/make_traces_z8b.py",
+        "scripts/make_traces_z95.py",
+        "scripts/make_xray_2_5b.py",
+        "scripts/make_xray_z8b.py",
+        "scripts/make_z95_scoreboard.py",
+        "scripts/mine_atom_tracks.py",
+        "scripts/pc_eval_build_f.py",
+        "scripts/pc_eval_build_h.py",
+        "scripts/pc_eval_build_i.py",
+        "scripts/pc_eval_build_k.py",
+        "scripts/pc_eval_build_m.py",
+        "scripts/pc_eval_video.py"
+      ],
+      "slices": []
+    }
   }
- },
- "allowlist": {}
 }

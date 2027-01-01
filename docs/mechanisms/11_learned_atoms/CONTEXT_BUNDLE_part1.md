@@ -1,14 +1,16 @@
 # CONTEXT BUNDLE — 11_learned_atoms
 
-HEAD: d3aa6c5fb67fdf9f081e1f73bbae181d6aaeceb1  (commit date 2026-12-31)
+HEAD: e462598243692aee346902f3b7a21322a4ea10cd  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
 - `learned_atoms/__init__.py` (11 lines)
 - `learned_atoms/detector.py` (165 lines)
-- `learned_atoms/fit_artifacts.py` (559 lines)
+- `learned_atoms/fit_artifacts.py` (666 lines)
+- `learned_atoms/metric.py` (347 lines)
 - `learned_atoms/tracks.py` (1050 lines)
 - `learned_atoms/v3_basis.py` (915 lines)
+- `learned_atoms/vocab.py` (732 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -19,30 +21,32 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 2: `owned:learned_atoms/__init__.py`
 - block 3: `owned:learned_atoms/detector.py`
 - block 4: `owned:learned_atoms/fit_artifacts.py`
-- block 5: `owned:learned_atoms/tracks.py`
-- block 6: `owned:learned_atoms/v3_basis.py`
-- block 7: `ext:channels_placemap/placemap_v2_precompute.py:V2_SHADOW_CONF`
-- block 8: `ext:channels_placemap/placemap_v2_precompute.py:V2_SNR_ABSTAIN`
-- block 9: `ext:channels_placemap/placemap_v2_precompute.py:V2_VALID_FRAC_MIN`
-- block 10: `ext:channels_placemap/placemap_v2_precompute.py:_view_precompute`
-- block 11: `ext:similarity_scoring/calibration.py:LLRCurve`
-- block 12: `ext:similarity_scoring/calibration.py:fit_evidence`
-- block 13: `caller:scripts/analyze_2_5b_phaseE.py:1`
-- block 14: `caller:scripts/analyze_2_5b_phaseE.py:80`
-- block 15: `caller:scripts/analyze_2_5b_phaseE.py:118`
-- block 16: `caller:scripts/build_atoms_fit.py:1`
-- block 17: `caller:scripts/build_atoms_fit.py:62`
-- block 18: `caller:scripts/build_atoms_fit.py:168`
-- block 19: `caller:scripts/diag_atoms_curves.py:1`
-- block 20: `caller:scripts/diag_atoms_curves.py:25`
-- block 21: `caller:scripts/diag_atoms_curves.py:54`
-- block 22: `caller:scripts/make_xray_2_5b.py:25`
-- block 23: `caller:scripts/make_xray_2_5b.py:67`
-- block 24: `caller:scripts/make_xray_2_5b.py:119`
-- block 25: `caller:scripts/mine_atom_tracks.py:1`
-- block 26: `caller:scripts/mine_atom_tracks.py:86`
-- block 27: `caller:scripts/mine_atom_tracks.py:225`
-- block 28: `__PINS__`
+- block 5: `owned:learned_atoms/metric.py`
+- block 6: `owned:learned_atoms/tracks.py`
+- block 7: `owned:learned_atoms/v3_basis.py`
+- block 8: `owned:learned_atoms/vocab.py`
+- block 9: `ext:channels_placemap/placemap_v2_precompute.py:V2_SHADOW_CONF`
+- block 10: `ext:channels_placemap/placemap_v2_precompute.py:V2_SNR_ABSTAIN`
+- block 11: `ext:channels_placemap/placemap_v2_precompute.py:V2_VALID_FRAC_MIN`
+- block 12: `ext:channels_placemap/placemap_v2_precompute.py:_view_precompute`
+- block 13: `ext:similarity_scoring/calibration.py:LLRCurve`
+- block 14: `ext:similarity_scoring/calibration.py:fit_evidence`
+- block 15: `caller:scripts/analyze_2_5b_phaseE.py:1`
+- block 16: `caller:scripts/analyze_2_5b_phaseE.py:80`
+- block 17: `caller:scripts/analyze_2_5b_phaseE.py:118`
+- block 18: `caller:scripts/build_atoms_fit.py:1`
+- block 19: `caller:scripts/build_atoms_fit.py:71`
+- block 20: `caller:scripts/build_atoms_fit.py:177`
+- block 21: `caller:scripts/diag_atoms_curves.py:1`
+- block 22: `caller:scripts/diag_atoms_curves.py:25`
+- block 23: `caller:scripts/diag_atoms_curves.py:54`
+- block 24: `caller:scripts/make_xray_2_5b.py:25`
+- block 25: `caller:scripts/make_xray_2_5b.py:67`
+- block 26: `caller:scripts/make_xray_2_5b.py:119`
+- block 27: `caller:scripts/mine_atom_tracks.py:1`
+- block 28: `caller:scripts/mine_atom_tracks.py:86`
+- block 29: `caller:scripts/mine_atom_tracks.py:225`
+- block 30: `__PINS__`
 
 ### `learned_atoms/__init__.py:1-11`
 
@@ -232,7 +236,7 @@ def detect(grey, radii: Optional[Sequence[float]] = None,
 
 ```
 
-### `learned_atoms/fit_artifacts.py:1-559`
+### `learned_atoms/fit_artifacts.py:1-666`
 
 ```python
 """Percept6 Learned Atoms - FIT artifacts + raw-distance calibration
@@ -296,6 +300,11 @@ CHANNEL_FORMS: Dict[str, Tuple[str, ...]] = {
     "SURFACE": ("SURFACE",), "LAYOUT": V3.LAYOUT_FORMS,
 }
 RELATION_RAW = "raw"
+#: [Part 3] blended-curve relations (vocabulary-mixture distances;
+#: separate coarse-only / fine curves, never mixed with L_c^raw).
+RELATION_BLEND_COARSE = "blend-coarse"
+RELATION_BLEND_FINE = "blend-fine"
+BLEND_MODES = ("coarse_only", "fine")
 MIN_PAIRS_PER_CURVE = 200
 
 #: [2.5b] diagnostic reporting floor: per-form RAW (pre-curve)
@@ -556,6 +565,56 @@ def fit_form_curve(form: str, d_pos: Sequence[Optional[float]],
     return curve
 
 
+def fit_blend_form_curve(form: str, d_pos: Sequence[Optional[float]],
+                         objs_pos: Sequence[Tuple[str, str]],
+                         d_neg: Sequence[Optional[float]],
+                         objs_neg: Sequence[Tuple[str, str]],
+                         temperature: float, mode: str, **kw
+                         ) -> Optional[LLRCurve]:
+    """Fit one ``L_c^blend`` curve (coarse-only or fine mode), or
+    None (abstain).
+
+    Counts NON-None finite distances per class against
+    ``MIN_PAIRS_PER_CURVE`` (200 pos + 200 neg); below the floor -
+    or on a neutral zero-signal calibrator output - the curve is
+    None and callers abstain.  A blended LLR is NEVER filled with
+    0.0 for a missing curve (that fabrication path exists only in
+    the legacy raw ``score2`` fallback, pinned by Part 2.5a tests).
+    """
+    _reject_mask_kwargs(kw)
+    if form not in FORMS:
+        raise ValueError("unknown form %r" % (form,))
+    if mode not in BLEND_MODES:
+        raise ValueError("unknown blend mode %r" % (mode,))
+    if len(d_pos) != len(objs_pos) or len(d_neg) != len(objs_neg):
+        raise ValueError(
+            "distances/objs length mismatch for %s: pos %d/%d neg %d/%d"
+            % (form, len(d_pos), len(objs_pos), len(d_neg), len(o_neg)))
+    t = float(temperature)
+    if not (math.isfinite(t) and t > 0.0):
+        raise ValueError("temperature must be finite > 0, got %r" % (t,))
+    vp, op = [], []
+    for d, (oa, ob) in zip(d_pos, objs_pos):
+        if d is not None and math.isfinite(float(d)):
+            vp.append(sim_cal(float(d), t))
+            op.append((oa, ob))
+    vn, on = [], []
+    for d, (oa, ob) in zip(d_neg, objs_neg):
+        if d is not None and math.isfinite(float(d)):
+            vn.append(sim_cal(float(d), t))
+            on.append((oa, ob))
+    if len(vp) < MIN_PAIRS_PER_CURVE or len(vn) < MIN_PAIRS_PER_CURVE:
+        return None
+    relation = RELATION_BLEND_COARSE if mode == "coarse_only" \
+        else RELATION_BLEND_FINE
+    curve = fit_evidence(vp + vn, [True] * len(vp) + [False] * len(vn),
+                         [o for o, _ in op + on], [o for _, o in op + on],
+                         form, relation)
+    if int(sum(curve.n_same)) == 0 and int(sum(curve.n_cross)) == 0:
+        return None  # neutral zero-signal curve -> abstain, never 0.0
+    return curve
+
+
 def tpr_at_fpr(pos_scores: Sequence[float], neg_scores: Sequence[float],
                fpr: float = 0.01,
                pos_tie: Optional[Sequence[float]] = None,
@@ -639,6 +698,19 @@ class AtomsFit:
     curves_raw: Dict[str, Optional[LLRCurve]]
     counts: Dict[str, Dict[str, int]] = field(default_factory=dict)
     split_map: Dict[str, str] = field(default_factory=dict)
+    #: [Part 3] cross-fitted blended curves per mode (None per form
+    #: until a --full FIT supplies >= MIN_PAIRS_PER_CURVE non-None
+    #: OOF pairs per class; missing blend curves ALWAYS abstain in
+    #: metric.py - never the raw 0.0 fallback).
+    curves_blend_coarse: Dict[str, Optional[LLRCurve]] = \
+        field(default_factory=dict)
+    curves_blend_fine: Dict[str, Optional[LLRCurve]] = \
+        field(default_factory=dict)
+    #: [Part 3] serialized deployable HierarchicalVocab (vocab.py
+    #: ``to_dict``) refit on full labelled FIT; None in raw-only
+    #: mode.  Stored as a plain dict so this module stays
+    #: import-cycle-free (vocab.py imports fit_artifacts).
+    vocab: Optional[Mapping[str, object]] = None
 
     def __post_init__(self) -> None:
         if self.basis_version != V3.BASIS_VERSION:
@@ -670,6 +742,23 @@ class AtomsFit:
             c = self.curves_raw.get(form)
             if c is not None and c.chance != 0.0:
                 raise ValueError("curves_raw[%s] chance must be 0.0" % form)
+        #: [Part 3] normalise blend-curve tables (missing -> None
+        #: per form) and validate chance + vocab basis.
+        for _name in ("curves_blend_coarse", "curves_blend_fine"):
+            _tab = dict(getattr(self, _name) or {})
+            for form in FORMS:
+                _c = _tab.get(form)
+                if _c is not None and _c.chance != 0.0:
+                    raise ValueError("%s[%s] chance must be 0.0"
+                                     % (_name, form))
+                _tab[form] = _c
+            object.__setattr__(self, _name, _tab)
+        if self.vocab is not None:
+            _vb = self.vocab.get("basis_version")
+            if _vb is not None and str(_vb) != self.basis_version:
+                raise ValueError(
+                    "vocab basis_version %r != fit %r (hard reject)"
+                    % (_vb, self.basis_version))
 
     # -- scoring ------------------------------------------------------
     def form_distance(self, channel: str,
@@ -746,6 +835,16 @@ class AtomsFit:
                                else None) for f in FORMS},
             "counts": {f: dict(self.counts.get(f, {})) for f in FORMS},
             "split_map": dict(self.split_map),
+            "curves_blend_coarse": {
+                f: (self.curves_blend_coarse[f].as_dict()
+                    if self.curves_blend_coarse.get(f) is not None
+                    else None) for f in FORMS},
+            "curves_blend_fine": {
+                f: (self.curves_blend_fine[f].as_dict()
+                    if self.curves_blend_fine.get(f) is not None
+                    else None) for f in FORMS},
+            "vocab": (dict(self.vocab) if self.vocab is not None
+                      else None),
         }
 
     @classmethod
@@ -765,6 +864,14 @@ class AtomsFit:
         for f in FORMS:
             cd = (data.get("curves_raw") or {}).get(f)  # type: ignore[attr-defined]
             curves[f] = LLRCurve.from_dict(cd) if cd else None  # type: ignore[arg-type]
+
+        def _blend(key: str) -> Dict[str, Optional[LLRCurve]]:
+            out: Dict[str, Optional[LLRCurve]] = {}
+            for f in FORMS:
+                cd2 = (data.get(key) or {}).get(f)  # type: ignore[attr-defined]
+                out[f] = LLRCurve.from_dict(cd2) if cd2 else None  # type: ignore[arg-type]
+            return out
+
         return cls(
             basis_version=str(data["basis_version"]),
             mode=str(data["mode"]),
@@ -785,6 +892,10 @@ class AtomsFit:
                     for f in FORMS},
             split_map={k: str(v) for k, v in
                        (data.get("split_map") or {}).items()},  # type: ignore[attr-defined]
+            curves_blend_coarse=_blend("curves_blend_coarse"),
+            curves_blend_fine=_blend("curves_blend_fine"),
+            vocab=(dict(data["vocab"])  # type: ignore[arg-type]
+                   if data.get("vocab") is not None else None),
         )
 
     def save(self, path) -> None:
@@ -794,6 +905,359 @@ class AtomsFit:
     @classmethod
     def load(cls, path) -> "AtomsFit":
         return cls.from_dict(json.loads(Path(path).read_text()))
+
+```
+
+### `learned_atoms/metric.py:1-347`
+
+```python
+"""Percept6 Learned Atoms - masked mixture metric (Part 3, spec v11.0).
+
+``E_c`` compares two v3 blocks of the selected form through the
+hierarchical vocabulary (``learned_atoms.vocab`` - this module
+imports and USES it for every assignment):
+
+1. ``V = valid_dims(a) & valid_dims(b)``; abstain (None) when
+   ``|V| < min_dims_c`` or the active mode curve is None.  Form
+   selection is two-sided (BOUNDARY-collapsed iff either side
+   ``dir_valid=False``; LAYOUT-ax iff either ``polarity_valid=
+   False``) via ``fit_artifacts.select_form``.
+2. Soft overlaps ``s_k = min(u_k(a), u_k(b))`` over the fine
+   (resp. coarse) assignments give
+   ``alpha_fine = clip(sum s_k * self_disc_k, 0, 1)`` (zeroed in
+   coarse-only mode, ``a_f = 0``) and
+   ``alpha_coarse = clip(sum s_c * self_disc_c, 0, 1)``; mixture
+   weights ``a_f = alpha_fine``, ``a_c = (1 - a_f) * 0.5 *
+   alpha_coarse``, ``alpha = a_f + a_c``.
+3. Overlap weights ``q_fine`` / ``q_coarse`` are normalised to sum
+   1 (each term 0 when its overlap is 0), so the per-dim sigma
+   ``(1-alpha) g_j + a_f * sum q_fine view_kj + a_c * sum q_coarse
+   view_cj`` stays an exact convex combination.
+4. Short-circuit (``alpha < 1e-9``): ``d_blend = d_raw`` exactly
+   (the bounded-kernel distance of ``fit_artifacts.raw_distance``,
+   computed over ``V`` only so NaN in masked/unused dims can never
+   leak in).  Blended: ``d_blend = (1-alpha) d_raw + alpha *
+   (d_atom + logdet)`` with ``d_atom`` the same bounded kernel at
+   the mixture sigma and ``logdet = mean_{j in V} log(sigma_j/g_j)``.
+5. Two maps, NEVER mixed: ``sim_inv = exp(-d_raw / T_c)``
+   (invariance checks only) and ``sim_cal = sigmoid(-d_blend/T_c)``
+   feeding ``E_c = L_c^{mode}(sim_cal)`` (``L_c^blend`` coarse-only
+   or fine).  ``bg_share`` is ranking-only and never enters ``E_c``.
+
+Failure discipline: basis-version mismatch is the ONLY hard reject
+(ValueError).  Curve absence, insufficient valid dims, invalid
+blocks or dustbin-empty assignments are honest abstentions (None);
+a blended LLR is NEVER fabricated as 0.0.  ``*mask*`` kwargs raise.
+No LLRs are stored anywhere in this module.  OpenCV-free, LF.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Dict, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+import learned_atoms.fit_artifacts as FA
+import learned_atoms.v3_basis as V3
+import learned_atoms.vocab as VO
+
+ALPHA_EPS = 1e-9
+ALPHA_COARSE_WEIGHT = 0.5
+MODE_COARSE = "coarse_only"
+MODE_FINE = "fine"
+MODES = (MODE_COARSE, MODE_FINE)
+
+
+@dataclass(frozen=True)
+class MixtureResult:
+    channel: str
+    form: str
+    mode: str
+    alpha: float
+    alpha_fine: float
+    alpha_coarse: float
+    a_fine: float
+    a_coarse: float
+    d_raw: float
+    d_atom: Optional[float]          # None on the short-circuit path
+    logdet: float
+    d_blend: float
+    sim_inv: float
+    sim_cal: float
+    llr: Optional[float]             # None iff the mode curve is None
+    tie: float                       # -d_blend / T_c (ranking tie-break)
+    n_valid: int
+    short_circuit: bool
+    fine_overlap: Dict[int, float] = field(default_factory=dict)
+    coarse_overlap: Dict[int, float] = field(default_factory=dict)
+    fine_top_a: Optional[int] = None
+    fine_top_b: Optional[int] = None
+
+
+def _check_basis(block: V3.V3Block, expected: str) -> None:
+    if block.basis_version != expected:
+        raise ValueError("block basis_version %r != fit %r (hard reject)"
+                         % (block.basis_version, expected))
+
+
+def _masked_d_raw(a: V3.V3Block, b: V3.V3Block, V: Tuple[int, ...],
+                  g: Sequence[float],
+                  kernel_temp: float) -> float:
+    """Bounded-kernel d_raw over V only (identical formula to
+    ``fit_artifacts.raw_distance``; NaN outside V never enters)."""
+    idx = list(V)
+    xa = np.asarray(a.vec, dtype=np.float64)[idx]
+    xb = np.asarray(b.vec, dtype=np.float64)[idx]
+    gv = np.asarray(g, dtype=np.float64)[idx]
+    dz2 = ((xa - xb) / gv) ** 2
+    return FA.kernel_distance(dz2, kernel_temp)
+
+
+def _overlaps(ua: Mapping[int, float], ub: Mapping[int, float]
+              ) -> Dict[int, float]:
+    keys = set(ua) | set(ub)
+    return {k: min(ua.get(k, 0.0), ub.get(k, 0.0)) for k in sorted(keys)}
+
+
+def _self_disc_sum(vocab: VO.HierarchicalVocab, form: str, level: str,
+                   overlap: Mapping[int, float]) -> float:
+    tot = 0.0
+    for aid, s in overlap.items():
+        atom = vocab.get(form, level, aid)
+        if atom is not None:
+            tot += float(s) * float(atom.self_disc)
+    return min(1.0, max(0.0, tot))
+
+
+def _q_weights(overlap: Mapping[int, float]) -> Dict[int, float]:
+    tot = float(sum(overlap.values()))
+    if tot <= 0.0:
+        return {}
+    return {k: float(v) / tot for k, v in overlap.items() if v > 0.0}
+
+
+def _sigma(V: Tuple[int, ...], g: np.ndarray, alpha: float,
+           a_f: float, a_c: float,
+           vocab: Optional[VO.HierarchicalVocab], form: str,
+           q_fine: Mapping[int, float], q_coarse: Mapping[int, float]
+           ) -> np.ndarray:
+    idx = list(V)
+    sigma = (1.0 - alpha) * g[idx]
+    if vocab is not None and a_f > 0.0 and q_fine:
+        acc = np.zeros(len(idx))
+        for aid, q in q_fine.items():
+            atom = vocab.get(form, VO.LEVEL_FINE, aid)
+            if atom is not None:
+                acc += q * np.asarray(atom.view_spread,
+                                      dtype=np.float64)[idx]
+        sigma = sigma + a_f * acc
+    if vocab is not None and a_c > 0.0 and q_coarse:
+        acc = np.zeros(len(idx))
+        for aid, q in q_coarse.items():
+            atom = vocab.get(form, VO.LEVEL_COARSE, aid)
+            if atom is not None:
+                acc += q * np.asarray(atom.view_spread,
+                                      dtype=np.float64)[idx]
+        sigma = sigma + a_c * acc
+    return sigma
+
+
+class MixtureMetric:
+    """Masked mixture comparison over a fit artifact + vocabulary.
+
+    ``fit`` supplies globals/temperatures/min-dims and the sealed
+    ``L_c^blend`` curves; ``vocab`` supplies the hierarchical atoms
+    and soft assignments.  With ``vocab=None`` every pair takes the
+    short-circuit (alpha = 0) raw path - the mixture degenerates
+    honestly to ``d_raw`` rather than inventing overlaps."""
+
+    def __init__(self, fit: FA.AtomsFit,
+                 vocab: Optional[VO.HierarchicalVocab] = None, *,
+                 tau: float = VO.TAU_DEFAULT, **kw) -> None:
+        FA._reject_mask_kwargs(kw)
+        if vocab is not None and vocab.basis_version != fit.basis_version:
+            raise ValueError("vocab/fit basis_version mismatch "
+                             "(hard reject)")
+        if not (math.isfinite(float(tau)) and float(tau) > 0.0):
+            raise ValueError("tau must be finite > 0")
+        self.fit = fit
+        self.vocab = vocab
+        self.tau = float(tau)
+
+    # -- form-level core --------------------------------------------------
+    def compare_form(self, a: V3.V3Block, b: V3.V3Block, form: str,
+                     mode: str = MODE_COARSE, channel: str = "",
+                     *, alpha_override: Optional[float] = None,
+                     **kw) -> Optional[MixtureResult]:
+        """Mixture comparison of two blocks of one form.
+
+        Returns None when the pair abstains on dims (|V| <
+        min_dims), invalid blocks, or the pair-level achromatic
+        COLOUR rule.  When only the mode curve is missing the
+        result is returned with ``llr=None`` (distances/sims are
+        still exact); ``score_form`` maps that to a plain None.
+        ``alpha_override`` forces the blended branch at a given
+        alpha (spec continuity tests); public scoring never sets it.
+        """
+        FA._reject_mask_kwargs(kw)
+        if mode not in MODES:
+            raise ValueError("unknown mode %r" % (mode,))
+        if form not in V3.FORM_DIMS:
+            raise ValueError("unknown form %r" % (form,))
+        fit = self.fit
+        _check_basis(a, fit.basis_version)
+        _check_basis(b, fit.basis_version)
+        if not (a.valid and b.valid):
+            return None
+        if (form == "COLOUR"
+                and a.chroma_mean < V3.COLOUR_CHROMA_FLOOR
+                and b.chroma_mean < V3.COLOUR_CHROMA_FLOOR):
+            return None
+        V = tuple(j for j in range(len(a.vec))
+                  if a.valid_mask[j] and b.valid_mask[j])
+        min_dims = int(fit.min_dims[form])
+        if len(V) < min_dims:
+            return None
+        g = np.asarray(fit.global_spread[form], dtype=np.float64)
+        tk = float(fit.kernel_temperature[form])
+        temp = float(fit.temperature_v3[form])
+        d_raw = _masked_d_raw(a, b, V, g, tk)
+
+        vocab = self.vocab
+        fine_ov: Dict[int, float] = {}
+        coarse_ov: Dict[int, float] = {}
+        fine_top_a = fine_top_b = None
+        alpha_fine = 0.0
+        alpha_coarse = 0.0
+        a_f = 0.0
+        a_c = 0.0
+        if vocab is not None:
+            for level in (VO.LEVEL_COARSE, VO.LEVEL_FINE):
+                if level == VO.LEVEL_FINE and mode == MODE_COARSE \
+                        and alpha_override is None:
+                    continue  # coarse-only fast path: a_f = 0
+                aa = vocab.assign(a, form, level, V, tau=self.tau)
+                bb = vocab.assign(b, form, level, V, tau=self.tau)
+                ov = _overlaps(aa.as_map, bb.as_map)
+                if level == VO.LEVEL_FINE:
+                    fine_ov = ov
+                    fine_top_a, fine_top_b = aa.top_atom(), bb.top_atom()
+                    if mode == MODE_FINE:
+                        alpha_fine = _self_disc_sum(vocab, form, level, ov)
+                else:
+                    coarse_ov = ov
+                    alpha_coarse = _self_disc_sum(vocab, form, level, ov)
+            a_f = float(alpha_fine) if mode == MODE_FINE else 0.0
+            a_c = (1.0 - a_f) * ALPHA_COARSE_WEIGHT * float(alpha_coarse)
+        alpha = a_f + a_c
+
+        if alpha_override is not None:
+            ov_alpha = float(alpha_override)
+            if not (0.0 <= ov_alpha <= 1.0):
+                raise ValueError("alpha_override must be in [0, 1]")
+            if alpha > 0.0 and ov_alpha > 0.0:
+                scale = ov_alpha / alpha
+                a_f, a_c = a_f * scale, a_c * scale
+            elif ov_alpha > 0.0:
+                a_f, a_c = ov_alpha, 0.0
+            else:
+                a_f, a_c = 0.0, 0.0
+            alpha = ov_alpha
+
+        d_atom: Optional[float] = None
+        logdet = 0.0
+        short = alpha < ALPHA_EPS
+        if short:
+            d_blend = float(d_raw)
+        else:
+            sigma = _sigma(V, g, alpha, a_f, a_c, vocab, form,
+                           _q_weights(fine_ov), _q_weights(coarse_ov))
+            idx = list(V)
+            xa = np.asarray(a.vec, dtype=np.float64)[idx]
+            xb = np.asarray(b.vec, dtype=np.float64)[idx]
+            dz2 = ((xa - xb) / sigma) ** 2
+            d_atom = FA.kernel_distance(dz2, tk)
+            logdet = float(np.mean(np.log(sigma / g[idx])))
+            d_blend = float((1.0 - alpha) * d_raw
+                            + alpha * (d_atom + logdet))
+        sim_inv_v = FA.sim_inv(float(d_raw), temp)
+        sim_cal_v = FA.sim_cal(float(d_blend), temp)
+        curve = (fit.curves_blend_coarse.get(form) if mode == MODE_COARSE
+                 else fit.curves_blend_fine.get(form))
+        llr = float(curve.score(sim_cal_v)) if curve is not None else None
+        return MixtureResult(
+            channel=str(channel) if channel else FA.FORM_CHANNEL.get(form, ""),
+            form=form, mode=mode, alpha=float(alpha),
+            alpha_fine=float(alpha_fine), alpha_coarse=float(alpha_coarse),
+            a_fine=float(a_f), a_coarse=float(a_c),
+            d_raw=float(d_raw), d_atom=d_atom, logdet=float(logdet),
+            d_blend=float(d_blend), sim_inv=float(sim_inv_v),
+            sim_cal=float(sim_cal_v), llr=llr,
+            tie=float(-d_blend / temp), n_valid=int(len(V)),
+            short_circuit=bool(short),
+            fine_overlap=dict(fine_ov), coarse_overlap=dict(coarse_ov),
+            fine_top_a=fine_top_a, fine_top_b=fine_top_b)
+
+    def score_form(self, a: V3.V3Block, b: V3.V3Block, form: str,
+                   mode: str = MODE_COARSE, **kw) -> Optional[float]:
+        """``E_c`` for one form pair (None = abstain; never 0.0)."""
+        r = self.compare_form(a, b, form, mode, **kw)
+        return None if r is None else r.llr
+
+    # -- channel-level ------------------------------------------------------
+    def compare(self, channel: str, forms_a: Mapping[str, V3.V3Block],
+                forms_b: Mapping[str, V3.V3Block],
+                mode: str = MODE_COARSE, **kw) -> Optional[MixtureResult]:
+        """Channel comparison with two-sided form selection."""
+        FA._reject_mask_kwargs(kw)
+        form = FA.select_form(channel, forms_a, forms_b)
+        return self.compare_form(forms_a[form], forms_b[form], form,
+                                 mode, channel=channel, **kw)
+
+    def compare_both_modes(self, channel: str,
+                           forms_a: Mapping[str, V3.V3Block],
+                           forms_b: Mapping[str, V3.V3Block], **kw
+                           ) -> Dict[str, Optional[MixtureResult]]:
+        """Both mode comparisons from the channel pair (the OOF/C0
+        workhorse: coarse-only and fine distances in one pass)."""
+        FA._reject_mask_kwargs(kw)
+        form = FA.select_form(channel, forms_a, forms_b)
+        return {
+            MODE_COARSE: self.compare_form(forms_a[form], forms_b[form],
+                                           form, MODE_COARSE,
+                                           channel=channel, **kw),
+            MODE_FINE: self.compare_form(forms_a[form], forms_b[form],
+                                         form, MODE_FINE,
+                                         channel=channel, **kw),
+        }
+
+    def score(self, channel: str, forms_a: Mapping[str, V3.V3Block],
+              forms_b: Mapping[str, V3.V3Block],
+              mode: str = MODE_COARSE, **kw) -> Optional[float]:
+        r = self.compare(channel, forms_a, forms_b, mode, **kw)
+        return None if r is None else r.llr
+
+    def score2(self, channel: str, forms_a: Mapping[str, V3.V3Block],
+               forms_b: Mapping[str, V3.V3Block],
+               mode: str = MODE_COARSE, **kw) -> Optional[Tuple[float, float]]:
+        """(E_c LLR, -d_blend/T tie-break) or None (never a 0.0 fill)."""
+        r = self.compare(channel, forms_a, forms_b, mode, **kw)
+        if r is None or r.llr is None:
+            return None
+        return (float(r.llr), float(r.tie))
+
+    def similarity_inv(self, channel: str,
+                       forms_a: Mapping[str, V3.V3Block],
+                       forms_b: Mapping[str, V3.V3Block], **kw
+                       ) -> Optional[float]:
+        """Invariance similarity ``exp(-d_raw/T)`` (NOT sim_cal)."""
+        r = self.compare(channel, forms_a, forms_b, MODE_COARSE, **kw)
+        return None if r is None else float(r.sim_inv)
+
+
+#: Spec-named alias.
+TierMixtureMetric = MixtureMetric
 
 ```
 

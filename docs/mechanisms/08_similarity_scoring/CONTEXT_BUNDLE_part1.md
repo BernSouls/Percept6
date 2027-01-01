@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 08_similarity_scoring
 
-HEAD: d3aa6c5fb67fdf9f081e1f73bbae181d6aaeceb1  (commit date 2026-12-31)
+HEAD: e462598243692aee346902f3b7a21322a4ea10cd  (commit date 2027-01-01)
 
 ## Owned files (primary ownership)
 
@@ -62,9 +62,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 35: `caller:orchestrator/runner.py:14`
 - block 36: `caller:orchestrator/runner.py:111`
 - block 37: `caller:orchestrator/runner.py:428`
-- block 38: `caller:scripts/build_atoms_fit.py:46`
-- block 39: `caller:scripts/build_atoms_fit.py:483`
-- block 40: `caller:scripts/build_atoms_fit.py:554`
+- block 38: `caller:scripts/build_atoms_fit.py:48`
+- block 39: `caller:scripts/build_atoms_fit.py:905`
+- block 40: `caller:scripts/build_atoms_fit.py:977`
 - block 41: `caller:scripts/co3d_eval_adapter.py:48`
 - block 42: `caller:scripts/co3d_eval_adapter.py:237`
 - block 43: `caller:scripts/co3d_eval_adapter.py:327`
@@ -97,8 +97,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 70: `caller:diagnostics_eval/evaluation.py:232`
 - block 71: `caller:diagnostics_eval/evaluation.py:266`
 - block 72: `caller:learned_atoms/fit_artifacts.py:5`
-- block 73: `caller:learned_atoms/fit_artifacts.py:58`
-- block 74: `caller:learned_atoms/fit_artifacts.py:273`
+- block 73: `caller:learned_atoms/fit_artifacts.py:63`
+- block 74: `caller:learned_atoms/fit_artifacts.py:278`
 - block 75: `caller:motion_ego_rigidity/dorsal.py:1438`
 - block 76: `caller:motion_ego_rigidity/dorsal.py:1483`
 - block 77: `__PINS__`
