@@ -199,6 +199,18 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                                       round(float(_r[1]), 6))
                                      for _r in _strong_rows})
                 if enc_map is not None and len(_pts_p) >= 3:
+                    # [Stage3/N5] unique-count the fg selection for
+                    # the trigger below: _pts_p rows carry duplicated
+                    # track rows (raw/unique 1.44-1.65x measured, cat5)
+                    # while _n_strong was already I4-corrected to
+                    # unique points -- comparing rows*3 against unique
+                    # suppressed the minority union whenever the fg
+                    # selection was duplication-heavy (probe: 40 rows /
+                    # 10 unique fg pts vs 90 unique strong rows never
+                    # fired; unique 10*3 < 90 fires).
+                    _n_pts_u = len({(round(float(_r[0]), 6),
+                                     round(float(_r[1]), 6))
+                                    for _r in _pts_p})
                     # [Commit 3] decouple provisional support from
                     # the motion-defined fg split: cat1 t15's
                     # split labels only the moving head/front paw
@@ -218,7 +230,7 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
                     # sufficient fg selection (>=1/3 of strong
                     # rows) is unchanged (legacy pins).
                     if len(_ranked_all) >= 3 \
-                            and len(_pts_p) * 3 < _n_strong:
+                            and _n_pts_u * 3 < _n_strong:
                         # [Commit A] deduplicate the union (fg rows are a
                         # subset of the all-rows ranking; duplicates
                         # inflated seed clusters downstream).

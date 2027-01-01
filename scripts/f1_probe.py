@@ -75,7 +75,7 @@ def run_tag(tag, path, targets, hook):
     FF.build_figure = wrapped_build if hook else REAL_BUILD
     RUN.provisional_seed_points = wrapped_prov if hook else REAL_PROV
     try:
-        frames = IC.load_frames(str(path))
+        frames = IC.load_frames(str(path), stride=CAPTURE_STRIDE)
         caps, _v0, _r = IC.run_capture(
             tag, frames, targets, f"/tmp/f1_{tag}_{'on' if hook else 'off'}")
     finally:
@@ -125,6 +125,15 @@ def prov_metrics(rec, mask):
         return {"error": f"{type(e).__name__}: {e}"}
 
 
+# [Stage3/N6] capture stride: IC.load_frames defaults to stride=2,
+# so target index t is a CAPTURE index (frames[t] = source 2t) while
+# iou_masks files are named by SOURCE index.  GT lookup must use
+# t * CAPTURE_STRIDE (white k30 -> t0060, cat1 k26 -> t0052); the
+# legacy t-as-source lookup silently missed (white) or read the
+# wrong frame (cat1 t0026 for capture 26).
+CAPTURE_STRIDE = 2
+
+
 def target_metrics(tag, t, cap_fr, rec, prov_rec):
     mask = np.asarray(cap_fr["mask"], bool)
     enc = cap_fr.get("enclosure")
@@ -145,8 +154,11 @@ def target_metrics(tag, t, cap_fr, rec, prov_rec):
         out["enc_mean_out"] = float(enc[~mask].mean()) if (~mask).any() else None
         if out["enc_mean_in"] is not None and out["enc_mean_out"] is not None:
             out["enc_contrast"] = out["enc_mean_in"] - out["enc_mean_out"]
-    # GT IoU where an exact-frame mask exists
-    gt_path = ROOT / "docs/verification/iou_masks" / tag / f"t{t:04d}.png"
+    # GT IoU where an exact-frame mask exists ([Stage3/N6]:
+    # capture index -> source index via CAPTURE_STRIDE).
+    _gt_t = int(t) * CAPTURE_STRIDE
+    out["gt_frame"] = _gt_t
+    gt_path = ROOT / "docs/verification/iou_masks" / tag / f"t{_gt_t:04d}.png"
     if gt_path.exists():
         gt = np.asarray(Image.open(gt_path).convert("L")) > 127
         if gt.shape != mask.shape:

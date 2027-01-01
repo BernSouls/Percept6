@@ -630,6 +630,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                                "n_lab_bypass_cold": 0,
                                "equal_cluster_abstain": False,
                                "belief_mask_empty": False,
+                               "belief_lab_no_mask_ignored": False,
                                "reason": "ok"}
     if n == 0:
         info["reason"] = "empty_candidates"
@@ -645,6 +646,16 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             belief_mask = None
             belief_lab = None
             info["belief_mask_empty"] = True
+    # [Stage3 belief_lab audit] the step-4 Lab gate keys on
+    # belief_lab ALONE, so a lab handed over with NO belief mask
+    # (stale persist prototype after a failed/empty warp -- the
+    # runner contained this caller-side in Part I; eval trace mode
+    # leaked it) gated candidates with no belief at all, contradicting
+    # belief_present()/CF-11 semantics: no mask = no belief = no Lab
+    # gate.  Nullify here (defence in depth at the callee) and record.
+    if belief_mask is None and belief_lab is not None:
+        belief_lab = None
+        info["belief_lab_no_mask_ignored"] = True
     keep = np.ones(n, bool)
     if pair_cos is not None:
         pc = np.asarray(pair_cos, float).ravel()

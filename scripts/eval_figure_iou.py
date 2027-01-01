@@ -466,7 +466,13 @@ def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
             _core_ev = _erode_ev(warped, structure=np.ones((3, 3), bool),
                                  iterations=2)
             bmask = _core_ev if _core_ev.any() else warped
-        blab = persist.lab if persist.active else None
+        # [Stage3 belief_lab audit] runner parity: never hand over
+        # a belief Lab with no belief mask (persist.lab alone gated
+        # candidates after a failed warp -- the filter now also
+        # ignores it callee-side, recorded as
+        # belief_lab_no_mask_ignored).
+        blab = persist.lab if (persist.active
+                               and bmask is not None) else None
         # [Build Z9.5 F16] runner binds link_radius to the CURRENT
         # map's support radius; the recorded snapshot's support
         # is the closest trace-available equivalent.
