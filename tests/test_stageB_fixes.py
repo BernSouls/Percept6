@@ -118,53 +118,36 @@ def test_m5_deep_threshold_is_gte_085_everywhere():
     assert int((reg.mask & notch).sum()) > 0.8 * int(notch.sum())
 
 
-# ------------------------------------------------------------------- M7
-def test_m7_connected_interior_points_helper():
-    enc = np.full((40, 60), 0.2, np.float32)
-    enc[5:15, 5:15] = 0.92            # deep core blob
-    enc[5:15, 15:25] = 0.70           # >=0.65 band reaching the core
-    enc[25:35, 40:50] = 0.70          # isolated clutter pocket, no core
-    pts = np.array([[10.0, 10.0],     # in core
-                    [20.0, 10.0],     # band connected to core
-                    [45.0, 30.0],     # isolated clutter (cat3 floor-like)
-                    [30.0, 35.0]])    # outside any band
-    conn = FF.connected_interior_points(enc, pts, 0.65)
-    assert list(conn) == [True, True, False, False]
-
-
-def test_m7_clutter_candidate_not_border_exempt_when_connected():
+# ------------------------------------------------------------------- M7 (deleted)
+def test_m7_deleted_raw_exemption_single_path():
+    # Stage3 verdict: border_enc_connected/connected_interior_points
+    # deleted (n=2-only evidence).  The raw point_enc>=0.65
+    # exemption is the single production path: isolated clutter
+    # at enc=0.7 exempts exactly like connected torso at 0.9.
     mode = np.array([50.0, 10.0, 10.0])
     off = np.array([150.0, -40.0, -40.0])
-    pts, labs, encs, conns = [], [], [], []
+    pts, labs, encs = [], [], []
     torso = [(30.0, 30.0), (35.0, 30.0), (30.0, 35.0), (35.0, 35.0)]
     clutter = [(60.0, 30.0), (65.0, 30.0), (60.0, 35.0), (65.0, 35.0)]
     others = [(30.0, 60.0), (35.0, 60.0), (30.0, 65.0), (35.0, 65.0)]
-    for p in torso:    # enc>=0.65 AND connected to a deep core
-        pts.append(p); labs.append(mode); encs.append(0.9); conns.append(True)
-    for p in clutter:  # enc>=0.65 but isolated pocket (no core)
-        pts.append(p); labs.append(mode); encs.append(0.7); conns.append(False)
+    for p in torso:
+        pts.append(p); labs.append(mode); encs.append(0.9)
+    for p in clutter:
+        pts.append(p); labs.append(mode); encs.append(0.7)
     for p in others:
-        pts.append(p); labs.append(off); encs.append(0.5); conns.append(False)
+        pts.append(p); labs.append(off); encs.append(0.5)
     pts = np.array(pts, float); labs = np.array(labs, float)
-    encs = np.array(encs, float); conns = np.array(conns, bool)
+    encs = np.array(encs, float)
     pc = np.ones(len(pts))
     modes = [(mode, 0.5)]
-
-    def run(connected_flag, conn_arg):
-        cfg = FF.SeedFilterConfig(link_radius=40.0,
-                                  border_enc_exempt=0.65,
-                                  border_enc_connected=connected_flag)
-        kept, info = FF.filter_seed_points(
-            pts, pc, labs, shape=(96, 128), point_enc=encs,
-            point_enc_conn=conn_arg, border_modes=modes, cfg=cfg)
-        return {(float(x), float(y)) for x, y in kept}, info
-
-    kept_leg, _ = run(False, None)          # legacy: raw threshold
-    assert torso[0] in kept_leg and clutter[0] in kept_leg
-    kept_on, info = run(True, conns)        # M7 on
-    assert torso[0] in kept_on              # connected torso exempt
-    assert clutter[0] not in kept_on        # isolated clutter vetoed
-    assert others[0] in kept_on
+    cfg = FF.SeedFilterConfig(link_radius=40.0, border_enc_exempt=0.65)
+    kept, info = FF.filter_seed_points(
+        pts, pc, labs, shape=(96, 128), point_enc=encs,
+        border_modes=modes, cfg=cfg)
+    kept_set = {(float(x), float(y)) for x, y in kept}
+    assert torso[0] in kept_set and clutter[0] in kept_set
+    assert others[0] in kept_set
     assert info.get("border_app") == "applied"
-    kept_noarg, _ = run(True, None)         # flag on, no evidence ->
-    assert clutter[0] in kept_noarg         # legacy raw fallback
+    # no dual path remains
+    assert not hasattr(cfg, "border_enc_connected")
+    assert not hasattr(FF, "connected_interior_points")

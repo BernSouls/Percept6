@@ -210,15 +210,7 @@ class FigureConfig:
     # exempt -- see the F3.4 refinement note in the growth loop);
     # both-pass admissions are never gated.
     dispute_wall_gate: bool = True
-    # hue_wall_override: [Stage D2, opt-in] disputed pixels with
-    # strong hue disagreement (consensus hue_disagree >
-    # shade_dir_du_max=0.25 with chroma_pair_strength >=
-    # shade_dir_cmin=5.0, reusing the shade-direction witnesses)
-    # are vetoed even at enc>=0.85 / inside _enc_deep_conn.  Both-
-    # pass admissions unaffected; shadow pixels exempt.  [Stage
-    # D3] the same veto joins the completion wall cap.
-    # Default False (bit-identical legacy).
-    hue_wall_override: bool = False
+    # [Stage3 verdict] hue_wall_override DELETED (see stage3_frontier.md).
     # [F4/S7] the enc>=0.85 parallax waiver fires only inside
     # enclosure pockets seed-connected to the verified seeds
     # (legacy False: any enc>=0.85 frontier px waives).
@@ -507,13 +499,13 @@ class SeedFilterConfig:
     # torso points must not be vetoed when the subject touches
     # the frame border; >= 2.0 disables the exemption = legacy).
     border_enc_exempt: float = 0.65
-    # [Stage B/M7] opt-in connected exemption: additionally
-    # require the candidate's enc>=border_enc_exempt component to
-    # reach a deep core (enc>=0.85) -- pass point_enc_conn from
-    # connected_interior_points.  Isolated moderately-enclosed
-    # clutter (no interior core) then no longer exempts.  Default
-    # False = legacy raw-threshold exemption, bit-identical.
-    border_enc_connected: bool = False
+    # [Stage3 verdict] the Stage-B/M7 opt-in connected exemption
+    # (border_enc_connected + point_enc_conn) is DELETED: its
+    # only live evidence was n=2 cat3 frames (t50 +0.0025,
+    # t100 +0.0108) -- underpowered by the standing rule, and a
+    # permanent default-off dual path is not kept.  The raw
+    # point_enc >= border_enc_exempt exemption above is the
+    # single path.  See docs/verification/stage3_frontier.md.
 
 
 def border_appearance_modes(lab_img, shape, cfg=None):
@@ -564,40 +556,10 @@ def border_appearance_modes(lab_img, shape, cfg=None):
     return modes or None
 
 
-def connected_interior_points(enc_map, pts, exempt_thr: float = 0.65,
-                              deep_thr: float = 0.85) -> np.ndarray:
-    """[Stage B/M7] per-point connected-interior evidence: the
-    point's enc>=``exempt_thr`` component intersects an
-    enc>=``deep_thr`` core.  Torso points inside a sealed subject
-    reach the deep core; isolated clutter pockets (floor,
-    furniture enclosures at enc~0.65-0.8 with no interior core)
-    do not.  Pre-growth/seed-stage analogue of _enc_deep_conn:
-    there are no verified seeds yet at filter time, so deep cores
-    themselves anchor connectivity.  Returns bool (N,) aligned
-    with ``pts`` (all-False on any degenerate input)."""
-    arr = np.asarray(pts, float)
-    out = np.zeros((len(arr),), bool)
-    if enc_map is None or not len(arr):
-        return out
-    enc = np.asarray(enc_map, float)
-    band = enc >= float(exempt_thr)
-    if not band.any() or not (enc >= float(deep_thr)).any():
-        return out
-    _cc, _nc = label(band)
-    _core = np.unique(_cc[enc >= float(deep_thr)])
-    _core = _core[_core > 0]
-    if not _core.size:
-        return out
-    _conn = np.isin(_cc, _core)
-    h, w = enc.shape
-    _xs = np.clip(np.round(arr[:, 0]).astype(int), 0, w - 1)
-    _ys = np.clip(np.round(arr[:, 1]).astype(int), 0, h - 1)
-    return _conn[_ys, _xs]
-
 
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                        belief_mask=None, belief_lab=None, shape=None,
-                       point_enc=None, point_enc_conn=None, is_cold=None,
+                       point_enc=None, is_cold=None,
                        border_modes=None,
                        cfg: Optional[SeedFilterConfig] = None
                        ) -> Tuple[np.ndarray, Dict[str, object]]:
@@ -814,14 +776,6 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                 _pe = np.asarray(point_enc, float).ravel()
                 if _pe.shape == (n,):
                     _exempt = _pe >= _exempt_thr
-                    # [Stage B/M7] opt-in: exemption also requires
-                    # connected-interior evidence when supplied.
-                    if bool(getattr(cfg, "border_enc_connected",
-                                    False)) \
-                            and point_enc_conn is not None:
-                        _pcn = np.asarray(point_enc_conn, bool).ravel()
-                        if _pcn.shape == (n,):
-                            _exempt = _exempt & _pcn
                     _matches = _matches & (~_exempt)
             _top = int(np.argmax([_sh for _ml, _sh in _modes]))
             _top_share = _modes[_top][1]
@@ -1600,19 +1554,6 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                              else layers.strength, float)
     _shadow = (np.zeros(shape, float) if layers.shadow is None
                else np.asarray(layers.shadow, float))
-    # [Stage D2] opt-in hue veto map (read-only consensus export):
-    # high-chroma hue disagreement on BOTH flanks.  Asymmetric by
-    # design -- agreement is never evidence here (camouflage-safe),
-    # low chroma abstains (fields are 0 there by construction).
-    _hue_veto = None
-    if bool(getattr(cfg, 'hue_wall_override', False)):
-        _hd = getattr(layers, 'hue_disagree', None)
-        _cps = getattr(layers, 'chroma_pair_strength', None)
-        if _hd is not None and _cps is not None:
-            _hue_veto = ((np.asarray(_hd, float)
-                          > float(cfg.shade_dir_du_max))
-                         & (np.asarray(_cps, float)
-                            >= float(cfg.shade_dir_cmin)))
     for _ in range(shape[0] * shape[1]):
         frontier = binary_dilation(region, structure=_kernel_x) & ~region
         if not frontier.any():
@@ -2080,16 +2021,6 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                        & (_shadow[ys, xs] < 0.5)
                        & (~_deep_exempt))
             ok = ok & ~(_disputed & _wall_f)
-            # [Stage D2] hue veto overrides BOTH the enc>=0.85
-            # deep exemption AND the _enc_deep_conn exemption:
-            # strong hue disagreement across the disputed
-            # crossing means a different material, however enclosed
-            # it looks.  Shadow pixels are exempt (F9: hue stable
-            # under cast shadow, but the shadow map stays the
-            # authority).  Opt-in; bit-identical when off.
-            if _hue_veto is not None:
-                ok = ok & ~(_disputed & _hue_veto[ys, xs]
-                            & (_shadow[ys, xs] < 0.5))
         if not ok.any():
             break
         _dispute_admitted_px += int((ok & _disputed).sum())
@@ -2205,16 +2136,9 @@ def build_figure(image, layers: BoundaryLayers, seeds,
              & (_strength_w >= float(cfg.strength_norm))
              & (_shadow < 0.5)
              & (~region))
-    # [Stage D3] the D2 hue veto joins the completion wall cap
-    # under the SAME opt-in toggle: completion additions on
-    # strong-hue-disagreement px near exterior-connected
-    # background are stripped like typed walls.  Enclosed interior
-    # stripes keep the existing near-exterior protection (they
-    # survive fill), so interior hue texture is never carved.
-    # Seeds path deliberately NOT extended (see
-    # docs/verification/stageD3_measurement.md).
-    if _hue_veto is not None:
-        _wall = _wall | (_hue_veto & (_shadow < 0.5) & (~region))
+    # [Stage3 verdict] completion hue union deleted with the
+    # hue veto (docs/verification/stage3_frontier.md); typed-wall
+    # cap above is the single completion path.
     if _close_r > 0 and region.any():
         _rys, _rxs = np.nonzero(region)
         _by0 = max(0, int(_rys.min()) - _close_r)

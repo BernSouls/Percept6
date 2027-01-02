@@ -170,9 +170,6 @@ class ConsensusConfig:
     shadow_offset: int = 3
     shadow_tangents: Tuple[int, ...] = (-4, -2, 0, 2, 4)
     shadow_var_scale: float = 0.025
-    # [Stage D1] Lab chroma magnitude floor for hue-direction
-    # evidence (mirrors figure.py shade_dir_cmin).
-    hue_cmin: float = 5.0
 
 
 @dataclass
@@ -227,18 +224,6 @@ class BoundaryLayers:
     cause_raw: Optional[np.ndarray] = None
     strength_raw: Optional[np.ndarray] = None
     periodic_mask: Optional[np.ndarray] = None
-    # [Stage D1] read-only hue-pair fields (NO gating change):
-    # per-pixel max over horizontal/vertical flank pairs (offset
-    # = texture_offset) of the Lab unit-chroma-direction distance
-    # |du| where BOTH flanks carry chroma >= hue_cmin, and the
-    # paired min-side chroma magnitude.  Zero where either flank
-    # is low-chroma (abstain: white/grey/dark-safe).  Conventions
-    # mirror figure.py's direction witnesses (shade_dir_cmin=5.0,
-    # |du| bounds 0.12 shadow-step / 0.25 drift).  None for
-    # greyscale input.  Raw specialist maps and cause typing are
-    # untouched; consumers may read these for veto evidence.
-    hue_disagree: Optional[np.ndarray] = None
-    chroma_pair_strength: Optional[np.ndarray] = None
 
 
 def _grad_mag(channel: np.ndarray) -> np.ndarray:
@@ -716,54 +701,6 @@ def _shadow_likelihood(lum01: np.ndarray, opp: Optional[np.ndarray],
     return (edge_gate * part1 * part2).astype(np.float32)
 
 
-def _hue_pair_fields(arr: np.ndarray, cfg: ConsensusConfig,
-                     ) -> Tuple[np.ndarray, np.ndarray]:
-    """[Stage D1] (hue_disagree, chroma_pair_strength) from Lab.
-
-    Flank pairs at +-texture_offset along both axes (edge-padded).
-    Per axis: both flanks chroma >= hue_cmin -> du = |u1-u2| on
-    unit Lab chroma directions, strength = min(C1, C2); else both
-    zero (low chroma on either side abstains -- white/grey/dark
-    safe).  Fields are the per-axis maxima.  Read-only export:
-    nothing downstream gates on these yet (Stage D2 candidate).
-    """
-    _lab = _rgb_to_lab(arr)
-    a = gaussian_filter(np.asarray(_lab[1], float), 1.0, mode="nearest")
-    b = gaussian_filter(np.asarray(_lab[2], float), 1.0, mode="nearest")
-    h, w = a.shape
-    cmag = np.hypot(a, b)
-    safe = np.maximum(cmag, 1e-9)
-    ua = np.where(cmag > 1e-9, a / safe, 0.0)
-    ub = np.where(cmag > 1e-9, b / safe, 0.0)
-    cmin = float(cfg.hue_cmin)
-    d = max(1, int(cfg.texture_offset))
-
-    def _pair(c1, c2, ua1, ua2, ub1, ub2):
-        both = (c1 >= cmin) & (c2 >= cmin)
-        du = np.where(both, np.hypot(ua1 - ua2, ub1 - ub2), 0.0)
-        st = np.where(both, np.minimum(c1, c2), 0.0)
-        return du, st
-
-    def _shift(F, dy, dx):
-        return np.pad(F, d, mode="edge")[d + dy:d + dy + h,
-                                        d + dx:d + dx + w]
-
-    du_x, st_x = _pair(_shift(cmag, 0, -d), _shift(cmag, 0, d),
-                       _shift(ua, 0, -d), _shift(ua, 0, d),
-                       _shift(ub, 0, -d), _shift(ub, 0, d))
-    du_y, st_y = _pair(_shift(cmag, -d, 0), _shift(cmag, d, 0),
-                       _shift(ua, -d, 0), _shift(ua, d, 0),
-                       _shift(ub, -d, 0), _shift(ub, d, 0))
-    # [Stage2 fix] winning-axis selection: du and strength must
-    # come from the SAME flank pair.  Independent maxima let a
-    # noisy low-chroma x-flip (du large, strength ~cmin) pair
-    # with a vivid same-hue y strength, fabricating strong
-    # veto evidence no single pair supports.
-    _use_x = du_x >= du_y
-    return (np.where(_use_x, du_x, du_y).astype(np.float32),
-            np.where(_use_x, st_x, st_y).astype(np.float32))
-
-
 def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
                             cfg: Optional[ConsensusConfig] = None
                             ) -> BoundaryLayers:
@@ -916,13 +853,6 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     else:
         cause_raw = strength_raw = periodic_mask = None
 
-    # [Stage D1] read-only hue-pair export (colour frames only;
-    # greyscale carries no hue evidence -> None, abstain).
-    if is_colour:
-        _hue_disagree, _chroma_pair_strength = _hue_pair_fields(arr, cfg)
-    else:
-        _hue_disagree = _chroma_pair_strength = None
-
     return BoundaryLayers(
         cause=cause,
         strength=strength.astype(np.float32),
@@ -937,8 +867,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
                    #: identically zero (part1 zeroed on achromatic
                    #: sides -- see _shadow_likelihood): report the
                    #: cue unavailable instead of True.
-                   "shadow": bool(is_colour),
-                   "hue_disagree": bool(is_colour)},
+                   "shadow": bool(is_colour)},
         shadow=shadow,
         luminance_pre=g_lum_pre.astype(np.float32),
         colour_pre=None if g_col_pre is None
@@ -948,8 +877,6 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         strength_raw=None if strength_raw is None
         else strength_raw.astype(np.float32),
         periodic_mask=periodic_mask,
-        hue_disagree=_hue_disagree,
-        chroma_pair_strength=_chroma_pair_strength,
     )
 
 
