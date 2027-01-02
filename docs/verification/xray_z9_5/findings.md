@@ -303,3 +303,47 @@ sys.path -- without it, trace-pkl unpickling failed silently
 (freeze_frame=None everywhere, empty stats.json). key_sheets/
 and freeze_anchors/ were NOT regenerated (no committed generator
 for them); they predate this regen.
+
+## Stage F addendum (regen at HEAD 385d18c tree, Stages A–E)
+
+Traces regenerated end-to-end (make_traces_z95, 12 runs, 0
+crashes) and re-scored; `scoreboard.json`/`stats.json` now
+reflect Stages A–E (M1–M7, DS50, D1–D3 exports default-off,
+E documentation). Stride-1 harness. Old (5f26031) -> new:
+
+| cell | all-frames | popped-only | coverage | wrong |
+|---|---|---|---|---|
+| cat1 unprompted | 0.638 -> 0.6522 | same | 1.00 -> 1.00 | 0 |
+| cat1 prompted | 0.6082 -> 0.5405 | 0.6951 -> 0.7207 | 0.875 -> 0.75 | 0 |
+| cat1 borderOFF | 0.641 -> 0.6606 | same | 1.00 -> 1.00 | 0 |
+| cat3 unprompted | 0.5582 -> 0.5729 | same | 1.00 -> 1.00 | 0 |
+| cat3 prompted | 0.5314 -> 0.5494 | same | 1.00 -> 1.00 | 0 |
+| cat3 borderOFF | 0.5582 -> 0.5729 | same | 1.00 -> 1.00 | 0 |
+| cat5 unprompted | 0.3259 -> 0.2908 | 0.5215 -> 0.4653 | 0.625 -> 0.625 | 0 |
+| cat5 prompted | 0.3556 -> 0.3184 | 0.4741 -> 0.4246 | 0.75 -> 0.75 | 0 |
+| cat5 borderOFF | 0.2635 -> 0.2648 | 0.5271 -> 0.5296 | 0.50 -> 0.50 | 0 |
+| white unprompted | 0.5307 -> 0.5186 | same | 1.00 -> 1.00 | 0 |
+| white prompted | 0.5835 -> 0.5688 | same | 1.00 -> 1.00 | 0 |
+| white borderOFF | 0.541 -> 0.5295 | same | 1.00 -> 1.00 | 0 |
+
+Stage C rollback gate (DS50): cat5 popped-only regressed on
+unp/pro with coverage unchanged, so attribution was probed —
+cat5 unprompted replayed with INTERIOR_DS_PCTILE=75 (stride-1):
+popped-only 0.4604 (t150 0.4257, t180 0.5084, t236 0.4261,
+t239 0.4133, t244 0.5287; same 5/8 coverage/abstains) vs DS50
+0.4653. DS75 does not restore cat5 (DS50 marginally ahead,
+per-frame deltas mixed-sign), and white's DS50 enclosure mass
+was exactly 0 in the Stage C ablation — so the deltas vs the
+5f26031 board are Stage-B-tree effects (M4/M5), not DS50.
+**DS50 kept; rollback gate not triggered.** cat1 prompted
+coverage 0.875->0.75 (one fewer popped frame of 8) likewise
+sits in the same tree delta; popped-only there improved.
+
+`_bilateral_lstd` profile (figure.py:985; called at :1279
+size5 and :1484 size9): 96x128 -> 4.1ms/11.1ms per call;
+180x320 -> 17.6/50.4ms; 720p -> 527/1579ms. At harness
+resolution both calls total ~15ms/build against ~seconds per
+frame elsewhere — not the bottleneck. A sliding_window_view
+vectorisation measured 2.6-2.9x SLOWER (max diff 1.4e-12,
+parity fine but no speedup), so per the optimise-only-on-clear-
+speedup rule the tap loop is unchanged.
