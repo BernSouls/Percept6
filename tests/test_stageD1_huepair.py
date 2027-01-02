@@ -68,3 +68,25 @@ def test_d1_low_chroma_side_abstains():
     bl = compute_boundary_layers(_vstep((200, 60, 40), (150, 148, 150)))
     hd = _centre(bl, "hue_disagree")
     assert float(np.median(hd)) == 0.0
+
+
+def test_d1_winning_axis_pair_consistency():
+    # [Stage2 fix] du and strength must come from the SAME flank
+    # pair.  Vivid red (high chroma) | muted opposite-hue grey:
+    # across the vertical boundary the x-pair disagrees strongly
+    # but its strength is capped by the muted side (~cmin scale),
+    # while the y-pair (uniform red) has du~0 at full strength.
+    # Independent maxima would fabricate (du~1.9, strength~40);
+    # winning-axis selection must report the x-pair's own
+    # strength (small).
+    img = np.empty((48, 96, 3))
+    img[:, :48] = (205, 60, 40)
+    img[:, 48:] = (105, 110, 125)
+    bl = compute_boundary_layers(img)
+    hd = np.asarray(bl.hue_disagree, float)
+    cps = np.asarray(bl.chroma_pair_strength, float)
+    cen_hd = hd[16:32, 46:50]
+    cen_cps = cps[16:32, 46:50]
+    interior_cps = float(np.median(cps[16:32, 10:30]))
+    assert float(np.median(cen_hd)) > 0.25          # x-pair disagrees
+    assert float(np.median(cen_cps)) < 0.5 * interior_cps  # but weak pair

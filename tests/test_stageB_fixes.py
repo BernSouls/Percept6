@@ -62,7 +62,7 @@ def _run(img, layers, enc, seeds, notch, seed_info=None, **kw):
 
 
 # ------------------------------------------------------------------- M4
-def test_m4_clipped_stamp_pocket_stays_connected_via_centres():
+def test_m4_1px_centre_does_not_bridge_wall():
     img, layers, enc, seeds, notch = _notch_scene()
     # wall over the stamp pixels right of centre (bridge entrance):
     # clipped stamp keeps only px with x<=40 (centre preserved).
@@ -75,11 +75,24 @@ def test_m4_clipped_stamp_pocket_stays_connected_via_centres():
                             seed_info=None)
     n_m4 = int((reg_m4.mask & notch).sum())
     n_leg = int((reg_legacy_seeds.mask & notch).sum())
-    # With centre anchoring the pocket is connected -> wall exempt
-    # -> notch admitted like the legacy raw-enc run.  Without
-    # seed_points the clipped stamp severs it -> gate fires.
-    assert n_m4 > 0.8 * int(notch.sum())
+    # [Stage2/M4 fix] the 1-px centre (enc=0.5, NOT deep) must NOT
+    # bridge the pocket: radius=2 discs reached enc>=0.85 bridge
+    # px at x=42 and anchored the whole pocket.  Now the anchored
+    # run gates like the no-seed_info legacy run.
+    assert n_m4 < 0.35 * int(notch.sum())
     assert n_leg < 0.35 * int(notch.sum())
+
+
+def test_m4_centre_inside_pocket_still_anchors():
+    img, layers, enc, seeds, notch = _notch_scene()
+    wall = np.zeros((H, W), bool); wall[:, 41:44] = True
+    clipped = FF.clip_seed_stamp(seeds, [(40.0, 48.0)], wall)
+    # centre genuinely INSIDE the deep bridge corridor (enc=0.9):
+    # 1-px centre anchors the pocket -> exemption -> admitted,
+    # even though the clipped stamp itself never reaches it.
+    si = {"seed_points": [[46.0, 48.0]]}
+    reg = _run(img, layers, enc, clipped, notch, seed_info=si)
+    assert int((reg.mask & notch).sum()) > 0.8 * int(notch.sum())
 
 
 def test_m4_unclipped_connected_control():

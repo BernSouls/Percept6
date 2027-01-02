@@ -1406,9 +1406,22 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 if isinstance(seed_info, dict) else None
             if _spts:
                 try:
-                    _anchor = seed_mask | seeds_from_points(
-                        [(float(_x), float(_y)) for _x, _y in _spts],
-                        shape, radius=2)
+                    # [Stage2/M4 fix] 1-px CENTRES only (clamped
+                    # round).  The previous radius=2 discs
+                    # re-added UNCLIPPED stamp pixels around each
+                    # kept point, bridging hard walls that
+                    # clip_seed_stamp had just severed -- a centre
+                    # 1-2px outside a deep pocket anchored the
+                    # whole pocket.  Centres are the verified
+                    # evidence; stamp extent is seed_mask's job.
+                    _cmask = np.zeros(shape, bool)
+                    for _x, _y in _spts:
+                        _xi = min(shape[1] - 1,
+                                  max(0, int(round(float(_x)))))
+                        _yi = min(shape[0] - 1,
+                                  max(0, int(round(float(_y)))))
+                        _cmask[_yi, _xi] = True
+                    _anchor = seed_mask | _cmask
                 except Exception:
                     _anchor = seed_mask
             _cc_d, _nc_d = label(_deep)

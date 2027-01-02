@@ -754,8 +754,14 @@ def _hue_pair_fields(arr: np.ndarray, cfg: ConsensusConfig,
     du_y, st_y = _pair(_shift(cmag, -d, 0), _shift(cmag, d, 0),
                        _shift(ua, -d, 0), _shift(ua, d, 0),
                        _shift(ub, -d, 0), _shift(ub, d, 0))
-    return (np.maximum(du_x, du_y).astype(np.float32),
-            np.maximum(st_x, st_y).astype(np.float32))
+    # [Stage2 fix] winning-axis selection: du and strength must
+    # come from the SAME flank pair.  Independent maxima let a
+    # noisy low-chroma x-flip (du large, strength ~cmin) pair
+    # with a vivid same-hue y strength, fabricating strong
+    # veto evidence no single pair supports.
+    _use_x = du_x >= du_y
+    return (np.where(_use_x, du_x, du_y).astype(np.float32),
+            np.where(_use_x, st_x, st_y).astype(np.float32))
 
 
 def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
