@@ -1,12 +1,12 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
+HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
 - `enclosure/__init__.py` (0 lines)
 - `enclosure/enclosure.py` (369 lines)
-- `enclosure/interior_field.py` (647 lines)
+- `enclosure/interior_field.py` (652 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -20,36 +20,37 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 5: `ext:consensus/consensus.py:BoundaryLayers`
 - block 6: `ext:contours_ownership/chain_flanks.py:planes_from_rgb`
 - block 7: `ext:contracts/_text.py:INTERIOR_CHROMA_BARRIER`
-- block 8: `ext:contracts/_text.py:INTERIOR_EDGE_ABS_MIN`
-- block 9: `ext:contracts/_text.py:INTERIOR_EDGE_FLOOR_PCT`
-- block 10: `ext:contracts/_text.py:INTERIOR_EDGE_NOISE_K`
-- block 11: `ext:contracts/_text.py:INTERIOR_EDGE_PENALTY`
-- block 12: `ext:contracts/_text.py:INTERIOR_EDGE_SCALE_PCT`
-- block 13: `ext:contracts/_text.py:INTERIOR_ENCLOSURE_SCALE`
-- block 14: `ext:contracts/_text.py:INTERIOR_FIELD_CACHE_SIZE`
-- block 15: `ext:contracts/_text.py:INTERIOR_PROBE_PX`
-- block 16: `ext:contracts/_text.py:INTERIOR_TEXTURE_BARRIER`
-- block 17: `ext:contracts/_text.py:INTERIOR_WORK_SIZE`
-- block 18: `ext:fixed_features/filters.py:luminance_adapt`
-- block 19: `ext:fixed_features/filters.py:opponent_channels`
-- block 20: `caller:orchestrator/runner.py:1627`
-- block 21: `caller:orchestrator/runner.py:2738`
-- block 22: `caller:orchestrator/runner.py:2810`
-- block 23: `caller:scripts/eval_figure_iou.py:55`
-- block 24: `caller:scripts/eval_figure_iou.py:123`
-- block 25: `caller:scripts/make_xray_z8b.py:20`
-- block 26: `caller:scripts/make_xray_z8b.py:128`
-- block 27: `caller:scripts/make_xray_z8b.py:428`
-- block 28: `caller:contours_ownership/fragment_ownership.py:268`
-- block 29: `caller:contours_ownership/fragment_ownership.py:308`
-- block 30: `caller:contours_ownership/fragment_ownership.py:714`
-- block 31: `caller:figure/figure.py:47`
-- block 32: `caller:figure/figure.py:91`
-- block 33: `caller:figure/figure.py:548`
-- block 34: `caller:fixed_features/v4.py:17`
-- block 35: `caller:fixed_features/v4.py:330`
-- block 36: `caller:fixed_features/v4.py:373`
-- block 37: `__PINS__`
+- block 8: `ext:contracts/_text.py:INTERIOR_DS_PCTILE`
+- block 9: `ext:contracts/_text.py:INTERIOR_EDGE_ABS_MIN`
+- block 10: `ext:contracts/_text.py:INTERIOR_EDGE_FLOOR_PCT`
+- block 11: `ext:contracts/_text.py:INTERIOR_EDGE_NOISE_K`
+- block 12: `ext:contracts/_text.py:INTERIOR_EDGE_PENALTY`
+- block 13: `ext:contracts/_text.py:INTERIOR_EDGE_SCALE_PCT`
+- block 14: `ext:contracts/_text.py:INTERIOR_ENCLOSURE_SCALE`
+- block 15: `ext:contracts/_text.py:INTERIOR_FIELD_CACHE_SIZE`
+- block 16: `ext:contracts/_text.py:INTERIOR_PROBE_PX`
+- block 17: `ext:contracts/_text.py:INTERIOR_TEXTURE_BARRIER`
+- block 18: `ext:contracts/_text.py:INTERIOR_WORK_SIZE`
+- block 19: `ext:fixed_features/filters.py:luminance_adapt`
+- block 20: `ext:fixed_features/filters.py:opponent_channels`
+- block 21: `caller:orchestrator/runner.py:1646`
+- block 22: `caller:orchestrator/runner.py:2757`
+- block 23: `caller:orchestrator/runner.py:2829`
+- block 24: `caller:scripts/eval_figure_iou.py:55`
+- block 25: `caller:scripts/eval_figure_iou.py:123`
+- block 26: `caller:scripts/make_xray_z8b.py:20`
+- block 27: `caller:scripts/make_xray_z8b.py:128`
+- block 28: `caller:scripts/make_xray_z8b.py:428`
+- block 29: `caller:contours_ownership/fragment_ownership.py:268`
+- block 30: `caller:contours_ownership/fragment_ownership.py:308`
+- block 31: `caller:contours_ownership/fragment_ownership.py:714`
+- block 32: `caller:figure/figure.py:47`
+- block 33: `caller:figure/figure.py:91`
+- block 34: `caller:figure/figure.py:602`
+- block 35: `caller:fixed_features/v4.py:17`
+- block 36: `caller:fixed_features/v4.py:330`
+- block 37: `caller:fixed_features/v4.py:373`
+- block 38: `__PINS__`
 
 ### `enclosure/__init__.py:1-0`
 
@@ -432,7 +433,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
 
 ```
 
-### `enclosure/interior_field.py:1-647`
+### `enclosure/interior_field.py:1-652`
 
 ```python
 """perception/interior_field.py -- bounded-diffusion interior/exterior field.
@@ -559,7 +560,12 @@ def _local_floor_map(mag: np.ndarray, k: float, abs_min: float,
     if bh * block > h:
         _partial += [(bh - 1, bx) for bx in range(bw)]
     if bw * block > w:
-        _partial += [(by, bw - 1) for by in range(bh - 1)]
+        # [Stage A/M1] when bh*block == h (no row padding) the
+        # corner block (bh-1, bw-1) is still column-partial and
+        # must be recomputed valid-only; range(bh - 1) skipped it
+        # whenever the row side was exact.
+        _partial += [(by, bw - 1)
+                     for by in range(bh - 1 if bh * block > h else bh)]
     for _by, _bx in _partial:
         _v = mag[_by * block:min((_by + 1) * block, h),
                  _bx * block:min((_bx + 1) * block, w)]
@@ -1085,7 +1091,7 @@ def interior_field_for(observation: Any = None,
 
 ```
 
-### `consensus/consensus.py:176-226` — class `BoundaryLayers`
+### `consensus/consensus.py:179-241` — class `BoundaryLayers`
 
 ```python
 class BoundaryLayers:
@@ -1139,6 +1145,18 @@ class BoundaryLayers:
     cause_raw: Optional[np.ndarray] = None
     strength_raw: Optional[np.ndarray] = None
     periodic_mask: Optional[np.ndarray] = None
+    # [Stage D1] read-only hue-pair fields (NO gating change):
+    # per-pixel max over horizontal/vertical flank pairs (offset
+    # = texture_offset) of the Lab unit-chroma-direction distance
+    # |du| where BOTH flanks carry chroma >= hue_cmin, and the
+    # paired min-side chroma magnitude.  Zero where either flank
+    # is low-chroma (abstain: white/grey/dark-safe).  Conventions
+    # mirror figure.py's direction witnesses (shade_dir_cmin=5.0,
+    # |du| bounds 0.12 shadow-step / 0.25 drift).  None for
+    # greyscale input.  Raw specialist maps and cause typing are
+    # untouched; consumers may read these for veto evidence.
+    hue_disagree: Optional[np.ndarray] = None
+    chroma_pair_strength: Optional[np.ndarray] = None
 ```
 
 ### `contours_ownership/chain_flanks.py:130-169` — def `planes_from_rgb`
@@ -1186,13 +1204,19 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
             "by": np.asarray(opp[..., 2], dtype=np.float64)}
 ```
 
-### `contracts/_text.py:802-802` — const `INTERIOR_CHROMA_BARRIER`
+### `contracts/_text.py:813-813` — const `INTERIOR_CHROMA_BARRIER`
 
 ```python
 INTERIOR_CHROMA_BARRIER: bool = os.environ.get("INTERIOR_CHROMA_BARRIER", "1") != "0"
 ```
 
-### `contracts/_text.py:800-800` — const `INTERIOR_EDGE_ABS_MIN`
+### `contracts/_text.py:526-526` — const `INTERIOR_DS_PCTILE`
+
+```python
+INTERIOR_DS_PCTILE: float = 50.0
+```
+
+### `contracts/_text.py:811-811` — const `INTERIOR_EDGE_ABS_MIN`
 
 ```python
 INTERIOR_EDGE_ABS_MIN: float = float(os.environ.get("INTERIOR_EDGE_ABS_MIN", "%.10f" % (0.5 / 255.0)))
@@ -1305,7 +1329,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
     ).astype(np.float32)
 ```
 
-### caller `orchestrator/runner.py:1627-1655` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:1646-1674` (references `_enclosure_map`)
 
 ```python
             _r2 = 0.5 * float(_extent)
@@ -1339,7 +1363,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             _img = getattr(self, "_image", None)
 ```
 
-### caller `orchestrator/runner.py:2738-2766` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:2757-2785` (references `_enclosure_map`)
 
 ```python
             _claimed_n.add(_bn)
@@ -1373,7 +1397,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             snap, prev_pos, cur_pos, getattr(self, "_last_ego_T", None))
 ```
 
-### caller `orchestrator/runner.py:2810-2838` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:2829-2857` (references `_enclosure_map`)
 
 ```python
         # sidecar companions are DELETED (dead/metadata-only or a
@@ -1390,7 +1414,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
         import cv2
         from channels_placemap.placemap_v2_precompute import _rgb_to_lab
         from consensus.consensus import compute_boundary_layers
-        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points, strong_typed_wall, trim_prototype
+        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points, trim_prototype
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -1747,7 +1771,7 @@ class FigureConfig:
     """All thresholds of F.
 ```
 
-### caller `figure/figure.py:548-576` (references `_enclosure_map`)
+### caller `figure/figure.py:602-630` (references `_enclosure_map`)
 
 ```python
     off-object candidates survived both gates and locked F onto
@@ -1929,6 +1953,10 @@ def _region_shape_measurements(poly, observation, closed):
 - `tests/test_stage2_fixes.py`: `test_f21_local_floor_lowers_numerator_only`, `test_f23_ridge_exact_position_step_edge`, `test_f23_smooth_floor_no_cliff`, `test_n3_downsample_edge_speckle_not_self_coroborated`, `test_n3_local_floor_partial_block_valid_only`
 - `tests/test_stage3_fixes.py`: `test_belief_lab_with_mask_still_gates`, `test_belief_lab_without_mask_does_not_gate`, `test_n5_provisional_union_uses_unique_fg_count`, `test_n6_f1_probe_gt_uses_source_index`, `test_n6_f1_probe_stride_matches_loader`
 - `tests/test_stage4_fixes.py`: `test_deep_exemption_uses_seed_connected_mask`
+- `tests/test_stageA_fixes.py`: `test_m1_corner_block_valid_only_when_rows_exact`, `test_m1_quiet_frame_floor_parity`, `test_m2_cast_shadow_stamp_survives_clipping`, `test_m2_shadow_edge_is_not_a_typed_wall`, `test_m3_stamp_wall_union_parallax_and_typed`, `test_m6_resolve_store_mask_returns_trim_itself`, `test_stats_metadata_fallback_and_recorded_keys`
+- `tests/test_stageB_fixes.py`: `test_m4_clipped_stamp_pocket_stays_connected_via_centres`, `test_m4_unclipped_connected_control`, `test_m5_deep_threshold_is_gte_085_everywhere`, `test_m7_clutter_candidate_not_border_exempt_when_connected`, `test_m7_connected_interior_points_helper`
+- `tests/test_stageC_fixes.py`: `test_stageC_ds50_cuts_clutter_mass_vs_ds75`, `test_stageC_ds50_default_declared`, `test_stageC_ds_toggle_not_stale_cached`
+- `tests/test_stageE_contracts.py`: `test_e1_rank_cost_orders_by_gaussian_nll_not_proximity`, `test_e2_kernel_distance_bounded`, `test_e2_sigma_band_and_logdet_band`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z5_fixes.py`: `test_amodal_swallowed_legacy_fires_additive`, `test_bilateral_typed_suppresses_part_offset`, `test_colour_local_threshold_emits_steps`, `test_colour_local_threshold_uniform_view_stays_silent`, `test_colour_step_mode_validated`, `test_containment_typed_suppresses_part_offset`, `test_coverage_fill_reaches_low_texture_region`, `test_mem_coast_holds_when_memory_matches`, `test_mem_coast_relaxes_on_false_lock`, `test_mem_occlusion_relaxes_and_empty_abstains`, `test_mem_off_and_no_ref_abstain`, `test_mem_proposal_rejected_on_false_lock`, `test_mem_small_object_synthetic`, `test_structure_selection_reserves_typed_kinds`, `test_support_radius_pin_honored_and_validated`, `test_z5_flag_removed`
 - `tests/test_z7c_reconcile.py`: `test_abstain_band_borderline_z7c`, `test_act_col_brown_on_blue_and_isoluminant`, `test_depth_order_near_is_not_figure`, `test_interior_field_dense_act_col_barrier`, `test_moving_head_still_torso_united_stripe_in_f_not_b`, `test_noncat_object_and_empty_scene_abstention`, `test_parallax_unobservable_and_invalid_inputs_abstain`, `test_shadow_hue_change_fails_part1`, `test_shadow_pure_cast_shadow_passes_both_parts`, `test_shadow_specular_highlight_and_flat`, `test_shadow_textured_dark_material_fails_part2`

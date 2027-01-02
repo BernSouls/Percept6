@@ -1,4 +1,4 @@
-### `orchestrator/runner.py:1-5626`
+### `orchestrator/runner.py:1-5666`
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live
@@ -85,6 +85,25 @@ def _corr_arrays(cloud, corr, kw):
                 np.array([b for _a, b in pairs], float))
     except Exception:
         return None, None, None
+
+
+def _stamp_wall_union(par_map, layers, fig_cfg):
+    """[Stage A/M3] seed-stamp clipping wall = parallax-hard wall
+    UNION strong typed wall.  Previously an if/elif at the call
+    site made them mutually exclusive -- on a
+    parallax-present frame the typed wall never clipped the stamp
+    (and vice versa), although build_figure's growth gates read
+    both evidences independently.  Either evidence absent -> the
+    other alone; both absent -> None (no clipping)."""
+    _swall = None
+    if par_map is not None:
+        _swall = np.asarray(par_map, float) \
+            >= float(fig_cfg.parallax_hard)
+    if layers is not None:
+        from figure.figure import strong_typed_wall as _stw
+        _typed = _stw(layers, float(fig_cfg.strength_norm))
+        _swall = _typed if _swall is None else (_swall | _typed)
+    return _swall
 
 
 # --------------------------------------------------------------- track map
@@ -2246,20 +2265,3 @@ class Stage1Runner:
             object_id=b.object_id,
             confidence=float(np.clip(conf, 0.0, 1.0)) if active else 0.0,
             expected_fg_points=b.expected_fg_points if active else (),
-            expected_fg_bbox=b.expected_fg_bbox if active else None,
-            part_labels=dict(b.part_labels or {}) if active else {},
-            suppress_from_ego=tuple(b.suppress_from_ego or ()) if active
-            else ())
-
-    def _update_top_down_belief(self):
-        """Rebuild the belief at frame end from CONFIRMED evidence
-        only (common-fate observable, or rigidity2d observable, or
-        verified 3D evidence).  Unconfirmed frames keep the decayed
-        belief (decayed at the next frame's start)."""
-        if not getattr(self, "enable_top_down_feedback", False):
-            return
-        cf = getattr(self, "last_common_fate", None)
-        rig = getattr(self, "last_rigidity_2d", None)
-        cf_ok = bool(cf is not None and cf.observable)
-        rig_ok = bool(rig is not None and rig.observable)
-        confirmed = cf_ok or rig_ok

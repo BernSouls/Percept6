@@ -1163,7 +1163,7 @@ import attention_memory.partgraph as _partgraph
 from attention_memory.memory_attention import AttentionConfig, AttentionVerdict, MemoryAttention, try_snapshot
 ```
 
-### caller `orchestrator/runner.py:111-139` (references `match_pair`)
+### caller `orchestrator/runner.py:130-158` (references `match_pair`)
 
 ```python
         if prev is not None and prev != place_id:
@@ -1197,7 +1197,7 @@ from attention_memory.memory_attention import AttentionConfig, AttentionVerdict,
     def reset(self) -> None:
 ```
 
-### caller `orchestrator/runner.py:428-456` (references `condition_confidence`)
+### caller `orchestrator/runner.py:447-475` (references `condition_confidence`)
 
 ```python
 class Stage1Runner:

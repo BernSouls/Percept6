@@ -1,4 +1,4 @@
-### `figure/figure.py:1-2617`
+### `figure/figure.py:1-2738`
 
 ```python
 """[Build Z7b] Object-level figure region ``F(x,y)``.
@@ -213,9 +213,19 @@ class FigureConfig:
     # exempt -- see the F3.4 refinement note in the growth loop);
     # both-pass admissions are never gated.
     dispute_wall_gate: bool = True
-    # [F4/S7] the enc>0.85 parallax waiver fires only inside
+    # hue_wall_override: [Stage D2, opt-in] disputed pixels with
+    # strong hue disagreement (consensus hue_disagree >
+    # shade_dir_du_max=0.25 with chroma_pair_strength >=
+    # shade_dir_cmin=5.0, reusing the shade-direction witnesses)
+    # are vetoed even at enc>=0.85 / inside _enc_deep_conn.  Both-
+    # pass admissions unaffected; shadow pixels exempt.  [Stage
+    # D3] the same veto joins the completion wall cap.
+    # Default False (bit-identical legacy).
+    hue_wall_override: bool = False
+    # [F4/S7] the enc>=0.85 parallax waiver fires only inside
     # enclosure pockets seed-connected to the verified seeds
-    # (legacy False: any enc>0.85 frontier px waives).
+    # (legacy False: any enc>=0.85 frontier px waives).
+    # [Stage B/M5] deep-interior threshold is >= 0.85 everywhere.
     par_waive_connected: bool = True
     step_l_gate: float = 15.0
     shade_l_gate: float = 35.0
@@ -341,12 +351,15 @@ def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
 
 def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
     """Strong typed-wall mask (MULTI | TEXTURE_ONLY at strength >=
-    ``strength_norm``) reading the UNSUPPRESSED typing
-    (``cause_raw`` / ``strength_raw``) when consensus exported it,
-    falling back to ``cause`` / ``strength`` -- the identical
-    evidence build_figure's in-loop wall gate reads.  [Stage1/N2]
-    Stamp-clip callers must use this: the ridge-assigned typing
-    can demote/suppress walls the raw typing carries."""
+    ``strength_norm``, shadow < 0.5) reading the UNSUPPRESSED
+    typing (``cause_raw`` / ``strength_raw``) when consensus
+    exported it, falling back to ``cause`` / ``strength`` -- the
+    identical evidence build_figure's in-loop wall gate reads,
+    shadow term included ([Stage A/M2]: a cast-shadow edge is
+    shading, not a surface wall; the in-loop gate has always
+    required ``_shadow < 0.5``).  [Stage1/N2] Stamp-clip callers
+    must use this: the ridge-assigned typing can demote/suppress
+    walls the raw typing carries."""
     _cause = np.asarray(layers.cause_raw
                         if getattr(layers, 'cause_raw', None) is not None
                         else layers.cause)
@@ -354,9 +367,12 @@ def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
         layers.strength_raw
         if getattr(layers, 'strength_raw', None) is not None
         else layers.strength, float)
+    _shadow = getattr(layers, 'shadow', None)
+    _shadow_ok = (np.asarray(_shadow, float) < 0.5
+                  if _shadow is not None else True)
     return ((_cause == CAUSE_MULTI)
             | (_cause == CAUSE_TEXTURE_ONLY)) \
-        & (_strength >= float(strength_norm))
+        & (_strength >= float(strength_norm)) & _shadow_ok
 
 
 def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
@@ -487,6 +503,13 @@ class SeedFilterConfig:
     # torso points must not be vetoed when the subject touches
     # the frame border; >= 2.0 disables the exemption = legacy).
     border_enc_exempt: float = 0.65
+    # [Stage B/M7] opt-in connected exemption: additionally
+    # require the candidate's enc>=border_enc_exempt component to
+    # reach a deep core (enc>=0.85) -- pass point_enc_conn from
+    # connected_interior_points.  Isolated moderately-enclosed
+    # clutter (no interior core) then no longer exempts.  Default
+    # False = legacy raw-threshold exemption, bit-identical.
+    border_enc_connected: bool = False
 
 
 def border_appearance_modes(lab_img, shape, cfg=None):
@@ -537,9 +560,40 @@ def border_appearance_modes(lab_img, shape, cfg=None):
     return modes or None
 
 
+def connected_interior_points(enc_map, pts, exempt_thr: float = 0.65,
+                              deep_thr: float = 0.85) -> np.ndarray:
+    """[Stage B/M7] per-point connected-interior evidence: the
+    point's enc>=``exempt_thr`` component intersects an
+    enc>=``deep_thr`` core.  Torso points inside a sealed subject
+    reach the deep core; isolated clutter pockets (floor,
+    furniture enclosures at enc~0.65-0.8 with no interior core)
+    do not.  Pre-growth/seed-stage analogue of _enc_deep_conn:
+    there are no verified seeds yet at filter time, so deep cores
+    themselves anchor connectivity.  Returns bool (N,) aligned
+    with ``pts`` (all-False on any degenerate input)."""
+    arr = np.asarray(pts, float)
+    out = np.zeros((len(arr),), bool)
+    if enc_map is None or not len(arr):
+        return out
+    enc = np.asarray(enc_map, float)
+    band = enc >= float(exempt_thr)
+    if not band.any() or not (enc >= float(deep_thr)).any():
+        return out
+    _cc, _nc = label(band)
+    _core = np.unique(_cc[enc >= float(deep_thr)])
+    _core = _core[_core > 0]
+    if not _core.size:
+        return out
+    _conn = np.isin(_cc, _core)
+    h, w = enc.shape
+    _xs = np.clip(np.round(arr[:, 0]).astype(int), 0, w - 1)
+    _ys = np.clip(np.round(arr[:, 1]).astype(int), 0, h - 1)
+    return _conn[_ys, _xs]
+
+
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                        belief_mask=None, belief_lab=None, shape=None,
-                       point_enc=None, is_cold=None,
+                       point_enc=None, point_enc_conn=None, is_cold=None,
                        border_modes=None,
                        cfg: Optional[SeedFilterConfig] = None
                        ) -> Tuple[np.ndarray, Dict[str, object]]:
@@ -755,7 +809,16 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             if point_enc is not None and _exempt_thr < 2.0:
                 _pe = np.asarray(point_enc, float).ravel()
                 if _pe.shape == (n,):
-                    _matches = _matches & (_pe < _exempt_thr)
+                    _exempt = _pe >= _exempt_thr
+                    # [Stage B/M7] opt-in: exemption also requires
+                    # connected-interior evidence when supplied.
+                    if bool(getattr(cfg, "border_enc_connected",
+                                    False)) \
+                            and point_enc_conn is not None:
+                        _pcn = np.asarray(point_enc_conn, bool).ravel()
+                        if _pcn.shape == (n,):
+                            _exempt = _exempt & _pcn
+                    _matches = _matches & (~_exempt)
             _top = int(np.argmax([_sh for _ml, _sh in _modes]))
             _top_share = _modes[_top][1]
             _nsurv = max(int(keep.sum()), 1)
@@ -1304,7 +1367,9 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             raise ValueError(
                 f"parallax_corroborated shape {_par_corr.shape} != {shape}")
     # [F4/S7] seed-connected deep-enclosure mask for the waiver:
-    # only pockets connected (through enc>0.85) to the verified
+    # only pockets connected (through enc>=0.85 [Stage B/M5: the
+    # deep threshold is >= 0.85 at every consumer -- contested
+    # band is enc<0.85, deep is its complement]) to the verified
     # seeds count as inside; an unconnected enclosed pocket must
     # not waive the parallax veto at its frontier.
     # [Stage4 deep-exemption] computed whenever the connected
@@ -1314,13 +1379,36 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # enclosed pocket cannot exempt wall crossings into it even
     # on parallax-absent frames.  Consumers gate on their own
     # preconditions (waiver/strip still require _par_eroded).
+    # [Stage B/M4] connectivity is anchored on the KEPT-POINT
+    # CENTRES (seed_info["seed_points"], stamp-clipping always
+    # preserves centres) unioned with the seed mask, instead of
+    # the clipped seed_mask alone: a wall-clipped stamp could
+    # sever the only stamp pixels inside a genuinely connected
+    # deep pocket.  Design decision (pre-growth vs dynamic):
+    # connectivity stays PRE-GROWTH, anchored on verified seed
+    # evidence only.  A dynamic version (extending the connected
+    # set as growth admits pixels) would let the frontier
+    # self-certify: each admission extends the "inside" that
+    # exempts the next crossing.  The cost -- pockets reachable
+    # only through the growth path itself never become exempt --
+    # is the conservative direction, kept deliberately.
     _enc_deep_conn = None
     if bool(getattr(cfg, 'par_waive_connected', False)) \
             and enclosure is not None:
-        _deep = np.asarray(enclosure, float) > 0.85
+        _deep = np.asarray(enclosure, float) >= 0.85
         if _deep.any() and seed_mask.any():
+            _anchor = seed_mask
+            _spts = (seed_info or {}).get("seed_points") \
+                if isinstance(seed_info, dict) else None
+            if _spts:
+                try:
+                    _anchor = seed_mask | seeds_from_points(
+                        [(float(_x), float(_y)) for _x, _y in _spts],
+                        shape, radius=2)
+                except Exception:
+                    _anchor = seed_mask
             _cc_d, _nc_d = label(_deep)
-            _keep_d = np.unique(_cc_d[seed_mask])
+            _keep_d = np.unique(_cc_d[_anchor])
             _keep_d = _keep_d[_keep_d > 0]
             _enc_deep_conn = np.isin(_cc_d, _keep_d) if _keep_d.size \
                 else np.zeros(shape, bool)
@@ -1495,6 +1583,19 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                              else layers.strength, float)
     _shadow = (np.zeros(shape, float) if layers.shadow is None
                else np.asarray(layers.shadow, float))
+    # [Stage D2] opt-in hue veto map (read-only consensus export):
+    # high-chroma hue disagreement on BOTH flanks.  Asymmetric by
+    # design -- agreement is never evidence here (camouflage-safe),
+    # low chroma abstains (fields are 0 there by construction).
+    _hue_veto = None
+    if bool(getattr(cfg, 'hue_wall_override', False)):
+        _hd = getattr(layers, 'hue_disagree', None)
+        _cps = getattr(layers, 'chroma_pair_strength', None)
+        if _hd is not None and _cps is not None:
+            _hue_veto = ((np.asarray(_hd, float)
+                          > float(cfg.shade_dir_du_max))
+                         & (np.asarray(_cps, float)
+                            >= float(cfg.shade_dir_cmin)))
     for _ in range(shape[0] * shape[1]):
         frontier = binary_dilation(region, structure=_kernel_x) & ~region
         if not frontier.any():
@@ -1891,25 +1992,25 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 #: for this arbitration.  Measured cat1 t15: the
                 #: eroded warped-belief mask is EMPTY on coldstart
                 #: frames while par_hard fires inside the closed
-                #: enclosure (11.7% of enc>0.85 vs 4.1% outside;
+                #: enclosure (11.7% of enc>=0.85 vs 4.1% outside;
                 #: 164/508 seed px par_hard) -- nonrigid subject
                 #: motion, not a depth edge -- so the ~eroded term
                 #: vetoed the whole torso frontier (mask 0.0681
                 #: against an enclosure covering 87% unclaimed px;
                 #: parallax ablation alone recovers 0.415, every
                 #: colour/texture gate variant stalls).
-                #: Deep-interior pixels (enc>0.85, past the diffusion
+                #: Deep-interior pixels (enc>=0.85, past the diffusion
                 #: front the dispute witness reads at 0.65) are
                 #: inside by the current frame's own boundary
                 #: evidence: the veto there then requires the
                 #: corroboration map or a colour-step rejection,
                 #: exactly as inside the eroded belief.  Outside
-                #: enc>0.85 the veto is unchanged (replay: cat3
+                #: enc>=0.85 the veto is unchanged (replay: cat3
                 #: mask/capture identical, white t30 capture
                 #: identical; synthetic ridge-seal fixture).
                 _enc_wv = (_enc_deep_conn[ys, xs]
                            if _enc_deep_conn is not None
-                           else (_enc_vals > 0.85))
+                           else (_enc_vals >= 0.85))
                 _par_inside = _par_eroded[ys, xs] | _enc_wv
                 _par_block = par_hard[ys, xs] & (
                     ~_par_inside | _par_corr[ys, xs]
@@ -1949,7 +2050,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             # not raw enc>=0.85: an unconnected enclosed pocket is
             # not interior evidence for THIS figure, so its strong
             # typed walls gate disputed crossings like the
-            # contested band does.  Falls back to enc>0.85 when the
+            # contested band does.  Falls back to enc>=0.85 when the
             # connected mask is unavailable (legacy cfg / no
             # enclosure), bit-identical to the previous term.
             _deep_exempt = (_enc_deep_conn[ys, xs]
@@ -1962,6 +2063,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                        & (_shadow[ys, xs] < 0.5)
                        & (~_deep_exempt))
             ok = ok & ~(_disputed & _wall_f)
+            # [Stage D2] hue veto overrides BOTH the enc>=0.85
+            # deep exemption AND the _enc_deep_conn exemption:
+            # strong hue disagreement across the disputed
+            # crossing means a different material, however enclosed
+            # it looks.  Shadow pixels are exempt (F9: hue stable
+            # under cast shadow, but the shadow map stays the
+            # authority).  Opt-in; bit-identical when off.
+            if _hue_veto is not None:
+                ok = ok & ~(_disputed & _hue_veto[ys, xs]
+                            & (_shadow[ys, xs] < 0.5))
         if not ok.any():
             break
         _dispute_admitted_px += int((ok & _disputed).sum())
@@ -2077,131 +2188,13 @@ def build_figure(image, layers: BoundaryLayers, seeds,
              & (_strength_w >= float(cfg.strength_norm))
              & (_shadow < 0.5)
              & (~region))
-    if _close_r > 0 and region.any():
-        _rys, _rxs = np.nonzero(region)
-        _by0 = max(0, int(_rys.min()) - _close_r)
-        _by1 = min(shape[0], int(_rys.max()) + _close_r + 1)
-        _bx0 = max(0, int(_rxs.min()) - _close_r)
-        _bx1 = min(shape[1], int(_rxs.max()) + _close_r + 1)
-        _crop = region[_by0:_by1, _bx0:_bx1]
-        _closed_crop = binary_closing(
-            _crop, structure=_kernel_x, iterations=_close_r)
-        closed = np.zeros(shape, bool)
-        closed[_by0:_by1, _bx0:_bx1] = _closed_crop
-        closed |= region
-    elif region.any():
-        closed = region.copy()
-    else:
-        closed = region.copy()
-    filled = binary_fill_holes(closed)
-    #: [G5/CF-14] cap hole-fill additions: a sparse grown rim that
-    #: happens to close a large loop must not flood the enclosed
-    #: area into the figure (cat5 pre-cap mask: 1787 filled px vs
-    #: 426 seed px).  Additions are capped at
-    #: max(3x closed_px, 8x seed_px) -- generous for legit donut /
-    #: interior closure (measured thin-ring donut additions
-    #: 2.0x closed pass; probeG5) while rejecting loop-floods.
-    #: Rejection keeps the closed mask and is recorded.
-    _fill_add_px = int((filled & ~closed).sum())
-    _fill_cap_px = max(3 * int(closed.sum()), 8 * int(n_seed))
-    _fill_rejected = bool(_fill_add_px > _fill_cap_px)
-    if _fill_rejected:
-        filled = closed.copy()
-    if _wall.any():
-        # Exterior-connected background in the closed set.  Wall
-        # additions within the closing radius of that background
-        # are an exterior rind/bridge and are removed; wall pixels
-        # sealing an enclosed interior stripe are farther than
-        # that from exterior background and survive hole-fill.
-        _bg_lab, _n_bg = label(~closed)
-        if _n_bg:
-            _border_labels = np.unique(np.concatenate([
-                _bg_lab[0, :], _bg_lab[-1, :],
-                _bg_lab[:, 0], _bg_lab[:, -1]]))
-            _border_labels = _border_labels[_border_labels > 0]
-            if _border_labels.size:
-                _ext_bg = np.isin(_bg_lab, _border_labels)
-                _near_ext = binary_dilation(
-                    _ext_bg, structure=_kernel_x,
-                    iterations=max(1, _close_r))
-                filled &= ~(_wall & _near_ext)
-    _par_stripped_px = 0
-    if par_hard is not None:
-        _filled_pre_par = filled.copy()
-        if _par_eroded is not None:
-            #: [I1b] strip with the SAME inside-definition as growth
-            #: (the _par_inside arbitration above): strong-enclosure
-            #: interior counts as inside, so the strip cannot remove
-            #: fill additions the waiver deliberately admitted
-            #: (measured cat1 t15: 251 truly-removed torso px the
-            #: eroded-only strip took out of `filled` while growth
-            #: had admitted them; synthetic hole-band px likewise).
-            #: Corroborated depth edges still strip everywhere --
-            #: the corroboration term is unchanged.
-            # [Stage1/N1] SAME inside-definition as growth: under
-            # par_waive_connected the waiver reads the seed-connected
-            # deep-enclosure mask, so the strip must too -- an
-            # unconnected deep pocket's ridge must strip here even
-            # though raw enc > 0.85, or closing/fill re-admits what
-            # growth rejected.
-            _par_inside_full = _par_eroded | (
-                _enc_deep_conn if _enc_deep_conn is not None
-                else (enclosure > 0.85))
-            filled = filled & (~(par_hard
-                                 & (~_par_inside_full | _par_corr)))
-        else:
-            filled = filled & (~par_hard)
-        _par_stripped_px = int((_filled_pre_par & ~filled).sum())
-    lab_img, _ = label(filled)
-    keep = np.unique(lab_img[seed_mask])
-    keep = keep[keep > 0]
-    # [p6ext audit] when the par_hard strip removed EVERY seed's
-    # component, `keep` is empty: under a parallax veto nothing may
-    # leak in (the disconnected filled region was previously
-    # unioned wholesale).  With par_hard=None the legacy behaviour
-    # (filled kept whole) is bit-identical.
-    if keep.size:
-        added = np.isin(lab_img, keep) & filled
-    elif par_hard is not None:
-        added = np.zeros(shape, bool)
-    else:
-        added = filled
-    # Union with the grown region: closing may erode border tendrils,
-    # and grown pixels are never removed.  The component restriction
-    # applies to ADDED pixels only, which is what stops a
-    # closing-bridged parallax crossing from becoming a leak.
-    mask = region | added
-    n_filled = int((mask & ~region).sum())
-    if int(mask.sum()) <= n_seed:
-        return _abstain("growth_empty")
-
-    contour = mask & ~binary_erosion(mask)
-    prob_growth = np.clip(gaussian_filter(mask.astype(np.float64),
-                                          float(cfg.soft_sigma),
-                                          mode="nearest"),
-                          0.0, 1.0)
-    # [Build Z7c] border-ownership gain fusion (read-only gain layer;
-    # the binary mask above stays the measured consistency region).
-    # [Build Z7f audit fix] corrected fusion: enclosure [0,1] as
-    # unipolar support, growth [0,1] as the bipolar backbone
-    # (see _fuse_gain); the signed map is not retained.
-    prob = _fuse_gain(enclosure, prob_growth, dord,
-                      tuple(cfg.ownership_weights))
-    barrier = _barrier_weight(layers, cfg, par)
-    contrib: Dict[str, float] = {}
-    cc = np.asarray(layers.cause)[contour]
-    for code, name in ((CAUSE_MULTI, "multi_cue"),
-                       (CAUSE_COLOUR_ONLY, "colour_only"),
-                       (CAUSE_TEXTURE_ONLY, "texture_only"),
-                       (CAUSE_MOTION_ONLY, "motion_only"),
-                       (CAUSE_LUMINANCE_ONLY, "luminance_only")):
-        contrib[f"contour_{name}"] = float(np.mean(cc == code)) \
-            if cc.size else 0.0
-    contrib["barrier_mean_on_contour"] = float(barrier[contour].mean()) \
-        if contour.any() else 0.0
-    if par is not None:
-        contrib["parallax_mean_on_contour"] = float(par[contour].mean()) \
-            if contour.any() else 0.0
-    contrib["interior_colour_dist_median"] = float(np.median(d_glob[mask]))
-    contrib["interior_b_texture_median"] = float(np.median(tex[mask]))
-    contrib["interior_local_std_median"] = float(np.median(lstd[mask]))
+    # [Stage D3] the D2 hue veto joins the completion wall cap
+    # under the SAME opt-in toggle: completion additions on
+    # strong-hue-disagreement px near exterior-connected
+    # background are stripped like typed walls.  Enclosed interior
+    # stripes keep the existing near-exterior protection (they
+    # survive fill), so interior hue texture is never carved.
+    # Seeds path deliberately NOT extended (see
+    # docs/verification/stageD3_measurement.md).
+    if _hue_veto is not None:
+        _wall = _wall | (_hue_veto & (_shadow < 0.5) & (~region))

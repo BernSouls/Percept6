@@ -174,6 +174,11 @@ tests/test_rw_fb_logratio_flags.py
 tests/test_stage1_fixes.py
 tests/test_stage4_fixes.py
 tests/test_stage6_fixes.py
+tests/test_stageB_fixes.py
+tests/test_stageC_fixes.py
+tests/test_stageD2_hueveto.py
+tests/test_stageD3_completion.py
+tests/test_stageE_contracts.py
 tests/test_tracking_identity_commit2.py
 tests/test_upgrade3_tensor_frame_decision.py
 tests/test_wiring_contracts.py

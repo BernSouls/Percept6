@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
+HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -345,8 +345,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 309: `ext:enclosure/interior_field.py:interior_field_for`
 - block 310: `ext:enclosure/interior_field.py:interior_weighted_sample`
 - block 311: `caller:orchestrator/runner.py:18`
-- block 312: `caller:orchestrator/runner.py:183`
-- block 313: `caller:orchestrator/runner.py:545`
+- block 312: `caller:orchestrator/runner.py:202`
+- block 313: `caller:orchestrator/runner.py:564`
 - block 314: `caller:scripts/inspect_channels.py:1`
 - block 315: `caller:scripts/inspect_channels.py:277`
 - block 316: `caller:scripts/make_xray_z8b.py:383`
@@ -383,8 +383,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 347: `caller:contracts/m70_digests.py:1`
 - block 348: `caller:contracts/m70_digests.py:23`
 - block 349: `caller:diagnostics_eval/evaluation.py:424`
-- block 350: `caller:enclosure/interior_field.py:555`
-- block 351: `caller:enclosure/interior_field.py:596`
+- block 350: `caller:enclosure/interior_field.py:560`
+- block 351: `caller:enclosure/interior_field.py:601`
 - block 352: `caller:motion_ego_rigidity/tracking_view.py:4`
 - block 353: `caller:motion_ego_rigidity/tracking_view.py:52`
 - block 354: `caller:motion_ego_rigidity/tracking_view.py:447`

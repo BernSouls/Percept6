@@ -16,16 +16,16 @@
 
 - **YES**: grown mask + prob map.
 - **NO**: grown region excludes a pixel (measured consistency failure).
-- **CAN'T-TELL (explicit abstain)**: `n_seed < min_seed_pixels` → `_abstain("insufficient_seeds")` with zero mask, `ownership=None`, all-zero prob (:1179). Measured live: cat3_t0100 X-ray abstained `insufficient_seeds` — check seeds before debugging growth.
+- **CAN'T-TELL (explicit abstain)**: `n_seed < min_seed_pixels` → `_abstain("insufficient_seeds")` with zero mask, `ownership=None`, all-zero prob (:1242). (Historical z8a example: cat3_t0100 abstained `insufficient_seeds`; in the Stage-7 regenerated sheets it pops provisional — check the current sheet/stats before debugging growth.)
 - ⚠ **Abstain collapses**: the abstain mask is all-False/all-0.0 — identical shape to "grew nothing". Only `abstain_reason` distinguishes. `parallax=None` / `depth_order=None` abstain per-cue (docstring :1156-1163) but growth proceeds — the fused prob then mixes measured and abstained cues; `contributions`/`available` dicts record which.
-- ⚠ **Fusion discipline** (`_fuse_gain` :779, Z7f audit fix): enclosure is UNIPOLAR-positive support only (clipped [0,0.85]×2, never negative); consistency is the bipolar backbone clipped to ±0.95 logit so **no single cue can veto the grown region**; depth_order modulates only where growth>0.05. Exterior plateau now reads ≈0.05, enclosed-but-ungrown ≈0.05, grown interior at enc=0 ≈0.95. The old symmetric log-odds fusion (enc=+7.60 cancelling cons=−7.60 → whole enclosed background at 0.50, "the orange glow") is dead — do not reintroduce.
+- ⚠ **Fusion discipline** (`_fuse_gain` :1033, Z7f audit fix): enclosure is UNIPOLAR-positive support only (clipped [0,0.85]×2, never negative); consistency is the bipolar backbone clipped to ±0.95 logit so **no single cue can veto the grown region**; depth_order modulates only where growth>0.05. Exterior plateau now reads ≈0.05, enclosed-but-ungrown ≈0.05, grown interior at enc=0 ≈0.95. The old symmetric log-odds fusion (enc=+7.60 cancelling cons=−7.60 → whole enclosed background at 0.50, "the orange glow") is dead — do not reintroduce.
 
 ## Input Signals
 
 | Name | Producer | Shape/dtype | Coord frame | Abstain encoding |
 |---|---|---|---|---|
 | `layers` (03 BoundaryLayers) | 03 consensus | dense cause/strength/shadow | image px | per-cue `available` flags |
-| `seeds` bool mask | 09 memory / 12 runner (verified only) | H×W bool | image px | None → TypeError :267; too-few → abstain |
+| `seeds` bool mask | 09 memory / 12 runner (verified only) | H×W bool | image px | None → TypeError :296; too-few → abstain |
 | `parallax`, `depth_order` | 06/10 (optional) | H×W [0,1] / [−1,1] | image px | None = abstain |
 | `enclosure` (optional precomputed) | 04 via runner | H×W [0,1] | image px | None = compute internally |
 
@@ -40,11 +40,11 @@
 ## Formulas, Thresholds & Constants
 
 - Exterior wall cap (Cleanup-4 interaction point): strong un-shadowed MULTI/COLOUR_ONLY/**TEXTURE_ONLY** typed walls masked out of completion additions — `_wall = isin(cause,(MULTI,COLOUR_ONLY,TEXTURE_ONLY)) & strength≥strength_norm & shadow<0.5 & ~region` (TEXTURE_ONLY added Stage 1/N2; the in-loop disputed gate already blocked strong texture crossings); applied after hole-fill within `close_radius` bbox; already-grown pixels never removed by the cap.
-- **Seed-connected "inside" (S7/N1/deep-exemption)**: under `par_waive_connected` (default True, :216) the enc>0.85 parallax waiver, the completion par-hard strip, AND the disputed wall gate's deep-interior exemption all read the seed-connected deep-enclosure mask `_enc_deep_conn` — an unconnected enclosed pocket is not interior evidence for this figure. Legacy cfg (`par_waive_connected=False`) falls back to raw enc>0.85 at every consumer, bit-identical.
-- **Stamp-clip wall evidence (Stage 1/N2)**: `strong_typed_wall(layers, strength_norm)` reads the UNSUPPRESSED `cause_raw`/`strength_raw` (fallback `cause`/`strength`) — identical evidence to build_figure's in-loop wall gate. Runner/eval stamp clipping must use it; thresholds come from `FigureConfig` (`parallax_hard`, `strength_norm`), no duplicated literals.
+- **Seed-connected "inside" (S7/N1/deep-exemption)**: under `par_waive_connected` (default True, :226) the enc>=0.85 parallax waiver (Stage B/M5 unified `>=0.85` at all consumers), the completion par-hard strip, AND the disputed wall gate's deep-interior exemption all read the seed-connected deep-enclosure mask `_enc_deep_conn` (anchored on kept-point seed stamps computed BEFORE growth, :1392 — Stage B/M4; dynamic extension would self-certify) — an unconnected enclosed pocket is not interior evidence for this figure. Legacy cfg (`par_waive_connected=False`) falls back to raw enc>0.85 at every consumer, bit-identical.
+- **Stamp-clip wall evidence (Stage 1/N2)**: `strong_typed_wall(layers, strength_norm=2.0)` reads the UNSUPPRESSED `cause_raw`/`strength_raw` (fallback `cause`/`strength`) at strength >= norm with shadow < 0.5 (Stage A/M2 aligned the helper's shadow term with the gate) — identical evidence to build_figure's in-loop wall gate. Runner/eval stamp clipping must use it; thresholds come from `FigureConfig` (`parallax_hard`, `strength_norm`), no duplicated literals.
 - **Store policy (S2/N4)**: `resolve_store_mask` — empty Lab-gate trim (evidence existed, zero survivors) → store NOTHING (never publish the untrimmed mask); `trim_prototype(persist_lab, cold_median)` trims a first-pop corroborated store against the cold-point median Lab `store()` is about to install.
 - **belief_lab discipline (Stage 3 audit)**: `filter_seed_points` ignores a `belief_lab` handed over with NO belief mask (recorded `info["belief_lab_no_mask_ignored"]`) — no mask = no belief = no Lab gate, mirroring CF-11 empty-mask nullification and `belief_present` (F4/S3).
-- Material consistency uses bilateral local L* std (5×5, Lab σ=20) — NOT B.texture (two-sided difference field walks across material steps; measured leak 0.99) (build_figure material test).
+- Material consistency uses bilateral local L* std (5×5, Lab σ=20; the coherence term uses the same bilateral std at 9×9, :1484) — NOT B.texture (two-sided difference field walks across material steps; measured leak 0.99) (build_figure material test).
 - `_fuse_gain` clips: cons ±0.95 logit, enc [0,0.85]×2, growth gates 0.01 (enclosure) / 0.05 (depth) (:970+).
 - `FigureConfig` (:118+) carries `min_seed_pixels`, `strength_norm`, `close_radius`, `par_waive_connected`, `dispute_*` gates, cause weights `_CAUSE_W`.
 
@@ -52,8 +52,8 @@
 
 | Direction | Peer | Signal | Mode | Provenance field? | 1-round? | Circular risk? |
 |---|---|---|---|---|---|---|
-| TOP-DOWN (in) | 03, 04, 09 | layers, enclosure, seeds | READ-ONLY | `seed_source` enum (`cold_anchors` default :1154) | n/a | none — figure never writes back to seeds/layers |
-| BOTTOM-UP (out) | 07, 09, 12 | mask/prob/ownership | WRITE (pure function of inputs) | `seed_info` dict | n/a | 09 freeze reads mask — one-directional, no loop into growth |
+| TOP-DOWN (in) | 03, 04, 09 | layers, enclosure, seeds | READ-ONLY | `seed_source` enum (`cold_anchors` default :1129) | n/a | none — figure never writes back to seeds/layers |
+| BOTTOM-UP (out) | 07, 09, 12 | mask/prob/ownership | WRITE (pure function of inputs) | `seed_info` dict (incl. par counters :2357) | n/a | 09 freeze reads mask — one-directional, no loop into growth |
 
 ## Known Bugs, Legacy & Compromises
 
@@ -78,4 +78,4 @@ Check:
 6. Enclosure passed in verbatim vs recomputed — same frame?
 7. Growth stalls within 2px of strong edges?
 
-- **Effective intra-folder vetoes** (Step-0 expansion; see CROSS_TALK_MATRIX §4): par_hard frontier veto (:1565), colour∧texture claim intersection with dispute_enc_min=0.65 arbitration (:1422+), energy-gated high-coherence ridge block (in build_figure). Growth stalls near strong edges are usually one of these three, not seed failure.
+- **Effective intra-folder vetoes** (Step-0 expansion; see CROSS_TALK_MATRIX §4): par_hard frontier veto (:2020), colour∧texture claim intersection with dispute_enc_min=0.65 arbitration (:1874), energy-gated high-coherence ridge block (in build_figure) — plus, when opted in, the Stage D2/D3 hue veto (`hue_wall_override`, default OFF) in the disputed gate and completion cap. Growth stalls near strong edges are usually one of these, not seed failure.

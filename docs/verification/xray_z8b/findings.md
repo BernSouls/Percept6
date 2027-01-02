@@ -27,10 +27,15 @@ behavior-identical `border_appearance_modes` helper extraction.
 Per-sheet cat1 (tuning): Z8a-fixed pops are blanket locks DISJOINT
 from the cat (IoU 0.00–0.07 at similar frac). Z8a.1 with the border
 witness applied: t48 0.42, t54 0.31, t56 0.24, t58 0.34; **t53 clean
-abstains** (`insufficient_seeds`: enclosure gate leaves 19
-candidates, witness rejects 15 border-matching, 4 survivors in 3
-clusters -> no dominant cluster) — cat-or-clean-abstain, never
-blanket, per the done criterion. cat5 median is unchanged
+abstains** in that original Z8a.1 build (`insufficient_seeds`:
+enclosure gate leaves 19 candidates, witness rejects 15
+border-matching, 4 survivors in 3 clusters -> no dominant
+cluster) — cat-or-clean-abstain, never blanket, per the done
+criterion. [Stage F drift fix] In the Stage-7 regenerated
+sheets (7a971dd build; see addendum + stats.json) t53 instead
+POPS via provisional (capture 0.313, kept=116, filter reason
+ok): the clean-abstain outcome was build-specific, not a
+stable property of the scene. cat5 median is unchanged
 (0.373 -> 0.364); the mean dip is one frame (t180 lock moves to a
 disjoint region in Z8a.1, 0.35 -> 0.00) — reported, not tuned away.
 
@@ -53,10 +58,13 @@ after the fact. Live motion parallax remains rare by construction:
 the parallel-flow branch now requires a gyro witness (Z8a.1 #1);
 the 3 cat5 frames are FOE-branch (convergent) observability.
 
-par_hard counters (recorded from this build; per-clip totals in
-stats.json): cat1 clip par_hard_px 33642 / frontier vetoes 79436 /
-stripped 1170 over 14 popped frames; cat5 clip 20023 / 190926 /
-1593 over 13. Common-fate emits 0 ordinal edges on all four videos
+par_hard counters (Stage-7 regen build at 7a971dd; per-clip
+totals in stats.json): cat1 clip par_hard_px 3439 / frontier
+vetoes 47919 / stripped 392 over 47 frames with a par report;
+cat5 clip 2675 / 381 / 0 over 13. [Stage F drift fix] The
+pre-regen totals quoted here before (cat1 33642 / 79436 / 1170
+over 14 popped frames; cat5 20023 / 190926 / 1593) described
+the superseded original build and no longer match stats.json. Common-fate emits 0 ordinal edges on all four videos
 at every stage (its weights path is unit-verified; the decoupling
 from `drift_valid` changes no frame outcome here).
 

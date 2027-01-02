@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
+HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
 - `consensus/__init__.py` (0 lines)
-- `consensus/consensus.py` (891 lines)
+- `consensus/consensus.py` (958 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -26,9 +26,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 12: `ext:fixed_features/local_difference.py:POOL_FRAC`
 - block 13: `ext:fixed_features/local_difference.py:SURROUND_FRAC`
 - block 14: `ext:fixed_features/local_difference.py:bank_sigma`
-- block 15: `caller:orchestrator/runner.py:2737`
-- block 16: `caller:orchestrator/runner.py:2809`
-- block 17: `caller:orchestrator/runner.py:2843`
+- block 15: `caller:orchestrator/runner.py:2756`
+- block 16: `caller:orchestrator/runner.py:2828`
+- block 17: `caller:orchestrator/runner.py:2862`
 - block 18: `caller:scripts/inspect_channels.py:1044`
 - block 19: `caller:scripts/inspect_channels.py:1097`
 - block 20: `caller:scripts/eval_figure_iou.py:52`
@@ -40,8 +40,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 26: `caller:enclosure/enclosure.py:188`
 - block 27: `caller:enclosure/enclosure.py:302`
 - block 28: `caller:figure/figure.py:90`
-- block 29: `caller:figure/figure.py:340`
-- block 30: `caller:figure/figure.py:882`
+- block 29: `caller:figure/figure.py:356`
+- block 30: `caller:figure/figure.py:945`
 - block 31: `__PINS__`
 
 ### `consensus/__init__.py:1-0`
@@ -50,7 +50,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `consensus/consensus.py:1-891`
+### `consensus/consensus.py:1-958`
 
 ```python
 """[Build Z7a→Z7b] Dense typed cross-channel boundary layer ``B(x,y)``.
@@ -225,6 +225,9 @@ class ConsensusConfig:
     shadow_offset: int = 3
     shadow_tangents: Tuple[int, ...] = (-4, -2, 0, 2, 4)
     shadow_var_scale: float = 0.025
+    # [Stage D1] Lab chroma magnitude floor for hue-direction
+    # evidence (mirrors figure.py shade_dir_cmin).
+    hue_cmin: float = 5.0
 
 
 @dataclass
@@ -279,6 +282,18 @@ class BoundaryLayers:
     cause_raw: Optional[np.ndarray] = None
     strength_raw: Optional[np.ndarray] = None
     periodic_mask: Optional[np.ndarray] = None
+    # [Stage D1] read-only hue-pair fields (NO gating change):
+    # per-pixel max over horizontal/vertical flank pairs (offset
+    # = texture_offset) of the Lab unit-chroma-direction distance
+    # |du| where BOTH flanks carry chroma >= hue_cmin, and the
+    # paired min-side chroma magnitude.  Zero where either flank
+    # is low-chroma (abstain: white/grey/dark-safe).  Conventions
+    # mirror figure.py's direction witnesses (shade_dir_cmin=5.0,
+    # |du| bounds 0.12 shadow-step / 0.25 drift).  None for
+    # greyscale input.  Raw specialist maps and cause typing are
+    # untouched; consumers may read these for veto evidence.
+    hue_disagree: Optional[np.ndarray] = None
+    chroma_pair_strength: Optional[np.ndarray] = None
 
 
 def _grad_mag(channel: np.ndarray) -> np.ndarray:
@@ -756,6 +771,48 @@ def _shadow_likelihood(lum01: np.ndarray, opp: Optional[np.ndarray],
     return (edge_gate * part1 * part2).astype(np.float32)
 
 
+def _hue_pair_fields(arr: np.ndarray, cfg: ConsensusConfig,
+                     ) -> Tuple[np.ndarray, np.ndarray]:
+    """[Stage D1] (hue_disagree, chroma_pair_strength) from Lab.
+
+    Flank pairs at +-texture_offset along both axes (edge-padded).
+    Per axis: both flanks chroma >= hue_cmin -> du = |u1-u2| on
+    unit Lab chroma directions, strength = min(C1, C2); else both
+    zero (low chroma on either side abstains -- white/grey/dark
+    safe).  Fields are the per-axis maxima.  Read-only export:
+    nothing downstream gates on these yet (Stage D2 candidate).
+    """
+    _lab = _rgb_to_lab(arr)
+    a = gaussian_filter(np.asarray(_lab[1], float), 1.0, mode="nearest")
+    b = gaussian_filter(np.asarray(_lab[2], float), 1.0, mode="nearest")
+    h, w = a.shape
+    cmag = np.hypot(a, b)
+    safe = np.maximum(cmag, 1e-9)
+    ua = np.where(cmag > 1e-9, a / safe, 0.0)
+    ub = np.where(cmag > 1e-9, b / safe, 0.0)
+    cmin = float(cfg.hue_cmin)
+    d = max(1, int(cfg.texture_offset))
+
+    def _pair(c1, c2, ua1, ua2, ub1, ub2):
+        both = (c1 >= cmin) & (c2 >= cmin)
+        du = np.where(both, np.hypot(ua1 - ua2, ub1 - ub2), 0.0)
+        st = np.where(both, np.minimum(c1, c2), 0.0)
+        return du, st
+
+    def _shift(F, dy, dx):
+        return np.pad(F, d, mode="edge")[d + dy:d + dy + h,
+                                        d + dx:d + dx + w]
+
+    du_x, st_x = _pair(_shift(cmag, 0, -d), _shift(cmag, 0, d),
+                       _shift(ua, 0, -d), _shift(ua, 0, d),
+                       _shift(ub, 0, -d), _shift(ub, 0, d))
+    du_y, st_y = _pair(_shift(cmag, -d, 0), _shift(cmag, d, 0),
+                       _shift(ua, -d, 0), _shift(ua, d, 0),
+                       _shift(ub, -d, 0), _shift(ub, d, 0))
+    return (np.maximum(du_x, du_y).astype(np.float32),
+            np.maximum(st_x, st_y).astype(np.float32))
+
+
 def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
                             cfg: Optional[ConsensusConfig] = None
                             ) -> BoundaryLayers:
@@ -908,6 +965,13 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     else:
         cause_raw = strength_raw = periodic_mask = None
 
+    # [Stage D1] read-only hue-pair export (colour frames only;
+    # greyscale carries no hue evidence -> None, abstain).
+    if is_colour:
+        _hue_disagree, _chroma_pair_strength = _hue_pair_fields(arr, cfg)
+    else:
+        _hue_disagree = _chroma_pair_strength = None
+
     return BoundaryLayers(
         cause=cause,
         strength=strength.astype(np.float32),
@@ -922,7 +986,8 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
                    #: identically zero (part1 zeroed on achromatic
                    #: sides -- see _shadow_likelihood): report the
                    #: cue unavailable instead of True.
-                   "shadow": bool(is_colour)},
+                   "shadow": bool(is_colour),
+                   "hue_disagree": bool(is_colour)},
         shadow=shadow,
         luminance_pre=g_lum_pre.astype(np.float32),
         colour_pre=None if g_col_pre is None
@@ -932,6 +997,8 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         strength_raw=None if strength_raw is None
         else strength_raw.astype(np.float32),
         periodic_mask=periodic_mask,
+        hue_disagree=_hue_disagree,
+        chroma_pair_strength=_chroma_pair_strength,
     )
 
 
@@ -1245,7 +1312,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
     return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
 ```
 
-### caller `orchestrator/runner.py:2737-2765` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2756-2784` (references `compute_boundary_layers`)
 
 ```python
             _claimed_t.add(tid3)
@@ -1279,7 +1346,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         return freeze_fg_motion_frac(
 ```
 
-### caller `orchestrator/runner.py:2809-2837` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2828-2856` (references `compute_boundary_layers`)
 
 ```python
         # [Part 4] figure gain unconditional; the RW/FB/log-ratio
@@ -1297,7 +1364,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         import cv2
         from channels_placemap.placemap_v2_precompute import _rgb_to_lab
         from consensus.consensus import compute_boundary_layers
-        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points, strong_typed_wall, trim_prototype
+        from figure.figure import FigureConfig, SeedFilterConfig, TemporalFigurePersistence, _enclosure_map, belief_present, build_figure, clip_seed_stamp, filter_seed_points, lab_gate_trim, rasterize_depth_order, resolve_store_mask, seeds_from_points, trim_prototype
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
@@ -1313,7 +1380,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
             a = np.asarray(a)
 ```
 
-### caller `orchestrator/runner.py:2843-2871` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2862-2890` (references `compute_boundary_layers`)
 
 ```python
             return np.clip(np.round(af), 0, 255).astype(np.uint8)
@@ -1721,16 +1788,13 @@ _CAUSE_W = {
 class FigureConfig:
 ```
 
-### caller `figure/figure.py:340-368` (references `CAUSE_MULTI`)
+### caller `figure/figure.py:356-384` (references `CAUSE_MULTI`)
 
 ```python
-    """Strong typed-wall mask (MULTI | TEXTURE_ONLY at strength >=
-    ``strength_norm``) reading the UNSUPPRESSED typing
-    (``cause_raw`` / ``strength_raw``) when consensus exported it,
-    falling back to ``cause`` / ``strength`` -- the identical
-    evidence build_figure's in-loop wall gate reads.  [Stage1/N2]
-    Stamp-clip callers must use this: the ridge-assigned typing
-    can demote/suppress walls the raw typing carries."""
+    shading, not a surface wall; the in-loop gate has always
+    required ``_shadow < 0.5``).  [Stage1/N2] Stamp-clip callers
+    must use this: the ridge-assigned typing can demote/suppress
+    walls the raw typing carries."""
     _cause = np.asarray(layers.cause_raw
                         if getattr(layers, 'cause_raw', None) is not None
                         else layers.cause)
@@ -1738,9 +1802,12 @@ class FigureConfig:
         layers.strength_raw
         if getattr(layers, 'strength_raw', None) is not None
         else layers.strength, float)
+    _shadow = getattr(layers, 'shadow', None)
+    _shadow_ok = (np.asarray(_shadow, float) < 0.5
+                  if _shadow is not None else True)
     return ((_cause == CAUSE_MULTI)
             | (_cause == CAUSE_TEXTURE_ONLY)) \
-        & (_strength >= float(strength_norm))
+        & (_strength >= float(strength_norm)) & _shadow_ok
 
 
 def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
@@ -1755,7 +1822,7 @@ def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
     if proto_lab is None or lab_img is None:
 ```
 
-### caller `figure/figure.py:882-910` (references `BoundaryLayers`)
+### caller `figure/figure.py:945-973` (references `BoundaryLayers`)
 
 ```python
     if len(kept_idx) < int(cfg.min_kept_points):
@@ -1826,6 +1893,12 @@ def _barrier_weight(layers: BoundaryLayers, cfg: FigureConfig,
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
 - `tests/test_stage1_fixes.py`: `test_n1_par_strip_connected_removes_ridge_px`, `test_n2_completion_wall_includes_texture_only`, `test_n2_strong_typed_wall_reads_raw_typing`, `test_n4_trim_prototype_fallback`, `test_n7_strength_norm_is_parameterised`
 - `tests/test_stage4_fixes.py`: `test_deep_exemption_uses_seed_connected_mask`
+- `tests/test_stageB_fixes.py`: `test_m4_clipped_stamp_pocket_stays_connected_via_centres`, `test_m4_unclipped_connected_control`, `test_m5_deep_threshold_is_gte_085_everywhere`, `test_m7_clutter_candidate_not_border_exempt_when_connected`, `test_m7_connected_interior_points_helper`
+- `tests/test_stageC_fixes.py`: `test_stageC_ds50_cuts_clutter_mass_vs_ds75`, `test_stageC_ds50_default_declared`, `test_stageC_ds_toggle_not_stale_cached`
+- `tests/test_stageD1_huepair.py`: `test_d1_achromatic_step_abstains`, `test_d1_cast_shadow_hue_stable`, `test_d1_gamma_cast_shadow_hue_stable`, `test_d1_greyscale_fields_none`, `test_d1_low_chroma_side_abstains`, `test_d1_material_hue_step_disagrees`
+- `tests/test_stageD2_hueveto.py`: `test_d2_hue_agreement_never_vetoes`, `test_d2_hue_veto_blocks_opposite_hue_region`, `test_d2_low_chroma_abstains`
+- `tests/test_stageD3_completion.py`: `test_d3_enclosed_island_survives_fill_with_hue_on`, `test_d3_f9_textured_shadow_crosses_with_hue_on`
+- `tests/test_stageE_contracts.py`: `test_e1_rank_cost_orders_by_gaussian_nll_not_proximity`, `test_e2_kernel_distance_bounded`, `test_e2_sigma_band_and_logdet_band`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z7a_consensus.py`: `test_consensus_bitwise_deterministic`, `test_eval_script_pins_cv2_single_thread`, `test_flat_frame_is_honest_zero`, `test_greyscale_abstains_on_colour`, `test_interior_reflectance_stripe_preserved_in_B`, `test_isoluminant_colour_only_preserved`, `test_motion_only_observable_and_honest_abstention`, `test_multi_cue_stronger_than_single_cue`, `test_shadow_not_upgraded_at_centreline`, `test_texture_only_at_matched_mean_and_hue`, `test_typed_errors_only`, `test_unscorable_anchor_weak_keyframe_abstains_not_relaxes`, `test_unseen_object_typed_ring_empty_interior`
 - `tests/test_z7b_figure.py`: `test_abstain_band_borderline_and_default_off`, `test_activity_col_isoluminant_centreline`, `test_brown_on_blue_silhouette_typed_at_centreline`, `test_figure_unites_moving_head_still_torso`, `test_flat_empty_honest_abstention_and_typed_errors`, `test_flat_field_all_none_and_motion_abstains`, `test_greyscale_figure_seals_step`, `test_interior_stripe_filled_in_f_preserved_in_b`, `test_parallax_seals_and_abstains_honestly`, `test_place_capture_and_bbox`, `test_same_colour_different_texture_separates`, `test_shadow_centreline_is_luminance_only`

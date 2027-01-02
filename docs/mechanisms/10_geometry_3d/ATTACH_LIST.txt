@@ -42,6 +42,7 @@ tests/test_m70_audit_fixes.py
 tests/test_m70_pack1.py
 tests/test_m70_stress_clutter.py
 tests/test_rw_fb_logratio_flags.py
+tests/test_stageE_contracts.py
 tests/test_wiring_contracts.py
 tests/test_z95_checkpoint2.py
 tests/test_z95_checkpoint3.py

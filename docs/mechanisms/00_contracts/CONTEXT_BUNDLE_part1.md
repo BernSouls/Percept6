@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
+HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
 - `contracts/__init__.py` (0 lines)
-- `contracts/_text.py` (817 lines)
+- `contracts/_text.py` (828 lines)
 - `contracts/concept_graph.py` (269 lines)
 - `contracts/contracts.py` (953 lines)
 - `contracts/digests.py` (27 lines)
@@ -60,74 +60,74 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 26: `ext:fixed_features/recipe.py:ensure_recipe`
 - block 27: `caller:orchestrator/runner.py:1`
 - block 28: `caller:orchestrator/runner.py:20`
-- block 29: `caller:orchestrator/runner.py:77`
+- block 29: `caller:orchestrator/runner.py:96`
 - block 30: `caller:scripts/inspect_channels.py:28`
 - block 31: `caller:scripts/inspect_channels.py:105`
 - block 32: `caller:scripts/inspect_channels.py:154`
 - block 33: `caller:scripts/build_atoms_fit.py:450`
-- block 34: `caller:scripts/make_xray_z8b.py:293`
-- block 35: `caller:scripts/make_xray_z8b.py:337`
-- block 36: `caller:scripts/pc_eval_build_f.py:1`
-- block 37: `caller:scripts/pc_eval_build_f.py:35`
-- block 38: `caller:scripts/pc_eval_build_f.py:163`
-- block 39: `caller:scripts/pc_eval_build_h.py:32`
-- block 40: `caller:scripts/pc_eval_build_h.py:180`
-- block 41: `caller:scripts/pc_eval_build_h.py:219`
-- block 42: `caller:attention_memory/attention_wiring.py:5`
-- block 43: `caller:attention_memory/attention_wiring.py:53`
-- block 44: `caller:attention_memory/attention_wiring.py:98`
-- block 45: `caller:channels_placemap/continuity.py:1`
-- block 46: `caller:channels_placemap/continuity.py:20`
-- block 47: `caller:channels_placemap/continuity.py:237`
-- block 48: `caller:channels_placemap/geometry.py:8`
-- block 49: `caller:channels_placemap/geometry.py:40`
-- block 50: `caller:channels_placemap/placemap.py:1`
-- block 51: `caller:channels_placemap/placemap.py:16`
-- block 52: `caller:channels_placemap/placemap.py:51`
-- block 53: `caller:channels_placemap/placemap_frame.py:3`
-- block 54: `caller:channels_placemap/placemap_frame.py:151`
-- block 55: `caller:channels_placemap/placemap_frame.py:366`
-- block 56: `caller:channels_placemap/placemap_readouts.py:2`
-- block 57: `caller:channels_placemap/placemap_readouts.py:163`
-- block 58: `caller:channels_placemap/placemap_readouts.py:195`
-- block 59: `caller:channels_placemap/placemap_v2_precompute.py:3`
-- block 60: `caller:channels_placemap/placemap_v2_precompute.py:32`
-- block 61: `caller:channels_placemap/placemap_v2_precompute.py:67`
-- block 62: `caller:consensus/consensus.py:263`
-- block 63: `caller:contours_ownership/chain_formation.py:543`
-- block 64: `caller:contours_ownership/chain_formation.py:581`
-- block 65: `caller:contours_ownership/chain_formation.py:612`
-- block 66: `caller:contours_ownership/chain_polylines.py:28`
-- block 67: `caller:contours_ownership/chain_polylines.py:210`
-- block 68: `caller:contours_ownership/chain_polylines.py:529`
-- block 69: `caller:contours_ownership/contour_field.py:8`
-- block 70: `caller:contours_ownership/contour_field.py:39`
-- block 71: `caller:contours_ownership/contour_field.py:68`
-- block 72: `caller:contours_ownership/contour_peak.py:1`
-- block 73: `caller:contours_ownership/contour_peak.py:27`
-- block 74: `caller:contours_ownership/contour_peak.py:57`
-- block 75: `caller:contours_ownership/contour_structure.py:4`
-- block 76: `caller:contours_ownership/contour_structure.py:72`
-- block 77: `caller:contours_ownership/contour_structure.py:119`
-- block 78: `caller:contours_ownership/depth.py:1`
-- block 79: `caller:contours_ownership/depth.py:63`
-- block 80: `caller:contours_ownership/depth.py:94`
-- block 81: `caller:contours_ownership/fragment_ownership.py:55`
-- block 82: `caller:contours_ownership/fragment_ownership.py:87`
-- block 83: `caller:contours_ownership/fragment_ownership.py:144`
-- block 84: `caller:diagnostics_eval/evaluation.py:13`
-- block 85: `caller:diagnostics_eval/evaluation.py:167`
-- block 86: `caller:diagnostics_eval/evaluation.py:213`
-- block 87: `caller:docs/tensor_frame_eval_harness.py:33`
-- block 88: `caller:enclosure/enclosure.py:19`
-- block 89: `caller:enclosure/enclosure.py:133`
-- block 90: `caller:enclosure/interior_field.py:1`
-- block 91: `caller:enclosure/interior_field.py:44`
-- block 92: `caller:enclosure/interior_field.py:131`
-- block 93: `caller:fixed_features/_anchors.py:1`
-- block 94: `caller:fixed_features/_anchors.py:33`
-- block 95: `caller:fixed_features/base.py:1`
-- block 96: `caller:fixed_features/base.py:28`
+- block 34: `caller:scripts/f3_ablate.py:53`
+- block 35: `caller:scripts/make_xray_z8b.py:293`
+- block 36: `caller:scripts/make_xray_z8b.py:337`
+- block 37: `caller:scripts/pc_eval_build_f.py:1`
+- block 38: `caller:scripts/pc_eval_build_f.py:35`
+- block 39: `caller:scripts/pc_eval_build_f.py:163`
+- block 40: `caller:scripts/pc_eval_build_h.py:32`
+- block 41: `caller:scripts/pc_eval_build_h.py:180`
+- block 42: `caller:scripts/pc_eval_build_h.py:219`
+- block 43: `caller:attention_memory/attention_wiring.py:5`
+- block 44: `caller:attention_memory/attention_wiring.py:53`
+- block 45: `caller:attention_memory/attention_wiring.py:98`
+- block 46: `caller:channels_placemap/continuity.py:1`
+- block 47: `caller:channels_placemap/continuity.py:20`
+- block 48: `caller:channels_placemap/continuity.py:237`
+- block 49: `caller:channels_placemap/geometry.py:8`
+- block 50: `caller:channels_placemap/geometry.py:40`
+- block 51: `caller:channels_placemap/placemap.py:1`
+- block 52: `caller:channels_placemap/placemap.py:16`
+- block 53: `caller:channels_placemap/placemap.py:51`
+- block 54: `caller:channels_placemap/placemap_frame.py:3`
+- block 55: `caller:channels_placemap/placemap_frame.py:151`
+- block 56: `caller:channels_placemap/placemap_frame.py:366`
+- block 57: `caller:channels_placemap/placemap_readouts.py:2`
+- block 58: `caller:channels_placemap/placemap_readouts.py:163`
+- block 59: `caller:channels_placemap/placemap_readouts.py:195`
+- block 60: `caller:channels_placemap/placemap_v2_precompute.py:3`
+- block 61: `caller:channels_placemap/placemap_v2_precompute.py:32`
+- block 62: `caller:channels_placemap/placemap_v2_precompute.py:67`
+- block 63: `caller:consensus/consensus.py:278`
+- block 64: `caller:contours_ownership/chain_formation.py:543`
+- block 65: `caller:contours_ownership/chain_formation.py:581`
+- block 66: `caller:contours_ownership/chain_formation.py:612`
+- block 67: `caller:contours_ownership/chain_polylines.py:28`
+- block 68: `caller:contours_ownership/chain_polylines.py:210`
+- block 69: `caller:contours_ownership/chain_polylines.py:529`
+- block 70: `caller:contours_ownership/contour_field.py:8`
+- block 71: `caller:contours_ownership/contour_field.py:39`
+- block 72: `caller:contours_ownership/contour_field.py:68`
+- block 73: `caller:contours_ownership/contour_peak.py:1`
+- block 74: `caller:contours_ownership/contour_peak.py:27`
+- block 75: `caller:contours_ownership/contour_peak.py:57`
+- block 76: `caller:contours_ownership/contour_structure.py:4`
+- block 77: `caller:contours_ownership/contour_structure.py:72`
+- block 78: `caller:contours_ownership/contour_structure.py:119`
+- block 79: `caller:contours_ownership/depth.py:1`
+- block 80: `caller:contours_ownership/depth.py:63`
+- block 81: `caller:contours_ownership/depth.py:94`
+- block 82: `caller:contours_ownership/fragment_ownership.py:55`
+- block 83: `caller:contours_ownership/fragment_ownership.py:87`
+- block 84: `caller:contours_ownership/fragment_ownership.py:144`
+- block 85: `caller:diagnostics_eval/evaluation.py:13`
+- block 86: `caller:diagnostics_eval/evaluation.py:167`
+- block 87: `caller:diagnostics_eval/evaluation.py:213`
+- block 88: `caller:docs/tensor_frame_eval_harness.py:33`
+- block 89: `caller:enclosure/enclosure.py:19`
+- block 90: `caller:enclosure/enclosure.py:133`
+- block 91: `caller:enclosure/interior_field.py:1`
+- block 92: `caller:enclosure/interior_field.py:44`
+- block 93: `caller:enclosure/interior_field.py:136`
+- block 94: `caller:fixed_features/_anchors.py:1`
+- block 95: `caller:fixed_features/_anchors.py:33`
+- block 96: `caller:fixed_features/base.py:1`
 - block 97: `__PINS__`
 
 ### `contracts/__init__.py:1-0`
@@ -136,7 +136,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `contracts/_text.py:1-817`
+### `contracts/_text.py:1-828`
 
 ```python
 """Runtime defaults for perception, graph binding and structural matching."""
@@ -654,6 +654,17 @@ INTERIOR_EDGE_FLOOR_PCT: float = 95.0
 INTERIOR_EDGE_NOISE_K: float = 2.0
 
 INTERIOR_EDGE_SCALE_PCT: float = 90.0
+
+#: [Stage C] interior-field coarse-pooling percentile (was the
+#: getattr fallback 75.0 at the call site, never declared here).
+#: Ablation (stride-1, 13 frames): 50 vs 75 cuts GT-outside
+#: (clutter) enclosure mass on every cat1/cat3/cat5 GT frame
+#: (-507..-723 px-mass) with white maps bit-identical, and cat3
+#: runner confirmation holds popped-only/coverage (t50 +0.058,
+#: t100 -0.028, n=2 -- see docs/verification/stageC_ablation.md).
+#: Stage F full regen is the validation gate; revert here if
+#: popped-only/coverage regress on any clip.
+INTERIOR_DS_PCTILE: float = 50.0
 
 
 COCIRCULAR_MAX_PATH_ANGLE: float = math.pi / 6.0

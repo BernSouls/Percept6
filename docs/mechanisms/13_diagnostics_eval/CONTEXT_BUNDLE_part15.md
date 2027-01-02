@@ -1,3 +1,26 @@
+            if best is not None:
+                _dd, cid, Xc = best
+                # assignment only: canon stays frozen at the split epoch
+                self._track_part[tid] = cid
+                return
+        part = self._parts.setdefault(
+            pid, {"canon": {}, "persist": Persist(n=3),
+                  "baseline": float(self.stage2_baseline)})
+        if not part.get("_baseline_calibrated") and sigma_z is not None:
+            # [Build S] enrollment baseline: freeze the effective
+            # triangulation baseline that makes reference_cov's
+            # depth sigma match the ENROLLMENT depth sensor's
+            # sigma_z (at the tracker-fixed sigma_px convention of
+            # the rigidity test; [Z9.5 CP4] 2.0 -> 1.0 with the
+            # recalibrated sigma floor):  sz = Z^2 sqrt(2) sigma_px
+            # / (f b) == sigma_z  =>  b = Z^2 sqrt(2) * 1 / (f *
+            # sigma_z).  Frozen thereafter -- X_ref uncertainty
+            # must not shrink (or grow) as the camera moves.
+            try:
+                _sz = float(sigma_z)
+                _zz = float(z)
+                _f = (float(self.focal_px) if self.focal_px
+                      else (max(float(self._pm.extent), 1.0)
                             if self._pm is not None else 0.0))
                 if (_sz > 0 and _zz > 0 and _f > 0
                         and np.isfinite([_sz, _zz, _f]).all()):
@@ -882,7 +905,7 @@
             del lst[:-4]
 ```
 
-### `orchestrator/runner.py:180-240` — def `build_tracked_map`
+### `orchestrator/runner.py:199-259` — def `build_tracked_map`
 
 ```python
 def build_tracked_map(prev_graph: Any, image: np.ndarray,

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
+HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -47,8 +47,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 28: `ext:fixed_features/frontend.py:load_view`
 - block 29: `ext:fixed_features/noise_floor.py:measured_floor`
 - block 30: `caller:orchestrator/runner.py:12`
-- block 31: `caller:orchestrator/runner.py:155`
-- block 32: `caller:orchestrator/runner.py:192`
+- block 31: `caller:orchestrator/runner.py:174`
+- block 32: `caller:orchestrator/runner.py:211`
 - block 33: `caller:scripts/inspect_channels.py:1`
 - block 34: `caller:scripts/inspect_channels.py:33`
 - block 35: `caller:scripts/inspect_channels.py:100`
@@ -74,13 +74,13 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 55: `caller:scripts/pc_eval_video.py:532`
 - block 56: `caller:consensus/consensus.py:9`
 - block 57: `caller:consensus/consensus.py:68`
-- block 58: `caller:consensus/consensus.py:715`
+- block 58: `caller:consensus/consensus.py:716`
 - block 59: `caller:diagnostics_eval/evaluation.py:22`
 - block 60: `caller:diagnostics_eval/evaluation.py:425`
 - block 61: `caller:docs/tensor_frame_eval_harness.py:1`
 - block 62: `caller:figure/figure.py:89`
-- block 63: `caller:figure/figure.py:1014`
-- block 64: `caller:figure/figure.py:1087`
+- block 63: `caller:figure/figure.py:1077`
+- block 64: `caller:figure/figure.py:1150`
 - block 65: `caller:learned_atoms/v3_basis.py:1`
 - block 66: `caller:learned_atoms/v3_basis.py:387`
 - block 67: `caller:learned_atoms/v3_basis.py:417`

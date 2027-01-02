@@ -1108,7 +1108,7 @@ CAUSE_MULTI = 5
 CAUSE_TEXTURE_ONLY = 3
 ```
 
-### `consensus/consensus.py:883-891` — def `cause_summary`
+### `consensus/consensus.py:950-958` — def `cause_summary`
 
 ```python
 def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
@@ -1122,7 +1122,7 @@ def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
     return counts
 ```
 
-### `consensus/consensus.py:704-880` — def `compute_boundary_layers`
+### `consensus/consensus.py:761-947` — def `compute_boundary_layers`
 
 ```python
 def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
@@ -1277,6 +1277,13 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     else:
         cause_raw = strength_raw = periodic_mask = None
 
+    # [Stage D1] read-only hue-pair export (colour frames only;
+    # greyscale carries no hue evidence -> None, abstain).
+    if is_colour:
+        _hue_disagree, _chroma_pair_strength = _hue_pair_fields(arr, cfg)
+    else:
+        _hue_disagree = _chroma_pair_strength = None
+
     return BoundaryLayers(
         cause=cause,
         strength=strength.astype(np.float32),
@@ -1291,7 +1298,8 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
                    #: identically zero (part1 zeroed on achromatic
                    #: sides -- see _shadow_likelihood): report the
                    #: cue unavailable instead of True.
-                   "shadow": bool(is_colour)},
+                   "shadow": bool(is_colour),
+                   "hue_disagree": bool(is_colour)},
         shadow=shadow,
         luminance_pre=g_lum_pre.astype(np.float32),
         colour_pre=None if g_col_pre is None
@@ -1301,7 +1309,15 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         strength_raw=None if strength_raw is None
         else strength_raw.astype(np.float32),
         periodic_mask=periodic_mask,
+        hue_disagree=_hue_disagree,
+        chroma_pair_strength=_chroma_pair_strength,
     )
+```
+
+### `contracts/_text.py:526-526` — const `INTERIOR_DS_PCTILE`
+
+```python
+INTERIOR_DS_PCTILE: float = 50.0
 ```
 
 ### `contracts/contracts.py:26-26` — const `CHANNELS`
@@ -1846,7 +1862,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     return interior, signed
 ```
 
-### `figure/figure.py:118-250` — class `FigureConfig`
+### `figure/figure.py:118-260` — class `FigureConfig`
 
 ```python
 class FigureConfig:
@@ -1944,9 +1960,19 @@ class FigureConfig:
     # exempt -- see the F3.4 refinement note in the growth loop);
     # both-pass admissions are never gated.
     dispute_wall_gate: bool = True
-    # [F4/S7] the enc>0.85 parallax waiver fires only inside
+    # hue_wall_override: [Stage D2, opt-in] disputed pixels with
+    # strong hue disagreement (consensus hue_disagree >
+    # shade_dir_du_max=0.25 with chroma_pair_strength >=
+    # shade_dir_cmin=5.0, reusing the shade-direction witnesses)
+    # are vetoed even at enc>=0.85 / inside _enc_deep_conn.  Both-
+    # pass admissions unaffected; shadow pixels exempt.  [Stage
+    # D3] the same veto joins the completion wall cap.
+    # Default False (bit-identical legacy).
+    hue_wall_override: bool = False
+    # [F4/S7] the enc>=0.85 parallax waiver fires only inside
     # enclosure pockets seed-connected to the verified seeds
-    # (legacy False: any enc>0.85 frontier px waives).
+    # (legacy False: any enc>=0.85 frontier px waives).
+    # [Stage B/M5] deep-interior threshold is >= 0.85 everywhere.
     par_waive_connected: bool = True
     step_l_gate: float = 15.0
     shade_l_gate: float = 35.0
@@ -1984,7 +2010,7 @@ class FigureConfig:
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 ```
 
-### `figure/figure.py:424-486` — class `SeedFilterConfig`
+### `figure/figure.py:440-509` — class `SeedFilterConfig`
 
 ```python
 class SeedFilterConfig:
@@ -2050,9 +2076,16 @@ class SeedFilterConfig:
     # torso points must not be vetoed when the subject touches
     # the frame border; >= 2.0 disables the exemption = legacy).
     border_enc_exempt: float = 0.65
+    # [Stage B/M7] opt-in connected exemption: additionally
+    # require the candidate's enc>=border_enc_exempt component to
+    # reach a deep core (enc>=0.85) -- pass point_enc_conn from
+    # connected_interior_points.  Isolated moderately-enclosed
+    # clutter (no interior core) then no longer exempts.  Default
+    # False = legacy raw-threshold exemption, bit-identical.
+    border_enc_connected: bool = False
 ```
 
-### `figure/figure.py:2381-2537` — class `TemporalFigurePersistence`
+### `figure/figure.py:2502-2658` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:
@@ -2214,7 +2247,7 @@ class TemporalFigurePersistence:
         return True
 ```
 
-### `figure/figure.py:489-534` — def `border_appearance_modes`
+### `figure/figure.py:512-557` — def `border_appearance_modes`
 
 ```python
 def border_appearance_modes(lab_img, shape, cfg=None):

@@ -47,6 +47,10 @@ tests/test_stage1_fixes.py
 tests/test_stage2_fixes.py
 tests/test_stage3_fixes.py
 tests/test_stage4_fixes.py
+tests/test_stageA_fixes.py
+tests/test_stageB_fixes.py
+tests/test_stageC_fixes.py
+tests/test_stageE_contracts.py
 tests/test_wiring_contracts.py
 tests/test_z5_fixes.py
 tests/test_z7c_reconcile.py

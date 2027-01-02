@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
+HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
 - `figure/__init__.py` (0 lines)
-- `figure/figure.py` (2617 lines)
+- `figure/figure.py` (2738 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -23,9 +23,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 9: `ext:consensus/consensus.py:CAUSE_MULTI`
 - block 10: `ext:consensus/consensus.py:CAUSE_TEXTURE_ONLY`
 - block 11: `ext:enclosure/enclosure.py:_enclosure_map`
-- block 12: `caller:orchestrator/runner.py:551`
-- block 13: `caller:orchestrator/runner.py:2785`
-- block 14: `caller:orchestrator/runner.py:2849`
+- block 12: `caller:orchestrator/runner.py:78`
+- block 13: `caller:orchestrator/runner.py:570`
+- block 14: `caller:orchestrator/runner.py:2804`
 - block 15: `caller:scripts/inspect_channels.py:1156`
 - block 16: `caller:scripts/inspect_channels.py:1195`
 - block 17: `caller:scripts/inspect_channels.py:1243`
@@ -38,7 +38,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 24: `caller:scripts/f3_ablate.py:1`
 - block 25: `caller:scripts/f3_ablate.py:19`
 - block 26: `caller:scripts/make_traces_z95.py:28`
-- block 27: `caller:scripts/make_traces_z95.py:214`
+- block 27: `caller:scripts/make_traces_z95.py:222`
 - block 28: `caller:scripts/make_xray_z8b.py:296`
 - block 29: `caller:scripts/make_xray_z8b.py:330`
 - block 30: `__PINS__`

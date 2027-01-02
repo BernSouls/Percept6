@@ -1,4 +1,375 @@
-### `figure/figure.py:359-380` — def `lab_gate_trim`
+### `figure/figure.py:591-956` — def `filter_seed_points`
+
+```python
+def filter_seed_points(points, pair_cos=None, point_lab=None, *,
+                       belief_mask=None, belief_lab=None, shape=None,
+                       point_enc=None, point_enc_conn=None, is_cold=None,
+                       border_modes=None,
+                       cfg: Optional[SeedFilterConfig] = None
+                       ) -> Tuple[np.ndarray, Dict[str, object]]:
+    """[Build Z7d] Core-interior filter for verified seed candidates.
+
+    Z7c seeded F directly from ``matched_anchors`` intersected with
+    homography-residual foreground.  The bank web is broad (it covers
+    the whole frame) and camera motion also moves blanket/blinds, so
+    off-object candidates survived both gates and locked F onto
+    background (cat1 t52 top-blanket lock; cat5 t51 blinds).  This
+    filter rejects such candidates in four zero-hardcoded steps
+    (the enclosure gate is what stops a poisoned belief from
+    sustaining itself: points outside every sealed region are
+    rejected before belief appearance is even consulted):
+
+    1. **Memory-match appearance** — ``pair_cos`` (per-candidate
+       median descriptor cosine across COLOUR/SURFACE/BOUNDARY/
+       STRUCTURE against the bank anchor it matched) must clear
+       ``app_cos_min``.  Cross-material proximity accidents (a
+       blanket place paired to a fur bank anchor under drift) score
+       low; same-place matches score high.
+    2. **Enclosure support** — ``point_enc`` (the dense enclosure
+       value at the point, from :func:`_enclosure_map`) must clear
+       ``enc_min``.  A seed is interior evidence for a figure;
+       points the bounded diffusion reaches freely (open
+       background, frame-border strips) carry no such evidence —
+       measured: legitimate kept points >= 0.33, border junk
+       <= 0.12 (cat1/cat5 candidate distributions).
+    3. **Belief appearance** — when a tracked belief exists, the
+       candidate's Lab colour must lie within ``lab_gate`` of the
+       belief prototype (median Lab of the previous accepted F mask,
+       warped to this frame).  Background places that legitimately
+       match their own bank places still fail here: they are not the
+       tracked subject's appearance.  Frame-border-strip candidates
+       are likewise rejected when enough interior survivors remain
+       (the runner's Z5 border-strip rule: camera pans drag edge
+       tracks into coherent border chains that otherwise win
+       cold-start dominance).
+    4. **Spatial coherence / core-interiority** — survivors are
+       clustered by single linkage at ``link_radius``.  With a belief
+       mask, a cluster is core iff at least ``core_frac_min`` of its
+       points fall inside the warped belief.  Without a belief
+       (cold start), the largest cluster must strictly dominate
+       (more than ``dominance_min`` of survivors; a tie abstains).
+       Isolated strays never seed.
+    5. **Cold re-acquisition** [Build Z7g] — ``is_cold`` marks
+       candidates from the runner's fg-verified cold pool (active
+       runner-native foreground identity; temporal self-seeds are
+       never cold).  With a belief mask, temporal clusters must
+       satisfy step 4 strictly, but a cluster that is >=
+       ``cold_reacq_frac`` cold, has >= ``min_cluster_points``
+       points, median ``pair_cos`` >= ``cold_reacq_cos`` and
+       median enclosure >= ``enc_min`` is kept even with zero
+       belief overlap: an articulated part that moved outside the
+       warped previous mask (turning head) re-acquires from
+       memory evidence instead of locking out, while stray
+       low-cosine or majority-temporal drift stays gated out.
+
+    Abstention is first-class: when no coherent verified cluster
+    survives, this returns an empty (0, 2) array plus a reason in
+    ``info`` — callers must propagate the abstention, never fall
+    back to unfiltered seeds.  Pure function of its inputs; the
+    caller owns belief tracking (previous F mask warped by motion)
+    and descriptor scoring (bank vs current snapshot).
+    """
+    cfg = cfg or SeedFilterConfig()
+    pts = np.asarray(points, float)
+    if pts.ndim != 2 or pts.shape[1:] != (2,):
+        raise ValueError(f"points must have shape (n, 2), got {pts.shape}")
+    n = int(pts.shape[0])
+    if is_cold is not None:
+        _ic = np.asarray(is_cold, bool).ravel()
+        if _ic.shape != (n,):
+            raise ValueError(f"is_cold must have shape ({n},), "
+                             f"got {_ic.shape}")
+    else:
+        _ic = None
+    info: Dict[str, object] = {"n_cand": n, "n_app_ok": n, "n_enc_ok": n,
+                               "n_lab_ok": n, "n_border_rejected": 0,
+                               "n_border_app_rejected": 0,
+                               "border_app": "absent",
+                               "seed_points": [],
+                               "n_survivors": n, "n_clusters": 0,
+                               "cluster_sizes": [], "kept": 0,
+                               "n_cluster_kept": 0,
+                               "n_cold_reacquired_clusters": 0,
+                               "n_cold_kept": 0,
+                               # [G5] CF-12 lab-gate bypass count,
+                               # CF-13 equal-top-cluster abstention,
+                               # CF-11 empty-belief nullification.
+                               "n_lab_bypass_cold": 0,
+                               "equal_cluster_abstain": False,
+                               "belief_mask_empty": False,
+                               "belief_lab_no_mask_ignored": False,
+                               "reason": "ok"}
+    if n == 0:
+        info["reason"] = "empty_candidates"
+        return np.zeros((0, 2), float), info
+    #: [G5/CF-11] an EMPTY belief mask is no belief: nullify mask AND
+    #: lab together so the frame takes the cold-start dominance path
+    #: instead of failing every cluster's core test against an empty
+    #: set (and still applying the belief Lab gate).  Non-2D masks are
+    #: left untouched -- the step-4 validation still raises on them.
+    if belief_mask is not None:
+        _bm0 = np.asarray(belief_mask, bool)
+        if _bm0.ndim == 2 and not _bm0.any():
+            belief_mask = None
+            belief_lab = None
+            info["belief_mask_empty"] = True
+    # [Stage3 belief_lab audit] the step-4 Lab gate keys on
+    # belief_lab ALONE, so a lab handed over with NO belief mask
+    # (stale persist prototype after a failed/empty warp -- the
+    # runner contained this caller-side in Part I; eval trace mode
+    # leaked it) gated candidates with no belief at all, contradicting
+    # belief_present()/CF-11 semantics: no mask = no belief = no Lab
+    # gate.  Nullify here (defence in depth at the callee) and record.
+    if belief_mask is None and belief_lab is not None:
+        belief_lab = None
+        info["belief_lab_no_mask_ignored"] = True
+    keep = np.ones(n, bool)
+    if pair_cos is not None:
+        pc = np.asarray(pair_cos, float).ravel()
+        if pc.shape != (n,):
+            raise ValueError(f"pair_cos must have shape ({n},), "
+                             f"got {pc.shape}")
+        keep &= pc >= float(cfg.app_cos_min)
+        info["n_app_ok"] = int(keep.sum())
+        if not keep.any():
+            info["reason"] = "appearance_gate_empty"
+            info["n_enc_ok"] = 0
+            info["n_lab_ok"] = 0
+            info["n_survivors"] = 0
+            return np.zeros((0, 2), float), info
+    if point_enc is not None:
+        # Enclosure support: a seed is interior evidence for a
+        # figure; points the enclosure diffusion reaches freely
+        # (open background, frame-border strips, regions no sealed
+        # contour encloses) are not.  Calibrated gap (cat1/cat5):
+        # legitimate kept points >= 0.33, junk <= 0.12.
+        pe = np.asarray(point_enc, float).ravel()
+        if pe.shape != (n,):
+            raise ValueError(f"point_enc must have shape ({n},), "
+                             f"got {pe.shape}")
+        keep &= pe >= float(cfg.enc_min)
+        info["n_enc_ok"] = int(keep.sum())
+        if not keep.any():
+            info["reason"] = "enclosure_gate_empty"
+            info["n_lab_ok"] = 0
+            info["n_survivors"] = 0
+            return np.zeros((0, 2), float), info
+    if point_lab is not None and belief_lab is not None:
+        pl = np.asarray(point_lab, float)
+        if pl.shape != (n, 3):
+            raise ValueError(f"point_lab must have shape ({n}, 3), "
+                             f"got {pl.shape}")
+        proto = np.asarray(belief_lab, float).ravel()
+        if proto.shape != (3,):
+            raise ValueError(f"belief_lab must have shape (3,), "
+                             f"got {proto.shape}")
+        dist = np.sqrt(((pl - proto[None, :]) ** 2).sum(axis=1))
+        #: [G5/CF-12] strong cold points bypass the belief Lab gate:
+        #: is_cold AND pair_cos >= cold_reacq_cos (step 5's own
+        #: strength bar -- memory-verified foreground identity).
+        #: Without the bypass the pre-clustering gate kills a
+        #: legitimately moved/recoloured part before step-5 cold
+        #: re-acquisition can ever see it.  Weak cold points and
+        #: temporal points stay gated.
+        _bypass = np.zeros(n, bool)
+        if _ic is not None and pair_cos is not None:
+            _bypass = _ic & (pc >= float(cfg.cold_reacq_cos))
+        info["n_lab_bypass_cold"] = int(
+            (_bypass & (dist > float(cfg.lab_gate))).sum())
+        keep &= (dist <= float(cfg.lab_gate)) | _bypass
+        info["n_lab_ok"] = int(keep.sum())
+        if not keep.any():
+            info["reason"] = "belief_lab_gate_empty"
+            info["n_survivors"] = 0
+            return np.zeros((0, 2), float), info
+    info["n_lab_ok"] = int(keep.sum())
+    # [Build Z8a.1 #6] frame-border "not figure" appearance witness:
+    # candidates whose Lab matches a DOMINANT border appearance mode
+    # are background by appearance, wherever they sit.  Small
+    # touches are tolerated (a subject touching the border keeps
+    # its non-matching points -- the mode it contributes is a
+    # minor share and its appearance differs from the background
+    # modes); when rejection would drop survivors below
+    # min_cluster_points the witness falls back to keeping
+    # everyone (a subject whose appearance matches its surround
+    # is never emptied).  Subject-fills-frame guard: one mode
+    # covering >= border_fill_share of the strip AND matching
+    # >= that share of survivors -> abstain (that mode may BE the
+    # subject).  Raw maps are never modified; gates candidates only.
+    if point_lab is not None and border_modes:
+        _pl = np.asarray(point_lab, float)
+        _modes = [(np.asarray(m[0], float).ravel(), float(m[1]))
+                  for m in border_modes
+                  if np.asarray(m[0], float).shape == (3,)]
+        if _pl.shape == (n, 3) and _modes:
+            _gate = float(cfg.border_app_gate)
+            _dists = [np.sqrt(((_pl - _ml[None, :]) ** 2).sum(axis=1))
+                      for _ml, _sh in _modes]
+            _matches = np.zeros(n, bool)
+            for _d in _dists:
+                _matches |= _d <= _gate
+            # [F4] enclosure-deep candidates are exempt from the
+            # appearance rejection: torso points inside strong
+            # enclosure must not be vetoed because the subject
+            # touches the frame border and its colour became a
+            # border mode (cat3 audit: 90/111 candidates rejected
+            # at t15; border-strip chain px sit at enc~0.5 and
+            # stay rejected).  Threshold >= 2.0 = legacy.
+            _exempt_thr = float(getattr(cfg, "border_enc_exempt", 0.65))
+            if point_enc is not None and _exempt_thr < 2.0:
+                _pe = np.asarray(point_enc, float).ravel()
+                if _pe.shape == (n,):
+                    _exempt = _pe >= _exempt_thr
+                    # [Stage B/M7] opt-in: exemption also requires
+                    # connected-interior evidence when supplied.
+                    if bool(getattr(cfg, "border_enc_connected",
+                                    False)) \
+                            and point_enc_conn is not None:
+                        _pcn = np.asarray(point_enc_conn, bool).ravel()
+                        if _pcn.shape == (n,):
+                            _exempt = _exempt & _pcn
+                    _matches = _matches & (~_exempt)
+            _top = int(np.argmax([_sh for _ml, _sh in _modes]))
+            _top_share = _modes[_top][1]
+            _nsurv = max(int(keep.sum()), 1)
+            _top_match_frac = float(
+                (keep & (_dists[_top] <= _gate)).sum()) / _nsurv
+            if (_top_share >= float(cfg.border_fill_share)
+                    and _top_match_frac
+                    >= float(cfg.border_fill_share)):
+                info["border_app"] = "abstained_subject_fills_frame"
+            else:
+                _nonmatch = keep & ~_matches
+                if int(_nonmatch.sum()) >= int(cfg.min_cluster_points):
+                    info["n_border_app_rejected"] = \
+                        int((keep & _matches).sum())
+                    keep = _nonmatch
+                    info["n_lab_ok"] = int(keep.sum())
+                    info["border_app"] = "applied"
+                else:
+                    info["border_app"] = "applied_fallback_kept"
+    if shape is not None:
+        # [Build Z9.5 F8] positional border-strip rejection REMOVED
+        # (was the appearance witness's fallback: it fired even
+        # when border_modes was absent/applied, double-rejecting
+        # border-touching subjects and polluting the CP4 witness
+        # OFF/ON ablation -- OFF must mean NO border rule).  The
+        # measured failure it guarded (cat1 t52 bottom-edge chain
+        # winning cold-start dominance) is covered by the
+        # appearance witness above: chain points sit on border-
+        # strip pixels, so their Lab matches a dominant mode by
+        # construction.  `shape` is retained for signature
+        # compatibility (validated when supplied); the strip
+        # fraction still scopes border_appearance_modes.
+        shp = tuple(int(s) for s in shape)
+        if len(shp) != 2:
+            raise ValueError(f"shape must be (H, W), got {shape}")
+    surv = pts[keep]
+    info["n_survivors"] = int(len(surv))
+    if len(surv) == 0:
+        info["reason"] = "appearance_gate_empty"
+        return np.zeros((0, 2), float), info
+
+    # Single-linkage clustering (union-find; n is a place-web subset,
+    # so the O(n^2) pairwise pass is bounded and deterministic).
+    m = len(surv)
+    parent = list(range(m))
+
+    def _find(a: int) -> int:
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    r2 = float(cfg.link_radius) ** 2
+    d2 = ((surv[:, None, :] - surv[None, :, :]) ** 2).sum(axis=2)
+    ii, jj = np.where(np.triu(d2 <= r2, k=1))
+    for a, b in zip(ii.tolist(), jj.tolist()):
+        ra, rb = _find(a), _find(b)
+        if ra != rb:
+            parent[max(ra, rb)] = min(ra, rb)
+    clusters: Dict[int, list] = {}
+    for idx in range(m):
+        clusters.setdefault(_find(idx), []).append(idx)
+    groups = sorted(clusters.values(), key=lambda g: -len(g))
+    info["n_clusters"] = int(len(groups))
+    info["cluster_sizes"] = [int(len(g)) for g in groups]
+
+    if belief_mask is not None:
+        bm = np.asarray(belief_mask, bool)
+        if bm.ndim != 2:
+            raise ValueError(f"belief_mask must be 2D, got {bm.shape}")
+        bh, bw = bm.shape
+        xs = np.clip(np.round(surv[:, 0]).astype(int), 0, bw - 1)
+        ys = np.clip(np.round(surv[:, 1]).astype(int), 0, bh - 1)
+        inside = bm[ys, xs]
+        # [Build Z7g] survivor-aligned evidence for cold
+        # re-acquisition (step 5): cold flag, real pair cosine and
+        # enclosure of the SURVIVING points only.
+        _cold_surv = _ic[keep] if _ic is not None else None
+        _pc_surv = np.asarray(pair_cos, float).ravel()[keep] \
+            if pair_cos is not None else None
+        _pe_surv = np.asarray(point_enc, float).ravel()[keep] \
+            if point_enc is not None else None
+        kept_idx: list = []
+        for g in groups:
+            if len(g) < int(cfg.min_cluster_points):
+                continue
+            _core_ok = float(inside[g].mean()) \
+                >= float(cfg.core_frac_min)
+            _cold_ok = False
+            if _cold_surv is not None \
+                    and float(_cold_surv[g].mean()) \
+                    >= float(cfg.cold_reacq_frac):
+                if _pc_surv is not None \
+                        and float(np.median(_pc_surv[g])) \
+                        >= float(cfg.cold_reacq_cos) \
+                        and (_pe_surv is None
+                             or float(np.median(_pe_surv[g]))
+                             >= float(cfg.enc_min)):
+                    _cold_ok = True
+            if _core_ok or _cold_ok:
+                kept_idx.extend(g)
+                if _cold_ok and not _core_ok:
+                    info["n_cold_reacquired_clusters"] = \
+                        int(info["n_cold_reacquired_clusters"]) + 1
+        info["n_cluster_kept"] = int(len(kept_idx))
+        if _cold_surv is not None and kept_idx:
+            info["n_cold_kept"] = int(_cold_surv[kept_idx].sum())
+        if not kept_idx:
+            info["reason"] = "no_core_cluster"
+            return np.zeros((0, 2), float), info
+    else:
+        top = groups[0]
+        #: [G5/CF-13] record the tie explicitly: two equal-size top
+        #: clusters abstain by dominance tie (step 4), distinct from
+        #: too-small / insufficient-share abstentions.
+        info["equal_cluster_abstain"] = bool(
+            len(groups) > 1 and len(groups[0]) == len(groups[1]))
+        if len(top) < int(cfg.min_cluster_points) \
+                or len(top) <= float(cfg.dominance_min) * m:
+            info["reason"] = "no_dominant_cluster"
+            return np.zeros((0, 2), float), info
+        kept_idx = list(top)
+        info["n_cluster_kept"] = int(len(kept_idx))
+        if _ic is not None:
+            info["n_cold_kept"] = int(_ic[keep][kept_idx].sum())
+
+    if len(kept_idx) < int(cfg.min_kept_points):
+        info["reason"] = "too_few_after_filter"
+        return np.zeros((0, 2), float), info
+    kept_idx.sort()
+    out = surv[np.asarray(kept_idx, int)]
+    info["kept"] = int(len(out))
+    info["reason"] = "ok"
+    # [Build Z8a.1 #5] actual kept seed points for x-ray sheets
+    # (reporting only; distinct from the uniform place web).
+    info["seed_points"] = [[float(x), float(y)] for x, y in
+                           out.astype(np.float64)]
+    return out.astype(np.float64), info
+```
+
+### `figure/figure.py:375-396` — def `lab_gate_trim`
 
 ```python
 def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
@@ -25,7 +396,7 @@ def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
     return np.isin(cc, keep)
 ```
 
-### `figure/figure.py:2540-2617` — def `rasterize_depth_order`
+### `figure/figure.py:2661-2738` — def `rasterize_depth_order`
 
 ```python
 def rasterize_depth_order(cue, places, shape,
@@ -108,7 +479,7 @@ def rasterize_depth_order(cue, places, shape,
     return np.clip(out, -1.0, 1.0).astype(np.float32)
 ```
 
-### `figure/figure.py:383-394` — def `resolve_store_mask`
+### `figure/figure.py:399-410` — def `resolve_store_mask`
 
 ```python
 def resolve_store_mask(mask: np.ndarray,
@@ -125,7 +496,7 @@ def resolve_store_mask(mask: np.ndarray,
     return t if t.any() else None
 ```
 
-### `figure/figure.py:300-312` — def `seeds_from_points`
+### `figure/figure.py:310-322` — def `seeds_from_points`
 
 ```python
 def seeds_from_points(points: Sequence[Tuple[float, float]],
@@ -143,17 +514,20 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
     return mask
 ```
 
-### `figure/figure.py:339-356` — def `strong_typed_wall`
+### `figure/figure.py:349-372` — def `strong_typed_wall`
 
 ```python
 def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
     """Strong typed-wall mask (MULTI | TEXTURE_ONLY at strength >=
-    ``strength_norm``) reading the UNSUPPRESSED typing
-    (``cause_raw`` / ``strength_raw``) when consensus exported it,
-    falling back to ``cause`` / ``strength`` -- the identical
-    evidence build_figure's in-loop wall gate reads.  [Stage1/N2]
-    Stamp-clip callers must use this: the ridge-assigned typing
-    can demote/suppress walls the raw typing carries."""
+    ``strength_norm``, shadow < 0.5) reading the UNSUPPRESSED
+    typing (``cause_raw`` / ``strength_raw``) when consensus
+    exported it, falling back to ``cause`` / ``strength`` -- the
+    identical evidence build_figure's in-loop wall gate reads,
+    shadow term included ([Stage A/M2]: a cast-shadow edge is
+    shading, not a surface wall; the in-loop gate has always
+    required ``_shadow < 0.5``).  [Stage1/N2] Stamp-clip callers
+    must use this: the ridge-assigned typing can demote/suppress
+    walls the raw typing carries."""
     _cause = np.asarray(layers.cause_raw
                         if getattr(layers, 'cause_raw', None) is not None
                         else layers.cause)
@@ -161,12 +535,15 @@ def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
         layers.strength_raw
         if getattr(layers, 'strength_raw', None) is not None
         else layers.strength, float)
+    _shadow = getattr(layers, 'shadow', None)
+    _shadow_ok = (np.asarray(_shadow, float) < 0.5
+                  if _shadow is not None else True)
     return ((_cause == CAUSE_MULTI)
             | (_cause == CAUSE_TEXTURE_ONLY)) \
-        & (_strength >= float(strength_norm))
+        & (_strength >= float(strength_norm)) & _shadow_ok
 ```
 
-### `figure/figure.py:397-411` — def `trim_prototype`
+### `figure/figure.py:413-427` — def `trim_prototype`
 
 ```python
 def trim_prototype(persist_lab: Optional[np.ndarray],

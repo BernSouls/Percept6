@@ -1,3 +1,131 @@
+    if _close_r > 0 and region.any():
+        _rys, _rxs = np.nonzero(region)
+        _by0 = max(0, int(_rys.min()) - _close_r)
+        _by1 = min(shape[0], int(_rys.max()) + _close_r + 1)
+        _bx0 = max(0, int(_rxs.min()) - _close_r)
+        _bx1 = min(shape[1], int(_rxs.max()) + _close_r + 1)
+        _crop = region[_by0:_by1, _bx0:_bx1]
+        _closed_crop = binary_closing(
+            _crop, structure=_kernel_x, iterations=_close_r)
+        closed = np.zeros(shape, bool)
+        closed[_by0:_by1, _bx0:_bx1] = _closed_crop
+        closed |= region
+    elif region.any():
+        closed = region.copy()
+    else:
+        closed = region.copy()
+    filled = binary_fill_holes(closed)
+    #: [G5/CF-14] cap hole-fill additions: a sparse grown rim that
+    #: happens to close a large loop must not flood the enclosed
+    #: area into the figure (cat5 pre-cap mask: 1787 filled px vs
+    #: 426 seed px).  Additions are capped at
+    #: max(3x closed_px, 8x seed_px) -- generous for legit donut /
+    #: interior closure (measured thin-ring donut additions
+    #: 2.0x closed pass; probeG5) while rejecting loop-floods.
+    #: Rejection keeps the closed mask and is recorded.
+    _fill_add_px = int((filled & ~closed).sum())
+    _fill_cap_px = max(3 * int(closed.sum()), 8 * int(n_seed))
+    _fill_rejected = bool(_fill_add_px > _fill_cap_px)
+    if _fill_rejected:
+        filled = closed.copy()
+    if _wall.any():
+        # Exterior-connected background in the closed set.  Wall
+        # additions within the closing radius of that background
+        # are an exterior rind/bridge and are removed; wall pixels
+        # sealing an enclosed interior stripe are farther than
+        # that from exterior background and survive hole-fill.
+        _bg_lab, _n_bg = label(~closed)
+        if _n_bg:
+            _border_labels = np.unique(np.concatenate([
+                _bg_lab[0, :], _bg_lab[-1, :],
+                _bg_lab[:, 0], _bg_lab[:, -1]]))
+            _border_labels = _border_labels[_border_labels > 0]
+            if _border_labels.size:
+                _ext_bg = np.isin(_bg_lab, _border_labels)
+                _near_ext = binary_dilation(
+                    _ext_bg, structure=_kernel_x,
+                    iterations=max(1, _close_r))
+                filled &= ~(_wall & _near_ext)
+    _par_stripped_px = 0
+    if par_hard is not None:
+        _filled_pre_par = filled.copy()
+        if _par_eroded is not None:
+            #: [I1b] strip with the SAME inside-definition as growth
+            #: (the _par_inside arbitration above): strong-enclosure
+            #: interior counts as inside, so the strip cannot remove
+            #: fill additions the waiver deliberately admitted
+            #: (measured cat1 t15: 251 truly-removed torso px the
+            #: eroded-only strip took out of `filled` while growth
+            #: had admitted them; synthetic hole-band px likewise).
+            #: Corroborated depth edges still strip everywhere --
+            #: the corroboration term is unchanged.
+            # [Stage1/N1] SAME inside-definition as growth: under
+            # par_waive_connected the waiver reads the seed-connected
+            # deep-enclosure mask, so the strip must too -- an
+            # unconnected deep pocket's ridge must strip here even
+            # though raw enc >= 0.85, or closing/fill re-admits what
+            # growth rejected.
+            _par_inside_full = _par_eroded | (
+                _enc_deep_conn if _enc_deep_conn is not None
+                else (enclosure >= 0.85))
+            filled = filled & (~(par_hard
+                                 & (~_par_inside_full | _par_corr)))
+        else:
+            filled = filled & (~par_hard)
+        _par_stripped_px = int((_filled_pre_par & ~filled).sum())
+    lab_img, _ = label(filled)
+    keep = np.unique(lab_img[seed_mask])
+    keep = keep[keep > 0]
+    # [p6ext audit] when the par_hard strip removed EVERY seed's
+    # component, `keep` is empty: under a parallax veto nothing may
+    # leak in (the disconnected filled region was previously
+    # unioned wholesale).  With par_hard=None the legacy behaviour
+    # (filled kept whole) is bit-identical.
+    if keep.size:
+        added = np.isin(lab_img, keep) & filled
+    elif par_hard is not None:
+        added = np.zeros(shape, bool)
+    else:
+        added = filled
+    # Union with the grown region: closing may erode border tendrils,
+    # and grown pixels are never removed.  The component restriction
+    # applies to ADDED pixels only, which is what stops a
+    # closing-bridged parallax crossing from becoming a leak.
+    mask = region | added
+    n_filled = int((mask & ~region).sum())
+    if int(mask.sum()) <= n_seed:
+        return _abstain("growth_empty")
+
+    contour = mask & ~binary_erosion(mask)
+    prob_growth = np.clip(gaussian_filter(mask.astype(np.float64),
+                                          float(cfg.soft_sigma),
+                                          mode="nearest"),
+                          0.0, 1.0)
+    # [Build Z7c] border-ownership gain fusion (read-only gain layer;
+    # the binary mask above stays the measured consistency region).
+    # [Build Z7f audit fix] corrected fusion: enclosure [0,1] as
+    # unipolar support, growth [0,1] as the bipolar backbone
+    # (see _fuse_gain); the signed map is not retained.
+    prob = _fuse_gain(enclosure, prob_growth, dord,
+                      tuple(cfg.ownership_weights))
+    barrier = _barrier_weight(layers, cfg, par)
+    contrib: Dict[str, float] = {}
+    cc = np.asarray(layers.cause)[contour]
+    for code, name in ((CAUSE_MULTI, "multi_cue"),
+                       (CAUSE_COLOUR_ONLY, "colour_only"),
+                       (CAUSE_TEXTURE_ONLY, "texture_only"),
+                       (CAUSE_MOTION_ONLY, "motion_only"),
+                       (CAUSE_LUMINANCE_ONLY, "luminance_only")):
+        contrib[f"contour_{name}"] = float(np.mean(cc == code)) \
+            if cc.size else 0.0
+    contrib["barrier_mean_on_contour"] = float(barrier[contour].mean()) \
+        if contour.any() else 0.0
+    if par is not None:
+        contrib["parallax_mean_on_contour"] = float(par[contour].mean()) \
+            if contour.any() else 0.0
+    contrib["interior_colour_dist_median"] = float(np.median(d_glob[mask]))
+    contrib["interior_b_texture_median"] = float(np.median(tex[mask]))
+    contrib["interior_local_std_median"] = float(np.median(lstd[mask]))
     contrib["filled_hole_pixels"] = float(n_filled)
     contrib["seed_pixels"] = float(n_seed)
     contrib["enclosure_mean_in_mask"] = float(enclosure[mask].mean()) \
@@ -470,7 +598,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     return _lab_from_linear(lin)
 ```
 
-### `consensus/consensus.py:176-226` — class `BoundaryLayers`
+### `consensus/consensus.py:179-241` — class `BoundaryLayers`
 
 ```python
 class BoundaryLayers:
@@ -524,6 +652,18 @@ class BoundaryLayers:
     cause_raw: Optional[np.ndarray] = None
     strength_raw: Optional[np.ndarray] = None
     periodic_mask: Optional[np.ndarray] = None
+    # [Stage D1] read-only hue-pair fields (NO gating change):
+    # per-pixel max over horizontal/vertical flank pairs (offset
+    # = texture_offset) of the Lab unit-chroma-direction distance
+    # |du| where BOTH flanks carry chroma >= hue_cmin, and the
+    # paired min-side chroma magnitude.  Zero where either flank
+    # is low-chroma (abstain: white/grey/dark-safe).  Conventions
+    # mirror figure.py's direction witnesses (shade_dir_cmin=5.0,
+    # |du| bounds 0.12 shadow-step / 0.25 drift).  None for
+    # greyscale input.  Raw specialist maps and cause typing are
+    # untouched; consumers may read these for veto evidence.
+    hue_disagree: Optional[np.ndarray] = None
+    chroma_pair_strength: Optional[np.ndarray] = None
 ```
 
 ### `consensus/consensus.py:89-89` — const `CAUSE_COLOUR_ONLY`
@@ -616,7 +756,41 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     return interior, signed
 ```
 
-### caller `orchestrator/runner.py:551-579` (references `filter_seed_points`)
+### caller `orchestrator/runner.py:78-106` (references `build_figure`)
+
+```python
+                     for k, v in corr.items() if k in by]
+        if not pairs:
+            return by, np.zeros((0, 3)), np.zeros((0, 2))
+        return (by, np.array([a for a, _b in pairs], float),
+                np.array([b for _a, b in pairs], float))
+    except Exception:
+        return None, None, None
+
+
+def _stamp_wall_union(par_map, layers, fig_cfg):
+    """[Stage A/M3] seed-stamp clipping wall = parallax-hard wall
+    UNION strong typed wall.  Previously an if/elif at the call
+    site made them mutually exclusive -- on a
+    parallax-present frame the typed wall never clipped the stamp
+    (and vice versa), although build_figure's growth gates read
+    both evidences independently.  Either evidence absent -> the
+    other alone; both absent -> None (no clipping)."""
+    _swall = None
+    if par_map is not None:
+        _swall = np.asarray(par_map, float) \
+            >= float(fig_cfg.parallax_hard)
+    if layers is not None:
+        from figure.figure import strong_typed_wall as _stw
+        _typed = _stw(layers, float(fig_cfg.strength_norm))
+        _swall = _typed if _swall is None else (_swall | _typed)
+    return _swall
+
+
+# --------------------------------------------------------------- track map
+```
+
+### caller `orchestrator/runner.py:570-598` (references `filter_seed_points`)
 
 ```python
         self._pred2d: Dict[Any, Tuple[float, float]] = {}
@@ -650,7 +824,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
         #:    are never mutated).  The correspondence/memory APIs
 ```
 
-### caller `orchestrator/runner.py:2785-2813` (references `filter_seed_points`)
+### caller `orchestrator/runner.py:2804-2832` (references `filter_seed_points`)
 
 ```python
         if _attn is None:
@@ -682,40 +856,6 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
         # risky secondary solver -- see figure.py notes).
         # [p6ext audit] drop last frame's static_matched witness up
         # front (before every early return): it is re-added below
-```
-
-### caller `orchestrator/runner.py:2849-2877` (references `_fuse_gain`)
-
-```python
-                if np.ndim(prev) == 3 else _to_u8(prev)
-            flow = np.asarray(cv2.calcOpticalFlowFarneback(
-                g0, g1, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
-            flow_bwd = np.asarray(cv2.calcOpticalFlowFarneback(
-                g1, g0, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)  # persist warp + parallax residual (not a sidecar)
-        # [Phase B/Addendum-6] FB consistency: flow_bwd already
-        # computed above for persist/parallax; consensus abstains
-        # motion where the pair does not close (incl. borders).
-        layers = compute_boundary_layers(arr, flow=flow,
-                                         flow_bwd=flow_bwd)
-        # depth order: rasterize the RESOLVED multi-cue DAG when
-        # any cue observed this frame; gain modulation only.
-        # [Build Z8a L2a] previously only the motion_parallax cue
-        # fed the rasterizer, so occlusion/texture orders were
-        # resolved into _ordinal_pairs but never reached _fuse_gain.
-        # Now the fused pairs (_ordinal_pairs + confidences) feed
-        # it directly -- still gain-only (growth>0.05 gate in
-        # _fuse_gain, near != figure), the binary mask untouched.
-        dord = None
-        pm = getattr(self, "_pm", None)
-        cue = None
-        _pairs = tuple(getattr(self, "_ordinal_pairs", ()) or ())
-        if _pairs and pm is not None:
-            _conf = getattr(self, "last_ordinal_conf", {}) or {}
-            _edges = []
-            for _pr in _pairs:
-                _near, _far = str(_pr[0]), str(_pr[1])
-                _cf = float(_conf.get((_near, _far), 0.5))
-                _edges.append(_dorsal.OrdinalEdge(
 ```
 
 ### caller `scripts/inspect_channels.py:1156-1184` (references `build_figure`)
@@ -1103,7 +1243,7 @@ if ABLATE == 'F1':
     R.greedy_place_assignment = _legacy_greedy
 ```
 
-### caller `scripts/make_traces_z95.py:214-231` (references `border_appearance_modes`)
+### caller `scripts/make_traces_z95.py:222-239` (references `border_appearance_modes`)
 
 ```python
           f'crashes={crashes} total={time.time() - t0:.0f}s -> {pkl}',
@@ -1249,6 +1389,12 @@ def render_parallax_strip():
 - `tests/test_stage1_fixes.py`: `test_n1_par_strip_connected_removes_ridge_px`, `test_n2_completion_wall_includes_texture_only`, `test_n2_strong_typed_wall_reads_raw_typing`, `test_n4_trim_prototype_fallback`, `test_n7_strength_norm_is_parameterised`
 - `tests/test_stage3_fixes.py`: `test_belief_lab_with_mask_still_gates`, `test_belief_lab_without_mask_does_not_gate`, `test_n5_provisional_union_uses_unique_fg_count`, `test_n6_f1_probe_gt_uses_source_index`, `test_n6_f1_probe_stride_matches_loader`
 - `tests/test_stage4_fixes.py`: `test_deep_exemption_uses_seed_connected_mask`
+- `tests/test_stageA_fixes.py`: `test_m1_corner_block_valid_only_when_rows_exact`, `test_m1_quiet_frame_floor_parity`, `test_m2_cast_shadow_stamp_survives_clipping`, `test_m2_shadow_edge_is_not_a_typed_wall`, `test_m3_stamp_wall_union_parallax_and_typed`, `test_m6_resolve_store_mask_returns_trim_itself`, `test_stats_metadata_fallback_and_recorded_keys`
+- `tests/test_stageB_fixes.py`: `test_m4_clipped_stamp_pocket_stays_connected_via_centres`, `test_m4_unclipped_connected_control`, `test_m5_deep_threshold_is_gte_085_everywhere`, `test_m7_clutter_candidate_not_border_exempt_when_connected`, `test_m7_connected_interior_points_helper`
+- `tests/test_stageD1_huepair.py`: `test_d1_achromatic_step_abstains`, `test_d1_cast_shadow_hue_stable`, `test_d1_gamma_cast_shadow_hue_stable`, `test_d1_greyscale_fields_none`, `test_d1_low_chroma_side_abstains`, `test_d1_material_hue_step_disagrees`
+- `tests/test_stageD2_hueveto.py`: `test_d2_hue_agreement_never_vetoes`, `test_d2_hue_veto_blocks_opposite_hue_region`, `test_d2_low_chroma_abstains`
+- `tests/test_stageD3_completion.py`: `test_d3_enclosed_island_survives_fill_with_hue_on`, `test_d3_f9_textured_shadow_crosses_with_hue_on`
+- `tests/test_stageE_contracts.py`: `test_e1_rank_cost_orders_by_gaussian_nll_not_proximity`, `test_e2_kernel_distance_bounded`, `test_e2_sigma_band_and_logdet_band`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z7b_figure.py`: `test_abstain_band_borderline_and_default_off`, `test_activity_col_isoluminant_centreline`, `test_brown_on_blue_silhouette_typed_at_centreline`, `test_figure_unites_moving_head_still_torso`, `test_flat_empty_honest_abstention_and_typed_errors`, `test_flat_field_all_none_and_motion_abstains`, `test_greyscale_figure_seals_step`, `test_interior_stripe_filled_in_f_preserved_in_b`, `test_parallax_seals_and_abstains_honestly`, `test_place_capture_and_bbox`, `test_same_colour_different_texture_separates`, `test_shadow_centreline_is_luminance_only`
 - `tests/test_z7c_reconcile.py`: `test_abstain_band_borderline_z7c`, `test_act_col_brown_on_blue_and_isoluminant`, `test_depth_order_near_is_not_figure`, `test_interior_field_dense_act_col_barrier`, `test_moving_head_still_torso_united_stripe_in_f_not_b`, `test_noncat_object_and_empty_scene_abstention`, `test_parallax_unobservable_and_invalid_inputs_abstain`, `test_shadow_hue_change_fails_part1`, `test_shadow_pure_cast_shadow_passes_both_parts`, `test_shadow_specular_highlight_and_flat`, `test_shadow_textured_dark_material_fails_part2`

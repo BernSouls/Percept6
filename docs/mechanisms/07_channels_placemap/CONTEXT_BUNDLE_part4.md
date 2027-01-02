@@ -715,7 +715,7 @@ from motion_ego_rigidity.projectors import Ortho, Pinhole, fit_pose
 from motion_ego_rigidity.rigidity import Persist, reference_cov, rigidity_2d_test, rigidity_test, seam_test, perspective_relief_px
 ```
 
-### caller `orchestrator/runner.py:155-183` (references `PLACE_MIN`)
+### caller `orchestrator/runner.py:174-202` (references `PLACE_MIN`)
 
 ```python
     for ch in CHANNELS:
@@ -749,7 +749,7 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       descriptor_version: str = "v1",  # [Part 3] was "v2"
 ```
 
-### caller `orchestrator/runner.py:192-220` (references `build_place_map`)
+### caller `orchestrator/runner.py:211-239` (references `build_place_map`)
 
 ```python
     """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
@@ -1626,38 +1626,38 @@ CAUSE_NAMES: Dict[int, str] = {
     CAUSE_LUMINANCE_ONLY: "luminance_only",
 ```
 
-### caller `consensus/consensus.py:715-743` (references `_rgb_to_lab`)
+### caller `consensus/consensus.py:716-744` (references `_rgb_to_lab`)
 
 ```python
-    unverifiable at the border ([Phase B/Addendum-6]); when None
-    the consistency check itself abstains (legacy behaviour).
-    """
-    cfg = cfg or ConsensusConfig()
-    arr, is_colour = _validate_image(image)
-    h, w = arr.shape[:2]
-    scales = tuple(int(s) for s in cfg.activity_scales)
-    lum01 = _lum01(arr, is_colour)
-    g_lum, g_lum_pre, g_lum_raw, _periodic_grp = _activity_lum_both(
-        lum01, scales, periodic_strength=float(cfg.periodic_strength),
-        periodic_min_groups=int(cfg.periodic_min_groups))
-    opp = None
-    g_col_pre = None
-    if is_colour:
-        lab_l = np.asarray(_rgb_to_lab(arr)[0], float)
-        opp = opponent_channels(arr, linear_chroma=True)
-        g_col, g_col_pre = _activity_col_both(
-            np.asarray(opp, np.float64), scales)
-    else:
-        # [p6ext audit] greyscale L* is CIE L* [0, 100], exactly as
-        # the colour branch above -- raw [0, 1] grey kept the
-        # texture/edge statistics ~100x too small (the Z7b
-        # greyscale texture CAUSE misclassification).
-        lab_l = np.asarray(
-            _rgb_to_lab(np.repeat(arr[..., None], 3, axis=-1))[0], float)
-        g_col = None
-    # [Build Z7c] physical shadow tag (never alters causes above).
-    shadow = _shadow_likelihood(lum01, opp, g_lum, cfg)
+    return (edge_gate * part1 * part2).astype(np.float32)
 
+
+def _hue_pair_fields(arr: np.ndarray, cfg: ConsensusConfig,
+                     ) -> Tuple[np.ndarray, np.ndarray]:
+    """[Stage D1] (hue_disagree, chroma_pair_strength) from Lab.
+
+    Flank pairs at +-texture_offset along both axes (edge-padded).
+    Per axis: both flanks chroma >= hue_cmin -> du = |u1-u2| on
+    unit Lab chroma directions, strength = min(C1, C2); else both
+    zero (low chroma on either side abstains -- white/grey/dark
+    safe).  Fields are the per-axis maxima.  Read-only export:
+    nothing downstream gates on these yet (Stage D2 candidate).
+    """
+    _lab = _rgb_to_lab(arr)
+    a = gaussian_filter(np.asarray(_lab[1], float), 1.0, mode="nearest")
+    b = gaussian_filter(np.asarray(_lab[2], float), 1.0, mode="nearest")
+    h, w = a.shape
+    cmag = np.hypot(a, b)
+    safe = np.maximum(cmag, 1e-9)
+    ua = np.where(cmag > 1e-9, a / safe, 0.0)
+    ub = np.where(cmag > 1e-9, b / safe, 0.0)
+    cmin = float(cfg.hue_cmin)
+    d = max(1, int(cfg.texture_offset))
+
+    def _pair(c1, c2, ua1, ua2, ub1, ub2):
+        both = (c1 >= cmin) & (c2 >= cmin)
+        du = np.where(both, np.hypot(ua1 - ua2, ub1 - ub2), 0.0)
+        st = np.where(both, np.minimum(c1, c2), 0.0)
 ```
 
 ### caller `diagnostics_eval/evaluation.py:22-50` (references `PLACE_MIN`)
@@ -1796,7 +1796,7 @@ _CAUSE_W = {
 @dataclass(frozen=True)
 ```
 
-### caller `figure/figure.py:1014-1042` (references `_rgb_to_lab`)
+### caller `figure/figure.py:1077-1105` (references `_rgb_to_lab`)
 
 ```python
             0.0)
@@ -1830,7 +1830,7 @@ def _lab_of(image) -> Optional[np.ndarray]:
 def _norm01_lum(a) -> Optional[np.ndarray]:
 ```
 
-### caller `figure/figure.py:1087-1115` (references `_rgb_to_lab`)
+### caller `figure/figure.py:1150-1178` (references `_rgb_to_lab`)
 
 ```python
     computes it internally.

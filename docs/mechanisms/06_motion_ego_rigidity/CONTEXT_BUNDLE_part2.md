@@ -2063,11 +2063,11 @@ from motion_ego_rigidity.tracking_view import tracked_view_input
 
 ```
 
-### caller `orchestrator/runner.py:83-111` (references `Lifecycle`)
+### caller `orchestrator/runner.py:102-130` (references `Lifecycle`)
 
 ```python
-    except Exception:
-        return None, None, None
+        _swall = _typed if _swall is None else (_swall | _typed)
+    return _swall
 
 
 # --------------------------------------------------------------- track map

@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 11_learned_atoms
 
-HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
+HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -10,12 +10,12 @@ HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
 - `learned_atoms/fit_artifacts.py` (666 lines)
 - `learned_atoms/kinds.py` (247 lines)
 - `learned_atoms/linking.py` (272 lines)
-- `learned_atoms/metric.py` (362 lines)
+- `learned_atoms/metric.py` (384 lines)
 - `learned_atoms/model.py` (528 lines)
 - `learned_atoms/parts.py` (220 lines)
 - `learned_atoms/tracks.py` (1050 lines)
 - `learned_atoms/v3_basis.py` (915 lines)
-- `learned_atoms/vocab.py` (740 lines)
+- `learned_atoms/vocab.py` (750 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -1787,7 +1787,7 @@ class LinkStore:
 
 ```
 
-### `learned_atoms/metric.py:1-362`
+### `learned_atoms/metric.py:1-384`
 
 ```python
 """Percept6 Learned Atoms - masked mixture metric (Part 3, spec v11.0).
@@ -2073,6 +2073,28 @@ class MixtureMetric:
             # points still score term 0 (maximally close on this
             # scale).  Train/test curves use the same comparator,
             # so the floor is calibration-consistent.
+            #
+            # [Stage E2 adjudication: comparator contract,
+            # deferred-change, behaviour unchanged] d_atom is the
+            # BOUNDED kernel distance in [0,1) (mean of
+            # 1-exp(-dz2/T) per dim), commensurate with d_raw;
+            # logdet is a mean log-normalizer in nats/dim.  Their
+            # sum is a SCORE, not a metric distance.  For FIT
+            # atoms sigma/g in [0.5, 2.0] (view_spread/g fit clip;
+            # _sigma blends g and clipped view spreads with
+            # weights summing to 1, alpha in [0,1]), so logdet
+            # lies in [-log 2, +log 2] and the floor only clamps
+            # the tight-atom corner.  The floor is PART of the
+            # comparator contract: curves are fit with this exact
+            # comparator.  Replacing the sum with a commensurate
+            # unbounded term changes the comparator and requires
+            # SCHEMA bump (atoms-fit-v4) + full corpus refit --
+            # deferred, never silent-patched (corpus absent at
+            # HEAD; see docs/verification/stageE_adjudication.md).
+            # Known gap: compare-time _sigma does not clip
+            # view_spread/g (assignment clips the member ratio);
+            # hand-built vocabs violating [0.5, 2] can push
+            # logdet outside the band -- the floor bounds harm.
             d_blend = float((1.0 - alpha) * d_raw
                             + alpha * max(d_atom + logdet, 0.0))
         sim_inv_v = FA.sim_inv(float(d_raw), temp)

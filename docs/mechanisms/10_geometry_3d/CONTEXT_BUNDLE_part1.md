@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 10_geometry_3d
 
-HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
+HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -25,7 +25,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 9: `ext:contracts/contracts.py:descriptor_version_for_dims`
 - block 10: `caller:orchestrator/runner.py:9`
 - block 11: `caller:orchestrator/runner.py:49`
-- block 12: `caller:orchestrator/runner.py:514`
+- block 12: `caller:orchestrator/runner.py:533`
 - block 13: `caller:scripts/co3d_eval_adapter.py:5`
 - block 14: `caller:scripts/co3d_eval_adapter.py:47`
 - block 15: `caller:scripts/co3d_eval_adapter.py:129`
@@ -2203,7 +2203,7 @@ def _corr_arrays(cloud, corr, kw):
             pairs = [(by[k], tuple(map(float, v)))
 ```
 
-### caller `orchestrator/runner.py:514-542` (references `VerificationResult`)
+### caller `orchestrator/runner.py:533-561` (references `VerificationResult`)
 
 ```python
         self._persist2d = {}

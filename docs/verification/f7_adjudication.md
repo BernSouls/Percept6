@@ -14,9 +14,13 @@ an exact source-frame GT mask exists. Raw numbers:
 | cat1:t15 | 0.3831 → 0.3350 | — (no GT @src30) | accept |
 | cat1:t26 | 0.4051 → 0.3478 | **0.7960** (Part I live 0.6475) | accept (improved) |
 | cat3:t15 | 0.4383 → 0.3730 | — (no GT @src30) | accept |
-| cat3:t25 | 0.4108 → 0.3275 | **0.5031** vs t0100 (Part I 0.3930) | accept (improved) |
+| cat3:t25 | 0.4108 → 0.3275 | **0.5031** vs t0050 (Part I 0.3930) | accept (improved) |
 | cat5:t15 | 0.0 → 0.0 (`coldstart_flood`) | — | accept (honest abstain) |
 | cat5:t51 | 0.0 (abstain) → 0.4893 pop | None (no GT @src102) | accept-with-flag |
+
+[Stage F drift fix] cat3:t25 GT frame corrected t0100 → t0050:
+`f7_measurements.json` records gt_frame=50 (stride-2 capture
+k25 ↔ source frame 50); t0100 would be capture k50.
 
 ## Per-target notes
 

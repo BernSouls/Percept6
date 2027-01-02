@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: 7a971dd1c94104159316ad0afe36248652619523  (commit date 2027-01-01)
+HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -51,7 +51,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 26: `ext:similarity_scoring/salience.py:CommonFateSocket`
 - block 27: `caller:orchestrator/runner.py:1`
 - block 28: `caller:orchestrator/runner.py:20`
-- block 29: `caller:orchestrator/runner.py:83`
+- block 29: `caller:orchestrator/runner.py:102`
 - block 30: `caller:scripts/inspect_channels.py:170`
 - block 31: `caller:scripts/inspect_memory.py:1`
 - block 32: `caller:scripts/inspect_memory.py:50`

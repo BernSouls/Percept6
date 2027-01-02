@@ -919,7 +919,7 @@ class MultiScaleV3:
 
 ```
 
-### `learned_atoms/vocab.py:1-740`
+### `learned_atoms/vocab.py:1-750`
 
 ```python
 """Percept6 Learned Atoms - hierarchical vocabulary (Part 3, spec v11.0).
@@ -1274,6 +1274,16 @@ def _assign_vec(x: np.ndarray, V: Tuple[int, ...], atoms: Tuple[Atom, ...],
     _lo_m, _hi_m = MEMBER_SPREAD_RATIO
     penalty = np.mean(2.0 * np.log(
         np.clip(M / gV[None, :], _lo_m, _hi_m)), axis=1)
+    # [Stage E1 adjudication: MDL intended, behaviour unchanged]
+    # rank_cost is deliberately NOT pure proximity.  Algebra:
+    # d_mahal + mean(2*log(M/g)) = (2/n)[0.5*sum(dz^2) + sum(log M)]
+    # - (2/n)*sum(log g) -- twice the diagonal-Gaussian NLL up to a
+    # per-query constant (MDL: residual code + precision code).
+    # Proximity alone (d_mahal) favours WIDE atoms (dz shrinks as M
+    # grows); the logdet term is the normalizer that prices that
+    # width.  Gate above reads d_mahal; ranking reads NLL.  Do not
+    # "simplify" to d_mahal alone without revisiting the
+    # complexity-penalised design + rank_cap semantics.
     rank_cost = d_mahal + penalty
     surv = [i for i in range(len(atoms))
             if math.isfinite(float(d_mahal[i])) and d_mahal[i] <= gate]
@@ -2480,38 +2490,4 @@ def _make_negatives(recs: List[dict], rng: np.random.Generator
     """positive index -> negative partner index (deterministic).
 
     Partner: another positive in the same (frame_a, frame_b, radius)
-```
-
-### caller `scripts/build_atoms_fit.py:177-205` (references `extract_forms`)
-
-```python
-                break
-            frame_idx += 1
-            pts = wanted.pop(frame_idx, None)
-            if pts is None:
-                continue
-            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            by_radius: Dict[float, List[Tuple[float, float]]] = {}
-            for (x, y, rad) in pts:
-                by_radius.setdefault(rad, []).append((x, y))
-            for rad, xy_list in by_radius.items():
-                grey, _s, _x, _y, _gm = smoothed_grey_grad(
-                    rgb, rad)
-                pre = _view_precompute(grey, rgb, rad)
-                for (x, y) in xy_list:
-                    forms = V3.extract_forms(pre, (x, y), rad)
-                    key = data.key(frame_idx, x, y, rad)
-
-                    data.endpoints[key] = (forms,)
-    finally:
-        cap.release()
-    missing = sorted(wanted)
-    if missing:
-        raise SystemExit("video %r ended before frames %s"
-                         % (video_path, missing[:5]))
-    if _cache_file:
-        import pickle as _pickle
-        os.makedirs(cache_dir, exist_ok=True)
-        with open(_cache_file, "wb") as _fh:
-            _pickle.dump(data.endpoints, _fh)
 ```

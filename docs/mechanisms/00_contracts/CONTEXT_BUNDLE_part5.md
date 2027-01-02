@@ -1471,17 +1471,17 @@ from motion_ego_rigidity.tracking_view import tracked_view_input
 
 ```
 
-### caller `orchestrator/runner.py:77-105` (references `Place`)
+### caller `orchestrator/runner.py:96-124` (references `Place`)
 
 ```python
-            pairs = [(by[k], tuple(map(float, v)))
-                     for k, v in corr.items() if k in by]
-        if not pairs:
-            return by, np.zeros((0, 3)), np.zeros((0, 2))
-        return (by, np.array([a for a, _b in pairs], float),
-                np.array([b for _a, b in pairs], float))
-    except Exception:
-        return None, None, None
+    if par_map is not None:
+        _swall = np.asarray(par_map, float) \
+            >= float(fig_cfg.parallax_hard)
+    if layers is not None:
+        from figure.figure import strong_typed_wall as _stw
+        _typed = _stw(layers, float(fig_cfg.strength_norm))
+        _swall = _typed if _swall is None else (_swall | _typed)
+    return _swall
 
 
 # --------------------------------------------------------------- track map
@@ -1639,6 +1639,40 @@ def _seal_blend_curve(curve):
     except Exception:
         pass
     merged = dict(curve.provenance or {})
+```
+
+### caller `scripts/f3_ablate.py:53-81` (references `INTERIOR_DS_PCTILE`)
+
+```python
+                setattr(P, k, v)
+    out = {}
+    for t in (15, 30):
+        fr = caps[t].get("figure_region")
+        out[t] = None if fr is None else float(np.asarray(fr["mask"]).mean())
+    print(f"{label:24s} white t15={out[15]} t30={out[30]}", flush=True)
+    return out
+
+
+if __name__ == "__main__":
+    which = sys.argv[1] if len(sys.argv) > 1 else "all"
+    F3LEG = dict(proto_eroded=False, depth_nb_4conn=False,
+                 depth_reset_grounded=False, dispute_border_cap=7.0,
+                 dispute_wall_gate=False)
+    F2OFF = dict(INTERIOR_FLOOR_LOCAL=0.0, INTERIOR_DS_PCTILE=100.0,
+                 INTERIOR_TEXRIDGE_CHROMA=False)
+    variants = {
+        "allnew": ({}, {}),
+        "f3legacy": (F3LEG, {}),
+        "f2off": ({}, F2OFF),
+        "walloff": (dict(dispute_wall_gate=False), {}),
+        "depthoff": (dict(depth_nb_4conn=False,
+                          depth_reset_grounded=False), {}),
+        "protoff": (dict(proto_eroded=False), {}),
+        "border7": (dict(dispute_border_cap=7.0), {}),
+    }
+    if which == "all":
+        for label in ("allnew", "f3legacy", "f2off", "walloff",
+                      "depthoff", "protoff", "border7"):
 ```
 
 ### caller `scripts/make_xray_z8b.py:293-321` (references `Place`)
@@ -2559,7 +2593,7 @@ ORIENT_BINS: int = 8
 #: [AUDIT 3] T/Y/L/Arrow/RegionShape are junction/region structure, not
 ```
 
-### caller `consensus/consensus.py:263-291` (references `DENSE_NORMALISER`)
+### caller `consensus/consensus.py:278-306` (references `DENSE_NORMALISER`)
 
 ```python
     arr = np.asarray(flow, dtype=np.float64)
@@ -2659,38 +2693,4 @@ def _raw_floor(plane: np.ndarray) -> Tuple[float, float, float]:
         # at Eg.max() previously raised the gate for the whole frame.
         # The margin is the lowest-SF kernel support at this scale;
         # percentile is P.CONTOUR_INTERIOR_PERCENTILE; falls back to
-```
-
-### caller `contours_ownership/chain_formation.py:612-640` (references `CONTOUR_INTERIOR_PERCENTILE`)
-
-```python
-        if Eg.ndim == 4 and Eg.size:
-            try:
-                from contours_ownership.contour_field import \
-                    front_end_scale as _fes
-                _fe = float(_fes(int(Eg.shape[-2]), int(Eg.shape[-1])))
-            except (ImportError, AttributeError, TypeError, ValueError):  # [C2/FF-21]
-                _fe = 1.0
-            _sf_min = P.GABOR_SF_MIN / max(_fe, 1e-6)
-            _sigma_min = P.GABOR_SIGMA_X_FRAC / max(_sf_min, 1e-6)
-            _marg = int(max(1, math.ceil(3.0 * _sigma_min)))
-            _marg = min(_marg, max(1, (min(H, W) - 1) // 2))
-            _interior = Eg[:, :, _marg:H - _marg, _marg:W - _marg]
-            if _interior.size:
-                _s_ref = float(np.percentile(
-                    _interior, P.CONTOUR_INTERIOR_PERCENTILE))
-                if _s_ref >= 1e-9:
-                    gmax = _s_ref
-        if gmax > 1e-6:
-            energy_ok = Eg >= P.ENDSTOP_ENERGY_FRAC * gmax
-            energy_ok_flat = energy_ok.reshape(nt * nsf, H, W)
-            mx = np.where(energy_ok, rel_best, -np.inf).max(axis=(0, 1))
-            mxf = ndimage.maximum_filter(mx, size=size)
-            pk = (mx >= mxf) & energy_ok.any(axis=(0, 1))
-        else:
-            pk = np.zeros((H, W), dtype=bool)
-    else:
-        mx = rel_best.max(axis=(0, 1))
-        mxf = ndimage.maximum_filter(mx, size=size)
-        pk = mx >= mxf
 ```

@@ -1,4 +1,4 @@
-### `figure/figure.py:1062-2276` — def `build_figure`
+### `figure/figure.py:1125-2397` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -243,7 +243,9 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             raise ValueError(
                 f"parallax_corroborated shape {_par_corr.shape} != {shape}")
     # [F4/S7] seed-connected deep-enclosure mask for the waiver:
-    # only pockets connected (through enc>0.85) to the verified
+    # only pockets connected (through enc>=0.85 [Stage B/M5: the
+    # deep threshold is >= 0.85 at every consumer -- contested
+    # band is enc<0.85, deep is its complement]) to the verified
     # seeds count as inside; an unconnected enclosed pocket must
     # not waive the parallax veto at its frontier.
     # [Stage4 deep-exemption] computed whenever the connected
@@ -253,13 +255,36 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # enclosed pocket cannot exempt wall crossings into it even
     # on parallax-absent frames.  Consumers gate on their own
     # preconditions (waiver/strip still require _par_eroded).
+    # [Stage B/M4] connectivity is anchored on the KEPT-POINT
+    # CENTRES (seed_info["seed_points"], stamp-clipping always
+    # preserves centres) unioned with the seed mask, instead of
+    # the clipped seed_mask alone: a wall-clipped stamp could
+    # sever the only stamp pixels inside a genuinely connected
+    # deep pocket.  Design decision (pre-growth vs dynamic):
+    # connectivity stays PRE-GROWTH, anchored on verified seed
+    # evidence only.  A dynamic version (extending the connected
+    # set as growth admits pixels) would let the frontier
+    # self-certify: each admission extends the "inside" that
+    # exempts the next crossing.  The cost -- pockets reachable
+    # only through the growth path itself never become exempt --
+    # is the conservative direction, kept deliberately.
     _enc_deep_conn = None
     if bool(getattr(cfg, 'par_waive_connected', False)) \
             and enclosure is not None:
-        _deep = np.asarray(enclosure, float) > 0.85
+        _deep = np.asarray(enclosure, float) >= 0.85
         if _deep.any() and seed_mask.any():
+            _anchor = seed_mask
+            _spts = (seed_info or {}).get("seed_points") \
+                if isinstance(seed_info, dict) else None
+            if _spts:
+                try:
+                    _anchor = seed_mask | seeds_from_points(
+                        [(float(_x), float(_y)) for _x, _y in _spts],
+                        shape, radius=2)
+                except Exception:
+                    _anchor = seed_mask
             _cc_d, _nc_d = label(_deep)
-            _keep_d = np.unique(_cc_d[seed_mask])
+            _keep_d = np.unique(_cc_d[_anchor])
             _keep_d = _keep_d[_keep_d > 0]
             _enc_deep_conn = np.isin(_cc_d, _keep_d) if _keep_d.size \
                 else np.zeros(shape, bool)
@@ -434,6 +459,19 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                              else layers.strength, float)
     _shadow = (np.zeros(shape, float) if layers.shadow is None
                else np.asarray(layers.shadow, float))
+    # [Stage D2] opt-in hue veto map (read-only consensus export):
+    # high-chroma hue disagreement on BOTH flanks.  Asymmetric by
+    # design -- agreement is never evidence here (camouflage-safe),
+    # low chroma abstains (fields are 0 there by construction).
+    _hue_veto = None
+    if bool(getattr(cfg, 'hue_wall_override', False)):
+        _hd = getattr(layers, 'hue_disagree', None)
+        _cps = getattr(layers, 'chroma_pair_strength', None)
+        if _hd is not None and _cps is not None:
+            _hue_veto = ((np.asarray(_hd, float)
+                          > float(cfg.shade_dir_du_max))
+                         & (np.asarray(_cps, float)
+                            >= float(cfg.shade_dir_cmin)))
     for _ in range(shape[0] * shape[1]):
         frontier = binary_dilation(region, structure=_kernel_x) & ~region
         if not frontier.any():
@@ -830,25 +868,25 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 #: for this arbitration.  Measured cat1 t15: the
                 #: eroded warped-belief mask is EMPTY on coldstart
                 #: frames while par_hard fires inside the closed
-                #: enclosure (11.7% of enc>0.85 vs 4.1% outside;
+                #: enclosure (11.7% of enc>=0.85 vs 4.1% outside;
                 #: 164/508 seed px par_hard) -- nonrigid subject
                 #: motion, not a depth edge -- so the ~eroded term
                 #: vetoed the whole torso frontier (mask 0.0681
                 #: against an enclosure covering 87% unclaimed px;
                 #: parallax ablation alone recovers 0.415, every
                 #: colour/texture gate variant stalls).
-                #: Deep-interior pixels (enc>0.85, past the diffusion
+                #: Deep-interior pixels (enc>=0.85, past the diffusion
                 #: front the dispute witness reads at 0.65) are
                 #: inside by the current frame's own boundary
                 #: evidence: the veto there then requires the
                 #: corroboration map or a colour-step rejection,
                 #: exactly as inside the eroded belief.  Outside
-                #: enc>0.85 the veto is unchanged (replay: cat3
+                #: enc>=0.85 the veto is unchanged (replay: cat3
                 #: mask/capture identical, white t30 capture
                 #: identical; synthetic ridge-seal fixture).
                 _enc_wv = (_enc_deep_conn[ys, xs]
                            if _enc_deep_conn is not None
-                           else (_enc_vals > 0.85))
+                           else (_enc_vals >= 0.85))
                 _par_inside = _par_eroded[ys, xs] | _enc_wv
                 _par_block = par_hard[ys, xs] & (
                     ~_par_inside | _par_corr[ys, xs]
@@ -888,7 +926,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             # not raw enc>=0.85: an unconnected enclosed pocket is
             # not interior evidence for THIS figure, so its strong
             # typed walls gate disputed crossings like the
-            # contested band does.  Falls back to enc>0.85 when the
+            # contested band does.  Falls back to enc>=0.85 when the
             # connected mask is unavailable (legacy cfg / no
             # enclosure), bit-identical to the previous term.
             _deep_exempt = (_enc_deep_conn[ys, xs]
@@ -901,6 +939,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                        & (_shadow[ys, xs] < 0.5)
                        & (~_deep_exempt))
             ok = ok & ~(_disputed & _wall_f)
+            # [Stage D2] hue veto overrides BOTH the enc>=0.85
+            # deep exemption AND the _enc_deep_conn exemption:
+            # strong hue disagreement across the disputed
+            # crossing means a different material, however enclosed
+            # it looks.  Shadow pixels are exempt (F9: hue stable
+            # under cast shadow, but the shadow map stays the
+            # authority).  Opt-in; bit-identical when off.
+            if _hue_veto is not None:
+                ok = ok & ~(_disputed & _hue_veto[ys, xs]
+                            & (_shadow[ys, xs] < 0.5))
         if not ok.any():
             break
         _dispute_admitted_px += int((ok & _disputed).sum())
@@ -1016,6 +1064,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
              & (_strength_w >= float(cfg.strength_norm))
              & (_shadow < 0.5)
              & (~region))
+    # [Stage D3] the D2 hue veto joins the completion wall cap
+    # under the SAME opt-in toggle: completion additions on
+    # strong-hue-disagreement px near exterior-connected
+    # background are stripped like typed walls.  Enclosed interior
+    # stripes keep the existing near-exterior protection (they
+    # survive fill), so interior hue texture is never carved.
+    # Seeds path deliberately NOT extended (see
+    # docs/verification/stageD3_measurement.md).
+    if _hue_veto is not None:
+        _wall = _wall | (_hue_veto & (_shadow < 0.5) & (~region))
     if _close_r > 0 and region.any():
         _rys, _rxs = np.nonzero(region)
         _by0 = max(0, int(_rys.min()) - _close_r)
@@ -1081,11 +1139,11 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             # par_waive_connected the waiver reads the seed-connected
             # deep-enclosure mask, so the strip must too -- an
             # unconnected deep pocket's ridge must strip here even
-            # though raw enc > 0.85, or closing/fill re-admits what
+            # though raw enc >= 0.85, or closing/fill re-admits what
             # growth rejected.
             _par_inside_full = _par_eroded | (
                 _enc_deep_conn if _enc_deep_conn is not None
-                else (enclosure > 0.85))
+                else (enclosure >= 0.85))
             filled = filled & (~(par_hard
                                  & (~_par_inside_full | _par_corr)))
         else:
@@ -1218,7 +1276,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `figure/figure.py:315-336` — def `clip_seed_stamp`
+### `figure/figure.py:325-346` — def `clip_seed_stamp`
 
 ```python
 def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
@@ -1245,12 +1303,12 @@ def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
     return out
 ```
 
-### `figure/figure.py:537-893` — def `filter_seed_points`
+### `figure/figure.py:591-956` — def `filter_seed_points`
 
 ```python
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                        belief_mask=None, belief_lab=None, shape=None,
-                       point_enc=None, is_cold=None,
+                       point_enc=None, point_enc_conn=None, is_cold=None,
                        border_modes=None,
                        cfg: Optional[SeedFilterConfig] = None
                        ) -> Tuple[np.ndarray, Dict[str, object]]:
@@ -1466,7 +1524,16 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             if point_enc is not None and _exempt_thr < 2.0:
                 _pe = np.asarray(point_enc, float).ravel()
                 if _pe.shape == (n,):
-                    _matches = _matches & (_pe < _exempt_thr)
+                    _exempt = _pe >= _exempt_thr
+                    # [Stage B/M7] opt-in: exemption also requires
+                    # connected-interior evidence when supplied.
+                    if bool(getattr(cfg, "border_enc_connected",
+                                    False)) \
+                            and point_enc_conn is not None:
+                        _pcn = np.asarray(point_enc_conn, bool).ravel()
+                        if _pcn.shape == (n,):
+                            _exempt = _exempt & _pcn
+                    _matches = _matches & (~_exempt)
             _top = int(np.argmax([_sh for _ml, _sh in _modes]))
             _top_share = _modes[_top][1]
             _nsurv = max(int(keep.sum()), 1)
@@ -1607,7 +1674,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     return out.astype(np.float64), info
 ```
 
-### `figure/figure.py:359-380` — def `lab_gate_trim`
+### `figure/figure.py:375-396` — def `lab_gate_trim`
 
 ```python
 def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
@@ -1634,7 +1701,7 @@ def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
     return np.isin(cc, keep)
 ```
 
-### `figure/figure.py:2293-2299` — def `mask_bbox`
+### `figure/figure.py:2414-2420` — def `mask_bbox`
 
 ```python
 def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
@@ -1646,7 +1713,7 @@ def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
     return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
 ```
 
-### `figure/figure.py:2279-2290` — def `place_capture_rate`
+### `figure/figure.py:2400-2411` — def `place_capture_rate`
 
 ```python
 def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
@@ -1663,7 +1730,7 @@ def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
     return float(np.mean(m[ys, xs]))
 ```
 
-### `figure/figure.py:2540-2617` — def `rasterize_depth_order`
+### `figure/figure.py:2661-2738` — def `rasterize_depth_order`
 
 ```python
 def rasterize_depth_order(cue, places, shape,
@@ -1746,7 +1813,7 @@ def rasterize_depth_order(cue, places, shape,
     return np.clip(out, -1.0, 1.0).astype(np.float32)
 ```
 
-### `figure/figure.py:383-394` — def `resolve_store_mask`
+### `figure/figure.py:399-410` — def `resolve_store_mask`
 
 ```python
 def resolve_store_mask(mask: np.ndarray,
@@ -1763,7 +1830,7 @@ def resolve_store_mask(mask: np.ndarray,
     return t if t.any() else None
 ```
 
-### `figure/figure.py:300-312` — def `seeds_from_points`
+### `figure/figure.py:310-322` — def `seeds_from_points`
 
 ```python
 def seeds_from_points(points: Sequence[Tuple[float, float]],
@@ -1781,17 +1848,20 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
     return mask
 ```
 
-### `figure/figure.py:339-356` — def `strong_typed_wall`
+### `figure/figure.py:349-372` — def `strong_typed_wall`
 
 ```python
 def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
     """Strong typed-wall mask (MULTI | TEXTURE_ONLY at strength >=
-    ``strength_norm``) reading the UNSUPPRESSED typing
-    (``cause_raw`` / ``strength_raw``) when consensus exported it,
-    falling back to ``cause`` / ``strength`` -- the identical
-    evidence build_figure's in-loop wall gate reads.  [Stage1/N2]
-    Stamp-clip callers must use this: the ridge-assigned typing
-    can demote/suppress walls the raw typing carries."""
+    ``strength_norm``, shadow < 0.5) reading the UNSUPPRESSED
+    typing (``cause_raw`` / ``strength_raw``) when consensus
+    exported it, falling back to ``cause`` / ``strength`` -- the
+    identical evidence build_figure's in-loop wall gate reads,
+    shadow term included ([Stage A/M2]: a cast-shadow edge is
+    shading, not a surface wall; the in-loop gate has always
+    required ``_shadow < 0.5``).  [Stage1/N2] Stamp-clip callers
+    must use this: the ridge-assigned typing can demote/suppress
+    walls the raw typing carries."""
     _cause = np.asarray(layers.cause_raw
                         if getattr(layers, 'cause_raw', None) is not None
                         else layers.cause)
@@ -1799,9 +1869,12 @@ def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
         layers.strength_raw
         if getattr(layers, 'strength_raw', None) is not None
         else layers.strength, float)
+    _shadow = getattr(layers, 'shadow', None)
+    _shadow_ok = (np.asarray(_shadow, float) < 0.5
+                  if _shadow is not None else True)
     return ((_cause == CAUSE_MULTI)
             | (_cause == CAUSE_TEXTURE_ONLY)) \
-        & (_strength >= float(strength_norm))
+        & (_strength >= float(strength_norm)) & _shadow_ok
 ```
 
 ### `fixed_features/filters.py:262-299` — def `linear_grey`
@@ -2176,63 +2249,4 @@ def normalize_scale(table: CameraTable, *, pin_depths=None
             out.append(replace(p, centre=tuple(
                 float(x) / scale for x in p.centre)))
     return CameraTable(out), scale
-```
-
-### `motion_ego_rigidity/accumulate.py:4-57` — class `Evidence`
-
-```python
-class Evidence:
-    """score(part_id, {track_id: quality}) -> {object_id: llr or None}.
-    Your scorer applies model_prior and condition_confidence, once."""
-
-    def __init__(self, score):
-        self.score, self.log = score, []
-        # [Build W] finalized segments archived by _reinit: entries
-        # already scored into a dead segment stay countable in
-        # totals() forever (they were real observations), while the
-        # live log restarts clean with the new segment.  Entries are
-        # MOVED (never copied), so archive + log always partition
-        # the full history -- no double-counting across reinit.
-        self.archive = []
-
-    def __call__(self, part_id, bin_key, info, place_map=None):
-        # [Build V] place_map is forwarded only when explicitly
-        # supplied (split-keyframe replay scoring a masked per-child
-        # map); legacy 2-arg scorers and callers are untouched.
-        _kw = {} if place_map is None else {"place_map": place_map}
-        for obj, llr in self.score(part_id, info, **_kw).items():
-            if llr is not None and np.isfinite(llr):
-                self.log.append((part_id, bin_key, obj, float(llr)))
-
-    @property
-    def n_total(self):
-        """Entries across archived segments + the live segment."""
-        return len(self.archive) + len(self.log)
-
-    def totals(self):
-        out = {}
-        for _, _, obj, llr in self.archive + self.log:
-            out[obj] = out.get(obj, 0.0) + llr
-        return out
-
-    def archive_segment(self):
-        """Finalize the live segment across a tracking reinit
-        [Build W]: move (not copy) log entries into the archive so
-        totals() keeps them while the new segment starts empty.
-        Archived entries are immutable from here on -- drop_part
-        prunes only the live log, so recycled part ids after a
-        reinit can never delete or double-count a dead segment's
-        evidence."""
-        if self.log:
-            self.archive.extend(self.log)
-            self.log = []
-
-    def drop_part(self, part_id):          # before re-slicing after a split
-        # Live segment only: archived (finalized) entries belong to
-        # dead segments and must survive part-id recycling [Build W].
-        self.log = [e for e in self.log if e[0] != part_id]
-
-    def reset(self):
-        self.log.clear()
-        self.archive.clear()
 ```

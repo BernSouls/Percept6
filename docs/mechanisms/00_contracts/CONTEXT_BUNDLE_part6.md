@@ -1,3 +1,37 @@
+### caller `contours_ownership/chain_formation.py:612-640` (references `CONTOUR_INTERIOR_PERCENTILE`)
+
+```python
+        if Eg.ndim == 4 and Eg.size:
+            try:
+                from contours_ownership.contour_field import \
+                    front_end_scale as _fes
+                _fe = float(_fes(int(Eg.shape[-2]), int(Eg.shape[-1])))
+            except (ImportError, AttributeError, TypeError, ValueError):  # [C2/FF-21]
+                _fe = 1.0
+            _sf_min = P.GABOR_SF_MIN / max(_fe, 1e-6)
+            _sigma_min = P.GABOR_SIGMA_X_FRAC / max(_sf_min, 1e-6)
+            _marg = int(max(1, math.ceil(3.0 * _sigma_min)))
+            _marg = min(_marg, max(1, (min(H, W) - 1) // 2))
+            _interior = Eg[:, :, _marg:H - _marg, _marg:W - _marg]
+            if _interior.size:
+                _s_ref = float(np.percentile(
+                    _interior, P.CONTOUR_INTERIOR_PERCENTILE))
+                if _s_ref >= 1e-9:
+                    gmax = _s_ref
+        if gmax > 1e-6:
+            energy_ok = Eg >= P.ENDSTOP_ENERGY_FRAC * gmax
+            energy_ok_flat = energy_ok.reshape(nt * nsf, H, W)
+            mx = np.where(energy_ok, rel_best, -np.inf).max(axis=(0, 1))
+            mxf = ndimage.maximum_filter(mx, size=size)
+            pk = (mx >= mxf) & energy_ok.any(axis=(0, 1))
+        else:
+            pk = np.zeros((H, W), dtype=bool)
+    else:
+        mx = rel_best.max(axis=(0, 1))
+        mxf = ndimage.maximum_filter(mx, size=size)
+        pk = mx >= mxf
+```
+
 ### caller `contours_ownership/chain_polylines.py:28-56` (references `CHAIN_MIN_POLYLINE`)
 
 ```python
@@ -872,7 +906,7 @@ def interior_fingerprint() -> str:
              #: identity: a cached field built without them must never be served under them.
 ```
 
-### caller `enclosure/interior_field.py:131-159` (references `INTERIOR_EDGE_NOISE_K`)
+### caller `enclosure/interior_field.py:136-164` (references `INTERIOR_EDGE_NOISE_K`)
 
 ```python
     floor_b = np.maximum(med + k * 1.4826 * mad, abs_min)
@@ -996,40 +1030,6 @@ from scipy.ndimage import gaussian_filter
 
 
 EPSILON = P.EPSILON
-```
-
-### caller `fixed_features/base.py:28-56` (references `serialize_int`)
-
-```python
-    "Texture",
-    "Position",
-    "Onset",
-    "Orientation",
-    "Polarity",
-    "OrientationPol",
-)
-
-# [Fix 1 â€” V1 field tiling]
-# The 64-default is a global emission cap with no neural analog. V1
-# populations tile the visual field densely; selection is by local
-# content, not by a fixed population budget. At GRID_N=32 (1024 regions)
-# the 64-cap silently windowed 94% of the field to the byte-order-first
-# 64 anchors (all presence-EMA responses tied â†’ `_emit`'s top-K
-# tie-break fell through to `serialize_tuple([serialize_int(N),
-# serialize_value(a)])`, a fixed image-independent subset).
-#
-# Caps are raised to cover a 64x64 region grid (4096) with headroom for
-# every field-tiling V1 lens. `_emit` already reads
-# `_LENS_DETECTION_CAPS.get(lens_name, _DEFAULT_LENS_DETECTION_CAP)`
-# (lenses.py, _emit), so adding entries here is the entire change.
-#
-# Self-audit: Position, Motion, Boundary, and Orientation are the same
-# class of field-tiling channel. Position feeds DEGREE/TOPOLOGY/CONTACT;
-# Motion feeds CO_MOTION; Boundary feeds Rule-2 family resolution;
-# Orientation is cap-bound on every raw image (investigation آ§2). All
-# four are included here.
-_DEFAULT_LENS_DETECTION_CAP = 64  # unchanged; retains legacy semantics
-                                  # for event-based lenses (Onset).
 ```
 
 ## Pin tests (index only — bodies live in tests/)
@@ -1176,6 +1176,10 @@ _DEFAULT_LENS_DETECTION_CAP = 64  # unchanged; retains legacy semantics
 - `tests/test_stage1_fixes.py`: `test_n1_par_strip_connected_removes_ridge_px`, `test_n2_completion_wall_includes_texture_only`, `test_n2_strong_typed_wall_reads_raw_typing`, `test_n4_trim_prototype_fallback`, `test_n7_strength_norm_is_parameterised`
 - `tests/test_stage2_fixes.py`: `test_f21_local_floor_lowers_numerator_only`, `test_f23_ridge_exact_position_step_edge`, `test_f23_smooth_floor_no_cliff`, `test_n3_downsample_edge_speckle_not_self_coroborated`, `test_n3_local_floor_partial_block_valid_only`
 - `tests/test_stage6_fixes.py`: `test_apply_arm_d_fallback_on_fitted_scale`, `test_boot_universe_is_union_of_arms`, `test_build_constellations_dedupes_records`, `test_constellation_llr_any_missing_vertex_abstains`, `test_d_blend_never_negative_tight_atoms`, `test_fit_arm_d_ignores_uncovered_rows`, `test_gather_entries_ident_or_across_records`, `test_linking_rejected_proposal_leaves_no_trace`, `test_provisional_few_strong_falls_to_motion_last_resort`, `test_provisional_strong_subset_replaces_motion_set`, `test_rank_cost_penalty_clipped_at_documented_ratio`, `test_summary_excludes_categorical_defining_sig`
+- `tests/test_stageA_fixes.py`: `test_m1_corner_block_valid_only_when_rows_exact`, `test_m1_quiet_frame_floor_parity`, `test_m2_cast_shadow_stamp_survives_clipping`, `test_m2_shadow_edge_is_not_a_typed_wall`, `test_m3_stamp_wall_union_parallax_and_typed`, `test_m6_resolve_store_mask_returns_trim_itself`, `test_stats_metadata_fallback_and_recorded_keys`
+- `tests/test_stageC_fixes.py`: `test_stageC_ds50_cuts_clutter_mass_vs_ds75`, `test_stageC_ds50_default_declared`, `test_stageC_ds_toggle_not_stale_cached`
+- `tests/test_stageD3_completion.py`: `test_d3_enclosed_island_survives_fill_with_hue_on`, `test_d3_f9_textured_shadow_crosses_with_hue_on`
+- `tests/test_stageE_contracts.py`: `test_e1_rank_cost_orders_by_gaussian_nll_not_proximity`, `test_e2_kernel_distance_bounded`, `test_e2_sigma_band_and_logdet_band`
 - `tests/test_tracking_identity_commit2.py`: `test_bg_identity_kd_fallback_degrades_with_drift`, `test_bg_identity_persistent_ids_exact`, `test_lktracks_cap_raised_to_enrollment`, `test_runner_bg_ids_contract_and_glue`
 - `tests/test_tracking_view_stale_wipe.py`: `test_explicit_keep_ids_still_wins`, `test_stale_prune_keeps_new_nodes_dataclass_graph`, `test_stale_prune_keeps_new_nodes_namespace_graph`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`

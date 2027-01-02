@@ -1,3 +1,38 @@
+        # [Part 4] ordinal scope unconditional (motion-gated places sole path; legacy else deleted).
+        self._update_ordinal_cues(
+            _prev_positions2d, dict(self._positions2d),
+            bg_tracks=getattr(self, "_last_bg_tracks", None))
+        # [L7 completion] once-per-frame provisional slot-0 ageing
+        # (fresh verdict; revocation clears the coasted Z4 region
+        # immediately -- see _l7_slot0_tick).
+        self._l7_slot0_tick()  # [Part 4] unconditional
+        # [Build Z8a L2a] per-cue edge-count provenance into this
+        # frame's log entry (appended above, before the ordinal
+        # scope ran -- patch in place so stats.json carries it).
+        if self.frame_log:
+            self.frame_log[-1]["cue_edges"] = dict(
+                getattr(self, "last_cue_edge_counts", {}) or {})
+        if self.enable_rigidity_2d:
+            for _o in obs_list:
+                if _o.R_cam_part is None:
+                    # _positions2d is this frame's fg track positions
+                    # (tid-aligned by construction); the draft's
+                    # zip(tracked_ids, cur_xy, bg_mask) misaligns when
+                    # tracked_ids is the fg subset, so it is not used.
+                    _now = dict(self._positions2d)
+                    _part = _o.part_id
+                    _ref = self._ref2d.get(_part)
+                    if _ref is None:
+                        # [p6ext audit] with ref2d population ON the
+                        # reference starts EMPTY: the population
+                        # branch below then increments _rig2d_frame
+                        # once (to 1) and admits every track at first
+                        # sight, stamping _seen/_setat.  Pre-populating
+                        # dict(_now) skipped the _setat stamp (track
+                        # age then read as 0 forever).  No increment
+                        # here -- the branch below owns the counter.
+                        _ref = {}  # [Part 4] population unconditional
+                        self._ref2d[_part] = _ref
                         self._ref2d_age[_part] = 0
                     # [Build Z4 opt-in] maintained reference
                     # population: admit new fg tracks at first
