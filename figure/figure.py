@@ -215,8 +215,9 @@ class FigureConfig:
     # shade_dir_du_max=0.25 with chroma_pair_strength >=
     # shade_dir_cmin=5.0, reusing the shade-direction witnesses)
     # are vetoed even at enc>=0.85 / inside _enc_deep_conn.  Both-
-    # pass admissions unaffected; shadow pixels exempt.  Default
-    # False (bit-identical legacy).
+    # pass admissions unaffected; shadow pixels exempt.  [Stage
+    # D3] the same veto joins the completion wall cap.
+    # Default False (bit-identical legacy).
     hue_wall_override: bool = False
     # [F4/S7] the enc>=0.85 parallax waiver fires only inside
     # enclosure pockets seed-connected to the verified seeds
@@ -2184,6 +2185,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
              & (_strength_w >= float(cfg.strength_norm))
              & (_shadow < 0.5)
              & (~region))
+    # [Stage D3] the D2 hue veto joins the completion wall cap
+    # under the SAME opt-in toggle: completion additions on
+    # strong-hue-disagreement px near exterior-connected
+    # background are stripped like typed walls.  Enclosed interior
+    # stripes keep the existing near-exterior protection (they
+    # survive fill), so interior hue texture is never carved.
+    # Seeds path deliberately NOT extended (see
+    # docs/verification/stageD3_measurement.md).
+    if _hue_veto is not None:
+        _wall = _wall | (_hue_veto & (_shadow < 0.5) & (~region))
     if _close_r > 0 and region.any():
         _rys, _rxs = np.nonzero(region)
         _by0 = max(0, int(_rys.min()) - _close_r)
