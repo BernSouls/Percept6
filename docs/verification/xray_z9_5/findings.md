@@ -347,3 +347,16 @@ frame elsewhere — not the bottleneck. A sliding_window_view
 vectorisation measured 2.6-2.9x SLOWER (max diff 1.4e-12,
 parity fine but no speedup), so per the optimise-only-on-clear-
 speedup rule the tap loop is unchanged.
+
+## Speedup Pass scoreboard (repaired tree, 8136918)
+
+Deferred cat5/cat1/white unp+pro board regenerated after the
+Stage 1/2 fixes and the speedup pass; full per-frame deltas vs
+20845c1 and 5f26031 in docs/verification/speedup_pass.md.
+Headlines: cat5 t236/t239 restored (M2 fix verified on full
+trace), cat1 pro t40 flood gone (DS75 revert), cat1 unp best
+recorded (0.7162); one new regression flagged — cat5 unp t150
+popped → abstain:coldstart_flood (coverage 0.625→0.500,
+attribution not bisected). White n=2: t60 stable, t115 down
+both modes (no population claim). Wrong-mask 0 everywhere.
+10-frame bench: 45.72s → 25.96s cold / 22.77s warm cache.

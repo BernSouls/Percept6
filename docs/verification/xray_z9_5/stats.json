@@ -14,20 +14,10 @@
    "freeze_frame": 5,
    "crashes": 0,
    "frames_run": 59,
-   "static_matched_total": 1086,
+   "static_matched_total": 1128,
    "bank_size": 2,
    "prompted": true,
    "border_witness": true,
-   "l10_enabled": true
-  },
-  "Z9.5_unprompted_borderOFF": {
-   "freeze_frame": null,
-   "crashes": 0,
-   "frames_run": 59,
-   "static_matched_total": 0,
-   "bank_size": 0,
-   "prompted": false,
-   "border_witness": false,
    "l10_enabled": true
   }
  },
@@ -36,7 +26,7 @@
    "freeze_frame": 126,
    "crashes": 0,
    "frames_run": 245,
-   "static_matched_total": 1866,
+   "static_matched_total": 1254,
    "bank_size": 1,
    "prompted": false,
    "border_witness": true,
@@ -46,61 +36,20 @@
    "freeze_frame": 11,
    "crashes": 0,
    "frames_run": 245,
-   "static_matched_total": 6301,
+   "static_matched_total": 5019,
    "bank_size": 1,
    "prompted": true,
    "border_witness": true,
    "l10_enabled": true
-  },
-  "Z9.5_unprompted_borderOFF": {
-   "freeze_frame": 126,
-   "crashes": 0,
-   "frames_run": 245,
-   "static_matched_total": 1171,
-   "bank_size": 1,
-   "prompted": false,
-   "border_witness": false,
-   "l10_enabled": true
   }
  },
- "cat3": {
-  "Z9.5_unprompted": {
-   "freeze_frame": 72,
-   "crashes": 0,
-   "frames_run": 101,
-   "static_matched_total": 265,
-   "bank_size": 1,
-   "prompted": false,
-   "border_witness": true,
-   "l10_enabled": true
-  },
-  "Z9.5_prompted": {
-   "freeze_frame": 3,
-   "crashes": 0,
-   "frames_run": 101,
-   "static_matched_total": 1244,
-   "bank_size": 1,
-   "prompted": true,
-   "border_witness": true,
-   "l10_enabled": true
-  },
-  "Z9.5_unprompted_borderOFF": {
-   "freeze_frame": 72,
-   "crashes": 0,
-   "frames_run": 101,
-   "static_matched_total": 0,
-   "bank_size": 1,
-   "prompted": false,
-   "border_witness": false,
-   "l10_enabled": true
-  }
- },
+ "cat3": {},
  "white": {
   "Z9.5_unprompted": {
    "freeze_frame": 16,
    "crashes": 0,
    "frames_run": 121,
-   "static_matched_total": 876,
+   "static_matched_total": 887,
    "bank_size": 1,
    "prompted": false,
    "border_witness": true,
@@ -110,20 +59,10 @@
    "freeze_frame": 5,
    "crashes": 0,
    "frames_run": 121,
-   "static_matched_total": 1277,
+   "static_matched_total": 1188,
    "bank_size": 1,
    "prompted": true,
    "border_witness": true,
-   "l10_enabled": true
-  },
-  "Z9.5_unprompted_borderOFF": {
-   "freeze_frame": 16,
-   "crashes": 0,
-   "frames_run": 121,
-   "static_matched_total": 883,
-   "bank_size": 1,
-   "prompted": false,
-   "border_witness": false,
    "l10_enabled": true
   }
  }
