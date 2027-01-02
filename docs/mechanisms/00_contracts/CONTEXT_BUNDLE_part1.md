@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
+HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
 - `contracts/__init__.py` (0 lines)
-- `contracts/_text.py` (828 lines)
+- `contracts/_text.py` (839 lines)
 - `contracts/concept_graph.py` (269 lines)
 - `contracts/contracts.py` (953 lines)
 - `contracts/digests.py` (27 lines)
@@ -94,7 +94,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 60: `caller:channels_placemap/placemap_v2_precompute.py:3`
 - block 61: `caller:channels_placemap/placemap_v2_precompute.py:32`
 - block 62: `caller:channels_placemap/placemap_v2_precompute.py:67`
-- block 63: `caller:consensus/consensus.py:278`
+- block 63: `caller:consensus/consensus.py:263`
 - block 64: `caller:contours_ownership/chain_formation.py:543`
 - block 65: `caller:contours_ownership/chain_formation.py:581`
 - block 66: `caller:contours_ownership/chain_formation.py:612`
@@ -136,7 +136,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `contracts/_text.py:1-828`
+### `contracts/_text.py:1-839`
 
 ```python
 """Runtime defaults for perception, graph binding and structural matching."""
@@ -664,7 +664,18 @@ INTERIOR_EDGE_SCALE_PCT: float = 90.0
 #: t100 -0.028, n=2 -- see docs/verification/stageC_ablation.md).
 #: Stage F full regen is the validation gate; revert here if
 #: popped-only/coverage regress on any clip.
-INTERIOR_DS_PCTILE: float = 50.0
+#:
+#: [REVERTED to 75.0 by Stage-1 bisect] The Stage F gate fired:
+#: the full regen + deliberate DS75@HEAD replays (which reproduce
+#: Stage-B a841f03 numbers EXACTLY on every cat1 frame, prompted
+#: and unprompted) prove 50.0 solely causes the cat1 prompted
+#: t40 flood (popped 0.7074 -> abstain:coldstart_flood, coverage
+#: 0.875 -> 0.750) and 5/8 cat1 unprompted slips, with its gain
+#: concentrated in a single frame (t52 +0.2384).  See
+#: docs/verification/stage1_bisect.md.  The enclosure-mass
+#: ablation above remains valid as a mass measurement; the
+#: IoU-level verdict at HEAD tree is DS75.
+INTERIOR_DS_PCTILE: float = 75.0
 
 
 COCIRCULAR_MAX_PATH_ANGLE: float = math.pi / 6.0

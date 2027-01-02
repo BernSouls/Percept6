@@ -2195,7 +2195,7 @@ AF_PERP_FRAC = 0.3
 AF_SIGMA_THETA = 0.15
 ```
 
-### `contracts/_text.py:803-804` — const `BOUNDARY_CIRCULARITY_RADIAL`
+### `contracts/_text.py:814-815` — const `BOUNDARY_CIRCULARITY_RADIAL`
 
 ```python
 BOUNDARY_CIRCULARITY_RADIAL: bool = os.environ.get(
@@ -2256,49 +2256,49 @@ BO_SURROUND_PROBES: tuple = (1.0, 2.0, 4.0)
 CHAIN_MIN_POLYLINE = 3
 ```
 
-### `contracts/_text.py:706-706` — const `COCIRCULAR_WEIGHT`
+### `contracts/_text.py:717-717` — const `COCIRCULAR_WEIGHT`
 
 ```python
 COCIRCULAR_WEIGHT: float = 0.25
 ```
 
-### `contracts/_text.py:704-704` — const `COCIRCULAR_WIDE_SIGMA_FRAC`
+### `contracts/_text.py:715-715` — const `COCIRCULAR_WIDE_SIGMA_FRAC`
 
 ```python
 COCIRCULAR_WIDE_SIGMA_FRAC: float = 2.0
 ```
 
-### `contracts/_text.py:680-680` — const `CONTOUR_COS_POWER`
+### `contracts/_text.py:691-691` — const `CONTOUR_COS_POWER`
 
 ```python
 CONTOUR_COS_POWER: float = 2.0
 ```
 
-### `contracts/_text.py:690-690` — const `CONTOUR_INTERIOR_PERCENTILE`
+### `contracts/_text.py:701-701` — const `CONTOUR_INTERIOR_PERCENTILE`
 
 ```python
 CONTOUR_INTERIOR_PERCENTILE: float = 99.5
 ```
 
-### `contracts/_text.py:688-688` — const `CONTOUR_MAX_SEEDS`
+### `contracts/_text.py:699-699` — const `CONTOUR_MAX_SEEDS`
 
 ```python
 CONTOUR_MAX_SEEDS: int = 180
 ```
 
-### `contracts/_text.py:686-686` — const `CONTOUR_MAX_TRACING_STEPS`
+### `contracts/_text.py:697-697` — const `CONTOUR_MAX_TRACING_STEPS`
 
 ```python
 CONTOUR_MAX_TRACING_STEPS: int = 350
 ```
 
-### `contracts/_text.py:692-692` — const `CONTOUR_MIN_ABS_STRENGTH`
+### `contracts/_text.py:703-703` — const `CONTOUR_MIN_ABS_STRENGTH`
 
 ```python
 CONTOUR_MIN_ABS_STRENGTH: float = 1e-3
 ```
 
-### `contracts/_text.py:684-684` — const `CONTOUR_MIN_LENGTH`
+### `contracts/_text.py:695-695` — const `CONTOUR_MIN_LENGTH`
 
 ```python
 CONTOUR_MIN_LENGTH: int = 12
@@ -2316,25 +2316,25 @@ CONTOUR_PEAK_COHERENCE_CLIP = 0.4925
 CONTOUR_PEAK_STRENGTH_CLIP = 29.84
 ```
 
-### `contracts/_text.py:678-678` — const `CONTOUR_SIGMA_DIST`
+### `contracts/_text.py:689-689` — const `CONTOUR_SIGMA_DIST`
 
 ```python
 CONTOUR_SIGMA_DIST: float = 3.5
 ```
 
-### `contracts/_text.py:676-676` — const `CONTOUR_SIGMA_THETA`
+### `contracts/_text.py:687-687` — const `CONTOUR_SIGMA_THETA`
 
 ```python
 CONTOUR_SIGMA_THETA: float = 0.45
 ```
 
-### `contracts/_text.py:682-682` — const `CONTOUR_STRENGTH_THRESHOLD`
+### `contracts/_text.py:693-693` — const `CONTOUR_STRENGTH_THRESHOLD`
 
 ```python
 CONTOUR_STRENGTH_THRESHOLD: float = 0.12
 ```
 
-### `contracts/_text.py:716-716` — const `CURVATURE_MAX_RADIUS_FRAC`
+### `contracts/_text.py:727-727` — const `CURVATURE_MAX_RADIUS_FRAC`
 
 ```python
 CURVATURE_MAX_RADIUS_FRAC: float = 2.0
@@ -2382,49 +2382,49 @@ DIVISIVE_W_CROSS = 0.3
 DIVISIVE_W_SPATIAL = 0.7
 ```
 
-### `contracts/_text.py:586-586` — const `ENDSTOP_ENERGY_FRAC`
+### `contracts/_text.py:597-597` — const `ENDSTOP_ENERGY_FRAC`
 
 ```python
 ENDSTOP_ENERGY_FRAC: float = 0.25
 ```
 
-### `contracts/_text.py:712-712` — const `ENDSTOP_ENERGY_K`
+### `contracts/_text.py:723-723` — const `ENDSTOP_ENERGY_K`
 
 ```python
 ENDSTOP_ENERGY_K: float = 3.0
 ```
 
-### `contracts/_text.py:714-714` — const `ENDSTOP_EPS_Q`
+### `contracts/_text.py:725-725` — const `ENDSTOP_EPS_Q`
 
 ```python
 ENDSTOP_EPS_Q: float = 0.00595069462503979
 ```
 
-### `contracts/_text.py:584-584` — const `ENDSTOP_FLANK_KAPPA`
+### `contracts/_text.py:595-595` — const `ENDSTOP_FLANK_KAPPA`
 
 ```python
 ENDSTOP_FLANK_KAPPA: float = 1.5
 ```
 
-### `contracts/_text.py:708-708` — const `ENDSTOP_MAX_RADIUS_FRAC`
+### `contracts/_text.py:719-719` — const `ENDSTOP_MAX_RADIUS_FRAC`
 
 ```python
 ENDSTOP_MAX_RADIUS_FRAC: float = 2.0
 ```
 
-### `contracts/_text.py:592-592` — const `ENDSTOP_NMS_MULT`
+### `contracts/_text.py:603-603` — const `ENDSTOP_NMS_MULT`
 
 ```python
 ENDSTOP_NMS_MULT: float = 2.0
 ```
 
-### `contracts/_text.py:594-594` — const `ENDSTOP_RIM_FRAC`
+### `contracts/_text.py:605-605` — const `ENDSTOP_RIM_FRAC`
 
 ```python
 ENDSTOP_RIM_FRAC: float = 1.0
 ```
 
-### `contracts/_text.py:740-740` — const `FE_SUBPIXEL_PEAK_POS`
+### `contracts/_text.py:751-751` — const `FE_SUBPIXEL_PEAK_POS`
 
 ```python
 FE_SUBPIXEL_PEAK_POS: bool = False
@@ -2448,7 +2448,7 @@ FIELD_DIVISIVE_THETA_SELECTIVE: bool = True
 FIELD_THREADS = 4
 ```
 
-### `contracts/_text.py:674-674` — const `FRONT_END_REF_DIAGONAL_PX`
+### `contracts/_text.py:685-685` — const `FRONT_END_REF_DIAGONAL_PX`
 
 ```python
 FRONT_END_REF_DIAGONAL_PX: float = 362.0386719678744  # sqrt(256^2 + 256^2)
@@ -2516,25 +2516,25 @@ INTERIOR_PROBE_PX: float = 3.0
 OCCLUSION_MIN_CONFIDENCE = 0.4
 ```
 
-### `contracts/_text.py:718-718` — const `PEAK_ANCHOR_BASE`
+### `contracts/_text.py:729-729` — const `PEAK_ANCHOR_BASE`
 
 ```python
 PEAK_ANCHOR_BASE: int = 1_000_000_000
 ```
 
-### `contracts/_text.py:702-702` — const `PEAK_MIN_INTEGRATION_ABS`
+### `contracts/_text.py:713-713` — const `PEAK_MIN_INTEGRATION_ABS`
 
 ```python
 PEAK_MIN_INTEGRATION_ABS: float = 0.048
 ```
 
-### `contracts/_text.py:700-700` — const `PEAK_MIN_INTEGRATION_FRAC`
+### `contracts/_text.py:711-711` — const `PEAK_MIN_INTEGRATION_FRAC`
 
 ```python
 PEAK_MIN_INTEGRATION_FRAC: float = 0.15
 ```
 
-### `contracts/_text.py:697-697` — const `PEAK_RIDGE_SPACING_FRAC`
+### `contracts/_text.py:708-708` — const `PEAK_RIDGE_SPACING_FRAC`
 
 ```python
 PEAK_RIDGE_SPACING_FRAC: float = 1.0

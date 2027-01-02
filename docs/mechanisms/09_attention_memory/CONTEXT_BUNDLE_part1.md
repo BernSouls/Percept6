@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 09_attention_memory
 
-HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
+HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -34,7 +34,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 14: `caller:orchestrator/runner.py:21`
 - block 15: `caller:orchestrator/runner.py:339`
 - block 16: `caller:orchestrator/runner.py:442`
-- block 17: `caller:scripts/eval_figure_iou.py:413`
+- block 17: `caller:scripts/eval_figure_iou.py:420`
 - block 18: `caller:scripts/f1_probe.py:1`
 - block 19: `caller:scripts/f1_probe.py:62`
 - block 20: `caller:scripts/f1_probe.py:103`
@@ -2378,7 +2378,7 @@ class Stage1Runner:
                  accept_median_px: float = 2.0,
 ```
 
-### caller `scripts/eval_figure_iou.py:413-441` (references `AttentionConfig`)
+### caller `scripts/eval_figure_iou.py:420-448` (references `AttentionConfig`)
 
 ```python
                 np.full(len(pts), "temporal")

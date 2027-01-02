@@ -1817,31 +1817,31 @@ def ownership_signed(det: Any) -> float:
     return (float(q[1]) + 0.5) / BO_BINS * 2.0 - 1.0
 ```
 
-### `contracts/_text.py:572-572` — const `B18_NOISE_FLOOR`
+### `contracts/_text.py:583-583` — const `B18_NOISE_FLOOR`
 
 ```python
 B18_NOISE_FLOOR: float = 0.01
 ```
 
-### `contracts/_text.py:574-574` — const `B18_SIGMA0`
+### `contracts/_text.py:585-585` — const `B18_SIGMA0`
 
 ```python
 B18_SIGMA0: float = 0.02         # semisaturation floor
 ```
 
-### `contracts/_text.py:582-582` — const `B18_SURROUND_RATIO`
+### `contracts/_text.py:593-593` — const `B18_SURROUND_RATIO`
 
 ```python
 B18_SURROUND_RATIO: float = 3.0
 ```
 
-### `contracts/_text.py:576-576` — const `B18_W_CENTER`
+### `contracts/_text.py:587-587` — const `B18_W_CENTER`
 
 ```python
 B18_W_CENTER: float = 1.0        # weight of the (theta, sf) cross-channel pool
 ```
 
-### `contracts/_text.py:578-578` — const `B18_W_SURROUND`
+### `contracts/_text.py:589-589` — const `B18_W_SURROUND`
 
 ```python
 B18_W_SURROUND: float = 1.0      # weight of the spatial surround
@@ -1877,7 +1877,7 @@ B1_PHASE_ACROSS_SIGMA: float = 2.0
 B1_PHASE_R_MIN = 0.1
 ```
 
-### `contracts/_text.py:566-566` — const `B2_COS_SIGMA_SF`
+### `contracts/_text.py:577-577` — const `B2_COS_SIGMA_SF`
 
 ```python
 B2_COS_SIGMA_SF: float = 0.8
@@ -1949,7 +1949,7 @@ BO_TEXTURE_BIN_MAX: float = 9.0
 BO_TEXTURE_WEIGHT: float = 0.3
 ```
 
-### `contracts/_text.py:723-723` — const `CHAIN_ANCHOR_OFFSET`
+### `contracts/_text.py:734-734` — const `CHAIN_ANCHOR_OFFSET`
 
 ```python
 CHAIN_ANCHOR_OFFSET: int = 100_000
@@ -1961,19 +1961,19 @@ CHAIN_ANCHOR_OFFSET: int = 100_000
 CHROMATIC_ORIENTED_BANK = True
 ```
 
-### `contracts/_text.py:637-637` — const `COLOR_ACHROMATIC_EPS`
+### `contracts/_text.py:648-648` — const `COLOR_ACHROMATIC_EPS`
 
 ```python
 COLOR_ACHROMATIC_EPS: float = 0.02
 ```
 
-### `contracts/_text.py:617-617` — const `COLOR_BY_BINS`
+### `contracts/_text.py:628-628` — const `COLOR_BY_BINS`
 
 ```python
 COLOR_BY_BINS: int = 12
 ```
 
-### `contracts/_text.py:631-631` — const `COLOR_BY_WEIGHT`
+### `contracts/_text.py:642-642` — const `COLOR_BY_WEIGHT`
 
 ```python
 COLOR_BY_WEIGHT: float = 1.8
@@ -1985,61 +1985,61 @@ COLOR_BY_WEIGHT: float = 1.8
 COLOR_CONTRAST_RADIUS = 3
 ```
 
-### `contracts/_text.py:621-621` — const `COLOR_HUE_BINS`
+### `contracts/_text.py:632-632` — const `COLOR_HUE_BINS`
 
 ```python
 COLOR_HUE_BINS: int = 16  # Circular -> range 8.0
 ```
 
-### `contracts/_text.py:635-635` — const `COLOR_ILLUM_FRAC`
+### `contracts/_text.py:646-646` — const `COLOR_ILLUM_FRAC`
 
 ```python
 COLOR_ILLUM_FRAC: float = 0.25
 ```
 
-### `contracts/_text.py:627-627` — const `COLOR_LOG_OPPONENT_ALPHA_LM`
+### `contracts/_text.py:638-638` — const `COLOR_LOG_OPPONENT_ALPHA_LM`
 
 ```python
 COLOR_LOG_OPPONENT_ALPHA_LM: float = 1.5
 ```
 
-### `contracts/_text.py:629-629` — const `COLOR_LOG_OPPONENT_ALPHA_S`
+### `contracts/_text.py:640-640` — const `COLOR_LOG_OPPONENT_ALPHA_S`
 
 ```python
 COLOR_LOG_OPPONENT_ALPHA_S: float = 2.5 * 1.8  # = 4.5
 ```
 
-### `contracts/_text.py:613-613` — const `COLOR_LUM_BINS`
+### `contracts/_text.py:624-624` — const `COLOR_LUM_BINS`
 
 ```python
 COLOR_LUM_BINS: int = 8
 ```
 
-### `contracts/_text.py:625-625` — const `COLOR_RETINEX_SIGMA_COARSE_RATIO`
+### `contracts/_text.py:636-636` — const `COLOR_RETINEX_SIGMA_COARSE_RATIO`
 
 ```python
 COLOR_RETINEX_SIGMA_COARSE_RATIO: float = 4.0 # S channels (coarse detail)
 ```
 
-### `contracts/_text.py:623-623` — const `COLOR_RETINEX_SIGMA_FINE_RATIO`
+### `contracts/_text.py:634-634` — const `COLOR_RETINEX_SIGMA_FINE_RATIO`
 
 ```python
 COLOR_RETINEX_SIGMA_FINE_RATIO: float = 1.0   # L/M channels (fine detail)
 ```
 
-### `contracts/_text.py:615-615` — const `COLOR_RG_BINS`
+### `contracts/_text.py:626-626` — const `COLOR_RG_BINS`
 
 ```python
 COLOR_RG_BINS: int = 16
 ```
 
-### `contracts/_text.py:619-619` — const `COLOR_SAT_BINS`
+### `contracts/_text.py:630-630` — const `COLOR_SAT_BINS`
 
 ```python
 COLOR_SAT_BINS: int = 8
 ```
 
-### `contracts/_text.py:633-633` — const `COLOR_SAT_SCALE`
+### `contracts/_text.py:644-644` — const `COLOR_SAT_SCALE`
 
 ```python
 COLOR_SAT_SCALE: float = 3.0
@@ -2123,19 +2123,19 @@ CONTOUR_SEQ_LEVELS: int = 9                 # odd: zero sits on the centre level
 CONTOUR_TOTAL_TURN_MAX: float = 8.0 * math.pi
 ```
 
-### `contracts/_text.py:727-727` — const `CORNER_ANCHOR_OFFSET`
+### `contracts/_text.py:738-738` — const `CORNER_ANCHOR_OFFSET`
 
 ```python
 CORNER_ANCHOR_OFFSET: int = 200_000
 ```
 
-### `contracts/_text.py:733-733` — const `CORNER_MIN_TURN`
+### `contracts/_text.py:744-744` — const `CORNER_MIN_TURN`
 
 ```python
 CORNER_MIN_TURN: float = 0.60
 ```
 
-### `contracts/_text.py:641-641` — const `CURVE_COMPLEX_TEMPLATE_BINS`
+### `contracts/_text.py:652-652` — const `CURVE_COMPLEX_TEMPLATE_BINS`
 
 ```python
 CURVE_COMPLEX_TEMPLATE_BINS: int = 8
@@ -2195,37 +2195,37 @@ DIVISIVE_W_CROSS = 0.3
 DIVISIVE_W_SPATIAL = 0.7
 ```
 
-### `contracts/_text.py:588-588` — const `ENDSTOP_DOUBLE_RATIO`
+### `contracts/_text.py:599-599` — const `ENDSTOP_DOUBLE_RATIO`
 
 ```python
 ENDSTOP_DOUBLE_RATIO: float = 0.6
 ```
 
-### `contracts/_text.py:586-586` — const `ENDSTOP_ENERGY_FRAC`
+### `contracts/_text.py:597-597` — const `ENDSTOP_ENERGY_FRAC`
 
 ```python
 ENDSTOP_ENERGY_FRAC: float = 0.25
 ```
 
-### `contracts/_text.py:590-590` — const `ENDSTOP_EPS`
+### `contracts/_text.py:601-601` — const `ENDSTOP_EPS`
 
 ```python
 ENDSTOP_EPS: float = 1e-6
 ```
 
-### `contracts/_text.py:584-584` — const `ENDSTOP_FLANK_KAPPA`
+### `contracts/_text.py:595-595` — const `ENDSTOP_FLANK_KAPPA`
 
 ```python
 ENDSTOP_FLANK_KAPPA: float = 1.5
 ```
 
-### `contracts/_text.py:592-592` — const `ENDSTOP_NMS_MULT`
+### `contracts/_text.py:603-603` — const `ENDSTOP_NMS_MULT`
 
 ```python
 ENDSTOP_NMS_MULT: float = 2.0
 ```
 
-### `contracts/_text.py:594-594` — const `ENDSTOP_RIM_FRAC`
+### `contracts/_text.py:605-605` — const `ENDSTOP_RIM_FRAC`
 
 ```python
 ENDSTOP_RIM_FRAC: float = 1.0
@@ -2261,31 +2261,31 @@ FE_KEYPOINTS: bool = os.environ.get("FE_KEYPOINTS", "0") != "0"
 FE_PLACE_LAYER: bool = os.environ.get("FE_PLACE_LAYER", "0") != "0"
 ```
 
-### `contracts/_text.py:750-750` — const `FE_SOFT_CHANNEL_GATE`
+### `contracts/_text.py:761-761` — const `FE_SOFT_CHANNEL_GATE`
 
 ```python
 FE_SOFT_CHANNEL_GATE: bool = True
 ```
 
-### `contracts/_text.py:760-760` — const `FE_SOFT_GATE_BAND`
+### `contracts/_text.py:771-771` — const `FE_SOFT_GATE_BAND`
 
 ```python
 FE_SOFT_GATE_BAND: float = 0.10
 ```
 
-### `contracts/_text.py:771-771` — const `FE_SOFT_GATE_CENTRE_SHIFT`
+### `contracts/_text.py:782-782` — const `FE_SOFT_GATE_CENTRE_SHIFT`
 
 ```python
 FE_SOFT_GATE_CENTRE_SHIFT: float = 0.0
 ```
 
-### `contracts/_text.py:764-764` — const `FE_SOFT_GATE_NOISE_FLOOR`
+### `contracts/_text.py:775-775` — const `FE_SOFT_GATE_NOISE_FLOOR`
 
 ```python
 FE_SOFT_GATE_NOISE_FLOOR: float = 0.05
 ```
 
-### `contracts/_text.py:755-755` — const `FE_SOFT_GATE_PERCENTILE`
+### `contracts/_text.py:766-766` — const `FE_SOFT_GATE_PERCENTILE`
 
 ```python
 FE_SOFT_GATE_PERCENTILE: float = 0.95
@@ -2298,7 +2298,7 @@ FE_SUBPIXEL_GABOR_ANCHOR: bool = os.environ.get(
     "FE_SUBPIXEL_GABOR_ANCHOR", "0") != "0"
 ```
 
-### `contracts/_text.py:740-740` — const `FE_SUBPIXEL_PEAK_POS`
+### `contracts/_text.py:751-751` — const `FE_SUBPIXEL_PEAK_POS`
 
 ```python
 FE_SUBPIXEL_PEAK_POS: bool = False
@@ -2310,7 +2310,7 @@ FE_SUBPIXEL_PEAK_POS: bool = False
 FFT_KERNEL_THRESHOLD = 31
 ```
 
-### `contracts/_text.py:674-674` — const `FRONT_END_REF_DIAGONAL_PX`
+### `contracts/_text.py:685-685` — const `FRONT_END_REF_DIAGONAL_PX`
 
 ```python
 FRONT_END_REF_DIAGONAL_PX: float = 362.0386719678744  # sqrt(256^2 + 256^2)
@@ -2378,7 +2378,7 @@ GABOR_SF_MIN = 0.06
 GABOR_SIGMA_X_FRAC = 0.56
 ```
 
-### `contracts/_text.py:782-782` — const `GREY_FORM`
+### `contracts/_text.py:793-793` — const `GREY_FORM`
 
 ```python
 GREY_FORM: str = os.environ.get("GREY_FORM", "linear")
@@ -2396,13 +2396,13 @@ HIGHER_LENS_ENABLED: bool = True
 ILLUMINANT_TOP_FRAC = 0.1
 ```
 
-### `contracts/_text.py:665-665` — const `ILLUSORY_ANGLE_TOL_RAD`
+### `contracts/_text.py:676-676` — const `ILLUSORY_ANGLE_TOL_RAD`
 
 ```python
 ILLUSORY_ANGLE_TOL_RAD: float = math.pi / 12.0
 ```
 
-### `contracts/_text.py:667-667` — const `ILLUSORY_MAX_CANDIDATES`
+### `contracts/_text.py:678-678` — const `ILLUSORY_MAX_CANDIDATES`
 
 ```python
 ILLUSORY_MAX_CANDIDATES: int = 1000
@@ -2414,13 +2414,13 @@ ILLUSORY_MAX_CANDIDATES: int = 1000
 INTERIOR_PROBE_PX: float = 3.0
 ```
 
-### `contracts/_text.py:534-534` — const `JUNCTION_ARM_CLUSTER_TOL`
+### `contracts/_text.py:545-545` — const `JUNCTION_ARM_CLUSTER_TOL`
 
 ```python
 JUNCTION_ARM_CLUSTER_TOL: float = math.pi / 36.0
 ```
 
-### `contracts/_text.py:603-603` — const `JUNCTION_COLLINEAR_TOL`
+### `contracts/_text.py:614-614` — const `JUNCTION_COLLINEAR_TOL`
 
 ```python
 JUNCTION_COLLINEAR_TOL: float = math.pi / 6.0  # radians (30 deg) for T/X collinearity
@@ -2433,19 +2433,19 @@ JUNCTION_FAMILY_SPLIT: bool = os.environ.get(
     "JUNCTION_FAMILY_SPLIT", "1") != "0"
 ```
 
-### `contracts/_text.py:605-605` — const `JUNCTION_GRAZE_TOL`
+### `contracts/_text.py:616-616` — const `JUNCTION_GRAZE_TOL`
 
 ```python
 JUNCTION_GRAZE_TOL: float = math.pi / 9.0       # radians (20 deg); [D1/CO-R1] a T whose stem hugs the through bar within this angle is the grazing tier (topo 7, half confidence), not a clean T
 ```
 
-### `contracts/_text.py:609-609` — const `JUNCTION_SATURATION_ARMS`
+### `contracts/_text.py:620-620` — const `JUNCTION_SATURATION_ARMS`
 
 ```python
 JUNCTION_SATURATION_ARMS: int = 4              # Arm count where z saturates to 1.0
 ```
 
-### `contracts/_text.py:607-607` — const `JUNCTION_STAR_TOL`
+### `contracts/_text.py:618-618` — const `JUNCTION_STAR_TOL`
 
 ```python
 JUNCTION_STAR_TOL: float = math.pi / 12.0      # radians (15 deg) base tolerance for Star uniformity
@@ -2469,13 +2469,13 @@ KAPPA_CONTOUR_CONTINUITY = 2.0
 KAPPA_C_CHANNEL = 0.05
 ```
 
-### `contracts/_text.py:663-663` — const `KAPPA_ILLUSORY_MAX_GAP`
+### `contracts/_text.py:674-674` — const `KAPPA_ILLUSORY_MAX_GAP`
 
 ```python
 KAPPA_ILLUSORY_MAX_GAP: float = 6.0
 ```
 
-### `contracts/_text.py:611-611` — const `KAPPA_JUNCTION_RADIUS`
+### `contracts/_text.py:622-622` — const `KAPPA_JUNCTION_RADIUS`
 
 ```python
 KAPPA_JUNCTION_RADIUS: float = 2.0
@@ -2493,75 +2493,75 @@ KAPPA_R_CHANNEL = 0.05
 KAPPA_SURROUND_SUPPRESS = 1.5
 ```
 
-### `contracts/_text.py:807-807` — const `KP_ANISOTROPY_RATIO`
+### `contracts/_text.py:818-818` — const `KP_ANISOTROPY_RATIO`
 
 ```python
 KP_ANISOTROPY_RATIO: bool = os.environ.get("KP_ANISOTROPY_RATIO", "1") != "0"
 ```
 
-### `contracts/_text.py:796-797` — const `KP_GRADED_POPULATION`
+### `contracts/_text.py:807-808` — const `KP_GRADED_POPULATION`
 
 ```python
 KP_GRADED_POPULATION: bool = os.environ.get(
     "KP_GRADED_POPULATION", "0") != "0"
 ```
 
-### `contracts/_text.py:784-785` — const `KP_GRADED_SIMILARITY`
+### `contracts/_text.py:795-796` — const `KP_GRADED_SIMILARITY`
 
 ```python
 KP_GRADED_SIMILARITY: bool = os.environ.get(
     "KP_GRADED_SIMILARITY", "0") != "0"
 ```
 
-### `contracts/_text.py:787-787` — const `KP_GRADED_VARIANT`
+### `contracts/_text.py:798-798` — const `KP_GRADED_VARIANT`
 
 ```python
 KP_GRADED_VARIANT: str = os.environ.get("KP_GRADED_VARIANT", "wide")
 ```
 
-### `contracts/_text.py:809-809` — const `KP_NOISE_FLOOR_K`
+### `contracts/_text.py:820-820` — const `KP_NOISE_FLOOR_K`
 
 ```python
 KP_NOISE_FLOOR_K: float = float(os.environ.get("KP_NOISE_FLOOR_K", "6.0"))
 ```
 
-### `contracts/_text.py:817-817` — const `LENS_ANCHOR_RESOLUTION`
+### `contracts/_text.py:828-828` — const `LENS_ANCHOR_RESOLUTION`
 
 ```python
 LENS_ANCHOR_RESOLUTION: bool = os.environ.get("LENS_ANCHOR_RESOLUTION", "1") != "0"
 ```
 
-### `contracts/_text.py:815-815` — const `LENS_AREA_FROM_SHAPE`
+### `contracts/_text.py:826-826` — const `LENS_AREA_FROM_SHAPE`
 
 ```python
 LENS_AREA_FROM_SHAPE: bool = os.environ.get("LENS_AREA_FROM_SHAPE", "1") != "0"
 ```
 
-### `contracts/_text.py:562-562` — const `LENS_POOL_NORMALIZE`
+### `contracts/_text.py:573-573` — const `LENS_POOL_NORMALIZE`
 
 ```python
 LENS_POOL_NORMALIZE: bool = True
 ```
 
-### `contracts/_text.py:564-564` — const `LENS_POOL_PRIOR_MASS`
+### `contracts/_text.py:575-575` — const `LENS_POOL_PRIOR_MASS`
 
 ```python
 LENS_POOL_PRIOR_MASS: float = 1.0
 ```
 
-### `contracts/_text.py:556-556` — const `LUM_ADAPT_A`
+### `contracts/_text.py:567-567` — const `LUM_ADAPT_A`
 
 ```python
 LUM_ADAPT_A: float = 1.0
 ```
 
-### `contracts/_text.py:553-553` — const `LUM_ADAPT_FRAC`
+### `contracts/_text.py:564-564` — const `LUM_ADAPT_FRAC`
 
 ```python
 LUM_ADAPT_FRAC: float = 0.15
 ```
 
-### `contracts/_text.py:560-560` — const `LUM_ADAPT_L0`
+### `contracts/_text.py:571-571` — const `LUM_ADAPT_L0`
 
 ```python
 LUM_ADAPT_L0: float = 0.02
@@ -2618,13 +2618,13 @@ ORIENTATION_ANGLE_RELATION_KAPPA = 1.0
 ORIENTATION_ANGLE_RELATION_SIGMA_THETA = math.pi / 12.0
 ```
 
-### `contracts/_text.py:600-600` — const `ORIENTATION_C50`
+### `contracts/_text.py:611-611` — const `ORIENTATION_C50`
 
 ```python
 ORIENTATION_C50: float = 0.5
 ```
 
-### `contracts/_text.py:598-598` — const `ORIENTATION_CONTRAST_BINS`
+### `contracts/_text.py:609-609` — const `ORIENTATION_CONTRAST_BINS`
 
 ```python
 ORIENTATION_CONTRAST_BINS: int = 8
@@ -2666,7 +2666,7 @@ ORIENTATION_N_ELONG = 5
 ORIENTATION_N_THETA = 24
 ```
 
-### `contracts/_text.py:596-596` — const `ORIENTATION_PHASE_BINS`
+### `contracts/_text.py:607-607` — const `ORIENTATION_PHASE_BINS`
 
 ```python
 ORIENTATION_PHASE_BINS: int = 24
@@ -2740,7 +2740,7 @@ ORIENTATION_SPINE_WIRED: bool = os.environ.get(
     "ORIENTATION_SPINE_WIRED", "1") != "0"
 ```
 
-### `contracts/_text.py:718-718` — const `PEAK_ANCHOR_BASE`
+### `contracts/_text.py:729-729` — const `PEAK_ANCHOR_BASE`
 
 ```python
 PEAK_ANCHOR_BASE: int = 1_000_000_000
@@ -2770,25 +2770,25 @@ PYRAMID_N_LEVELS = 4
 Q_T = 1.0  # Time quantization
 ```
 
-### `contracts/_text.py:647-647` — const `REGION_SHAPE_AREA_BINS`
+### `contracts/_text.py:658-658` — const `REGION_SHAPE_AREA_BINS`
 
 ```python
 REGION_SHAPE_AREA_BINS: int = 8
 ```
 
-### `contracts/_text.py:649-649` — const `REGION_SHAPE_ASPECT_BINS`
+### `contracts/_text.py:660-660` — const `REGION_SHAPE_ASPECT_BINS`
 
 ```python
 REGION_SHAPE_ASPECT_BINS: int = 8
 ```
 
-### `contracts/_text.py:643-643` — const `REGION_SHAPE_CURV_BINS`
+### `contracts/_text.py:654-654` — const `REGION_SHAPE_CURV_BINS`
 
 ```python
 REGION_SHAPE_CURV_BINS: int = 16
 ```
 
-### `contracts/_text.py:645-645` — const `REGION_SHAPE_HIST_LEVELS`
+### `contracts/_text.py:656-656` — const `REGION_SHAPE_HIST_LEVELS`
 
 ```python
 REGION_SHAPE_HIST_LEVELS: int = 8
@@ -2812,13 +2812,13 @@ RETINAL_SURROUND_MULT = 3.0
 RHO_CHANNEL_TARGET = 0.2
 ```
 
-### `contracts/_text.py:536-536` — const `SETTLE_MAX_ITERS`
+### `contracts/_text.py:547-547` — const `SETTLE_MAX_ITERS`
 
 ```python
 SETTLE_MAX_ITERS = 6
 ```
 
-### `contracts/_text.py:538-538` — const `SETTLE_STABILITY_EPS`
+### `contracts/_text.py:549-549` — const `SETTLE_STABILITY_EPS`
 
 ```python
 SETTLE_STABILITY_EPS = 0.02
@@ -2842,7 +2842,7 @@ SIMPLE_PHASE_SNR_MIN = 0.4
 SIMPLE_SNR_FLOOR = 0.1
 ```
 
-### `contracts/_text.py:541-541` — const `SPATIAL_CELL_MIN`
+### `contracts/_text.py:552-552` — const `SPATIAL_CELL_MIN`
 
 ```python
 SPATIAL_CELL_MIN = 4.0
@@ -2855,37 +2855,37 @@ SPINE_IDENTITY_UNIFIED: bool = os.environ.get(
     "SPINE_IDENTITY_UNIFIED", "1") != "0"
 ```
 
-### `contracts/_text.py:661-661` — const `SYM_AXIS_UNDEFINED_BIN`
+### `contracts/_text.py:672-672` — const `SYM_AXIS_UNDEFINED_BIN`
 
 ```python
 SYM_AXIS_UNDEFINED_BIN: int = 12
 ```
 
-### `contracts/_text.py:657-657` — const `SYM_FOLD_THRESHOLD`
+### `contracts/_text.py:668-668` — const `SYM_FOLD_THRESHOLD`
 
 ```python
 SYM_FOLD_THRESHOLD: float = 0.80
 ```
 
-### `contracts/_text.py:659-659` — const `SYM_ISOTROPIC_SPREAD`
+### `contracts/_text.py:670-670` — const `SYM_ISOTROPIC_SPREAD`
 
 ```python
 SYM_ISOTROPIC_SPREAD: float = 0.05
 ```
 
-### `contracts/_text.py:653-653` — const `SYM_N_AXES`
+### `contracts/_text.py:664-664` — const `SYM_N_AXES`
 
 ```python
 SYM_N_AXES: int = 12
 ```
 
-### `contracts/_text.py:651-651` — const `SYM_RESAMPLE_N`
+### `contracts/_text.py:662-662` — const `SYM_RESAMPLE_N`
 
 ```python
 SYM_RESAMPLE_N: int = 48
 ```
 
-### `contracts/_text.py:655-655` — const `SYM_TAU`
+### `contracts/_text.py:666-666` — const `SYM_TAU`
 
 ```python
 SYM_TAU: float = 0.20
@@ -2951,7 +2951,7 @@ THETA_SURROUND_SUPPRESS: float = 0.9
 VIEWGRAPH_DROP_CLASSES: Tuple[str, ...] = ()
 ```
 
-### `contracts/_text.py:827-828` — const `_INIT_FLAG_VALUES`
+### `contracts/_text.py:838-839` — const `_INIT_FLAG_VALUES`
 
 ```python
 _INIT_FLAG_VALUES = {k: v for k, v in list(globals().items())

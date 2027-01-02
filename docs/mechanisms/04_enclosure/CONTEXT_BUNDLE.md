@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
+HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -46,7 +46,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 31: `caller:contours_ownership/fragment_ownership.py:714`
 - block 32: `caller:figure/figure.py:47`
 - block 33: `caller:figure/figure.py:91`
-- block 34: `caller:figure/figure.py:602`
+- block 34: `caller:figure/figure.py:571`
 - block 35: `caller:fixed_features/v4.py:17`
 - block 36: `caller:fixed_features/v4.py:330`
 - block 37: `caller:fixed_features/v4.py:373`
@@ -1091,7 +1091,7 @@ def interior_field_for(observation: Any = None,
 
 ```
 
-### `consensus/consensus.py:179-241` — class `BoundaryLayers`
+### `consensus/consensus.py:176-226` — class `BoundaryLayers`
 
 ```python
 class BoundaryLayers:
@@ -1145,18 +1145,6 @@ class BoundaryLayers:
     cause_raw: Optional[np.ndarray] = None
     strength_raw: Optional[np.ndarray] = None
     periodic_mask: Optional[np.ndarray] = None
-    # [Stage D1] read-only hue-pair fields (NO gating change):
-    # per-pixel max over horizontal/vertical flank pairs (offset
-    # = texture_offset) of the Lab unit-chroma-direction distance
-    # |du| where BOTH flanks carry chroma >= hue_cmin, and the
-    # paired min-side chroma magnitude.  Zero where either flank
-    # is low-chroma (abstain: white/grey/dark-safe).  Conventions
-    # mirror figure.py's direction witnesses (shade_dir_cmin=5.0,
-    # |du| bounds 0.12 shadow-step / 0.25 drift).  None for
-    # greyscale input.  Raw specialist maps and cause typing are
-    # untouched; consumers may read these for veto evidence.
-    hue_disagree: Optional[np.ndarray] = None
-    chroma_pair_strength: Optional[np.ndarray] = None
 ```
 
 ### `contours_ownership/chain_flanks.py:130-169` — def `planes_from_rgb`
@@ -1204,19 +1192,19 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
             "by": np.asarray(opp[..., 2], dtype=np.float64)}
 ```
 
-### `contracts/_text.py:813-813` — const `INTERIOR_CHROMA_BARRIER`
+### `contracts/_text.py:824-824` — const `INTERIOR_CHROMA_BARRIER`
 
 ```python
 INTERIOR_CHROMA_BARRIER: bool = os.environ.get("INTERIOR_CHROMA_BARRIER", "1") != "0"
 ```
 
-### `contracts/_text.py:526-526` — const `INTERIOR_DS_PCTILE`
+### `contracts/_text.py:537-537` — const `INTERIOR_DS_PCTILE`
 
 ```python
-INTERIOR_DS_PCTILE: float = 50.0
+INTERIOR_DS_PCTILE: float = 75.0
 ```
 
-### `contracts/_text.py:811-811` — const `INTERIOR_EDGE_ABS_MIN`
+### `contracts/_text.py:822-822` — const `INTERIOR_EDGE_ABS_MIN`
 
 ```python
 INTERIOR_EDGE_ABS_MIN: float = float(os.environ.get("INTERIOR_EDGE_ABS_MIN", "%.10f" % (0.5 / 255.0)))
@@ -1771,7 +1759,7 @@ class FigureConfig:
     """All thresholds of F.
 ```
 
-### caller `figure/figure.py:602-630` (references `_enclosure_map`)
+### caller `figure/figure.py:571-599` (references `_enclosure_map`)
 
 ```python
     off-object candidates survived both gates and locked F onto
@@ -1953,9 +1941,9 @@ def _region_shape_measurements(poly, observation, closed):
 - `tests/test_stage2_fixes.py`: `test_f21_local_floor_lowers_numerator_only`, `test_f23_ridge_exact_position_step_edge`, `test_f23_smooth_floor_no_cliff`, `test_n3_downsample_edge_speckle_not_self_coroborated`, `test_n3_local_floor_partial_block_valid_only`
 - `tests/test_stage3_fixes.py`: `test_belief_lab_with_mask_still_gates`, `test_belief_lab_without_mask_does_not_gate`, `test_n5_provisional_union_uses_unique_fg_count`, `test_n6_f1_probe_gt_uses_source_index`, `test_n6_f1_probe_stride_matches_loader`
 - `tests/test_stage4_fixes.py`: `test_deep_exemption_uses_seed_connected_mask`
-- `tests/test_stageA_fixes.py`: `test_m1_corner_block_valid_only_when_rows_exact`, `test_m1_quiet_frame_floor_parity`, `test_m2_cast_shadow_stamp_survives_clipping`, `test_m2_shadow_edge_is_not_a_typed_wall`, `test_m3_stamp_wall_union_parallax_and_typed`, `test_m6_resolve_store_mask_returns_trim_itself`, `test_stats_metadata_fallback_and_recorded_keys`
-- `tests/test_stageB_fixes.py`: `test_m4_clipped_stamp_pocket_stays_connected_via_centres`, `test_m4_unclipped_connected_control`, `test_m5_deep_threshold_is_gte_085_everywhere`, `test_m7_clutter_candidate_not_border_exempt_when_connected`, `test_m7_connected_interior_points_helper`
-- `tests/test_stageC_fixes.py`: `test_stageC_ds50_cuts_clutter_mass_vs_ds75`, `test_stageC_ds50_default_declared`, `test_stageC_ds_toggle_not_stale_cached`
+- `tests/test_stageA_fixes.py`: `test_m1_corner_block_valid_only_when_rows_exact`, `test_m1_quiet_frame_floor_parity`, `test_m2res_cast_shadow_stamp_clipped`, `test_m2res_shadow_edge_is_typed_wall_for_stamp_clip`, `test_m3_stamp_wall_union_parallax_and_typed`, `test_m6_resolve_store_mask_returns_trim_itself`, `test_stats_metadata_fallback_and_recorded_keys`
+- `tests/test_stageB_fixes.py`: `test_m4_1px_centre_does_not_bridge_wall`, `test_m4_centre_inside_pocket_still_anchors`, `test_m4_unclipped_connected_control`, `test_m5_deep_threshold_is_gte_085_everywhere`, `test_m7_deleted_raw_exemption_single_path`
+- `tests/test_stageC_fixes.py`: `test_stageC_ds50_cuts_clutter_mass_vs_ds75`, `test_stageC_ds75_default_declared_after_revert`, `test_stageC_ds_toggle_not_stale_cached`
 - `tests/test_stageE_contracts.py`: `test_e1_rank_cost_orders_by_gaussian_nll_not_proximity`, `test_e2_kernel_distance_bounded`, `test_e2_sigma_band_and_logdet_band`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z5_fixes.py`: `test_amodal_swallowed_legacy_fires_additive`, `test_bilateral_typed_suppresses_part_offset`, `test_colour_local_threshold_emits_steps`, `test_colour_local_threshold_uniform_view_stays_silent`, `test_colour_step_mode_validated`, `test_containment_typed_suppresses_part_offset`, `test_coverage_fill_reaches_low_texture_region`, `test_mem_coast_holds_when_memory_matches`, `test_mem_coast_relaxes_on_false_lock`, `test_mem_occlusion_relaxes_and_empty_abstains`, `test_mem_off_and_no_ref_abstain`, `test_mem_proposal_rejected_on_false_lock`, `test_mem_small_object_synthetic`, `test_structure_selection_reserves_typed_kinds`, `test_support_radius_pin_honored_and_validated`, `test_z5_flag_removed`

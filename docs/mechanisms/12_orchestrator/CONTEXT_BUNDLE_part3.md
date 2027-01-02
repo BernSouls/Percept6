@@ -904,11 +904,7 @@
             # default was a cat-frame accident).
             _sup_now = float(getattr(pm, "support_radius", 0.0) or 0.0)
             _seed_cfg = SeedFilterConfig(
-                link_radius=max(12.0, _sup_now),
-                # [Stage B/M7] opt-in connected border exemption
-                # (default off = legacy raw point_enc threshold).
-                border_enc_connected=bool(getattr(
-                    self, "_border_enc_connected", False)))
+                link_radius=max(12.0, _sup_now))
             # [Build Z8a.1 #6] dominant-border appearance modes:
             # greedy cover of THIS frame's border-strip Lab pixels
             # (same strip fraction as the positional rule).  Modes
@@ -922,24 +918,10 @@
                     _border_modes = _bam(lab_img, (h, w), _seed_cfg)
                 except Exception:
                     _border_modes = None
-            # [Stage B/M7] per-point connected-interior evidence
-            # from this frame's enc_map (runner holds the map;
-            # filter_seed_points itself stays map-free).
-            _penc_conn = None
-            if bool(getattr(_seed_cfg, "border_enc_connected",
-                            False)) and enc_map is not None:
-                try:
-                    from figure.figure import \
-                        connected_interior_points as _cip
-                    _penc_conn = _cip(
-                        enc_map, pts,
-                        float(_seed_cfg.border_enc_exempt))
-                except Exception:
-                    _penc_conn = None
             kept, finfo = filter_seed_points(
                 pts, pc, plab, belief_mask=bmask, belief_lab=blab,
                 shape=(h, w), point_enc=penc,
-                point_enc_conn=_penc_conn, is_cold=is_cold_arr,
+                is_cold=is_cold_arr,
                 border_modes=_border_modes,
                 cfg=_seed_cfg)
             if len(kept):
@@ -1105,11 +1087,7 @@
             # build_figure's 3x3 8-connected dilation would step
             # diagonally across a 1-px diagonal ridge.  Raw
             # layers.motion is untouched.
-            parallax_hard=0.25,  # [Part 4] ridge sole path
-            # [Stage D2] opt-in hue veto passthrough (default off;
-            # probe via runner._hue_wall_override=True).
-            hue_wall_override=bool(getattr(
-                self, "_hue_wall_override", False)))
+            parallax_hard=0.25)  # [Part 4] ridge sole path
         # [F4/S6 + Stage1/N2,N7] boundary-aware stamp: clip stamp
         # px on hard walls so iteration-0 cannot start across
         # them; centres preserved.  Ownership stays caller-side:
@@ -2157,3 +2135,23 @@
                 _o.drift_residual_px = {}
         # Ordinal cues BEFORE controller.step so _build_inputs sees
         # the fused pairs this frame (resets to () on stale/no map).
+        # [Part 4] ordinal scope unconditional (motion-gated places sole path; legacy else deleted).
+        self._update_ordinal_cues(
+            _prev_positions2d, dict(self._positions2d),
+            bg_tracks=getattr(self, "_last_bg_tracks", None))
+        # [L7 completion] once-per-frame provisional slot-0 ageing
+        # (fresh verdict; revocation clears the coasted Z4 region
+        # immediately -- see _l7_slot0_tick).
+        self._l7_slot0_tick()  # [Part 4] unconditional
+        # [Build Z8a L2a] per-cue edge-count provenance into this
+        # frame's log entry (appended above, before the ordinal
+        # scope ran -- patch in place so stats.json carries it).
+        if self.frame_log:
+            self.frame_log[-1]["cue_edges"] = dict(
+                getattr(self, "last_cue_edge_counts", {}) or {})
+        if self.enable_rigidity_2d:
+            for _o in obs_list:
+                if _o.R_cam_part is None:
+                    # _positions2d is this frame's fg track positions
+                    # (tid-aligned by construction); the draft's
+                    # zip(tracked_ids, cur_xy, bg_mask) misaligns when

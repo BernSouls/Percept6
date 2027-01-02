@@ -1,4 +1,4 @@
-### `orchestrator/runner.py:1-5666`
+### `orchestrator/runner.py:1-5644`
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live

@@ -1,119 +1,3 @@
-### `contracts/contracts.py:843-953` — class `PlaceMap`
-
-```python
-class PlaceMap:
-    """One view's shared Place map: Places + their four-slot readouts.
-
-    ``centroid``/``extent`` are the perception-derived object frame the
-    scale-normalized storage is measured against; ``support_radius`` is the
-    patch disk (10-15% of the active object extent) every readout was pooled
-    in.  ``places`` and ``readouts`` are parallel, canonical (sorted by
-    place_id), and length-matched -- the shared identity Item 3's four
-    geometries are keyed by.
-    """
-    view_id: str
-    object_id: str
-    centroid: Tuple[float, float]
-    extent: float
-    support_radius: float
-    places: Tuple[Place, ...]
-    readouts: Tuple[PlaceReadouts, ...]
-    colour_constancy: str = "none"
-    #: [Commit D/F17] frame PROVENANCE report: which estimator produced
-    #: (centroid, extent, seed_orientation) -- "pixel" / "weighted" /
-    #: "graph" / "objectness" / "objectness-graph" ("" = unreported,
-    #: legacy constructions).  Distinct from build_place_map's
-    #: frame_source PARAMETER ("anchors"/"objectness" selector).
-    frame_origin: str = ""
-    #: [Commit D/F17] moment anisotropy of the frame cloud in [0, 1]
-    #: (0 = isotropic: seed orientation is meaningless; -1 = unreported).
-    frame_anisotropy: float = -1.0
-    #: [Commit D/F24] the uniform-border verdict this map was built
-    #: under (hysteresis input for the tracked lane; False = cluttered
-    #: or unreported).
-    border_uniform: bool = False
-
-    def __post_init__(self) -> None:
-        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
-            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
-        for name in ("view_id", "object_id"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
-        ext = _finite(self.extent, "extent")
-        if ext <= 0.0:
-            raise ValueError("extent must be > 0, got %r" % (ext,))
-        object.__setattr__(self, "extent", ext)
-        sr = _finite(self.support_radius, "support_radius")
-        if sr <= 0.0:
-            raise ValueError("support_radius must be > 0, got %r" % (sr,))
-        object.__setattr__(self, "support_radius", sr)
-        places = tuple(self.places)
-        reads = tuple(self.readouts)
-        if not places:
-            raise ValueError("places must be non-empty")
-        if len(places) != len(reads):
-            raise ValueError("places/readouts length mismatch: %d vs %d"
-                             % (len(places), len(reads)))
-        order = sorted(range(len(places)), key=lambda i: places[i].place_id)
-        p2 = tuple(places[i] for i in order)
-        r2 = tuple(reads[i] for i in order)
-        seen = set()
-        for p, r in zip(p2, r2):
-            if p.place_id in seen:
-                raise ValueError("duplicate place_id %r" % (p.place_id,))
-            seen.add(p.place_id)
-            if r.place_id != p.place_id:
-                raise ValueError("readouts %r misaligned with place %r"
-                                 % (r.place_id, p.place_id))
-            if p.view_id != self.view_id:
-                raise ValueError("place %r belongs to %r, not this map's %r"
-                                 % (p.place_id, p.view_id, self.view_id))
-        object.__setattr__(self, "places", p2)
-        object.__setattr__(self, "readouts", r2)
-
-    @property
-    def place_ids(self) -> Tuple[str, ...]:
-        return tuple(p.place_id for p in self.places)
-
-    @property
-    def by_id(self) -> Dict[str, Place]:
-        return {p.place_id: p for p in self.places}
-
-    def readout_by_id(self) -> Dict[str, PlaceReadouts]:
-        return {r.place_id: r for r in self.readouts}
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_PLACEMAP, "view_id": self.view_id,
-                "object_id": self.object_id, "centroid": list(self.centroid),
-                "extent": self.extent, "support_radius": self.support_radius,
-                "places": [p.to_dict() for p in self.places],
-                "readouts": [r.to_dict() for r in self.readouts],
-                "colour_constancy": self.colour_constancy,
-                #: [Remediation R2] Commit-D provenance/verdict fields
-                #: (were dropped on round-trip, resetting
-                #: border_uniform hysteresis input to False).
-                "frame_origin": self.frame_origin,
-                "frame_anisotropy": self.frame_anisotropy,
-                "border_uniform": bool(self.border_uniform)}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
-        _schema(d, SCHEMA_PLACEMAP)
-        return cls(view_id=d["view_id"], object_id=d["object_id"],
-                   centroid=tuple(d["centroid"]), extent=d["extent"],
-                   support_radius=d["support_radius"],
-                   places=tuple(Place.from_dict(p) for p in d["places"]),
-                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
-                   colour_constancy=d.get("colour_constancy", "none"),
-                   #: [Remediation R2] fallbacks = dataclass defaults
-                   #: for pre-R2 artifacts.
-                   frame_origin=str(d.get("frame_origin", "") or ""),
-                   frame_anisotropy=float(d.get("frame_anisotropy", -1.0)),
-                   border_uniform=bool(d.get("border_uniform", False)))
-```
-
 ### `enclosure/enclosure.py:315-369` — def `_enclosure_map`
 
 ```python
@@ -174,7 +58,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     return interior, signed
 ```
 
-### `figure/figure.py:118-260` — class `FigureConfig`
+### `figure/figure.py:118-252` — class `FigureConfig`
 
 ```python
 class FigureConfig:
@@ -272,15 +156,7 @@ class FigureConfig:
     # exempt -- see the F3.4 refinement note in the growth loop);
     # both-pass admissions are never gated.
     dispute_wall_gate: bool = True
-    # hue_wall_override: [Stage D2, opt-in] disputed pixels with
-    # strong hue disagreement (consensus hue_disagree >
-    # shade_dir_du_max=0.25 with chroma_pair_strength >=
-    # shade_dir_cmin=5.0, reusing the shade-direction witnesses)
-    # are vetoed even at enc>=0.85 / inside _enc_deep_conn.  Both-
-    # pass admissions unaffected; shadow pixels exempt.  [Stage
-    # D3] the same veto joins the completion wall cap.
-    # Default False (bit-identical legacy).
-    hue_wall_override: bool = False
+    # [Stage3 verdict] hue_wall_override DELETED (see stage3_frontier.md).
     # [F4/S7] the enc>=0.85 parallax waiver fires only inside
     # enclosure pockets seed-connected to the verified seeds
     # (legacy False: any enc>=0.85 frontier px waives).
@@ -322,7 +198,7 @@ class FigureConfig:
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 ```
 
-### `figure/figure.py:440-509` — class `SeedFilterConfig`
+### `figure/figure.py:439-501` — class `SeedFilterConfig`
 
 ```python
 class SeedFilterConfig:
@@ -388,16 +264,9 @@ class SeedFilterConfig:
     # torso points must not be vetoed when the subject touches
     # the frame border; >= 2.0 disables the exemption = legacy).
     border_enc_exempt: float = 0.65
-    # [Stage B/M7] opt-in connected exemption: additionally
-    # require the candidate's enc>=border_enc_exempt component to
-    # reach a deep core (enc>=0.85) -- pass point_enc_conn from
-    # connected_interior_points.  Isolated moderately-enclosed
-    # clutter (no interior core) then no longer exempts.  Default
-    # False = legacy raw-threshold exemption, bit-identical.
-    border_enc_connected: bool = False
 ```
 
-### `figure/figure.py:2502-2658` — class `TemporalFigurePersistence`
+### `figure/figure.py:2446-2602` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:
@@ -559,7 +428,7 @@ class TemporalFigurePersistence:
         return True
 ```
 
-### `figure/figure.py:1033-1085` — def `_fuse_gain`
+### `figure/figure.py:994-1046` — def `_fuse_gain`
 
 ```python
 def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
@@ -617,7 +486,7 @@ def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
     return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
 ```
 
-### `figure/figure.py:430-436` — def `belief_present`
+### `figure/figure.py:429-435` — def `belief_present`
 
 ```python
 def belief_present(persist_active: bool, warped: Optional[np.ndarray]) -> bool:
@@ -629,7 +498,7 @@ def belief_present(persist_active: bool, warped: Optional[np.ndarray]) -> bool:
                 and bool(np.asarray(warped).any()))
 ```
 
-### `figure/figure.py:512-557` — def `border_appearance_modes`
+### `figure/figure.py:511-556` — def `border_appearance_modes`
 
 ```python
 def border_appearance_modes(lab_img, shape, cfg=None):
@@ -680,7 +549,7 @@ def border_appearance_modes(lab_img, shape, cfg=None):
     return modes or None
 ```
 
-### `figure/figure.py:1125-2397` — def `build_figure`
+### `figure/figure.py:1086-2341` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -960,9 +829,22 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 if isinstance(seed_info, dict) else None
             if _spts:
                 try:
-                    _anchor = seed_mask | seeds_from_points(
-                        [(float(_x), float(_y)) for _x, _y in _spts],
-                        shape, radius=2)
+                    # [Stage2/M4 fix] 1-px CENTRES only (clamped
+                    # round).  The previous radius=2 discs
+                    # re-added UNCLIPPED stamp pixels around each
+                    # kept point, bridging hard walls that
+                    # clip_seed_stamp had just severed -- a centre
+                    # 1-2px outside a deep pocket anchored the
+                    # whole pocket.  Centres are the verified
+                    # evidence; stamp extent is seed_mask's job.
+                    _cmask = np.zeros(shape, bool)
+                    for _x, _y in _spts:
+                        _xi = min(shape[1] - 1,
+                                  max(0, int(round(float(_x)))))
+                        _yi = min(shape[0] - 1,
+                                  max(0, int(round(float(_y)))))
+                        _cmask[_yi, _xi] = True
+                    _anchor = seed_mask | _cmask
                 except Exception:
                     _anchor = seed_mask
             _cc_d, _nc_d = label(_deep)
@@ -1141,19 +1023,6 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                              else layers.strength, float)
     _shadow = (np.zeros(shape, float) if layers.shadow is None
                else np.asarray(layers.shadow, float))
-    # [Stage D2] opt-in hue veto map (read-only consensus export):
-    # high-chroma hue disagreement on BOTH flanks.  Asymmetric by
-    # design -- agreement is never evidence here (camouflage-safe),
-    # low chroma abstains (fields are 0 there by construction).
-    _hue_veto = None
-    if bool(getattr(cfg, 'hue_wall_override', False)):
-        _hd = getattr(layers, 'hue_disagree', None)
-        _cps = getattr(layers, 'chroma_pair_strength', None)
-        if _hd is not None and _cps is not None:
-            _hue_veto = ((np.asarray(_hd, float)
-                          > float(cfg.shade_dir_du_max))
-                         & (np.asarray(_cps, float)
-                            >= float(cfg.shade_dir_cmin)))
     for _ in range(shape[0] * shape[1]):
         frontier = binary_dilation(region, structure=_kernel_x) & ~region
         if not frontier.any():
@@ -1621,16 +1490,6 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                        & (_shadow[ys, xs] < 0.5)
                        & (~_deep_exempt))
             ok = ok & ~(_disputed & _wall_f)
-            # [Stage D2] hue veto overrides BOTH the enc>=0.85
-            # deep exemption AND the _enc_deep_conn exemption:
-            # strong hue disagreement across the disputed
-            # crossing means a different material, however enclosed
-            # it looks.  Shadow pixels are exempt (F9: hue stable
-            # under cast shadow, but the shadow map stays the
-            # authority).  Opt-in; bit-identical when off.
-            if _hue_veto is not None:
-                ok = ok & ~(_disputed & _hue_veto[ys, xs]
-                            & (_shadow[ys, xs] < 0.5))
         if not ok.any():
             break
         _dispute_admitted_px += int((ok & _disputed).sum())
@@ -1746,16 +1605,9 @@ def build_figure(image, layers: BoundaryLayers, seeds,
              & (_strength_w >= float(cfg.strength_norm))
              & (_shadow < 0.5)
              & (~region))
-    # [Stage D3] the D2 hue veto joins the completion wall cap
-    # under the SAME opt-in toggle: completion additions on
-    # strong-hue-disagreement px near exterior-connected
-    # background are stripped like typed walls.  Enclosed interior
-    # stripes keep the existing near-exterior protection (they
-    # survive fill), so interior hue texture is never carved.
-    # Seeds path deliberately NOT extended (see
-    # docs/verification/stageD3_measurement.md).
-    if _hue_veto is not None:
-        _wall = _wall | (_hue_veto & (_shadow < 0.5) & (~region))
+    # [Stage3 verdict] completion hue union deleted with the
+    # hue veto (docs/verification/stage3_frontier.md); typed-wall
+    # cap above is the single completion path.
     if _close_r > 0 and region.any():
         _rys, _rxs = np.nonzero(region)
         _by0 = max(0, int(_rys.min()) - _close_r)
@@ -1958,7 +1810,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `figure/figure.py:325-346` — def `clip_seed_stamp`
+### `figure/figure.py:317-338` — def `clip_seed_stamp`
 
 ```python
 def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
@@ -1985,41 +1837,7 @@ def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
     return out
 ```
 
-### `figure/figure.py:560-588` — def `connected_interior_points`
-
-```python
-def connected_interior_points(enc_map, pts, exempt_thr: float = 0.65,
-                              deep_thr: float = 0.85) -> np.ndarray:
-    """[Stage B/M7] per-point connected-interior evidence: the
-    point's enc>=``exempt_thr`` component intersects an
-    enc>=``deep_thr`` core.  Torso points inside a sealed subject
-    reach the deep core; isolated clutter pockets (floor,
-    furniture enclosures at enc~0.65-0.8 with no interior core)
-    do not.  Pre-growth/seed-stage analogue of _enc_deep_conn:
-    there are no verified seeds yet at filter time, so deep cores
-    themselves anchor connectivity.  Returns bool (N,) aligned
-    with ``pts`` (all-False on any degenerate input)."""
-    arr = np.asarray(pts, float)
-    out = np.zeros((len(arr),), bool)
-    if enc_map is None or not len(arr):
-        return out
-    enc = np.asarray(enc_map, float)
-    band = enc >= float(exempt_thr)
-    if not band.any() or not (enc >= float(deep_thr)).any():
-        return out
-    _cc, _nc = label(band)
-    _core = np.unique(_cc[enc >= float(deep_thr)])
-    _core = _core[_core > 0]
-    if not _core.size:
-        return out
-    _conn = np.isin(_cc, _core)
-    h, w = enc.shape
-    _xs = np.clip(np.round(arr[:, 0]).astype(int), 0, w - 1)
-    _ys = np.clip(np.round(arr[:, 1]).astype(int), 0, h - 1)
-    return _conn[_ys, _xs]
-```
-
-### `figure/figure.py:2454-2498` — def `corroboration_ok`
+### `figure/figure.py:2398-2442` — def `corroboration_ok`
 
 ```python
 def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,

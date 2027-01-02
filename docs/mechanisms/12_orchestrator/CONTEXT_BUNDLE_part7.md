@@ -1,9 +1,9 @@
-### `figure/figure.py:591-956` — def `filter_seed_points`
+### `figure/figure.py:560-917` — def `filter_seed_points`
 
 ```python
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                        belief_mask=None, belief_lab=None, shape=None,
-                       point_enc=None, point_enc_conn=None, is_cold=None,
+                       point_enc=None, is_cold=None,
                        border_modes=None,
                        cfg: Optional[SeedFilterConfig] = None
                        ) -> Tuple[np.ndarray, Dict[str, object]]:
@@ -220,14 +220,6 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                 _pe = np.asarray(point_enc, float).ravel()
                 if _pe.shape == (n,):
                     _exempt = _pe >= _exempt_thr
-                    # [Stage B/M7] opt-in: exemption also requires
-                    # connected-interior evidence when supplied.
-                    if bool(getattr(cfg, "border_enc_connected",
-                                    False)) \
-                            and point_enc_conn is not None:
-                        _pcn = np.asarray(point_enc_conn, bool).ravel()
-                        if _pcn.shape == (n,):
-                            _exempt = _exempt & _pcn
                     _matches = _matches & (~_exempt)
             _top = int(np.argmax([_sh for _ml, _sh in _modes]))
             _top_share = _modes[_top][1]
@@ -369,7 +361,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     return out.astype(np.float64), info
 ```
 
-### `figure/figure.py:375-396` — def `lab_gate_trim`
+### `figure/figure.py:374-395` — def `lab_gate_trim`
 
 ```python
 def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
@@ -396,7 +388,7 @@ def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
     return np.isin(cc, keep)
 ```
 
-### `figure/figure.py:2661-2738` — def `rasterize_depth_order`
+### `figure/figure.py:2605-2682` — def `rasterize_depth_order`
 
 ```python
 def rasterize_depth_order(cue, places, shape,
@@ -479,7 +471,7 @@ def rasterize_depth_order(cue, places, shape,
     return np.clip(out, -1.0, 1.0).astype(np.float32)
 ```
 
-### `figure/figure.py:399-410` — def `resolve_store_mask`
+### `figure/figure.py:398-409` — def `resolve_store_mask`
 
 ```python
 def resolve_store_mask(mask: np.ndarray,
@@ -496,7 +488,7 @@ def resolve_store_mask(mask: np.ndarray,
     return t if t.any() else None
 ```
 
-### `figure/figure.py:310-322` — def `seeds_from_points`
+### `figure/figure.py:302-314` — def `seeds_from_points`
 
 ```python
 def seeds_from_points(points: Sequence[Tuple[float, float]],
@@ -514,20 +506,30 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
     return mask
 ```
 
-### `figure/figure.py:349-372` — def `strong_typed_wall`
+### `figure/figure.py:341-371` — def `strong_typed_wall`
 
 ```python
 def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
     """Strong typed-wall mask (MULTI | TEXTURE_ONLY at strength >=
-    ``strength_norm``, shadow < 0.5) reading the UNSUPPRESSED
-    typing (``cause_raw`` / ``strength_raw``) when consensus
-    exported it, falling back to ``cause`` / ``strength`` -- the
-    identical evidence build_figure's in-loop wall gate reads,
-    shadow term included ([Stage A/M2]: a cast-shadow edge is
-    shading, not a surface wall; the in-loop gate has always
-    required ``_shadow < 0.5``).  [Stage1/N2] Stamp-clip callers
-    must use this: the ridge-assigned typing can demote/suppress
-    walls the raw typing carries."""
+    ``strength_norm``) reading the UNSUPPRESSED typing
+    (``cause_raw`` / ``strength_raw``) when consensus exported it,
+    falling back to ``cause`` / ``strength``.  [Stage1/N2]
+    Stamp-clip callers must use this: the ridge-assigned typing
+    can demote/suppress walls the raw typing carries.
+
+    [Bisect revert of Stage A/M2] The shadow<0.5 term added in
+    Stage A is REMOVED.  Stamp clipping and the in-loop growth
+    gate are different contracts: a cast-shadow edge is shading
+    for GROWTH (the in-loop gate keeps its own ``_shadow < 0.5``
+    term, untouched), but for a seed STAMP it is still a
+    surface-region boundary (Lab differs across it), and
+    unclipped stamps crossing it contaminated banked
+    prototypes.  Bisect proof (docs/verification/
+    stage1_bisect.md): removing the term at 8c52534 restores
+    cat5 t236/t239 to 0.5981/0.5633 (exact borderOFF values);
+    with the term they collapse to 0.4330/0.4138.  On the F9
+    synthetic the term changed the wall by only 5px -- the
+    harm was cumulative through banking on real frames."""
     _cause = np.asarray(layers.cause_raw
                         if getattr(layers, 'cause_raw', None) is not None
                         else layers.cause)
@@ -535,15 +537,12 @@ def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
         layers.strength_raw
         if getattr(layers, 'strength_raw', None) is not None
         else layers.strength, float)
-    _shadow = getattr(layers, 'shadow', None)
-    _shadow_ok = (np.asarray(_shadow, float) < 0.5
-                  if _shadow is not None else True)
     return ((_cause == CAUSE_MULTI)
             | (_cause == CAUSE_TEXTURE_ONLY)) \
-        & (_strength >= float(strength_norm)) & _shadow_ok
+        & (_strength >= float(strength_norm))
 ```
 
-### `figure/figure.py:413-427` — def `trim_prototype`
+### `figure/figure.py:412-426` — def `trim_prototype`
 
 ```python
 def trim_prototype(persist_lab: Optional[np.ndarray],

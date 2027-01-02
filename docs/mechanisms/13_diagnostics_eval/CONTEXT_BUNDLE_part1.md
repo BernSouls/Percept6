@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
+HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -14,7 +14,7 @@ HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
 - `scripts/build_wiring_bundles.py` (537 lines)
 - `scripts/co3d_eval_adapter.py` (537 lines)
 - `scripts/diag_atoms_curves.py` (202 lines)
-- `scripts/eval_figure_iou.py` (645 lines)
+- `scripts/eval_figure_iou.py` (652 lines)
 - `scripts/eval_learned_atoms.py` (1055 lines)
 - `scripts/f1_probe.py` (361 lines)
 - `scripts/f3_ablate.py` (86 lines)

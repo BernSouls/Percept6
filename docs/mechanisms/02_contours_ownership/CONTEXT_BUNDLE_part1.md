@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 02_contours_ownership
 
-HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
+HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -119,7 +119,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 96: `ext:fixed_features/noise_floor.py:measured_floor`
 - block 97: `caller:consensus/consensus.py:3`
 - block 98: `caller:consensus/consensus.py:69`
-- block 99: `caller:consensus/consensus.py:253`
+- block 99: `caller:consensus/consensus.py:238`
 - block 100: `caller:enclosure/enclosure.py:9`
 - block 101: `caller:enclosure/enclosure.py:227`
 - block 102: `caller:enclosure/enclosure.py:319`

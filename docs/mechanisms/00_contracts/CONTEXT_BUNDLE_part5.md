@@ -2593,7 +2593,7 @@ ORIENT_BINS: int = 8
 #: [AUDIT 3] T/Y/L/Arrow/RegionShape are junction/region structure, not
 ```
 
-### caller `consensus/consensus.py:278-306` (references `DENSE_NORMALISER`)
+### caller `consensus/consensus.py:263-291` (references `DENSE_NORMALISER`)
 
 ```python
     arr = np.asarray(flow, dtype=np.float64)

@@ -166,7 +166,6 @@ tests/test_stage2_fixes.py
 tests/test_stage6_fixes.py
 tests/test_stageA_fixes.py
 tests/test_stageC_fixes.py
-tests/test_stageD3_completion.py
 tests/test_stageE_contracts.py
 tests/test_tracking_identity_commit2.py
 tests/test_tracking_view_stale_wipe.py

@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
+HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
 - `figure/__init__.py` (0 lines)
-- `figure/figure.py` (2738 lines)
+- `figure/figure.py` (2682 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 

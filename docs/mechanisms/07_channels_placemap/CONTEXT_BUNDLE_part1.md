@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: 08dd86e8e248e5fa1be417f994f983bea42455f7  (commit date 2027-01-02)
+HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -74,13 +74,13 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 55: `caller:scripts/pc_eval_video.py:532`
 - block 56: `caller:consensus/consensus.py:9`
 - block 57: `caller:consensus/consensus.py:68`
-- block 58: `caller:consensus/consensus.py:716`
+- block 58: `caller:consensus/consensus.py:715`
 - block 59: `caller:diagnostics_eval/evaluation.py:22`
 - block 60: `caller:diagnostics_eval/evaluation.py:425`
 - block 61: `caller:docs/tensor_frame_eval_harness.py:1`
 - block 62: `caller:figure/figure.py:89`
-- block 63: `caller:figure/figure.py:1077`
-- block 64: `caller:figure/figure.py:1150`
+- block 63: `caller:figure/figure.py:1038`
+- block 64: `caller:figure/figure.py:1111`
 - block 65: `caller:learned_atoms/v3_basis.py:1`
 - block 66: `caller:learned_atoms/v3_basis.py:387`
 - block 67: `caller:learned_atoms/v3_basis.py:417`

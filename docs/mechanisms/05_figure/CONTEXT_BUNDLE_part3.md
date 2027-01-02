@@ -1,61 +1,3 @@
-    if _close_r > 0 and region.any():
-        _rys, _rxs = np.nonzero(region)
-        _by0 = max(0, int(_rys.min()) - _close_r)
-        _by1 = min(shape[0], int(_rys.max()) + _close_r + 1)
-        _bx0 = max(0, int(_rxs.min()) - _close_r)
-        _bx1 = min(shape[1], int(_rxs.max()) + _close_r + 1)
-        _crop = region[_by0:_by1, _bx0:_bx1]
-        _closed_crop = binary_closing(
-            _crop, structure=_kernel_x, iterations=_close_r)
-        closed = np.zeros(shape, bool)
-        closed[_by0:_by1, _bx0:_bx1] = _closed_crop
-        closed |= region
-    elif region.any():
-        closed = region.copy()
-    else:
-        closed = region.copy()
-    filled = binary_fill_holes(closed)
-    #: [G5/CF-14] cap hole-fill additions: a sparse grown rim that
-    #: happens to close a large loop must not flood the enclosed
-    #: area into the figure (cat5 pre-cap mask: 1787 filled px vs
-    #: 426 seed px).  Additions are capped at
-    #: max(3x closed_px, 8x seed_px) -- generous for legit donut /
-    #: interior closure (measured thin-ring donut additions
-    #: 2.0x closed pass; probeG5) while rejecting loop-floods.
-    #: Rejection keeps the closed mask and is recorded.
-    _fill_add_px = int((filled & ~closed).sum())
-    _fill_cap_px = max(3 * int(closed.sum()), 8 * int(n_seed))
-    _fill_rejected = bool(_fill_add_px > _fill_cap_px)
-    if _fill_rejected:
-        filled = closed.copy()
-    if _wall.any():
-        # Exterior-connected background in the closed set.  Wall
-        # additions within the closing radius of that background
-        # are an exterior rind/bridge and are removed; wall pixels
-        # sealing an enclosed interior stripe are farther than
-        # that from exterior background and survive hole-fill.
-        _bg_lab, _n_bg = label(~closed)
-        if _n_bg:
-            _border_labels = np.unique(np.concatenate([
-                _bg_lab[0, :], _bg_lab[-1, :],
-                _bg_lab[:, 0], _bg_lab[:, -1]]))
-            _border_labels = _border_labels[_border_labels > 0]
-            if _border_labels.size:
-                _ext_bg = np.isin(_bg_lab, _border_labels)
-                _near_ext = binary_dilation(
-                    _ext_bg, structure=_kernel_x,
-                    iterations=max(1, _close_r))
-                filled &= ~(_wall & _near_ext)
-    _par_stripped_px = 0
-    if par_hard is not None:
-        _filled_pre_par = filled.copy()
-        if _par_eroded is not None:
-            #: [I1b] strip with the SAME inside-definition as growth
-            #: (the _par_inside arbitration above): strong-enclosure
-            #: interior counts as inside, so the strip cannot remove
-            #: fill additions the waiver deliberately admitted
-            #: (measured cat1 t15: 251 truly-removed torso px the
-            #: eroded-only strip took out of `filled` while growth
             #: had admitted them; synthetic hole-band px likewise).
             #: Corroborated depth edges still strip everywhere --
             #: the corroboration term is unchanged.
@@ -598,7 +540,7 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     return _lab_from_linear(lin)
 ```
 
-### `consensus/consensus.py:179-241` — class `BoundaryLayers`
+### `consensus/consensus.py:176-226` — class `BoundaryLayers`
 
 ```python
 class BoundaryLayers:
@@ -652,18 +594,6 @@ class BoundaryLayers:
     cause_raw: Optional[np.ndarray] = None
     strength_raw: Optional[np.ndarray] = None
     periodic_mask: Optional[np.ndarray] = None
-    # [Stage D1] read-only hue-pair fields (NO gating change):
-    # per-pixel max over horizontal/vertical flank pairs (offset
-    # = texture_offset) of the Lab unit-chroma-direction distance
-    # |du| where BOTH flanks carry chroma >= hue_cmin, and the
-    # paired min-side chroma magnitude.  Zero where either flank
-    # is low-chroma (abstain: white/grey/dark-safe).  Conventions
-    # mirror figure.py's direction witnesses (shade_dir_cmin=5.0,
-    # |du| bounds 0.12 shadow-step / 0.25 drift).  None for
-    # greyscale input.  Raw specialist maps and cause typing are
-    # untouched; consumers may read these for veto evidence.
-    hue_disagree: Optional[np.ndarray] = None
-    chroma_pair_strength: Optional[np.ndarray] = None
 ```
 
 ### `consensus/consensus.py:89-89` — const `CAUSE_COLOUR_ONLY`
@@ -1389,11 +1319,8 @@ def render_parallax_strip():
 - `tests/test_stage1_fixes.py`: `test_n1_par_strip_connected_removes_ridge_px`, `test_n2_completion_wall_includes_texture_only`, `test_n2_strong_typed_wall_reads_raw_typing`, `test_n4_trim_prototype_fallback`, `test_n7_strength_norm_is_parameterised`
 - `tests/test_stage3_fixes.py`: `test_belief_lab_with_mask_still_gates`, `test_belief_lab_without_mask_does_not_gate`, `test_n5_provisional_union_uses_unique_fg_count`, `test_n6_f1_probe_gt_uses_source_index`, `test_n6_f1_probe_stride_matches_loader`
 - `tests/test_stage4_fixes.py`: `test_deep_exemption_uses_seed_connected_mask`
-- `tests/test_stageA_fixes.py`: `test_m1_corner_block_valid_only_when_rows_exact`, `test_m1_quiet_frame_floor_parity`, `test_m2_cast_shadow_stamp_survives_clipping`, `test_m2_shadow_edge_is_not_a_typed_wall`, `test_m3_stamp_wall_union_parallax_and_typed`, `test_m6_resolve_store_mask_returns_trim_itself`, `test_stats_metadata_fallback_and_recorded_keys`
-- `tests/test_stageB_fixes.py`: `test_m4_clipped_stamp_pocket_stays_connected_via_centres`, `test_m4_unclipped_connected_control`, `test_m5_deep_threshold_is_gte_085_everywhere`, `test_m7_clutter_candidate_not_border_exempt_when_connected`, `test_m7_connected_interior_points_helper`
-- `tests/test_stageD1_huepair.py`: `test_d1_achromatic_step_abstains`, `test_d1_cast_shadow_hue_stable`, `test_d1_gamma_cast_shadow_hue_stable`, `test_d1_greyscale_fields_none`, `test_d1_low_chroma_side_abstains`, `test_d1_material_hue_step_disagrees`
-- `tests/test_stageD2_hueveto.py`: `test_d2_hue_agreement_never_vetoes`, `test_d2_hue_veto_blocks_opposite_hue_region`, `test_d2_low_chroma_abstains`
-- `tests/test_stageD3_completion.py`: `test_d3_enclosed_island_survives_fill_with_hue_on`, `test_d3_f9_textured_shadow_crosses_with_hue_on`
+- `tests/test_stageA_fixes.py`: `test_m1_corner_block_valid_only_when_rows_exact`, `test_m1_quiet_frame_floor_parity`, `test_m2res_cast_shadow_stamp_clipped`, `test_m2res_shadow_edge_is_typed_wall_for_stamp_clip`, `test_m3_stamp_wall_union_parallax_and_typed`, `test_m6_resolve_store_mask_returns_trim_itself`, `test_stats_metadata_fallback_and_recorded_keys`
+- `tests/test_stageB_fixes.py`: `test_m4_1px_centre_does_not_bridge_wall`, `test_m4_centre_inside_pocket_still_anchors`, `test_m4_unclipped_connected_control`, `test_m5_deep_threshold_is_gte_085_everywhere`, `test_m7_deleted_raw_exemption_single_path`
 - `tests/test_stageE_contracts.py`: `test_e1_rank_cost_orders_by_gaussian_nll_not_proximity`, `test_e2_kernel_distance_bounded`, `test_e2_sigma_band_and_logdet_band`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z7b_figure.py`: `test_abstain_band_borderline_and_default_off`, `test_activity_col_isoluminant_centreline`, `test_brown_on_blue_silhouette_typed_at_centreline`, `test_figure_unites_moving_head_still_torso`, `test_flat_empty_honest_abstention_and_typed_errors`, `test_flat_field_all_none_and_motion_abstains`, `test_greyscale_figure_seals_step`, `test_interior_stripe_filled_in_f_preserved_in_b`, `test_parallax_seals_and_abstains_honestly`, `test_place_capture_and_bbox`, `test_same_colour_different_texture_separates`, `test_shadow_centreline_is_luminance_only`

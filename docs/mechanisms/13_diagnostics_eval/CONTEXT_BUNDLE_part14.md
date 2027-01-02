@@ -500,11 +500,7 @@
             # default was a cat-frame accident).
             _sup_now = float(getattr(pm, "support_radius", 0.0) or 0.0)
             _seed_cfg = SeedFilterConfig(
-                link_radius=max(12.0, _sup_now),
-                # [Stage B/M7] opt-in connected border exemption
-                # (default off = legacy raw point_enc threshold).
-                border_enc_connected=bool(getattr(
-                    self, "_border_enc_connected", False)))
+                link_radius=max(12.0, _sup_now))
             # [Build Z8a.1 #6] dominant-border appearance modes:
             # greedy cover of THIS frame's border-strip Lab pixels
             # (same strip fraction as the positional rule).  Modes
@@ -518,24 +514,10 @@
                     _border_modes = _bam(lab_img, (h, w), _seed_cfg)
                 except Exception:
                     _border_modes = None
-            # [Stage B/M7] per-point connected-interior evidence
-            # from this frame's enc_map (runner holds the map;
-            # filter_seed_points itself stays map-free).
-            _penc_conn = None
-            if bool(getattr(_seed_cfg, "border_enc_connected",
-                            False)) and enc_map is not None:
-                try:
-                    from figure.figure import \
-                        connected_interior_points as _cip
-                    _penc_conn = _cip(
-                        enc_map, pts,
-                        float(_seed_cfg.border_enc_exempt))
-                except Exception:
-                    _penc_conn = None
             kept, finfo = filter_seed_points(
                 pts, pc, plab, belief_mask=bmask, belief_lab=blab,
                 shape=(h, w), point_enc=penc,
-                point_enc_conn=_penc_conn, is_cold=is_cold_arr,
+                is_cold=is_cold_arr,
                 border_modes=_border_modes,
                 cfg=_seed_cfg)
             if len(kept):
@@ -701,11 +683,7 @@
             # build_figure's 3x3 8-connected dilation would step
             # diagonally across a 1-px diagonal ridge.  Raw
             # layers.motion is untouched.
-            parallax_hard=0.25,  # [Part 4] ridge sole path
-            # [Stage D2] opt-in hue veto passthrough (default off;
-            # probe via runner._hue_wall_override=True).
-            hue_wall_override=bool(getattr(
-                self, "_hue_wall_override", False)))
+            parallax_hard=0.25)  # [Part 4] ridge sole path
         # [F4/S6 + Stage1/N2,N7] boundary-aware stamp: clip stamp
         # px on hard walls so iteration-0 cannot start across
         # them; centres preserved.  Ownership stays caller-side:
@@ -2090,3 +2068,25 @@
                 dd = float(np.linalg.norm(Xc - cen))
                 if best is None or dd < best[0]:
                     best = (dd, cid, Xc)
+            if best is not None:
+                _dd, cid, Xc = best
+                # assignment only: canon stays frozen at the split epoch
+                self._track_part[tid] = cid
+                return
+        part = self._parts.setdefault(
+            pid, {"canon": {}, "persist": Persist(n=3),
+                  "baseline": float(self.stage2_baseline)})
+        if not part.get("_baseline_calibrated") and sigma_z is not None:
+            # [Build S] enrollment baseline: freeze the effective
+            # triangulation baseline that makes reference_cov's
+            # depth sigma match the ENROLLMENT depth sensor's
+            # sigma_z (at the tracker-fixed sigma_px convention of
+            # the rigidity test; [Z9.5 CP4] 2.0 -> 1.0 with the
+            # recalibrated sigma floor):  sz = Z^2 sqrt(2) sigma_px
+            # / (f b) == sigma_z  =>  b = Z^2 sqrt(2) * 1 / (f *
+            # sigma_z).  Frozen thereafter -- X_ref uncertainty
+            # must not shrink (or grow) as the camera moves.
+            try:
+                _sz = float(sigma_z)
+                _zz = float(z)
+                _f = (float(self.focal_px) if self.focal_px

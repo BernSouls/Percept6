@@ -371,7 +371,7 @@ CAUSE_NAMES: Dict[int, str] = {
     CAUSE_COLOUR_ONLY: "colour_only",
 ```
 
-### caller `consensus/consensus.py:253-281` (references `planes_from_rgb`)
+### caller `consensus/consensus.py:238-266` (references `planes_from_rgb`)
 
 ```python
     arr = np.asarray(image)

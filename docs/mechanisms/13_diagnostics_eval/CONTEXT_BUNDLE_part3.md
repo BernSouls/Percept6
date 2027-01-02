@@ -1,4 +1,4 @@
-### `scripts/eval_figure_iou.py:1-645`
+### `scripts/eval_figure_iou.py:1-652`
 
 ```python
 #!/usr/bin/env python3
@@ -304,12 +304,19 @@ def evaluate(frames, gt_masks, seed_source, enc_sweep):
                         img.shape[:2], radius=2) if len(kept) \
                         else np.zeros(img.shape[:2], bool)
                     if _layers is not None and len(kept):
-                        _sw_ev = strong_typed_wall(_layers)
+                        # [Stage2 parity] explicit strength_norm,
+                        # matching _run_frame's runner-parity
+                        # construction above (no reliance on the
+                        # helper's implicit default).
+                        from figure.figure import FigureConfig as _FC_par
+                        _sw_ev = strong_typed_wall(
+                            _layers, float(_FC_par().strength_norm))
                         if _sw_ev.any():
                             _stamp_ev = clip_seed_stamp(
                                 _stamp_ev, kept, _sw_ev)
                     _trim_ev = lab_gate_trim(
-                        region.mask, _lab_ev, persist.lab, 34.0,
+                        region.mask, _lab_ev, persist.lab,
+                        float(SeedFilterConfig().lab_gate),
                         _stamp_ev)
                     _smask = resolve_store_mask(region.mask,
                                                 _trim_ev)
