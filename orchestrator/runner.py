@@ -2870,10 +2870,40 @@ class Stage1Runner:
                 if arr.ndim == 3 else _to_u8(arr)
             g0 = cv2.cvtColor(_to_u8(prev), cv2.COLOR_RGB2GRAY) \
                 if np.ndim(prev) == 3 else _to_u8(prev)
-            flow = np.asarray(cv2.calcOpticalFlowFarneback(
-                g0, g1, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
-            flow_bwd = np.asarray(cv2.calcOpticalFlowFarneback(
-                g1, g0, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)  # persist warp + parallax residual (not a sidecar)
+            # [Speedup Step 4] disk flow cache (content key on the
+            # two grey frames; Farneback params are fixed above).
+            # Fail-soft: any cache error recomputes identically.
+            _flow_hit = None
+            _flow_key = None
+            if g0.size >= 4096:
+                try:
+                    from consensus.layer_cache import array_part as _lc_part_f
+                    from consensus.layer_cache import load_arrays as _lc_la_f
+                    from consensus.layer_cache import make_key as _lc_kf_f
+                    _flow_key = _lc_kf_f(
+                        "flow-v1",
+                        [_lc_part_f(g0), _lc_part_f(g1),
+                         "0.5,3,15,3,5,1.2,0"])
+                    _flow_hit = _lc_la_f("flow", _flow_key,
+                                         ("flow", "flow_bwd"))
+                except Exception:
+                    _flow_hit = None
+                    _flow_key = None
+            if _flow_hit is not None:
+                flow = _flow_hit["flow"]
+                flow_bwd = _flow_hit["flow_bwd"]
+            else:
+                flow = np.asarray(cv2.calcOpticalFlowFarneback(
+                    g0, g1, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
+                flow_bwd = np.asarray(cv2.calcOpticalFlowFarneback(
+                    g1, g0, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)  # persist warp + parallax residual (not a sidecar)
+                if _flow_key is not None:
+                    try:
+                        from consensus.layer_cache import save_arrays as _lc_sa_f
+                        _lc_sa_f("flow", _flow_key,
+                                 {"flow": flow, "flow_bwd": flow_bwd})
+                    except Exception:
+                        pass
         # [Phase B/Addendum-6] FB consistency: flow_bwd already
         # computed above for persist/parallax; consensus abstains
         # motion where the pair does not close (incl. borders).
@@ -2922,8 +2952,54 @@ class Stage1Runner:
         if _enc_cached is not None and _enc_cached[0] is arr:
             enc_map, _signed = _enc_cached[1], None
         else:
-            enc_map, _signed = _enclosure_map(
-                arr, arr.ndim == 3, layers, texture_ridge=True)
+            # [Speedup Step 4] disk enc_map cache: _enclosure_map is
+            # motion-independent (reads colour_pre/texture only --
+            # see _enc_cache note above), so the key covers arr +
+            # those layer fields + the interior-field constants +
+            # defining-module tags.  Fail-soft recompute.
+            _enc_hit = None
+            _enc_key = None
+            if arr.size >= 4096:
+                try:
+                    import os as _lc_os_e
+                    from consensus.layer_cache import array_part as _lc_part_e
+                    from consensus.layer_cache import load_npy as _lc_ln_e
+                    from consensus.layer_cache import make_key as _lc_kf_e
+                    import contracts._text as _P_e
+                    _repo_e = _lc_os_e.path.dirname(_lc_os_e.path.dirname(
+                        _lc_os_e.path.abspath(__file__)))
+                    _enc_key = _lc_kf_e(
+                        "enc-v1",
+                        [_lc_part_e(arr),
+                         _lc_part_e(getattr(layers, "texture", None)),
+                         _lc_part_e(getattr(layers, "colour_pre", None)
+                                    if getattr(layers, "colour_pre", None) is not None
+                                    else getattr(layers, "colour", None)),
+                         "colour=%s,ridge=True" % (arr.ndim == 3),
+                         repr((float(getattr(_P_e, "INTERIOR_DS_PCTILE", 75.0)),
+                               float(getattr(_P_e, "INTERIOR_EDGE_NOISE_K", 2.0)),
+                               float(getattr(_P_e, "INTERIOR_EDGE_SCALE_PCT", 90.0))))],
+                        files=[_lc_os_e.path.join(_repo_e, "enclosure",
+                                                  "enclosure.py"),
+                               _lc_os_e.path.join(_repo_e, "enclosure",
+                                                  "interior_field.py"),
+                               _lc_os_e.path.join(_repo_e, "consensus",
+                                                  "consensus.py")])
+                    _enc_hit = _lc_ln_e("enc", _enc_key)
+                except Exception:
+                    _enc_hit = None
+                    _enc_key = None
+            if _enc_hit is not None:
+                enc_map, _signed = _enc_hit, None
+            else:
+                enc_map, _signed = _enclosure_map(
+                    arr, arr.ndim == 3, layers, texture_ridge=True)
+                if _enc_key is not None:
+                    try:
+                        from consensus.layer_cache import save_npy as _lc_sn_e
+                        _lc_sn_e("enc", _enc_key, enc_map)
+                    except Exception:
+                        pass
             self._enc_cache = (arr, enc_map)
         lab_img = None
         if arr.ndim == 3:
