@@ -327,6 +327,21 @@ def _polar_offsets(angle0: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
             (np.asarray(dx), np.asarray(dy)))
 
 
+_DISK_OFFSETS_CACHE: Dict[int, Tuple[np.ndarray, np.ndarray]] = {}
+
+
+def _disk_offsets(r: int):
+    _hit = _DISK_OFFSETS_CACHE.get(r)
+    if _hit is None:
+        _offs = [(dx, dy) for dy in range(-r, r + 1)
+                 for dx in range(-r, r + 1)
+                 if dx * dx + dy * dy <= r * r]
+        _hit = (np.asarray([o[0] for o in _offs], dtype=np.int64),
+                np.asarray([o[1] for o in _offs], dtype=np.int64))
+        _DISK_OFFSETS_CACHE[r] = _hit
+    return _hit
+
+
 def _sample_area(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray,
                  radius: float) -> np.ndarray:
     """[M5] area pooling: mean over a small circular disk (>= 1 px
@@ -337,22 +352,29 @@ def _sample_area(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray,
     at sqrt(2)*r -- equally with axial ones, so the pooled value
     depended on the site's angle to the pixel grid; the disk is
     isotropic.  Out-of-frame disk pixels are dropped (mean over the
-    in-frame remainder, as the box did)."""
+    in-frame remainder, as the box did).
+    [Speedup Step 3] vectorized gather-sum over the cached disk
+    offsets (was a Python loop over offsets x sites with float()
+    per pixel: 3.61s tottime / 7641 calls).  Same offsets, same
+    dropped-out-of-frame rule, same rounding of centres; sums are
+    float64 either way (pairwise over <=~100 taps vs sequential:
+    differences ~1e-13, far under the 1e-5 parity budget)."""
     h, w = arr.shape[:2]
     r = max(1, int(round(float(radius))))
-    _offs = [(dx, dy) for dy in range(-r, r + 1) for dx in range(-r, r + 1)
-             if dx * dx + dy * dy <= r * r]
-    out = np.empty(len(xs), dtype=np.float64)
-    for k, (x, y) in enumerate(zip(xs, ys)):
-        ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
-        iy = int(round(np.clip(float(y), 0.0, h - 1.0)))
-        _s = 0.0; _c = 0
-        for _dx, _dy in _offs:
-            _xx = ix + _dx; _yy = iy + _dy
-            if 0 <= _xx < w and 0 <= _yy < h:
-                _s += float(arr[_yy, _xx]); _c += 1
-        out[k] = _s / max(_c, 1)
-    return out
+    _dxs, _dys = _disk_offsets(r)
+    _xs = np.asarray(xs, dtype=np.float64)
+    _ys = np.asarray(ys, dtype=np.float64)
+    _ix = np.round(np.clip(_xs, 0.0, w - 1.0)).astype(np.int64)
+    _iy = np.round(np.clip(_ys, 0.0, h - 1.0)).astype(np.int64)
+    _xx = _ix[None, :] + _dxs[:, None]
+    _yy = _iy[None, :] + _dys[:, None]
+    _valid = (_xx >= 0) & (_xx < w) & (_yy >= 0) & (_yy < h)
+    _vals = np.asarray(arr)[
+        np.clip(_yy, 0, h - 1), np.clip(_xx, 0, w - 1)
+        ].astype(np.float64, copy=False)
+    _vals = np.where(_valid, _vals, 0.0)
+    _cnt = _valid.sum(axis=0)
+    return _vals.sum(axis=0) / np.maximum(_cnt, 1)
 
 
 def _gabor_wavelengths(r: float) -> Tuple[float, float]:

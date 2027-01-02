@@ -55,6 +55,9 @@ def _ratio_agreement(dist_a: float, dist_b: float, ratio: float) -> float:
     return float(math.exp(-((math.log(r) / RATIO_TOL) ** 2)))
 
 
+_EXTRA_AGREE_CACHE: Dict[Any, float] = {}
+
+
 def _extra_agreement(extra_a, extra_b) -> float:
     """Sign agreement on signed keys, tolerance-scaled closeness on magnitude
     keys; keys present on one side only are skipped.
@@ -70,6 +73,21 @@ def _extra_agreement(extra_a, extra_b) -> float:
         return 1.0
     if not extra_a or not extra_b:
         return 0.0
+    # [Speedup Step 3] content memo: _extra_agreement is a pure
+    # function of the two extras (the ratio-independent part of
+    # _edge_agreement, re-evaluated every refine round under a
+    # fresh ratio-keyed edge cache).  Tuple extras are hashable by
+    # content; dict/other inputs skip the cache.  Bounded like
+    # _EXTRA_DICT_CACHE (pure memo, results bit-identical).
+    _mkey = None
+    try:
+        _mkey = (extra_a, extra_b)
+        _hit = _EXTRA_AGREE_CACHE.get(_mkey)
+    except TypeError:
+        _mkey = None
+        _hit = None
+    if _hit is not None:
+        return _hit
     items_a = extra_a.items() if hasattr(extra_a, "items") else extra_a
     if hasattr(extra_b, "get"):
         get_b = extra_b.get
@@ -85,43 +103,55 @@ def _extra_agreement(extra_a, extra_b) -> float:
             db = dict(extra_b)
             _EXTRA_DICT_CACHE[extra_b] = db
         get_b = db.get
+    # [Speedup Step 3] bound hot globals to locals (133k calls /
+    # 10 frames); arithmetic and iteration order unchanged.
+    _keys = EXTRA_AGREEMENT_KEYS
+    _flags = _EXTRA_FLAG_KEYS
+    _signed = SIGNED_EDGE_KEYS
+    _tols = EDGE_MAGNITUDE_TOLS
+    _exp = math.exp
     vals: List[float] = []
+    _append = vals.append
     for k, v in items_a:
-        if k not in EXTRA_AGREEMENT_KEYS and k not in _EXTRA_FLAG_KEYS:
+        if k not in _keys and k not in _flags:
             continue  #: [Build F3 / #6] derived extras never compared
         w = get_b(k)
         if w is None:
             continue
-        if k in _EXTRA_FLAG_KEYS and float(v) == 0.0 and float(w) == 0.0:
-            continue  #: both-absent flag is not agreement evidence
         vf, wf = float(v), float(w)
+        if k in _flags and vf == 0.0 and wf == 0.0:
+            continue  #: both-absent flag is not agreement evidence
         if k in ("d_opponent_a", "d_opponent_b"):
             if abs(vf) < OPPONENT_DEADBAND or abs(wf) < OPPONENT_DEADBAND:
-                vals.append(0.5)
+                _append(0.5)
             else:
-                vals.append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
-        elif k in SIGNED_EDGE_KEYS:
+                _append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
+        elif k in _signed:
             #: [Audit] a zero on either side is UNINFORMATIVE for the
             #: signed keys with a neutral value (bend_sign, and the
             #: border_own_i/j ownership sides just added above): 0.5
             #: instead of a hard sign verdict.
             if k in ("bend_sign", "border_own_i", "border_own_j") \
                     and (vf == 0.0 or wf == 0.0):
-                vals.append(0.5)
+                _append(0.5)
             else:
-                vals.append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
+                _append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
         else:
-            tol = EDGE_MAGNITUDE_TOLS.get(k, 1.0)
+            tol = _tols.get(k, 1.0)
             dv = vf - wf
             if k == "d_theta":
                 #: [Audit] d_theta is an ANGLE (tol pi/4): wrap the
                 #: difference circularly first, so -pi+eps vs pi-eps
                 #: agree instead of reading as maximally different.
                 dv = (dv + math.pi) % TWO_PI - math.pi
-            vals.append(math.exp(-((dv / tol) ** 2)))
-    if vals:
-        return float(sum(vals) / len(vals))
-    return 0.0
+            _append(_exp(-((dv / tol) ** 2)))
+    _res = float(sum(vals) / len(vals)) if vals else 0.0
+    if _mkey is not None:
+        if len(_EXTRA_AGREE_CACHE) >= 16384:
+            for _old in list(_EXTRA_AGREE_CACHE)[:4096]:
+                _EXTRA_AGREE_CACHE.pop(_old, None)
+        _EXTRA_AGREE_CACHE[_mkey] = _res
+    return _res
 
 
 def _edge_affinity(kind_a: str, kind_b: str, kind_mode: str) -> float:

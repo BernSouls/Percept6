@@ -328,7 +328,22 @@ def _downsample(arr: np.ndarray, work: int):
                         mode="constant", constant_values=np.nan)
         blocks = padded.reshape(hb, f, wb, f).transpose(
             0, 2, 1, 3).reshape(hb, wb, f * f)
-        mx = np.nanpercentile(blocks, pct, axis=2)
+        # [Speedup Step 3] vectorized nanpercentile (linear method,
+        # identical formula): np.nanpercentile ureduces per block
+        # (72960 Python-level calls / 10 frames measured).  Sorting
+        # puts NaNs last, so each block's valid prefix is sorted;
+        # rank = pct/100*(m-1) over the m valid values interpolates
+        # exactly as numpy does.  Empty blocks keep NaN.
+        _counts = np.sum(~np.isnan(blocks), axis=2)
+        _sorted = np.sort(blocks, axis=2)
+        _rank = (pct / 100.0) * np.maximum(_counts - 1, 0)
+        _lo = np.floor(_rank).astype(np.int64)
+        _hi = np.minimum(_lo + 1, np.maximum(_counts - 1, 0))
+        _frac = _rank - _lo
+        _alo = np.take_along_axis(_sorted, _lo[:, :, None], axis=2)[:, :, 0]
+        _ahi = np.take_along_axis(_sorted, _hi[:, :, None], axis=2)[:, :, 0]
+        mx = _alo + (_ahi - _alo) * _frac
+        mx = np.where(_counts > 0, mx, np.nan)
         if f * f >= 2:
             binf = np.where(np.isnan(blocks), -np.inf, blocks)
             second = np.partition(binf, binf.shape[2] - 2,

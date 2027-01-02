@@ -280,14 +280,48 @@ def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0,
     #: The column width identifies the channel/version; rows already
     #: at feature width (or synthetic/test rows of any other width)
     #: pass through untouched.
-    _zs = _slice_feature_rows(z)
+    # [Speedup Step 3] slice ROWS i/j only (was: whole-matrix slice
+    # per pair, 136k calls).  Validity rows take the SAME feature
+    #: slicing as z (full-width masks in, feature-width masks out);
+    # the legacy float64 round-trip before `> 0` is value-identical
+    # for bool/float masks, so rows slice directly.
+    _zi = _slice_feature_row(z, i)
+    _zj = _slice_feature_row(z, j)
     if valid_rows is None:
-        return dim_agreement(_zs[i], _zs[j], temp, kernel_mode)
-    #: [Commit F/F9] slice validity rows with the SAME feature
-    #: slicing as z (full-width masks in, feature-width masks out).
-    _vs = _slice_feature_rows(np.asarray(valid_rows, dtype=np.float64))
-    return dim_agreement(_zs[i], _zs[j], temp, kernel_mode,
-                         valid_a=_vs[i] > 0, valid_b=_vs[j] > 0)
+        return dim_agreement(_zi, _zj, temp, kernel_mode)
+    _vr = np.asarray(valid_rows)
+    if _vr.ndim != 2:
+        _vi, _vj = _vr[int(i)], _vr[int(j)]
+    else:
+        _idx = _feature_idx_for_width(int(_vr.shape[1]))
+        _vi = _vr[int(i)] if _idx is None else _vr[int(i)][_idx]
+        _vj = _vr[int(j)] if _idx is None else _vr[int(j)][_idx]
+    return dim_agreement(_zi, _zj, temp, kernel_mode,
+                         valid_a=_vi > 0, valid_b=_vj > 0)
+
+
+_FEAT_IDX_CACHE: Dict[int, Optional[np.ndarray]] = {}
+
+
+def _feature_idx_for_width(_w: int):
+    """[Speedup Step 3] cached feature-column index for a readout
+    width (None = pass through unchanged).  _slice_feature_rows
+    used to re-scan READOUT_DIMS_V1 + re-import contracts on every
+    call -- 136k calls / 10 frames measured, almost all from _agr
+    re-slicing the whole matrix per pair.  Same first-match-wins
+    width identification, computed once per width."""
+    if _w in _FEAT_IDX_CACHE:
+        return _FEAT_IDX_CACHE[_w]
+    import contracts.contracts as CT
+    _idx = None
+    for _ch, _d in CT.READOUT_DIMS_V1.items():
+        if int(_d) == _w:
+            _fd = CT.feature_dims(_ch)
+            if len(_fd) != _w:
+                _idx = np.asarray(list(_fd), dtype=np.int64)
+            break
+    _FEAT_IDX_CACHE[_w] = _idx
+    return _idx
 
 
 def _slice_feature_rows(z):
@@ -298,15 +332,21 @@ def _slice_feature_rows(z):
     a = np.asarray(z, dtype=np.float64)
     if a.ndim != 2 or a.shape[0] == 0:
         return a
-    import contracts.contracts as CT
-    _w = int(a.shape[1])
-    for _ch, _d in CT.READOUT_DIMS_V1.items():
-        if int(_d) == _w:
-            _fd = CT.feature_dims(_ch)
-            if len(_fd) != _w:
-                return a[:, list(_fd)]
-            return a
-    return a
+    _idx = _feature_idx_for_width(int(a.shape[1]))
+    if _idx is None:
+        return a
+    return a[:, _idx]
+
+
+def _slice_feature_row(z, i):
+    """Row i of _slice_feature_rows(z), computed without slicing
+    (and copying) the whole matrix -- [Speedup Step 3]."""
+    _a = np.asarray(z, dtype=np.float64)
+    if _a.ndim != 2:
+        return _a[int(i)]
+    _idx = _feature_idx_for_width(int(_a.shape[1]))
+    _row = _a[int(i)]
+    return _row if _idx is None else _row[_idx]
 
 
 def dim_agreement(a, b, temp: float = 1.0,
@@ -327,6 +367,27 @@ def dim_agreement(a, b, temp: float = 1.0,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     aa = np.asarray(a, dtype=np.float64)
     bb = np.asarray(b, dtype=np.float64)
+    # [Speedup Step 3] pure-Python fast path for the overwhelmingly
+    # common no-mask 1-D case (68k calls / 10 frames at ~30us of
+    # numpy overhead each).  Same kernel, same mean; summation-order
+    # differences vs numpy pairwise mean are ~1e-15 on [0,1] values
+    # (budget 1e-5).  Masked / non-1D / empty / zero-temp inputs
+    # keep the exact numpy path below.
+    if valid_a is None and valid_b is None and aa.ndim == 1 \
+            and bb.ndim == 1 and aa.shape == bb.shape and aa.size \
+            and float(temp) != 0.0:
+        _t = float(temp)
+        if kernel_mode == "legacy":
+            _s = 0.0
+            for _x, _y in zip(aa.tolist(), bb.tolist()):
+                _d = _x - _y
+                _s += _d * _d
+            return float(math.exp(-(_s / aa.size) / _t))
+        _s = 0.0
+        for _x, _y in zip(aa.tolist(), bb.tolist()):
+            _d = _x - _y
+            _s += math.exp(-(_d * _d) / _t)
+        return float(_s / aa.size)
     d2 = (aa - bb) ** 2
     if valid_a is not None or valid_b is not None:
         _va = (np.asarray(valid_a, dtype=bool) if valid_a is not None
