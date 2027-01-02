@@ -1,4 +1,9 @@
-"""Stage C targeted tests: INTERIOR_DS_PCTILE=50 adoption.
+"""Stage C targeted tests: DS percentile toggle physics.
+
+NOTE: production default REVERTED to 75.0 by the Stage-1
+bisect (DS50 caused the cat1 t40 flood; see
+ docs/verification/stage1_bisect.md).  The 50-vs-75 mass
+direction tests below remain valid ablation physics.
 
 Synthetic fixture (192x256): cluttered-noise background flanking
 a smooth low-contrast disc.  ds50 must cut far-clutter enclosure
@@ -41,11 +46,11 @@ def _mass(pct):
         far = (~disc) & (~dil)
         return float(e[far].sum()), float(e[disc].mean())
     finally:
-        P.INTERIOR_DS_PCTILE = 50.0
+        P.INTERIOR_DS_PCTILE = 75.0
 
 
-def test_stageC_ds50_default_declared():
-    assert P.INTERIOR_DS_PCTILE == 50.0
+def test_stageC_ds75_default_declared_after_revert():
+    assert P.INTERIOR_DS_PCTILE == 75.0
 
 
 def test_stageC_ds50_cuts_clutter_mass_vs_ds75():

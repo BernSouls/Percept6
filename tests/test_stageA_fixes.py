@@ -2,8 +2,10 @@
 
 M1: _local_floor_map corner block recomputed valid-only when
     bh*block == h and bw*block > w (128x130 fixture).
-M2: strong_typed_wall aligns with the in-loop wall gate
-    (shadow < 0.5): a cast-shadow edge is not a typed wall.
+M2 (REVERTED by Stage-1 bisect): strong_typed_wall's shadow<0.5
+    term removed -- stamp clipping is not the in-loop growth
+    gate; shadow edges still clip stamps (cat5 ablation proof
+    in docs/verification/stage1_bisect.md).
 M3: _stamp_wall_union = parallax-hard UNION strong typed wall
     (was mutually exclusive if/elif in the runner).
 M6: resolve_store_mask contract (non-empty trim returned as-is)
@@ -54,22 +56,27 @@ def _layers(cause, strength, shadow):
         shadow=None if shadow is None else np.asarray(shadow, float))
 
 
-def test_m2_shadow_edge_is_not_a_typed_wall():
-    # cause MULTI=5 (figure.CAUSE_MULTI), strength 5 >= 2.0
+def test_m2res_shadow_edge_is_typed_wall_for_stamp_clip():
+    # cause MULTI=5 (figure.CAUSE_MULTI), strength 5 >= 2.0.
+    # Stamp-clip contract post-revert: shadow-consistent edges
+    # ARE walls here (unlike the in-loop growth gate).
     lay = _layers([[5]], [[5.0]], [[0.9]])
-    assert not strong_typed_wall(lay).any()       # cast shadow: no wall
+    assert bool(strong_typed_wall(lay)[0, 0])     # cast shadow: wall
     lay2 = _layers([[5]], [[5.0]], [[0.1]])
     assert bool(strong_typed_wall(lay2)[0, 0])    # unshadowed: wall
     lay3 = _layers([[5]], [[5.0]], None)
     assert bool(strong_typed_wall(lay3)[0, 0])    # no shadow map: wall
+    # shadow value must not change the helper output at all
+    assert np.array_equal(strong_typed_wall(lay),
+                          strong_typed_wall(lay2))
 
 
-def test_m2_cast_shadow_stamp_survives_clipping():
+def test_m2res_cast_shadow_stamp_clipped():
     lay = _layers([[0, 5, 0]], [[0.0, 5.0, 0.0]], [[0.0, 0.9, 0.0]])
     wall = strong_typed_wall(lay)
     seeds = np.ones((1, 3), bool)
     out = clip_seed_stamp(seeds, [(0.0, 0.0)], wall)
-    assert out[0, 1]          # shadow-edge stamp pixel NOT clipped
+    assert not out[0, 1]      # shadow-edge stamp pixel IS clipped
     lay2 = _layers([[0, 5, 0]], [[0.0, 5.0, 0.0]], [[0.0, 0.1, 0.0]])
     wall2 = strong_typed_wall(lay2)
     out2 = clip_seed_stamp(seeds, [(0.0, 0.0)], wall2)

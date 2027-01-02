@@ -523,7 +523,18 @@ INTERIOR_EDGE_SCALE_PCT: float = 90.0
 #: t100 -0.028, n=2 -- see docs/verification/stageC_ablation.md).
 #: Stage F full regen is the validation gate; revert here if
 #: popped-only/coverage regress on any clip.
-INTERIOR_DS_PCTILE: float = 50.0
+#:
+#: [REVERTED to 75.0 by Stage-1 bisect] The Stage F gate fired:
+#: the full regen + deliberate DS75@HEAD replays (which reproduce
+#: Stage-B a841f03 numbers EXACTLY on every cat1 frame, prompted
+#: and unprompted) prove 50.0 solely causes the cat1 prompted
+#: t40 flood (popped 0.7074 -> abstain:coldstart_flood, coverage
+#: 0.875 -> 0.750) and 5/8 cat1 unprompted slips, with its gain
+#: concentrated in a single frame (t52 +0.2384).  See
+#: docs/verification/stage1_bisect.md.  The enclosure-mass
+#: ablation above remains valid as a mass measurement; the
+#: IoU-level verdict at HEAD tree is DS75.
+INTERIOR_DS_PCTILE: float = 75.0
 
 
 COCIRCULAR_MAX_PATH_ANGLE: float = math.pi / 6.0
