@@ -1,3 +1,119 @@
+### `contracts/contracts.py:843-953` — class `PlaceMap`
+
+```python
+class PlaceMap:
+    """One view's shared Place map: Places + their four-slot readouts.
+
+    ``centroid``/``extent`` are the perception-derived object frame the
+    scale-normalized storage is measured against; ``support_radius`` is the
+    patch disk (10-15% of the active object extent) every readout was pooled
+    in.  ``places`` and ``readouts`` are parallel, canonical (sorted by
+    place_id), and length-matched -- the shared identity Item 3's four
+    geometries are keyed by.
+    """
+    view_id: str
+    object_id: str
+    centroid: Tuple[float, float]
+    extent: float
+    support_radius: float
+    places: Tuple[Place, ...]
+    readouts: Tuple[PlaceReadouts, ...]
+    colour_constancy: str = "none"
+    #: [Commit D/F17] frame PROVENANCE report: which estimator produced
+    #: (centroid, extent, seed_orientation) -- "pixel" / "weighted" /
+    #: "graph" / "objectness" / "objectness-graph" ("" = unreported,
+    #: legacy constructions).  Distinct from build_place_map's
+    #: frame_source PARAMETER ("anchors"/"objectness" selector).
+    frame_origin: str = ""
+    #: [Commit D/F17] moment anisotropy of the frame cloud in [0, 1]
+    #: (0 = isotropic: seed orientation is meaningless; -1 = unreported).
+    frame_anisotropy: float = -1.0
+    #: [Commit D/F24] the uniform-border verdict this map was built
+    #: under (hysteresis input for the tracked lane; False = cluttered
+    #: or unreported).
+    border_uniform: bool = False
+
+    def __post_init__(self) -> None:
+        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
+            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
+        for name in ("view_id", "object_id"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
+        ext = _finite(self.extent, "extent")
+        if ext <= 0.0:
+            raise ValueError("extent must be > 0, got %r" % (ext,))
+        object.__setattr__(self, "extent", ext)
+        sr = _finite(self.support_radius, "support_radius")
+        if sr <= 0.0:
+            raise ValueError("support_radius must be > 0, got %r" % (sr,))
+        object.__setattr__(self, "support_radius", sr)
+        places = tuple(self.places)
+        reads = tuple(self.readouts)
+        if not places:
+            raise ValueError("places must be non-empty")
+        if len(places) != len(reads):
+            raise ValueError("places/readouts length mismatch: %d vs %d"
+                             % (len(places), len(reads)))
+        order = sorted(range(len(places)), key=lambda i: places[i].place_id)
+        p2 = tuple(places[i] for i in order)
+        r2 = tuple(reads[i] for i in order)
+        seen = set()
+        for p, r in zip(p2, r2):
+            if p.place_id in seen:
+                raise ValueError("duplicate place_id %r" % (p.place_id,))
+            seen.add(p.place_id)
+            if r.place_id != p.place_id:
+                raise ValueError("readouts %r misaligned with place %r"
+                                 % (r.place_id, p.place_id))
+            if p.view_id != self.view_id:
+                raise ValueError("place %r belongs to %r, not this map's %r"
+                                 % (p.place_id, p.view_id, self.view_id))
+        object.__setattr__(self, "places", p2)
+        object.__setattr__(self, "readouts", r2)
+
+    @property
+    def place_ids(self) -> Tuple[str, ...]:
+        return tuple(p.place_id for p in self.places)
+
+    @property
+    def by_id(self) -> Dict[str, Place]:
+        return {p.place_id: p for p in self.places}
+
+    def readout_by_id(self) -> Dict[str, PlaceReadouts]:
+        return {r.place_id: r for r in self.readouts}
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_PLACEMAP, "view_id": self.view_id,
+                "object_id": self.object_id, "centroid": list(self.centroid),
+                "extent": self.extent, "support_radius": self.support_radius,
+                "places": [p.to_dict() for p in self.places],
+                "readouts": [r.to_dict() for r in self.readouts],
+                "colour_constancy": self.colour_constancy,
+                #: [Remediation R2] Commit-D provenance/verdict fields
+                #: (were dropped on round-trip, resetting
+                #: border_uniform hysteresis input to False).
+                "frame_origin": self.frame_origin,
+                "frame_anisotropy": self.frame_anisotropy,
+                "border_uniform": bool(self.border_uniform)}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
+        _schema(d, SCHEMA_PLACEMAP)
+        return cls(view_id=d["view_id"], object_id=d["object_id"],
+                   centroid=tuple(d["centroid"]), extent=d["extent"],
+                   support_radius=d["support_radius"],
+                   places=tuple(Place.from_dict(p) for p in d["places"]),
+                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
+                   colour_constancy=d.get("colour_constancy", "none"),
+                   #: [Remediation R2] fallbacks = dataclass defaults
+                   #: for pre-R2 artifacts.
+                   frame_origin=str(d.get("frame_origin", "") or ""),
+                   frame_anisotropy=float(d.get("frame_anisotropy", -1.0)),
+                   border_uniform=bool(d.get("border_uniform", False)))
+```
+
 ### `enclosure/enclosure.py:315-369` — def `_enclosure_map`
 
 ```python
@@ -58,7 +174,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     return interior, signed
 ```
 
-### `figure/figure.py:118-252` — class `FigureConfig`
+### `figure/figure.py:122-256` — class `FigureConfig`
 
 ```python
 class FigureConfig:
@@ -198,7 +314,7 @@ class FigureConfig:
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 ```
 
-### `figure/figure.py:439-501` — class `SeedFilterConfig`
+### `figure/figure.py:443-505` — class `SeedFilterConfig`
 
 ```python
 class SeedFilterConfig:
@@ -266,7 +382,7 @@ class SeedFilterConfig:
     border_enc_exempt: float = 0.65
 ```
 
-### `figure/figure.py:2446-2602` — class `TemporalFigurePersistence`
+### `figure/figure.py:2462-2618` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:
@@ -428,7 +544,7 @@ class TemporalFigurePersistence:
         return True
 ```
 
-### `figure/figure.py:994-1046` — def `_fuse_gain`
+### `figure/figure.py:998-1050` — def `_fuse_gain`
 
 ```python
 def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
@@ -486,7 +602,7 @@ def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
     return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
 ```
 
-### `figure/figure.py:429-435` — def `belief_present`
+### `figure/figure.py:433-439` — def `belief_present`
 
 ```python
 def belief_present(persist_active: bool, warped: Optional[np.ndarray]) -> bool:
@@ -498,7 +614,7 @@ def belief_present(persist_active: bool, warped: Optional[np.ndarray]) -> bool:
                 and bool(np.asarray(warped).any()))
 ```
 
-### `figure/figure.py:511-556` — def `border_appearance_modes`
+### `figure/figure.py:515-560` — def `border_appearance_modes`
 
 ```python
 def border_appearance_modes(lab_img, shape, cfg=None):
@@ -549,7 +665,7 @@ def border_appearance_modes(lab_img, shape, cfg=None):
     return modes or None
 ```
 
-### `figure/figure.py:1086-2341` — def `build_figure`
+### `figure/figure.py:1090-2357` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -1178,7 +1294,19 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         _win_n = float(win * win)
 
         def _uf(field, size):
-            return uniform_filter(field[_sl], size=size,
+            # [Speedup Step 3] cv2.blur (BORDER_REPLICATE ==
+            # scipy mode="nearest") for odd sizes: bit-close
+            # (<=2e-15 measured) and 2-3x faster than
+            # scipy uniform_filter on the growth-loop crops.
+            # Even sizes keep scipy (window placement differs).
+            _a = field[_sl]
+            if size % 2 == 1 and _cv2_fig is not None \
+                    and _a.dtype in (np.float32, np.float64):
+                return _cv2_fig.blur(
+                    np.ascontiguousarray(_a),
+                    ksize=(int(size), int(size)),
+                    borderType=_cv2_fig.BORDER_REPLICATE)
+            return uniform_filter(_a, size=size,
                                   mode="nearest")
         # [Build Z9.5 F9] reference samples shadow-excluded: ref
         # pixels within the (pooled) shadow edge band carry
@@ -1810,7 +1938,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `figure/figure.py:317-338` — def `clip_seed_stamp`
+### `figure/figure.py:321-342` — def `clip_seed_stamp`
 
 ```python
 def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
@@ -1837,7 +1965,7 @@ def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
     return out
 ```
 
-### `figure/figure.py:2398-2442` — def `corroboration_ok`
+### `figure/figure.py:2414-2458` — def `corroboration_ok`
 
 ```python
 def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,

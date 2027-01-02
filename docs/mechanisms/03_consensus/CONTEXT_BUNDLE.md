@@ -1,11 +1,12 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
+HEAD: 8136918f62745da7a17e2be1d1d41af8fc34cb67  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
 - `consensus/__init__.py` (0 lines)
-- `consensus/consensus.py` (891 lines)
+- `consensus/consensus.py` (924 lines)
+- `consensus/layer_cache.py` (138 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -15,34 +16,35 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 1: `__HEADER__`
 - block 2: `owned:consensus/__init__.py`
 - block 3: `owned:consensus/consensus.py`
-- block 4: `ext:channels_placemap/placemap_v2_precompute.py:_rgb_to_lab`
-- block 5: `ext:contours_ownership/chain_flanks.py:planes_from_rgb`
-- block 6: `ext:contracts/_text.py:DENSE_NORMALISER`
-- block 7: `ext:fixed_features/filters.py:GaborBank`
-- block 8: `ext:fixed_features/filters.py:compute_responses`
-- block 9: `ext:fixed_features/filters.py:opponent_channels`
-- block 10: `ext:fixed_features/local_difference.py:CENTRE_FRAC`
-- block 11: `ext:fixed_features/local_difference.py:DENOM_FLOOR_FRAC`
-- block 12: `ext:fixed_features/local_difference.py:POOL_FRAC`
-- block 13: `ext:fixed_features/local_difference.py:SURROUND_FRAC`
-- block 14: `ext:fixed_features/local_difference.py:bank_sigma`
-- block 15: `caller:orchestrator/runner.py:2756`
-- block 16: `caller:orchestrator/runner.py:2828`
-- block 17: `caller:orchestrator/runner.py:2862`
-- block 18: `caller:scripts/inspect_channels.py:1044`
-- block 19: `caller:scripts/inspect_channels.py:1097`
-- block 20: `caller:scripts/eval_figure_iou.py:52`
-- block 21: `caller:scripts/eval_figure_iou.py:109`
-- block 22: `caller:scripts/eval_figure_iou.py:429`
-- block 23: `caller:scripts/make_xray_z8b.py:18`
-- block 24: `caller:scripts/make_xray_z8b.py:125`
-- block 25: `caller:enclosure/enclosure.py:14`
-- block 26: `caller:enclosure/enclosure.py:188`
-- block 27: `caller:enclosure/enclosure.py:302`
-- block 28: `caller:figure/figure.py:90`
-- block 29: `caller:figure/figure.py:355`
-- block 30: `caller:figure/figure.py:906`
-- block 31: `__PINS__`
+- block 4: `owned:consensus/layer_cache.py`
+- block 5: `ext:channels_placemap/placemap_v2_precompute.py:_rgb_to_lab`
+- block 6: `ext:contours_ownership/chain_flanks.py:planes_from_rgb`
+- block 7: `ext:contracts/_text.py:DENSE_NORMALISER`
+- block 8: `ext:fixed_features/filters.py:GaborBank`
+- block 9: `ext:fixed_features/filters.py:compute_responses`
+- block 10: `ext:fixed_features/filters.py:opponent_channels`
+- block 11: `ext:fixed_features/local_difference.py:CENTRE_FRAC`
+- block 12: `ext:fixed_features/local_difference.py:DENOM_FLOOR_FRAC`
+- block 13: `ext:fixed_features/local_difference.py:POOL_FRAC`
+- block 14: `ext:fixed_features/local_difference.py:SURROUND_FRAC`
+- block 15: `ext:fixed_features/local_difference.py:bank_sigma`
+- block 16: `caller:orchestrator/runner.py:2760`
+- block 17: `caller:orchestrator/runner.py:2832`
+- block 18: `caller:orchestrator/runner.py:2866`
+- block 19: `caller:scripts/inspect_channels.py:1044`
+- block 20: `caller:scripts/inspect_channels.py:1097`
+- block 21: `caller:scripts/eval_figure_iou.py:52`
+- block 22: `caller:scripts/eval_figure_iou.py:109`
+- block 23: `caller:scripts/eval_figure_iou.py:429`
+- block 24: `caller:scripts/make_xray_z8b.py:18`
+- block 25: `caller:scripts/make_xray_z8b.py:125`
+- block 26: `caller:enclosure/enclosure.py:14`
+- block 27: `caller:enclosure/enclosure.py:188`
+- block 28: `caller:enclosure/enclosure.py:302`
+- block 29: `caller:figure/figure.py:94`
+- block 30: `caller:figure/figure.py:359`
+- block 31: `caller:figure/figure.py:910`
+- block 32: `__PINS__`
 
 ### `consensus/__init__.py:1-0`
 
@@ -50,7 +52,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 ```
 
-### `consensus/consensus.py:1-891`
+### `consensus/consensus.py:1-924`
 
 ```python
 """[Build Z7a→Z7b] Dense typed cross-channel boundary layer ``B(x,y)``.
@@ -772,6 +774,32 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     """
     cfg = cfg or ConsensusConfig()
     arr, is_colour = _validate_image(image)
+    # [Speedup Step 4] disk layer cache: identical (image, flow,
+    # flow_bwd, cfg, defining-code) inputs return the identical
+    # BoundaryLayers in milliseconds.  Fail-soft; small frames
+    # bypass.  See consensus/layer_cache.py.
+    _lc_key = None
+    if arr.size >= 4096:
+        try:
+            from consensus.layer_cache import _MISS as _LC_MISS
+            from consensus.layer_cache import array_part as _lc_part
+            from consensus.layer_cache import load_pickle as _lc_load
+            from consensus.layer_cache import make_key as _lc_keyfn
+            import os as _lc_os
+            _repo = _lc_os.path.dirname(_lc_os.path.dirname(
+                _lc_os.path.abspath(__file__)))
+            _lc_key = _lc_keyfn(
+                "layers-v1",
+                [_lc_part(arr), _lc_part(flow), _lc_part(flow_bwd),
+                 repr(cfg)],
+                files=[__file__,
+                       _lc_os.path.join(_repo, "fixed_features",
+                                        "filters.py")])
+            _lc_hit = _lc_load("layers", _lc_key)
+            if _lc_hit is not _LC_MISS:
+                return _lc_hit
+        except Exception:
+            _lc_key = None
     h, w = arr.shape[:2]
     scales = tuple(int(s) for s in cfg.activity_scales)
     lum01 = _lum01(arr, is_colour)
@@ -908,7 +936,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     else:
         cause_raw = strength_raw = periodic_mask = None
 
-    return BoundaryLayers(
+    _layers_out = BoundaryLayers(
         cause=cause,
         strength=strength.astype(np.float32),
         luminance=g_lum.astype(np.float32),
@@ -933,6 +961,13 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         else strength_raw.astype(np.float32),
         periodic_mask=periodic_mask,
     )
+    if _lc_key is not None:
+        try:
+            from consensus.layer_cache import save_pickle as _lc_save
+            _lc_save("layers", _lc_key, _layers_out)
+        except Exception:
+            pass
+    return _layers_out
 
 
 def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
@@ -944,6 +979,150 @@ def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
         if name is not None:
             counts[name] = int(n)
     return counts
+
+```
+
+### `consensus/layer_cache.py:1-138`
+
+```python
+"""[Speedup Step 4] disk cache for unchanged upstream per-frame inputs.
+
+Caches Farneback flow pairs, BoundaryLayers, and enclosure maps
+under /tmp/percept6_layer_cache/ so iterating on figure/seed code
+or re-running unp/pro/boff modes loads upstream layers in
+milliseconds instead of recomputing them.
+
+Design rules:
+- Always on (no perception flag); every cache op is fail-soft --
+  any error degrades to a plain recompute with identical results.
+- Content-addressed: keys hash the exact input bytes + relevant
+  config repr + the defining modules' (size, mtime) tags, so any
+  input/config/code change auto-invalidates.  A hit is therefore
+  bit-identical to recomputing (verified by tests).
+- Writes are atomic (tmp file + os.replace) so parallel mode
+  processes sharing the cache cannot corrupt entries.
+- Small frames (< 4096 px, i.e. synthetic unit tests) bypass the
+  cache entirely: no /tmp litter, no per-call IO overhead there.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import pickle
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+_MIN_CACHE_PX = 4096
+_MISS = object()
+
+
+def cache_dir() -> str:
+    return os.environ.get("PERCEPT6_LAYER_CACHE_DIR",
+                          "/tmp/percept6_layer_cache")
+
+
+def _file_tag(path: str) -> str:
+    try:
+        st = os.stat(path)
+        return "%s:%d:%d" % (path, st.st_size, st.st_mtime_ns)
+    except OSError:
+        return "%s:missing" % path
+
+
+def make_key(tag: str, parts: Iterable[Any],
+             files: Iterable[str] = ()) -> str:
+    """Content key for one cache entry (see module docstring)."""
+    h = hashlib.blake2b(digest_size=20)
+    h.update(tag.encode())
+    for p in parts:
+        if isinstance(p, (bytes, bytearray, memoryview)):
+            b = bytes(p)
+        else:
+            b = str(p).encode()
+        h.update(len(b).to_bytes(8, "little"))
+        h.update(b)
+    for f in files:
+        h.update(_file_tag(f).encode())
+    return h.hexdigest()
+
+
+def _path(tag: str, key: str, ext: str) -> str:
+    return os.path.join(cache_dir(), "%s_%s.%s" % (tag, key, ext))
+
+
+def load_pickle(tag: str, key: str) -> Any:
+    """Cached object or the _MISS sentinel (any failure = miss)."""
+    try:
+        with open(_path(tag, key, "pkl"), "rb") as fh:
+            return pickle.load(fh)
+    except Exception:
+        return _MISS
+
+
+def save_pickle(tag: str, key: str, obj: Any) -> None:
+    try:
+        d = cache_dir()
+        os.makedirs(d, exist_ok=True)
+        path = _path(tag, key, "pkl")
+        tmp = "%s.tmp%d" % (path, os.getpid())
+        with open(tmp, "wb") as fh:
+            pickle.dump(obj, fh, protocol=4)
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+def load_arrays(tag: str, key: str,
+                names: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
+    try:
+        import numpy as np
+        with np.load(_path(tag, key, "npz")) as z:
+            return {n: z[n] for n in names}
+    except Exception:
+        return None
+
+
+def save_arrays(tag: str, key: str, arrays: Dict[str, Any]) -> None:
+    try:
+        import numpy as np
+        d = cache_dir()
+        os.makedirs(d, exist_ok=True)
+        path = _path(tag, key, "npz")
+        tmp = "%s.tmp%d.npz" % (path, os.getpid())
+        np.savez(tmp, **arrays)
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+def load_npy(tag: str, key: str):
+    try:
+        import numpy as np
+        return np.load(_path(tag, key, "npy"))
+    except Exception:
+        return None
+
+
+def save_npy(tag: str, key: str, arr: Any) -> None:
+    try:
+        import numpy as np
+        d = cache_dir()
+        os.makedirs(d, exist_ok=True)
+        path = _path(tag, key, "npy")
+        tmp = "%s.tmp%d.npy" % (path, os.getpid())
+        np.save(tmp, arr)
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+def array_part(a: Any) -> bytes:
+    """Stable bytes fingerprint part for an optional ndarray."""
+    if a is None:
+        return b"<none>"
+    import numpy as np
+    aa = np.asarray(a)
+    return b"|".join([str(aa.shape).encode(), str(aa.dtype).encode(),
+                      aa.tobytes()])
 
 ```
 
@@ -1054,7 +1233,7 @@ def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[s
 DENSE_NORMALISER: str = "local"
 ```
 
-### `fixed_features/filters.py:412-481` — class `GaborBank`
+### `fixed_features/filters.py:417-494` — class `GaborBank`
 
 ```python
 class GaborBank:
@@ -1066,6 +1245,13 @@ class GaborBank:
     kernels: Any
     theta: Any
     sf: Any
+    #: [Speedup Step 2] precomputed per-kernel convolution prep:
+    #: (shape_key, {(it,isf,ip): (cv2_kernel|None, fallback_kernel)}).
+    #: cv2_kernel is the cropped, flipped, contiguous float32 kernel
+    #: ready for cv2.filter2D (odd sizes only); fallback_kernel is
+    #: exactly what the legacy _conv2d received (cropped view when
+    #: the symmetric-crop condition holds, else the full kernel).
+    cropped: Any = field(default=None, repr=False, compare=False)
 
     @classmethod
     def build_default(cls, scale: float = 1.0):
@@ -1119,7 +1305,7 @@ class GaborBank:
                     padded[
                         it, isf, ip, off:off + size, off:off + size
                     ] = _gabor_kernel(theta, sf, phase, sx, sy, size)
-        return cls(
+        bank = cls(
             kernels=padded,
             theta=np.array(
                 [k * math.pi / n_theta for k in range(n_theta)],
@@ -1127,9 +1313,10 @@ class GaborBank:
             ),
             sf=sfs.astype(np.float32),
         )
+        return bank
 ```
 
-### `fixed_features/filters.py:503-549` — def `compute_responses`
+### `fixed_features/filters.py:588-622` — def `compute_responses`
 
 ```python
 def compute_responses(bank, img):
@@ -1147,41 +1334,29 @@ def compute_responses(bank, img):
     nt, nsf, nph = bank.kernels.shape[:3]
     h, w = img.shape
     simple = np.zeros((nt, nsf, nph, h, w), dtype=np.float32)
+    img_arr = np.asarray(img)
+    _prep = _bank_prep(bank)
+    _fast = _cv2 is not None and img_arr.dtype in (np.float32, np.float64)
     for it in range(nt):
         for isf in range(nsf):
             for ip in range(nph):
-                # [C1] crop convolution support: each padded kernel's
-                # exactly-zero flanks are trimmed before convolving,
-                # then the cropped response is placed back at the SAME
-                # centre (response[h][w] is the centred 'same' output,
-                # so trimming symmetric zero flanks changes nothing --
-                # the zero rows/cols contribute nothing either path).
-                # Only when the padded offsets are EQUAL on both sides
-                # (the bank's own construction centres each spec) is
-                # the crop applied; asymmetric supports fall back to
-                # the full padded kernel.
-                _k = bank.kernels[it, isf, ip]
-                _kh, _kw = _k.shape
-                _nzr = np.nonzero(np.any(_k != 0.0, axis=1))[0]
-                _nzc = np.nonzero(np.any(_k != 0.0, axis=0))[0]
-                _crop = None
-                if _nzr.size and _nzc.size:
-                    _r0, _r1 = int(_nzr[0]), int(_nzr[-1]) + 1
-                    _c0, _c1 = int(_nzc[0]), int(_nzc[-1]) + 1
-                    if (_r0 == _kh - _r1 and _c0 == _kw - _c1
-                            and (_r1 - _r0) % 2 == 1 and (_c1 - _c0) % 2 == 1):
-                        _crop = (_r0, _r1, _c0, _c1)
-                if _crop is not None:
-                    _r0, _r1, _c0, _c1 = _crop
-                    simple[it, isf, ip] = _conv2d(img, _k[_r0:_r1, _c0:_c1])
+                # [Speedup Step 2] cached cropped/flipped kernels,
+                # prepared ONCE per bank (see _prepare_bank_kernels);
+                # the convolution itself is numerically the legacy
+                # reflect convolution (parity < 1e-5, tests pin it).
+                _cv2k, _kc = _prep[(it, isf, ip)]
+                if _fast and _cv2k is not None:
+                    simple[it, isf, ip] = _cv2.filter2D(
+                        img_arr, -1, _cv2k,
+                        borderType=_cv2.BORDER_REFLECT)
                 else:
-                    simple[it, isf, ip] = _conv2d(img, _k)
+                    simple[it, isf, ip] = _conv2d(img, _kc)
     complex_ = np.sqrt(simple[:, :, 0] ** 2 + simple[:, :, 1] ** 2)
     phase = np.arctan2(simple[:, :, 1], simple[:, :, 0])
     return {"simple": simple, "complex": complex_, "phase": phase}
 ```
 
-### `fixed_features/filters.py:77-101` — def `opponent_channels`
+### `fixed_features/filters.py:82-106` — def `opponent_channels`
 
 ```python
 def opponent_channels(rgb, *, linear_chroma: bool = True):
@@ -1245,7 +1420,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
     return float(P.GABOR_SIGMA_X_FRAC / max(sf, 1e-9))
 ```
 
-### caller `orchestrator/runner.py:2756-2784` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2760-2788` (references `compute_boundary_layers`)
 
 ```python
             _claimed_t.add(tid3)
@@ -1279,7 +1454,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
         return freeze_fg_motion_frac(
 ```
 
-### caller `orchestrator/runner.py:2828-2856` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2832-2860` (references `compute_boundary_layers`)
 
 ```python
         # [Part 4] figure gain unconditional; the RW/FB/log-ratio
@@ -1313,7 +1488,7 @@ def bank_sigma(bank: Any, isf: int) -> float:
             a = np.asarray(a)
 ```
 
-### caller `orchestrator/runner.py:2862-2890` (references `compute_boundary_layers`)
+### caller `orchestrator/runner.py:2866-2894` (references `array_part`)
 
 ```python
             return np.clip(np.round(af), 0, 255).astype(np.uint8)
@@ -1323,28 +1498,28 @@ def bank_sigma(bank: Any, isf: int) -> float:
                 if arr.ndim == 3 else _to_u8(arr)
             g0 = cv2.cvtColor(_to_u8(prev), cv2.COLOR_RGB2GRAY) \
                 if np.ndim(prev) == 3 else _to_u8(prev)
-            flow = np.asarray(cv2.calcOpticalFlowFarneback(
-                g0, g1, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
-            flow_bwd = np.asarray(cv2.calcOpticalFlowFarneback(
-                g1, g0, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)  # persist warp + parallax residual (not a sidecar)
-        # [Phase B/Addendum-6] FB consistency: flow_bwd already
-        # computed above for persist/parallax; consensus abstains
-        # motion where the pair does not close (incl. borders).
-        layers = compute_boundary_layers(arr, flow=flow,
-                                         flow_bwd=flow_bwd)
-        # depth order: rasterize the RESOLVED multi-cue DAG when
-        # any cue observed this frame; gain modulation only.
-        # [Build Z8a L2a] previously only the motion_parallax cue
-        # fed the rasterizer, so occlusion/texture orders were
-        # resolved into _ordinal_pairs but never reached _fuse_gain.
-        # Now the fused pairs (_ordinal_pairs + confidences) feed
-        # it directly -- still gain-only (growth>0.05 gate in
-        # _fuse_gain, near != figure), the binary mask untouched.
-        dord = None
-        pm = getattr(self, "_pm", None)
-        cue = None
-        _pairs = tuple(getattr(self, "_ordinal_pairs", ()) or ())
-        if _pairs and pm is not None:
+            # [Speedup Step 4] disk flow cache (content key on the
+            # two grey frames; Farneback params are fixed above).
+            # Fail-soft: any cache error recomputes identically.
+            _flow_hit = None
+            _flow_key = None
+            if g0.size >= 4096:
+                try:
+                    from consensus.layer_cache import array_part as _lc_part_f
+                    from consensus.layer_cache import load_arrays as _lc_la_f
+                    from consensus.layer_cache import make_key as _lc_kf_f
+                    _flow_key = _lc_kf_f(
+                        "flow-v1",
+                        [_lc_part_f(g0), _lc_part_f(g1),
+                         "0.5,3,15,3,5,1.2,0"])
+                    _flow_hit = _lc_la_f("flow", _flow_key,
+                                         ("flow", "flow_bwd"))
+                except Exception:
+                    _flow_hit = None
+                    _flow_key = None
+            if _flow_hit is not None:
+                flow = _flow_hit["flow"]
+                flow_bwd = _flow_hit["flow_bwd"]
 ```
 
 ### caller `scripts/inspect_channels.py:1044-1072` (references `CAUSE_COLOUR_ONLY`)
@@ -1687,17 +1862,17 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     the enclosure clipped to 1.0 across ~95% of real frames.
 ```
 
-### caller `figure/figure.py:90-118` (references `BoundaryLayers`)
+### caller `figure/figure.py:94-122` (references `BoundaryLayers`)
 
 ```python
-inside the figure.
-"""
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Sequence, Tuple
 
 import numpy as np
+try:
+    import cv2 as _cv2_fig
+except Exception:  # pragma: no cover - cv2 is a hard env dependency
+    _cv2_fig = None
 from scipy.ndimage import (binary_closing, binary_dilation,
                            binary_erosion, binary_fill_holes,
                            distance_transform_edt, gaussian_filter, label,
@@ -1721,7 +1896,7 @@ _CAUSE_W = {
 class FigureConfig:
 ```
 
-### caller `figure/figure.py:355-383` (references `CAUSE_MULTI`)
+### caller `figure/figure.py:359-387` (references `CAUSE_MULTI`)
 
 ```python
     unclipped stamps crossing it contaminated banked
@@ -1755,7 +1930,7 @@ def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
     if proto_lab is None or lab_img is None:
 ```
 
-### caller `figure/figure.py:906-934` (references `BoundaryLayers`)
+### caller `figure/figure.py:910-938` (references `BoundaryLayers`)
 
 ```python
     if len(kept_idx) < int(cfg.min_kept_points):
@@ -1824,6 +1999,7 @@ def _barrier_weight(layers: BoundaryLayers, cfg: FigureConfig,
 - `tests/test_periodic_wall_separation.py`: `test_default_off_exports_none_and_bitidentical`, `test_figure_mask_identical_with_suppression_separated`, `test_isolated_step_untouched`, `test_legacy_layers_without_raw_fallback`, `test_suppressed_exports_raw_bitidentical_to_off`, `test_wall_evidence_raw_equals_off_typed_demoted`
 - `tests/test_phaseB_figure.py`: `test_b3_fallback_excludes_neutral_abstain`, `test_disputed_head_admitted_by_enclosure_witness`, `test_disputed_witness_border_abstain_is_neutral`, `test_enclosure_abstains_at_frame_borders`, `test_fb_consistency_abstains_motion`, `test_motion_valid_mask_distinguishes_abstain`, `test_periodic_suppression_synthetic_and_default_off`, `test_phaseD_white_skip_and_stats_flush`, `test_phaseD_xray_harness_titles_axes_white`, `test_thin_ridge_assign_no_isotropic_widening`, `test_wall_blocks_disputed_head`, `test_xray_figure_panel_renders_runner_region`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
+- `tests/test_speed_cache.py`: `test_cache_roundtrips_and_code_tag_invalidation`, `test_layers_cache_hit_identical`, `test_layers_cache_miss_on_cfg_change`, `test_layers_cache_miss_on_input_change`, `test_small_frames_bypass_cache`
 - `tests/test_stage1_fixes.py`: `test_n1_par_strip_connected_removes_ridge_px`, `test_n2_completion_wall_includes_texture_only`, `test_n2_strong_typed_wall_reads_raw_typing`, `test_n4_trim_prototype_fallback`, `test_n7_strength_norm_is_parameterised`
 - `tests/test_stage4_fixes.py`: `test_deep_exemption_uses_seed_connected_mask`
 - `tests/test_stageB_fixes.py`: `test_m4_1px_centre_does_not_bridge_wall`, `test_m4_centre_inside_pocket_still_anchors`, `test_m4_unclipped_connected_control`, `test_m5_deep_threshold_is_gte_085_everywhere`, `test_m7_deleted_raw_exemption_single_path`

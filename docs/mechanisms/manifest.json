@@ -76,7 +76,8 @@
   "03_consensus": {
    "files": [
     "consensus/__init__.py",
-    "consensus/consensus.py"
+    "consensus/consensus.py",
+    "consensus/layer_cache.py"
    ],
    "slices": []
   },

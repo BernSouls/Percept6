@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 08_similarity_scoring
 
-HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
+HEAD: 8136918f62745da7a17e2be1d1d41af8fc34cb67  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -11,7 +11,7 @@ HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
 - `similarity_scoring/correspondence_assign.py` (82 lines)
 - `similarity_scoring/correspondence_proposals.py` (270 lines)
 - `similarity_scoring/correspondence_refine.py` (825 lines)
-- `similarity_scoring/correspondence_score.py` (1226 lines)
+- `similarity_scoring/correspondence_score.py` (1256 lines)
 - `similarity_scoring/motifs.py` (357 lines)
 - `similarity_scoring/pipeline.py` (574 lines)
 - `similarity_scoring/query_weighting.py` (707 lines)
@@ -61,7 +61,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 34: `ext:contracts/contracts.py:SharedAlignment`
 - block 35: `caller:orchestrator/runner.py:14`
 - block 36: `caller:orchestrator/runner.py:130`
-- block 37: `caller:orchestrator/runner.py:447`
+- block 37: `caller:orchestrator/runner.py:451`
 - block 38: `caller:scripts/build_atoms_fit.py:48`
 - block 39: `caller:scripts/build_atoms_fit.py:1000`
 - block 40: `caller:scripts/build_atoms_fit.py:1072`

@@ -1,3 +1,507 @@
+### caller `learned_atoms/v3_basis.py:417-445` (references `V2_VALID_FRAC_MIN`)
+
+```python
+    conf_map = np.where(valid_col, g_lin / (g_lin + V2_SHADOW_CONF), 0.0)
+    conf = float(conf_map[patch.disk].mean()) if patch.disk.any() else 0.0
+    # block-level valid mirrors the v2 abstain (whole-vector);
+    # per-dim masks gate each measurement region by its OWN mean
+    # confidence, so a half-clipped patch keeps its measured ring
+    # dims (phase-A per-dim honesty) instead of fabricating the rest.
+    # [Audit C5] achromaticity is a PAIR-level rule, not a block
+    # gate: a grey/white/black patch is a legitimate COLOUR
+    # measurement against a chromatic one (grey vs orange must
+    # count as a mismatch).  Only when BOTH sides are achromatic
+    # does dz2_vector abstain (distance ~0 to every flat patch =
+    # false-positive fuel).  Record the magnitude for that check.
+    chroma_mean = float(np.sqrt(a_s[vm] ** 2 + b_s[vm] ** 2).mean()) \
+        if vm.any() else 0.0
+    valid = bool(patch.disk.any() and frac >= V2_VALID_FRAC_MIN
+                 and conf >= V2_SNR_ABSTAIN)
+    if vm.any():
+        # [Part 2B3] per-region cube-root denominator with a floor:
+        # in the dark linear toe (mean L* ~ 0-8) (L+16)/116 ~ 0.14
+        # amplifies 8-bit shadow noise 3-7x vs bright patches and
+        # couples dark/bright sides of straddling patches through
+        # one global denom.  Floor 0.35 (~L*=25) per region.
+        def _denom(region_mask):
+            return max((float(l_s[region_mask].mean()) + 16.0) / 116.0,
+                       COLOUR_DENOM_FLOOR)
+        _ring_ab = {}
+        _ring_l = {}
+        for base, ring in ((0, patch.inner), (2, patch.outer)):
+            rm = ring & valid_col
+```
+
+### caller `motion_ego_rigidity/tracking_view.py:100-128` (references `PLACE_MIN`)
+
+```python
+    and never feed back as motion evidence.  Ego abstain -> no
+    proposal (legacy prune).
+
+    ``keep_ids`` [Build S]: when given, non-kept nodes are PRUNED
+    from the copied graph (child re-slicing), so the built map
+    cannot carry parent/sibling Places.
+
+    [Build Z9.5 F2] scene-graph population is now LIVE-tracking
+    driven, decoupled from foreground identity: position entries
+    for nodes absent from the previous graph (replenished
+    ``nid < 0`` Shi-Tomasi tracks) are ADDED as live anchors at
+    their current coordinates instead of being silently dropped, and
+    when ``live_ids`` is given, previous-graph nodes explained by
+    NO live track are pruned as genuinely dead -- floored so the
+    remaining anchor count never drops below ``PLACE_MIN`` (an
+    fg-only `positions` dict must never starve the scene graph).
+    Callers that cannot enumerate every live track pass
+    ``live_ids=None`` (legacy: update-only, no prune)."""
+    graph = copy.deepcopy(prev_graph)
+    anchors = getattr(graph.subgraph, "anchor_of_node", None)
+    # [Build Z9.5 CP3 regression fix for CP1 F2] unseen ids are
+    # ADDED only on the live-tracking path (live_ids given, int
+    # track ids from step_frame).  The legacy path restores the
+    # Z9 update-only guard: _reslice_child passes str(nid) keys
+    # that must never be inserted alongside int node ids (mixed
+    # types crashed downstream sorting in build_place_map --
+    # test_build_s reslice regression).
+    _add_new = live_ids is not None
+
+```
+
+### caller `motion_ego_rigidity/tracking_view.py:293-321` (references `PLACE_MIN`)
+
+```python
+                continue
+            _ox, _oy = anchors[_nid]
+            _e = _ego_xy(float(_ox), float(_oy))
+            if _e is None:
+                continue
+            if not _in_frame(_e[0], _e[1]):
+                _stale.add(_nid)
+                continue
+            anchors[_nid] = _e
+            if node_positions is not None and _nid in node_positions:
+                node_positions[_nid] = _e
+    if live_ids is not None and anchors is not None:
+        _live = set(live_ids)
+        _n_keep = sum(1 for _n in anchors if _n in _live)
+        from channels_placemap.placemap_v2_precompute import PLACE_MIN as _PLACE_MIN
+        if _n_keep >= int(_PLACE_MIN):
+            _anchored = set(anchors)
+            _dead = [n for n in anchors if n not in _live]
+            # [Phase B/Addendum-2] motion no longer vetoes places:
+            # an anchored-but-idle node (its track read as
+            # background/still this frame) is KEPT when
+            # colour/surface continuity PROPOSES it -- its current
+            # patch colour matches (mean |dRGB| <= 20) a LIVE
+            # anchor within 1 support radius, proposals capped
+            # at 20% of the live count, best matches first
+            # (single step; chained variants flooded ~2000
+            # anchors/frame on cat1 and starved figure seeds --
+            # measured, see commit).  The proposal is
+            # recorded on the graph (b2_proposers); proposed
+```
+
+### caller `similarity_scoring/correspondence.py:15-43` (references `KIND_FAMILY`)
+
+```python
+from __future__ import annotations
+
+import math
+import time
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+
+# --- Stage 2 Step 4: pass decomposition behind this facade. ---
+# proposals/assign/score/refine live in correspondence_*.py;
+# match_pair + NoCorrespondence stay here.  Callers import pass
+# helpers directly from the owning correspondence_* module
+# (Phase 1 shim removal); no pipeline names are re-exported here.
+from similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
+from similarity_scoring.correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
+from similarity_scoring.correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
+from similarity_scoring.correspondence_score import _relational_term, _score
+from similarity_scoring.correspondence_refine import _agreement_matrices, _refine
+
+
+```
+
+### caller `similarity_scoring/correspondence.py:737-765` (references `TWO_PI`)
+
+```python
+    if best is None:                                                # pragma: no cover
+        raise NoCorrespondence("no correspondence family survived for %r -> %r"
+                         % (pm_a.view_id, pm_b.view_id))
+
+    pairs = tuple(sorted((pm_a.place_ids[i], pm_b.place_ids[j])
+                         for i, j in best["pairs"]))
+    rot_final, sx_f, sy_f = _decompose(best["A"])
+    tilt = math.degrees(math.acos(min(max(min(sx_f, sy_f) / max(sx_f, sy_f),
+                                          0.0), 1.0)))
+    if sy_f < sx_f:
+        tilt = -tilt
+    ts = best["t"]
+    alignment = SharedAlignment(
+        query_view=pm_a.view_id, stored_view=pm_b.view_id, pairs=pairs,
+        rotation=rot_final % TWO_PI, scale_x=max(sx_f, 1e-3),
+        scale_y=max(sy_f, 1e-3), translation=(float(ts[0]), float(ts[1])),
+        tilt_deg=float(tilt), combined_score=float(best["score"]),
+        channel_scores=tuple((ch, float(best["scores"]["by_channel"][ch]))
+                             for ch in CHANNELS))
+    #: [Build G] bounded-warp diagnostics + optional orbit depth.  Both
+    #: are opt-in: legacy calls (no flags) see neither key.
+    _extra_result: Dict[str, Any] = {}
+    if _pose_known_diag is not None:
+        #: [Build H] oracle-diagnostic provenance (pose-known arm only).
+        _extra_result["pose_known"] = dict(_pose_known_diag)
+    if orbit_views is not None:
+        try:
+            import motion_ego_rigidity.dorsal as _dorsal
+            _lifted, _depths, _meta = _dorsal.orbit_depth(
+```
+
+### caller `similarity_scoring/correspondence_assign.py:7-35` (references `KIND_FAMILY`)
+
+```python
+from __future__ import annotations
+
+import math
+import time
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+from similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
+def _decompose(A: np.ndarray) -> Tuple[float, float, float]:
+    """(rotation, sx, sy) from a 2x2 affine via the polar decomposition.
+
+    [audit 1C] the axis scales come from ``sqrt(A^T A)`` (the symmetric
+    polar factor), whose diagonal is the scale along A's OWN x/y axes --
+    no SVD-descending-order swap and NO 90-degree rotation jump when the
+    y-scale exceeds the x-scale (the old swap block misreported upright
+    tall objects as ``rot = 90 degrees``).
+    """
+    U, S, Vt = np.linalg.svd(A)
+    D = np.diag([1.0, 1.0 if np.linalg.det(U @ Vt) >= 0 else -1.0])
+    R = U @ D @ Vt
+```
+
+### caller `similarity_scoring/correspondence_proposals.py:7-35` (references `KIND_FAMILY`)
+
+```python
+from __future__ import annotations
+
+import math
+import time
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+
+TWO_PI = 2.0 * math.pi
+
+#: pose-family voting.
+ROT_BIN: float = TWO_PI / 24.0                 # 15 degrees
+TRANS_BIN_FRAC: float = 0.5                    # of the map's support radius
+#: [root-cause fix] more families evaluated + an always-included upright
+#: seed so a split/low-vote rot=0 peak can never be dropped while a noise
+#: cell (or an antipodal cell that concentrates on generic channels) wins
+#: the raw Hough sum.
+TOP_FAMILIES: int = 5
+STRUCT_FLOOR: float = 0.5                      # _score pose-collapse penalty
+#: [M70 Pack 1] ``_relational_term`` pooling modes.  ``REL_TRIM_FRAC`` is
+```
+
+### caller `similarity_scoring/correspondence_proposals.py:211-239` (references `dim_agreement`)
+
+```python
+        temps = CT.readout_temperature_for(version)
+    except (ValueError, KeyError):
+        temps = READOUT_TEMPERATURE
+    #: [1B.1] feature-dim slicing: metadata slots never enter the
+    #: refinement-cost distance (full-width rows sliced here;
+    #: unknown widths pass through).
+    _vals = []
+    for ch in CHANNELS:
+        _a = za[ch][int(i)]
+        _b = zb[ch][int(j)]
+        if _a.shape[0] == int(CT.READOUT_DIMS_V1[ch]):
+            _fd = list(CT.feature_dims(ch))
+            _a = _a[_fd]
+            _b = _b[_fd]
+        _vals.append(dim_agreement(_a, _b, temps[ch], kernel_mode))
+    return float(np.mean(_vals))
+
+
+def _proposal_matrix(channel_mats, comb_mat, proposal_pool):
+    """Proposal-vote matrix; never mutates agreement matrices.
+
+    [Build F] ``joint`` (legacy geometric mean) is opt-in only.  The default
+    ``trimmed`` drops the single weakest channel per candidate pair, so one
+    collapsed channel cannot poison proposals.  ``linear`` is the plain
+    channel arithmetic mean.
+
+    [Build F3b] NaN channel entries (abstained v2 COLOUR pairs, see
+    :func:`_agreement_matrices`) are IGNORED per pair: ``linear`` averages
+    the finite channels, ``trimmed`` drops the lowest FINITE channel and
+```
+
+### caller `similarity_scoring/correspondence_refine.py:6-34` (references `KIND_FAMILY`)
+
+```python
+from __future__ import annotations
+
+import math
+import time
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+from similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
+from similarity_scoring.correspondence_proposals import _warp
+from similarity_scoring.correspondence_assign import _pose_ratio, _typed_indexes, _typed_target_indexes
+from similarity_scoring.correspondence_score import _edge_agreement
+def _aniso_params(meta):
+    """[L11] Validate one anisotropy side-car tuple
+    ``(theta, var_across, var_along, dim)`` (``theta`` = NORMAL
+    angle; ``n = (cos, sin)``, ``t = (-sin, cos)``).  Returns
+    ``((nx, ny), (tx, ty), ratio)`` or None (isotropic fallback:
+    missing/malformed, non-finite or negative variance, ``dim``
+    not in (1, 2)).  ``ratio = 1/sqrt(10)`` for dim 1, else
+    ``clip(sqrt(var_across / max(eps, var_along)), 1/sqrt(10), 1.0)``
+    -- the lower clamp matches the dim-1 ratio so a degenerate
+```
+
+### caller `similarity_scoring/correspondence_score.py:6-34` (references `KIND_FAMILY`)
+
+```python
+from __future__ import annotations
+
+import math
+import time
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+import contracts.contracts as CT
+import similarity_scoring.calibration as CAL
+import similarity_scoring.variable_similarity as VS
+import similarity_scoring.query_weighting as QW
+from channels_placemap.placemap import _in_region
+from channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, READOUT_TEMPERATURE, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+from similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, REL_TRIM_FRAC, GATE_FRAC, REFINE_ROUNDS, TOPO_LAMBDA, EDGE_SMOOTH, COARSE_KEEP, BRIDGE_SAMPLE, BEARING_TOL, RATIO_TOL, FEAT_LAMBDA, TOPO_COST_LAMBDA, EXTRA_AGREEMENT_KEYS, _EXTRA_FLAG_KEYS, MAX_AFFINE_COND, MAX_SHEAR_DEG, IRLS_ITERS, IRLS_DELTA, SIGNED_EDGE_KEYS, _EXTRA_DICT_CACHE, EDGE_MAGNITUDE_TOLS, OPPONENT_DEADBAND
+from similarity_scoring.correspondence_proposals import _warp
+from similarity_scoring.correspondence_assign import _decompose, _pose_ratio, _typed_indexes, _typed_target_indexes
+def _kinds_compatible(kind_a: str, kind_b: str) -> bool:
+    if kind_a == kind_b:
+        return True
+    fa = KIND_FAMILY.get(kind_a)
+    return fa is not None and fa == KIND_FAMILY.get(kind_b)
+
+
+def _bearing_agreement(bearing_a: float, bearing_b: float) -> float:
+    """Wrapped angular agreement of frame-relative bearings.
+
+```
+
+### caller `similarity_scoring/correspondence_score.py:132-160` (references `TWO_PI`)
+
+```python
+            #: border_own_i/j ownership sides just added above): 0.5
+            #: instead of a hard sign verdict.
+            if k in ("bend_sign", "border_own_i", "border_own_j") \
+                    and (vf == 0.0 or wf == 0.0):
+                _append(0.5)
+            else:
+                _append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
+        else:
+            tol = _tols.get(k, 1.0)
+            dv = vf - wf
+            if k == "d_theta":
+                #: [Audit] d_theta is an ANGLE (tol pi/4): wrap the
+                #: difference circularly first, so -pi+eps vs pi-eps
+                #: agree instead of reading as maximally different.
+                dv = (dv + math.pi) % TWO_PI - math.pi
+            _append(_exp(-((dv / tol) ** 2)))
+    _res = float(sum(vals) / len(vals)) if vals else 0.0
+    if _mkey is not None:
+        if len(_EXTRA_AGREE_CACHE) >= 16384:
+            for _old in list(_EXTRA_AGREE_CACHE)[:4096]:
+                _EXTRA_AGREE_CACHE.pop(_old, None)
+        _EXTRA_AGREE_CACHE[_mkey] = _res
+    return _res
+
+
+def _edge_affinity(kind_a: str, kind_b: str, kind_mode: str) -> float:
+    if kind_mode == "soft":
+        return float(kind_affinity(kind_a, kind_b))
+    return 1.0 if _kinds_compatible(kind_a, kind_b) else 0.0
+```
+
+### caller `similarity_scoring/correspondence_score.py:241-269` (references `TWO_PI`)
+
+```python
+    u, v = np.triu_indices(m, 1)
+    pa2 = pa_xy[arr[:, 0]]
+    pb2 = pb_xy[arr[:, 1]]
+    va = (pa2[v] - pa2[u]) @ R.T
+    vb = pb2[v] - pb2[u]
+    na = np.hypot(va[:, 0], va[:, 1])
+    nb = np.hypot(vb[:, 0], vb[:, 1])
+    ok = (na > 1e-9) & (nb > 1e-9)
+    if not np.any(ok):
+        return 0.0
+    va, vb = va[ok], vb[ok]
+    na, nb = na[ok], nb[ok]
+    ba = np.arctan2(va[:, 1], va[:, 0])
+    bb = np.arctan2(vb[:, 1], vb[:, 0])
+    d = np.abs((bb - ba + math.pi) % TWO_PI - math.pi)
+    bear = np.exp(-((d / BEARING_TOL) ** 2))
+    ratio = np.exp(-((np.log(nb / na) / RATIO_TOL) ** 2))
+    vals = bear * ratio
+    if pool == "median":
+        return float(np.median(vals))
+    if pool == "trimmed":
+        k = int(math.floor(REL_TRIM_FRAC * vals.size))
+        if k <= 0:
+            return float(np.mean(vals))
+        sv = np.sort(vals)
+        return float(np.mean(sv[k:sv.size - k]))
+    return float(np.mean(vals))
+
+
+```
+
+### caller `similarity_scoring/recognition.py:1-23` (references `build_channel_geometries`)
+
+```python
+"""Public single-view path into the graded structural matcher."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+import contracts.contracts as CT
+import fixed_features.frontend as frontend
+from channels_placemap.continuity import build_channel_geometries
+from contracts.contracts import COLOUR_CONSTANCY_MODES, ChannelGeometry, PlaceMap
+from similarity_scoring.correspondence import match_pair
+from channels_placemap.placemap import build_place_map
+
+
+@dataclass(frozen=True)
+class ViewConfig:
+    """Settings for a view representation, not score or benchmark switches."""
+
+    #: [Build F2] None resolves per descriptor version: v1 -> "none",
+    #: v2 -> clutter-gated "border_illuminant".
+    colour_constancy: Literal["none", "grey_world", "retinex",
+                              "border_illuminant"] | None = None
+    #: [Build B3] M70 active graph is hybrid local + sparse typed long-range.
+```
+
+### caller `similarity_scoring/recognition.py:41-69` (references `build_place_map`)
+
+```python
+        if self.edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
+            raise ValueError(f"unknown edge_graph_mode {self.edge_graph_mode!r}")
+
+
+@dataclass(frozen=True)
+class ViewGraph:
+    places: PlaceMap
+    channels: dict[str, ChannelGeometry]
+
+
+def build_view(path: str, *, view_id: str, object_id: str,
+               config: ViewConfig = ViewConfig()) -> ViewGraph:
+    """Build shared Places and their four separate channel geometries."""
+    view = frontend.load_view(path)
+    places = build_place_map(path, view_id=view_id, object_id=object_id,
+                             colour_constancy=config.colour_constancy,
+                             surface_lum_only=config.surface_lum_only,
+                             descriptor_version=config.descriptor_version,
+                             view_input=view)
+    channels = build_channel_geometries(places, path,
+                                        edge_graph_mode=config.edge_graph_mode,
+                                        view_fields=view.fields)
+    return ViewGraph(places, channels)
+
+
+def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
+                motif_model=None, motif_weight: float = 0.25,
+                query_weighting: bool = False,
+                query_self=None,
+```
+
+### caller `similarity_scoring/retrieval.py:347-375` (references `coverage`)
+
+```python
+    distance (one-sided query->candidate).  O(kq * n_c * D) per pair --
+    milliseconds.
+
+    [v2.1] ``per_dim`` (default): distance = 1 - mean_ch mean_d
+    exp(-dz_d^2 / T_ch), consistent with ``_score`` / ``_agr``;
+    ``legacy``: the old sqrt-L2 chamfer.
+
+    NOT layout-independent by claim: the feature vector is the four-channel
+    balanced readout (see :data:`FEATURE_CHANNELS`), so this is a bag-of-
+    local-readouts distance.  It survives view-dependent anchor layout
+    because local readouts match wherever they landed (global means scored
+    only 11-23/32 on fit32).
+
+    [Finding V ledger] the SYMMETRIC variant (mean of both directions) was
+    measured on fit32 and REJECTED: candidate->query adds a layout-coverage
+    term that is noise across viewpoint changes (recall 32 -> 23 with the
+    3-channel features), so the cheap mutual form stays out.
+    """
+    q = np.asarray(q_feats, dtype=np.float64)
+    c = np.asarray(c_feats, dtype=np.float64)
+    if not len(q) or not len(c):
+        return float("inf")
+    if kernel_mode not in KERNEL_MODES:
+        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
+    if kq is not None and len(q) > int(kq):
+        q = q[np.linspace(0, len(q) - 1, int(kq)).astype(int)]
+    if kernel_mode == "legacy":
+        _diff = q[:, None, :] - c[None, :, :]
+        #: [Build F3 / #2] NaN (abstained COLOUR) dims are maximally far
+```
+
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/dense_harness.py`: (helpers)
@@ -90,6 +594,7 @@
 - `tests/test_remediationR4_polish.py`: `test_boundary27_validity_gated_on_coherence`, `test_extended_slot12_invalid_when_meanabs_zero`, `test_soft_centres_align_with_hard_bins`, `test_structure_sym_requires_jointly_valid_slots`, `test_surface30_validity_gated_on_shade_presence`, `test_surface_lum_block_cleared_without_tensor`
 - `tests/test_remediationU4_pool_soft.py`: `test_defaults_are_area_and_soft`, `test_sample_area_is_circular_disk_not_box`, `test_soft_binning_continuous_across_bin_edge`, `test_soft_binning_wraps_at_seam`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
+- `tests/test_speed_step3.py`: `test_agr_row_slicing`, `test_dim_agreement_fast_path`, `test_downsample_pct50_variant`, `test_downsample_vectorized_percentile`, `test_extra_agreement_parity`, `test_greedy_place_assignment_parity`, `test_sample_area_parity`
 - `tests/test_stageE_contracts.py`: `test_e1_rank_cost_orders_by_gaussian_nll_not_proximity`, `test_e2_kernel_distance_bounded`, `test_e2_sigma_band_and_logdet_band`
 - `tests/test_tracking_identity_commit2.py`: `test_bg_identity_kd_fallback_degrades_with_drift`, `test_bg_identity_persistent_ids_exact`, `test_lktracks_cap_raised_to_enrollment`, `test_runner_bg_ids_contract_and_glue`
 - `tests/test_upgrade3_tensor_frame_decision.py`: `test_shipped_frame_has_no_tensor_slot`, `test_tensor_frame_modes_do_not_exist`

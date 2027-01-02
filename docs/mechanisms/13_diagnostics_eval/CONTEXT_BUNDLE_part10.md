@@ -1108,7 +1108,7 @@ CAUSE_MULTI = 5
 CAUSE_TEXTURE_ONLY = 3
 ```
 
-### `consensus/consensus.py:883-891` — def `cause_summary`
+### `consensus/consensus.py:916-924` — def `cause_summary`
 
 ```python
 def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
@@ -1122,7 +1122,7 @@ def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
     return counts
 ```
 
-### `consensus/consensus.py:704-880` — def `compute_boundary_layers`
+### `consensus/consensus.py:704-913` — def `compute_boundary_layers`
 
 ```python
 def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
@@ -1141,6 +1141,32 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     """
     cfg = cfg or ConsensusConfig()
     arr, is_colour = _validate_image(image)
+    # [Speedup Step 4] disk layer cache: identical (image, flow,
+    # flow_bwd, cfg, defining-code) inputs return the identical
+    # BoundaryLayers in milliseconds.  Fail-soft; small frames
+    # bypass.  See consensus/layer_cache.py.
+    _lc_key = None
+    if arr.size >= 4096:
+        try:
+            from consensus.layer_cache import _MISS as _LC_MISS
+            from consensus.layer_cache import array_part as _lc_part
+            from consensus.layer_cache import load_pickle as _lc_load
+            from consensus.layer_cache import make_key as _lc_keyfn
+            import os as _lc_os
+            _repo = _lc_os.path.dirname(_lc_os.path.dirname(
+                _lc_os.path.abspath(__file__)))
+            _lc_key = _lc_keyfn(
+                "layers-v1",
+                [_lc_part(arr), _lc_part(flow), _lc_part(flow_bwd),
+                 repr(cfg)],
+                files=[__file__,
+                       _lc_os.path.join(_repo, "fixed_features",
+                                        "filters.py")])
+            _lc_hit = _lc_load("layers", _lc_key)
+            if _lc_hit is not _LC_MISS:
+                return _lc_hit
+        except Exception:
+            _lc_key = None
     h, w = arr.shape[:2]
     scales = tuple(int(s) for s in cfg.activity_scales)
     lum01 = _lum01(arr, is_colour)
@@ -1277,7 +1303,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     else:
         cause_raw = strength_raw = periodic_mask = None
 
-    return BoundaryLayers(
+    _layers_out = BoundaryLayers(
         cause=cause,
         strength=strength.astype(np.float32),
         luminance=g_lum.astype(np.float32),
@@ -1302,6 +1328,13 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         else strength_raw.astype(np.float32),
         periodic_mask=periodic_mask,
     )
+    if _lc_key is not None:
+        try:
+            from consensus.layer_cache import save_pickle as _lc_save
+            _lc_save("layers", _lc_key, _layers_out)
+        except Exception:
+            pass
+    return _layers_out
 ```
 
 ### `contracts/_text.py:537-537` — const `INTERIOR_DS_PCTILE`
@@ -1852,7 +1885,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     return interior, signed
 ```
 
-### `figure/figure.py:118-252` — class `FigureConfig`
+### `figure/figure.py:122-256` — class `FigureConfig`
 
 ```python
 class FigureConfig:
@@ -1992,7 +2025,7 @@ class FigureConfig:
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 ```
 
-### `figure/figure.py:439-501` — class `SeedFilterConfig`
+### `figure/figure.py:443-505` — class `SeedFilterConfig`
 
 ```python
 class SeedFilterConfig:
@@ -2060,7 +2093,7 @@ class SeedFilterConfig:
     border_enc_exempt: float = 0.65
 ```
 
-### `figure/figure.py:2446-2602` — class `TemporalFigurePersistence`
+### `figure/figure.py:2462-2618` — class `TemporalFigurePersistence`
 
 ```python
 class TemporalFigurePersistence:
@@ -2222,7 +2255,7 @@ class TemporalFigurePersistence:
         return True
 ```
 
-### `figure/figure.py:511-556` — def `border_appearance_modes`
+### `figure/figure.py:515-560` — def `border_appearance_modes`
 
 ```python
 def border_appearance_modes(lab_img, shape, cfg=None):

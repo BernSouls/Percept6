@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
+HEAD: 8136918f62745da7a17e2be1d1d41af8fc34cb67  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
 - `figure/__init__.py` (0 lines)
-- `figure/figure.py` (2682 lines)
+- `figure/figure.py` (2698 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -24,8 +24,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 10: `ext:consensus/consensus.py:CAUSE_TEXTURE_ONLY`
 - block 11: `ext:enclosure/enclosure.py:_enclosure_map`
 - block 12: `caller:orchestrator/runner.py:78`
-- block 13: `caller:orchestrator/runner.py:570`
-- block 14: `caller:orchestrator/runner.py:2804`
+- block 13: `caller:orchestrator/runner.py:574`
+- block 14: `caller:orchestrator/runner.py:2808`
 - block 15: `caller:scripts/inspect_channels.py:1156`
 - block 16: `caller:scripts/inspect_channels.py:1195`
 - block 17: `caller:scripts/inspect_channels.py:1243`

@@ -105,6 +105,7 @@ tests/test_remediationF9_validity.py
 tests/test_remediationR2_f21_serial.py
 tests/test_remediationR4_polish.py
 tests/test_rw_fb_logratio_flags.py
+tests/test_speed_gabor.py
 tests/test_stage3_fixes.py
 tests/test_stage6_fixes.py
 tests/test_stageE_contracts.py

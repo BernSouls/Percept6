@@ -1,3 +1,4 @@
+            expected_fg_points=b.expected_fg_points if active else (),
             expected_fg_bbox=b.expected_fg_bbox if active else None,
             part_labels=dict(b.part_labels or {}) if active else {},
             suppress_from_ego=tuple(b.suppress_from_ego or ()) if active
@@ -602,10 +603,40 @@
                 if arr.ndim == 3 else _to_u8(arr)
             g0 = cv2.cvtColor(_to_u8(prev), cv2.COLOR_RGB2GRAY) \
                 if np.ndim(prev) == 3 else _to_u8(prev)
-            flow = np.asarray(cv2.calcOpticalFlowFarneback(
-                g0, g1, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
-            flow_bwd = np.asarray(cv2.calcOpticalFlowFarneback(
-                g1, g0, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)  # persist warp + parallax residual (not a sidecar)
+            # [Speedup Step 4] disk flow cache (content key on the
+            # two grey frames; Farneback params are fixed above).
+            # Fail-soft: any cache error recomputes identically.
+            _flow_hit = None
+            _flow_key = None
+            if g0.size >= 4096:
+                try:
+                    from consensus.layer_cache import array_part as _lc_part_f
+                    from consensus.layer_cache import load_arrays as _lc_la_f
+                    from consensus.layer_cache import make_key as _lc_kf_f
+                    _flow_key = _lc_kf_f(
+                        "flow-v1",
+                        [_lc_part_f(g0), _lc_part_f(g1),
+                         "0.5,3,15,3,5,1.2,0"])
+                    _flow_hit = _lc_la_f("flow", _flow_key,
+                                         ("flow", "flow_bwd"))
+                except Exception:
+                    _flow_hit = None
+                    _flow_key = None
+            if _flow_hit is not None:
+                flow = _flow_hit["flow"]
+                flow_bwd = _flow_hit["flow_bwd"]
+            else:
+                flow = np.asarray(cv2.calcOpticalFlowFarneback(
+                    g0, g1, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
+                flow_bwd = np.asarray(cv2.calcOpticalFlowFarneback(
+                    g1, g0, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)  # persist warp + parallax residual (not a sidecar)
+                if _flow_key is not None:
+                    try:
+                        from consensus.layer_cache import save_arrays as _lc_sa_f
+                        _lc_sa_f("flow", _flow_key,
+                                 {"flow": flow, "flow_bwd": flow_bwd})
+                    except Exception:
+                        pass
         # [Phase B/Addendum-6] FB consistency: flow_bwd already
         # computed above for persist/parallax; consensus abstains
         # motion where the pair does not close (incl. borders).
@@ -654,8 +685,54 @@
         if _enc_cached is not None and _enc_cached[0] is arr:
             enc_map, _signed = _enc_cached[1], None
         else:
-            enc_map, _signed = _enclosure_map(
-                arr, arr.ndim == 3, layers, texture_ridge=True)
+            # [Speedup Step 4] disk enc_map cache: _enclosure_map is
+            # motion-independent (reads colour_pre/texture only --
+            # see _enc_cache note above), so the key covers arr +
+            # those layer fields + the interior-field constants +
+            # defining-module tags.  Fail-soft recompute.
+            _enc_hit = None
+            _enc_key = None
+            if arr.size >= 4096:
+                try:
+                    import os as _lc_os_e
+                    from consensus.layer_cache import array_part as _lc_part_e
+                    from consensus.layer_cache import load_npy as _lc_ln_e
+                    from consensus.layer_cache import make_key as _lc_kf_e
+                    import contracts._text as _P_e
+                    _repo_e = _lc_os_e.path.dirname(_lc_os_e.path.dirname(
+                        _lc_os_e.path.abspath(__file__)))
+                    _enc_key = _lc_kf_e(
+                        "enc-v1",
+                        [_lc_part_e(arr),
+                         _lc_part_e(getattr(layers, "texture", None)),
+                         _lc_part_e(getattr(layers, "colour_pre", None)
+                                    if getattr(layers, "colour_pre", None) is not None
+                                    else getattr(layers, "colour", None)),
+                         "colour=%s,ridge=True" % (arr.ndim == 3),
+                         repr((float(getattr(_P_e, "INTERIOR_DS_PCTILE", 75.0)),
+                               float(getattr(_P_e, "INTERIOR_EDGE_NOISE_K", 2.0)),
+                               float(getattr(_P_e, "INTERIOR_EDGE_SCALE_PCT", 90.0))))],
+                        files=[_lc_os_e.path.join(_repo_e, "enclosure",
+                                                  "enclosure.py"),
+                               _lc_os_e.path.join(_repo_e, "enclosure",
+                                                  "interior_field.py"),
+                               _lc_os_e.path.join(_repo_e, "consensus",
+                                                  "consensus.py")])
+                    _enc_hit = _lc_ln_e("enc", _enc_key)
+                except Exception:
+                    _enc_hit = None
+                    _enc_key = None
+            if _enc_hit is not None:
+                enc_map, _signed = _enc_hit, None
+            else:
+                enc_map, _signed = _enclosure_map(
+                    arr, arr.ndim == 3, layers, texture_ridge=True)
+                if _enc_key is not None:
+                    try:
+                        from consensus.layer_cache import save_npy as _lc_sn_e
+                        _lc_sn_e("enc", _enc_key, enc_map)
+                    except Exception:
+                        pass
             self._enc_cache = (arr, enc_map)
         lab_img = None
         if arr.ndim == 3:
@@ -2082,76 +2159,3 @@
                 # [Build V] per-part validated anchors (dict);
                 # unvalidated caller rotations never enter acos.
                 if not isinstance(getattr(self, "_par_R_anchor", None),
-                                  dict):
-                    self._par_R_anchor = {}
-                _anch4 = self._par_R_anchor.get(part_id)
-                if _anch4 is None and self._valid_rotation(self._cur_R):
-                    _anch4 = np.array(self._cur_R, float).copy()
-                    self._par_R_anchor[part_id] = _anch4
-                if _anch4 is not None \
-                        and self._valid_rotation(self._cur_R):
-                    parallax = max(parallax,
-                                   self._rot_angle(self._cur_R, _anch4))
-        self._drift_by_tid = drift_resid
-        _prev_positions2d = dict(getattr(self, "_positions2d", {}) or {})
-        self._positions2d = {tracked_ids[k]: tuple(map(float, cur_xy[gi]))
-                             for k, gi in enumerate(fg_idx)
-                             if k < len(tracked_ids) and finite_xy[gi]}
-        # [Build Z2] Phase-A predictions (pm anchors sit there) for
-        # the cue paths' tid->place linking.
-        self._pred2d = {tracked_ids[k]: tuple(map(float, pred_xy[gi]))
-                        for k, gi in enumerate(fg_idx)
-                        if k < len(tracked_ids) and finite_xy[gi]}
-        _resid_med = (float(np.median([float(np.linalg.norm(v))
-                                       for v in residual.values()]))
-                      if residual else None)
-        _fl = {"ego": state, "tracked_map": new_map_built,
-               "geoms_reused": bool(geoms_reused),
-               "n_info": len(info),
-               "parallax_rad": parallax,
-               "residual_med_px": _resid_med}
-        if ego_obs is not None:
-            _fl["ego_regime"] = ego_obs.regime.name
-        self.frame_log.append(_fl)
-        if self.enable_stage2 and _records:
-            obs_list = self._assemble_part_obs(_records, part_id,
-                                               R_cam_part, c_cam,
-                                               parallax, ref_dist)
-        else:
-            obs_list = [PartObs(part_id=part_id, info=info,
-                                residual_px=residual, R_cam_part=R_cam_part,
-                                c_cam=c_cam, canon=canon, parents={},
-                                J_new=None, parallax_rad=parallax,
-                                ref_dist=ref_dist,
-                                drift_residual_px=drift_resid)]
-        # [Build Z2 hooks] opt-in (default OFF -> bit-identical).
-        # The ego gate was already classified ahead of _ego_ok
-        # above; here it only stamps the drift abstention (Build
-        # Y/X semantics preserved: absent == abstain, never the
-        # post-L2 residual).
-        if self.enable_ego_gate and ego_obs is not None \
-                and not ego_obs.drift_valid:
-            for _o in obs_list:
-                _o.drift_residual_px = {}
-        # Ordinal cues BEFORE controller.step so _build_inputs sees
-        # the fused pairs this frame (resets to () on stale/no map).
-        # [Part 4] ordinal scope unconditional (motion-gated places sole path; legacy else deleted).
-        self._update_ordinal_cues(
-            _prev_positions2d, dict(self._positions2d),
-            bg_tracks=getattr(self, "_last_bg_tracks", None))
-        # [L7 completion] once-per-frame provisional slot-0 ageing
-        # (fresh verdict; revocation clears the coasted Z4 region
-        # immediately -- see _l7_slot0_tick).
-        self._l7_slot0_tick()  # [Part 4] unconditional
-        # [Build Z8a L2a] per-cue edge-count provenance into this
-        # frame's log entry (appended above, before the ordinal
-        # scope ran -- patch in place so stats.json carries it).
-        if self.frame_log:
-            self.frame_log[-1]["cue_edges"] = dict(
-                getattr(self, "last_cue_edge_counts", {}) or {})
-        if self.enable_rigidity_2d:
-            for _o in obs_list:
-                if _o.R_cam_part is None:
-                    # _positions2d is this frame's fg track positions
-                    # (tid-aligned by construction); the draft's
-                    # zip(tracked_ids, cur_xy, bg_mask) misaligns when

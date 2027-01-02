@@ -1,4 +1,4 @@
-### `orchestrator/runner.py:1-5644`
+### `orchestrator/runner.py:1-5724`
 
 ```python
 """Build Q Stage 1: opt-in sequential runner wiring p6ext to the live
@@ -418,27 +418,31 @@ def greedy_place_assignment(pred_pts, anchors, radius):
     nearest-first (the `_phaseb_assign` pattern); each row and
     each place is claimed at most once.  ``radius <= 0`` keeps the
     legacy unbounded behaviour (stub maps).  Returns {row: index}.
-    """
+    [Speedup Step 3] distances are one broadcast hypot matrix
+    (bit-identical elements) and competition order is lexsort by
+    (dist, row, place) -- exactly the legacy stable sort by dist
+    over row-major insertion order.  Non-finite pairs never
+    compete; ``radius > 0`` admits only dist < radius (legacy
+    ``bd >= radius`` exclusion)."""
     out = {}
     if not len(anchors) or not len(pred_pts):
         return out
-    triples = []
-    for k, pp in enumerate(pred_pts):
-        for pi, aa in enumerate(anchors):
-            bd = float(np.hypot(float(aa[0]) - float(pp[0]),
-                                float(aa[1]) - float(pp[1])))
-            if not math.isfinite(bd):
-                # [p6ext audit] a NaN distance compares False
-                # against every radius (and sorts unreliably), so
-                # a dead row could steal a place from a finite
-                # one: non-finite pairs never compete.
-                continue
-            if radius > 0 and bd >= radius:
-                continue
-            triples.append((bd, k, pi))
-    triples.sort(key=lambda q: q[0])
+    _A = np.asarray(anchors, dtype=np.float64)
+    _P = np.asarray(pred_pts, dtype=np.float64)
+    _D = np.hypot(_A[None, :, 0] - _P[:, None, 0],
+                  _A[None, :, 1] - _P[:, None, 1])
+    _ok = np.isfinite(_D)
+    if radius > 0:
+        _ok &= _D < radius
+    _ks, _pis = np.nonzero(_ok)
+    if not len(_ks):
+        return out
+    _bd = _D[_ks, _pis]
+    _order = np.lexsort((_pis, _ks, _bd))
     used_k, used_p = set(), set()
-    for _bd, k, pi in triples:
+    for _o in _order:
+        k = int(_ks[_o])
+        pi = int(_pis[_o])
         if k in used_k or pi in used_p:
             continue
         out[k] = pi
@@ -2264,4 +2268,3 @@ class Stage1Runner:
             source=b.source if active else "abstain",
             object_id=b.object_id,
             confidence=float(np.clip(conf, 0.0, 1.0)) if active else 0.0,
-            expected_fg_points=b.expected_fg_points if active else (),

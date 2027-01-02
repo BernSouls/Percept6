@@ -1,3 +1,76 @@
+                                  dict):
+                    self._par_R_anchor = {}
+                _anch4 = self._par_R_anchor.get(part_id)
+                if _anch4 is None and self._valid_rotation(self._cur_R):
+                    _anch4 = np.array(self._cur_R, float).copy()
+                    self._par_R_anchor[part_id] = _anch4
+                if _anch4 is not None \
+                        and self._valid_rotation(self._cur_R):
+                    parallax = max(parallax,
+                                   self._rot_angle(self._cur_R, _anch4))
+        self._drift_by_tid = drift_resid
+        _prev_positions2d = dict(getattr(self, "_positions2d", {}) or {})
+        self._positions2d = {tracked_ids[k]: tuple(map(float, cur_xy[gi]))
+                             for k, gi in enumerate(fg_idx)
+                             if k < len(tracked_ids) and finite_xy[gi]}
+        # [Build Z2] Phase-A predictions (pm anchors sit there) for
+        # the cue paths' tid->place linking.
+        self._pred2d = {tracked_ids[k]: tuple(map(float, pred_xy[gi]))
+                        for k, gi in enumerate(fg_idx)
+                        if k < len(tracked_ids) and finite_xy[gi]}
+        _resid_med = (float(np.median([float(np.linalg.norm(v))
+                                       for v in residual.values()]))
+                      if residual else None)
+        _fl = {"ego": state, "tracked_map": new_map_built,
+               "geoms_reused": bool(geoms_reused),
+               "n_info": len(info),
+               "parallax_rad": parallax,
+               "residual_med_px": _resid_med}
+        if ego_obs is not None:
+            _fl["ego_regime"] = ego_obs.regime.name
+        self.frame_log.append(_fl)
+        if self.enable_stage2 and _records:
+            obs_list = self._assemble_part_obs(_records, part_id,
+                                               R_cam_part, c_cam,
+                                               parallax, ref_dist)
+        else:
+            obs_list = [PartObs(part_id=part_id, info=info,
+                                residual_px=residual, R_cam_part=R_cam_part,
+                                c_cam=c_cam, canon=canon, parents={},
+                                J_new=None, parallax_rad=parallax,
+                                ref_dist=ref_dist,
+                                drift_residual_px=drift_resid)]
+        # [Build Z2 hooks] opt-in (default OFF -> bit-identical).
+        # The ego gate was already classified ahead of _ego_ok
+        # above; here it only stamps the drift abstention (Build
+        # Y/X semantics preserved: absent == abstain, never the
+        # post-L2 residual).
+        if self.enable_ego_gate and ego_obs is not None \
+                and not ego_obs.drift_valid:
+            for _o in obs_list:
+                _o.drift_residual_px = {}
+        # Ordinal cues BEFORE controller.step so _build_inputs sees
+        # the fused pairs this frame (resets to () on stale/no map).
+        # [Part 4] ordinal scope unconditional (motion-gated places sole path; legacy else deleted).
+        self._update_ordinal_cues(
+            _prev_positions2d, dict(self._positions2d),
+            bg_tracks=getattr(self, "_last_bg_tracks", None))
+        # [L7 completion] once-per-frame provisional slot-0 ageing
+        # (fresh verdict; revocation clears the coasted Z4 region
+        # immediately -- see _l7_slot0_tick).
+        self._l7_slot0_tick()  # [Part 4] unconditional
+        # [Build Z8a L2a] per-cue edge-count provenance into this
+        # frame's log entry (appended above, before the ordinal
+        # scope ran -- patch in place so stats.json carries it).
+        if self.frame_log:
+            self.frame_log[-1]["cue_edges"] = dict(
+                getattr(self, "last_cue_edge_counts", {}) or {})
+        if self.enable_rigidity_2d:
+            for _o in obs_list:
+                if _o.R_cam_part is None:
+                    # _positions2d is this frame's fg track positions
+                    # (tid-aligned by construction); the draft's
+                    # zip(tracked_ids, cur_xy, bg_mask) misaligns when
                     # tracked_ids is the fg subset, so it is not used.
                     _now = dict(self._positions2d)
                     _part = _o.part_id

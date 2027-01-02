@@ -1,3 +1,84 @@
+                           else self._cur_R.copy()),
+            "c_cam": (None if getattr(self, "_cur_t", None) is None
+                      else self._cur_t.copy()),
+            "ref_dist": (float(self._cur_ref_dist)
+                         if getattr(self, "_cur_ref_dist", None) else None),
+            "focal_px": self.focal_px,
+            # [Build S] {place_id: track_id} snapshot: TrackIDMap.bind
+            # pops old place_ids on rebind, so retroactive keyframe
+            # consumers must read identity from HERE, not the live map.
+            "track_ids": {pl.place_id: self.tracks.track_of(pl.place_id)
+                          for pl in self._pm.places
+                          if self.tracks.track_of(pl.place_id) is not None},
+        })
+
+    def _leaf_children(self, pid: str) -> List[str]:
+        """Active leaf descendants of ``pid`` in the split tree.
+
+        [Build V] was a direct-children lookup: after a SECOND-level
+        split (part:a -> part:a:a/b) _parts["part:a"] is popped, so
+        direct lookup skipped the whole part:a subtree and newborn
+        tracks routed unconditionally into part:b.  Leaves are
+        children still present in _parts with enrolled canon;
+        popped intermediates are walked through recursively."""
+        out: List[str] = []
+        for cid in list(self._split_children.get(pid) or []):
+            cp = self._parts.get(cid)
+            if cp is not None and cp.get("canon"):
+                out.append(cid)
+            else:
+                out.extend(self._leaf_children(cid))
+        return out
+
+    def _stage2_enroll(self, tid: str, place: Any, z: float,
+                       view_id: str,
+                       sigma_z: Optional[float] = None) -> None:
+        """Canonical enrollment: the FIRST measured depth for a track,
+        back-projected into the part frame.  The part frame is the
+        reference camera frame (origin at its centre), frozen at the
+        part's first enrollment; canonical points never move."""
+        if tid in self._track_part:
+            return
+        pid = getattr(self, "_cur_part_id", "part")
+        kids = self._leaf_children(pid)
+        if kids:
+            # parent already split: late tracks join the nearest child
+            # (in that child's pinned frame), never a resurrected parent
+            P_cam = self._backproject(place, z)
+            best = None
+            for cid in kids:
+                cp = self._parts.get(cid)
+                if cp is None or not cp.get("canon"):
+                    continue
+                Xc = self._to_part_frame(
+                    P_cam, cp, getattr(self, "_prev_R", "cur"),
+                    getattr(self, "_prev_t", "cur"))
+                cen = np.mean(np.array(list(cp["canon"].values())), axis=0)
+                dd = float(np.linalg.norm(Xc - cen))
+                if best is None or dd < best[0]:
+                    best = (dd, cid, Xc)
+            if best is not None:
+                _dd, cid, Xc = best
+                # assignment only: canon stays frozen at the split epoch
+                self._track_part[tid] = cid
+                return
+        part = self._parts.setdefault(
+            pid, {"canon": {}, "persist": Persist(n=3),
+                  "baseline": float(self.stage2_baseline)})
+        if not part.get("_baseline_calibrated") and sigma_z is not None:
+            # [Build S] enrollment baseline: freeze the effective
+            # triangulation baseline that makes reference_cov's
+            # depth sigma match the ENROLLMENT depth sensor's
+            # sigma_z (at the tracker-fixed sigma_px convention of
+            # the rigidity test; [Z9.5 CP4] 2.0 -> 1.0 with the
+            # recalibrated sigma floor):  sz = Z^2 sqrt(2) sigma_px
+            # / (f b) == sigma_z  =>  b = Z^2 sqrt(2) * 1 / (f *
+            # sigma_z).  Frozen thereafter -- X_ref uncertainty
+            # must not shrink (or grow) as the camera moves.
+            try:
+                _sz = float(sigma_z)
+                _zz = float(z)
+                _f = (float(self.focal_px) if self.focal_px
                       else (max(float(self._pm.extent), 1.0)
                             if self._pm is not None else 0.0))
                 if (_sz > 0 and _zz > 0 and _f > 0

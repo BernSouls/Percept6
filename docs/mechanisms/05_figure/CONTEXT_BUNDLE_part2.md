@@ -1,4 +1,4 @@
-### `figure/figure.py:1-2682`
+### `figure/figure.py:1-2698`
 
 ```python
 """[Build Z7b] Object-level figure region ``F(x,y)``.
@@ -98,6 +98,10 @@ from dataclasses import dataclass, field
 from typing import Dict, Optional, Sequence, Tuple
 
 import numpy as np
+try:
+    import cv2 as _cv2_fig
+except Exception:  # pragma: no cover - cv2 is a hard env dependency
+    _cv2_fig = None
 from scipy.ndimage import (binary_closing, binary_dilation,
                            binary_erosion, binary_fill_holes,
                            distance_transform_edt, gaussian_filter, label,
@@ -1712,7 +1716,19 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         _win_n = float(win * win)
 
         def _uf(field, size):
-            return uniform_filter(field[_sl], size=size,
+            # [Speedup Step 3] cv2.blur (BORDER_REPLICATE ==
+            # scipy mode="nearest") for odd sizes: bit-close
+            # (<=2e-15 measured) and 2-3x faster than
+            # scipy uniform_filter on the growth-loop crops.
+            # Even sizes keep scipy (window placement differs).
+            _a = field[_sl]
+            if size % 2 == 1 and _cv2_fig is not None \
+                    and _a.dtype in (np.float32, np.float64):
+                return _cv2_fig.blur(
+                    np.ascontiguousarray(_a),
+                    ksize=(int(size), int(size)),
+                    borderType=_cv2_fig.BORDER_REPLICATE)
+            return uniform_filter(_a, size=size,
                                   mode="nearest")
         # [Build Z9.5 F9] reference samples shadow-excluded: ref
         # pixels within the (pooled) shadow edge band carry
@@ -2185,18 +2201,3 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 _bg_lab[:, 0], _bg_lab[:, -1]]))
             _border_labels = _border_labels[_border_labels > 0]
             if _border_labels.size:
-                _ext_bg = np.isin(_bg_lab, _border_labels)
-                _near_ext = binary_dilation(
-                    _ext_bg, structure=_kernel_x,
-                    iterations=max(1, _close_r))
-                filled &= ~(_wall & _near_ext)
-    _par_stripped_px = 0
-    if par_hard is not None:
-        _filled_pre_par = filled.copy()
-        if _par_eroded is not None:
-            #: [I1b] strip with the SAME inside-definition as growth
-            #: (the _par_inside arbitration above): strong-enclosure
-            #: interior counts as inside, so the strip cannot remove
-            #: fill additions the waiver deliberately admitted
-            #: (measured cat1 t15: 251 truly-removed torso px the
-            #: eroded-only strip took out of `filled` while growth

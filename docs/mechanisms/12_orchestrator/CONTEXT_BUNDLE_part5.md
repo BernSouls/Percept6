@@ -232,7 +232,7 @@ def provisional_seed_points(bg_tracks, enc_map, w, h):
         return None
 ```
 
-### `channels_placemap/continuity.py:349-999` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:410-1060` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -888,7 +888,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `channels_placemap/continuity.py:2049-2179` — def `extract_form_cues`
+### `channels_placemap/continuity.py:2110-2240` — def `extract_form_cues`
 
 ```python
 def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.15,
@@ -1866,7 +1866,7 @@ CAUSE_MULTI = 5
 CAUSE_TEXTURE_ONLY = 3
 ```
 
-### `consensus/consensus.py:704-880` — def `compute_boundary_layers`
+### `consensus/consensus.py:704-913` — def `compute_boundary_layers`
 
 ```python
 def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
@@ -1885,6 +1885,32 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     """
     cfg = cfg or ConsensusConfig()
     arr, is_colour = _validate_image(image)
+    # [Speedup Step 4] disk layer cache: identical (image, flow,
+    # flow_bwd, cfg, defining-code) inputs return the identical
+    # BoundaryLayers in milliseconds.  Fail-soft; small frames
+    # bypass.  See consensus/layer_cache.py.
+    _lc_key = None
+    if arr.size >= 4096:
+        try:
+            from consensus.layer_cache import _MISS as _LC_MISS
+            from consensus.layer_cache import array_part as _lc_part
+            from consensus.layer_cache import load_pickle as _lc_load
+            from consensus.layer_cache import make_key as _lc_keyfn
+            import os as _lc_os
+            _repo = _lc_os.path.dirname(_lc_os.path.dirname(
+                _lc_os.path.abspath(__file__)))
+            _lc_key = _lc_keyfn(
+                "layers-v1",
+                [_lc_part(arr), _lc_part(flow), _lc_part(flow_bwd),
+                 repr(cfg)],
+                files=[__file__,
+                       _lc_os.path.join(_repo, "fixed_features",
+                                        "filters.py")])
+            _lc_hit = _lc_load("layers", _lc_key)
+            if _lc_hit is not _LC_MISS:
+                return _lc_hit
+        except Exception:
+            _lc_key = None
     h, w = arr.shape[:2]
     scales = tuple(int(s) for s in cfg.activity_scales)
     lum01 = _lum01(arr, is_colour)
@@ -2021,7 +2047,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
     else:
         cause_raw = strength_raw = periodic_mask = None
 
-    return BoundaryLayers(
+    _layers_out = BoundaryLayers(
         cause=cause,
         strength=strength.astype(np.float32),
         luminance=g_lum.astype(np.float32),
@@ -2046,126 +2072,124 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         else strength_raw.astype(np.float32),
         periodic_mask=periodic_mask,
     )
+    if _lc_key is not None:
+        try:
+            from consensus.layer_cache import save_pickle as _lc_save
+            _lc_save("layers", _lc_key, _layers_out)
+        except Exception:
+            pass
+    return _layers_out
+```
+
+### `consensus/layer_cache.py:131-138` — def `array_part`
+
+```python
+def array_part(a: Any) -> bytes:
+    """Stable bytes fingerprint part for an optional ndarray."""
+    if a is None:
+        return b"<none>"
+    import numpy as np
+    aa = np.asarray(a)
+    return b"|".join([str(aa.shape).encode(), str(aa.dtype).encode(),
+                      aa.tobytes()])
+```
+
+### `consensus/layer_cache.py:87-94` — def `load_arrays`
+
+```python
+def load_arrays(tag: str, key: str,
+                names: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
+    try:
+        import numpy as np
+        with np.load(_path(tag, key, "npz")) as z:
+            return {n: z[n] for n in names}
+    except Exception:
+        return None
+```
+
+### `consensus/layer_cache.py:110-115` — def `load_npy`
+
+```python
+def load_npy(tag: str, key: str):
+    try:
+        import numpy as np
+        return np.load(_path(tag, key, "npy"))
+    except Exception:
+        return None
+```
+
+### `consensus/layer_cache.py:44-58` — def `make_key`
+
+```python
+def make_key(tag: str, parts: Iterable[Any],
+             files: Iterable[str] = ()) -> str:
+    """Content key for one cache entry (see module docstring)."""
+    h = hashlib.blake2b(digest_size=20)
+    h.update(tag.encode())
+    for p in parts:
+        if isinstance(p, (bytes, bytearray, memoryview)):
+            b = bytes(p)
+        else:
+            b = str(p).encode()
+        h.update(len(b).to_bytes(8, "little"))
+        h.update(b)
+    for f in files:
+        h.update(_file_tag(f).encode())
+    return h.hexdigest()
+```
+
+### `consensus/layer_cache.py:97-107` — def `save_arrays`
+
+```python
+def save_arrays(tag: str, key: str, arrays: Dict[str, Any]) -> None:
+    try:
+        import numpy as np
+        d = cache_dir()
+        os.makedirs(d, exist_ok=True)
+        path = _path(tag, key, "npz")
+        tmp = "%s.tmp%d.npz" % (path, os.getpid())
+        np.savez(tmp, **arrays)
+        os.replace(tmp, path)
+    except Exception:
+        pass
+```
+
+### `consensus/layer_cache.py:118-128` — def `save_npy`
+
+```python
+def save_npy(tag: str, key: str, arr: Any) -> None:
+    try:
+        import numpy as np
+        d = cache_dir()
+        os.makedirs(d, exist_ok=True)
+        path = _path(tag, key, "npy")
+        tmp = "%s.tmp%d.npy" % (path, os.getpid())
+        np.save(tmp, arr)
+        os.replace(tmp, path)
+    except Exception:
+        pass
+```
+
+### `contracts/_text.py:537-537` — const `INTERIOR_DS_PCTILE`
+
+```python
+INTERIOR_DS_PCTILE: float = 75.0
+```
+
+### `contracts/_text.py:513-513` — const `INTERIOR_EDGE_NOISE_K`
+
+```python
+INTERIOR_EDGE_NOISE_K: float = 2.0
+```
+
+### `contracts/_text.py:515-515` — const `INTERIOR_EDGE_SCALE_PCT`
+
+```python
+INTERIOR_EDGE_SCALE_PCT: float = 90.0
 ```
 
 ### `contracts/contracts.py:26-26` — const `CHANNELS`
 
 ```python
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")  # was matching/m70/__init__
-```
-
-### `contracts/contracts.py:843-953` — class `PlaceMap`
-
-```python
-class PlaceMap:
-    """One view's shared Place map: Places + their four-slot readouts.
-
-    ``centroid``/``extent`` are the perception-derived object frame the
-    scale-normalized storage is measured against; ``support_radius`` is the
-    patch disk (10-15% of the active object extent) every readout was pooled
-    in.  ``places`` and ``readouts`` are parallel, canonical (sorted by
-    place_id), and length-matched -- the shared identity Item 3's four
-    geometries are keyed by.
-    """
-    view_id: str
-    object_id: str
-    centroid: Tuple[float, float]
-    extent: float
-    support_radius: float
-    places: Tuple[Place, ...]
-    readouts: Tuple[PlaceReadouts, ...]
-    colour_constancy: str = "none"
-    #: [Commit D/F17] frame PROVENANCE report: which estimator produced
-    #: (centroid, extent, seed_orientation) -- "pixel" / "weighted" /
-    #: "graph" / "objectness" / "objectness-graph" ("" = unreported,
-    #: legacy constructions).  Distinct from build_place_map's
-    #: frame_source PARAMETER ("anchors"/"objectness" selector).
-    frame_origin: str = ""
-    #: [Commit D/F17] moment anisotropy of the frame cloud in [0, 1]
-    #: (0 = isotropic: seed orientation is meaningless; -1 = unreported).
-    frame_anisotropy: float = -1.0
-    #: [Commit D/F24] the uniform-border verdict this map was built
-    #: under (hysteresis input for the tracked lane; False = cluttered
-    #: or unreported).
-    border_uniform: bool = False
-
-    def __post_init__(self) -> None:
-        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
-            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
-        for name in ("view_id", "object_id"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not v:
-                raise ValueError("%s must be a non-empty string" % name)
-        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
-        ext = _finite(self.extent, "extent")
-        if ext <= 0.0:
-            raise ValueError("extent must be > 0, got %r" % (ext,))
-        object.__setattr__(self, "extent", ext)
-        sr = _finite(self.support_radius, "support_radius")
-        if sr <= 0.0:
-            raise ValueError("support_radius must be > 0, got %r" % (sr,))
-        object.__setattr__(self, "support_radius", sr)
-        places = tuple(self.places)
-        reads = tuple(self.readouts)
-        if not places:
-            raise ValueError("places must be non-empty")
-        if len(places) != len(reads):
-            raise ValueError("places/readouts length mismatch: %d vs %d"
-                             % (len(places), len(reads)))
-        order = sorted(range(len(places)), key=lambda i: places[i].place_id)
-        p2 = tuple(places[i] for i in order)
-        r2 = tuple(reads[i] for i in order)
-        seen = set()
-        for p, r in zip(p2, r2):
-            if p.place_id in seen:
-                raise ValueError("duplicate place_id %r" % (p.place_id,))
-            seen.add(p.place_id)
-            if r.place_id != p.place_id:
-                raise ValueError("readouts %r misaligned with place %r"
-                                 % (r.place_id, p.place_id))
-            if p.view_id != self.view_id:
-                raise ValueError("place %r belongs to %r, not this map's %r"
-                                 % (p.place_id, p.view_id, self.view_id))
-        object.__setattr__(self, "places", p2)
-        object.__setattr__(self, "readouts", r2)
-
-    @property
-    def place_ids(self) -> Tuple[str, ...]:
-        return tuple(p.place_id for p in self.places)
-
-    @property
-    def by_id(self) -> Dict[str, Place]:
-        return {p.place_id: p for p in self.places}
-
-    def readout_by_id(self) -> Dict[str, PlaceReadouts]:
-        return {r.place_id: r for r in self.readouts}
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {"schema": SCHEMA_PLACEMAP, "view_id": self.view_id,
-                "object_id": self.object_id, "centroid": list(self.centroid),
-                "extent": self.extent, "support_radius": self.support_radius,
-                "places": [p.to_dict() for p in self.places],
-                "readouts": [r.to_dict() for r in self.readouts],
-                "colour_constancy": self.colour_constancy,
-                #: [Remediation R2] Commit-D provenance/verdict fields
-                #: (were dropped on round-trip, resetting
-                #: border_uniform hysteresis input to False).
-                "frame_origin": self.frame_origin,
-                "frame_anisotropy": self.frame_anisotropy,
-                "border_uniform": bool(self.border_uniform)}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
-        _schema(d, SCHEMA_PLACEMAP)
-        return cls(view_id=d["view_id"], object_id=d["object_id"],
-                   centroid=tuple(d["centroid"]), extent=d["extent"],
-                   support_radius=d["support_radius"],
-                   places=tuple(Place.from_dict(p) for p in d["places"]),
-                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
-                   colour_constancy=d.get("colour_constancy", "none"),
-                   #: [Remediation R2] fallbacks = dataclass defaults
-                   #: for pre-R2 artifacts.
-                   frame_origin=str(d.get("frame_origin", "") or ""),
-                   frame_anisotropy=float(d.get("frame_anisotropy", -1.0)),
-                   border_uniform=bool(d.get("border_uniform", False)))
 ```

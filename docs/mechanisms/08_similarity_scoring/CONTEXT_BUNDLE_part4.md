@@ -1183,7 +1183,7 @@ KIND_FAMILY: Dict[str, str] = {
 W_MIN: float = 0.05
 ```
 
-### `channels_placemap/continuity.py:349-999` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:410-1060` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -1839,7 +1839,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     return geoms
 ```
 
-### `channels_placemap/continuity.py:312-346` — def `dim_agreement`
+### `channels_placemap/continuity.py:352-407` — def `dim_agreement`
 
 ```python
 def dim_agreement(a, b, temp: float = 1.0,
@@ -1860,6 +1860,27 @@ def dim_agreement(a, b, temp: float = 1.0,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     aa = np.asarray(a, dtype=np.float64)
     bb = np.asarray(b, dtype=np.float64)
+    # [Speedup Step 3] pure-Python fast path for the overwhelmingly
+    # common no-mask 1-D case (68k calls / 10 frames at ~30us of
+    # numpy overhead each).  Same kernel, same mean; summation-order
+    # differences vs numpy pairwise mean are ~1e-15 on [0,1] values
+    # (budget 1e-5).  Masked / non-1D / empty / zero-temp inputs
+    # keep the exact numpy path below.
+    if valid_a is None and valid_b is None and aa.ndim == 1 \
+            and bb.ndim == 1 and aa.shape == bb.shape and aa.size \
+            and float(temp) != 0.0:
+        _t = float(temp)
+        if kernel_mode == "legacy":
+            _s = 0.0
+            for _x, _y in zip(aa.tolist(), bb.tolist()):
+                _d = _x - _y
+                _s += _d * _d
+            return float(math.exp(-(_s / aa.size) / _t))
+        _s = 0.0
+        for _x, _y in zip(aa.tolist(), bb.tolist()):
+            _d = _x - _y
+            _s += math.exp(-(_d * _d) / _t)
+        return float(_s / aa.size)
     d2 = (aa - bb) ** 2
     if valid_a is not None or valid_b is not None:
         _va = (np.asarray(valid_a, dtype=bool) if valid_a is not None
@@ -1879,7 +1900,7 @@ def dim_agreement(a, b, temp: float = 1.0,
     return float(np.mean(np.exp(-d2 / t)))
 ```
 
-### `channels_placemap/continuity.py:1208-1253` — def `geometry_only_weight`
+### `channels_placemap/continuity.py:1269-1314` — def `geometry_only_weight`
 
 ```python
 def geometry_only_weight(edge: GeometryEdge) -> float:

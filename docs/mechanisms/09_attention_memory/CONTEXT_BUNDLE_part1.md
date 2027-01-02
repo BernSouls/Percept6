@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 09_attention_memory
 
-HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
+HEAD: 8136918f62745da7a17e2be1d1d41af8fc34cb67  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -33,7 +33,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 13: `ext:motion_ego_rigidity/projectors.py:Ortho`
 - block 14: `caller:orchestrator/runner.py:21`
 - block 15: `caller:orchestrator/runner.py:339`
-- block 16: `caller:orchestrator/runner.py:442`
+- block 16: `caller:orchestrator/runner.py:446`
 - block 17: `caller:scripts/eval_figure_iou.py:420`
 - block 18: `caller:scripts/f1_probe.py:1`
 - block 19: `caller:scripts/f1_probe.py:62`
@@ -2344,7 +2344,7 @@ def _origin_lut(pts, origin):
     row at the same rounded coordinate must never overwrite the
 ```
 
-### caller `orchestrator/runner.py:442-470` (references `require_frame`)
+### caller `orchestrator/runner.py:446-474` (references `require_frame`)
 
 ```python
         used_k.add(k)

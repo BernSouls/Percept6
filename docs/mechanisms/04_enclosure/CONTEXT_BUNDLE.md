@@ -1,12 +1,12 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
+HEAD: 8136918f62745da7a17e2be1d1d41af8fc34cb67  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
 - `enclosure/__init__.py` (0 lines)
 - `enclosure/enclosure.py` (369 lines)
-- `enclosure/interior_field.py` (652 lines)
+- `enclosure/interior_field.py` (667 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -33,9 +33,9 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 18: `ext:contracts/_text.py:INTERIOR_WORK_SIZE`
 - block 19: `ext:fixed_features/filters.py:luminance_adapt`
 - block 20: `ext:fixed_features/filters.py:opponent_channels`
-- block 21: `caller:orchestrator/runner.py:1646`
-- block 22: `caller:orchestrator/runner.py:2757`
-- block 23: `caller:orchestrator/runner.py:2829`
+- block 21: `caller:orchestrator/runner.py:1650`
+- block 22: `caller:orchestrator/runner.py:2761`
+- block 23: `caller:orchestrator/runner.py:2833`
 - block 24: `caller:scripts/eval_figure_iou.py:55`
 - block 25: `caller:scripts/eval_figure_iou.py:123`
 - block 26: `caller:scripts/make_xray_z8b.py:20`
@@ -45,8 +45,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 30: `caller:contours_ownership/fragment_ownership.py:308`
 - block 31: `caller:contours_ownership/fragment_ownership.py:714`
 - block 32: `caller:figure/figure.py:47`
-- block 33: `caller:figure/figure.py:91`
-- block 34: `caller:figure/figure.py:571`
+- block 33: `caller:figure/figure.py:95`
+- block 34: `caller:figure/figure.py:575`
 - block 35: `caller:fixed_features/v4.py:17`
 - block 36: `caller:fixed_features/v4.py:330`
 - block 37: `caller:fixed_features/v4.py:373`
@@ -433,7 +433,7 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
 
 ```
 
-### `enclosure/interior_field.py:1-652`
+### `enclosure/interior_field.py:1-667`
 
 ```python
 """perception/interior_field.py -- bounded-diffusion interior/exterior field.
@@ -766,7 +766,22 @@ def _downsample(arr: np.ndarray, work: int):
                         mode="constant", constant_values=np.nan)
         blocks = padded.reshape(hb, f, wb, f).transpose(
             0, 2, 1, 3).reshape(hb, wb, f * f)
-        mx = np.nanpercentile(blocks, pct, axis=2)
+        # [Speedup Step 3] vectorized nanpercentile (linear method,
+        # identical formula): np.nanpercentile ureduces per block
+        # (72960 Python-level calls / 10 frames measured).  Sorting
+        # puts NaNs last, so each block's valid prefix is sorted;
+        # rank = pct/100*(m-1) over the m valid values interpolates
+        # exactly as numpy does.  Empty blocks keep NaN.
+        _counts = np.sum(~np.isnan(blocks), axis=2)
+        _sorted = np.sort(blocks, axis=2)
+        _rank = (pct / 100.0) * np.maximum(_counts - 1, 0)
+        _lo = np.floor(_rank).astype(np.int64)
+        _hi = np.minimum(_lo + 1, np.maximum(_counts - 1, 0))
+        _frac = _rank - _lo
+        _alo = np.take_along_axis(_sorted, _lo[:, :, None], axis=2)[:, :, 0]
+        _ahi = np.take_along_axis(_sorted, _hi[:, :, None], axis=2)[:, :, 0]
+        mx = _alo + (_ahi - _alo) * _frac
+        mx = np.where(_counts > 0, mx, np.nan)
         if f * f >= 2:
             binf = np.where(np.isnan(blocks), -np.inf, blocks)
             second = np.partition(binf, binf.shape[2] - 2,
@@ -1264,7 +1279,7 @@ INTERIOR_TEXTURE_BARRIER = True
 INTERIOR_WORK_SIZE: int = 64
 ```
 
-### `fixed_features/filters.py:38-55` — def `luminance_adapt`
+### `fixed_features/filters.py:43-60` — def `luminance_adapt`
 
 ```python
 def luminance_adapt(lum: np.ndarray) -> np.ndarray:
@@ -1287,7 +1302,7 @@ def luminance_adapt(lum: np.ndarray) -> np.ndarray:
     return (lum / (lum + P.LUM_ADAPT_L0 + P.LUM_ADAPT_A * lbar + _TINY)).astype(np.float32)
 ```
 
-### `fixed_features/filters.py:77-101` — def `opponent_channels`
+### `fixed_features/filters.py:82-106` — def `opponent_channels`
 
 ```python
 def opponent_channels(rgb, *, linear_chroma: bool = True):
@@ -1317,7 +1332,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
     ).astype(np.float32)
 ```
 
-### caller `orchestrator/runner.py:1646-1674` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:1650-1678` (references `_enclosure_map`)
 
 ```python
             _r2 = 0.5 * float(_extent)
@@ -1351,7 +1366,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             _img = getattr(self, "_image", None)
 ```
 
-### caller `orchestrator/runner.py:2757-2785` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:2761-2789` (references `_enclosure_map`)
 
 ```python
             _claimed_n.add(_bn)
@@ -1385,7 +1400,7 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
             snap, prev_pos, cur_pos, getattr(self, "_last_ego_T", None))
 ```
 
-### caller `orchestrator/runner.py:2829-2857` (references `_enclosure_map`)
+### caller `orchestrator/runner.py:2833-2861` (references `_enclosure_map`)
 
 ```python
         # sidecar companions are DELETED (dead/metadata-only or a
@@ -1725,16 +1740,16 @@ def _enclosure_cue(field: Optional[Dict[str, np.ndarray]],
   spirit of the association field (Field, Hayes & Hess 1993); the
 ```
 
-### caller `figure/figure.py:91-119` (references `_enclosure_map`)
+### caller `figure/figure.py:95-123` (references `_enclosure_map`)
 
 ```python
-"""
-from __future__ import annotations
-
-from dataclasses import dataclass, field
 from typing import Dict, Optional, Sequence, Tuple
 
 import numpy as np
+try:
+    import cv2 as _cv2_fig
+except Exception:  # pragma: no cover - cv2 is a hard env dependency
+    _cv2_fig = None
 from scipy.ndimage import (binary_closing, binary_dilation,
                            binary_erosion, binary_fill_holes,
                            distance_transform_edt, gaussian_filter, label,
@@ -1759,7 +1774,7 @@ class FigureConfig:
     """All thresholds of F.
 ```
 
-### caller `figure/figure.py:571-599` (references `_enclosure_map`)
+### caller `figure/figure.py:575-603` (references `_enclosure_map`)
 
 ```python
     off-object candidates survived both gates and locked F onto
@@ -1937,6 +1952,7 @@ def _region_shape_measurements(poly, observation, closed):
 - `tests/test_provisional_starve_rescue.py`: `test_all_bg_tracks_rescued_by_enclosure`, `test_fg_enclosure_path_unchanged_when_sufficient`, `test_motion_branch_sufficient_unchanged`, `test_motion_enc_strong_subset_returned`, `test_motion_enc_weak_prefers_enclosure_rescue`, `test_no_enclosure_map_no_unranked_dump`
 - `tests/test_remediationF25_F28.py`: `test_colour_step_floor_is_documented_minimum`, `test_containment_requires_actual_enclosure`, `test_contour_recall_preserved_on_chart_and_cat1`, `test_corner_junction_cues_survive_selection_on_chart`, `test_flat_grey_noise_emits_zero_edges`, `test_geometric_pair_also_emits_corner_and_junction_cues`, `test_long_range_tag_only_on_genuinely_far_pairs`, `test_mirror_axis_abstains_on_circular_cloud`, `test_pooled_tensor_absolute_energy_floor`, `test_surface_local_cap_mirrors_colour`, `test_unique_neighbour_selection_and_reserves`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
+- `tests/test_speed_step3.py`: `test_agr_row_slicing`, `test_dim_agreement_fast_path`, `test_downsample_pct50_variant`, `test_downsample_vectorized_percentile`, `test_extra_agreement_parity`, `test_greedy_place_assignment_parity`, `test_sample_area_parity`
 - `tests/test_stage1_fixes.py`: `test_n1_par_strip_connected_removes_ridge_px`, `test_n2_completion_wall_includes_texture_only`, `test_n2_strong_typed_wall_reads_raw_typing`, `test_n4_trim_prototype_fallback`, `test_n7_strength_norm_is_parameterised`
 - `tests/test_stage2_fixes.py`: `test_f21_local_floor_lowers_numerator_only`, `test_f23_ridge_exact_position_step_edge`, `test_f23_smooth_floor_no_cliff`, `test_n3_downsample_edge_speckle_not_self_coroborated`, `test_n3_local_floor_partial_block_valid_only`
 - `tests/test_stage3_fixes.py`: `test_belief_lab_with_mask_still_gates`, `test_belief_lab_without_mask_does_not_gate`, `test_n5_provisional_union_uses_unique_fg_count`, `test_n6_f1_probe_gt_uses_source_index`, `test_n6_f1_probe_stride_matches_loader`

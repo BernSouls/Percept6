@@ -32,7 +32,7 @@
             _pplaces = list(getattr(prev_pm, "places", ()) or ())
 ```
 
-### caller `orchestrator/runner.py:564-592` (references `coverage`)
+### caller `orchestrator/runner.py:568-596` (references `coverage`)
 
 ```python
         self.last_dorsal_scene = None
@@ -399,7 +399,7 @@ def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
     _vs, _cu, _dg = R.Stage1Runner._verify_staged, R._unified_channel_sum, DeformGraph.step
 ```
 
-### caller `channels_placemap/continuity.py:339-367` (references `ViewFields`)
+### caller `channels_placemap/continuity.py:400-428` (references `ViewFields`)
 
 ```python
                         int(math.ceil(JOINT_VALID_MIN_FRAC * d2.size)))
@@ -1257,7 +1257,7 @@ def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
     return _cached_view(root, label, vname, img.shape, img.tobytes(), PLACE_MIN,
 ```
 
-### caller `enclosure/interior_field.py:560-588` (references `opponent_channels`)
+### caller `enclosure/interior_field.py:575-603` (references `opponent_channels`)
 
 ```python
     `_raw_image` is what `get_luminance` falls back to; the same source gives the colour, and the
@@ -1291,7 +1291,7 @@ def interior_field_for(observation: Any = None,
     reachable."""
 ```
 
-### caller `enclosure/interior_field.py:601-629` (references `luminance_adapt`)
+### caller `enclosure/interior_field.py:616-644` (references `luminance_adapt`)
 
 ```python
         # the fingerprint it was computed under is still the current one.

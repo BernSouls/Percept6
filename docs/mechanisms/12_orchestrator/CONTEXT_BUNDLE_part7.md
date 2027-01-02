@@ -1,4 +1,4 @@
-### `figure/figure.py:560-917` — def `filter_seed_points`
+### `figure/figure.py:564-921` — def `filter_seed_points`
 
 ```python
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
@@ -361,7 +361,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     return out.astype(np.float64), info
 ```
 
-### `figure/figure.py:374-395` — def `lab_gate_trim`
+### `figure/figure.py:378-399` — def `lab_gate_trim`
 
 ```python
 def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
@@ -388,7 +388,7 @@ def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
     return np.isin(cc, keep)
 ```
 
-### `figure/figure.py:2605-2682` — def `rasterize_depth_order`
+### `figure/figure.py:2621-2698` — def `rasterize_depth_order`
 
 ```python
 def rasterize_depth_order(cue, places, shape,
@@ -471,7 +471,7 @@ def rasterize_depth_order(cue, places, shape,
     return np.clip(out, -1.0, 1.0).astype(np.float32)
 ```
 
-### `figure/figure.py:398-409` — def `resolve_store_mask`
+### `figure/figure.py:402-413` — def `resolve_store_mask`
 
 ```python
 def resolve_store_mask(mask: np.ndarray,
@@ -488,7 +488,7 @@ def resolve_store_mask(mask: np.ndarray,
     return t if t.any() else None
 ```
 
-### `figure/figure.py:302-314` — def `seeds_from_points`
+### `figure/figure.py:306-318` — def `seeds_from_points`
 
 ```python
 def seeds_from_points(points: Sequence[Tuple[float, float]],
@@ -506,7 +506,7 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
     return mask
 ```
 
-### `figure/figure.py:341-371` — def `strong_typed_wall`
+### `figure/figure.py:345-375` — def `strong_typed_wall`
 
 ```python
 def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
@@ -542,7 +542,7 @@ def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
         & (_strength >= float(strength_norm))
 ```
 
-### `figure/figure.py:412-426` — def `trim_prototype`
+### `figure/figure.py:416-430` — def `trim_prototype`
 
 ```python
 def trim_prototype(persist_lab: Optional[np.ndarray],

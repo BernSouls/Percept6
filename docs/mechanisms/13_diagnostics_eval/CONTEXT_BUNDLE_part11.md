@@ -1,4 +1,4 @@
-### `figure/figure.py:1086-2341` — def `build_figure`
+### `figure/figure.py:1090-2357` — def `build_figure`
 
 ```python
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -627,7 +627,19 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         _win_n = float(win * win)
 
         def _uf(field, size):
-            return uniform_filter(field[_sl], size=size,
+            # [Speedup Step 3] cv2.blur (BORDER_REPLICATE ==
+            # scipy mode="nearest") for odd sizes: bit-close
+            # (<=2e-15 measured) and 2-3x faster than
+            # scipy uniform_filter on the growth-loop crops.
+            # Even sizes keep scipy (window placement differs).
+            _a = field[_sl]
+            if size % 2 == 1 and _cv2_fig is not None \
+                    and _a.dtype in (np.float32, np.float64):
+                return _cv2_fig.blur(
+                    np.ascontiguousarray(_a),
+                    ksize=(int(size), int(size)),
+                    borderType=_cv2_fig.BORDER_REPLICATE)
+            return uniform_filter(_a, size=size,
                                   mode="nearest")
         # [Build Z9.5 F9] reference samples shadow-excluded: ref
         # pixels within the (pooled) shadow edge band carry
@@ -1259,7 +1271,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         seed_info=_si)
 ```
 
-### `figure/figure.py:317-338` — def `clip_seed_stamp`
+### `figure/figure.py:321-342` — def `clip_seed_stamp`
 
 ```python
 def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
@@ -1286,7 +1298,7 @@ def clip_seed_stamp(seeds_mask: np.ndarray, kept_points,
     return out
 ```
 
-### `figure/figure.py:560-917` — def `filter_seed_points`
+### `figure/figure.py:564-921` — def `filter_seed_points`
 
 ```python
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
@@ -1649,7 +1661,7 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     return out.astype(np.float64), info
 ```
 
-### `figure/figure.py:374-395` — def `lab_gate_trim`
+### `figure/figure.py:378-399` — def `lab_gate_trim`
 
 ```python
 def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
@@ -1676,7 +1688,7 @@ def lab_gate_trim(mask: np.ndarray, lab_img: Optional[np.ndarray],
     return np.isin(cc, keep)
 ```
 
-### `figure/figure.py:2358-2364` — def `mask_bbox`
+### `figure/figure.py:2374-2380` — def `mask_bbox`
 
 ```python
 def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
@@ -1688,7 +1700,7 @@ def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
     return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
 ```
 
-### `figure/figure.py:2344-2355` — def `place_capture_rate`
+### `figure/figure.py:2360-2371` — def `place_capture_rate`
 
 ```python
 def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
@@ -1705,7 +1717,7 @@ def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
     return float(np.mean(m[ys, xs]))
 ```
 
-### `figure/figure.py:2605-2682` — def `rasterize_depth_order`
+### `figure/figure.py:2621-2698` — def `rasterize_depth_order`
 
 ```python
 def rasterize_depth_order(cue, places, shape,
@@ -1788,7 +1800,7 @@ def rasterize_depth_order(cue, places, shape,
     return np.clip(out, -1.0, 1.0).astype(np.float32)
 ```
 
-### `figure/figure.py:398-409` — def `resolve_store_mask`
+### `figure/figure.py:402-413` — def `resolve_store_mask`
 
 ```python
 def resolve_store_mask(mask: np.ndarray,
@@ -1805,7 +1817,7 @@ def resolve_store_mask(mask: np.ndarray,
     return t if t.any() else None
 ```
 
-### `figure/figure.py:302-314` — def `seeds_from_points`
+### `figure/figure.py:306-318` — def `seeds_from_points`
 
 ```python
 def seeds_from_points(points: Sequence[Tuple[float, float]],
@@ -1823,7 +1835,7 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
     return mask
 ```
 
-### `figure/figure.py:341-371` — def `strong_typed_wall`
+### `figure/figure.py:345-375` — def `strong_typed_wall`
 
 ```python
 def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
@@ -1859,7 +1871,7 @@ def strong_typed_wall(layers, strength_norm: float = 2.0) -> np.ndarray:
         & (_strength >= float(strength_norm))
 ```
 
-### `fixed_features/filters.py:262-299` — def `linear_grey`
+### `fixed_features/filters.py:267-304` — def `linear_grey`
 
 ```python
 def linear_grey(rgb: np.ndarray) -> np.ndarray:

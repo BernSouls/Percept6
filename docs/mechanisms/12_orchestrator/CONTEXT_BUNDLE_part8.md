@@ -774,7 +774,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     }
 ```
 
-### `similarity_scoring/correspondence_score.py:240-291` — def `_unified_channel_sum`
+### `similarity_scoring/correspondence_score.py:270-321` — def `_unified_channel_sum`
 
 ```python
 def _unified_channel_sum(by_channel, fuse_channels, channel_curves,
@@ -1255,6 +1255,7 @@ def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
 - `tests/test_provisional_flood_gate.py`: `test_contained_legit_pop_passes`, `test_dense_seeds_huge_mask_trips_absolute_cap`, `test_small_mask_never_trips_and_empty_safe`, `test_sparse_cluster_big_mask_trips_joint_rule`, `test_white_like_big_object_spread_seeds_passes`
 - `tests/test_provisional_starve_rescue.py`: `test_all_bg_tracks_rescued_by_enclosure`, `test_fg_enclosure_path_unchanged_when_sufficient`, `test_motion_branch_sufficient_unchanged`, `test_motion_enc_strong_subset_returned`, `test_motion_enc_weak_prefers_enclosure_rescue`, `test_no_enclosure_map_no_unranked_dump`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
+- `tests/test_speed_step3.py`: `test_agr_row_slicing`, `test_dim_agreement_fast_path`, `test_downsample_pct50_variant`, `test_downsample_vectorized_percentile`, `test_extra_agreement_parity`, `test_greedy_place_assignment_parity`, `test_sample_area_parity`
 - `tests/test_stage1_fixes.py`: `test_n1_par_strip_connected_removes_ridge_px`, `test_n2_completion_wall_includes_texture_only`, `test_n2_strong_typed_wall_reads_raw_typing`, `test_n4_trim_prototype_fallback`, `test_n7_strength_norm_is_parameterised`
 - `tests/test_stageA_fixes.py`: `test_m1_corner_block_valid_only_when_rows_exact`, `test_m1_quiet_frame_floor_parity`, `test_m2res_cast_shadow_stamp_clipped`, `test_m2res_shadow_edge_is_typed_wall_for_stamp_clip`, `test_m3_stamp_wall_union_parallax_and_typed`, `test_m6_resolve_store_mask_returns_trim_itself`, `test_stats_metadata_fallback_and_recorded_keys`
 - `tests/test_stageE_contracts.py`: `test_e1_rank_cost_orders_by_gaussian_nll_not_proximity`, `test_e2_kernel_distance_bounded`, `test_e2_sigma_band_and_logdet_band`

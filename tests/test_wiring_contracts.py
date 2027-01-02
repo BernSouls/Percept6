@@ -202,6 +202,11 @@ def test_every_live_py_owned_exactly_once():
         f"owned but not live: {sorted(set(owner) - live)}"
 
 
+# [Speedup Step 2] the single cv2-allowlisted file (see
+# test_matching_has_zero_cv2_imports).
+CV2_ALLOWLIST = {"fixed_features/filters.py"}
+
+
 # Every package that received former matching/ files
 # (incl. learned_atoms/, ex matching/atoms/) stays cv2-free.
 CV2_BAN_DIRS = ("learned_atoms", "contracts",
@@ -225,7 +230,17 @@ def test_matching_has_zero_cv2_imports():
                     continue
                 for n in names:
                     if n == "cv2" or n.startswith("cv2."):
-                        offenders.append(f"{py.relative_to(ROOT)}:{node.lineno}")
+                        _rel = f"{py.relative_to(ROOT)}"
+                        # [Speedup Step 2] explicit narrow allowlist:
+                        # the front-end Gabor bank (fixed_features/
+                        # filters.py) runs its convolution backend on
+                        # cv2.filter2D per the authorized speedup
+                        # (parity-pinned, docs/verification/
+                        # speed_profile_step1.md).  Every other file
+                        # in the banned packages stays cv2-free.
+                        if _rel in CV2_ALLOWLIST:
+                            continue
+                        offenders.append(f"{_rel}:{node.lineno}")
     assert offenders == [], f"cv2 imports in former matching/ packages: {offenders}"
 
 

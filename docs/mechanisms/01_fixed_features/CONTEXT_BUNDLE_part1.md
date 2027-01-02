@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 01_fixed_features
 
-HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
+HEAD: 8136918f62745da7a17e2be1d1d41af8fc34cb67  (commit date 2027-01-02)
 
 ## Owned files (primary ownership)
 
@@ -14,7 +14,7 @@ HEAD: 7deb3e7a18f2343fedaa970f49ac4f18b051b671  (commit date 2027-01-02)
 - `fixed_features/corner_lens.py` (280 lines)
 - `fixed_features/derived_base.py` (323 lines)
 - `fixed_features/derived_common.py` (1244 lines)
-- `fixed_features/filters.py` (550 lines)
+- `fixed_features/filters.py` (623 lines)
 - `fixed_features/frontend.py` (104 lines)
 - `fixed_features/higher.py` (191 lines)
 - `fixed_features/keypoints.py` (835 lines)
@@ -346,7 +346,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 310: `ext:enclosure/interior_field.py:interior_weighted_sample`
 - block 311: `caller:orchestrator/runner.py:18`
 - block 312: `caller:orchestrator/runner.py:202`
-- block 313: `caller:orchestrator/runner.py:564`
+- block 313: `caller:orchestrator/runner.py:568`
 - block 314: `caller:scripts/inspect_channels.py:1`
 - block 315: `caller:scripts/inspect_channels.py:277`
 - block 316: `caller:scripts/make_xray_z8b.py:383`
@@ -357,7 +357,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 321: `caller:scripts/pc_eval_build_i.py:557`
 - block 322: `caller:scripts/pc_eval_video.py:381`
 - block 323: `caller:scripts/pc_eval_video.py:658`
-- block 324: `caller:channels_placemap/continuity.py:339`
+- block 324: `caller:channels_placemap/continuity.py:400`
 - block 325: `caller:channels_placemap/placemap.py:1`
 - block 326: `caller:channels_placemap/placemap.py:77`
 - block 327: `caller:channels_placemap/placemap.py:110`
@@ -383,8 +383,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 347: `caller:contracts/m70_digests.py:1`
 - block 348: `caller:contracts/m70_digests.py:23`
 - block 349: `caller:diagnostics_eval/evaluation.py:424`
-- block 350: `caller:enclosure/interior_field.py:560`
-- block 351: `caller:enclosure/interior_field.py:601`
+- block 350: `caller:enclosure/interior_field.py:575`
+- block 351: `caller:enclosure/interior_field.py:616`
 - block 352: `caller:motion_ego_rigidity/tracking_view.py:4`
 - block 353: `caller:motion_ego_rigidity/tracking_view.py:52`
 - block 354: `caller:motion_ego_rigidity/tracking_view.py:447`

@@ -1636,7 +1636,7 @@ def provisional_pop_is_flood(mask, kept_pts, link_radius):
     return flood, info
 ```
 
-### `channels_placemap/continuity.py:349-999` — def `build_channel_geometries`
+### `channels_placemap/continuity.py:410-1060` — def `build_channel_geometries`
 
 ```python
 def build_channel_geometries(pm: PlaceMap, path: str, *,

@@ -1,3 +1,18 @@
+                _ext_bg = np.isin(_bg_lab, _border_labels)
+                _near_ext = binary_dilation(
+                    _ext_bg, structure=_kernel_x,
+                    iterations=max(1, _close_r))
+                filled &= ~(_wall & _near_ext)
+    _par_stripped_px = 0
+    if par_hard is not None:
+        _filled_pre_par = filled.copy()
+        if _par_eroded is not None:
+            #: [I1b] strip with the SAME inside-definition as growth
+            #: (the _par_inside arbitration above): strong-enclosure
+            #: interior counts as inside, so the strip cannot remove
+            #: fill additions the waiver deliberately admitted
+            #: (measured cat1 t15: 251 truly-removed torso px the
+            #: eroded-only strip took out of `filled` while growth
             #: had admitted them; synthetic hole-band px likewise).
             #: Corroborated depth edges still strip everywhere --
             #: the corroboration term is unchanged.
@@ -720,7 +735,7 @@ def _stamp_wall_union(par_map, layers, fig_cfg):
 # --------------------------------------------------------------- track map
 ```
 
-### caller `orchestrator/runner.py:570-598` (references `filter_seed_points`)
+### caller `orchestrator/runner.py:574-602` (references `filter_seed_points`)
 
 ```python
         self._pred2d: Dict[Any, Tuple[float, float]] = {}
@@ -754,7 +769,7 @@ def _stamp_wall_union(par_map, layers, fig_cfg):
         #:    are never mutated).  The correspondence/memory APIs
 ```
 
-### caller `orchestrator/runner.py:2804-2832` (references `filter_seed_points`)
+### caller `orchestrator/runner.py:2808-2836` (references `filter_seed_points`)
 
 ```python
         if _attn is None:

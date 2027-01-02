@@ -1,4 +1,4 @@
-### `enclosure/interior_field.py:583-652` — def `interior_field_for`
+### `enclosure/interior_field.py:598-667` — def `interior_field_for`
 
 ```python
 def interior_field_for(observation: Any = None,
@@ -73,7 +73,7 @@ def interior_field_for(observation: Any = None,
     return hit
 ```
 
-### `enclosure/interior_field.py:462-488` — def `ownership_from_enclosure`
+### `enclosure/interior_field.py:477-503` — def `ownership_from_enclosure`
 
 ```python
 def ownership_from_enclosure(field: Dict[str, np.ndarray],
@@ -105,7 +105,7 @@ def ownership_from_enclosure(field: Dict[str, np.ndarray],
     return float(max(-1.0, min(1.0, diff)))
 ```
 
-### `fixed_features/filters.py:412-481` — class `GaborBank`
+### `fixed_features/filters.py:417-494` — class `GaborBank`
 
 ```python
 class GaborBank:
@@ -117,6 +117,13 @@ class GaborBank:
     kernels: Any
     theta: Any
     sf: Any
+    #: [Speedup Step 2] precomputed per-kernel convolution prep:
+    #: (shape_key, {(it,isf,ip): (cv2_kernel|None, fallback_kernel)}).
+    #: cv2_kernel is the cropped, flipped, contiguous float32 kernel
+    #: ready for cv2.filter2D (odd sizes only); fallback_kernel is
+    #: exactly what the legacy _conv2d received (cropped view when
+    #: the symmetric-crop condition holds, else the full kernel).
+    cropped: Any = field(default=None, repr=False, compare=False)
 
     @classmethod
     def build_default(cls, scale: float = 1.0):
@@ -170,7 +177,7 @@ class GaborBank:
                     padded[
                         it, isf, ip, off:off + size, off:off + size
                     ] = _gabor_kernel(theta, sf, phase, sx, sy, size)
-        return cls(
+        bank = cls(
             kernels=padded,
             theta=np.array(
                 [k * math.pi / n_theta for k in range(n_theta)],
@@ -178,9 +185,10 @@ class GaborBank:
             ),
             sf=sfs.astype(np.float32),
         )
+        return bank
 ```
 
-### `fixed_features/filters.py:503-549` — def `compute_responses`
+### `fixed_features/filters.py:588-622` — def `compute_responses`
 
 ```python
 def compute_responses(bank, img):
@@ -198,41 +206,29 @@ def compute_responses(bank, img):
     nt, nsf, nph = bank.kernels.shape[:3]
     h, w = img.shape
     simple = np.zeros((nt, nsf, nph, h, w), dtype=np.float32)
+    img_arr = np.asarray(img)
+    _prep = _bank_prep(bank)
+    _fast = _cv2 is not None and img_arr.dtype in (np.float32, np.float64)
     for it in range(nt):
         for isf in range(nsf):
             for ip in range(nph):
-                # [C1] crop convolution support: each padded kernel's
-                # exactly-zero flanks are trimmed before convolving,
-                # then the cropped response is placed back at the SAME
-                # centre (response[h][w] is the centred 'same' output,
-                # so trimming symmetric zero flanks changes nothing --
-                # the zero rows/cols contribute nothing either path).
-                # Only when the padded offsets are EQUAL on both sides
-                # (the bank's own construction centres each spec) is
-                # the crop applied; asymmetric supports fall back to
-                # the full padded kernel.
-                _k = bank.kernels[it, isf, ip]
-                _kh, _kw = _k.shape
-                _nzr = np.nonzero(np.any(_k != 0.0, axis=1))[0]
-                _nzc = np.nonzero(np.any(_k != 0.0, axis=0))[0]
-                _crop = None
-                if _nzr.size and _nzc.size:
-                    _r0, _r1 = int(_nzr[0]), int(_nzr[-1]) + 1
-                    _c0, _c1 = int(_nzc[0]), int(_nzc[-1]) + 1
-                    if (_r0 == _kh - _r1 and _c0 == _kw - _c1
-                            and (_r1 - _r0) % 2 == 1 and (_c1 - _c0) % 2 == 1):
-                        _crop = (_r0, _r1, _c0, _c1)
-                if _crop is not None:
-                    _r0, _r1, _c0, _c1 = _crop
-                    simple[it, isf, ip] = _conv2d(img, _k[_r0:_r1, _c0:_c1])
+                # [Speedup Step 2] cached cropped/flipped kernels,
+                # prepared ONCE per bank (see _prepare_bank_kernels);
+                # the convolution itself is numerically the legacy
+                # reflect convolution (parity < 1e-5, tests pin it).
+                _cv2k, _kc = _prep[(it, isf, ip)]
+                if _fast and _cv2k is not None:
+                    simple[it, isf, ip] = _cv2.filter2D(
+                        img_arr, -1, _cv2k,
+                        borderType=_cv2.BORDER_REFLECT)
                 else:
-                    simple[it, isf, ip] = _conv2d(img, _k)
+                    simple[it, isf, ip] = _conv2d(img, _kc)
     complex_ = np.sqrt(simple[:, :, 0] ** 2 + simple[:, :, 1] ** 2)
     phase = np.arctan2(simple[:, :, 1], simple[:, :, 0])
     return {"simple": simple, "complex": complex_, "phase": phase}
 ```
 
-### `fixed_features/filters.py:38-55` — def `luminance_adapt`
+### `fixed_features/filters.py:43-60` — def `luminance_adapt`
 
 ```python
 def luminance_adapt(lum: np.ndarray) -> np.ndarray:
@@ -255,7 +251,7 @@ def luminance_adapt(lum: np.ndarray) -> np.ndarray:
     return (lum / (lum + P.LUM_ADAPT_L0 + P.LUM_ADAPT_A * lbar + _TINY)).astype(np.float32)
 ```
 
-### `fixed_features/filters.py:77-101` — def `opponent_channels`
+### `fixed_features/filters.py:82-106` — def `opponent_channels`
 
 ```python
 def opponent_channels(rgb, *, linear_chroma: bool = True):
@@ -1443,6 +1439,7 @@ from fixed_features.derived_base import (  # noqa: F401
 - `tests/test_remediationR2_f21_serial.py`: `test_R2_chord_test_symmetric_no_orthogonal_false_fire`, `test_R2_continuity_dist_extent_gapn_support`, `test_R2_graph_flags_vec_denominator_vec_only`, `test_R2_place_figure_weight_uniform_clip_and_abstain`, `test_R2_placemap_serialization_roundtrip`, `test_R2_v2_zero_signed_emits_zero_vector`
 - `tests/test_remediationR3_validity_flags.py`: `test_f10_dorsal_occlusion_reads_readout_slots`, `test_f10_inspect_flags_from_readout_slots`, `test_f20_coarse_chroma_masked`, `test_f20_shade_gradient_abstains_deep_invalid`, `test_f6_border_inlier_abstains_without_valid_pixels`, `test_f6_figure_weight_map_valid_only_border`
 - `tests/test_rw_fb_logratio_flags.py`: `test_companion_flags_do_not_force_enable_figure_gain`, `test_fb_occlusion_mask_abstains_on_bad_input`, `test_fb_occlusion_mask_consistent_flow_zero`, `test_fb_occlusion_mask_inconsistent_flow_barrier`, `test_log_ratio_surface_basic_and_decay`, `test_log_ratio_surface_gain_norm_and_abstain`, `test_log_ratio_surface_warp_uses_backward_flow`, `test_random_walker_abstains`, `test_random_walker_col_pre_and_grey`, `test_random_walker_fb_barrier_attenuates`, `test_random_walker_partial_overlap_pixels_are_free`, `test_random_walker_region_crop_zero_outside`, `test_random_walker_splits_at_step`, `test_runner_fb_only_records_metadata_no_rw_change`, `test_runner_flags_default_off_and_state`, `test_runner_log_ratio_only_maintains_state_no_figure`, `test_runner_reinit_resets_companion_state`, `test_runner_rw_flag_off_bit_identical_region`, `test_rw_prob_ownership_preserved_under_temporal_trim`
+- `tests/test_speed_gabor.py`: `test_compute_responses_parity`, `test_conv2d_odd_even_and_dtypes`, `test_sliced_bank_lazy_prep`
 - `tests/test_stageE_contracts.py`: `test_e1_rank_cost_orders_by_gaussian_nll_not_proximity`, `test_e2_kernel_distance_bounded`, `test_e2_sigma_band_and_logdet_band`
 - `tests/test_wiring_contracts.py`: `test_bundle_check_exits_zero`, `test_every_live_py_owned_exactly_once`, `test_fourteen_folders_with_wiring_and_bundles`, `test_global_maps_exist`, `test_matching_has_zero_cv2_imports`, `test_no_new_forbidden_cross_folder_imports`
 - `tests/test_z5_fixes.py`: `test_amodal_swallowed_legacy_fires_additive`, `test_bilateral_typed_suppresses_part_offset`, `test_colour_local_threshold_emits_steps`, `test_colour_local_threshold_uniform_view_stays_silent`, `test_colour_step_mode_validated`, `test_containment_typed_suppresses_part_offset`, `test_coverage_fill_reaches_low_texture_region`, `test_mem_coast_holds_when_memory_matches`, `test_mem_coast_relaxes_on_false_lock`, `test_mem_occlusion_relaxes_and_empty_abstains`, `test_mem_off_and_no_ref_abstain`, `test_mem_proposal_rejected_on_false_lock`, `test_mem_small_object_synthetic`, `test_structure_selection_reserves_typed_kinds`, `test_support_radius_pin_honored_and_validated`, `test_z5_flag_removed`

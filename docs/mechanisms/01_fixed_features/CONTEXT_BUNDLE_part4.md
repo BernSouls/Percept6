@@ -1248,7 +1248,7 @@ def polyline_shape_descriptor(poly, observation, closed: bool = True):
 
 ```
 
-### `fixed_features/filters.py:1-550`
+### `fixed_features/filters.py:1-623`
 
 ```python
 """Retinal, opponent-colour and oriented receptive-field filters."""
@@ -1260,9 +1260,14 @@ from scipy.signal import fftconvolve as fftconvolve
 from scipy.ndimage import convolve as nd_convolve
 from scipy.fft import next_fast_len
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 import contracts._text as P
+
+try:
+    import cv2 as _cv2
+except Exception:  # pragma: no cover - cv2 is a hard env dependency
+    _cv2 = None
 
 def center_surround(lum, center_sigma=None, surround_sigma=None):
     """Difference-of-Gaussians retinal receptive field. Zero-mean by
@@ -1671,6 +1676,13 @@ class GaborBank:
     kernels: Any
     theta: Any
     sf: Any
+    #: [Speedup Step 2] precomputed per-kernel convolution prep:
+    #: (shape_key, {(it,isf,ip): (cv2_kernel|None, fallback_kernel)}).
+    #: cv2_kernel is the cropped, flipped, contiguous float32 kernel
+    #: ready for cv2.filter2D (odd sizes only); fallback_kernel is
+    #: exactly what the legacy _conv2d received (cropped view when
+    #: the symmetric-crop condition holds, else the full kernel).
+    cropped: Any = field(default=None, repr=False, compare=False)
 
     @classmethod
     def build_default(cls, scale: float = 1.0):
@@ -1724,7 +1736,7 @@ class GaborBank:
                     padded[
                         it, isf, ip, off:off + size, off:off + size
                     ] = _gabor_kernel(theta, sf, phase, sx, sy, size)
-        return cls(
+        bank = cls(
             kernels=padded,
             theta=np.array(
                 [k * math.pi / n_theta for k in range(n_theta)],
@@ -1732,16 +1744,89 @@ class GaborBank:
             ),
             sf=sfs.astype(np.float32),
         )
+        return bank
+
+def _crop_kernel(k):
+    """Legacy symmetric-crop view of one padded bank kernel.
+
+    Returns the cropped view when the bank's own centring makes the
+    zero flanks symmetric (equal offsets both sides, odd extents) --
+    the exact condition compute_responses always applied -- else
+    the full kernel.  Zero rows/cols contribute nothing either way.
+    """
+    _kh, _kw = k.shape
+    _nzr = np.nonzero(np.any(k != 0.0, axis=1))[0]
+    _nzc = np.nonzero(np.any(k != 0.0, axis=0))[0]
+    if _nzr.size and _nzc.size:
+        _r0, _r1 = int(_nzr[0]), int(_nzr[-1]) + 1
+        _c0, _c1 = int(_nzc[0]), int(_nzc[-1]) + 1
+        if (_r0 == _kh - _r1 and _c0 == _kw - _c1
+                and (_r1 - _r0) % 2 == 1 and (_c1 - _c0) % 2 == 1):
+            return k[_r0:_r1, _c0:_c1]
+    return k
+
+
+def _prepare_bank_kernels(kernels):
+    """[Speedup Step 2] ONCE per bank: cropped+flipped cv2 kernels.
+
+    Replaces the per-response np.nonzero crop scan (1,440 scans per
+    10 frames) and the per-call kernel flip with a cached prep dict.
+    cv2.filter2D correlates, scipy.ndimage.convolve convolves, so
+    the stored kernel is pre-flipped; BORDER_REFLECT is exactly
+    scipy mode="reflect" (verified bit-identical on the direct
+    path, <=1e-6 vs the FFT path).  Even-sized kernels keep the
+    legacy scipy/FFT path (cv2 anchor centring differs there).
+    """
+    nt, nsf, nph = kernels.shape[:3]
+    prep = {}
+    for it in range(nt):
+        for isf in range(nsf):
+            for ip in range(nph):
+                _kc = _crop_kernel(np.asarray(kernels[it, isf, ip]))
+                if (_cv2 is not None and _kc.shape[0] % 2 == 1
+                        and _kc.shape[1] % 2 == 1
+                        and _kc.dtype == np.float32):
+                    _cv2k = np.ascontiguousarray(
+                        _kc[::-1, ::-1], dtype=np.float32)
+                else:
+                    _cv2k = None
+                prep[(it, isf, ip)] = (_cv2k, _kc)
+    return (tuple(kernels.shape), prep)
+
+
+def _bank_prep(bank):
+    prep = getattr(bank, "cropped", None)
+    if prep is not None and prep[0] == tuple(np.asarray(bank.kernels).shape):
+        return prep[1]
+    prep = _prepare_bank_kernels(np.asarray(bank.kernels))
+    try:
+        object.__setattr__(bank, "cropped", prep)
+    except Exception:
+        pass
+    return prep[1]
+
 
 def _conv2d(img, kernel):
     """Same-size convolution under ONE padding convention (reflect/symmetric).
 
-    Direct for small kernels; for large kernels the FFT path is used, but
-    scipy.signal.fftconvolve has no padding-mode argument and mode="same"
-    would ZERO-pad -- making large-kernel and small-kernel responses
-    non-comparable at the border. Pad manually first so both paths
-    reflect-pad identically. Mirrors contour_field._convolve_same (FIX 3).
+    [Speedup Step 2] odd-sized float32 kernels on float32/float64
+    images run through cv2.filter2D (correlation with the flipped
+    kernel == convolution; BORDER_REFLECT == scipy "reflect").
+    Large odd kernels previously took the manual symmetric-pad +
+    fftconvolve path; cv2 measured faster AND within 1e-6 of it.
+    Even-sized kernels and exotic dtypes keep the exact legacy
+    scipy/FFT paths below (cv2's even-kernel anchor differs).
     """
+    kernel = np.asarray(kernel)
+    if (_cv2 is not None and kernel.shape[0] % 2 == 1
+            and kernel.shape[1] % 2 == 1
+            and kernel.dtype == np.float32
+            and np.asarray(img).dtype in (np.float32, np.float64)):
+        _kf = np.ascontiguousarray(kernel[::-1, ::-1],
+                                    dtype=np.float32)
+        return _cv2.filter2D(np.asarray(img), -1, _kf,
+                             borderType=_cv2.BORDER_REFLECT
+                             ).astype(np.float32)
     # [A7/FF-22a] BOTH dims gate the FFT path and pad independently:
     # a non-square kernel took its padding from shape[0] alone and
     # thresholded on rows only, misaligning the valid-mode output.
@@ -1768,35 +1853,23 @@ def compute_responses(bank, img):
     nt, nsf, nph = bank.kernels.shape[:3]
     h, w = img.shape
     simple = np.zeros((nt, nsf, nph, h, w), dtype=np.float32)
+    img_arr = np.asarray(img)
+    _prep = _bank_prep(bank)
+    _fast = _cv2 is not None and img_arr.dtype in (np.float32, np.float64)
     for it in range(nt):
         for isf in range(nsf):
             for ip in range(nph):
-                # [C1] crop convolution support: each padded kernel's
-                # exactly-zero flanks are trimmed before convolving,
-                # then the cropped response is placed back at the SAME
-                # centre (response[h][w] is the centred 'same' output,
-                # so trimming symmetric zero flanks changes nothing --
-                # the zero rows/cols contribute nothing either path).
-                # Only when the padded offsets are EQUAL on both sides
-                # (the bank's own construction centres each spec) is
-                # the crop applied; asymmetric supports fall back to
-                # the full padded kernel.
-                _k = bank.kernels[it, isf, ip]
-                _kh, _kw = _k.shape
-                _nzr = np.nonzero(np.any(_k != 0.0, axis=1))[0]
-                _nzc = np.nonzero(np.any(_k != 0.0, axis=0))[0]
-                _crop = None
-                if _nzr.size and _nzc.size:
-                    _r0, _r1 = int(_nzr[0]), int(_nzr[-1]) + 1
-                    _c0, _c1 = int(_nzc[0]), int(_nzc[-1]) + 1
-                    if (_r0 == _kh - _r1 and _c0 == _kw - _c1
-                            and (_r1 - _r0) % 2 == 1 and (_c1 - _c0) % 2 == 1):
-                        _crop = (_r0, _r1, _c0, _c1)
-                if _crop is not None:
-                    _r0, _r1, _c0, _c1 = _crop
-                    simple[it, isf, ip] = _conv2d(img, _k[_r0:_r1, _c0:_c1])
+                # [Speedup Step 2] cached cropped/flipped kernels,
+                # prepared ONCE per bank (see _prepare_bank_kernels);
+                # the convolution itself is numerically the legacy
+                # reflect convolution (parity < 1e-5, tests pin it).
+                _cv2k, _kc = _prep[(it, isf, ip)]
+                if _fast and _cv2k is not None:
+                    simple[it, isf, ip] = _cv2.filter2D(
+                        img_arr, -1, _cv2k,
+                        borderType=_cv2.BORDER_REFLECT)
                 else:
-                    simple[it, isf, ip] = _conv2d(img, _k)
+                    simple[it, isf, ip] = _conv2d(img, _kc)
     complex_ = np.sqrt(simple[:, :, 0] ** 2 + simple[:, :, 1] ** 2)
     phase = np.arctan2(simple[:, :, 1], simple[:, :, 0])
     return {"simple": simple, "complex": complex_, "phase": phase}

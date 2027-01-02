@@ -1197,7 +1197,7 @@ from attention_memory.memory_attention import AttentionConfig, AttentionVerdict,
     def reset(self) -> None:
 ```
 
-### caller `orchestrator/runner.py:447-475` (references `condition_confidence`)
+### caller `orchestrator/runner.py:451-479` (references `condition_confidence`)
 
 ```python
 class Stage1Runner:

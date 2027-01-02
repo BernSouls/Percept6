@@ -2,6 +2,7 @@
 # (owned files + pin tests)
 consensus/__init__.py
 consensus/consensus.py
+consensus/layer_cache.py
 tests/test_atoms_part2.py
 tests/test_audit_fixes_i.py
 tests/test_build_a1_contracts.py
@@ -35,6 +36,7 @@ tests/test_p6ext_audit_fixes.py
 tests/test_periodic_wall_separation.py
 tests/test_phaseB_figure.py
 tests/test_rw_fb_logratio_flags.py
+tests/test_speed_cache.py
 tests/test_stage1_fixes.py
 tests/test_stage4_fixes.py
 tests/test_stageB_fixes.py
