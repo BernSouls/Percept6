@@ -350,6 +350,16 @@ def _assign_vec(x: np.ndarray, V: Tuple[int, ...], atoms: Tuple[Atom, ...],
     _lo_m, _hi_m = MEMBER_SPREAD_RATIO
     penalty = np.mean(2.0 * np.log(
         np.clip(M / gV[None, :], _lo_m, _hi_m)), axis=1)
+    # [Stage E1 adjudication: MDL intended, behaviour unchanged]
+    # rank_cost is deliberately NOT pure proximity.  Algebra:
+    # d_mahal + mean(2*log(M/g)) = (2/n)[0.5*sum(dz^2) + sum(log M)]
+    # - (2/n)*sum(log g) -- twice the diagonal-Gaussian NLL up to a
+    # per-query constant (MDL: residual code + precision code).
+    # Proximity alone (d_mahal) favours WIDE atoms (dz shrinks as M
+    # grows); the logdet term is the normalizer that prices that
+    # width.  Gate above reads d_mahal; ranking reads NLL.  Do not
+    # "simplify" to d_mahal alone without revisiting the
+    # complexity-penalised design + rank_cap semantics.
     rank_cost = d_mahal + penalty
     surv = [i for i in range(len(atoms))
             if math.isfinite(float(d_mahal[i])) and d_mahal[i] <= gate]

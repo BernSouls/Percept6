@@ -281,6 +281,28 @@ class MixtureMetric:
             # points still score term 0 (maximally close on this
             # scale).  Train/test curves use the same comparator,
             # so the floor is calibration-consistent.
+            #
+            # [Stage E2 adjudication: comparator contract,
+            # deferred-change, behaviour unchanged] d_atom is the
+            # BOUNDED kernel distance in [0,1) (mean of
+            # 1-exp(-dz2/T) per dim), commensurate with d_raw;
+            # logdet is a mean log-normalizer in nats/dim.  Their
+            # sum is a SCORE, not a metric distance.  For FIT
+            # atoms sigma/g in [0.5, 2.0] (view_spread/g fit clip;
+            # _sigma blends g and clipped view spreads with
+            # weights summing to 1, alpha in [0,1]), so logdet
+            # lies in [-log 2, +log 2] and the floor only clamps
+            # the tight-atom corner.  The floor is PART of the
+            # comparator contract: curves are fit with this exact
+            # comparator.  Replacing the sum with a commensurate
+            # unbounded term changes the comparator and requires
+            # SCHEMA bump (atoms-fit-v4) + full corpus refit --
+            # deferred, never silent-patched (corpus absent at
+            # HEAD; see docs/verification/stageE_adjudication.md).
+            # Known gap: compare-time _sigma does not clip
+            # view_spread/g (assignment clips the member ratio);
+            # hand-built vocabs violating [0.5, 2] can push
+            # logdet outside the band -- the floor bounds harm.
             d_blend = float((1.0 - alpha) * d_raw
                             + alpha * max(d_atom + logdet, 0.0))
         sim_inv_v = FA.sim_inv(float(d_raw), temp)
